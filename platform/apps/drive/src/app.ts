@@ -502,7 +502,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
     const p = await caller(c);
     if (p instanceof Response) return p;
     try {
-      const t = await readThumbnail(d, p, idFrom(c.req.param("id")) ?? "");
+      const t = await readThumbnail(d, p, idFrom(c.req.param("id")) ?? "",c.req.query("v"));
       return new Response(t.object.body, {
         headers: { "content-type": THUMBNAIL_TYPE, "content-length": String(t.object.size), "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'; sandbox", "cache-control": "private, no-store", ...CORS },
       });

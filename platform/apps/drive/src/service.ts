@@ -140,7 +140,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     restoreVersion: (c, id, v) => result(() => restoreVersion(d, person(c), id, v).then(done)),
     share: (c, id, input) => result(() => share(d, person(c), id, input)),
     unshare: (c, id) => result(() => unshare(d, person(c), id).then(done)),
-    thumbnail: (c, id) => result(() => withGuest(d,person(c),id,async p=>({ bytes: new Uint8Array(await new Response((await readThumbnail(d,p,id)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE }))),
+    thumbnail: (c, id, version) => result(() => withGuest(d,person(c),id,async p=>({ bytes: new Uint8Array(await new Response((await readThumbnail(d,p,id,version)).object.body).arrayBuffer()), mediaType: THUMBNAIL_TYPE }))),
     archive: (c, ids) => result(() => Array.isArray(ids)?streamSelection(d, person(c), ids):readPart(d,person(c),ids)),
     content: (c, id, opts) => result(() => withGuest(d,person(c),id,p=>streamContent(d,p,id,opts))),
     contentUrl: (c, id, opts) => result(() => signedUrl(d, person(c), id, opts ?? {})),

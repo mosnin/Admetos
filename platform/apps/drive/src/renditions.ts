@@ -1,5 +1,6 @@
 import type { FilesCommand, ReaderReplies, Rendition } from "@admetos/contracts";
 import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
+import { THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover } from "./preview.js";
 import { throttle } from "./inbox.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
@@ -14,51 +15,57 @@ const denied = () => new DriveError("not_found", "Preview unavailable");
 const mime = (format: Rendition) => (format === "paper" ? "application/pdf" : "video/mp4");
 const extensions = /^(docx|pptx|xlsx|odt|odp|ods|doc|xls|ppt|rtf)$/;
 export interface Renderer {
+  poster?(body: ReadableStream<Uint8Array>, bytes: number, extension: string): Promise<Uint8Array | null>;
   convert(body: ReadableStream<Uint8Array>, bytes: number, format: Rendition, extension: string): Promise<Uint8Array>;
 }
 export function privateRenderer(binding: Pick<Fetcher, "fetch">): Renderer {
+  async function request(body: ReadableStream<Uint8Array>, bytes: number, format: Rendition | "poster", extension: string) {
+    const response = await binding.fetch("https://files-renderer.internal/render", {
+      method: "POST",
+      redirect: "manual",
+      body,
+      headers: {
+        "content-type": "application/octet-stream",
+        "x-files-length": String(bytes),
+        "x-files-extension": extension,
+        "x-files-format": format,
+      },
+      signal: AbortSignal.timeout(105000),
+    });
+    const size = Number(response.headers.get("x-files-length") ?? response.headers.get("content-length"));
+    if (
+      !response.ok ||
+      !response.body ||
+      !Number.isInteger(size) ||
+      size < 12 ||
+      size > (format === "poster" ? THUMBNAIL_MAX_BYTES : maxOutput) ||
+      response.headers.get("content-type") !== (format === "poster" ? THUMBNAIL_TYPE : mime(format))
+    ) {
+      await response.body?.cancel();
+      throw new Error("Unsupported rendition");
+    }
+    const out = new Uint8Array(size);
+    let offset = 0;
+    const stream = response.body.getReader();
+    try {
+      for (;;) {
+        const result = await stream.read();
+        if (result.done) break;
+        if (offset + result.value.byteLength > size) throw new Error("Unexpected output length");
+        out.set(result.value, offset);
+        offset += result.value.byteLength;
+      }
+    } finally {
+      await stream.cancel();
+    }
+    if (offset !== size) throw new Error("Incomplete rendition");
+    return out;
+  }
   return {
-    async convert(body, bytes, format, extension) {
-      const response = await binding.fetch("https://files-renderer.internal/render", {
-        method: "POST",
-        redirect: "manual",
-        body,
-        headers: {
-          "content-type": "application/octet-stream",
-          "x-files-length": String(bytes),
-          "x-files-extension": extension,
-          "x-files-format": format,
-        },
-        signal: AbortSignal.timeout(105000),
-      });
-      const size = Number(response.headers.get("x-files-length") ?? response.headers.get("content-length"));
-      if (
-        !response.ok ||
-        !response.body ||
-        !Number.isInteger(size) ||
-        size < 12 ||
-        size > maxOutput ||
-        response.headers.get("content-type") !== mime(format)
-      ) {
-        await response.body?.cancel();
-        throw new Error("Unsupported rendition");
-      }
-      const out = new Uint8Array(size);
-      let offset = 0;
-      const stream = response.body.getReader();
-      try {
-        for (;;) {
-          const result = await stream.read();
-          if (result.done) break;
-          if (offset + result.value.byteLength > size) throw new Error("Unexpected output length");
-          out.set(result.value, offset);
-          offset += result.value.byteLength;
-        }
-      } finally {
-        await stream.cancel();
-      }
-      if (offset !== size) throw new Error("Incomplete rendition");
-      return out;
+    convert: request,
+    async poster(body, bytes, ext) {
+      const image = await request(body, bytes, "poster", ext);
+      return validateCover(image) ? image : null;
     },
   };
 }

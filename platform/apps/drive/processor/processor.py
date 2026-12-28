@@ -145,6 +145,45 @@ def mobile(directory, source):
     return result, "video/mp4"
 
 
+def poster(directory, source, ext):
+    """Render one inert, metadata-free image. Never emit a source frame as-is."""
+    require(source.stat().st_size <= 20 * MIB)
+    result = directory / "cover.webp"
+    if ext in ("pdf", "docx", "xlsx", "pptx", "ods", "odt", "odp"):
+        if ext != "pdf":
+            source, _ = paper(directory, source, ext)
+        with source.open("rb") as stream:
+            require(stream.read(5) == b"%PDF-")
+        run(directory, ["pdftoppm", "-f", "1", "-l", "1", "-singlefile",
+                        "-scale-to", "512", str(source), "first"], 16)
+        source = directory / "first.ppm"
+        require(source.is_file() and not source.is_symlink() and source.stat().st_size <= MIB)
+        allowed = "ppm_pipe"
+    else:
+        allowed = {"mp4": "mov", "mov": "mov", "webm": "matroska,webm",
+                   "ogg": "ogg", "png": "png_pipe", "jpeg": "jpeg_pipe",
+                   "webp": "webp_pipe", "gif": "gif"}.get(ext)
+        require(allowed)
+        details = json.loads(run(directory, ["ffprobe", "-v", "error",
+            "-protocol_whitelist", "file", "-format_whitelist", allowed,
+            "-select_streams", "v:0", "-show_entries", "stream=width,height",
+            "-of", "json", str(source)], 5))
+        info = details["streams"][0]
+        require(0 < info["width"] * info["height"] <= 50_000_000)
+    run(directory, ["ffmpeg", "-v", "error", "-nostdin", "-threads", "2",
+        "-protocol_whitelist", "file", "-format_whitelist", allowed,
+        "-i", str(source), "-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn",
+        "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libwebp",
+        "-quality", "78", "-threads", "2", "-vf",
+        "scale=w='min(iw,512)':h='min(ih,512)':force_original_aspect_ratio=decrease,format=yuv420p",
+        str(result)], 12)
+    require(result.is_file() and not result.is_symlink() and result.stat().st_size <= 512 * 1024)
+    with result.open("rb") as stream:
+        header = stream.read(16)
+    require(header[:4] == b"RIFF" and header[8:] == b"WEBPVP8 ")
+    return result, "image/webp"
+
+
 def recognize(directory, source, content_type):
     if content_type == "application/pdf":
         with source.open("rb") as stream:
@@ -221,6 +260,8 @@ class Handler(BaseHTTPRequestHandler):
                         remaining -= len(chunk)
                 if kind == "paper":
                     result, mime = paper(directory, source, self.headers.get("X-Files-Extension"))
+                elif kind == "poster":
+                    result, mime = poster(directory, source, self.headers.get("X-Files-Extension"))
                 elif kind == "mobile":
                     result, mime = mobile(directory, source)
                 elif kind == "searchable" and self.path == "/searchable":

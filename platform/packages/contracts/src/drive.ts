@@ -824,7 +824,7 @@ export interface DriveService {
   share(caller: DriveCaller, fileId: string, input: { grantee: DriveGrantee; role: DriveRole; expiresAt?: string;message?:string }): Promise<DriveResult<{ shareId: string; linkUrl?: string }>>;
   unshare(caller: DriveCaller, shareId: string): Promise<DriveResult<null>>;
   /** A file's thumbnail (WebP), under the same check as its bytes: not_found when there is none or the caller may not read the file. */
-  thumbnail(caller: DriveCaller, fileId: string): Promise<DriveResult<{ bytes: Uint8Array; mediaType: string }>>;
+  thumbnail(caller: DriveCaller, fileId: string, version?: string): Promise<DriveResult<{ bytes: Uint8Array; mediaType: string }>>;
   /**
    * Make a file request on a folder (ADR 0053 decision 18): an upload-only link. Answers its token once; only
    * its digest is kept. The caller must be able to make a link there; ends within 30 days.

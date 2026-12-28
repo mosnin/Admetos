@@ -65,7 +65,7 @@ import { builtinScanner, type Scanner } from "./scan.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { officePackage,officeText,type OcrEngine } from "./office-text.js";
 import { pdfText } from "./pdftext.js";
-import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
+import { posterExtension, PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
 import { isImage, isText, sniff } from "./sniff.js";
 import type { FullTextIndex, SemanticIndex } from "./search.js";
 import { contentResponse, parseRange } from "./content.js";
@@ -1155,15 +1155,35 @@ const PREVIEW_RETRY_MS = 10 * 60_000;
  * Ask for a preview of a clean version's bytes: a thumbnail for an image (when a thumbnailer is bound), the
  * text of a PDF. Made after the answer is sent, never in the upload's way; anything too big has none.
  */
-async function queuePreview(d: Drive, versionId: string): Promise<void> {
-  const v = await d.db.prepare("SELECT v.org_id,v.object_key,v.media_type,v.bytes,f.name FROM file_version v JOIN file f ON f.id=v.file_id WHERE v.id=? AND v.scan='clean' AND f.scan='clean'").bind(versionId).first<{org_id:string;object_key:string;media_type:string;bytes:number;name:string}>();
+async function queuePreview(d: Drive, versionId: string, immediate=true): Promise<void> {
+  const v = await d.db.prepare("SELECT v.org_id,v.object_key,v.media_type,v.bytes,f.name,f.id FROM file_version v JOIN file f ON f.id=v.file_id WHERE v.id=? AND v.scan='clean' AND f.scan='clean'").bind(versionId).first<{org_id:string;object_key:string;media_type:string;bytes:number;name:string;id:string}>();
   if (!v || v.bytes === 0 || v.bytes > PREVIEW_MAX_BYTES) return;
-  if (v.media_type !== "application/pdf" && !(v.media_type==="application/zip" && officePackage(v.name)) && !(isImage(v.media_type) && (d.thumbnailer || d.ocr))) return;
+  const cover=!!d.renderer?.poster && !!posterExtension(v.media_type,v.name);
+  if (v.media_type !== "application/pdf" && !(v.media_type==="application/zip" && officePackage(v.name)) && !(isImage(v.media_type) && (d.thumbnailer || d.ocr)) && !cover) return;
   const r = await d.db
-    .prepare("INSERT OR IGNORE INTO preview (object_key, org_id, media_type, bytes, state, created_at) VALUES (?, ?, ?, ?, 'pending', ?)")
-    .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now())
+    .prepare(`INSERT INTO preview (object_key, org_id, media_type, bytes, state, created_at, cover_checked)
+              VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6) ON CONFLICT(object_key) DO UPDATE SET
+              state='pending', attempts=0, claimed_at=NULL, created_at=?5, cover_checked=1
+              WHERE ?6=1 AND preview.cover_checked=0 AND preview.thumbnail=0 AND preview.state<>'pending'`)
+    .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now(), cover ? 1 : 0)
     .run();
-  if (r.meta.changes) d.defer?.(makePreviews(d, v.object_key));
+  if (cover) await d.db.prepare("UPDATE file SET cover_checked=1 WHERE version_id=? AND id=? AND cover_checked=0").bind(versionId,v.id).run();
+  if (immediate && r.meta.changes) d.defer?.(makePreviews(d, v.object_key));
+}
+
+/** Visit a handful of clean current revisions on each sweep, even when there
+ * was already a text-only preview or another reference to the same object. */
+async function queueEarlierCovers(d:Drive){
+  if(!d.renderer?.poster)return;
+  const files=await d.db.prepare(`SELECT id,version_id,media_type,name FROM file
+    WHERE cover_checked=0 AND thumbnail=0 AND trashed_at IS NULL AND scan='clean'
+      AND bytes BETWEEN 1 AND 20971520
+      AND (media_type IN ('application/pdf','application/zip') OR media_type GLOB 'image/*' OR media_type GLOB 'video/*')
+    ORDER BY id LIMIT 4`).all<{id:string;version_id:string;media_type:string;name:string}>();
+  for(const row of files.results){
+    if(posterExtension(row.media_type,row.name))await queuePreview(d,row.version_id,false);
+    else await d.db.prepare("UPDATE file SET cover_checked=1 WHERE id=? AND version_id=?").bind(row.id,row.version_id).run();
+  }
 }
 
 /**
@@ -1209,6 +1229,8 @@ export async function makePreviews(d: Drive, objectKey?: string): Promise<number
 }
 
 interface PreviewRow {
+  thumbnail:number;
+  text_bytes:number|null;
   object_key: string;
   org_id: string;
   media_type: string;
@@ -1221,26 +1243,45 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   const bytes = o && o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
   let thumb: Uint8Array | null = null;
   let text: Uint8Array | null = null;
-  if (bytes && p.media_type === "application/pdf") {
+  if (p.text_bytes) {
+    // Extraction finished earlier. Keep those bytes and retry indexing below.
+  } else if (bytes && p.media_type === "application/pdf") {
     const t = await pdfText(bytes, PREVIEW_TEXT_CHARS);
     text = t ? new TextEncoder().encode(t) : null;
   } else if(bytes && p.media_type==="application/zip") {
     const t=await officeText(bytes,PREVIEW_TEXT_CHARS);
     text=t ? new TextEncoder().encode(t):null;
-  } else if (bytes && d.thumbnailer) {
+  } else if (bytes && d.thumbnailer && isImage(p.media_type)) {
     thumb = await d.thumbnailer.thumbnail(bytes);
     if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
   }
-  if (!text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
+  if (!p.text_bytes && !text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
     const t=await d.ocr.extract(bytes,p.media_type);
     text=t ? new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS)):null;
+  }
+  if (!thumb && !p.thumbnail && bytes && d.renderer?.poster) {
+    // Only the sniffed type or a supported Office extension crosses this
+    // boundary. No name, object key, account or public location is supplied.
+    const source=p.media_type==="application/zip"?await d.db.prepare(
+      "SELECT f.name FROM file f JOIN file_version v ON v.id=f.version_id WHERE v.object_key=?1 AND f.scan='clean' AND v.scan='clean' AND f.org_id=?2 AND f.trashed_at IS NULL LIMIT 1"
+    ).bind(p.object_key,p.org_id).first<{name:string}>():null;
+    const ext=posterExtension(p.media_type,source?.name);
+    if (ext) {
+      try {
+        const poster=await d.renderer.poster(new Blob([bytes]).stream(),bytes.length,ext);
+        if(poster && poster.length<=THUMBNAIL_MAX_BYTES)thumb=poster;
+      } catch {
+        // A failed optional cover must not cost a successfully extracted index.
+        if (!p.text_bytes && !text && p.attempts+1<PREVIEW_ATTEMPTS) throw new Error("Cover processing unavailable");
+      }
+    }
   }
   if (thumb) await d.blobs.put(previewKey(p.object_key, "thumbnail"), thumb, THUMBNAIL_TYPE);
   if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
   // What was made is recorded while the row stays pending: indexing the files that read these bytes is part of
   // finishing, so a failure there leaves the preview to be tried again, and only success marks it done.
   const made = await d.db
-    .prepare("UPDATE preview SET thumbnail = ?, text_bytes = ? WHERE object_key = ? AND state = 'pending'")
+    .prepare("UPDATE preview SET thumbnail = MAX(thumbnail,?), text_bytes = COALESCE(?,text_bytes) WHERE object_key = ? AND state = 'pending'")
     .bind(thumb ? 1 : 0, text ? text.length : null, p.object_key)
     .run();
   if (!made.meta.changes) {
@@ -1248,14 +1289,14 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
     await d.blobs.delete([previewKey(p.object_key, "thumbnail"), previewKey(p.object_key, "text")]);
     return;
   }
-  if (thumb || text) {
+  if (thumb || p.thumbnail || text || p.text_bytes) {
     // Every file whose current version reads these bytes now shows them. Indexing again is idempotent.
     const { results } = await d.db.prepare("SELECT f.id FROM file f JOIN file_version v ON v.id = f.version_id WHERE v.object_key = ?").bind(p.object_key).all<{ id: string }>();
     for (const f of results) await indexFile(d, f.id);
     // A PDF under a remembered folder joins Stored's memory now that its text exists.
-    if (text) for (const f of results) await rememberExtracted(d, f.id, p.object_key);
+    if (text || p.text_bytes) for (const f of results) await rememberExtracted(d, f.id, p.object_key);
   }
-  await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || text ? "done" : "none", p.object_key).run();
+  await d.db.prepare("UPDATE preview SET state = ? WHERE object_key = ? AND state = 'pending'").bind(thumb || p.thumbnail || text || p.text_bytes ? "done" : "none", p.object_key).run();
 }
 
 export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
@@ -1279,9 +1320,10 @@ export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
 }
 
 /** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */
-export async function readThumbnail(d: Drive, p: Principal, id: string): Promise<{ file: FileRow; object: BlobObject }> {
+export async function readThumbnail(d: Drive, p: Principal, id: string, version?:string): Promise<{ file: FileRow; object: BlobObject }> {
   const { file } = await fileFor(d, p, id, VIEWER);
   servable(p, file);
+  if(version!==undefined && file.version_id!==version)throw new DriveError("not_found","No current thumbnail");
   const v = await d.db
     .prepare("SELECT v.object_key FROM file_version v JOIN preview p ON p.object_key = v.object_key AND p.thumbnail = 1 WHERE v.id = ?")
     .bind(file.version_id)
@@ -4177,6 +4219,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     try {await indexFile(d,row.id); await queuePreview(d,row.version_id);}
     catch(err){log.warn("Index refresh failed",errorFields(err));}
   }
+  await queueEarlierCovers(d);
   out.previews = await makePreviews(d);
   // What Stored is told about remembered folders, caught up with every change since the last run (decision 26).
   // Least recently synced first, so every workspace gets its turn however many there are.

@@ -98,6 +98,19 @@ export function Directory(props: Props) {
       resource.reload();
     }
   }, [tick, resource.reload]);
+  // Recently published files can reach this page before their previews
+  // finish. Refresh only the first visible page, with a finite retry budget.
+  const newestMissingCover=usage.data?.renderer && view!=="trash" && resource.data && !resource.error && resource.data.items.length<=100
+    ? resource.data.items.filter(item=>!item.thumbnail && item.versionId && (item.sizeBytes??Infinity)<=20*1024**2 &&
+      /\.(?:pdf|docx|pptx|xlsx|odt|ods|odp|mp4|mov|webm|ogv|png|jpe?g|gif|webp)$/i.test(item.name))
+      .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
+  useEffect(()=>{
+    if(!newestMissingCover || !props.uploads.available || pages.loading || Math.abs(Date.now()-Date.parse(newestMissingCover.updatedAt))>60000)return;
+    const timers=[2400,8000,23000].map(delay=>setTimeout(()=>{
+      if(document.visibilityState==="visible"&&navigator.onLine)resource.reload();
+    },delay));
+    return ()=>timers.forEach(clearTimeout);
+  },[newestMissingCover?.versionId,props.uploads.available,pages.loading,resource.reload]);
   const home = resource.data?.folder?.space ?? space;
   const folder = resource.data?.folder;
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;

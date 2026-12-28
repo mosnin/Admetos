@@ -281,8 +281,8 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   unshare(c: DriveCaller, shareId: string) {
     return this.service().unshare(c, shareId);
   }
-  thumbnail(c: DriveCaller, id: string) {
-    return this.service().thumbnail(c, id);
+  thumbnail(c: DriveCaller, id: string, version?:string) {
+    return this.service().thumbnail(c, id,version);
   }
   contentUrl(c: DriveCaller, id: string, opts?: { download?: boolean }) {
     return this.service().contentUrl(c, id, opts);

@@ -5,6 +5,7 @@ Files can run a separate converter behind a Worker service binding. The converte
 The binding is optional. The simplified reader remains available without it. Opening supported Word and slide formats starts page conversion when enabled. Workbooks start on the worksheet grid. Select **Page layout** to see the calculated print view. The file's **Download** always returns original bytes. **Export PDF** exports a separate rendition that may have different fonts, pagination and calculated results. It omits editable fields, formulas, macros and slide animations.
 
 - DOCX, XLSX, PPTX, OpenDocument, legacy DOC/XLS/PPT and RTF inputs are capped at 24 MiB. Modern packages containing active controls or embedded objects can be rejected. Password-protected files are unsupported.
+- Enabling the renderer also enables background WebP covers on eligible new files up to 20 MiB. The processor accepts a closed set of Office, PDF, raster and video types. It returns one metadata-free image up to 512 pixels and 512 KiB. Existing clean files are considered four at a time by the storage sweep. Identical stored objects share a cover. Each read checks the current revision and access, and the cover goes with its stored object. Budget separately for background conversion. The grid can fall back to the type, an excerpt or an authorized browser preview if a cover is unavailable.
 - Video data saver is on demand. Eligible files up to 128 MiB and four minutes can generate an H.264/AAC MP4 up to 854 × 480, including portrait and lower-resolution sources. Test codec support in the intended browsers.
 - The renderer caps one result at 24 MiB and its private R2 cache at 256 MiB or 200 results per workspace. Results expire after six hours. Deleting a revision schedules cleanup through the existing durable object-deletion queue. This cache is operator overhead like thumbnails. It does not increase user quota. Plan for compute, R2 operations and temporary storage.
 - Optional OCR uses English Tesseract on supported images and up to eight rasterized pages of a PDF without extractable text. It runs as background extraction. A failed OCR attempt should remain visible in the file's indexing status.
@@ -43,6 +44,11 @@ pnpm --filter @admetos/drive exec wrangler dev --local --ip 127.0.0.1 --port 879
 runtime=$!
 curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8794/api/test-only/ready
 FILES_OFFICE_DIR="$work/office" node e2e/files/conversion.mjs
+FILES_OFFICE_DIR="$work/office" node e2e/files/covers.mjs
+FILES_OFFICE_DIR="$work/office" node e2e/files/workbook.mjs
+python3 e2e/files/check-workbook.py "$work/office"
+FILES_OFFICE_DIR="$work/office" node e2e/files/writer.mjs
+python3 e2e/files/check-writer.py "$work/office"
 FILES_CHECK_OCR=1 FILES_OFFICE_DIR="$work/office" node e2e/files/capture.mjs
 kill "$runtime" "$relay"
 docker stop admetos-local-processor-tests

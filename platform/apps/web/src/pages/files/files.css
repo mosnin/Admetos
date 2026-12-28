@@ -565,7 +565,8 @@
   font:600 10px/1.5 system-ui,sans-serif;
 }
 .files-video-still { display:grid; place-items:center; color:#fff; background:#202028; }
-.files-video-still video { position:absolute; inset:0; height:100%; width:100%; object-fit:cover; pointer-events:none; }
+.files-browser[data-layout="grid"] .files-thumb[data-type]:not([data-type="video"],[data-type="image"]) { object-position:center top; background:white; }
+.files-video-still .files-thumb, .files-video-still video { position:absolute; inset:0; height:100%; width:100%; object-fit:cover; pointer-events:none; }
 .files-play { display:grid; position:relative; place-items:center; }
 .files-play:before {
   content:""; height:0; width:0; margin-left:2px;

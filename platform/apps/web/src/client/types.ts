@@ -252,7 +252,7 @@ export interface DriveItem {
   by: { kind: "user" | "agent" | "app" | "link"; name: string | null };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
-  /** Set when Drive has made a thumbnail of the current version (images). */
+  /** Set when Files has a thumbnail of the current revision. */
   thumbnail?: true;
   /** Another person's private space is not a destination in the viewer's space picker. */
   sharedSpace?: true;

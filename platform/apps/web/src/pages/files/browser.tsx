@@ -73,24 +73,29 @@ export function Tile({ d, large = false }: { d: DriveItem; large?: boolean }) {
   const client = useClient();
   const { kind, label } = format(d);
   const [failed, setFailed] = useState(false);
+  useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
   const Icon = icons[kind as keyof typeof icons];
   const image =
-    kind === "image" && !d.trashedAt && !failed && (d.thumbnail || (d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
-  if (image)
-    return (
+    !d.trashedAt && !failed && (d.thumbnail || (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
+  if (image){
+    const picture = (
       <img
         className="files-thumb"
+        data-type={kind}
         alt=""
         decoding="async"
         loading="lazy"
         onError={() => setFailed(true)}
         src={
           d.thumbnail
-            ? "/api/drive/files/" + encodeURIComponent(d.id) + "/thumbnail?v=" + encodeURIComponent(d.versionId ?? d.updatedAt)
+            ? "/api/drive/files/" + encodeURIComponent(d.id) + "/thumbnail" + (d.versionId ? "?v=" + encodeURIComponent(d.versionId) : "")
             : client.driveContentUrl(d.id, { version: d.versionId })
         }
       />
     );
+    if (large && kind==="video")return <span className="files-video-still" aria-hidden="true">{picture}<span className="files-play"/></span>;
+    return picture;
+  }
   if (large && !d.trashedAt) {
     if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
       return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;

@@ -1,9 +1,8 @@
 /**
- * Previews (ADR 0053 decision 9): a small thumbnail of an image and the
- * plain text of a PDF, made in the background after an upload and stored
- * beside the bytes. Thumbnails sit behind the `Thumbnailer` port; Cloudflare
- * Images is the adapter (`imagesThumbnailer`), named only in the composition
- * root, and without it images simply have none. PDF text needs no binding
+ * Background previews (ADR 0053 decision 9) live beside the original bytes.
+ * Images use the optional Cloudflare Images adapter. The private renderer
+ * can also generate covers for documents and videos, and for supported
+ * raster images without the Images binding. PDF text needs no binding
  * (`pdftext.ts`). Nothing here decides who may see a preview: Drive serves one
  * only through the same check as the file's bytes.
  */
@@ -35,7 +34,9 @@ export function previewKey(objectKey: string, kind: "thumbnail" | "text"): strin
 export interface ImagesLike {
   info(stream: ReadableStream<Uint8Array>): Promise<{ format: string; width?: number; height?: number }>;
   input(stream: ReadableStream<Uint8Array>): {
-    transform(t: { width: number; height: number; fit: "scale-down" }): { output(o: { format: "image/webp"; quality: number; anim: boolean }): Promise<{ response(): Response }> };
+    transform(t: { width: number; height: number; fit: "scale-down" }): {
+      output(o: { format: "image/webp"; quality: number; anim: boolean }): Promise<{ response(): Response }>;
+    };
   };
 }
 
@@ -54,4 +55,44 @@ export function imagesThumbnailer(images: ImagesLike): Thumbnailer {
       return new Uint8Array(await out.response().arrayBuffer());
     },
   };
+}
+
+// The private renderer accepts a small closed vocabulary. Do not derive
+// extensions for arbitrary archives, SVG or lengths outside the preview budget.
+export function posterExtension(type: string, name?: string) {
+  const mapping: Record<string, string> = {
+    "application/pdf": "pdf",
+    "image/jpeg": "jpeg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/gif": "gif",
+    "video/mp4": "mp4",
+    "video/webm": "webm",
+    "video/quicktime": "mov",
+    "video/ogg": "ogg",
+  };
+  if (type === "application/zip") return name?.toLowerCase().match(/\.(docx|xlsx|pptx|odt|ods|odp)$/)?.[1];
+  return Object.hasOwn(mapping, type) ? mapping[type] : undefined;
+}
+/** Only a single, bounded lossy VP8 image, no frames or metadata. */
+export function validateCover(data: Uint8Array) {
+  if (data.length < 30 || data.length > THUMBNAIL_MAX_BYTES) return false;
+  const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const width = view.getUint16(26, true) & 0x3fff,
+    height = view.getUint16(28, true) & 0x3fff;
+  const size = view.getUint32(16, true);
+  return (
+    view.getUint32(0) === 0x52494646 &&
+    view.getUint32(4, true) + 8 === data.length &&
+    view.getUint32(8) === 0x57454250 &&
+    view.getUint32(12) === 0x56503820 &&
+    size + 20 + (size % 2) === data.length &&
+    data[23] === 0x9d &&
+    data[24] === 1 &&
+    data[25] === 0x2a &&
+    width > 0 &&
+    width <= THUMBNAIL_PX &&
+    height > 0 &&
+    height <= THUMBNAIL_PX
+  );
 }
