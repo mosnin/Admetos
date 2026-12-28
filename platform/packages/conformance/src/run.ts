@@ -1,7 +1,10 @@
-import { open, readFile, stat } from "node:fs/promises";
+import { open, stat } from "node:fs/promises";
 import { compareAppContracts, MAX_CONTRACT_BYTES, readAppContract, reviewCatalog, type ContractChange } from "./review.js";
 import { MANIFEST_WELL_KNOWN_PATH } from "@admetos/contracts";
-import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk";
+import {
+  MANIFEST_DOCUMENT_BYTES, fetchManifest, fetchManifestAt, readManifest, type ManifestResult,
+} from "@admetos/sdk/manifest";
+import { manifestFetch } from "./node-manifest.js";
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --compare <baseline> <candidate> [--json]
@@ -28,23 +31,20 @@ export interface CliIo {
 }
 
 /** Where a manifest comes from: a file, an app origin, or a manifest URL. */
-export async function loadManifest(target: string, doFetch: typeof fetch = fetch): Promise<ManifestResult> {
-  if (!/^https?:\/\//i.test(target)) return checkManifest(JSON.parse(await readFile(target, "utf8")));
+export async function loadManifest(target: string, doFetch: typeof fetch = manifestFetch): Promise<ManifestResult> {
+  if (!/^https?:\/\//i.test(target)) return readManifest(await localText(target, MANIFEST_DOCUMENT_BYTES));
   const url = new URL(target);
-  if (url.pathname === "/" && !url.search) return fetchManifest(url.origin, doFetch);
-  const res = await doFetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) });
-  if (!res.ok) return { ok: false, problems: [`GET ${url.href} returned ${res.status}`] };
-  return checkManifest(await res.json());
+  return url.pathname === "/" ? fetchManifest(target, doFetch) : fetchManifestAt(target, doFetch);
 }
 
-async function localText(path: string) {
+async function localText(path: string, limit = MAX_CONTRACT_BYTES) {
   if (!path || path.startsWith("-") || /^[a-z][\w+.-]*:\/\//i.test(path) || !(await stat(path)).isFile()) {
     throw new TypeError("Expected a local contract file");
   }
   const file = await open(path, "r");
   try {
     const info = await file.stat();
-    if (!info.isFile() || info.size > MAX_CONTRACT_BYTES) throw new TypeError("Expected a bounded application contract");
+    if (!info.isFile() || info.size > limit) throw new TypeError("Expected a bounded application contract");
     const bytes = new Uint8Array(info.size + 1);
     let offset = 0;
     while (offset < bytes.length) {
@@ -167,14 +167,22 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
   let result: ManifestResult;
   try {
     result = await loadManifest(target, io.fetch);
-  } catch (e) {
-    io.err(`err ${target}: ${e instanceof Error ? e.message : String(e)}`);
+  } catch {
+    io.err("err Could not read a complete UTF-8 manifest. Use a local file or a public HTTPS URL, up to 64 KiB.");
     return 2;
   }
   if (result.ok) {
     io.out(`ok  ${result.manifest.id}: manifest valid`);
     return 0;
   }
-  for (const p of result.problems) io.err(`err ${p}`);
+  const remote = /^https?:\/\//i.test(target);
+  for (const p of result.problems.slice(0, 100)) {
+    // A remote document can supply arbitrary property names and messages.
+    if (remote && !/^Manifest request returned [0-9]{3}$/.test(p)) {
+      io.err("err Invalid remote manifest. Review a local copy for field diagnostics.");
+      break;
+    }
+    io.err("err " + p.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, "?").slice(0, 512));
+  }
   return 1;
 }

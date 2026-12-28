@@ -1,4 +1,6 @@
 import { MANIFEST_WELL_KNOWN_PATH, type AppManifest } from "@admetos/contracts";
+import { MANIFEST_DOCUMENT_BYTES, parseManifestDocument } from "@admetos/sdk/manifest";
+import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
 import type { ManifestSummary } from "./pages.js";
 import { checkResolvedEndpoint, checkWebhookEndpoint, dohResolver, type Resolver } from "@admetos/sdk/ssrf";
 
@@ -21,7 +23,7 @@ export function defaultManifestFetcher(): ManifestFetcher {
   return { fetch: f, resolve: dohResolver(f) };
 }
 
-export const MANIFEST_MAX_BYTES = 64 * 1024;
+export const MANIFEST_MAX_BYTES = MANIFEST_DOCUMENT_BYTES;
 export const MANIFEST_TIMEOUT_MS = 5_000;
 
 export type FetchedManifest = { ok: true; url: string; json: unknown } | { ok: false; problem: string };
@@ -43,31 +45,33 @@ export async function fetchManifestFrom(origin: string, net: ManifestFetcher): P
   const resolved = await checkResolvedEndpoint(target, net.resolve);
   if (!resolved.ok) return { ok: false, problem: resolved.reason.replace(/^endpoint/, "origin") };
 
+  const signal = AbortSignal.timeout(MANIFEST_TIMEOUT_MS);
   let res: Response;
   try {
     res = await net.fetch(target.toString(), {
-      redirect: "manual",
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(MANIFEST_TIMEOUT_MS),
+      ...PRIVATE_FETCH, headers: { accept: "application/json" }, signal,
     });
   } catch (err) {
     const timedOut = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
     return { ok: false, problem: timedOut ? `${target} did not answer in time` : `${target} could not be reached` };
   }
-  if (res.type === "opaqueredirect" || (res.status >= 300 && res.status < 400)) {
-    await res.body?.cancel();
+  if (res.redirected || res.type === "opaqueredirect" || (res.url && res.url !== target.href) ||
+      (res.status >= 300 && res.status < 400)) {
+    void res.body?.cancel().catch(() => {});
     return { ok: false, problem: `${target} redirects; redirects are not followed` };
   }
-  if (!res.ok) {
-    await res.body?.cancel();
+  if (res.status !== 200) {
+    void res.body?.cancel().catch(() => {});
     return { ok: false, problem: `${target} returned ${res.status}` };
   }
-  const text = await readCapped(res, MANIFEST_MAX_BYTES);
-  if (text === undefined) return { ok: false, problem: `${target} is larger than ${MANIFEST_MAX_BYTES / 1024} KB` };
   try {
-    return { ok: true, url: target.toString(), json: JSON.parse(text) as unknown };
-  } catch {
-    return { ok: false, problem: `${target} is not JSON` };
+    const text = await readUtf8(res, MANIFEST_MAX_BYTES, signal);
+    return { ok: true, url: target.toString(), json: parseManifestDocument(text) };
+  } catch (error) {
+    if (error instanceof AdmetosError && error.code === "payload_too_large") {
+      return { ok: false, problem: `${target} is larger than ${MANIFEST_MAX_BYTES / 1024} KB` };
+    }
+    return { ok: false, problem: signal.aborted ? `${target} did not answer in time` : `${target} is not JSON or contains ambiguous fields` };
   }
 }
 

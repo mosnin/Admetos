@@ -50,7 +50,7 @@ import { createLogger } from "@admetos/sdk/trace";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/ratelimit";
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
-import { checkManifest } from "@admetos/sdk/manifest";
+import { checkManifest, MANIFEST_DOCUMENT_BYTES, parseManifestDocument } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
 import { BREACHED_PASSWORD, TWO_FACTOR_COOKIE, breachedPasswordCheckOn, isOperator, storedTokenHash, type Auth, type AuthEnv } from "./auth.js";
 import type { HumanCheck } from "./turnstile.js";
@@ -1657,7 +1657,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     let json: unknown;
     if (pasted) {
       try {
-        json = JSON.parse(pasted);
+        json = parseManifestDocument(pasted);
       } catch {
         return operatorAppsPage({ manifest: pasted, problems: ["Not JSON"] }, 400);
       }
@@ -1669,7 +1669,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       json = fetched.json;
     }
     const checked = checkManifest(json);
-    const text = JSON.stringify(json, null, 2);
+    // Formatting must not make a valid document too large for registration.
+    const pretty = JSON.stringify(json, null, 2);
+    const text = new TextEncoder().encode(pretty).length <= MANIFEST_DOCUMENT_BYTES ? pretty : JSON.stringify(json);
+    if (new TextEncoder().encode(text).length > MANIFEST_DOCUMENT_BYTES) {
+      return operatorAppsPage({ problems: ["The normalized manifest exceeds 64 KiB"] }, 400);
+    }
     if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
     const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
     const { reviewed, from } = existing ? await registrationAt(checked.manifest.id, checked.manifest.homepage) : { reviewed: "unregistered", from: undefined };
@@ -1688,7 +1693,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let json: unknown;
     try {
-      json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
+      json = preset ? signInManifest(preset) : parseManifestDocument(f.manifest ?? "");
     } catch {
       return operatorAppsPage({ problems: ["Not JSON"] }, 400);
     }
