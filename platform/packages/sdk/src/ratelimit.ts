@@ -37,6 +37,9 @@ export interface RateLimiter {
    * cannot answer.
    */
   take(scope: string, limits: readonly Limit[]): Promise<RateDecision>;
+  /** Optional atomic charge. Only available with a counter that acknowledges
+   * the exact number of units debited across all limits. */
+  takeUnits?(scope: string, limits: readonly Limit[], units: number): Promise<RateDecision>;
 }
 
 const MAX_LIMITS = 8;
@@ -127,32 +130,47 @@ export interface CounterNamespace {
  * request, with a deadline (default 1 s): a slow or failed answer rejects and
  * the caller applies its fail-open or fail-closed rule.
  */
-export function durableObjectLimiter(namespace: CounterNamespace, opts: { timeoutMs?: number } = {}): RateLimiter {
+export function durableObjectLimiter(namespace: CounterNamespace, opts: {
+  timeoutMs?: number;
+  /** Requires a /take-units counter. A legacy /take counter cannot
+   * silently admit a weighted request as a single unit. */
+  weighted?: boolean;
+} = {}): RateLimiter {
   const timeoutMs = opts.timeoutMs ?? 1000;
-  return {
-    async take(scope, limits) {
-      if (!validLimits(limits)) throw new Error("invalid limits");
-      const stub = namespace.get(namespace.idFromName(scope) as never);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const deadline = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("rate limiter timed out")), timeoutMs);
-      });
-      try {
-        const res = await Promise.race([
-          stub.fetch("https://ratelimit.invalid/take", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ limits }) }),
-          deadline,
-        ]);
+  const weighted = opts.weighted === true;
+  const takeUnits = async (scope: string, limits: readonly Limit[], units: number): Promise<RateDecision> => {
+    if (!validLimits(limits) || !Number.isSafeInteger(units) || units < 1 || units > 8) throw new Error("invalid limits");
+    const stub = namespace.get(namespace.idFromName(scope) as never);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("rate limiter timed out")), timeoutMs);
+    });
+    try {
+      const path = weighted ? "take-units" : "take";
+      const body = JSON.stringify(weighted ? { version: 1, buckets: limits, units } : { limits });
+      const response = stub.fetch("https://ratelimit.invalid/" + path, {
+        method: "POST", headers: { "content-type": "application/json" }, body,
+      }).then(async res => {
         if (!res.ok) throw new Error(`rate limiter answered ${res.status}`);
-        const d = (await res.json()) as Partial<{ ok: boolean; key: string; retryAfterSeconds: number }>;
-        if (d.ok === true) return { ok: true };
-        if (d.ok === false && typeof d.key === "string" && Number.isInteger(d.retryAfterSeconds) && d.retryAfterSeconds! >= 1) {
-          return { ok: false, key: d.key, retryAfterSeconds: d.retryAfterSeconds! };
-        }
-        throw new Error("rate limiter answered something else");
-      } finally {
-        clearTimeout(timer);
+        return await res.json() as Partial<{ ok: boolean; key: string; retryAfterSeconds: number; units: number }>;
+      });
+      const d = await Promise.race([response, deadline]);
+      if (weighted && (d.units !== units || Object.keys(d).length !== (d.ok ? 2 : 4) ||
+          (!d.ok && (!limits.some(l => l.key === d.key) || !Number.isSafeInteger(d.retryAfterSeconds))))) {
+        throw new Error("rate limiter did not acknowledge units");
       }
-    },
+      if (d.ok === true) return { ok: true };
+      if (d.ok === false && typeof d.key === "string" && Number.isInteger(d.retryAfterSeconds) && d.retryAfterSeconds! >= 1) {
+        return { ok: false, key: d.key, retryAfterSeconds: d.retryAfterSeconds! };
+      }
+      throw new Error("rate limiter answered something else");
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  return {
+    take: (scope, limits) => takeUnits(scope, limits, 1),
+    ...(weighted ? { takeUnits } : {}),
   };
 }
 

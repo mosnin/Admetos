@@ -407,7 +407,7 @@ The original token travels only to Accounts. Enterprise routing loads id, destin
 
 ## Rate limits
 
-Decision and reasons: ADR 0023. Each limit is a token bucket: the number below at once, refilled at that number a minute. Counters are shared by every isolate (a Durable Object per org, and per address for unauthenticated requests).
+Each limit is a token bucket. A full bucket admits the amount below at once and replenishes at that rate per minute. Every gateway replica uses the same SQLite-backed Durable Object namespace, with an object per workspace and one per unauthenticated address bucket. See ADR 0023 and [ADR 0161](../adr/0161-mcp-persistent-quota.md).
 
 | class | what counts | per principal | per org |
 |---|---|---|---|
@@ -424,6 +424,16 @@ A refusal is `429` with `Retry-After` (seconds until the request would fit) and 
 ```
 
 The response id is the request id or null. Logs include `mcp.rate_limited` or `mcp.ratelimit_unavailable` and operational identifiers. A missing decision from the limiter fails closed with `503` in enterprise. Only the development profile can continue an authenticated request on a limiter error.
+
+### Persistent balances
+
+The [gateway counter](../../apps/mcp/src/rate-counter.ts) makes a synchronous transaction over all affected balances. One read loads up to eight distinct buckets. A single upsert applies all charges on success. A refusal leaves all previous arrivals intact. Normal requests cost one unit. A weighted client uses a distinct, versioned request that requires the exact unit count back. The private protocol accepts one to eight units. Gateway operations further restrict the allowed amount. A charge larger than a cap cannot fit in that bucket.
+
+For a configured maximum `m` and integer window `W` in milliseconds, capacity is `m × W` ticks. Each elapsed millisecond repays `m` ticks and each admitted unit costs `W`. The theoretical arrival time is `deadline − credit / m` with `0 ≤ credit < m`. At integer time `t` the residual debt is `max(0, (deadline − t) × m − credit)`. If the new total `D` exceeds capacity, decline and return the longest applicable wait rounded up to a second. Otherwise persist `deadline = t + ceil(D / m)` and `credit = (deadline − t) × m − D`. Substitution recovers the new arrival exactly. A new rate `r` converts an existing credit to `floor(credit × r / m)`, conservatively rounding debt upward by less than one new tick.
+
+The largest permitted window is 86,400,000 ms, the largest rate is 1,000,000 and the largest private charge costs eight units. A valid arrival is at most one maximum window ahead. The largest intermediate debt is at most 86,400,691,200,000 ticks, below the exact integer bound of binary64. Credit conversion multiplies two factors at most 1,000,000. Every division has positive integer denominator at most 1,000,000. At these magnitudes a nonintegral quotient is at least one denominator step from its next integer, larger than the rounding error. Invalid stored debt, an implausibly far future arrival, a failed transaction or an unconfirmed answer stops the request. See [numeric and storage checks](../testing/mcp-evidence.md#persistent-quota).
+
+Expired balances disappear logically at their deadlines. An indexed sweep removes up to 512 expired rows per alarm. The usual sweep interval is at most a minute with one second between backlog passes. Scheduling and service delays can extend physical retention. Only a domain-separated limit digest and three accounting integers live in a balance. Address objects use one constant digest. A principal digest is pseudonymous and subject to the same access controls as other service metadata.
 
 ## Policy
 

@@ -28,7 +28,7 @@ import type { ApprovalState } from "@admetos/contracts";
 import { REPORT_MAX_DAYS, autonomyMeters, autonomyReport, d1MeterStore, type AutonomyMeters, type AutonomyReport } from "./autonomy.js";
 
 // The rate limit counters (ADR 0023): one Durable Object per org, and one per unauthenticated address.
-export { RateLimitCounter } from "@admetos/sdk/ratelimit";
+export { RateLimitCounter } from "./rate-counter.js";
 // Held calls waiting for approval (ADR 0026): one Durable Object per handle.
 export { HeldCallStore } from "./waitpoint.js";
 export { OperationStore } from "./operations.js";
@@ -171,7 +171,7 @@ const runtimeFor = deploymentCache((env: Env) => {
       ...(env.JOURNAL && env.EVENTS_URL
         ? { events: httpCallEvents({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: sendEvent }) }
         : {}),
-      limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter(),
+      limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER, { weighted: true }) : memoryLimiter(),
       limits: limitsFor(env.RATE_LIMITS),
       taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),
       log: (entry) => log.info("gateway", entry),

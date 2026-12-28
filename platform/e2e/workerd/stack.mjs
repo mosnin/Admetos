@@ -165,6 +165,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare,
     await seed(await db("accounts"), sqlite);
     return {
       db, unexpected, health: observer.health, dispose: () => mf.dispose(),
+      quota: secondary => mf.getDurableObjectNamespace("RATE_LIMITER", secondary ? replica.name : mcp.name),
       keyIssuer: async mode => {
         const version = versions.find(w => w.name === "key-issuer-" + mode);
         if (!version) throw Error("Key comparison requires its own local fixture");

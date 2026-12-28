@@ -156,6 +156,15 @@ Review the HTML, JavaScript and artifact changes together. Run `pnpm mcp:view` a
 
 If a renderer fails, set `MCP_SEARCH_VIEW` to `off`, deploy and refresh the host's tool cache. Old UI resource URIs will stop resolving. A host can retain prior results, so follow ordinary incident and revocation procedures for data disclosures. The view has no independent session to revoke.
 
+## Rate counter rollout
+
+Use the [persistent admission rule](../specs/mcp-gateway.md#persistent-balances). Keep the original `RATE_LIMITER` binding, class `RateLimitCounter`, SQLite migration `v1` and namespace identity for all replicas in one environment. No D1 or new Durable Object migration is required for this change. Keep staging separate. Run `pnpm mcp:verify:quota` and `pnpm mcp:workerd` before a canary.
+
+1. The old process kept no transferable balances. To preserve a strict burst boundary, drain entry traffic for a full configured window after the last old admission, or keep a separate edge limit in force across the transition. A hot upgrade alone can permit an extra burst.
+2. Deploy the new counter with the gateway. An old gateway can still submit a single charge to the upgraded counter. A new gateway rejects unaffirmed charges from an old counter. Watch 503s, 429s, latency, storage writes, object saturation and overdue cleanup. Never retry a failed counter call as an unweighted admission.
+3. With a disposable staging principal and cap seven, race three-unit charges across two replicas. Two should fit and a one-unit charge should still succeed. Check the other principal and shared workspace cap. Repeat with a stopped and resumed counter before refill.
+4. Keep the persistent counter, namespace and table when backing out a client change. A return to the ephemeral counter ignores previously spent balances. Drain for a full window or retain equivalent edge limits before that rollback. Revalidate storage permissions and the cleanup alarm on every revision.
+
 ## Staging drills
 
 Use a disposable workspace and synthetic records. Keep approvals and external providers in a stage with no delivery to real recipients.

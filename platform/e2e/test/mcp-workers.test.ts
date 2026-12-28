@@ -2,6 +2,7 @@ import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import { createHash } from "node:crypto";
 import { oauthHost } from "../workerd/oauth.js";
 import { expect, it } from "vitest";
+import { durableObjectLimiter } from "@admetos/sdk/ratelimit";
 import { d1McpCommands } from "@admetos/sdk/mcp-commands";
 import { compareMcpReceipts, verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
@@ -287,6 +288,18 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(audit.results).toMatchObject([{ app: "drive", tool: "create_folder", principal_kind: "person" }]);
     expect(JSON.stringify(audit.results)).not.toMatch(/Unavailable|workerd-intent-|Local fixture|amk_/);
     expect(stack.unexpected).toEqual([]);
+    // A dedicated synthetic bucket, shared between both actual bindings.
+    const quota = await Promise.all([false, true].map(async second =>
+      durableObjectLimiter(await stack.quota(second), { weighted: true, timeoutMs: 5000 })));
+    const scope = "org:quota-fixture";
+    const caps = [7, 11].map((max, index) => ({ key: "quota-" + index, max, windowSeconds: 3600 }));
+    const rush = await Promise.all(Array.from({ length: 40 }, (_, i) => quota[i % 2]!.takeUnits!(scope, caps, 3)));
+    expect(rush.filter(x => x.ok)).toHaveLength(2);
+    expect((await quota[0]!.take(scope, caps)).ok).toBe(true);
+    expect(await quota[1]!.take(scope, caps)).toMatchObject({ ok: false, key: caps[0]!.key });
+    const peer = [{ ...caps[0]!, key: "quota-peer" }, caps[1]!];
+    expect((await quota[1]!.takeUnits!(scope, peer, 4)).ok).toBe(true);
+    expect(await quota[0]!.take(scope, peer)).toMatchObject({ ok: false, key: caps[1]!.key });
     const report = await stack.health();
     expect(report.events["mcp.policy_unavailable"]).toBeGreaterThanOrEqual(1);
     expect(report.operations[0]).toMatchObject({ operation: "all", principals: {
@@ -301,7 +314,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

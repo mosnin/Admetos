@@ -12,6 +12,7 @@ export declare function start(input: {
   decide(token: string, request: PolicyRequest): Promise<PolicyDecision | undefined>;
 }): Promise<{
   db(name: string): Promise<D1Database>;
+  quota(secondary: boolean): Promise<import("@admetos/sdk/ratelimit").CounterNamespace>;
   send(name: string, url: string, options?: RequestInit): Promise<Response>;
   keyIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
   privateIssuer(mode: "read" | "compare"): Promise<typeof fetch>;
