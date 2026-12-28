@@ -59,8 +59,5 @@
     "@admetos/sdk": "workspace:*",
     "jose": "^6.3.0",
     "zod": "^4.6.7"
-  },
-  "devDependencies": {
-    "@types/node": "^22.20.7"
   }
 }
