@@ -19,7 +19,7 @@ export const templateFiles = (template: "read" | "notes") => {
   const source = ["src/contract.ts", "src/server.ts", "src/smoke.ts", "manifest.mjs", "README.md"];
   if (!reader) source.push(
     "src/owner.ts", "src/client.ts", "src/agent.ts", "src/graph.ts", "src/worker.ts", "src/web.ts",
-    "src/local-web.ts", "src/local.ts", "dev.mjs", "owners.mjs", "ranges.mjs", "agent-demo.mjs",
+    "src/local-web.ts", "src/local.ts", "src/checks.ts", "dev.mjs", "owners.mjs", "ranges.mjs", "agent-demo.mjs",
     "graph-demo.mjs", "worker-demo.mjs", "web-demo.mjs", "src/mailbox.ts", "inbox-demo.mjs", "webhook-demo.mjs",
   );
   return source.map(file => template + "/" + file);

@@ -903,7 +903,7 @@ The [revised Node 22](evidence/starter-after-node22.json) and [Node 24](evidence
 | `weather-status` · one read | 8 · 17,433 | 16 · 6,280,207 | 6,262,774 |
 | `team-log` · notebook | 25 · 121,549 | 33 · 6,384,348 | 6,262,799 |
 
-These builds predate the [webhook setup](registration.md) example. The current generator plans 16 portable files for a read and 34 for a notebook. Check the plan's own byte counts and digest for each new release.
+These builds predate the [webhook setup](registration.md) example. The 0.9 series planned 16 portable files for a read and 34 for a notebook. The 0.10 series adds `src/checks.ts` to the notebook, bringing its total to 35. Check the plan's own byte counts and digest for each new release.
 
 The six archives with their notice used 6,259,492 bytes per portable project. The original columns exclude the lock produced later by `npm install`. The portable totals include a lock. Each app’s public manifest and private contract matched its original build byte for byte across both locations and both runtimes. A change to an archive, notice or generated file can change the totals and plan digest in another kit.
 
