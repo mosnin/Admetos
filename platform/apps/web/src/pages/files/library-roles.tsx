@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { FileLibraryRole, libraryCapabilities, type LibraryMemberRole } from "@admetos/contracts";
+import type { FileLibraryRole, LibraryMemberRole } from "@admetos/contracts";
+import { libraryRoles, libraryCapabilities } from "./team-rights";
 import type { Member } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
@@ -41,7 +42,7 @@ function RoleComparison({ highlight }: { highlight?: string }) {
           </tr>
         </thead>
         <tbody>
-          {FileLibraryRole.options.map((role) => {
+          {libraryRoles.map((role) => {
             const caps = libraryCapabilities(role);
             return (
               <tr key={role} data-selected={highlight === role}>
@@ -58,7 +59,7 @@ function RoleComparison({ highlight }: { highlight?: string }) {
         </tbody>
       </table>
       <dl>
-        {FileLibraryRole.options.map((role, i) => (
+        {libraryRoles.map((role, i) => (
           <div key={role} data-selected={role === highlight}>
             <dt>{names[role]}</dt>
             <dd>{i === 0 ? "View and open files" : duties[i - 1]?.[2]}</dd>
@@ -138,13 +139,14 @@ function Members({ team, people, refresh }: { team: string; people: Member[]; re
                       aria-label={"Role for " + person?.name}
                       value={current ? role : row.role}
                       onChange={(e) => {
-                        const next = FileLibraryRole.parse(e.target.value);
+                        const next = libraryRoles.find((r) => r === e.target.value);
+                        if (!next) return;
                         say("");
                         tell("");
                         set(next === row.role ? undefined : { before: row, next, name: person!.name });
                       }}
                     >
-                      {FileLibraryRole.options.map((r) => (
+                      {libraryRoles.map((r) => (
                         <option key={r} value={r}>
                           {names[r]}
                         </option>
