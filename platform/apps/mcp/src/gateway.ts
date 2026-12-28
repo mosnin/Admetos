@@ -83,7 +83,7 @@ import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
-import { DIRECTORY_LIMITS, listingCache, loadDirectory, observePage, type AppListing, type MeasuredListing } from "./catalog.js";
+import { DIRECTORY_LIMITS, boundedCache, listingCache, loadDirectory, observePage, type AppListing, type MeasuredListing } from "./catalog.js";
 import { carriesBearer, productReply } from "./privacy.js";
 import { rank, summary, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
@@ -294,9 +294,6 @@ export interface GatewayDeps {
 export const SESSION_CACHE_MS = 30_000;
 /** A downstream token is not reused in its last this many ms, so it never expires on the wire. */
 const SESSION_EXPIRY_MARGIN_MS = 30_000;
-/** Sessions held per isolate; the oldest goes first. */
-const MAX_SESSIONS = 1000;
-
 /** The JSON-RPC error code of a refusal for rate (implementation-defined server error range). */
 export const RATE_LIMITED = -32029;
 /** The JSON-RPC error code of a call the policy decision point denied. */
@@ -350,7 +347,9 @@ export function createGateway(deps: GatewayDeps) {
   const lists = listingCache();
   const sessionCacheMs = deps.sessionCacheMs ?? SESSION_CACHE_MS;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
-  const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
+  const sessions = boundedCache<{ session: DownstreamSession; scope: string; secret: string }>(
+    value => value.session.retainedBytes + new TextEncoder().encode(value.scope + value.secret).length,
+  );
   const limiter = deps.limiter ?? memoryLimiter({ now });
   const decisions = decisionCache({ now });
   const taint = deps.taint ?? memoryTaintLabels({ now });
@@ -528,9 +527,9 @@ export function createGateway(deps: GatewayDeps) {
    * gateway holds for this call before it leaves here (ADR 0075), exactly as a
    * tool's own answer is.
    */
-  async function openScrubbed(app: CatalogApp, secret: string, token: string, signal: AbortSignal): Promise<DownstreamSession> {
+  async function openScrubbed(app: CatalogApp, secret: string, token: string, signal: AbortSignal, expires: number): Promise<DownstreamSession> {
     try {
-      return await openSession(downstreamFetch, app.mcp, secret, signal);
+      return await openSession(downstreamFetch, app.mcp, secret, signal, () => now() < expires);
     } catch (err) {
       if (!(err instanceof RpcError)) throw err;
       const { message, data } = productReply({ message: err.message, data: err.data }, [secret, token]).value;
@@ -541,19 +540,18 @@ export function createGateway(deps: GatewayDeps) {
   async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
     const key = sessionCacheMs > 0 ? await sessionKey(token, app) : "";
     if (key) {
-      const hit = sessions.get(key);
-      if (hit && !fresh && hit.expires > now()) return { session: hit.session, scope: hit.scope, reused: true, secret: hit.secret };
+      const hit = sessions.get(key, now());
+      if (hit && !fresh) return { session: hit.session, scope: hit.scope, reused: true, secret: hit.secret };
       sessions.delete(key);
     }
     const started = now();
     const downstream = await deps.accounts.exchange(token, app.id, signal, app);
-    const session = await openScrubbed(app, downstream.access_token, token, signal);
+    const expires = downstream.expires_in === undefined ? Infinity : started + downstream.expires_in * 1000;
+    const session = await openScrubbed(app, downstream.access_token, token, signal, expires);
     if (key) {
-      const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
-      const keep = Math.min(sessionCacheMs, lifetime) - (now() - started);
-      if (keep > 0) {
-        if (sessions.size >= MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
-        sessions.set(key, { expires: now() + keep, session, scope: downstream.scope, secret: downstream.access_token });
+      const keepUntil = Math.min(started + sessionCacheMs, expires - SESSION_EXPIRY_MARGIN_MS);
+      if (keepUntil > now()) {
+        sessions.set(key, keepUntil, { session, scope: downstream.scope, secret: downstream.access_token });
       }
     }
     return { session, scope: downstream.scope, reused: false, secret: downstream.access_token };
@@ -1372,7 +1370,8 @@ export function createGateway(deps: GatewayDeps) {
     try {
       const downstream = await deps.accounts.exchange(token, app.id, opening, app);
       downstreamSecret = downstream.access_token;
-      session = await openScrubbed(app, downstreamSecret, token, opening);
+      const expires = downstream.expires_in === undefined ? Infinity : start + downstream.expires_in * 1000;
+      session = await openScrubbed(app, downstreamSecret, token, opening, expires);
       listing = await readListing(session, downstream.scope, opening, [downstreamSecret, token]);
       if (downstream.expires_in !== undefined && now() - start >= downstream.expires_in * 1000) {
         throw new DownstreamError("grant expired");
@@ -2332,6 +2331,7 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function route(req: Request): Promise<Response> {
+    sessions.sweep(now());
     const url = new URL(req.url);
     const segments = url.pathname.split("/").filter(Boolean);
     if (segments[1] === "approvals" && Slug.safeParse(segments[0]).success) {

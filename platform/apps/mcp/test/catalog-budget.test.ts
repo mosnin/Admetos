@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DIRECTORY_LIMITS, listingCache, loadDirectory, type MeasuredListing } from "../src/catalog.js";
+import { DIRECTORY_LIMITS, boundedCache, listingCache, loadDirectory, type MeasuredListing } from "../src/catalog.js";
 
 const page = (n: number, bytes = 120): MeasuredListing => ({
   bytes, complete: true, tools: [{ name: "read" + n }], ends: [1],
@@ -48,6 +48,26 @@ describe("Workspace discovery budgets", () => {
       const result = await loadDirectory([0], signal, async id => ({ ...page(id), tools: Array(size) }));
       expect(Boolean(result)).toBe(size === tools);
     }
+  });
+
+  it("evicts expired credentials on unrelated traffic and excludes unbounded values", () => {
+    const pool = boundedCache<number>(n => n);
+    const max = DIRECTORY_LIMITS.cacheBytes;
+    pool.set("old", 10, 15);
+    pool.set("hot", 50, 200);
+    pool.set("new", 1, 3);
+    expect(pool.get("unrelated", 10)).toBeUndefined();
+    // Moving a test clock back cannot restore swept generations.
+    expect(pool.get("old", 1)).toBeUndefined();
+    expect(pool.get("new", 0)).toBeUndefined();
+    expect(pool.get("hot", 10)).toBe(200);
+    for (const n of [max, -2, NaN, 1.2, Infinity]) {
+      pool.set("x", 80, n);
+      expect(pool.get("x", 10)).toBeUndefined();
+      expect(pool.get("hot", 10)).toBe(200);
+    }
+    pool.sweep(50);
+    expect(pool.get("hot", 10)).toBeUndefined();
   });
 
   it("accounts replacements, UTF-8 keys, expiry and an entry bound in the listing cache", () => {

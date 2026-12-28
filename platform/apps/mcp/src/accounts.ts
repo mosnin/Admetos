@@ -1,6 +1,7 @@
 import { ACCESS_TOKEN_TYPE, AppId, Sha256Ref, EVENTS_AUDIENCE, MCP_ACCESS_KEY_GRANT, TOKEN_EXCHANGE_GRANT, ToolPolicyDeclaration } from "@admetos/contracts";
 import { exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
 import { requestServiceJson } from "@admetos/sdk/http";
+import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import { gatewayGrant } from "./service-token.js";
 import type { Accounts, CatalogApp } from "./gateway.js";
 
@@ -66,7 +67,7 @@ function isCatalogApp(v: unknown): v is CatalogApp {
     Sha256Ref.safeParse(a.installationBinding).success &&
     typeof a.name === "string" &&
     typeof a.mcp === "string" &&
-    a.mcp.startsWith("https://") &&
+    checkWebhookEndpoint(a.mcp).ok &&
     Array.isArray(a.scopes) && a.scopes.length > 0 &&
     a.scopes.every((s) => typeof s === "string" && /^[\x21\x23-\x5b\x5d-\x7e]+$/.test(s))
   );
@@ -78,7 +79,12 @@ function isCatalogApp(v: unknown): v is CatalogApp {
  */
 function toolDeclarations(raw: unknown): ToolPolicyDeclaration[] {
   if (!Array.isArray(raw)) return [];
+  const names = new Set<string>();
   return raw.flatMap((t) => {
+    if (typeof t?.name === "string") {
+      if (names.has(t.name)) throw new TokenRequestError("invalid_response");
+      names.add(t.name);
+    }
     const parsed = ToolPolicyDeclaration.safeParse(t);
     return parsed.success ? [parsed.data] : [];
   });

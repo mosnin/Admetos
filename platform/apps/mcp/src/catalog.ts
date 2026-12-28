@@ -45,10 +45,15 @@ export interface MeasuredListing extends AppListing {
   bytes: number;
 }
 
-/** Retain at most one listing per key. Concurrent loads can finish in either order. */
-export function listingCache() {
-  const entries = new Map<string, { expires: number; listing: MeasuredListing; size: number }>();
+/**
+ * Separate per-isolate budgets for listings and sessions. Account the key
+ * and retained variable data, not VM object overhead. Sweep idle lifetimes
+ * on demand so a new token cannot keep old credentials alive in the pool.
+ */
+export function boundedCache<T>(sizeOf: (value: T) => number | undefined) {
+  const entries = new Map<string, { expires: number; value: T; size: number }>();
   let bytes = 0;
+  let nextSweep = Infinity;
   function remove(key: string) {
     const entry = entries.get(key);
     if (entry) {
@@ -56,24 +61,38 @@ export function listingCache() {
       entries.delete(key);
     }
   }
+  function sweep(now: number) {
+    if (now < nextSweep) return;
+    nextSweep = Infinity;
+    for (const [key, entry] of entries) {
+      if (entry.expires <= now) remove(key);
+      else nextSweep = Math.min(nextSweep, entry.expires);
+    }
+  }
   return {
+    delete: remove, sweep,
     get(key: string, now: number) {
-      const entry = entries.get(key);
-      if (!entry || entry.expires > now) return entry?.listing;
-      remove(key);
-      return undefined;
+      sweep(now);
+      return entries.get(key)?.value;
     },
-    set(key: string, expires: number, listing: MeasuredListing) {
-      const size = listing.bytes + new TextEncoder().encode(key).length;
+    set(key: string, expires: number, value: T) {
+      const weight = sizeOf(value);
       remove(key);
-      if (!listing.complete || size > DIRECTORY_LIMITS.cacheBytes) return;
+      if (weight === undefined || !Number.isSafeInteger(weight) || weight < 0 || !Number.isFinite(expires)) return;
+      const size = weight + new TextEncoder().encode(key).length;
+      if (size > DIRECTORY_LIMITS.cacheBytes) return;
       while (entries.size >= 1_000 || bytes + size > DIRECTORY_LIMITS.cacheBytes) {
         remove(entries.keys().next().value!);
       }
-      entries.set(key, { expires, listing, size });
+      entries.set(key, { expires, value, size });
+      nextSweep = Math.min(nextSweep, expires);
       bytes += size;
     },
   };
+}
+
+export function listingCache() {
+  return boundedCache<MeasuredListing>(listing => listing.complete ? listing.bytes : undefined);
 }
 
 /** Preserve input order across lanes. Never present a cut-off traversal as a complete workspace. */

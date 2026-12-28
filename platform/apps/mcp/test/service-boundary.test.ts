@@ -18,6 +18,9 @@ describe("Accounts service boundary", () => {
     for (const change of [
       { org: { ...caller, slug: "other" } }, { org: { ...caller, id: "org_other001" } }, { org: null },
       { apps: [{ ...item, catalogBinding: undefined }] }, { apps: [{ ...item, installationBinding: null }] },
+      { apps: [{ ...item, mcp: "https://reader@operate.test/mcp" }] },
+      { apps: [{ ...item, mcp: "https://operate.test/mcp#other" }] },
+      { apps: [{ ...item, tools: [{ name: "read", effect: "read" }, { name: "read", effect: "external" }] }] },
       { error: "invalid_grant" }, { apps: [item, { ...item, mcp: "https://different.test/mcp" }] },
     ]) await expect(read({ ...catalog, ...change })).rejects.toMatchObject({ code: "invalid_response" });
   });
