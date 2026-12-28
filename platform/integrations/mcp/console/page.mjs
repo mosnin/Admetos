@@ -265,6 +265,7 @@ const areas = new Map([
   ["0171", "Metadata query encoding"],
   ["0172", "OAuth approval checks"],
   ["0173", "Reversible safety limits"],
+  ["0174", "Product bindings"],
 ]);
 options("area", areas);
 function decisions() {

@@ -176,6 +176,8 @@ The deployed enterprise gateway also requires [operator-reviewed tool definition
 
 The [scope prefilter](../adr/0107-mcp-sparse.md) skips impossible rows before decoding full policies. Only eligible apps can determine a public cursor.
 
+For a selection pinned to an installation, Accounts recomputes the binding on each authorization. It can reuse [immutable public declarations](../adr/0174-mcp-binding.md) and their ordered JSON after exact comparison against both live source strings. The product ID, destination, protocol, effective installation scopes and agent scopes enter every fresh digest. Actual membership, consent, policy, spend limits and revocation still require their normal live checks.
+
 Accounts serves `GET /mcp/apps?access=1&page=1` with a gateway bearer. A response contains `org`, `accessVersion: 1`, `page: 1`, `apps` and an optional `next` slug. Supply it as `after`. The page flag selects a cursor protocol. It stays at 1 on every page. A page carries at most 24 eligible apps and 3 MiB of entries. For one app, use `/mcp/apps?access=1&app=drive` without the page flag. Each app has an id, display name, endpoint, effective scopes, optional protocol version and visible installed declarations. The catalog is private. An inactive subject gets `401 invalid_token`.
 
 Accounts filters current membership, OAuth consent or key state, agent grants, the installation and the [applicable permission levels](mcp-permissions.md). A compatibility reader omitting `access=1` cannot see restricted or typed products. An enterprise gateway refuses a missing or unexpected access version. Catalog visibility does not prove that a product currently accepts a record or even a particular tool.

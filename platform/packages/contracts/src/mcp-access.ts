@@ -5,6 +5,7 @@ import { mcpDigest } from "./mcp-digest.js";
 import { McpFixedReadInputs, McpFixedReadProof, mcpReadInputNames } from "./mcp-read-inputs.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION, federatedToolName } from "./mcp.js";
 import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { canonicalRecord } from "./canonical-record.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
 /**
@@ -150,18 +151,58 @@ export interface McpProduct {
   agentScopes?: readonly string[];
 }
 
+// Entries live exactly as long as their owned declaration arrays. Never
+// associate an encoding with a caller-supplied key or a tenant object.
+const publicBindings = new WeakMap<ToolPolicyDeclaration[], { maxBytes: number; text?: string }>();
+
+// Input is the parsed, validated declaration tree. Copy and seal in a
+// single walk. Spread creates own data properties even for special keys.
+function frozenDeclaration<T>(value: T): T {
+  if (!value || typeof value !== "object") return value;
+  if (Array.isArray(value)) {
+    const copy = [...value];
+    for (let i = 0; i < copy.length; i++) copy[i] = frozenDeclaration(copy[i]);
+    return Object.freeze(copy) as T;
+  }
+  const copy = { ...value };
+  for (const key of Object.keys(copy) as (keyof T)[]) copy[key] = frozenDeclaration(copy[key]);
+  return Object.freeze(copy);
+}
+
+/** For validated, public JSON declarations only. Copy in registration
+ * order. A shallow freeze of the input would still leave nested fields
+ * writable through aliases. No caller can provide the encoded fragment.
+ * An optional encoding costs at most maxBytes at two bytes per code unit. */
+export function prepareMcpBindingTools(tools: readonly ToolPolicyDeclaration[], maxBytes: number) {
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("Invalid binding budget");
+  const owned = frozenDeclaration(tools) as ToolPolicyDeclaration[];
+  if (maxBytes) publicBindings.set(owned, { maxBytes });
+  return owned;
+}
+
+function bindingTools(tools: ToolPolicyDeclaration[]) {
+  const entry = publicBindings.get(tools);
+  if (entry?.text !== undefined) return entry.text;
+  const text = canonicalJson([...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  if (entry) {
+    if (2 * text.length <= entry.maxBytes) entry.text = text;
+    else publicBindings.delete(tools);
+  }
+  return text;
+}
+
 /** Bind what the administrator saw, including where the token is sent.
  * A changed URL, effective declaration or installation scope requires review.
  * The caller's narrower scope set is NOT included in this fingerprint. */
 export async function mcpBinding(product: McpProduct): Promise<string> {
-  const stable = canonicalJson({
+  const stable = canonicalRecord({
     id: product.id,
     url: product.mcp,
     protocolVersion: product.protocolVersion,
     scopes: [...product.scopes].sort(),
     agentScopes: [...(product.agentScopes ?? [])].sort(),
-    tools: [...product.tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
-  });
+    tools: product.tools,
+  }, (value, key) => key === "tools" ? bindingTools(value as ToolPolicyDeclaration[]) : canonicalJson(value));
   const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(stable)));
   return "sha256:" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }

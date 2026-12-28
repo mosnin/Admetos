@@ -52,6 +52,8 @@
     "mcp:bench:effects": "MCP_EFFECT_BENCH=1 pnpm --filter @admetos/mcp exec vitest run test/directory.test.ts -t 'counts effect' --reporter=verbose --silent=false",
     "mcp:bench:windows": "MCP_WINDOWS_BENCH=1 pnpm --filter @admetos/mcp exec vitest run test/directory.test.ts -t 'compares ranked windows' --reporter=verbose --silent=false",
     "mcp:bench:native": "MCP_NATIVE_BENCH=1 pnpm --filter @admetos/mcp exec vitest run test/directory.test.ts -t 'counts native' --reporter=verbose --silent=false",
+    "mcp:bench:bindings:report": "node apps/accounts/bench/bindings.mjs",
+    "mcp:bench:bindings": "MCP_BINDING_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-binding.test.ts --reporter=verbose --silent=false",
     "mcp:bench:declarations": "MCP_DECLARATION_BENCH=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'reuses only complete' --silent=false --reporter=verbose",
     "mcp:bench:deployment": "MCP_DEPLOY_BENCH=1 pnpm --filter @admetos/mcp exec vitest run test/deployment.test.ts --reporter=verbose --silent=false",
     "mcp:bench:batch": "MCP_LIST_BENCH=1 pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts -t 'counts signing lookups' --reporter=verbose --silent=false",

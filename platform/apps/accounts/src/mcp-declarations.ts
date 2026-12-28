@@ -1,5 +1,5 @@
 import {
-  MCP_STATELESS_VERSION, McpDestination, effectiveTools, type Scope, type ToolPolicyDeclaration,
+  MCP_STATELESS_VERSION, McpDestination, effectiveTools, prepareMcpBindingTools, type Scope, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { machineScopes, pinned } from "./installations.js";
@@ -28,9 +28,10 @@ function freeze<T>(value: T): T {
  * Cache keys are generated from validated fields. Both on admission and
  * lookup they must equal the strings just read from the database. Never
  * retain unknown metadata, a partial pin or a previous installation.
- * Keep at most 32 products, 2,048 tools and 1 MiB of string payload
+ * Keep at most 32 products, 2,048 tools and 1 MiB of comparison text.
+ * The optional, lazy binding text costs at most another half budget
  * charged at two bytes per UTF-16 code unit per isolate. */
-export function declarationReader(budget = 1024 * 1024) {
+export function declarationReader(budget = 1024 * 1024, prepareBindings = true) {
   const entries = new Map<string, Entry>();
   let bytes = 0;
   let count = 0;
@@ -67,6 +68,7 @@ export function declarationReader(budget = 1024 * 1024) {
     if (!matches) return value;
     const registration = JSON.stringify({ admetos: meta });
     if (registration !== metadata) return value;
+    if (prepareBindings) value.tools = prepareMcpBindingTools(value.tools, charge / 2);
     if (cached) drop(appId);
     while (entries.size >= 32 || bytes + charge > budget || count + current.length > 2048) {
       drop(entries.keys().next().value!);

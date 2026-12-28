@@ -202,6 +202,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D649–D655](adr/0171-mcp-schema-v2.md) | How can a growing schema still be compared in one bounded statement? | [Comparison](runbooks/mcp.md#database-comparison) and [local results](testing/mcp-evidence.md#schema-query-version-2) |
 | [D656–D663](adr/0172-mcp-approval-work.md) | When can two OAuth limits share a single verified document? | [First sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in) and [measurements](testing/mcp-evidence.md#oauth-approval-work) |
 | [D664–D683](adr/0173-mcp-safety.md) | How can a user or manager stop new access and keep every saved setting? | [Review](specs/mcp-permissions.md#pause-or-limit-access), [rollout](runbooks/mcp.md#safety-limit-rollout) and [checks](testing/mcp-evidence.md#safety-limits) |
+| [D684–D694](adr/0174-mcp-binding.md) | How do repeated access checks reuse public declarations and still catch every installation change? | [Catalog](specs/mcp-gateway.md#catalog) and [issuer timing](testing/mcp-evidence.md#repeated-installation-bindings) |
 
 ## Limits that affect a rollout
 

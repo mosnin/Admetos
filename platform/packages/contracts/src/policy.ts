@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalRecord } from "./canonical-record.js";
 import { TeamId, TeamIds } from "./teams.js";
 import { Scope } from "./scopes.js";
 import { Slug } from "./ids.js";
@@ -476,10 +477,7 @@ export function canonicalJson(value: unknown): string {
     return s === undefined ? "null" : s;
   }
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined && typeof v !== "function" && typeof v !== "symbol")
-    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(",")}}`;
+  return canonicalRecord(value, canonicalJson);
 }
 
 /** A tool's name inside its app, as `tools/list` gives it. */

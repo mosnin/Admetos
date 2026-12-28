@@ -1480,3 +1480,20 @@ As a cross-check, split the 16 cases by process and within-block order. Each of 
 - The migration check passed 14 cases. The local schema comparison matched all 11 databases, 84 migrations and 452 explicit objects. The contract after 0031 is `sha256:3d325c75dfd0968cd5df6c021e08ea4f1d77ac84baeaaf1b0eb02a979edaec36`.
 
 This evidence establishes behavior on the tested builds and local stores. It makes no claim of instantaneous revocation of previously signed actions or product credentials.
+
+### Repeated installation bindings
+
+[ADR 0174](../adr/0174-mcp-binding.md) retains only the ordered JSON for an immutable, byte-matched public declaration array. The [contract tests](../../packages/contracts/test/mcp-binding.test.ts) compare 16,384 field subsets in forward and reverse insertion order with the earlier encoder, one pre-change fingerprint and 64 combinations of installation edits. They also count encodings and digests at the exact retention threshold. Two warm readers with different grants are exercised in [Accounts](../../apps/accounts/test/mcp-declarations.test.ts). The [end-to-end fixture](../../e2e/test/mcp-binding.test.ts) checks all 125 tools, four products of 500 tools and a fifth that forces eviction. The owner sees seven products. Messaging requires an agent.
+
+Run `pnpm mcp:bench:bindings:report` to replay [the measurements](mcp-binding-trials.json). For a new local series use `for i in 0 1 2 3; do MCP_BINDING_OFFSET=$i pnpm mcp:bench:bindings; done`. Each process rotates both fixture and phase order. Each cell discards 12 warmups and records 96 pairs in alternating order. The ordinary path runs the same canonical encoder and previous declaration reader with preparation disabled. The prepared path allows the new fragment. The table gives nearest ranks on 384 pairs per row in integer microseconds on Node 24.22.3.
+
+| After registration parsing and binding on a previous request | Extra text bytes charged | p50 ordinary / prepared | p95 ordinary / prepared | p99 ordinary / prepared | Prepared faster |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All eight apps | 47,196 | 1,135 / 728 | 2,173 / 1,511 | 4,234 / 3,655 | 364 |
+| Connections | 25,060 | 286 / 117 | 524 / 197 | 773 / 393 | 375 |
+| Research | 3,660 | 124 / 88 | 233 / 173 | 763 / 697 | 342 |
+| 2,000 tools | 503,144 | 5,128 / 735 | 10,220 / 1,574 | 16,156 / 2,796 | 383 |
+
+The `warm` phase repeats registration equality, assembly of the live installation and owner policy checks for up to 32 named tools per app. `policy` uses assembled products, `cold` uses a new reader, and `parse` omits the binding on that first request. No SQL, inter-service RPC, token signing, network or product query is timed. Cold p50 rose from 2,610 to 2,661 µs for all eight and cold p99 rose from 53,387 to 64,313 µs in the large case. Total parse time increased in all four fixtures.
+
+Let `S` be summed warm savings and `C` the larger of the two summed cold penalties with and without a binding. For the same sample count, the smallest nonnegative integer `h` with `h × S > C` was one in each pooled fixture. A separate finite decision replay split costs by fixture, first operation, process and pair order. Across these 64 positions the new path used less summed time in 30 with zero repeats, 60 with one, 62 with two, 62 with four, 63 with 16 and 64 with 64. These are measured costs under a chosen mix. There is no guaranteed break-even count on production traffic.
