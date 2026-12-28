@@ -1,6 +1,6 @@
 import * as z from "zod";
 import {
-  ApprovalHandle, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
+  ApprovalHandle, ApprovalObservation, MCP_APPROVAL_META, CatalogSelection, CatalogObservation, CLIENT_TOOL_NAME, ETAG_META, MCP_CATALOG_META, MCP_TOOL_ERROR_META, IDEMPOTENCY_META, INDETERMINATE_META,
   IndeterminateCall, JOURNAL_META, JournalId, MANDATE_META, MCP_ORIGIN, MCP_PROTOCOL_VERSIONS,
   MandateId, OperationKey, RecordHold, PENDING_APPROVAL_META, PendingApproval, PolicyReason, Sha256Ref, Slug,
   MCP_QUALIFIED_META, QUALIFIED_CALL_PREFIX, QualifiedCallV1, QualifiedToolName,
@@ -62,7 +62,7 @@ const HeldView = z.object({
 });
 export type ApprovalState = z.infer<typeof HeldView>;
 
-/** A completed approval's HTTP view can be the bare tool output without labels. Do not ingest it. */
+/** An unrecognized observation is withheld. Never ingest a tool result through a status read. */
 export type ApprovalStatus = { kind: "approval"; state: ApprovalState } | { kind: "result_withheld" };
 
 const Content = z.array(z.looseObject({ type: z.string() }));
@@ -172,7 +172,9 @@ async function outcome(
   if (MCP_TOOL_ERROR_META in meta && !detail) invalid();
   const value = result.isError ? detail : result.structuredContent;
   const pending = meta[PENDING_APPROVAL_META], uncertain = meta[INDETERMINATE_META];
+  const observation = meta[MCP_APPROVAL_META];
   if (pending !== undefined || uncertain !== undefined) {
+    if (observation !== undefined) invalid();
     if (!result.isError || (pending !== undefined && uncertain !== undefined)) invalid();
     if (pending === true) {
       const data = read(PendingApproval, value);
@@ -186,8 +188,14 @@ async function outcome(
     if (name !== "admetos_approval" && (call.tool !== name || call.argumentsHash !== await argumentsHash(args))) invalid();
     return { kind: "indeterminate", reason: "gateway", call, traceId: call.traceId, ...labels };
   }
-  if (name === "admetos_approval" && isObject(value) && value.id === args.id && !labels.untrusted) {
-    return { kind: "approval", state: read(HeldView, value) };
+  if (name === "admetos_approval") {
+    if (observation !== undefined) {
+      const state = read(HeldView, value);
+      if (observation !== 1 || state.id !== args.id || labels.untrusted) invalid();
+      return { kind: "approval", state };
+    }
+    // An unmarked status-shaped answer from an older server cannot prove a run or an approval.
+    if (!labels.untrusted && isObject(value) && value.id === args.id && HeldView.safeParse(value).success) invalid();
   }
   if (result.isError) {
     const raw = isObject(value) && isObject(value.error) ? value.error.code : undefined;
@@ -371,11 +379,12 @@ export async function connectGateway(options: GatewayOptions, init: CallOptions 
     },
     async approval(id, call = {}) {
       const handle = checked(ApprovalHandle, id);
-      const data = await requestJson(opts, { ...common(call), url: base + "/approvals/" + handle, operation: "approval" });
-      const state = HeldView.safeParse(data);
-      if (!state.success) return { kind: "result_withheld" };
-      if (state.data.id !== handle) invalid();
-      return { kind: "approval", state: state.data };
+      // The bare legacy address could answer with product data. Never fall back to it.
+      const data = await requestJson(opts, { ...common(call), url: base + "/approvals/" + handle + "/status", operation: "approval" });
+      const view = ApprovalObservation.safeParse(data);
+      if (!view.success) return { kind: "result_withheld" };
+      if (view.data.id !== handle) invalid();
+      return { kind: "approval", state: read(HeldView, view.data) };
     },
     async recordHold(id, call = {}) {
       const handle = checked(ApprovalHandle, id);

@@ -611,6 +611,43 @@ const normalized = [];
   await check("wrong status", usage, refusal, false, 409);
   await check("wrong action for denial", usage, { ...refusal, error: "hold_not_open" }, false, 409);
 }
+{
+  const example = (title, body, ok) => add("approval-observation.v1", contracts.ApprovalObservation, "observation " + title, body, ok);
+  const fields = {
+    observationVersion: 1, ...hold, tool: "warehouse_shipments.inspect",
+    argumentsHash: await argumentsHash({ order: "sample" }), traceId: "4".repeat(32),
+  };
+  const role = { count: 1, approvers: ["person"], role: "admin" };
+  const approvals = { given: 1, needed: [role] };
+  const pending = { ...fields, status: "pending", approvals: { ...approvals, given: 0 } };
+  const resultHash = await argumentsHash({ written: true });
+  example("pending", pending, true);
+  example("approved", { ...fields, status: "approved", approvals }, true);
+  for (const status of ["executed", "failed"]) {
+    example(status, { ...fields, status, resultHash, resultKept: status === "executed" }, true);
+  }
+  for (const status of [
+    "running", "interrupted", "denied", "expired", "policy_denied", "policy_changed",
+    "app_unavailable", "ended", "mismatch", "unknown", "unavailable",
+  ]) example(status, { ...fields, status }, true);
+  for (const [title, patch] of Object.entries({
+    future: { observationVersion: 2 }, receipt: { status: "committed" }, wrapper: { tool: "admetos_call" },
+    short: { tool: "a_x" }, path: { tool: "v1/warehouse_shipments.inspect" }, id: { id: "other" },
+    trace: { traceId: "0".repeat(32) }, hash: { argumentsHash: "unknown" }, deadline: { expiresAt: "tomorrow" },
+    private: { arguments: {} }, output: { structuredContent: {} }, note: { note: "example" },
+    identity: { approvals: { ...approvals, votes: [] } }, voters: { approvals: { ...approvals, given: 51 } },
+    empty: { approvals: { ...approvals, needed: [] } },
+    count: { approvals: { ...approvals, needed: [{ ...role, count: 0 }] } },
+    teams: { approvals: { ...approvals, needed: [{ ...role, team: "example" }] } },
+    role: { approvals: { ...approvals, needed: [{ ...role, role: "other" }] } },
+    finished: { status: "executed", resultKept: true, resultHash }, extra: { resultKept: false },
+  })) example("reject " + title, { ...pending, ...patch }, false);
+  example("reject missing approvals", { ...fields, status: "approved" }, false);
+  example("reject missing result hash", { ...fields, status: "executed", resultKept: false }, false);
+  example("reject missing retention flag", { ...fields, status: "failed", resultHash }, false);
+  example("reject app message", { ...fields, status: "denied", error_description: "example" }, false);
+  example("reject inferred result", { ...fields, status: "interrupted", resultHash, resultKept: true }, false);
+}
 const json = [];
 for (const [name, value] of [
   ...normalized,

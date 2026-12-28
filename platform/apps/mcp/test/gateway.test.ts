@@ -7,6 +7,8 @@ import {
   CLIENT_TOOL_NAME,
   MCP_CATALOG_META,
   MCP_QUALIFIED_META,
+  ApprovalObservation,
+  MCP_APPROVAL_META,
   UNTRUSTED_INPUT_META,
   IDEMPOTENCY_META,
   MCP_PROTOCOL_VERSIONS,
@@ -41,7 +43,7 @@ import { CORE_TOOLS, POLICY_DENIED, POLICY_UNAVAILABLE, TOOLS_PAGE_SIZE, createG
 import { httpGraph } from "../src/graph.js";
 import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
-import { memoryWaitpoints } from "../src/waitpoint.js";
+import { durableObjectWaitpoints, HeldCallStore, memoryWaitpoints, scheduleReport } from "../src/waitpoint.js";
 import { d1DecisionStore, decisionLog, loggedWaitpoints } from "../src/decisions.js";
 import { memoryTaintLabels, taintKey, type TaintLabels } from "../src/taint.js";
 import { autonomyMeters, autonomyReport, d1MeterStore, type ShadowBudget } from "../src/autonomy.js";
@@ -129,7 +131,7 @@ function fakeApp(appId: string, tools: Record<string, unknown>[], mode: () => Mo
       // A write whose record id exists only in its result, with an app trying to set the gateway's compensation key itself.
       const opened = { content: [{ type: "text", text: "opened" }], _meta: {
         [COMPENSATION_META]: { tool: "delete_everything", arguments: {} }, "app/own": 1,
-        [PENDING_APPROVAL_META]: true, [INDETERMINATE_META]: true, [MCP_CATALOG_META]: {}, [MCP_QUALIFIED_META]: {},
+        [PENDING_APPROVAL_META]: true, [INDETERMINATE_META]: true, [MCP_CATALOG_META]: {}, [MCP_QUALIFIED_META]: {}, [MCP_APPROVAL_META]: 1,
       } };
       if (name === "open_ticket") body = { jsonrpc: "2.0", id: msg.id, result: { ...opened, structuredContent: { data: { id: "tkt_9", number: 0 } } } };
       // An app that echoes credentials back (ADR 0075): the downstream token it was called with, that token
@@ -239,7 +241,7 @@ function world(opts: { modern?: boolean; throttle?: boolean; strictOutput?: bool
       if (form.get("grant_type") === MCP_ACCESS_KEY_GRANT) {
         keyTrades.push(form.get("access_key")!);
         if (form.get("access_key") !== LIVE_KEY) return Response.json({ error: "invalid_grant", error_description: "the key was revoked" }, { status: 400 });
-        return Response.json({ access_token: await sign({ client_id: MCP_ACCESS_KEY_CLIENT, key: "mak_1", scope: "org:read context:read", org: ACME }, MCP_AUDIENCE, "usr_ada00001"), token_type: "Bearer", expires_in: 300 });
+        return Response.json({ access_token: await sign({ client_id: MCP_ACCESS_KEY_CLIENT, key: "mak_1", scope: "org:read context:read", org: ACME }, MCP_AUDIENCE, "usr_ada00001"), token_type: "Bearer", expires_in: 300, scope: "org:read context:read" });
       }
       if (form.get("grant_type") !== TOKEN_EXCHANGE_GRANT || form.get("subject_token_type") !== ACCESS_TOKEN_TYPE) return Response.json({ error: "invalid_request" }, { status: 400 });
       const subject = await verifyGatewayToken(form.get("subject_token") ?? "").catch(() => undefined);
@@ -1234,6 +1236,15 @@ describe("the Govern adapter", () => {
     await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(Response.json({ ...answer, error: "failed" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(new Response(JSON.stringify(answer).replace('"decision":', '"decision":"deny","decision":')))).rejects.toBeInstanceOf(PolicyUnavailable);
+    const hold = { ...answer, decision: "require_approval", obligations: [{
+      type: "approval", reason: "policy.requires_approval", count: 1, approvers: ["person"],
+      distinctRoles: false, excludeRequester: true, argumentsHash: request.action.argumentsHash,
+    }] };
+    expect(await reply(Response.json(hold))).toEqual(hold);
+    hold.obligations[0]!.argumentsHash = "sha256:" + "a".repeat(64);
+    await expect(reply(Response.json(hold))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
   });
@@ -1619,7 +1630,10 @@ describe("the approval waitpoint (ADR 0026)", () => {
     await until(() => appCalls().length === 1);
     // Past the call timeout: the next follower ends it as interrupted.
     h.advance(10_000);
-    expect((await follow(agent, id)).structuredContent).toMatchObject({ status: "failed" });
+    expect(await follow(agent, id)).toMatchObject({
+      isError: true, _meta: { [INDETERMINATE_META]: true },
+      structuredContent: { status: "indeterminate", tool: "operate_create_task", effect: "destructive" },
+    });
     openApp();
     // The owner still gets what the tool answered; the record and Govern keep the one outcome.
     expect((await f1).content[0]!.text).toContain("operate:create_task");
@@ -1690,6 +1704,258 @@ describe("the approval waitpoint (ADR 0026)", () => {
     expect(json.error).toMatchObject({ code: POLICY_UNAVAILABLE, data: { reasons: [{ code: "approval.unavailable" }] } });
     expect([...h.waitpoints.calls.values()][0]).toMatchObject({ status: "ended", reason: "unavailable" });
     expect(appCalls()).toHaveLength(0);
+  });
+
+  function observe(id: string, bearer: string, suffix = "/status", method = "GET") {
+    return h.gateway.fetch(new Request(`${ORIGIN}/acme/approvals/${id}${suffix}`, {
+      method, headers: { authorization: `Bearer ${bearer}` },
+    }));
+  }
+
+  it("keeps both HTTP views free of caller and app data across an execution and replay", async () => {
+    const title = "local approval content";
+    const { agent, pending, id } = await heldCall({ title });
+    const base = {
+      observationVersion: 1, id, tool: "operate_create_task", argumentsHash: pending.argumentsHash,
+      expiresAt: pending.approval!.expiresAt, traceId: pending.traceId,
+    };
+    const read = async (suffix: string) => {
+      const response = await observe(id, agent, suffix);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      const value = await response.json();
+      expect(JSON.stringify(value)).not.toContain(title);
+      return ApprovalObservation.parse(value);
+    };
+    for (const suffix of ["", "/status"]) {
+      expect(await read(suffix)).toMatchObject({ ...base, status: "pending", approvals: { given: 0 } });
+      expect((await observe(id, agent, suffix, "POST")).status).toBe(405);
+    }
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const decision = await read("/status");
+    expect(decision).toMatchObject({ ...base, status: "approved", approvals: { given: 2 } });
+    expect(JSON.stringify(decision)).not.toContain("usr_");
+    expect(appCalls()).toHaveLength(0);
+    const ran = await follow(agent, id);
+    expect(ran.content[0]!.text).toContain(title);
+    const held = h.waitpoints.calls.get(id)!;
+    const expected = { ...base, status: "executed", resultHash: held.resultHash, resultKept: true };
+    for (const suffix of ["", "/status"]) expect(await read(suffix)).toEqual(expected);
+    // A retained structured value can itself look like an approved status.
+    held.result = { structuredContent: decision, content: [{ type: "text", text: title }],
+      _meta: { [MCP_APPROVAL_META]: 1, "product/own": true } };
+    for (const suffix of ["", "/status"]) expect(await read(suffix)).toEqual(expected);
+    expect((await follow(agent, id) as { _meta?: object })._meta).toEqual({ "product/own": true });
+    expect(h.approvals.reports).toHaveLength(1);
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("reports an uncertain delivery separately and never settles a stale runner on GET", async () => {
+    const { id, agent } = await heldCall();
+    const held = h.waitpoints.calls.get(id)!;
+    held.status = "running";
+    held.runningSince = 0;
+    for (const suffix of ["", "/status"]) {
+      expect(await (await observe(id, agent, suffix)).json()).toMatchObject({ status: "running" });
+    }
+    expect(held.status).toBe("running");
+    expect(h.approvals.reports).toHaveLength(0);
+    const reader = await connectGateway({
+      slug: ACME.slug, baseUrl: ORIGIN, token: agent, fetch: (url, init) => h.gateway.fetch(new Request(url, init)),
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(await reader.resume(id)).toMatchObject({ kind: "indeterminate", reason: "gateway", call: {
+        tool: "operate_create_task", argumentsHash: held.argumentsHash, traceId: held.traceId,
+      } });
+    }
+    const answer = await (await observe(id, agent)).json();
+    expect(ApprovalObservation.parse(answer).status).toBe("interrupted");
+    expect(h.approvals.reports).toHaveLength(1);
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("limits a handle to the requesting client, delegation and grants across token rotation", async () => {
+    h.policy.decide = memoryPolicy({ rule: () => ({
+      decision: "require_approval", reasons: [{ code: "policy.requires_approval" }],
+    }) }).decide;
+    const initial = await personToken();
+    const held = PendingApproval.parse((await h.tool(initial, "operate_create_task", { title: "Test" })).structuredContent);
+    const id = held.approval!.id;
+    const subset = "org:read", scope = "context:write context:read org:read offline_access openid";
+    const person = (extra: Record<string, unknown>) =>
+      sign({ client_id: "cl_claude", org: ACME, scope, ...extra }, MCP_AUDIENCE, "usr_ada00001");
+    const renewed = await person({});
+    expect((await observe(id, renewed)).status).toBe(200);
+    const others = [
+      await person({ client_id: "cl_second" }), await person({ scope: subset }),
+      await person({ org: { ...ACME, role: "member" } }), await person({ act: { sub: "usr_cory0001" } }),
+      await person({ org: { ...ACME, teams: ["tem_" + "0".repeat(25) + "1"] } }),
+      await person({ org: { ...ACME, id: "org_other001" } }),
+    ];
+    for (const token of others) {
+      for (const suffix of ["", "/status"]) {
+        const res = await observe(id, token, suffix);
+        expect(res.status).toBe(404);
+        expect(await res.json()).toEqual({ error: "not_found" });
+      }
+      expect(await follow(token, id)).toMatchObject({ isError: true });
+    }
+    expect((await observe(id, initial)).status).toBe(200);
+    expect(h.waitpoints.calls.get(id)?.status).toBe("held");
+    expect(h.approvals.reports).toHaveLength(0);
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it.each(["deadline", "obligation"])("binds the decision's %s on read and explicit execution", async field => {
+    const { id, agent } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const state = (await h.approvals.state(ACME.id, id))!;
+    if (field === "deadline") state.expiresAt = new Date(Date.parse(state.expiresAt) + 1).toISOString();
+    else state.obligations[0]!.argumentsHash = await argumentsHash({ another: true });
+    h.approvals.state = async () => state;
+    expect(await (await observe(id, agent)).json()).toMatchObject({ status: "unavailable" });
+    expect(h.waitpoints.calls.get(id)?.status).toBe("held");
+    expect((await follow(agent, id)).structuredContent).toMatchObject({ id, status: "mismatch" });
+    expect(h.waitpoints.calls.get(id)?.status).toBe("ended");
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it("does not change a pending waitpoint on an unavailable or missing decision", async () => {
+    const { id, agent } = await heldCall();
+    const read = async () => ApprovalObservation.parse(await (await observe(id, agent)).json());
+    const get = h.approvals.state;
+    h.approvals.state = async () => { throw new Error("offline"); };
+    expect((await read()).status).toBe("unavailable");
+    h.approvals.state = async () => null;
+    expect((await read()).status).toBe("unavailable");
+    h.approvals.state = get;
+    expect((await read()).status).toBe("pending");
+    h.advance(86_400_001);
+    expect((await read()).status).toBe("expired");
+    expect(h.waitpoints.calls.get(id)?.status).toBe("held");
+    expect(h.approvals.reports).toHaveLength(0);
+    expect(appCalls()).toHaveLength(0);
+  });
+
+  it.each(["executed", "failed", "refused"] as const)("repairs a missing %s report without reissuing the call", async outcome => {
+    const { id, agent } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    if (outcome === "refused") {
+      h.policy.decide = memoryPolicy({ rule: () => ({ decision: "deny", reasons: [{ code: "policy.denied" }] }) }).decide;
+    }
+    if (outcome === "failed") h.modes.operate = "call-500";
+    const deliver = h.approvals.report;
+    const sent: Parameters<typeof deliver>[] = [];
+    h.approvals.report = async (...args) => {
+      sent.push(structuredClone(args));
+      if (sent.length === 1) throw new Error("temporarily offline");
+      await deliver(...args);
+    };
+    const reply = await follow(agent, id);
+    const call = h.waitpoints.calls.get(id)!;
+    expect(call.pendingReport?.message).toEqual(sent[0]![2]);
+    expect(call.pendingReport?.message.outcome).toBe(outcome);
+    expect(JSON.stringify(call.pendingReport)).not.toContain("Drop the old board");
+    expect(call.pendingReport?.attempt).toBe(1);
+    expect(h.approvals.reports).toHaveLength(0);
+    h.advance(29_999);
+    expect(await follow(agent, id)).toEqual(reply);
+    expect(sent).toHaveLength(1);
+    h.advance(1);
+    expect((await observe(id, agent)).status).toBe(200);
+    expect((await observe(id, agent, "")).status).toBe(200);
+    await follow(await personToken(), id);
+    expect(sent).toHaveLength(1);
+    const replies = await Promise.all(Array.from({ length: 8 }, () => follow(agent, id)));
+    expect(replies.every(value => JSON.stringify(value) === JSON.stringify(reply))).toBe(true);
+    expect(sent).toEqual([sent[0], sent[0]]);
+    expect(h.approvals.reports).toEqual([{ handle: id, outcome: sent[0]![2] }]);
+    expect(h.waitpoints.calls.get(id)?.pendingReport).toBeUndefined();
+    h.advance(900_000);
+    await follow(agent, id);
+    expect(sent).toHaveLength(2);
+    expect(appCalls()).toHaveLength(outcome === "refused" ? 0 : 1);
+  });
+
+  it("handles lost acknowledgements, bounds retry work and keeps a later lease intact", async () => {
+    const { id, agent } = await heldCall();
+    h.approvals.vote(id, person("usr_bob00001"));
+    h.approvals.vote(id, person("usr_cat00001"));
+    const ack = h.waitpoints.acknowledgeReport;
+    h.waitpoints.acknowledgeReport = async () => { throw new Error("lost confirmation"); };
+    const first = await follow(agent, id);
+    expect(h.approvals.reports).toHaveLength(1);
+    h.waitpoints.acknowledgeReport = ack;
+    const retryAt = () => h.waitpoints.calls.get(id)!.pendingReport!.retryAt;
+    for (const [index, delay] of [30_000, 60_000, 120_000, 240_000, 480_000, 900_000, 900_000].entries()) {
+      const prior = h.advance(0);
+      expect(retryAt() - prior).toBe(delay);
+      expect(await h.waitpoints.claimReport(id, h.advance(delay - 1))).toBeUndefined();
+      const lease = await h.waitpoints.claimReport(id, h.advance(1));
+      expect(lease).toMatchObject({ attempt: index + 2, message: h.approvals.reports[0]!.outcome });
+      await ack(id, index + 1);
+      expect(h.waitpoints.calls.get(id)!.pendingReport).toEqual(lease);
+      expect(await h.waitpoints.claim(id, h.advance(0))).toBeUndefined();
+    }
+    h.advance(900_000);
+    const claim = h.waitpoints.claimReport;
+    h.waitpoints.claimReport = async () => { throw new Error("offline"); };
+    expect(await follow(agent, id)).toEqual(first);
+    h.waitpoints.claimReport = claim;
+    expect(await follow(agent, id)).toEqual(first);
+    expect(h.approvals.reports).toEqual([h.approvals.reports[0], h.approvals.reports[0]]);
+    expect(h.waitpoints.calls.get(id)?.pendingReport).toBeUndefined();
+    expect(appCalls()).toHaveLength(1);
+  });
+
+  it("persists the same message through the Durable Object port across restarts", async () => {
+    const { id } = await heldCall();
+    const held = h.waitpoints.calls.get(id)!;
+    const rows = new Map<string, unknown>();
+    const state = { storage: {
+      async get<T>(key: string) { return structuredClone(rows.get(key)) as T | undefined; },
+      async put(key: string, value: unknown) { rows.set(key, structuredClone(value)); },
+      async deleteAll() { rows.clear(); },
+      async setAlarm(at: number) { expect(at).toBeGreaterThan(Date.parse(held.expiresAt)); },
+    } };
+    // Reopen on every RPC and serialize requests as the storage input gate does.
+    let queue: Promise<unknown> = Promise.resolve();
+    const port = durableObjectWaitpoints({
+      idFromName: (key: string) => { expect(key).toBe(id); return key; },
+      get: () => ({
+        fetch(url: string, init: RequestInit) {
+          const result = queue.then(() => new HeldCallStore(state).fetch(new Request(url, init)));
+          queue = result.catch(() => undefined);
+          return result;
+        },
+      }),
+    });
+    const start = h.advance(0);
+    const pendingReport = scheduleReport({ outcome: "failed", reason: "interrupted", traceId: held.traceId }, start);
+    expect(await port.put(held)).toBe(true);
+    expect(await port.claimReport(id, start)).toBeUndefined();
+    const run = await port.claim(id, start);
+    const end = { status: "failed" as const, reason: "interrupted", pendingReport };
+    const from = { status: "running" as const, runningSince: run!.runningSince };
+    expect((await port.finish(id, from, end)).finished).toBe(true);
+    expect((await port.finish(id, from, { status: "ran" })).finished).toBe(false);
+    const claims = await Promise.all(Array.from({ length: 12 }, () => port.claimReport(id, pendingReport.retryAt)));
+    expect(claims.filter(Boolean)).toHaveLength(1);
+    const current = (await port.get(id))!.pendingReport!;
+    expect(current.attempt).toBe(2);
+    expect(current.message).toEqual(pendingReport.message);
+    await port.acknowledgeReport(id, 1);
+    expect((await port.get(id))!.pendingReport).toEqual(current);
+    await port.acknowledgeReport(id, 2);
+    expect((await port.get(id))!.pendingReport).toBeUndefined();
+    expect(await port.claimReport(id, current.retryAt)).toBeUndefined();
+    expect(await port.claim(id, current.retryAt)).toBeUndefined();
+    expect((await port.get(id))?.status).toBe("failed");
+    await new HeldCallStore(state).alarm();
+    expect(await port.get(id)).toBeUndefined();
   });
 
   it("answers where a held call stands over HTTP, and never runs it there", async () => {
@@ -2407,5 +2673,59 @@ describe("MCP tools across revisions", () => {
     });
     expect((await host.rpc(token, "tools/list")).json.error?.code).toBe(-32029);
     expect(forwarded(host)).toHaveLength(0);
+  });
+});
+
+describe("Request shape and credential isolation", () => {
+  it("never turns malformed arguments, metadata or ambiguous envelopes into a product action", async () => {
+    const token = await personToken();
+    const call = { name: "operate_create_task", arguments: { title: "fixture" } };
+    for (const bad of [null, [], true, 2, ""]) {
+      for (const params of [
+        { ...call, arguments: bad }, { ...call, _meta: bad },
+        { name: "admetos_call", arguments: bad },
+      ]) expect((await w.rpc(token, "tools/call", params)).json.error?.code).toBe(-32602);
+      const answer = await w.tool(token, "admetos_call", { name: call.name, arguments: bad });
+      expect(answer.isError).toBe(true);
+    }
+    const body = { jsonrpc: "2.0", id: 3, method: "tools/call", params: call };
+    const send = (value: string | Uint8Array<ArrayBuffer>) => w.gateway.fetch(new Request(ORIGIN + "/acme/all", {
+      method: "POST", headers: { authorization: "Bearer " + token, "content-type": "application/json" }, body: value,
+    }));
+    for (const mutation of [{ jsonrpc: "1.0" }, { id: [] }, { id: 0.5 }, { id: "a".repeat(257) }, { result: {} }, { error: {} }]) {
+      const response = await send(JSON.stringify({ ...body, ...mutation }));
+      expect(await response.json()).toMatchObject({ error: { code: -32600 } });
+    }
+    for (const invalid of [
+      JSON.stringify(body).replace('"title":', '"title":"hidden","t\\u0069tle":'),
+      JSON.stringify(body).replace("fixture", "\\ud800"),
+      JSON.stringify(body).replace('"fixture"', "[".repeat(80) + "0" + "]".repeat(80)),
+      new Uint8Array([0xff, 0xff]),
+    ]) expect((await send(invalid)).status).toBe(400);
+    expect((await send(" ".repeat(4 * 1024 * 1024 + 1))).status).toBe(413);
+    expect(w.seen).toHaveLength(0);
+    expect(w.exchanges).toHaveLength(0);
+  });
+
+  it("discards the wider session when the installation loses a grant under the same bearer", async () => {
+    const token = await personToken();
+    const run = () => w.rpc(token, "tools/call", { name: "operate_create_task", arguments: {} });
+    expect((await run()).json.error).toBeUndefined();
+    const item = w.catalog[0]!;
+    item.scopes = [...item.scopes].reverse();
+    expect((await run()).json.error).toBeUndefined();
+    expect(w.exchanges).toHaveLength(1);
+    item.scopes = ["org:read"];
+    expect((await run()).json.error?.code).toBe(-32602);
+    expect(w.exchanges).toHaveLength(2);
+    expect(w.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/call"'))).toHaveLength(2);
+  });
+
+  it("keys the listing by current membership even when a principal retains the same subject and scopes", async () => {
+    const listings = () => w.seen.filter(s => s.host === "operate.test" && s.body.includes('"tools/list"'));
+    for (const role of ["owner", "owner", "member"] as const) {
+      await w.rpc(await personToken({ ...ACME, role }), "tools/list");
+      expect(listings()).toHaveLength(role === "owner" ? 1 : 2);
+    }
   });
 });

@@ -1,4 +1,4 @@
-import { AdmetosError } from "./http.js";
+import { AdmetosError } from "./http-core.js";
 
 /** Configured by the host, never taken from a request, token or model. */
 export function serviceBase(value: string): string {

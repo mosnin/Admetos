@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
 import {
-  ETAG_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, MCP_TOOL_ERROR_META, MCP_QUALIFIED_META, PENDING_APPROVAL_META,
+  ETAG_META, MCP_APPROVAL_META, IDEMPOTENCY_META, INDETERMINATE_META, JOURNAL_META, MANDATE_META, MCP_TOOL_ERROR_META, MCP_QUALIFIED_META, PENDING_APPROVAL_META,
   UNTRUSTED_INPUT_META, UNTRUSTED_OUTPUT_META, argumentsHash,
 } from "@admetos/contracts";
 import { connectGateway, type GatewayOptions, type RequestMetric } from "@admetos/sdk/gateway";
@@ -126,10 +126,11 @@ describe("typed gateway", () => {
     let reads = 0;
     const { gateway, seen } = await open((msg, req) => {
       if (msg.method === "GET") {
-        expect(req.url).toBe("https://gateway.example/proxy/acme/approvals/" + id);
+        expect(req.url).toBe("https://gateway.example/proxy/acme/approvals/" + id + "/status");
         if (++reads === 1) return new Response(null, { status: 429, headers: { "retry-after": "0" } });
         if (reads === 3) return Response.json({ title: "unlabelled result" });
-        return Response.json({ ...fields, status: "approved", id, expiresAt });
+        return Response.json({ observationVersion: 1, ...fields, status: "approved", id, expiresAt,
+          approvals: { given: 2, needed: [{ count: 2, approvers: ["agent", "person"] }] } });
       }
       if (msg.params.name === "admetos_approval") {
         expect(msg.params.arguments).toEqual({ id });
@@ -146,6 +147,59 @@ describe("typed gateway", () => {
     expect(seen.every((req) => new URL(req.url).host === "gateway.example")).toBe(true);
     pending.argumentsHash = await argumentsHash({});
     expect((await gateway.call(app, "remove", change, { idempotencyKey: "two" })).kind).toBe("indeterminate");
+  });
+
+  it("reads only the status projection and withholds arbitrary or unversioned app answers", async () => {
+    const fields = { observationVersion: 1, tool: "demo_notes.edit", argumentsHash: await argumentsHash(change), traceId, id, expiresAt };
+    const approvals = { given: 1, needed: [{ count: 1, approvers: ["person"], role: "admin" }] };
+    const approved = { ...fields, status: "approved", approvals };
+    const answers = [
+      { ...approved, observationVersion: undefined }, { ...approved, observationVersion: 2 },
+      { ...approved, note: "private text" }, { ...approved, approvals: { ...approvals, identities: ["person"] } },
+      { ...approved, approvals: { given: 1, needed: [{ ...approvals.needed[0], role: "product" }] } },
+      { ...approved, tool: "admetos_approval" }, { ...approved, status: "executed" },
+      { ...approved, result: change }, { ...fields, status: "committed" },
+    ];
+    let value: unknown;
+    const { gateway, seen } = await open(() => Response.json(value));
+    for (value of answers) expect(await gateway.approval(id)).toEqual({ kind: "result_withheld" });
+    value = { ...approved, id: "apr_" + "b".repeat(26) };
+    await expect(gateway.approval(id)).rejects.toMatchObject({ code: "invalid_response" });
+    for (const status of ["running", "interrupted", "expired", "denied", "unavailable"]) {
+      value = { ...fields, status };
+      expect(await gateway.approval(id)).toMatchObject({ kind: "approval", state: { status, id } });
+    }
+    expect(seen.slice(2).every(r => r.method === "GET" && r.url.endsWith("/approvals/" + id + "/status"))).toBe(true);
+  });
+
+  it("never downgrades a status read or attempts to resume when an older gateway lacks the route", async () => {
+    const { gateway, seen } = await open(() => Response.json({ error: "not_found" }, { status: 404 }));
+    await expect(gateway.approval(id)).rejects.toMatchObject({ status: 404, code: "not_found" });
+    expect(seen.slice(2).map(r => [r.method, r.url])).toEqual([
+      ["GET", "https://gateway.example/proxy/acme/approvals/" + id + "/status"],
+    ]);
+  });
+
+  it("accepts a status during resume only with the gateway marker and the same handle", async () => {
+    const status = { tool: "demo_remove", status: "denied", traceId, expiresAt, id, argumentsHash: await argumentsHash(change) };
+    let answer: object;
+    const { gateway, seen } = await open(msg => reply(msg, answer));
+    const meta = { [MCP_APPROVAL_META]: 1 };
+    answer = { content, _meta: meta, isError: true, structuredContent: status };
+    expect(await gateway.resume(id)).toEqual({ kind: "approval", state: status });
+    for (const value of [
+      { structuredContent: status },
+      { structuredContent: status, _meta: { [MCP_APPROVAL_META]: 2 } },
+      { structuredContent: status, _meta: { ...meta, [UNTRUSTED_OUTPUT_META]: label } },
+      { structuredContent: { ...status, id: "apr_" + "b".repeat(26) }, _meta: meta },
+      { structuredContent: status, _meta: { ...meta, [PENDING_APPROVAL_META]: true }, isError: true },
+    ]) {
+      answer = { content, ...value };
+      expect(await gateway.resume(id)).toMatchObject({ kind: "indeterminate", reason: "invalid_response" });
+    }
+    answer = { content, structuredContent: status, _meta: { [UNTRUSTED_OUTPUT_META]: label } };
+    expect(await gateway.resume(id)).toMatchObject({ kind: "result", value: status, untrusted: label });
+    expect(seen.slice(2).map(r => r.method)).toEqual(Array(7).fill("POST"));
   });
 
   it("checks the exact qualified call, including an uncertain result and a response for the wrong target", async () => {

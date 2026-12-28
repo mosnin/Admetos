@@ -1,4 +1,4 @@
-import { AdmetosError, assertResponse, PRIVATE_FETCH, readUtf8 } from "./http.js";
+import { AdmetosError, assertResponse, PRIVATE_FETCH, readUtf8 } from "./http-core.js";
 import { isObject } from "./json.js";
 import { deadline } from "./request-base.js";
 import { parseJson } from "./wire-json.js";

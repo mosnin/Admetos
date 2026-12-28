@@ -1,3 +1,4 @@
+import { requestServiceJson } from "@admetos/sdk/http";
 import {
   POLICY_CACHE_CEILING_SECONDS,
   POLICY_VERSION,
@@ -29,35 +30,24 @@ export class PolicyUnavailable extends Error {}
  * request's trace is an answer.
  */
 export function httpPolicy(opts: { url: string; credential: ServiceCredential; fetch?: typeof fetch }): PolicyDecisionPoint {
-  const doFetch = opts.fetch ?? fetch;
-  const endpoint = `${opts.url.replace(/\/+$/, "")}/api/v2/enforce`;
   return {
     async decide(request, signal) {
-      let res: Response;
+      let reply;
       try {
-        const bearer = await opts.credential.bearer(signal);
-        res = await doFetch(endpoint, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${bearer}`,
-            "content-type": "application/json",
-            accept: "application/json",
-            traceparent: `00-${request.context.traceId}-${spanId()}-01`,
-          },
-          body: JSON.stringify(request),
-          redirect: "manual",
-          signal,
+        reply = await requestServiceJson({
+          baseUrl: opts.url, path: ["api", "v2", "enforce"], signal, json: request, fetch: opts.fetch,
+          bearer: s => opts.credential.bearer(s), traceparent: `00-${request.context.traceId}-${spanId()}-01`,
         });
-      } catch (err) {
-        throw new PolicyUnavailable(signal.aborted ? "timed out" : `unreachable or no service token: ${err instanceof Error ? err.message : String(err)}`);
+      } catch {
+        throw new PolicyUnavailable(signal.aborted ? "timed out" : "no valid policy response");
       }
-      if (res.status !== 200) {
-        await res.body?.cancel().catch(() => undefined);
-        throw new PolicyUnavailable(`answered ${res.status}`);
+      if (reply.status !== 200) throw new PolicyUnavailable(`answered ${reply.status}`);
+      const parsed = PolicyDecision.safeParse(reply.data);
+      if (!parsed.success || "error" in reply.data) throw new PolicyUnavailable("answered something that is not a decision");
+      if (parsed.data.traceId !== request.context.traceId ||
+          parsed.data.obligations.some(item => item.argumentsHash !== request.action.argumentsHash)) {
+        throw new PolicyUnavailable("answered for another request");
       }
-      const parsed = PolicyDecision.safeParse(await res.json().catch(() => null));
-      if (!parsed.success) throw new PolicyUnavailable("answered something that is not a decision");
-      if (parsed.data.traceId !== request.context.traceId) throw new PolicyUnavailable("answered for another request");
       return parsed.data;
     },
   };

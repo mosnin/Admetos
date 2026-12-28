@@ -231,6 +231,29 @@ def qualified_vectors(cases):
     require(merged["arguments"] == {**first, **second} and merged["mandate"] == "mnd_" + "a" * 26, "combined controls")
 
 
+def approval_vectors(cases):
+    """Independently constrain the metadata exposed in each approval read state."""
+    selected = [r for r in cases if r["schema"] == "approval-observation.v1.schema.json"]
+    require(len(selected) == len({r["name"] for r in selected}) == 40, "observation fixtures")
+    states = {"running", "interrupted", "denied", "expired", "policy_denied", "policy_changed",
+              "app_unavailable", "ended", "mismatch", "unknown", "unavailable"}
+    votes, completed = {"pending", "approved"}, {"executed", "failed"}
+    accepted = [r["value"] for r in selected if r["runtime"]]
+    require(len(accepted) == 15 and {x["status"] for x in accepted} == states | votes | completed, "observation states")
+    common = {"observationVersion", "id", "tool", "argumentsHash", "traceId", "expiresAt", "status"}
+    for x in accepted:
+        fields = set(x) - common
+        if x["status"] in votes:
+            require(fields == {"approvals"} and set(x["approvals"]) == {"given", "needed"}, "vote counts")
+            for rule in x["approvals"]["needed"]:
+                require(set(rule) <= {"count", "approvers", "role"}, "approval roles")
+        elif x["status"] in completed:
+            require(fields == {"resultHash", "resultKept"}, "completion receipt")
+        else:
+            require(not fields, "status without data")
+        require(x["argumentsHash"] == "sha256:" + sha256(b'{"order":"sample"}').hexdigest(), "input digest")
+
+
 def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     data = json.loads(path.read_text(encoding="utf-8"))
     require(data["fixtureVersion"] == 1, "fixture version")
@@ -256,6 +279,7 @@ def verify(path=FIXTURES, schemas=ROOT / "schemas"):
     meter_vectors(data, validators)
     transfer_vectors(data["contracts"])
     qualified_vectors(data["contracts"])
+    approval_vectors(data["contracts"])
     for row in data["contracts"]:
         if not row["schema"].startswith("webhook-") or not row["structural"]:
             continue

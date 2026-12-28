@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "observationVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^apr_[0-9a-z]{26}$"
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,38}[a-z0-9]_[A-Za-z0-9_.-]{1,128}$",
+          "not": {
+            "pattern": "^admetos_"
+          }
+        },
+        "argumentsHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "traceId": {
+          "type": "string",
+          "pattern": "^(?!0{32})[0-9a-f]{32}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "approved"
+          ]
+        },
+        "approvals": {
+          "type": "object",
+          "properties": {
+            "given": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 50
+            },
+            "needed": {
+              "minItems": 1,
+              "maxItems": 10,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "approvers": {
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "person",
+                        "agent"
+                      ]
+                    }
+                  },
+                  "role": {
+                    "type": "string",
+                    "const": "admin"
+                  }
+                },
+                "required": [
+                  "count",
+                  "approvers"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "given",
+            "needed"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "observationVersion",
+        "id",
+        "tool",
+        "argumentsHash",
+        "traceId",
+        "expiresAt",
+        "status",
+        "approvals"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "observationVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^apr_[0-9a-z]{26}$"
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,38}[a-z0-9]_[A-Za-z0-9_.-]{1,128}$",
+          "not": {
+            "pattern": "^admetos_"
+          }
+        },
+        "argumentsHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "traceId": {
+          "type": "string",
+          "pattern": "^(?!0{32})[0-9a-f]{32}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "executed",
+            "failed"
+          ]
+        },
+        "resultHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "resultKept": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "observationVersion",
+        "id",
+        "tool",
+        "argumentsHash",
+        "traceId",
+        "expiresAt",
+        "status",
+        "resultHash",
+        "resultKept"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "observationVersion": {
+          "type": "number",
+          "const": 1
+        },
+        "id": {
+          "type": "string",
+          "pattern": "^apr_[0-9a-z]{26}$"
+        },
+        "tool": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,38}[a-z0-9]_[A-Za-z0-9_.-]{1,128}$",
+          "not": {
+            "pattern": "^admetos_"
+          }
+        },
+        "argumentsHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "traceId": {
+          "type": "string",
+          "pattern": "^(?!0{32})[0-9a-f]{32}$"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "running",
+            "interrupted",
+            "denied",
+            "expired",
+            "policy_denied",
+            "policy_changed",
+            "app_unavailable",
+            "ended",
+            "mismatch",
+            "unknown",
+            "unavailable"
+          ]
+        }
+      },
+      "required": [
+        "observationVersion",
+        "id",
+        "tool",
+        "argumentsHash",
+        "traceId",
+        "expiresAt",
+        "status"
+      ],
+      "additionalProperties": false
+    }
+  ]
+}

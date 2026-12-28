@@ -10010,6 +10010,879 @@
         "error": "insufficient_funds",
         "payment": {}
       }
+    },
+    {
+      "name": "observation pending",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation approved",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "approved",
+        "approvals": {
+          "given": 1,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation executed",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "executed",
+        "resultHash": "sha256:8af2b1089bfcc644a5b2fc46c42e330d7bae14eae8f187acf40e5347638e8ee8",
+        "resultKept": true
+      }
+    },
+    {
+      "name": "observation failed",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "failed",
+        "resultHash": "sha256:8af2b1089bfcc644a5b2fc46c42e330d7bae14eae8f187acf40e5347638e8ee8",
+        "resultKept": false
+      }
+    },
+    {
+      "name": "observation running",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "running"
+      }
+    },
+    {
+      "name": "observation interrupted",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "interrupted"
+      }
+    },
+    {
+      "name": "observation denied",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "denied"
+      }
+    },
+    {
+      "name": "observation expired",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "expired"
+      }
+    },
+    {
+      "name": "observation policy_denied",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "policy_denied"
+      }
+    },
+    {
+      "name": "observation policy_changed",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "policy_changed"
+      }
+    },
+    {
+      "name": "observation app_unavailable",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "app_unavailable"
+      }
+    },
+    {
+      "name": "observation ended",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "ended"
+      }
+    },
+    {
+      "name": "observation mismatch",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "mismatch"
+      }
+    },
+    {
+      "name": "observation unknown",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "unknown"
+      }
+    },
+    {
+      "name": "observation unavailable",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "unavailable"
+      }
+    },
+    {
+      "name": "observation reject future",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 2,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject receipt",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "committed",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject wrapper",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "admetos_call",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject short",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "a_x",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject path",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "v1/warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject id",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "other",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject trace",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "00000000000000000000000000000000",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject hash",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "unknown",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject deadline",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "tomorrow",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject private",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        },
+        "arguments": {}
+      }
+    },
+    {
+      "name": "observation reject output",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        },
+        "structuredContent": {}
+      }
+    },
+    {
+      "name": "observation reject note",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        },
+        "note": "example"
+      }
+    },
+    {
+      "name": "observation reject identity",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 1,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ],
+          "votes": []
+        }
+      }
+    },
+    {
+      "name": "observation reject voters",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 51,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject empty",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 1,
+          "needed": []
+        }
+      }
+    },
+    {
+      "name": "observation reject count",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 1,
+          "needed": [
+            {
+              "count": 0,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject teams",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 1,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin",
+              "team": "example"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject role",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 1,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "other"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "observation reject finished",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "executed",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        },
+        "resultKept": true,
+        "resultHash": "sha256:8af2b1089bfcc644a5b2fc46c42e330d7bae14eae8f187acf40e5347638e8ee8"
+      }
+    },
+    {
+      "name": "observation reject extra",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "pending",
+        "approvals": {
+          "given": 0,
+          "needed": [
+            {
+              "count": 1,
+              "approvers": [
+                "person"
+              ],
+              "role": "admin"
+            }
+          ]
+        },
+        "resultKept": false
+      }
+    },
+    {
+      "name": "observation reject missing approvals",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "approved"
+      }
+    },
+    {
+      "name": "observation reject missing result hash",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "executed",
+        "resultKept": false
+      }
+    },
+    {
+      "name": "observation reject missing retention flag",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "failed",
+        "resultHash": "sha256:8af2b1089bfcc644a5b2fc46c42e330d7bae14eae8f187acf40e5347638e8ee8"
+      }
+    },
+    {
+      "name": "observation reject app message",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "denied",
+        "error_description": "example"
+      }
+    },
+    {
+      "name": "observation reject inferred result",
+      "schema": "approval-observation.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "observationVersion": 1,
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "tool": "warehouse_shipments.inspect",
+        "argumentsHash": "sha256:0886d9de9164ae3ef2ce0720fd2fb37ccae3cc9e4ca6e3d0785dc223fdc68de9",
+        "traceId": "44444444444444444444444444444444",
+        "status": "interrupted",
+        "resultHash": "sha256:8af2b1089bfcc644a5b2fc46c42e330d7bae14eae8f187acf40e5347638e8ee8",
+        "resultKept": true
+      }
     }
   ],
   "json": [

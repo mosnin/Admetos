@@ -1,7 +1,7 @@
 // Use the very same emitted module that ships to consumers.
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
-import { AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, QualifiedCallV1, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey, WebhookRequest, WebhookBinding, WebhookPreparation, WebhookStatus } from "../dist/index.js";
+import { ApprovalObservation, AppContract, AppManifest, ArchivedRecord, RecordArchive, RecordInventory, CatalogObservation, CatalogSelection, QualifiedCallV1, CellLayout, ConsumerBatch, ConsumerBinding, ConsumerRequest, EventEnvelope, FleetWindow, InstallationSnapshot, LayoutEntry, OwnerBinding, OwnerSplit, RangeBinding, RangePartition, RangeSplit, WriterJoin, PrincipalBatch, PrincipalBatchResult, PrincipalQuery, PrincipalDecision, RecordHold, RecordReceipt, RecordView, WorkloadWindow, WorkloadReport, PreparedOperationKey, WebhookRequest, WebhookBinding, WebhookPreparation, WebhookStatus } from "../dist/index.js";
 
 import { MeterRequest, MeterReply, MeterRefusal } from "../dist/meter.js";
 import { TransferPlan, StoppedTransfer, TransferRequest, TransferReply, TransferState } from "../dist/writer-transfer.js";
@@ -32,6 +32,7 @@ for (const [name, schema] of Object.entries({
   "archived-record.v1.schema.json": ArchivedRecord,
   "record-archive.v1.schema.json": RecordArchive,
   "record-hold.v1.schema.json": RecordHold,
+  "approval-observation.v1.schema.json": ApprovalObservation,
   "record-view.v1.schema.json": RecordView,
   "prepared-operation-key.v1.schema.json": PreparedOperationKey,
   "owner-binding.v1.schema.json": OwnerBinding,

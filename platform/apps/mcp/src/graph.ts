@@ -1,5 +1,5 @@
 import { GRAPH_LIMITS } from "@admetos/contracts";
-import { AdmetosError, PRIVATE_FETCH, readUtf8 } from "@admetos/sdk/http";
+import { AdmetosError, PRIVATE_FETCH, assertResponse, parseWireJson, readUtf8, serviceBase } from "@admetos/sdk/http";
 import type { Graph, GraphLinks, GraphObject } from "./gateway.js";
 import type { GraphNeighbourhood, GraphNodeView } from "./brief.js";
 
@@ -13,7 +13,7 @@ const MAX_BODY_BYTES = GRAPH_LIMITS.graphBytes;
  */
 export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Graph {
   const doFetch = opts.fetch ?? fetch;
-  const base = new URL(opts.eventsUrl).origin;
+  const base = serviceBase(opts.eventsUrl);
 
   async function get(path: string, token: string, signal: AbortSignal): Promise<Record<string, unknown> | null> {
     if (signal.aborted) throw new AdmetosError("aborted");
@@ -23,6 +23,7 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
     } catch {
       throw new AdmetosError(signal.aborted ? "aborted" : "unavailable", true);
     }
+    assertResponse(res, base + path, signal);
     if (!res.ok) {
       void res.body?.cancel().catch(() => {});
       if (res.status === 404) return null;
@@ -30,7 +31,7 @@ export function httpGraph(opts: { eventsUrl: string; fetch?: typeof fetch }): Gr
     }
     try {
       const text = await readUtf8(res, MAX_BODY_BYTES, signal);
-      const data: unknown = JSON.parse(text.replace(/^\uFEFF/, ""));
+      const data: unknown = parseWireJson(text.replace(/^\uFEFF/, ""));
       if (data !== null && typeof data === "object" && !Array.isArray(data)) return data as Record<string, unknown>;
     } catch (error) {
       if (error instanceof AdmetosError) throw new AdmetosError(error.code, true, res.status);

@@ -21,6 +21,7 @@ export * from "./workload.js";
 export * from "./billing.js";
 export * from "./policy.js";
 export * from "./approvals.js";
+export * from "./approval-observation.js";
 export * from "./agents.js";
 export * from "./claims.js";
 export * from "./cards.js";

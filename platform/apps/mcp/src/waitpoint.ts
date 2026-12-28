@@ -1,4 +1,4 @@
-import type { ApprovalObligation, PolicyRequest } from "@admetos/contracts";
+import type { ApprovalObligation, ApprovalOutcome, PolicyRequest } from "@admetos/contracts";
 
 /**
  * The approval waitpoint's storage (ADR 0026): one held call per handle, its
@@ -46,12 +46,26 @@ export interface HeldCall {
   result?: unknown;
   resultKept?: boolean;
   resultHash?: string;
+  /** Saved with the terminal transition until Govern confirms the outcome. */
+  pendingReport?: PendingReport;
+}
+
+export interface PendingReport {
+  message: ApprovalOutcome;
+  attempt: number;
+  retryAt: number;
+}
+
+/** One immutable message per terminal call. Explicit followers take a lease after backoff. */
+export function scheduleReport(message: ApprovalOutcome, now: number, attempt = 1): PendingReport {
+  const delay = Math.min(900_000, 30_000 * 2 ** Math.min(5, attempt - 1));
+  return { message, attempt, retryAt: now + delay };
 }
 
 /** The state a caller read before ending a call: `finish` applies only while it still holds. */
 export type FinishFrom = { status: "held" } | { status: "running"; runningSince?: number };
 
-export type FinishEnd = { status: "ran" | "failed" | "ended"; reason?: string; result?: unknown; resultKept?: boolean; resultHash?: string };
+export type FinishEnd = { status: "ran" | "failed" | "ended"; reason?: string; result?: unknown; resultKept?: boolean; resultHash?: string; pendingReport?: PendingReport };
 
 /** The call as it stands after `finish`, and whether this caller's finish is what ended it. */
 export interface Finished {
@@ -73,6 +87,9 @@ export interface Waitpoints {
    * `finished` is false: someone else ended, ran or reclaimed it first.
    */
   finish(handle: string, from: FinishFrom, end: FinishEnd): Promise<Finished>;
+  /** Resume only the pending outcome report. Neither method can reopen the call. */
+  claimReport(handle: string, now: number): Promise<PendingReport | undefined>;
+  acknowledgeReport(handle: string, attempt: number): Promise<void>;
 }
 
 /** How long a held call's record is kept after it lapses, so a late poll still learns what happened. */
@@ -90,6 +107,7 @@ interface OpBody {
   op: string;
   call?: HeldCall;
   now?: number;
+  attempt?: number;
   from?: FinishFrom;
   end?: FinishEnd;
 }
@@ -124,6 +142,21 @@ async function op(storage: Storage, body: OpBody): Promise<unknown> {
       await storage.put(KEY, next);
       return { call: next, finished: true };
     }
+    case "claimReport": {
+      const report = call?.pendingReport;
+      if (!call || !report || call.status === "held" || call.status === "running" ||
+          body.now === undefined || !Number.isSafeInteger(body.now) || body.now < report.retryAt) return null;
+      const next = scheduleReport(report.message, body.now, report.attempt + 1);
+      await storage.put(KEY, { ...call, pendingReport: next });
+      return next;
+    }
+    case "acknowledgeReport": {
+      if (call?.pendingReport && call.pendingReport.attempt === body.attempt) {
+        const { pendingReport: _done, ...next } = call;
+        await storage.put(KEY, next);
+      }
+      return null;
+    }
     default:
       throw new Error(`unknown op ${body.op}`);
   }
@@ -157,6 +190,8 @@ export function memoryWaitpoints(): Waitpoints & { calls: Map<string, HeldCall> 
     claim: async (handle, now) => ((await run(handle, { op: "claim", now })) as HeldCall | null) ?? undefined,
     release: async (handle) => void (await run(handle, { op: "release" })),
     finish: async (handle, from, end) => finished((await run(handle, { op: "finish", from, end })) as Wire),
+    claimReport: async (handle, now) => ((await run(handle, { op: "claimReport", now })) as PendingReport | null) ?? undefined,
+    acknowledgeReport: async (handle, attempt) => void (await run(handle, { op: "acknowledgeReport", attempt })),
   };
 }
 
@@ -208,5 +243,7 @@ export function durableObjectWaitpoints(namespace: Namespace, opts: { timeoutMs?
     claim: async (h, now) => (await call<HeldCall | null>(h, { op: "claim", now })) ?? undefined,
     release: async (h) => void (await call(h, { op: "release" })),
     finish: async (h, from, end) => finished(await call<Wire>(h, { op: "finish", from, end })),
+    claimReport: async (h, now) => (await call<PendingReport | null>(h, { op: "claimReport", now })) ?? undefined,
+    acknowledgeReport: async (h, attempt) => void (await call(h, { op: "acknowledgeReport", attempt })),
   };
 }
