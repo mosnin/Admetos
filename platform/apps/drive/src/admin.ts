@@ -121,7 +121,7 @@ async function badges(d: Drive, p: Person, ids: string[]): Promise<AdminReplies[
     .prepare(
       `WITH RECURSIVE roots(id) AS (SELECT value FROM json_each(?3)),
  path(item,id) AS (
-  SELECT id,id FROM roots UNION SELECT f.id,f.folder_id FROM file f JOIN roots r ON f.id=r.id WHERE f.org_id=?1 AND f.folder_id IS NOT NULL
+  SELECT id,id FROM roots UNION SELECT f.id,f.folder_id FROM roots r CROSS JOIN file f ON f.id=r.id WHERE f.org_id=?1 AND f.folder_id IS NOT NULL
   UNION SELECT x.item,h.parent_id FROM path x JOIN folder h ON h.id=x.id WHERE h.org_id=?1 AND h.parent_id IS NOT NULL
  ), ${grants("SELECT id FROM path")}
  SELECT x.item,g.channel,min(x.id<>x.item) inherited,CASE WHEN count(g.expires)=count(*) THEN max(g.expires) END expires

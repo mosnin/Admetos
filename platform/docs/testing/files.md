@@ -1,5 +1,7 @@
 # Testing Files
 
+For tested library sizes, action limits, timing and access checks, see [Planning a Files library](files-scale.md).
+
 Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. Chromium is required for the browser scenarios. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
 
 ```sh

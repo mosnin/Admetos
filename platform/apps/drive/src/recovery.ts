@@ -147,12 +147,12 @@ async function preview(d: Drive, p: Person, a: Extract<RecoveryCommand, { op: "p
      (old.sha256=f.sha256) AS identical,
      EXISTS(SELECT 1 FROM files_content_lock l WHERE l.file_id=f.id AND (l.expires_at IS NULL OR l.expires_at>?3)) AS locked,
      EXISTS(SELECT 1 FROM files_approval ap WHERE ap.file_id=f.id AND ap.state='pending' AND ap.due_at>?3) AS pending
-    FROM file f JOIN file_version current ON current.id=f.version_id
+    FROM ${ids ? "json_each(?4) picks CROSS JOIN " : ""}file f JOIN file_version current ON current.id=f.version_id
     LEFT JOIN file_version old ON old.id=(SELECT v.id FROM file_version v WHERE v.file_id=f.id AND v.created_at<=?2 AND v.scan='clean' ORDER BY v.version DESC LIMIT 1)
     WHERE f.org_id=?1 AND f.scan='clean' AND f.trashed_at IS NULL AND
       ${
         ids
-          ? "f.id IN (SELECT value FROM json_each(?4))"
+          ? "f.id=picks.value"
           : `f.space_kind=?4 AND f.space_ref=?5 AND current.created_at>?2
        AND (?6 IS NULL OR (current.created_at,f.id)<(?6,?7))`
       }

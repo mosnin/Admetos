@@ -1,3 +1,5 @@
+import { documentRow } from "./search.js";
+import { currentGrant } from "./page-access.js";
 import type {
   DriveCaller,
   DriveListing,
@@ -115,7 +117,7 @@ function boundary(cursor: string, desc: boolean, bind: (v: number | string) => s
   )
     throw new DriveError("invalid", "Invalid cursor");
   const [grp, key, tie, id] = value.map(bind);
-  return `WHERE grp>${grp} OR (grp=${grp} AND (keyval ${desc ? "<" : ">"} ${key} OR (keyval=${key} AND (tie,target_id) > (${tie},${id}))))`;
+  return `(grp>${grp} OR (grp=${grp} AND (keyval ${desc ? "<" : ">"} ${key} OR (keyval=${key} AND (tie,target_id) > (${tie},${id})))))`;
 }
 
 async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): Promise<Omit<DriveListing, "folder">> {
@@ -145,9 +147,10 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   };
   if (!Object.hasOwn(views, at.view)) throw new DriveError("invalid", "Invalid view");
   let [filter, order] = views[at.view];
+  let collection = "";
   if (at.view === "collection") {
     await checkCollection(d, p, at.collection ?? "");
-    filter = `n.id IN (SELECT target_id FROM file_reference WHERE org_id=?1 AND user_id=?2 AND location=${bind(at.collection!)})`;
+    collection = bind(at.collection!);
   }
   if (at.highlights) {
     if (at.view !== "recent" || scope || trash) throw new DriveError("invalid", "Invalid suggestions");
@@ -155,18 +158,40 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     order = "max(coalesce(pref.opened_at,0),n.modified)";
   }
   let terms: string | null = null;
+  // Push parent and sparse membership checks into both branches of
+  // the union. In particular, a placed private folder should not turn
+  // a lookup of its public siblings into an account-wide file scan.
+  let sparse = "";
+  let fileWhere = "",
+    folderWhere = "";
   if (scope) {
-    filter =
+    const here =
       "parent" in scope
-        ? "n.parent=" + bind(scope.parent)
-        : `n.space_kind=${bind(scope.kind)} AND n.space_ref=${bind(scope.ref)}${trash ? "" : " AND n.parent IS NULL"}`;
+        ? "PARENT=" + bind(scope.parent)
+        : `space_kind=${bind(scope.kind)} AND space_ref=${bind(scope.ref)}${trash ? "" : " AND PARENT IS NULL"}`;
+    fileWhere = " AND " + here.replace("PARENT", "folder_id");
+    const local = here.replace("PARENT", "parent_id");
+    folderWhere = " AND " + local;
     if (!trash && ("parent" in scope || scope.kind === "team" || scope.kind === "workspace")) {
       const key = "parent" in scope ? scope.parent : scope.kind === "team" ? "team:" + scope.ref : "workspace";
-      // A limited entry is only a placement. The private tree and any
-      // grantee are checked by the normal authorized set and visiblePage.
-      filter = `(${filter}) OR n.id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)})`;
+      folderWhere = ` AND ((${local}) OR id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)}))`;
     }
-  }
+    filter = "1";
+  } else if (at.view === "shared" || at.view === "collection") {
+    const keys =
+      at.view === "shared"
+        ? "SELECT DISTINCT id AS hit FROM direct"
+        : "SELECT DISTINCT target_id AS hit FROM file_reference WHERE org_id=?1 AND user_id=?2 AND location=" + collection;
+    sparse = `(${keys}) CROSS JOIN `;
+    fileWhere = folderWhere = " AND id=hit";
+    filter = "1";
+  } else if (!at.highlights && (at.view === "recent" || at.view === "starred")) {
+    sparse = `(SELECT target_id AS hit FROM file_preference WHERE org_id=?1 AND user_id=?2 AND ${at.view === "recent" ? "opened_at" : "starred_at"} IS NOT NULL) CROSS JOIN `;
+    fileWhere = folderWhere = " AND id=hit";
+  } else if (at.highlights) {
+    if (at.highlights === "folders") fileWhere = " AND 0";
+    else folderWhere = " AND 0";
+  } else if (at.view === "storage") folderWhere = " AND 0";
   let conditions = "";
   if (at.filters?.tasks) {
     if (!at.taskCandidates || at.taskCandidates.length > 3000) throw new DriveError("unavailable", "Assignment search unavailable");
@@ -185,24 +210,20 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const cte = `
     WITH RECURSIVE
     direct(id) AS (
-      SELECT target_id FROM share WHERE org_id = ?1 AND (expires_at IS NULL OR expires_at > ?3)
-      AND ((grantee_kind = 'person' AND grantee_id = ?2) OR (grantee_kind = 'workspace' AND grantee_id = ?1)
-       OR (grantee_kind='team' AND grantee_id IN (
-        SELECT m.team_id FROM team_member m JOIN team t ON t.org_id=m.org_id AND t.team_id=m.team_id
-        WHERE m.org_id=?1 AND m.user_id=?2 AND t.deleted_at IS NULL)))
+      SELECT s.target_id FROM share s WHERE ${currentGrant}
     ),
     inherited(id) AS (
       SELECT id FROM direct
       UNION SELECT f.id FROM folder f JOIN inherited i ON f.parent_id = i.id WHERE f.org_id = ?1
     ),
-    nodes(id, parent, space_kind, space_ref, name, modified, bytes, created_by_type, created_by, media_type) AS (
-      SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type FROM file
-       WHERE org_id = ?1 AND ${state} AND scan = 'clean'
+    nodes(id, parent, space_kind, space_ref, name, modified, bytes, created_by_type, created_by, media_type) AS ${scope ? "NOT MATERIALIZED" : ""} (
+      SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type FROM ${sparse}file
+       WHERE org_id = ?1 AND ${state} AND scan = 'clean'${fileWhere}
       UNION ALL
-      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL FROM folder
-       WHERE org_id = ?1 AND ${state}
+      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL FROM ${sparse}folder
+       WHERE org_id = ?1 AND ${state}${folderWhere}
     ),
-    eligible AS (
+    eligible AS ${scope ? "NOT MATERIALIZED" : ""} (
       SELECT n.* FROM nodes n WHERE (
         n.space_kind = 'workspace'
         OR (n.space_kind = 'private' AND (n.space_ref = ?2 OR (?4 AND n.space_ref IN (SELECT user_id FROM departed WHERE org_id = ?1))))
@@ -224,7 +245,6 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     terms = ranked.terms;
     words = ranked.literal;
     order = "n.score";
-    filter = "n.score>0";
   }
   const sort = browse?.sort ?? "default";
   const column = { name: "lower(n.name)", size: "coalesce(n.bytes,0)", updated: "n.modified", type: kindSql, default: order };
@@ -232,21 +252,32 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const desc = sort === "default" || !browse?.ascending;
   const after = browse && at.cursor ? boundary(at.cursor, desc, bind) : "";
   const joinPreference = "LEFT JOIN file_preference pref ON pref.org_id=?1 AND pref.user_id=?2 AND pref.target_id=n.id";
+  // Materialize only the fields used for ranking. Apply user filters
+  // before the score, and join personal display state only on the final
+  // page unless it is itself a filter or the requested sort order.
+  const restrictions = [query ? "score>0" : "", after].filter(Boolean);
+  const preferences = !!at.filters?.starred || !!browse?.filters?.starred || at.view === "recent" || at.view === "starred";
+  const key = sort === "default" && query ? "score" : column[sort];
+  const group = scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0";
+  const count = browse ? `(SELECT count(*) FROM ranked ${query ? "WHERE score>0" : ""})` : "0";
+  const limited = at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1;
   const rows = await d.db
     .prepare(
       `${cte},
-    ranked AS ${query ? "MATERIALIZED" : ""} (
-     SELECT n.*,${score} AS score FROM eligible n
-    ),
-    authorized AS (
-      SELECT n.id AS target_id,n.score, pref.starred_at, pref.opened_at,pref.color,
-         ${scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0"} AS grp, ${column[sort]} AS keyval,
-         ${browse ? "lower(n.name)" : "''"} AS tie, count(*) OVER () AS total
-      FROM ranked n ${joinPreference}
-      WHERE (${filter})${conditions}
-    )
-    SELECT * FROM authorized ${after}
-    ORDER BY grp, keyval ${desc ? "DESC" : "ASC"}, tie, target_id LIMIT ${at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1} OFFSET ?`,
+      ranked AS ${query ? "MATERIALIZED" : "NOT MATERIALIZED"} (
+       SELECT n.id AS target_id,${score} AS score,${group} AS grp,
+        ${key === "score" ? "" : key + " AS keyval,"}${browse ? "lower(n.name)" : "''"} AS tie
+       FROM eligible n ${preferences ? joinPreference : ""}
+       WHERE (${query ? "1" : filter})${conditions}
+      ),
+      limited AS (
+       SELECT *${key === "score" ? ",score AS keyval" : ""} FROM ranked
+       ${restrictions.length ? "WHERE " + restrictions.join(" AND ") : ""}
+       ORDER BY grp,keyval ${desc ? "DESC" : "ASC"},tie,target_id LIMIT ${limited} OFFSET ?
+      )
+      SELECT l.*,pref.starred_at,pref.opened_at,pref.color,${count} AS total
+      FROM limited l LEFT JOIN file_preference pref ON pref.org_id=?1 AND pref.user_id=?2 AND pref.target_id=l.target_id
+      ORDER BY l.grp,l.keyval ${desc ? "DESC" : "ASC"},l.tie,l.target_id`,
     )
     .bind(...args, offset)
     .all<Candidate>();
@@ -296,27 +327,34 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     out.order!.push(r.target_id);
     const match = reason(r.score);
     if (match) (out.matches ??= {})[r.target_id] = match;
-    if((node.file??node.folder)?.space.kind==="team"){
-      const assignment=libraryRoleOf(levels.get(r.target_id)??0);
-      if(assignment)(out.libraryRoles??={})[r.target_id]=assignment;
+    if ((node.file ?? node.folder)?.space.kind === "team") {
+      const assignment = libraryRoleOf(levels.get(r.target_id) ?? 0);
+      if (assignment) (out.libraryRoles ??= {})[r.target_id] = assignment;
     }
     if (!node.writable) out.readOnly!.push(r.target_id);
     if (node.file && roleFor(levels.get(r.target_id) ?? 0) === "commenter") (out.commentOnly ??= []).push(r.target_id);
     if (r.color || r.opened_at !== null || r.starred_at !== null) out.preferences![r.target_id] = describe(r);
   }
   if (terms && out.files.length) {
-    const snippets = await d.db
-      .prepare(
-        `SELECT file_id,snippet(file_text,1,'','','…',18) AS body
-      FROM file_text WHERE file_text MATCH ? AND org_id=? AND file_id IN (SELECT value FROM json_each(?))`,
-      )
-      .bind(terms, p.orgId, JSON.stringify(out.files.map((f) => f.id)))
-      .all<{ file_id: string; body: string }>();
+    // An exact filename hit is already explained. Avoid enumerating
+    // unrelated FTS snippets for a ubiquitous name or extension.
+    const matchedText = out.files.filter((f) => ["File contents", "Exact text"].includes(out.matches?.[f.id] ?? ""));
+    const snippets = matchedText.length
+      ? await d.db
+          .prepare(
+            `SELECT file_id,snippet(file_text,1,'','','…',18) AS body
+      FROM file_text WHERE file_text MATCH ?1 AND org_id=?2 AND rowid IN (
+       SELECT ${documentRow("j.value")} FROM json_each(?3) j
+      ) AND file_id IN (SELECT value FROM json_each(?3))`,
+          )
+          .bind(terms, p.orgId, JSON.stringify(matchedText.map((f) => f.id)))
+          .all<{ file_id: string; body: string }>()
+      : { results: [] };
     out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
     const cues = await d.db
       .prepare(
         `SELECT ct.file_id,ct.language,ct.body,MIN(CAST(ct.ms AS INTEGER)) AS ms
-      FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
+      FROM file_text_captions ct JOIN file f ON f.id=ct.file_id AND f.version_id=ct.version_id
       WHERE file_text_captions MATCH ? AND ct.org_id=? AND ct.file_id IN (SELECT value FROM json_each(?))
       GROUP BY ct.file_id`,
       )

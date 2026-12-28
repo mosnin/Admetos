@@ -30,21 +30,41 @@ export function ftsQuery(input: string): string | null {
   return tokens.length ? tokens.slice(0, 8).join(" ") : null;
 }
 
+// A previous Worker can still issue a write between a rolling migration
+// and activation. Always verify file_id at the stored FTS row. Scan for a
+// replacement only on a missed or stale locator. Never touch a reused row.
+export const documentRow = (id: string) => `coalesce(
+ (SELECT t.rowid FROM files_search_locator k CROSS JOIN file_text t
+   WHERE k.file_id=${id} AND t.rowid=k.doc AND t.file_id=k.file_id),
+ (SELECT t.rowid FROM file_text t WHERE t.file_id=${id} LIMIT 1))`;
+
 export function d1FullText(db: D1Database): FullTextIndex {
   return {
     async put(orgId, fileId, name, body) {
       await db.batch([
-        db.prepare("DELETE FROM file_text WHERE file_id = ?").bind(fileId),
+        db.prepare(`DELETE FROM file_text WHERE rowid=${documentRow("?1")} AND file_id=?1`).bind(fileId),
         db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId),
+        // The automatic FTS rowid is the greatest rowid in this serialized
+        // transaction. Read it back including the file id, so a stale mapping
+        // from an older Worker cannot replace another file's text.
+        db.prepare(`INSERT OR REPLACE INTO files_search_locator(doc,file_id)
+          SELECT rowid,file_id FROM file_text ORDER BY rowid DESC LIMIT 1`),
       ]);
     },
     async remove(fileIds) {
       for (let i = 0; i < fileIds.length; i += 90) {
         const chunk = fileIds.slice(i, i + 90);
-        await db
-          .prepare(`DELETE FROM file_text WHERE file_id IN (${chunk.map(() => "?").join(",")})`)
-          .bind(...chunk)
-          .run();
+        const ids = JSON.stringify(chunk);
+        await db.batch([
+          db
+            .prepare(
+              `DELETE FROM file_text WHERE rowid IN (
+            SELECT ${documentRow("j.value")} FROM json_each(?1) j
+          ) AND file_id IN (SELECT value FROM json_each(?1))`,
+            )
+            .bind(ids),
+          db.prepare("DELETE FROM files_search_locator WHERE file_id IN (SELECT value FROM json_each(?))").bind(ids),
+        ]);
       }
     },
     async query(orgId, query, limit) {

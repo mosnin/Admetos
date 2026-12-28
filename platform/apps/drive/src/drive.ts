@@ -1,3 +1,4 @@
+import { pageAccess,type PageAccess } from "./page-access.js";
 import { requireLinks,stillInvited,type Guest } from "./guest.js";
 import {
   ACCOUNTS_EVENT_DATA,
@@ -347,14 +348,14 @@ export function roleFor(level:number): DriveRole|"none" {
   if (level===COMMENTER) return "commenter";
   return level>=VIEWER?"viewer":"none";
 }
-async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[], inherited?:Map<number,string>): Promise<number> {
+async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[], inherited?:Map<number,string>, facts?:PageAccess): Promise<number> {
   if((p.kind!=="person"||p.orgId!==node.org_id)&&!node.id.startsWith("root:")&& (await restricted(d,p,node.org_id,[node.id],p.kind==="person"?["external"]:["apps"],true)).size)return NONE;
   if(p.kind==="app"&&p.selection)return p.orgId===node.org_id&&p.selection.file===node.id&&node.kind==="file"?EDITOR:NONE;
   if(p.kind==="person"&&p.guest)return p.guest.item===node.id && p.orgId===node.org_id ? ROLE_LEVEL[p.guest.role]:NONE;
   let base = NONE;
   if (node.space_kind === "team") {
     // One read for the team: whether it was deleted, and whether `p` is in it.
-    const team = await d.db
+    const team = facts ? (facts.known ? facts : null) : await d.db
       .prepare("SELECT deleted_at, (SELECT m.library_role FROM team_member m WHERE m.org_id = team.org_id AND m.team_id = team.team_id AND m.user_id = ?) AS member FROM team WHERE org_id = ? AND team_id = ?")
       .bind(p.kind === "person" ? p.userId : "", node.org_id, node.space_ref)
       .first<{ deleted_at: number | null; member: FileLibraryRole|null }>();
@@ -386,7 +387,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
       if (node.space_kind === "workspace") base = manager ? MANAGER : EDITOR;
       else if (node.space_kind === "private") {
         if (node.space_ref === p.userId) base = MANAGER;
-        else if (manager && (await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(node.org_id, node.space_ref).first())) base = MANAGER;
+        else if (manager && (facts ? !!facts.departed : await d.db.prepare("SELECT 1 AS x FROM departed WHERE org_id = ? AND user_id = ?").bind(node.org_id, node.space_ref).first())) base = MANAGER;
       } else if (manager) base = MANAGER;
     } else if (p.kind === "agent") {
       if (node.space_kind === "workspace") base = EDITOR;
@@ -397,6 +398,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
   const initial=roleFor(base);
   if (initial!=="none") sources?.push({via:node.space_kind,role:initial});
   if ((base >= EDITOR && !sources) || p.kind === "app") return base;
+  if (facts) return facts.grant_role ? Math.max(base,ROLE_LEVEL[facts.grant_role]) : base;
   const targets = [node.id, ...(await ancestors(d, node.parent)).map((f) => f.id)];
   const marks = targets.map(() => "?").join(",");
   const { results } = await d.db
@@ -1731,14 +1733,19 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
   if (!canRead(p) || !ids.length) return visible;
   const args = [p.orgId, JSON.stringify(ids)];
   const state = trashed ? "trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)" : "trashed_at IS NULL";
-  const [files, folders] = await Promise.all([
-    d.db.prepare(`SELECT * FROM file WHERE org_id = ? AND ${state} AND scan = 'clean' AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FileRow>(),
-    d.db.prepare(`SELECT * FROM folder WHERE org_id = ? AND ${state} AND id IN (SELECT value FROM json_each(?))`).bind(...args).all<FolderRow>(),
+  // Keep the bounded ID set on the left. An IN filter plus org_id would
+  // otherwise scan the tenant index for every page on a fresh D1 database.
+  const picked = "(SELECT DISTINCT value AS picked_id FROM json_each(?2))";
+  const [files, folders, grants] = await d.db.batch([
+    d.db.prepare(`SELECT f.* FROM ${picked} CROSS JOIN file f WHERE f.id=picked_id AND f.org_id=?1 AND ${state} AND f.scan='clean'`).bind(...args),
+    d.db.prepare(`SELECT f.* FROM ${picked} CROSS JOIN folder f WHERE f.id=picked_id AND f.org_id=?1 AND ${state}`).bind(...args),
+    ...(p.kind==="person"&&!p.guest ? [d.db.prepare(pageAccess).bind(p.orgId,p.userId,d.now(),args[1])] : []),
   ]);
-  const rows = [...files.results, ...folders.results];
+  const facts=new Map(((grants?.results??[]) as unknown as PageAccess[]).map(row=>[row.id,row]));
+  const rows = [...files!.results as unknown as FileRow[], ...folders!.results as unknown as FolderRow[]];
   for (let start = 0; start < rows.length; start += 5) {
     await Promise.all(rows.slice(start, start + 5).map(async row => {
-      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row));
+      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row),undefined,undefined,facts.get(row.id));
       if (level < VIEWER) return;
       levels?.set(row.id,level);
       const writable = level >= CONTRIBUTE && canWrite(p);

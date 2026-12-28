@@ -67,7 +67,7 @@ export function relevance(input: string, namesOnly: boolean, related: string[], 
       clauses.push([quoted ? 50 : 45, hits(full)]);
       clauses.push([
         40,
-        `n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.version_id=ct.version_id
+        `n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.id=ct.file_id AND f.version_id=ct.version_id
         WHERE file_text_captions MATCH ${full} AND ct.org_id=?1 AND f.scan='clean')`,
       ]);
     }

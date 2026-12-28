@@ -41,7 +41,7 @@ type RuleHit = Hit & { mask: DeliveryAction[] };
 const matchSql = `WITH RECURSIVE
  roots(id) AS (SELECT value FROM json_each(?2)),
  path(item,id) AS (
-  SELECT id,id FROM roots UNION SELECT f.id,f.folder_id FROM file f JOIN roots r ON r.id=f.id WHERE f.org_id=?1 AND f.folder_id IS NOT NULL
+  SELECT id,id FROM roots UNION SELECT f.id,f.folder_id FROM roots r CROSS JOIN file f ON r.id=f.id WHERE f.org_id=?1 AND f.folder_id IS NOT NULL
   UNION SELECT x.item,h.parent_id FROM path x JOIN folder h ON h.id=x.id WHERE h.org_id=?1 AND h.parent_id IS NOT NULL
  )
  SELECT p.item,p.id target,NULL rule,s.actions,'block' mode,s.scope FROM path p JOIN files_delivery s ON s.org_id=?1 AND s.target=p.id AND s.actions<>'[]'
