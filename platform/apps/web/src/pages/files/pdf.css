@@ -47,3 +47,16 @@
  .pdf-tools button {padding-inline:7px}
  .pdf-tools > button svg {display:none;}
 }
+
+.pdf-reader[data-presenting=true] {position:fixed;inset:0;z-index:10;display:flex;background:#131418;color:white}
+.pdf-reader[data-presenting=true]:fullscreen {width:100%;height:100%}
+.pdf-reader[data-presenting=true] :is(.pdf-tools,.files-marks) {display:none}
+.pdf-reader[data-presenting=true] .files-pdf {padding:0;outline:0}
+.pdf-reader:is([data-presenting=true],[data-slides=true]) .files-pdf {display:flex}
+.pdf-reader[data-presenting=true] .pdf-rail {color:hsl(var(--foreground))}
+.pdf-present {position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:2;background:#101114cc;color:white;border-radius:30px;display:flex;align-items:center;gap:10px;white-space:nowrap;padding:5px;font-size:13px}
+.pdf-present button {border-radius:20px;min-width:38px;height:34px;padding:0 12px}
+.pdf-present button[aria-label] {font-size:22px}
+.pdf-present button:enabled:hover {background:#ffffff24}
+.pdf-present button:disabled {opacity:.5}
+.files-paper-switch > span {padding-inline-end:8px}

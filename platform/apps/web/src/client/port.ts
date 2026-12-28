@@ -47,7 +47,7 @@ export type FilesActor = { workspace: string; person: string };
 export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";
 export type PreferenceAction = FilePreferenceAction;
 export type BulkInput = { op: "trash" | "restore" | "move"; files: string[]; folder?: string | null };
-export type ContentOptions = { folderToken?: string; version?: string; download?: boolean };
+export type ContentOptions = { rendition?:"paper"|"mobile"; folderToken?: string; version?: string; download?: boolean };
 export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal };
 
 export interface DriveAt {

@@ -1,0 +1,50 @@
+# Private page layout and video conversion
+
+Files can run a separate converter behind a Worker service binding. The converter has no public routes, R2 keys, account secrets or client-provided URLs. For each job, a fresh container with internet access disabled receives the bytes and a format hint. The Worker destroys it when the response finishes. The non-root process uses a temporary profile with macros disabled. It rejects common active Office package parts, caps input, output, parser work and running time, and discards temporary files. Conversion is still untrusted parsing. Keep the base image, fonts, rendering engines and platform isolation up to date. Run staging tests after each refresh.
+
+The binding is optional. The simplified reader remains available without it. Opening supported Word and slide formats starts page conversion when enabled. Workbooks start on the worksheet grid. Select **Page layout** to see the calculated print view. The file's **Download** always returns original bytes. **Export PDF** exports a separate rendition that may have different fonts, pagination and calculated results. It omits editable fields, formulas, macros and slide animations.
+
+- DOCX, XLSX, PPTX, OpenDocument, legacy DOC/XLS/PPT and RTF inputs are capped at 24 MiB. Modern packages containing active controls or embedded objects can be rejected. Password-protected files are unsupported.
+- Video data saver is on demand. Eligible files up to 128 MiB and four minutes can generate an H.264/AAC MP4 up to 854 × 480, including portrait and lower-resolution sources. Test codec support in the intended browsers.
+- The renderer caps one result at 24 MiB and its private R2 cache at 256 MiB or 200 results per workspace. Results expire after six hours. Deleting a revision schedules cleanup through the existing durable object-deletion queue. This cache is operator overhead like thumbnails. It does not increase user quota. Plan for compute, R2 operations and temporary storage.
+- Optional OCR uses English Tesseract on supported images and up to eight rasterized pages of a PDF without extractable text. It runs as background extraction. A failed OCR attempt should remain visible in the file's indexing status.
+- An antivirus scanner is a separate required production service. Never configure this renderer for FILES_SCANNER. It provides no malware verdict.
+
+## Configuration
+
+Run from platform. Use separate worker names, DO namespaces and environments for staging and production. Review Cloudflare Containers availability, instance and region requirements, licensing for codecs and fonts, data processing policies, and compute budget before enabling a binding. Keep all public routes and workers.dev disabled.
+
+~~~sh
+pnpm --filter @admetos/drive exec wrangler deploy --dry-run --config processor/wrangler.toml
+~~~
+
+Configure the private service name in FILES_RENDERER_SERVICE, and FILES_OCR_SERVICE if OCR is desired. The generated preview config reads FILES_PREVIEW_RENDERER_SERVICE and FILES_PREVIEW_OCR_SERVICE. Apply Files D1 migrations before enabling new client builds. The local dry run only checks bundling and container image construction. An actual private deployment and end-to-end staging check are required for production readiness.
+
+## Optional local conversion test
+
+Use a dedicated temporary directory. The independent relay permits testing Docker even on developer hosts where the Wrangler container egress proxy is unavailable. It validates the Files pipeline and the actual converter. It does not validate Cloudflare's container runtime. Use only the synthetic test inputs. This test reuses one isolated Docker container for several requests.
+
+~~~sh
+work=$(mktemp -d)
+python3 e2e/files/office-fixtures.py "$work/office"
+docker build --tag admetos-files-local-processor:verification apps/drive/processor
+docker network create --internal admetos-processor-tests
+docker run --rm --name admetos-local-processor-tests --network admetos-processor-tests \
+  --cap-drop ALL --security-opt=no-new-privileges --memory=1700m --pids-limit=120 \
+  -d admetos-files-local-processor:verification
+node e2e/files/render-bridge.mjs &
+relay=$!
+node e2e/files/processor-config.mjs "$work/store.toml"
+pnpm --filter @admetos/web build
+pnpm --filter @admetos/drive exec wrangler d1 migrations apply DB --local --config "$work/store.toml" --persist-to "$work/state"
+pnpm --filter @admetos/drive exec wrangler d1 migrations apply COLLAB_DB --local --config ../../e2e/files/collab.toml --persist-to "$work/state"
+pnpm --filter @admetos/drive exec wrangler dev --local --ip 127.0.0.1 --port 8794 --config ../../e2e/files/web.toml --config "$work/store.toml" --config ../../e2e/files/collab.toml --persist-to "$work/state" --show-interactive-dev-session=false &
+runtime=$!
+curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8794/api/test-only/ready
+FILES_OFFICE_DIR="$work/office" node e2e/files/conversion.mjs
+kill "$runtime" "$relay"
+docker stop admetos-local-processor-tests
+docker network rm admetos-processor-tests
+~~~
+
+The fixture generator needs python-docx, python-pptx, Pillow, openpyxl, reportlab, DejaVu Sans and FFmpeg. The test uses Chromium. Keep the relay and test identities local. The test checks source identity, denied reads from another member, slide navigation, PDF export, workbook recalculation and chart layout, data saver, scene seeking and OCR search.

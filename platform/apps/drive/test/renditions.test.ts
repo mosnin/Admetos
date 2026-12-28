@@ -1,0 +1,92 @@
+import { it, expect, describe, vi } from "vitest";
+import { command } from "../src/commands.js";
+import { privateRenderer } from "../src/renditions.js";
+import { streamContent, writeFile, share, unshare, sweep } from "../src/drive.js";
+import { ADA, BOB, person, text, world } from "./harness.js";
+
+const rendered = text("%PDF-1.6\npages\n%%EOF");
+async function setup() {
+  const w = world(),
+    d = w.drive;
+  const owner = person(ADA, "owner"),
+    member = person(BOB);
+  const original = text("PK\u0003\u0004 sample archive");
+  const input = { space: { kind: "private" as const, userId: ADA }, name: "Report.docx", bytes: original };
+  const file = await writeFile(d, owner, input);
+  const ask = { op: "rendition" as const, id: file.id, version: file.versionId, format: "paper" as const };
+  const prepare = { ...ask, prepare: true };
+  const view = { versionId: file.versionId, rendition: "paper" as const };
+  const make = vi.fn(async (body: ReadableStream<Uint8Array>) => {
+    expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(original);
+    return rendered;
+  });
+  const grantee = { kind: "person" as const, userId: BOB };
+  const grant = async () => (await share(d, owner, file.id, { grantee, role: "viewer" })).shareId;
+  d.renderer = { convert: make };
+  return { ...w, d, make, input, ask, prepare, view, grant, owner, member, file };
+}
+describe("temporary reader renditions", () => {
+  it("can be disabled, never overwrites a source, and rechecks all range reads", async () => {
+    const { d, make, input, ask, prepare, view, grant, owner, member, file, usageRow } = await setup();
+    const adapter = d.renderer;
+    d.renderer = undefined;
+    expect(await command(d, owner, prepare)).toEqual({ state: "unavailable" });
+    d.renderer = adapter;
+    expect(await command(d, owner, ask)).toEqual({ state: "available" });
+    await expect(command(d, member, ask)).rejects.toMatchObject({ code: "not_found" });
+    await expect(streamContent(d, owner, file.id, view)).rejects.toMatchObject({ code: "not_found" });
+    const permission = await grant();
+    expect(await command(d, member, prepare)).toEqual({ state: "ready", bytes: rendered.byteLength });
+    expect(await command(d, owner, prepare)).toMatchObject({ state: "ready" });
+    expect(make).toHaveBeenCalledOnce();
+    const r = await streamContent(d, member, file.id, { ...view, range: "bytes=0-4" });
+    expect(r.status).toBe(206);
+    expect(await r.text()).toBe("%PDF-");
+    await unshare(d, owner, permission);
+    await expect(streamContent(d, member, file.id, view)).rejects.toThrow();
+    await expect(streamContent(d, owner, file.id, { ...view, download: true })).rejects.toThrow();
+    const original = await streamContent(d, owner, file.id, { download: true });
+    expect(new Uint8Array(await original.arrayBuffer())).toEqual(input.bytes);
+    expect(usageRow()?.used_bytes).toBe(input.bytes.length);
+  });
+  it("expires its derivative without removing the original", async () => {
+    const { d, owner, clock, raw, prepare, ask, file, view } = await setup();
+    await command(d, owner, prepare);
+    const { object_key } = raw.prepare("SELECT object_key FROM files_rendition").get() as { object_key: string };
+    clock.t += 6 * 3600000 + 1;
+    expect(await command(d, owner, ask)).toEqual({ state: "available" });
+    await expect(streamContent(d, owner, file.id, view)).rejects.toMatchObject({ code: "not_found" });
+    await sweep(d);
+    expect(await d.blobs.get(object_key)).toBeNull();
+    expect((await streamContent(d, owner, file.id, {})).status).toBe(200);
+  });
+  it("rejects stale access mid-conversion and shares a single lease", async () => {
+    const { d, owner, member, prepare, ask, grant } = await setup();
+    const permission = await grant();
+    d.renderer = {
+      convert: async () => {
+        expect(await command(d, owner, prepare)).toEqual({ state: "working" });
+        await unshare(d, owner, permission);
+        return rendered;
+      },
+    };
+    await expect(command(d, member, prepare)).rejects.toMatchObject({ code: "not_found" });
+    expect(await command(d, owner, ask)).toEqual({ state: "available" });
+  });
+  it("never publishes bad output, exceeds no byte limits and isolates versions", async () => {
+    const { d, owner, prepare, ask, view, input, file } = await setup();
+    d.renderer = { convert: async () => text("<html>wrong content</html>") };
+    expect(await command(d, owner, prepare)).toEqual({ state: "unavailable" });
+    d.renderer = { convert: async () => rendered };
+    await command(d, owner, prepare);
+    const next = await writeFile(d, owner, { ...input, replaceFileId: file.id, bytes: text("PK\u0003\u0004 revision two") });
+    expect(await command(d, owner, { ...ask, version: next.versionId })).toEqual({ state: "available" });
+    await expect(streamContent(d, owner, file.id, { ...view, versionId: next.versionId })).rejects.toMatchObject({ code: "not_found" });
+    expect((await streamContent(d, owner, file.id, view)).status).toBe(200);
+    const engine = privateRenderer({
+      fetch: async () =>
+        new Response(rendered.slice(), { headers: { "content-type": "application/pdf", "x-files-length": String(rendered.length - 1) } }),
+    } as Pick<Fetcher, "fetch">);
+    await expect(engine.convert(new Response("workbook").body!, 8, "paper", "xlsx")).rejects.toThrow();
+  });
+});

@@ -216,7 +216,10 @@ export async function driveApi(
     if (seg[0] === "files" && idOk(seg[1], "fil_") && seg[2] === "content" && seg.length === 3) {
       const version = url.searchParams.get("v");
       if (version !== null && !idOk(version, "ver_")) return json({ error: "not_found" }, 404);
+      const rendition=url.searchParams.get("rendition");
+      if (rendition!==null && (rendition!=="paper"&&rendition!=="mobile" || !version)) return json({error:"invalid"},400);
       const r = await drive.content(c, seg[1], {
+        ...(rendition?{rendition}:{}),
         versionId: version ?? undefined,
         range: req.headers.get("range") ?? undefined,
         download: url.searchParams.get("download") === "1",

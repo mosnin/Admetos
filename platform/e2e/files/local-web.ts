@@ -95,3 +95,15 @@ export class LocalFilesDirectory extends WorkerEntrypoint {
   return org==="org_studio"&&app==="notes"&&origin==="https://notes.example.test"?{name:"Notes",epoch:"ins_test.1"}:null;
  }
 }
+
+/** Optional fixture, bound only by processor-config.mjs. A loopback relay
+ * sends generated documents to a container with no network or credentials. */
+export class LocalFilesProcessor extends WorkerEntrypoint<{TEST_ONLY:string}>{
+ async fetch(request:Request){
+   const path=new URL(request.url).pathname;
+   if(this.env.TEST_ONLY!=="files-loopback"||request.method!=="POST"||!["/text","/render"].includes(path)||!request.body)return new Response(null,{status:404});
+   const length=Number(request.headers.get("x-files-length"));
+   if(!Number.isInteger(length)||length<=0||length>128*1024**2)return new Response(null,{status:413});
+   return fetch("http://127.0.0.1:8796"+path,{method:"POST",body:request.body,headers:request.headers,redirect:"manual"});
+ }
+}

@@ -29,7 +29,9 @@ export interface CaptionTrack {
   revision: number;
   cues: SubtitleCue[];
 }
+export type Rendition = "paper" | "mobile";
 export const ReaderActions = [
+  z.strictObject({ op: z.literal("rendition"), ...ref, format: z.enum(["paper", "mobile"]), prepare: z.boolean().optional() }),
   z.strictObject({ op: z.literal("position"), ...ref, position: target.nullable().optional() }),
   z.strictObject({ op: z.literal("captions"), ...ref }),
   z.strictObject({
@@ -51,6 +53,7 @@ export const ReaderActions = [
   }),
 ] as const;
 export interface ReaderReplies {
+  rendition: { state: "available" | "working" | "ready" | "unavailable"; bytes?: number };
   position: ReaderPosition | null;
   captions: CaptionTrack[];
   updateTrack: CaptionTrack | null;

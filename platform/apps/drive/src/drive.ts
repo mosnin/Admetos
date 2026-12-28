@@ -88,6 +88,7 @@ export interface Drive {
   scanner?: Scanner | undefined;
   requireScanner?:boolean;
   ocr?: OcrEngine | undefined;
+  renderer?: import("./renditions.js").Renderer | undefined;
   /** Makes image thumbnails. Without one, images have none. */
   thumbnailer?: Thumbnailer | undefined;
   /** Runs work after the answer is sent (the Worker's `waitUntil`). Without it, the cron does the work. */
@@ -1489,6 +1490,15 @@ export async function streamContent(d: Drive, p: Principal, id: string, opts: Dr
     .bind(id, opts.versionId ?? file.version_id)
     .first<{ object_key: string; media_type: string; bytes: number }>();
   if (!v) throw new DriveError("not_found", "No such version");
+  if (opts.rendition) {
+    if (!d.renderer || p.kind!=="person" || p.guest || opts.download || !opts.versionId || !["paper","mobile"].includes(opts.rendition))
+      throw new DriveError("not_found","Preview unavailable");
+    const preview=await d.db.prepare("SELECT object_key,bytes FROM files_rendition WHERE version_id=? AND org_id=? AND format=? AND bytes>0 AND expires_at>?")
+      .bind(opts.versionId,p.orgId,opts.rendition,d.now()).first<{object_key:string;bytes:number}>();
+    if(!preview)throw new DriveError("not_found","Preview unavailable");
+    const paper=opts.rendition==="paper";
+    return streamVersion(d,{name:paper?"Preview.pdf":"Preview.mp4"},{...preview,media_type:paper?"application/pdf":"video/mp4"},opts);
+  }
   return streamVersion(d, file, v, opts);
 }
 
@@ -3967,6 +3977,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   await d.db.batch([
     d.db.prepare("DELETE FROM files_draft WHERE id IN (SELECT id FROM files_draft WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
+    d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };

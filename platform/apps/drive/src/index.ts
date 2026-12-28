@@ -10,6 +10,7 @@ import { sweep, type Drive } from "./drive.js";
 import { billStorage, httpStorageMeter } from "./meter.js";
 import { drainOutbox, httpBusPublisher, pruneOutbox } from "./outbox.js";
 import { imagesThumbnailer, type ImagesLike } from "./preview.js";
+import { privateRenderer } from "./renditions.js";
 import { managedScanner } from "./scan.js";
 import { ocrService } from "./office-text.js";
 import { d1FullText, vectorSemantic, type SemanticIndex } from "./search.js";
@@ -46,6 +47,7 @@ export interface Env extends TracingEnv {
   DRIVE_EMBEDDING_MODEL?: string;
   IMAGES?: ImagesLike;
   FILES_OCR?: Fetcher;
+  FILES_RENDERER?: Fetcher;
   FILES_SCANNER?: Fetcher;
   FILES_REQUIRE_SCANNER?: string;
   FILES_ACCOUNTS?: {fileInstallation(org:string,app:string,origin:string):Promise<{name:string;epoch:string}|null>};
@@ -75,6 +77,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
     blobs,
     text: d1FullText(env.DB),
     semantic: semanticFor(env),
+    renderer:env.FILES_RENDERER?privateRenderer(env.FILES_RENDERER):undefined,
     scanner: env.FILES_SCANNER ? managedScanner(env.FILES_SCANNER):undefined,
     requireScanner: env.FILES_REQUIRE_SCANNER==="1",
     ocr: env.FILES_OCR ? ocrService(env.FILES_OCR):undefined,

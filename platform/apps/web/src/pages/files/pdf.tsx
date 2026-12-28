@@ -241,7 +241,10 @@ function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void
 
 /** PDF.js runs locally with no forms, embedded JS or navigation actions.
  * Only a document's own internal destinations become navigation controls. */
-export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveItem }) {
+export default function Pdf({ bytes, item, slides = false }: { bytes: ArrayBuffer; item?: DriveItem; slides?: boolean }) {
+  const root = useRef<HTMLDivElement>(null);
+  const [fit, measure] = useState(0);
+  const [present, show] = useState(false);
   const frame = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null),
     layer = useRef<HTMLDivElement>(null),
@@ -320,9 +323,33 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
   }, [bytes]);
   useEffect(() => {
     if (!frame.current) return;
-    const observer = new ResizeObserver(([entry]) => size(entry!.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      size(entry!.contentRect.width);
+      measure(entry!.contentRect.height);
+    });
     observer.observe(frame.current);
     return () => observer.disconnect();
+  }, []);
+  function fullscreen() {
+    panel(undefined);
+    mark(false);
+    showText(false);
+    setZoom(1);
+    if (present) {
+      if (document.fullscreenElement === root.current) void document.exitFullscreen().catch(() => {});
+      show(false);
+      return;
+    }
+    show(true);
+    frame.current?.focus();
+    void root.current?.requestFullscreen?.().catch(() => {});
+  }
+  useEffect(() => {
+    function change() {
+      if (!document.fullscreenElement) show(false);
+    }
+    document.addEventListener("fullscreenchange", change);
+    return () => document.removeEventListener("fullscreenchange", change);
   }, []);
   useEffect(() => {
     const dialog = frame.current?.closest("dialog");
@@ -330,6 +357,12 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !(e.target instanceof Element) || e.target.closest("dialog") !== dialog || e.target.closest(".files-side"))
         return;
+      if (present && e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        fullscreen();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
         e.preventDefault();
         panel("find");
@@ -338,6 +371,11 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
       }
       if (e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || e.target.closest("input,textarea,select,.pdf-rail")) return;
       const keys: Record<string, number> = { PageUp: page - 1, PageDown: page + 1, Home: 1, End: doc.numPages };
+      if ((slides || present) && !e.target.closest("button")) {
+        keys.ArrowLeft = page - 1;
+        keys.ArrowRight = page + 1;
+        keys[" "] = page + 1;
+      }
       const n = keys[e.key];
       if (n !== undefined) {
         e.preventDefault();
@@ -346,7 +384,7 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
     };
     dialog.addEventListener("keydown", key);
     return () => dialog.removeEventListener("keydown", key);
-  }, [page, doc]);
+  }, [page, doc, present, slides]);
   useEffect(() => {
     if (!doc || !width) return;
     let live = true,
@@ -370,7 +408,8 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
         }
         if (!el || !surface || !overlay) return;
         const raw = p.getViewport({ scale: 1 });
-        const cssScale = Math.min(3200 / raw.width, 8192 / raw.height, (Math.min(880, width) / raw.width) * zoom);
+        const base = slides || present ? Math.min(width / raw.width, (fit || width) / raw.height) : Math.min(880, width) / raw.width;
+        const cssScale = Math.min(3200 / raw.width, 8192 / raw.height, base * zoom);
         const scale = Math.min(
           cssScale * Math.min(2, window.devicePixelRatio),
           Math.sqrt(12000000 / (raw.width * raw.height)),
@@ -416,7 +455,7 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
       selectable?.cancel();
       saved?.replaceChildren();
     };
-  }, [doc, page, width, zoom, plain]);
+  }, [doc, page, width, zoom, plain, slides, present, fit]);
   useEffect(() => {
     if (!layer.current || ready !== -page) return;
     const needle = mode === "find" ? query.trim().toLocaleLowerCase() : "";
@@ -438,7 +477,39 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
     if (w > 0 && h > 0) pick({ x, y, width: w, height: h, rotation: 0 });
   };
   return (
-    <div className="files-reader pdf-reader">
+    <div className="files-reader pdf-reader" ref={root} data-presenting={present} data-slides={slides}>
+      {present && (
+        <nav className="pdf-present" aria-label="Presentation">
+          <button
+            type="button"
+            disabled={page <= 1}
+            aria-label="Previous slide"
+            onClick={() => {
+              go(page - 1);
+              frame.current?.focus();
+            }}
+          >
+            ‹
+          </button>
+          <span>
+            {page} / {doc?.numPages}
+          </span>
+          <button
+            type="button"
+            disabled={!doc || page >= doc.numPages}
+            aria-label="Next slide"
+            onClick={() => {
+              go(page + 1);
+              frame.current?.focus();
+            }}
+          >
+            ›
+          </button>
+          <button type="button" onClick={fullscreen}>
+            Exit
+          </button>
+        </nav>
+      )}
       {doc && (
         <div className="files-reader-tools pdf-tools">
           {(["pages", "outline", "find"] as Mode[]).map((k) => (
@@ -485,6 +556,11 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
             {plain ? "Page" : "Text"}
           </Button>
           {!plain && <Zoom value={zoom} onChange={setZoom} />}
+          {!plain && (
+            <Button size="sm" variant="ghost" onClick={fullscreen}>
+              {slides ? "Present" : "Full screen"}
+            </Button>
+          )}
           {!plain && <RegionAction active={marking} set={mark} />}
           {review?.canComment && (
             <Button
@@ -494,7 +570,7 @@ export default function Pdf({ bytes, item }: { bytes: ArrayBuffer; item?: DriveI
                 pick(undefined);
               }}
             >
-              {selection ? "Comment on selection" : "Comment on page"}
+              {selection ? "Comment on selection" : slides ? "Comment on slide" : "Comment on page"}
             </Button>
           )}
         </div>

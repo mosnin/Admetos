@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { CaptionTrack } from "@admetos/contracts";
 import { Button } from "../../components/ui";
@@ -10,6 +10,7 @@ import { Transcript, type Publish } from "./transcript";
 import { usePosition } from "./position";
 import { duration } from "./review";
 import "./player.css";
+import { useRendition } from "./rendition";
 
 /** Sample at most eight frames on demand, through the regular checked range
  * endpoint. No thumbnails are uploaded, shared or persisted. */
@@ -145,6 +146,35 @@ export default function Player({
   const fromSearch = personal && params.get("version") === version && params.has("time") ? Number(params.get("time")) : undefined;
   const [language, select] = useState(fromSearch !== undefined ? (params.get("language") ?? "") : "");
   const [show, transcript] = useState(fromSearch !== undefined);
+  const [lowData, reduce] = useState(false);
+  const proxy = useRendition(video && personal ? item : undefined, "mobile", lowData);
+  const backup = useRef<{ time: number; playing: boolean; rate: number } | undefined>(undefined);
+  const selected = lowData && proxy.state === "ready" && proxy.source?.url ? proxy.source.url : src;
+  const changeQuality = () => {
+    if (proxy.state === "failed") {
+      proxy.retry();
+      return;
+    }
+    fail(false);
+    reduce(!lowData);
+  };
+  const quality =
+    proxy.state === "disabled" || (proxy.state === "checking" && !lowData) ? null : (
+      <Button
+        size="sm"
+        onClick={changeQuality}
+        aria-pressed={lowData}
+        title="Generate a smaller playback copy of eligible videos up to 4 minutes"
+      >
+        {!lowData
+          ? "Data saver"
+          : proxy.state === "failed"
+            ? "Retry data saver"
+            : proxy.state === "ready"
+              ? "480p · Use original"
+              : "Preparing 480p · Cancel"}
+      </Button>
+    );
   const track = tracks?.find((t) => t.language === language);
   const fallback = useCaptions(el, track);
   const last = useRef(0),
@@ -216,15 +246,33 @@ export default function Player({
       persist();
     };
   }, [el, write]);
+  const currentUrl = useRef(src);
+  // Snapshot the time immediately before the browser swaps streams. The
+  // reader, transcript and original revision remain mounted throughout.
+  useLayoutEffect(() => {
+    if (!el || selected === currentUrl.current) return;
+    backup.current = { time: now / 1000, playing: !el.paused, rate };
+    currentUrl.current = selected;
+  }, [el, selected]);
   const common = {
-    src,
+    src: selected,
     controls: true,
     preload: "metadata",
     ref: bind,
     "aria-label": item.name,
     onError: () => fail(true),
     onDurationChange: (e: React.SyntheticEvent<HTMLMediaElement>) => length(e.currentTarget.duration || 0),
-    onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => length(e.currentTarget.duration || 0),
+    onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
+      const current = e.currentTarget;
+      length(current.duration || 0);
+      const last = backup.current;
+      if (last) {
+        backup.current = undefined;
+        current.currentTime = last.time;
+        current.playbackRate = last.rate;
+        if (last.playing) void current.play().catch(() => {});
+      }
+    },
     onPlay: () => {
       moved.current = true;
     },
@@ -247,7 +295,8 @@ export default function Player({
   if (failed)
     return (
       <p className="files-message" role="alert">
-        This browser can’t play the file. Download the original to open it on your device.
+        This browser can’t play this stream. Download the original to open it on your device.
+        {quality}
       </p>
     );
   return (
@@ -299,6 +348,8 @@ export default function Player({
             </option>
           ))}
         </select>
+        {quality}
+        {proxy.state === "failed" && <span role="status">Data saver is unavailable for this file. Using the original.</span>}
         {video && Number.isFinite(total) && total > 0.01 && (
           <Button size="sm" aria-pressed={scenes} onClick={() => sample(!scenes)}>
             Scenes
@@ -371,7 +422,7 @@ export default function Player({
                 ))}
             </div>
           )}
-          {scenes && Number.isFinite(total) && total > 0.01 && <Scenes src={src} total={total} seek={seek} />}
+          {scenes && Number.isFinite(total) && total > 0.01 && <Scenes src={selected} total={total} seek={seek} />}
         </div>
         {personal && show && tracks && (
           <Transcript

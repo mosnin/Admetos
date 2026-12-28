@@ -98,7 +98,8 @@ export function ocrService(binding: Fetcher): OcrEngine {
     async extract(bytes, type) {
       const response = await binding.fetch("https://files-ocr.internal/text", {
         method: "POST",
-        headers: { "content-type": type },
+        headers: { "content-type": type,"x-files-length":String(bytes.length) },
+        redirect:"manual",signal:AbortSignal.timeout(100000),
         body: bytes.slice().buffer,
       });
       if (!response.ok) throw new Error("OCR unavailable");

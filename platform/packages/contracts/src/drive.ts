@@ -701,6 +701,7 @@ export interface DriveEditLink {
 }
 
 export interface DriveReadOptions {
+  rendition?: "paper"|"mobile";
   versionId?: string;
   range?: string;
   download?: boolean;

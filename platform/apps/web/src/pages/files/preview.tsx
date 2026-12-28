@@ -9,6 +9,7 @@ import type { Draft } from "./draft";
 import { displayBytes, extension, format, limits } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
+import { useRendition } from "./rendition";
 import { Zoom } from "./zoom";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
 import { useFileReview } from "../../lib/file-review";
@@ -320,11 +321,81 @@ function PreviewBody({ item, onEdit, onExtract, destination, folderToken, refres
   );
 }
 
+function OfficePreview(props: Props) {
+  const { item } = props;
+  const kind = format(item).kind;
+  const review = useFileReview();
+  const [pages, select] = useState(kind !== "sheet" || format(item).reader === "download");
+  const { state, source, retry } = useRendition(item, "paper", pages);
+  useEffect(() => {
+    if (review?.target?.page) select(true);
+    else if (review?.target?.paragraph || review?.target?.cell) select(false);
+  }, [review?.target]);
+  if (state === "disabled") return <PreviewBody {...props} />;
+  const simple = kind === "sheet" ? "Worksheets" : "Text view";
+  const legacy = format(item).reader === "download";
+  return (
+    <div className="files-reader">
+      <div className="files-reader-tools files-paper-switch">
+        <span>
+          {state === "failed"
+            ? "This layout is unavailable."
+            : pages
+              ? "Layout preview · Fonts and page breaks may differ."
+              : "Simplified preview"}
+        </span>
+        {!legacy && (
+          <Button size="sm" variant={!pages ? "primary" : "secondary"} aria-pressed={!pages} onClick={() => select(false)}>
+            {simple}
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant={pages ? "primary" : "secondary"}
+          aria-pressed={pages}
+          onClick={() => {
+            if (state === "failed") retry();
+            select(true);
+          }}
+        >
+          {state === "failed" ? "Retry layout" : "Page layout"}
+        </Button>
+        {source?.bytes && pages && (
+          <Button
+            size="sm"
+            onClick={() => {
+              const a = document.createElement("a");
+              a.href = URL.createObjectURL(new Blob([source.bytes!], { type: "application/pdf" }));
+              a.download = item.name.replace(/\.[^.]*$/, "") + ".pdf";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+            }}
+          >
+            Export PDF
+          </Button>
+        )}
+      </div>
+      {!pages || state === "failed" ? (
+        <PreviewBody {...props} />
+      ) : source?.bytes ? (
+        <Pdf bytes={source.bytes} item={item} slides={kind === "slides"} />
+      ) : (
+        <p role="status" className="files-message">
+          {state === "working" ? "Preparing page layout…" : "Opening file…"}
+        </p>
+      )}
+    </div>
+  );
+}
 export function Preview(props: Props) {
   return (
     <ReaderBoundary key={props.item.versionId ?? props.item.id}>
       <Suspense fallback={loading}>
-        <PreviewBody {...props} />
+        {props.personal && props.item.versionId && /^(docx|xlsx|pptx|odt|ods|odp|doc|ppt|xls|rtf)$/.test(extension(props.item.name)) ? (
+          <OfficePreview {...props} />
+        ) : (
+          <PreviewBody {...props} />
+        )}
       </Suspense>
     </ReaderBoundary>
   );
