@@ -125,7 +125,7 @@ export async function openSession(doFetch: (url: string, init: RequestInit) => P
   const init = (await request("initialize", {
     protocolVersion: DOWNSTREAM_PROTOCOL_VERSION,
     capabilities: {},
-    clientInfo: { name: "admetos-mcp-gateway", version: "0.3.0" },
+    clientInfo: { name: "admetos-mcp-gateway", version: "0.4.0" },
   })) as { protocolVersion?: unknown } | undefined;
   if (typeof init?.protocolVersion === "string") {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(init.protocolVersion)) throw new DownstreamError("invalid protocol version");

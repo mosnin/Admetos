@@ -204,6 +204,23 @@ For an approved workflow, call `gateway.prepareWorkflow` with the same inputs as
 
 The group stops admitting new items on the first observed failure. Peers already sent can finish. Set concurrency to one if a failure should prevent any further reads. Do not retry with an unguarded method. The condition covers the observed interface. It does not fix the data version, arguments or a provider's hidden state. Results remain independent. Follow the [outcome rules](#independent-product-reads).
 
+### Guarded read groups
+
+If the connection lists `admetos_read_group` and the user approved two or three distinct small reads with independent inputs and the same provenance, you can send one guarded request. Confirm each destination, cost, disclosure and current account first. Use the exact ordered `prepared` and `reads` from the example above. Choose one dispatch method. Do not follow `readPrepared` with `readGroup` for the same work.
+
+```ts
+const result = await gateway.readGroup({
+  token, prepared, reads, signal: AbortSignal.timeout(20_000),
+});
+if (result.status === "refused") return host.stopBeforeDispatch(result.reason);
+if (!result.complete) return host.reviewPartialDelivery(result.outcomes);
+return host.reviewLabeledData(result.outcomes);
+```
+
+`session.readGroup` handles OAuth without a token argument. The SDK snapshots the input before refreshing, sends the summary text preference and validates the structured response against the submitted request. Both methods accept a shared `untrustedInput`. There is no concurrency argument. Use `readPrepared` for individual scheduling, large results, rich content or a single read.
+
+Inspect each outcome by name. Only `success` carries data. Preserve every `untrustedOutput` label with its source. A policy receipt alone cannot confirm delivery. Failure to validate the envelope, interruption or a network error can leave delivery uncertain. Never retry or split automatically. Consult the [response and size limits](../../docs/specs/mcp-gateway.md#run-a-guarded-read-group) before opting in.
+
 ### Inspect a complete read list
 
 For an [Accounts read list](../../docs/specs/mcp-permissions.md#prepare-a-read-list) on a verified connection, `prepareReadList` inspects metadata in groups of at most six. Start with the user's reviewed file and caller kind from trusted host configuration. Confirm the gateway advertises both conditional fields. The SDK cannot decide whether an external proposal is appropriate to send.

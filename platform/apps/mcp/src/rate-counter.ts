@@ -1,5 +1,5 @@
 import { mcpDigest } from "@admetos/contracts";
-import { validLimits, type Limit, type RateDecision } from "@admetos/sdk/ratelimit";
+import { validLimits, type Limit, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { readJson, record } from "@admetos/sdk/mcp-wire";
 
 /** Exact theoretical arrival time, expressed as until - credit / rate
@@ -42,6 +42,24 @@ export function planCharge(limits: readonly Limit[], units: number, now: number,
   }
   if (refused) return { ok: false, key: refused.key, retryAfterSeconds: Math.ceil(refused.wait / 1000) };
   return { ok: true, next };
+}
+
+/** Local gateways use the same admission rule. Never evict active
+ * debt to make room for a new key. Production requires RATE_LIMITER. */
+export function memoryGatewayLimiter(now = Date.now, capacity = 50_000): RateLimiter {
+  const balances = new Map<string, Arrival>();
+  const takeUnits = async (_scope: string, limits: readonly Limit[], units: number): Promise<RateDecision> => {
+    const at = now();
+    const plan = planCharge(limits, units, at, limits.map(l => balances.get(l.key)));
+    if (!plan.ok) return plan;
+    if (balances.size + limits.length > capacity) {
+      for (const [key, row] of balances) if (row.until <= at) balances.delete(key);
+      if (balances.size + limits.filter(l => !balances.has(l.key)).length > capacity) throw new Error("Counter capacity reached");
+    }
+    plan.next.forEach((v, i) => balances.set(limits[i]!.key, v));
+    return { ok: true };
+  };
+  return { take: (scope, limits) => takeUnits(scope, limits, 1), takeUnits };
 }
 
 interface Storage {

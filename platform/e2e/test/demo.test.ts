@@ -262,7 +262,7 @@ describe("the demo", () => {
     expect(principals).toEqual([{ agentId: AGENT.id, organizationId: owner.orgId, status: "active" }]);
     expect(section(await (await owner.browser.fetch("/orgs/acme")).text(), "Agents")).toContain(AGENT.name);
 
-    // 4. The agent connects to https://mcp.admetos.org/acme: ten fixed tools, then it finds both apps' tools by intent.
+    // 4. The agent connects to https://mcp.admetos.org/acme: eleven fixed tools, then it finds both apps' tools by intent.
     const init = await w.rpc(gatewayToken, "acme", "initialize", { protocolVersion: "2025-06-18" });
     expect(init.status).toBe(200);
     const listed = await w.rpc(gatewayToken, "acme", "tools/list");
@@ -274,6 +274,7 @@ describe("the demo", () => {
       "admetos_fitness",
       "admetos_object",
       "admetos_read",
+      "admetos_read_group",
       "admetos_related",
       "admetos_search",
       "admetos_undo",

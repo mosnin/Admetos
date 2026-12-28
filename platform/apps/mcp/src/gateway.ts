@@ -22,7 +22,8 @@ import {
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
   MCP_READ_CHECK_VERSION, MCP_PREPARED_READ_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, McpReadGuard, mcpReadTargets,
-  MCP_RECEIPT_META,
+  MCP_RECEIPT_META, MCP_READ_GROUP_LIMIT, MCP_READ_GROUP_VERSION, MCP_READ_GROUP_SUMMARY_META, McpReadGroupRequest, mcpReadGroupDigest, mcpReadGroupLabel,
+  type McpReadGroup, type McpReadGroupOutcome,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
   type McpExchangePermit,
@@ -98,7 +99,9 @@ import {
 } from "@admetos/contracts";
 import { TokenRequestError, issuerKeys, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
-import { memoryLimiter, tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { memoryGatewayLimiter } from "./rate-counter.js";
+import { groupCharge, groupDelivery, groupMemberResult, groupTool } from "./read-group.js";
+import { tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { toolRequirements, searchDetails } from "./tool-details.js";
 import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, listingCache, loadListing, ONLY_READS, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
@@ -133,7 +136,7 @@ import { FITNESS_LIST_DEFAULT, FITNESS_LIST_MAX, fitnessRow, type FitnessEntryVi
  * Accounts (its issuer) and nowhere else; each app gets a token exchanged for
  * its own audience, and the event bus a read-only graph token.
  *
- * Two modes, one token. At `/<slug>` a client sees ten tools that work with
+ * Two modes, one token. At `/<slug>` a client sees eleven tools that work with
  * every product: find a tool by intent, describe it, call it, and open or
  * follow any record by URN. Hundreds of federated tools in one list is more
  * than any model chooses well from. At `/<slug>/all` a client sees every
@@ -457,7 +460,7 @@ export function createGateway(deps: GatewayDeps) {
   const sessionCacheMs = reuse ? deps.sessionCacheMs ?? SESSION_CACHE_MS : 0;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
   const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
-  const limiter = deps.limiter ?? memoryLimiter({ now });
+  const limiter = deps.limiter ?? memoryGatewayLimiter(now);
   const decisions = decisionCache({ now });
   const taint = deps.taint ?? memoryTaintLabels({ now });
   const limits = deps.limits ?? DEFAULT_GATEWAY_LIMITS;
@@ -502,16 +505,28 @@ export function createGateway(deps: GatewayDeps) {
    * its class. A refusal is the 429 to answer with. The enterprise profile
    * refuses during an outage. Development may continue with a warning.
    */
-  async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown): Promise<Response | undefined> {
+  async function limited(caller: Caller, cls: GatewayLimitClass, id: unknown, units = 1): Promise<Response | undefined> {
     const tier = tierFor(limits, cls, caller.org.id);
     // Keys are whole on their own (the memory adapter has no scopes): a principal's key names its org.
     const principalKey = `mcp:${cls}:org:${caller.org.id}:principal:${caller.sub}`;
     let d: RateDecision;
     try {
-      d = await limiter.take(`org:${caller.org.id}`, [
+      const scope = `org:${caller.org.id}`;
+      const buckets = [
         { key: principalKey, max: tier.principal, windowSeconds: limits.windowSeconds },
         { key: `mcp:${cls}:org:${caller.org.id}`, max: tier.org, windowSeconds: limits.windowSeconds },
-      ]);
+      ];
+      if (units > Math.min(tier.principal, tier.org)) {
+        log({ event: "mcp.rate_limited", class: cls, limit: "capacity", org: caller.org.id, principal: caller.kind });
+        return Response.json({ jsonrpc: "2.0", id: rpcId(id), error: { code: RATE_LIMITED,
+          message: "This group exceeds the configured quota. Waiting cannot make this group fit." } },
+        { status: 429, headers: { "cache-control": "no-store" } });
+      }
+      if (units === 1) d = await limiter.take(scope, buckets);
+      else {
+        if (!limiter.takeUnits) throw new Error("Atomic charges unavailable");
+        d = await limiter.takeUnits(scope, buckets, units);
+      }
     } catch (err) {
       log({ event: "mcp.ratelimit_unavailable", class: cls, org: caller.org.id, failed: deps.enterprise ? "closed" : "open", reason: reason(err) });
       if (deps.enterprise) return Response.json(
@@ -825,7 +840,7 @@ export function createGateway(deps: GatewayDeps) {
   /** Six workers share one absolute deadline. Each result retains its
    * catalog position, including partial outages and out-of-order replies. */
   async function federated(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
-    view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>) {
+    view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>, confirm = false) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
     const directoryPage = await directory(caller, token, only, after, effect, run);
@@ -861,7 +876,7 @@ export function createGateway(deps: GatewayDeps) {
       const wave = deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined;
       const rows = await parallelMap(batch, FANOUT, async (app) => {
         try {
-          const listing = await appTools(token, app, { signal, wave, counts });
+          const listing = await appTools(token, app, { signal, wave, counts, confirm });
           if (typeof only !== "object") return listing;
           const requested = only.get(app.id)!;
           return listing.filter(tool => requested.has(tool.name));
@@ -998,10 +1013,20 @@ export function createGateway(deps: GatewayDeps) {
     if (deps.enterprise && !argumentNamesMatch(listed.inputSchema, args)) {
       return { error: { code: -32602, message: "Check required and unknown arguments with admetos_describe. Nothing was run." } };
     }
+    const problem = await markInput(caller, meta[UNTRUSTED_INPUT_META]);
+    if (problem) return problem;
+    // Nothing is forwarded until the decision point allows it (ADR 0025).
+    const served = new Set(tools.map((tool) => tool.name));
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem, intent);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
+    return gate;
+  }
+
+  async function markInput(caller: Caller, value: unknown): Promise<CallOutcome | undefined> {
     // Untrusted input the caller says it already holds (ADR 0071): recorded as the gateway's own label before
     // the check, so policy sees it. It can only add a label; one dated in the future counts from now.
-    if (meta[UNTRUSTED_INPUT_META] !== undefined) {
-      const parsed = TaintLabel.safeParse(meta[UNTRUSTED_INPUT_META]);
+    if (value !== undefined) {
+      const parsed = TaintLabel.safeParse(value);
       if (!parsed.success) return { error: { code: -32602, message: `${UNTRUSTED_INPUT_META} must be a taint label {since, app, tool}.` } };
       const since = Math.min(Date.parse(parsed.data.since), now());
       try {
@@ -1011,11 +1036,7 @@ export function createGateway(deps: GatewayDeps) {
         return { error: { code: POLICY_UNAVAILABLE, message: "Refused: the policy check could not be made. Nothing was run; try again shortly.", data: { reasons: [{ code: "policy.unavailable" }] } } };
       }
     }
-    // Nothing is forwarded until the decision point allows it (ADR 0025).
-    const served = new Set(tools.map((tool) => tool.name));
-    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem, intent);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
-    return gate;
+    return undefined;
   }
 
   function operationFor(caller: Caller, app: CatalogApp, tool: string, key: string) {
@@ -1101,6 +1122,7 @@ export function createGateway(deps: GatewayDeps) {
     quiet = false,
     /** The gateway's own `_meta` on the call, beside the idempotency key: undo's conditional write (`IF_MATCH_META`). */
     meta: Record<string, unknown> = {},
+    onBytes?: (bytes: number) => void,
   ): Promise<CallOutcome> {
     const signal = AbortSignal.timeout(t.call);
     const callMeta = { ...meta, ...(idempotencyKey ? { [IDEMPOTENCY_META]: idempotencyKey } : {}) };
@@ -1122,7 +1144,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     const admission = await admit(caller, app, tool, args, idempotencyKey, meta[IF_MATCH_META]);
     if (admission.refused) return { result: admission.refused };
-    const send = (session: DownstreamSession) => session.request("tools/call", params, headers, signal);
+    const send = (session: DownstreamSession) => session.request("tools/call", params, headers, signal, onBytes);
     try {
       let result: unknown;
       try {
@@ -2088,7 +2110,7 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
   }
 
-  // ---- the ten tools every connection gets --------------------------------
+  // ---- the eleven tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -2097,6 +2119,74 @@ export function createGateway(deps: GatewayDeps) {
       ...summary(t), ...aliasFor(t.app.id, t.tool.name),
       ...(details ? searchDetails(t, !!deps.enterprise) : {}),
     };
+  }
+
+  /** All conditions, input provenance and policy decisions precede the
+   * first action. Each customer request still gets an independent signed
+   * exchange, product ACL and labelled result. No distributed rollback. */
+  async function readGroup(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>): Promise<ToolResult> {
+    if (!deps.enterprise || !deps.accounts.catalogSet) return fail("This gateway does not support guarded read groups.");
+    const provenance = meta[UNTRUSTED_INPUT_META];
+    const compact = meta[MCP_READ_GROUP_SUMMARY_META];
+    const invalid = () => fail("Supply two or three distinct guarded product reads and one shared provenance. No group was run.");
+    if ((compact !== undefined && compact !== 1) || !Array.isArray(args.reads) || args.reads.length > MCP_READ_GROUP_LIMIT ||
+        (provenance !== undefined && args.untrustedInput !== undefined) || meta[ACCEPT_CREDENTIAL_META] === true ||
+        [MANDATE_META, IDEMPOTENCY_META, IF_MATCH_META, "ifReadMatches"].some(k => Object.hasOwn(meta, k))) return invalid();
+    const input = McpReadGroupRequest.safeParse(provenance === undefined ? args : { ...args, untrustedInput: provenance });
+    if (!input.success) return invalid();
+    const { reads, untrustedInput } = input.data;
+    const request = await mcpReadGroupDigest(input.data);
+    const header = { readGroup: MCP_READ_GROUP_VERSION, request } as const;
+    const report = (data: McpReadGroup): ToolResult => {
+      const label = data.status === "returned" ? mcpReadGroupLabel(data.outcomes) : undefined;
+      const text = data.status === "refused" ? "Read group refused before dispatch."
+        : data.complete ? "Read group complete." : "Read group incomplete. Check each outcome before proceeding.";
+      const responseMeta = {
+        ...(label ? { [UNTRUSTED_OUTPUT_META]: label } : {}),
+        ...(compact ? { [MCP_READ_GROUP_SUMMARY_META]: 1 } : {}),
+      };
+      return { content: [{ type: "text", text: compact ? text : JSON.stringify(data) }], structuredContent: data,
+        ...(data.complete ? {} : { isError: true }),
+        ...(label || compact ? { _meta: responseMeta } : {}) };
+    };
+    const refused = (reason: "confirmation" | "provenance" | "policy") =>
+      report({ ...header, status: "refused", complete: false, reason });
+    const targets = mcpReadTargets(reads.map(r => r.name));
+    const { tools, exact } = await federated(caller, token, targets, undefined, "read", discoveryRun(t.list), true);
+    const verified = await Promise.all(reads.map(async row => {
+      const t = tools.find(item => item.name === row.name);
+      if (!t || !isMcpRead(t.declaration) || !t.declaration?.access || !searchDetails(t, true).details) return;
+      const app = exact?.find(item => item.id === t.app.id);
+      const tool = t.tool.name;
+      const values = row.arguments ?? {};
+      if (!app || !app[ONLY_READS]?.includes(tool) || !accessible(app, tool) ||
+          !argumentNamesMatch(t.tool.inputSchema, values) ||
+          row.ifReadMatches !== await readGuard(caller, app, t.declaration, t.tool)) return;
+      return { name: row.name, app, tool, values, output: toolOutput(t.declaration) };
+    }));
+    const ready = verified.filter(member => member !== undefined);
+    if (ready.length !== reads.length) return refused("confirmation");
+    if (untrustedInput && await markInput(caller, untrustedInput)) return refused("provenance");
+    const allowed = await Promise.all(ready.map(async ({ app, tool, values }) => {
+      const gate = await checkPolicy(caller, app, tool, values, name => name === tool,
+        undefined, undefined, undefined, "read");
+      return "allowed" in gate ? ReceiptId.safeParse(gate.allowed.id).data : undefined;
+    }));
+    if (allowed.some(id => !id) || new Set(allowed).size !== ready.length) return refused("policy");
+    const outcomes = await Promise.all(ready.map(async (member, i): Promise<McpReadGroupOutcome> => {
+      const { app, name, tool, values, output } = member;
+      const receipt = allowed[i]!;
+      const bytes = groupDelivery();
+      try {
+        const answer = await forward(token, caller, app, tool, values, { id: receipt },
+          undefined, candidate => candidate === tool, false, {}, bytes.charge);
+        return groupMemberResult(name, receipt, output, answer.result, bytes.exceeded());
+      } catch {
+        return { name, receipt, state: "unconfirmed" };
+      }
+    }));
+    const complete = outcomes.every(o => o.state === "success");
+    return report({ ...header, status: "returned", complete, outcomes });
   }
 
   /** Resolve exact reads with one fresh issuer snapshot, one discovery
@@ -2343,6 +2433,7 @@ export function createGateway(deps: GatewayDeps) {
       return fail("Supply one product read without operation keys, mandates or other core tools.");
     }
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
+    if (name === "admetos_read_group") return fail("Submit a guarded group directly to admetos_read_group.");
     if (CORE_NAMES.has(name)) return core(caller, token, name, inner, meta, id);
     // Accept the portable explicit arguments and native MCP metadata.
     // Reject conflicting copies. Unrelated client metadata stops here.
@@ -2515,6 +2606,8 @@ export function createGateway(deps: GatewayDeps) {
         return describe(caller, token, args);
       case "admetos_read":
         return call(caller, token, args, meta, "read", id);
+      case "admetos_read_group":
+        return readGroup(caller, token, args, meta);
       case "admetos_call":
         return call(caller, token, args, meta, "any", id);
       case "admetos_object":
@@ -2668,7 +2761,7 @@ export function createGateway(deps: GatewayDeps) {
       return (await limited(caller, "list", null)) ?? Response.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Send one JSON-RPC message" } }, { status: 400 });
     }
     const m = msg as RpcMessage;
-    const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id);
+    const refused = await limited(caller, m.method === "tools/call" ? "call" : "list", m.id, groupCharge(m));
     if (refused) return refused;
     if (m.jsonrpc !== "2.0" || (m.id !== undefined && typeof m.id !== "string" && !Number.isSafeInteger(m.id)) ||
         (typeof m.id === "string" && m.id.length > 256) || typeof m.method !== "string" || m.method.length > 128) {
@@ -2867,6 +2960,7 @@ export const CORE_TOOLS = [
     },
     annotations: { title: "Read from a product", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
+  groupTool,
   {
     name: "admetos_call",
     title: "Run a tool",

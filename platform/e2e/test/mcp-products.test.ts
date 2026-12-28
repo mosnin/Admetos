@@ -1,16 +1,17 @@
 import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import workflows from "../../integrations/mcp/workflows.lock.json";
 import inventory from "../../integrations/mcp/inventory.json";
-import { mcpListCatalog } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_ACCESS_KEY_GRANT, mcpListCatalog } from "@admetos/contracts";
 import { verifyMcpCommandOrder, verifyMcpCommands } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { base64url, createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { McpDefinitionPolicy, mcpDeploymentRoutes, MCP_REVIEWED_ROUTES, MCP_AUDIENCE, MCP_ORIGIN, MCP_STATELESS_VERSION, McpDiscoveryEnvelope, McpPermit, mcpDefinitionDigest, mcpScopesMatch, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { appAudience, mintAgentToken } from "@admetos/sdk/auth";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
+import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { declarationReader } from "@admetos/accounts/src/mcp-declarations.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
@@ -43,9 +44,9 @@ import researchManifest from "../../apps/research/admetos-app.json";
 const AGENT = { id: "agt_live_mcp12345", name: "Scout" };
 type Json = Record<string, unknown>;
 
-async function world(benchmark = false) {
+async function world(benchmark = false, privateSubjects = false) {
   const counts = { directory: 0, exchanges: 0, product: 0 };
-  const env = await setup();
+  const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
   const acme = await org(env, "acme");
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
   const mcpIssuer = { issuer: ISSUER, jwks };
@@ -120,6 +121,10 @@ async function world(benchmark = false) {
   const accountsFetch: typeof fetch = async (input, init) => {
     if (String(input).includes("/mcp/apps?")) counts.directory++;
     else counts.exchanges++;
+    if (privateSubjects) {
+      const req = new Request(input, init);
+      return gatewayRequest(req, ISSUER, async () => env.app.request(req));
+    }
     return env.app.request(String(input), init);
   };
   // Use the exact production routing table. No internal call may fall
@@ -138,7 +143,7 @@ async function world(benchmark = false) {
   });
   const policy = memoryPolicy();
   const directory = (batchDiscovery = true, send = accountsFetch) => httpAccounts({
-    batchDiscovery, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
+    batchDiscovery, privateSubjects, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
     fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
   const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch) => createGateway({
@@ -240,7 +245,7 @@ describe("one gateway across the first-party HTTP products", () => {
       fetch: async (url, init) => w.gateway.fetch(new Request(url, init)),
     });
     const result = await client.request({ token: w.agent, signal: AbortSignal.timeout(5000), id: 1, method: "tools/list" });
-    expect(result.result?.tools).toHaveLength(10);
+    expect(result.result?.tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
     expect(w.counts).toEqual(counts);
   });
 
@@ -863,7 +868,7 @@ if (process.env.MCP_BENCH === "1") it("measures the authorized local request pat
         accesses = delta;
         resultBytes = new TextEncoder().encode(JSON.stringify(r.result)).length;
         tools = Array.isArray(r.result?.tools) ? r.result.tools.length : 0;
-        if (keyed) expect(tools).toBe(16);
+        if (keyed) expect(tools).toBe(MCP_CORE_TOOL_NAMES.length + 6);
         else if (all) {
           const names = (r.result!.tools as { name: string }[]).map(t => t.name);
           checkFixtureListing(names, "handlerAgent");
@@ -1334,3 +1339,121 @@ if (process.env.MCP_READ_BENCH === "1") it("compares sequential and concurrent r
       paired: summary(pairs), faster: pairs.filter(x => x > 0).length }));
   }
 }, 150_000);
+if (process.env.MCP_GUARDED_PROFILE === "1") it("profiles the serial issuer stages of a fresh guarded read", async () => {
+  const name = "drive_list_files";
+  for (const actor of ["key", "agent"] as const) {
+    const w = await world(true, true);
+    const sql = vi.spyOn(w.sqlite, "prepare");
+    try {
+      // Only statement counts are reported. Never retain values, query
+      // text, request bodies or tokens in benchmark output.
+      type Stage = "key" | "directory" | "list" | "call" | "whole";
+      type Sample = { stage: Stage; elapsed: number; queries: number; bytes: number };
+      const samples: Sample[] = [];
+      const send: typeof fetch = async (input, init) => {
+        const form = new URLSearchParams(String(init?.body ?? ""));
+        const stage = new URL(String(input)).pathname === "/mcp/apps" ? "directory" :
+          form.get("grant_type") === MCP_ACCESS_KEY_GRANT ? "key" : JSON.parse(form.get("admetos_mcp")!).purpose;
+        const before = sql.mock.calls.length;
+        const start = performance.now();
+        const response = await w.accountsFetch(input, init);
+        const body = await response.arrayBuffer();
+        samples.push({ stage, elapsed: performance.now() - start, queries: sql.mock.calls.length - before, bytes: body.byteLength });
+        return new Response(body, response);
+      };
+      const gateway = w.fresh(true, "off", send);
+      const client = createGatewayClient({
+        url: MCP_ORIGIN + "/acme", client: { name: "issuer-profile", version: "1" },
+        fetch: async (input, init) => gateway.fetch(new Request(input, init)),
+      });
+      const auth = () => ({ token: w[actor], signal: AbortSignal.timeout(15_000) });
+      const prepared = await client.prepareReads({ ...auth(), names: [name] });
+      expect(prepared.complete).toBe(true);
+      const expected = [...(actor === "key" ? ["key"] : []), "directory", "list", "call"];
+      const measured: Sample[] = [];
+      for (let trial = 0; trial < 48; trial++) {
+        samples.length = 0;
+        sql.mockClear();
+        const start = performance.now();
+        const result = await client.readPrepared({ ...auth(), prepared, reads: [{ name }] });
+        const elapsed = performance.now() - start;
+        expect(result.complete).toBe(true);
+        expect(samples.map(s => s.stage)).toEqual(expected);
+        if (trial >= 8) measured.push(...samples, {
+          stage: "whole", elapsed, queries: sql.mock.calls.length, bytes: samples.reduce((n, row) => n + row.bytes, 0),
+        });
+      }
+      for (const stage of [...expected, "whole"]) {
+        const data = measured.filter(row => row.stage === stage);
+        const times = data.map(row => row.elapsed).sort((a, b) => a - b);
+        expect(times).toHaveLength(40);
+        console.log("MCP_GUARDED_PROFILE " + JSON.stringify({ actor, stage, n: times.length, p50: times[19],
+          p95: times[37], queries: [...new Set(data.map(row => row.queries))],
+          meanBytes: data.reduce((n, row) => n + row.bytes, 0) / times.length }));
+      }
+    } finally { sql.mockRestore(); w.sqlite.close(); }
+  }
+}, 90_000);
+it("admits a guarded read group across private signed products and stops every member on lost visibility", async () => {
+  const w = await world(false, true);
+  try {
+    const gateways = [w.gateway, w.fresh()];
+    let host = 0;
+    const client = createGatewayClient({
+      url: MCP_ORIGIN + "/acme", client: { name: "group-host", version: "1" },
+      fetch: async (url, init) => gateways[host++ % 2]!.fetch(new Request(url, init)),
+    });
+    const auth = (token: string) => ({ token, signal: AbortSignal.timeout(15_000) });
+    const names = ["cards_list_cards", "drive_list_files", "connections_linear_list_linear_issues"];
+    const prepared = await client.prepareReads({ ...auth(w.agent), names });
+    const reads = names.map(name => ({ name }));
+    const run = () => client.readGroup({ ...auth(w.agent), prepared, reads });
+    const reset = () => Object.assign(w.counts, { directory: 0, exchanges: 0, product: 0 });
+    expect(prepared.complete).toBe(true);
+    reset();
+    const group = await run();
+    expect(group).toMatchObject({ readGroup: 1, status: "returned", complete: true,
+      outcomes: names.map(name => ({ name, receipt: expect.any(String), state: "success" })) });
+    expect(host).toBe(2);
+    expect(w.counts).toEqual({ directory: 1, exchanges: 4, product: 6 });
+    expect(w.policy.requests).toHaveLength(3);
+    const dispatched = w.seen.filter(t => t.method === "tools/call");
+    expect(dispatched).toHaveLength(3);
+    for (const row of dispatched) {
+      expect(row.org).toBe(w.acme.id);
+      expect(row.audience).toBe(appAudience(row.app));
+      expect(row.permit).toMatchObject({ purpose: "call", effect: "read" });
+      expect(row.ttl).toBeLessThanOrEqual(60);
+    }
+    expect(w.listings).toHaveLength(6);
+    expect(JSON.stringify(group)).not.toContain("ifReadMatches");
+
+    // The next group returns to the warm first gateway. A cached
+    // inspection cannot restore a provider which just lost its grant.
+    expect((await w.grant("DELETE")).status).toBe(200);
+    reset();
+    expect(await run()).toMatchObject({ complete: false, status: "refused", reason: "confirmation" });
+    expect(host).toBe(3);
+    expect(w.policy.requests).toHaveLength(3);
+    expect(w.seen.filter(t => t.method === "tools/call")).toHaveLength(3);
+
+    const local = [{ name: "drive_search_files", arguments: { query: "private-query" } }, { name: "drive_list_files" }];
+    const checked = await client.prepareReads({ ...auth(w.key), names: local.map(row => row.name) });
+    expect(checked.complete).toBe(true);
+    reset();
+    const result = await client.readGroup({ ...auth(w.key), reads: local, prepared: checked });
+    expect(result).toMatchObject({ complete: true, status: "returned", outcomes: [
+      { state: "success", name: "drive_search_files", untrustedOutput: { app: "drive", tool: "search_files" } },
+      { state: "success", name: "drive_list_files" },
+    ] });
+    expect(w.counts).toEqual({ directory: 1, exchanges: 4, product: 3 });
+    expect(w.listings.at(-1)?.selected).toEqual(["list_files", "search_files"]);
+    expect(w.policy.requests).toHaveLength(5);
+    expect(await client.readGroup({ ...auth(w.agent), reads: local, prepared: checked })).toMatchObject({
+      status: "refused", complete: false, reason: "confirmation",
+    });
+    expect(w.policy.requests).toHaveLength(5);
+    expect(w.seen.filter(t => t.method === "tools/call")).toHaveLength(5);
+    expect(w.deliveries).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);

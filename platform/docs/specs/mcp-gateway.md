@@ -25,7 +25,7 @@ Before cutting over, register the gateway client, configure its confidential exc
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the ten core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the eleven core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
@@ -65,7 +65,7 @@ Example body for a read-only modern request with `Mcp-Method: tools/call` and `M
 
 ## Agent guides and prompts
 
-Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The six shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the ten core tools alone.
+Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The six shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the eleven core tools alone.
 
 | Method | Caller supplies | Response |
 | --- | --- | --- |
@@ -277,13 +277,14 @@ A single miss uses ordinary list exchange. A metadata hit needs no product excha
 
 ## Tools
 
-The default listing returns ten core tools without contacting any product. The visible product set and permissions are resolved when each tool is used.
+The default listing returns eleven core tools without contacting any product. The visible product set and permissions are resolved when each tool is used.
 
 | tool | what |
 |---|---|
 | `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?, rankWindows?}` or `{reads}` | Use [reads alone](#check-exact-product-reads) for exact read schemas. With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Default ranking covers one window. [Ranked mode](#compare-the-best-hits-in-one-call) combines up to three and returns only the leaders. Inspect `unavailable` before claiming completeness. |
 | `admetos_describe` `{name, idempotencyKey?, checkProduct?}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
-| `admetos_read` `{name, arguments?, untrustedInput?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
+| `admetos_read` `{name, arguments?, untrustedInput?, ifReadMatches?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
+| `admetos_read_group` `{reads, untrustedInput?}` | Run two or three [independent guarded reads](#run-a-guarded-read-group) with a shared preflight and individual receipts. |
 | `admetos_call` `{name, arguments?, idempotencyKey?, mandate?, untrustedInput?}` | Run one eligible tool with the same controls as a direct call. Enterprise requires a stable operation key for each non-read. Product refusals and RPC errors may arrive as `isError`. This tool can cause irreversible effects. |
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
@@ -292,7 +293,7 @@ The default listing returns ten core tools without contacting any product. The v
 | `admetos_approval` `{id, mode?}` | Specify `status` for inspection or `execute` to resume a previously authorized action after approval. A held inverse requires `admetos_undo`. The tool cannot cast votes. |
 | `admetos_undo` `{call}` | Takes back a call by the journal id its result named (see "Journal and undo"): the caller's own, or an agent's for an org owner or admin or the agent's owner. Reads the record back first and refuses if it changed; otherwise runs the inverse once, through policy and approval, or says why a person must. |
 
-A direct client can use `/<slug>/all`. Each page has at most 100 tools including the core entries on the first page. Resume with `params.cursor` set to `nextCursor`. Keep reading through empty pages. Changes can invalidate a position. Both endpoints route eligible direct names and the ten core tools through the same authority. The OAuth audience is `MCP_AUDIENCE` and the resource must match the configured host and workspace path. The expanded URL is a presentation choice.
+A direct client can use `/<slug>/all`. Each page has at most 100 tools including the core entries on the first page. Resume with `params.cursor` set to `nextCursor`. Keep reading through empty pages. Changes can invalidate a position. Both endpoints route eligible direct names and the eleven core tools through the same authority. The OAuth audience is `MCP_AUDIENCE` and the resource must match the configured host and workspace path. The expanded URL is a presentation choice.
 
 Native lists use [ordered, bounded scheduling](../adr/0118-mcp-native-pages.md). Each request gets a fresh Accounts window. The gateway sorts each product by its native names. A position identifies a finished product and, if necessary, a name within the next product. Clients must treat it as opaque. The gateway stops scheduling when the page fills. A wave can still contain up to five additional products. A shortened wave can add one round to a sparse window. Check `_meta["com.admetos/unavailable"]`, follow the cursor, and start over for an updated inventory after changes. Ranked search must still consider its full admitted window.
 
@@ -332,6 +333,31 @@ The [version 2 response](../../packages/contracts/src/mcp-read-check.ts) retains
 4. Stop on a refusal, malformed reply or changed contract. Never retry without the condition. Report any independently completed reads. Only a new inspection and review can justify a new attempt.
 
 This is an equality test for the observed interface and identity. It gives no new authority. It does not bind the actual arguments, provider account, records, price, hidden implementation or future state. The product can cache provider input descriptions. A condition has no independent expiry or single-use guarantee. It can match again after a temporary change. Treat it as private and potentially linkable. Never copy it into another client, logs, skills, tickets, URLs or messages. See [ADR 0156](../adr/0156-mcp-conditional-reads.md).
+
+### Run a guarded read group
+
+Use `admetos_read_group` for two or three small, independent product reads that the user has already authorized. Do not group steps that depend on another answer, have different input provenance, carry a file or may need a credential. A read can incur cost or send a query to a provider. Review each destination, query and cost before dispatch. The [SDK](../../packages/sdk/README.md#guarded-read-groups) exposes this operation as `readGroup`. Existing `readPrepared` calls still schedule separate requests.
+
+1. Confirm the host offers `admetos_read_group`. Inspect exactly the intended names with `admetos_search` and `includeReadGuards: true`. Keep the complete `readCheck: 2` in memory. A trusted host checks all names and conditions, destination, credential and disclosure. Keep conditions private. They provide no authorization or replay protection.
+2. Supply one ordinary `tools/call`. Put an ordered array in `params.arguments.reads`. Each entry contains canonical `name`, its matching `ifReadMatches` and optional object `arguments`. Put shared provenance in `params.arguments.untrustedInput` or `params._meta["com.admetos/untrusted-input"]`, once. No mandates, operation keys, aliases, credential opt-in, other core tools or JSON-RPC batches. Never put a group inside `admetos_call`.
+3. The gateway charges the full width once against both [limits](#rate-limits). It uses one fresh directory snapshot and one wave of selected listings, with no retained listing hits. All entries must be currently declared, independently permitted reads. The service checks names, required fields, conditions and known provenance before policy. The product still validates argument values and record access.
+4. The gateway requires every policy decision to allow its own action with a distinct receipt. A deny, missing decision, bad receipt or approval requirement stops every action. The gateway opens no approval and never switches tools. Once admitted, each member obtains a separate live action exchange and product check. These calls can finish in any order. One can fail while another succeeds.
+
+Inspect the [response contract](../../packages/contracts/src/mcp-read-group.ts) and every label. `structuredContent.readGroup` is `1`. `request` is the digest of `{readGroup: 1, request: <validated application arguments>}`, with input provenance normalized to the application arguments. It binds the ordered names, conditions and supplied arguments for response correlation. Keep it local. It carries no authority and the same request can run again.
+
+| Result | Meaning | Host behavior |
+| --- | --- | --- |
+| `status: "refused"` | No product action was sent. The reason is `confirmation`, `provenance` or `policy`. | Stop. Review the current listing, input or authority with the user. |
+| `status: "returned"` | `outcomes` follows request order. Every row has a name and policy receipt. | Check each state. A receipt records only the decision. There is no group receipt header. |
+| `state: "success"` | `text` contains the text blocks. Optional `structuredContent` and `untrustedOutput` carry data and its source label. | Use only the reviewed data. Keep any label with its source. |
+| `state: "tool_error"` | The product reported an error. | Report the gap without exposing product error content. |
+| `state: "omitted"` | A result exceeded the delivery budget or could not be represented safely. | Check the owning app. Absence of the value says nothing about record existence. |
+| `state: "unconfirmed"` | The gateway lacks a deliverable reply, including a late authorization failure or unavailable label store. | Treat delivery as uncertain. |
+| Missing or malformed envelope | An HTTP refusal, interruption or unsupported host may have prevented a complete response. | Resolve the cause. Never automatically resend or split a failed group. |
+
+Only successful delivery of every member sets `complete: true`. A refusal or incomplete group sets `isError: true`. An ordinary host receives the JSON mirror as text. A host that reads structured results can set `params._meta["com.admetos/read-group-summary"]` to `1` for status-only text. The gateway echoes this flag in response metadata. In either mode the top-level output label summarizes the newest delivered untrusted member. Never present this as an atomic snapshot.
+
+The group accepts at most 64 KiB of serialized product arguments per member inside the existing 1 MiB HTTP request. Individual values have at most 48 nested containers. Each product reply gets 128 KiB before decoding, each delivered row at most 32 KiB and 256 text blocks. The protocol excludes images, embedded resources, product control metadata and unreviewed error text. A large reply on one member cannot use a sibling's budget. See [the decision record](../adr/0162-mcp-read-group.md) and [measured limits](../testing/mcp-evidence.md#guarded-read-groups).
 
 ### Inspect the best matches
 
@@ -411,13 +437,13 @@ Each limit is a token bucket. A full bucket admits the amount below at once and 
 
 | class | what counts | per principal | per org |
 |---|---|---|---|
-| `call` | `tools/call`, including core tools, plus one charge for each additional ranked search window | 120 / min | 600 / min |
+| `call` | `tools/call`, including core tools, plus one unit per additional ranked window or group member | 120 / min | 600 / min |
 | `list` | `initialize`, `tools/list`, `ping`, notifications, any other method, a malformed body, a valid token at another org's address | 60 / min | 300 / min |
 | unauthenticated | any request without a valid token: no token, one that fails verification, the protected resource metadata, a wrong method, an unknown path | 30 / min per address (IPv4, or IPv6 /64) | |
 
 A principal is a person's `sub` or an agent's, within its org. A request is counted under its principal and its org together, or not at all. `RATE_LIMITS` (a var, JSON) changes one org's caps: `{"<org id>": {"call": {"principal": 300, "org": 2000}, "list": {"org": 1000}}}`; what it does not name keeps the default.
 
-A refusal is `429` with `Retry-After` (seconds until the request would fit) and a JSON-RPC error:
+A temporary quota refusal returns `429` with `Retry-After` in seconds and a JSON-RPC error. A group wider than its configured cap receives `429` without a retry delay. Waiting alone cannot admit it. The following response shows a temporary refusal.
 
 ```json
 { "jsonrpc": "2.0", "id": 7, "error": { "code": -32029, "message": "Too many requests. Retry after 20 seconds.", "data": { "retryAfter": 20 } } }

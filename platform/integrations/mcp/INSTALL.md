@@ -59,7 +59,7 @@ For the two key-based profiles, use a dedicated key for one host and workspace o
 
 Never pass the key as a command-line argument. The bridge sends it only to the fixed generated HTTPS endpoint and refuses redirects. A logged-in desktop process can access its own environment. Use a protected local account.
 
-The xAI adapter defaults to search and describe. For a read-only workflow, separately narrow the credential in Accounts and use `admetosTool(["admetos_search", "admetos_describe", "admetos_read"])` after reviewing the intended reads. To expose other core tools, explicitly pass a nonempty list to `admetosTool`. Treat `admetos_call`, `admetos_approval` and `admetos_undo` as action-capable. Never log or persist the returned object. Tool-name filtering alone cannot constrain which product an execution tool invokes. Enforce that in Accounts. A direct connector does not install skills automatically.
+The xAI adapter defaults to search and describe. For a read-only workflow, separately narrow the credential in Accounts and use `admetosTool(["admetos_search", "admetos_describe", "admetos_read"])` after reviewing the intended reads. For two or three independent reads, a host that checks each condition, receipt and partial outcome may also allow `admetos_read_group`. To expose other core tools, explicitly pass a nonempty list to `admetosTool`. Treat `admetos_call`, `admetos_approval` and `admetos_undo` as action-capable. Never log or persist the returned object. Tool-name filtering alone cannot constrain which product an execution tool invokes. Enforce that in Accounts. A direct connector does not install skills automatically.
 
 ### Verify and remove
 

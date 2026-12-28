@@ -8,7 +8,7 @@ import { compareMcpReceipts, verifyMcpCommandOrder, verifyMcpCommands } from "@a
 import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
 import { mintAgentToken } from "@admetos/sdk/auth";
 import { deleteGrantStatement, getConnection, insertConnection, putGrantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
-import { MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_ORIGIN, MCP_SCOPES } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_ORIGIN, MCP_SCOPES } from "@admetos/contracts";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import billing from "../../apps/billing/admetos.app.json";
@@ -83,7 +83,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     });
     expect(blocked.status).toBe(403);
     await blocked.text();
-    expect((await rpc("tools/list")).tools).toHaveLength(10);
+    expect((await rpc("tools/list")).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
     const names = await list();
     checkFixtureListing(names, "workerOwner");
     const counts = Object.fromEntries(products.map(p => [String(p.id), names.filter(n => n.startsWith(p.id + "_")).length]));
@@ -129,7 +129,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     }, "", machine);
     expect(revoked.isError).toBe(true);
     const { current: oauth, previous } = await oauthHost(stack, acme.owner.browser, "acme");
-    for (const stale of previous) expect(await list(stale)).toHaveLength(10);
+    for (const stale of previous) expect(await list(stale)).toHaveLength(MCP_CORE_TOOL_NAMES.length);
     const address = MCP_ORIGIN + "/acme";
     const proofs = await createGatewayProofs({ issuer: ISSUER, url: address });
     const bound = await oauthHost(stack, acme.owner.browser, "acme", proofs);
@@ -209,6 +209,17 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     });
     expect(keySearch.hits.map(h => h.name)).toContain("drive_list_files");
     expect(keySearch.complete).toBe(true);
+    const namesForGroup = ["drive_list_files", "candor_evidence_list", "billing_wallet_summary"];
+    const preparedGroup = await replica.prepareReads({ token: key, signal: AbortSignal.timeout(15_000), names: namesForGroup });
+    const primary = createGatewayClient({
+      url: MCP_ORIGIN + "/acme", client: { name: "group-host", version: "1" },
+      fetch: (url, init) => stack.send("mcp", String(url), init),
+    });
+    const readTogether = () => primary.readGroup({
+      token: key, signal: AbortSignal.timeout(15_000), prepared: preparedGroup, reads: namesForGroup.map(name => ({ name })),
+    });
+    expect(await readTogether()).toMatchObject({ status: "returned", complete: true, outcomes:
+      namesForGroup.map(name => ({ state: "success", name })) });
     const readGroup = () => replica.readMany({
       token: key, signal: AbortSignal.timeout(15_000),
       reads: [{ name: "drive_list_files" }, { name: "drive_create_folder", arguments: { name: "Never via read" } }],
@@ -259,7 +270,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       .bind(acme.id).first<string>("receipt");
     const earlier = await auditDigest();
     expect(earlier).toBe(digest);
-    expect(await list()).toHaveLength(10);
+    expect(await list()).toHaveLength(MCP_CORE_TOOL_NAMES.length);
     await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "me", revision: "1", preset: "inherit" }));
     const later = await auditDigest();
@@ -272,8 +283,9 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(await list()).toContain("drive_list_files");
     await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "team:" + teams.at(-1), revision: "0", preset: "off" }));
-    expect(await list()).toHaveLength(10);
-    expect(await list(oauth)).toHaveLength(10);
+    expect(await list()).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+    expect(await list(oauth)).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+    expect(await readTogether()).toMatchObject({ status: "refused", reason: "confirmation", complete: false });
     expect((await oauthRead()).isError).toBe(true);
     expect((await find()).hits).toEqual([]);
     expect((await readGroup()).outcomes.map(o => o.state)).toEqual(["tool_error", "tool_error"]);
@@ -306,6 +318,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
+    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 2, toolErrors: 1 });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     const commandCheck = await verifyMcpCommands({ open: () => d1McpCommands(db) });

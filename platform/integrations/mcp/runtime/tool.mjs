@@ -2,7 +2,7 @@
 // It contains a live Authorization header. Never log or persist the object.
 const endpoint = "__ADMETOS_URL__";
 export const discovery = Object.freeze(["admetos_search", "admetos_describe"]);
-const supported = new Set([...discovery, "admetos_read", "admetos_object", "admetos_related", "admetos_brief",
+const supported = new Set([...discovery, "admetos_read", "admetos_read_group", "admetos_object", "admetos_related", "admetos_brief",
   "admetos_fitness", "admetos_call", "admetos_approval", "admetos_undo"]);
 
 export function admetosTool(allowed = discovery) {

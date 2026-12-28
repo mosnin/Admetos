@@ -84,6 +84,7 @@ const adrs = [
   "docs/adr/0159-mcp-target-materials.md",
   "docs/adr/0160-mcp-release-evidence.md",
   "docs/adr/0161-mcp-persistent-quota.md",
+  "docs/adr/0162-mcp-read-group.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -117,7 +118,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 511);
+  assert.ok(decisions.length >= 529);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -223,4 +224,39 @@ test("the search decisions can be reproduced from every recorded trial without a
     assert.equal(choice, columns[worst.indexOf(cost)]);
     assert.equal(worst.filter(x => x === cost).length, 1);
   }
+});
+
+test("replays the paired group trials and rejects invalid evidence", async () => {
+  const { report, collectGroupRun } = await import("../../../apps/mcp/bench/read-group.mjs");
+  const raw = read("docs/testing/mcp-group-trials.json");
+  const dataset = JSON.parse(raw);
+  const [fixed, agent] = report(dataset);
+  assert.deepEqual([fixed, agent].map(r => [
+    r.actor, r.pairs, r.faster, r.fasterFirst, r.fasterSecond, r.fewerBytes, r.medianSavedUs,
+    r.parallel.bodyBytes, r.group.bodyBytes, r.runs.map(run => run.faster),
+  ]), [
+    ["fixed", 240, 229, 115, 114, 240, 37184, 652194, 526665, [75, 76, 78]],
+    ["agent", 240, 220, 110, 110, 240, 24586, 635166, 505077, [71, 71, 78]],
+  ]);
+  assert.deepEqual(agent.group.latencyUs, [73928, 148749, 211570, 400156]);
+  assert.deepEqual(agent.parallel.latencyUs, [99361, 162052, 225652, 376229]);
+  for (const change of [
+    r => r.pop(), r => r[0] = r[2],
+    r => r[0].observations.agent.shift(),
+    r => r[0].observations.agent[0].cohort++,
+    r => r[1].observations.fixed[0].order = "parallel",
+    r => r[2].observations.fixed[0].group[2] = -1,
+    r => r[2].observations.agent[22].parallel.push(1),
+    r => r[1].observations.fixed[10].group[1] = 0.1,
+    r => r[2].observations.agent[43].extra = "unexpected",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_GROUP_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectGroupRun(line + done), dataset.runs[0]);
+  assert.throws(() => collectGroupRun(line));
+  assert.throws(() => collectGroupRun(line + "\n" + line + done));
 });

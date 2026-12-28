@@ -85,7 +85,7 @@ it("pairs every local MCP product with its reviewed service route and current pe
   }
   const markdown = [
     "# MCP product inventory", "",
-    `The ${manifests.length} product manifests in this checkout declare **${total} tools**. The gateway adds ten core tools. Individual connections see only eligible tools. Installation, user and agent grants, live product state, record permissions and policy can narrow this list further.`,
+    `The ${manifests.length} product manifests in this checkout declare **${total} tools**. The gateway adds eleven core tools. Individual connections see only eligible tools. Installation, user and agent grants, live product state, record permissions and policy can narrow this list further.`,
     "",
     "**Read list** marks tools eligible for a [portable read request](mcp-permissions.md#prepare-a-read-list). Accounts verifies the target connection and current declaration before preview. Other tools require manual selection.", "",
     "Regenerate with " + code("pnpm mcp:inventory") + " from " + code("platform") + ". The test compares each configured service with the product Worker and reviews each manifest. This table describes source configuration. [Release checks](../runbooks/mcp.md) establish deployment readiness.",

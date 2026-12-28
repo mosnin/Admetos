@@ -57,6 +57,8 @@ For a comparison that must be rechecked at execution use [`prepareWorkflow` and 
 
 The host rejects an unapproved entry, a different server or a malformed response without trying a fallback. A changed entry omits the unexpected schema. Check compatible clients and the release review before considering a new approval. An older server without exact checks cannot satisfy the SDK method. A host can still use the manual discovery steps above for inspection. Never drop a required comparison.
 
+When the gateway lists `admetos_read_group`, a trusted host can use [`readGroup`](../../packages/sdk/README.md#guarded-read-groups) with a complete two- or three-read preparation. Only do so when the user has reviewed all inputs, each answer can stand alone, all inputs have the same provenance and the outputs fit the size limits. Each read still uses its own policy receipt and action exchange. A failed comparison or policy check stops all dispatch. An incomplete response after dispatch requires a separate accounting of what succeeded, failed or remains uncertain. Leave missing facts out of the comparison.
+
 ## Add or update a workflow
 
 1. Complete [product onboarding](mcp-product-guide.md), including a signed discovery fixture, a reviewed listing, a product guide and service registration. The build uses the same local fixture as [discovery practice](../../integrations/mcp/practice/README.md). Confirm the product handler enforces current record access.

@@ -1,6 +1,6 @@
 import {
   McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
-  McpReadCheck, McpPreparedReads, MCP_SCOPES,
+  McpReadCheck, McpPreparedReads, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -14,9 +14,11 @@ export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
 export type { GatewayReadList, GatewayReadListReport } from "./mcp-read-list.js";
 export { mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan } from "@admetos/contracts";
+import { sendGroup, type GatewayReadGroup } from "./mcp-read-group.js";
+export type { GatewayReadGroup } from "./mcp-read-group.js";
 import { runReads, snapshotReadNames, MCP_READ_REPLY_BYTES, type GatewayReadBatch, type GatewayPreparedBatch } from "./mcp-reads.js";
 export type { GatewayRead, GatewayReadBatch, GatewayPreparedBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
-export type { McpReadCheck, McpPreparedReads } from "@admetos/contracts";
+export type { McpReadCheck, McpPreparedReads, McpReadGroup, McpReadGroupOutcome } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, portableSchema, readJson, record, statelessParams } from "./mcp-wire.js";
 
 /** A narrow, stateless Admetos gateway client. No token cache, retries,
@@ -222,6 +224,14 @@ export function createGatewayClient(options: GatewayClientOptions) {
 
   const readMany = (input: GatewayReadBatch) => sendReads(input, false);
   const readPrepared = (input: GatewayPreparedBatch) => sendReads(input, true);
+  function readGroup(input: GatewayReadGroup) {
+    const { token, signal } = input;
+    return sendGroup(input, args => exchange({
+      token, signal, id: 1, method: "tools/call", params: {
+        name: "admetos_read_group", arguments: args, _meta: { [MCP_READ_GROUP_SUMMARY_META]: 1 },
+      },
+    }, true));
+  }
 
   /** List lazily. Limit accumulated metadata and page count, reject repeated
    * cursors, and never silently return a prefix as a complete catalog. */
@@ -379,5 +389,5 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
-    readMany, readPrepared, inspectOperation, readGuide };
+    readMany, readPrepared, readGroup, inspectOperation, readGuide };
 }

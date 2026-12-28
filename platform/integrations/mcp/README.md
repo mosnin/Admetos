@@ -70,9 +70,9 @@ An administrator can require [reviewed OAuth registrations](../../docs/specs/mcp
 
 For stdio or xAI, keep **Choose tools after creation** when creating the key. Save the value in secure storage and use **Choose access** to [select its tools](../../docs/specs/mcp-permissions.md#give-one-key-its-own-selection).
 
-For a read-only installation, first narrow the actual grant in Accounts. In a host with a positive filter, offer only `admetos_search`, `admetos_describe` and `admetos_read`. If the last is missing, verify the release with the service owner. Never switch a refused read to the action interface.
+For a read-only installation, first narrow the actual grant in Accounts. In a host with a positive filter, offer only `admetos_search`, `admetos_describe` and `admetos_read`. If the last is missing, verify the release with the service owner. Enable [`admetos_read_group`](../../docs/specs/mcp-gateway.md#run-a-guarded-read-group) separately for a host that understands partial results and per-read source labels. Never switch a refused read to the action interface.
 
-Choose `core` for ten tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
+Choose `core` for eleven tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
 
 The generated `README.md` contains [installation instructions](INSTALL.md) with resolved workspace addresses. `inventory.json` records the endpoint, issuer, protected-resource metadata URL, version and files. Each ZIP starts at the plugin root, including hidden manifest paths. Archive creation checks for changes, added files, symlinks and missing contents. SHA-256 detects drift against a trusted digest. Sign and distribute release hashes using your organization's existing release channel. Tenant names and intended hosts can themselves be sensitive.
 
@@ -84,7 +84,7 @@ A checksum inside a download cannot tell you who built it. Obtain a trusted copy
 - At the command line, run the [verifier](verify.py) from `platform/integrations/mcp` in the trusted checkout. It uses Python 3.11+ and Node.js 22+ with no dependency install or network. Supply all settings explicitly. This example checks the fixture created above.
 
 ```sh
-python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.3.0.zip \
+python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.4.0.zip \
   --client chatgpt --workspace sandbox --surface core \
   --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
 ```
@@ -164,7 +164,7 @@ From `platform/integrations/mcp` use a fresh output directory and independently 
 node build.mjs --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --product drive --product collab --out /tmp/drive-collab
 python3 -B pack.py /tmp/drive-collab /tmp/drive-collab-zips --kit
-python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.3.0.zip \
+python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.4.0.zip \
   --client chatgpt --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --surface core --product collab --product drive
 ```

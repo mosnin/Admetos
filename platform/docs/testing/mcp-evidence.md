@@ -2,6 +2,8 @@
 
 **Local engineering evidence, 27–28 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
 
+The [guarded group](#guarded-read-groups) adds one core entry. Earlier measurements retain the list sizes from their revision. The current gateway has eleven core tools. In the active Worker fixture the owner sees 66 names and the agent sees 59. The narrow key sees twelve before revocation and eleven after. The separate product-handler fixture lists 60 for the agent.
+
 ## The release boundary
 
 | Claim | Evidence | Remaining work |
@@ -1186,3 +1188,28 @@ The optional [capacity run](../../packages/conformance/test/mcp-evidence-capacit
 An additional 2,000,000 decisions test one boundary at each of the 1,000,000 supported rates. For a rotating choice of valid charge and window, a balance exactly sufficient for that charge admitted it and one tick less refused it. Nine successive calls at 12:00 UTC on 25 December 2026 with a nine-per-minute budget illustrate the need for the fractional representation. Adding `60000 / 9` to the floating epoch nine times drifts 0.000732421875 ms past the window. The new plan admits nine at that instant and advises seven seconds before another unit.
 
 The SQLite fixture recreated the object while reusing the database, verified a mid-upsert fault rolled back both balances and preserved the remaining unit after eighty simultaneous three-unit requests at cap seven. The compiled [workerd check](../../e2e/test/mcp-workers.test.ts) sent forty contenders to two independent gateway bindings on the same namespace. Two charges fit, the remaining unit was shared, a second principal consumed the last four workspace units and both bindings agreed on the depleted workspace. These checks cover local execution and a finite input space. Measure storage latency and monitor eviction, overload and cleanup in the intended deployment.
+
+## Guarded read groups
+
+28 December 2026. The [group contract](../specs/mcp-gateway.md#run-a-guarded-read-group) adds an opt-in, three-member maximum to the gateway. The default SDK schedule still makes separate calls.
+
+**Admission.** Run `pnpm mcp:verify:groups`. The [gateway and SDK fixture](../../apps/mcp/test/read-group.test.ts) enumerates 4,096 combinations of three visibility, three policy, three late grant and three response bits. Exactly 512 reached policy, making 1,536 decision requests. Exactly 64 reached exchange, making 192 action requests. The fixture counted 96 dispatched members, 48 successful outcomes and one fully successful group. Each group checked exact membership of every wave, uniqueness, refusal reason, outcome position and success. This verifies a finite model with synthetic authorities. Targeted cases include missing receipts, label failure, changed definitions, unavailable quotas, unsupported content and mixed product results.
+
+**Worker comparison.** Run `pnpm mcp:bench:groups` in the pinned workspace. This builds the local Workers and requires both the integration suite and [paired comparison](../../e2e/test/mcp-group-load.test.ts) to pass. The comparison executes three independent actions against real local product handlers through the gateway and Accounts. All data, users and installations are fixtures. Both modes prepare once per principal. The baseline uses `readPrepared` at concurrency three. The candidate sends `readGroup` with version 1 summary text. Timers include host SDK serialization, local transport, execution and response validation. Bytes count the uncompressed MCP request and response bodies at the host boundary. Headers, setup, preparation, product traffic, rendering and Internet latency are outside these measurements.
+
+- Five workspaces per process, each with a fixed person key and a separate delegated agent. Both read Drive files and Candor evidence. The third read is a Billing summary for the person or a Cards listing for the agent.
+- Every combination discards two warm-up pairs, then retains sixteen paired trials. The first mode alternates within each workspace. The starting mode and principal alternate by workspace. Each run checks equal text, structured data and label sources, distinct receipts, the correct workspace marker and zero command rows.
+- Each process checks 1,080 policy decisions, 1,080 action exchanges and 1,110 listing exchanges including preparation and warm-up. Both paths charge the same action count. The fixture also checks that reusing an enrolled agent ID in another workspace fails.
+
+Replay the [three retained runs](mcp-group-trials.json) with `pnpm mcp:bench:groups:report`. To collect new results on one runtime, redirect three complete `pnpm mcp:bench:groups` runs to separate files and run `node apps/mcp/bench/read-group.mjs run1.log run2.log run3.log`. Keep fresh measurements separate. The report uses nearest-rank quantiles, in microseconds, with total bytes below. Each row includes 240 observations on Node 24.22.3.
+
+| Caller | Path | p50 µs | p95 µs | p99 µs | Maximum µs | Request bytes | Response bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed | Separate | 122,594 | 192,736 | 212,482 | 340,755 | 324,960 | 327,234 |
+| Fixed | Group | 87,246 | 135,659 | 169,677 | 198,624 | 186,480 | 340,185 |
+| Agent | Separate | 99,361 | 162,052 | 225,652 | 376,229 | 323,520 | 311,646 |
+| Agent | Group | 73,928 | 148,749 | 211,570 | 400,156 | 185,040 | 320,037 |
+
+Grouping was faster in 229/240 fixed pairs (115 when first, 114 when second) and 220/240 agent pairs (110 in each order). Median paired savings were 37,184 and 24,586 µs. Response bytes alone increased. Combined body bytes fell in every pair, by 19.25% and 20.48% in total respectively. These measurements describe hosts that opt into structured delivery. Text mirrors can erase the saving.
+
+The second agent run had a slower grouped p95 (172,976 vs 158,258 µs). The worst agent time also increased overall. The trials share processes and caches and use small deterministic data. They establish neither independence nor a universal speedup. Test actual data sizes, provider costs, concurrency and upper percentiles on each deployment before selecting a path.

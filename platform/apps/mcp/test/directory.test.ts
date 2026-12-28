@@ -6,7 +6,7 @@ import { MCP_CATALOG_PAGE_SIZE, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, 
 import type { RateLimiter } from "@admetos/sdk/ratelimit";
 import { TokenRequestError } from "@admetos/sdk/auth";
 import { encodePosition } from "../src/native-page.js";
-import { createGateway, CORE_TOOLS, type CatalogApp } from "../src/gateway.js";
+import { createGateway, CORE_TOOLS, TOOLS_PAGE_SIZE, type CatalogApp } from "../src/gateway.js";
 
 type Json = Record<string, unknown>;
 const origin = "https://mcp.example.org";
@@ -433,7 +433,7 @@ describe("bounded directory discovery", () => {
     const first = await cold.list();
     expect(cold.requests).toEqual(["app000"]);
     const second = await cold.list(first.nextCursor);
-    expect(second.tools[0]!.name).toBe("app000_read_090");
+    expect(second.tools[0]!.name).toBe("app000_" + many[TOOLS_PAGE_SIZE - CORE_TOOLS.length]);
     expect(cold.requests.slice(1).sort()).toEqual(["app000", "app001"]);
     const reusable = workspace(many, { products: 24 });
     const full = await reusable.list();

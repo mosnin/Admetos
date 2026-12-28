@@ -14,7 +14,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Give one connection a few specific reads | [Prepare and preview a read list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
-| Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [ten built-in tools](specs/mcp-gateway.md#tools) |
+| Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [eleven built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
 | Compare evidence across two applications | [Six workflows](specs/mcp-workflows.md), [agent instructions](../integrations/mcp/skills/admetos-workflows/SKILL.md) and [SDK checks](../packages/sdk/README.md#check-a-reviewed-workflow) |
@@ -31,7 +31,7 @@ One workspace address connects an AI host to the products installed there. Accou
 
 For an offline rehearsal with Node.js, run `pnpm mcp:practice --out /tmp/admetos-practice` from `platform`. Try `node /tmp/admetos-practice/admetos-practice.mjs --role member --reads --summary`, then connect the [practice server](../integrations/mcp/practice/README.md) through stdio. It contains the reviewed sample definitions. It cannot reach a workspace or run a product operation. The live names below are separate.
 
-Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes ten tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
+Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes eleven tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
 
 A useful first test is a Drive lookup. At [OAuth consent](specs/mcp-permissions.md#choose-oauth-permissions), select only `drive:read`. In Accounts, restrict the connection to `drive:read` and `list_files`, leave graph access off, choose an end time for temporary access and preview the result. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
 
@@ -45,7 +45,7 @@ A useful first test is a Drive lookup. At [OAuth consent](specs/mcp-permissions.
 
 Only run the last call when a user asked to see files and the returned schema allows those arguments. A call can read private data. If a result says a product was unavailable, do not conclude that the workspace has no such records.
 
-A read-only host can expose just `admetos_search`, `admetos_describe` and `admetos_read`. Also restrict its actual grant in Accounts. A host filter controls what the assistant is offered. A grant controls what its bearer can do. For multiple independent reads the [SDK client](../packages/sdk/README.md#independent-product-reads) keeps each result separate. If a read is refused, stop. Never retry through a more powerful tool.
+A read-only host can expose just `admetos_search`, `admetos_describe` and `admetos_read`. For compact independent comparisons, a host can additionally allow [`admetos_read_group`](specs/mcp-gateway.md#run-a-guarded-read-group). Also restrict its actual grant in Accounts. A host filter controls what the assistant is offered. A grant controls what its bearer can do. For multiple independent reads the [SDK client](../packages/sdk/README.md#independent-product-reads) keeps each result separate. If a read is refused, stop. Never retry through a more powerful tool.
 
 When comparing a few tools, use `{"query":"file","app":"drive","includeSchemas":true}` with `admetos_search`. The [short-list option](specs/mcp-gateway.md#inspect-the-best-matches) can save three separate description requests.
 
@@ -188,6 +188,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D480–D488](adr/0159-mcp-target-materials.md) | Which JavaScript was built for these exact routes and registrations? | [Target inventory](runbooks/mcp-targets.md#measure-the-target-build) and [checks](testing/mcp-evidence.md#target-build-materials) |
 | [D489–D501](adr/0160-mcp-release-evidence.md) | Do all independent reviewers still support this measured build? | [Evidence procedure](runbooks/mcp-release-evidence.md) and [model checks](testing/mcp-evidence.md#signed-release-evidence) |
 | [D502–D511](adr/0161-mcp-persistent-quota.md) | How does a burst count across replicas and restarts? | [Rate limits](specs/mcp-gateway.md#rate-limits) and [arithmetic checks](testing/mcp-evidence.md#persistent-quota) |
+| [D512–D529](adr/0162-mcp-read-group.md) | Which permissions must clear before two or three reads can run together? | [Gateway rules](specs/mcp-gateway.md#run-a-guarded-read-group), [SDK](../packages/sdk/README.md#guarded-read-groups) and [trials](testing/mcp-evidence.md#guarded-read-groups) |
 
 ## Limits that affect a rollout
 

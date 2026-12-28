@@ -10,10 +10,10 @@ import { apps } from "./stack.mjs";
 import { workerMaterials, confirmMaterials } from "./components.mjs";
 
 const { values, tokens } = parseArgs({ tokens: true, options: {
-  load: { type: "boolean" }, capacity: { type: "boolean" }, keys: { type: "boolean" }, public: { type: "boolean" },
+  groups: { type: "boolean" }, load: { type: "boolean" }, capacity: { type: "boolean" }, keys: { type: "boolean" }, public: { type: "boolean" },
   sbom: { type: "string" }, "expect-sbom": { type: "string" },
 } });
-const selected = ["load", "capacity", "keys", "public"].filter(name => values[name]);
+const selected = ["groups", "load", "capacity", "keys", "public"].filter(name => values[name]);
 const mode = selected.length ? "--" + selected[0] : undefined;
 const expected = values["expect-sbom"];
 if (selected.length > 1 || tokens.length !== Object.keys(values).length || (mode && tokens.length > 1) ||
@@ -47,6 +47,7 @@ try {
   const files = ["test/mcp-workers.test.ts"];
   if (mode === "--keys") files.push("test/mcp-key-load.test.ts");
   else if (mode === "--public") files.push("test/mcp-public-load.test.ts");
+  else if (mode === "--groups") files.push("test/mcp-group-load.test.ts");
   else if (mode) files.push("test/mcp-load.test.ts");
   run(root, vitest, ["run", ...files, "--no-file-parallelism", "--reporter=verbose", "--silent=false"], {
     MCP_LOCAL_BUNDLES: bundles, MCP_LOCAL_LOAD_PLAN: mode === "--capacity" ? "steps" : "layout",

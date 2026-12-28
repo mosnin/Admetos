@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import {
   getToolUiResourceUri, McpUiResourceMetaSchema, McpUiToolMetaSchema, RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { MCP_STATELESS_VERSION, AppManifest } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_STATELESS_VERSION, AppManifest } from "@admetos/contracts";
 import { statelessParams } from "@admetos/sdk/mcp-wire";
 import { createGateway, type CatalogApp } from "@admetos/mcp/src/gateway.js";
 import type { SearchView } from "@admetos/mcp/src/search-view.js";
@@ -75,7 +75,9 @@ async function renderable() {
       requestInit: { headers: authentication }, fetch: request,
     }));
     const { tools } = await client.listTools();
-    expect(tools).toHaveLength(31);
+    expect(tools.map(t => t.name).sort()).toEqual([
+      ...MCP_CORE_TOOL_NAMES, ...drive.mcp.tools.map(t => "drive_" + t.name),
+    ].sort());
     const shown = tools.filter(t => getToolUiResourceUri({ _meta: t._meta }));
     expect(shown.map(t => t.name)).toEqual(["admetos_search"]);
     expect(JSON.stringify(tools)).not.toContain("ui://drive");
@@ -127,7 +129,7 @@ it("checks the UI extension per request and preserves the full text path", async
   const ui = await read();
   const uri = ui[0]!._meta?.ui?.resourceUri;
   expect(uri).toMatch(/^ui:\/\/admetos\/search-[a-f0-9]{32}\.html$/);
-  expect(bare).toHaveLength(10);
+  expect(bare).toHaveLength(MCP_CORE_TOOL_NAMES.length);
   expect(bare.some(t => t._meta?.ui)).toBe(false);
   for (const capabilities of [{}, caps(["text/html"]), caps(RESOURCE_MIME_TYPE), caps(null)]) {
     expect(await read({ capabilities })).toEqual(bare);

@@ -42,7 +42,7 @@ export type McpGraphTool = z.infer<typeof McpGraphTool>;
 /** Exact core names in Gateway order. Used to validate instructions,
  * never to select a route, permission or level of access. */
 export const MCP_CORE_TOOL_NAMES = Object.freeze([
-  "admetos_search", "admetos_describe", "admetos_read", "admetos_call",
+  "admetos_search", "admetos_describe", "admetos_read", "admetos_read_group", "admetos_call",
   ...MCP_GRAPH_TOOLS, "admetos_approval", "admetos_undo",
 ] as const);
 

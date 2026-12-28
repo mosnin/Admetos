@@ -253,6 +253,7 @@ const areas = new Map([
   ["0159", "Target materials"],
   ["0160", "Release evidence"],
   ["0161", "Persistent quota"],
+  ["0162", "Guarded read groups"],
 ]);
 options("area", areas);
 function decisions() {

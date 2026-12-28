@@ -49,6 +49,13 @@
       "readOnlyHint": true,
       "title": "Read from a product"
     },
+    "admetos_read_group": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": true,
+      "title": "Read independent products together"
+    },
     "admetos_related": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -69,6 +76,12 @@
       "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Take a call back"
+    },
+    "operate_count_tasks": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true
     },
     "operate_create_task": {
       "destructiveHint": false,
@@ -113,13 +126,13 @@
     "serverVersion": {
       "name": "admetos",
       "title": "Admetos",
-      "version": "0.3.0"
+      "version": "0.4.0"
     },
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 930,
-    "sha256": "9dca057751742438c1af69adfb231604671e931c101b8fa3813b74efde7565b6"
+    "length": 1144,
+    "sha256": "1ed22f33834012985f34e49988c70c184f4094803e2559846710890df56b0dc4"
   },
   "kind": "server-snapshot",
   "prompts": [
@@ -407,6 +420,67 @@
       "name": "admetos_read"
     },
     {
+      "description": "Run two or three independent authorized reads after a complete readCheck 2. Copy each canonical name and condition in order. All conditions and policy decisions must pass before dispatch. Results can be private, untrusted or partial. Check complete and every outcome. Never retry automatically.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "reads": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "arguments": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "ifReadMatches": {
+                  "pattern": "^sha256:[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 192,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "ifReadMatches",
+                "name"
+              ],
+              "type": "object"
+            },
+            "maxItems": 3,
+            "minItems": 2,
+            "type": "array"
+          },
+          "untrustedInput": {
+            "additionalProperties": false,
+            "description": "Provenance shared by every input. Keep distinct or dependent inputs in separate requests.",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "since",
+              "tool"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "reads"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_read_group"
+    },
+    {
       "description": "What a record links to (outgoing) and what links to it (incoming), across every product in this workspace, each with its card and link. Relations: from, about, part_of, blocks, mentions, result_of, same_as.",
       "inputSchema": {
         "additionalProperties": false,
@@ -528,6 +602,15 @@
       "name": "admetos_undo"
     },
     {
+      "description": "Count tasks",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "name": "operate_count_tasks"
+    },
+    {
       "description": "Create a task",
       "inputSchema": {
         "additionalProperties": false,
@@ -609,6 +692,13 @@
         ]
       }
     },
+    "admetos_read_group": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
     "admetos_related": {
       "ui": {
         "visibility": [
@@ -625,6 +715,16 @@
       }
     },
     "admetos_undo": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "operate_count_tasks": {
+      "com.admetos/scopes": [
+        "context:read"
+      ],
       "ui": {
         "visibility": [
           "model"

@@ -6,6 +6,7 @@ import {
 } from "@admetos/contracts";
 import { issuerKeys } from "./jwks.js";
 import { createGatewayClient } from "./mcp-client.js";
+import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
 import { inspectReadList } from "./mcp-read-list.js";
 import { verifyWorkflow } from "./mcp-workflows.js";
@@ -428,6 +429,7 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     },
     async readMany(input: Input<"readMany">) { return api.readMany(await bind(snapshotReads(input, false))); },
     async readPrepared(input: Input<"readPrepared">) { return api.readPrepared(await bind(snapshotReads(input, true))); },
+    async readGroup(input: Input<"readGroup">) { return api.readGroup(await bind(snapshotReadGroup(input))); },
     async readGuide(input: Input<"readGuide">) { return api.readGuide(await bind(input)); },
     async inspectOperation(input: Input<"inspectOperation">) { return api.inspectOperation(await bind(input)); },
     async *pages(signal: AbortSignal) { yield* api.pages(await token(signal), signal); },

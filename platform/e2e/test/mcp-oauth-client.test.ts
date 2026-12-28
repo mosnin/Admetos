@@ -15,7 +15,7 @@ import { Client as Legacy } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport as LegacyHttp } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { describe, expect, it, vi } from "vitest";
-import { MCP_ORIGIN } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_ORIGIN } from "@admetos/contracts";
 import { connectGatewayOAuth, type GatewayOAuthOptions } from "@admetos/sdk/mcp-oauth";
 import { ISSUER, consent, follow, manifest, org, queryOf, register, setup } from "@admetos/accounts/test/helpers.js";
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
@@ -97,6 +97,43 @@ async function world(installDrive = false) {
 }
 
 describe("a proof-bound Admetos OAuth client", () => {
+  it("uses one proof for a guarded group across refresh, with no group on malformed inputs or changed consent", async () => {
+    const w = await world(true);
+    const session = await w.login();
+    const reads = [{ name: "drive_list_files" },
+      { name: "drive_search_files", arguments: { query: "reviewed" } }];
+    const prepared = await session.prepareReads({ signal: signal(), names: reads.map(r => r.name) });
+    expect(prepared.complete).toBe(true);
+    const before = w.paths.length;
+    for (const invalid of [
+      reads.slice(0, 1), [...reads].reverse(), reads.map(({ name }) => ({ name })),
+      [reads[0]!, { name: reads[1]!.name, arguments: { query: "reviewed", other: "unknown" } }],
+      [reads[0]!, { name: reads[1]!.name, arguments: { query: Array.from({ length: 49 }).reduce<unknown>(v => ({ v }), 0) } }],
+    ]) {
+      await expect(session.readGroup({ signal: signal(), reads: invalid, prepared })).rejects.toThrow(TypeError);
+    }
+    expect(w.paths).toHaveLength(before);
+    await session.refresh(signal());
+    const proofs = w.store.size;
+    const copy = structuredClone(reads), checked = structuredClone(prepared);
+    const waiting = session.readGroup({ signal: signal(), reads: copy, prepared: checked });
+    copy[1]!.arguments!.query = "";
+    checked.reads.reverse();
+    expect(await waiting).toMatchObject({ status: "returned", complete: true });
+    expect(w.store.size).toBe(proofs + 1);
+    expect(w.calls).toEqual(["tools/list", "tools/list", "tools/call", "tools/call"]);
+    const other = await w.login({ clientId: session.clientId });
+    expect(other.clientId).toBe(session.clientId);
+    expect(await other.readGroup({ signal: signal(), prepared, reads })).toMatchObject({
+      status: "refused", complete: false, reason: "confirmation",
+    });
+    expect(w.calls.filter(x => x === "tools/call")).toHaveLength(2);
+    expect(w.rejected.size).toBe(0);
+    await other.disconnect(signal());
+    await session.disconnect(signal());
+    w.env.sqlite.close();
+  });
+
   it("keeps a prepared read through refresh and rejects another grant of the same public client", async () => {
     const w = await world(true);
     const session = await w.login();
@@ -175,7 +212,7 @@ describe("a proof-bound Admetos OAuth client", () => {
     expect(preview.reads).toEqual(workflow.steps.map(t => ({ name: t.name, state: "unavailable" })));
     const pages = [];
     for await (const page of client.pages(signal())) pages.push(page);
-    expect(pages.map(p => p.tools.length)).toEqual([10]);
+    expect(pages.map(p => p.tools.length)).toEqual([MCP_CORE_TOOL_NAMES.length]);
     const group = await Promise.all(Array.from({ length: 12 }, () => client.refresh(signal())));
     expect(group.every(g => g.refreshable)).toBe(true);
     expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
@@ -229,12 +266,12 @@ describe("a proof-bound Admetos OAuth client", () => {
     });
     try {
       await legacy.connect(new LegacyHttp(new URL(session.url), transport));
-      expect((await legacy.listTools()).tools).toHaveLength(10);
+      expect((await legacy.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       await modern.connect(new Http(new URL(session.url), transport));
       expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
       const skills = new SkillsClient(modern);
       expect((await skills.list()).skills).toHaveLength(6);
-      expect((await modern.listTools()).tools).toHaveLength(10);
+      expect((await modern.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       expect(w.store.size).toBeGreaterThanOrEqual(6);
     } finally {
       await legacy.close();
@@ -530,7 +567,7 @@ describe("distributed OAuth stdio host", () => {
       const legacy = new Legacy({ name: "stdio-reader", version: "1" });
       try {
         await legacy.connect(new LegacyProcess(cmd));
-        expect((await legacy.listTools()).tools).toHaveLength(10);
+        expect((await legacy.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
         await expect(fetch(loopback, { signal: signal() })).rejects.toThrow();
       } finally { await legacy.close(); }
       const modern = new Modern({ name: "stdio-reader", version: "2" }, { versionNegotiation: { mode: "auto" } });
@@ -538,7 +575,7 @@ describe("distributed OAuth stdio host", () => {
         await modern.connect(new Process(cmd));
         expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
         expect((await new SkillsClient(modern).list()).skills).toHaveLength(6);
-        expect((await modern.listTools()).tools).toHaveLength(10);
+        expect((await modern.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       } finally { await modern.close(); }
       allow = false;
       const denied = new Promise<{ stdout: string; stderr: string; refused: boolean }>(done => {

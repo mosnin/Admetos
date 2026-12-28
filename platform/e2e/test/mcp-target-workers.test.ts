@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { MCP_AUDIENCE, MCP_SCOPES } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_AUDIENCE, MCP_SCOPES } from "@admetos/contracts";
 import { mintAgentToken } from "@admetos/sdk/auth";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
@@ -65,7 +65,7 @@ for (const paused of [false, true]) {
       const owner = await listed(key);
       const delegated = await listed(machine);
       for (const [actor, out] of [["owner", owner], ["agent", delegated]] as const) {
-        expect(out.filter(n => n.startsWith("admetos_"))).toHaveLength(10);
+        expect(out.filter(n => n.startsWith("admetos_"))).toHaveLength(MCP_CORE_TOOL_NAMES.length);
         expect(out.filter(n => !n.startsWith("admetos_")).sort()).toEqual(expected(actor).sort());
       }
       const ranked = await api.search({ token: key, signal: signal(), query: "list files", windowsPerRequest: 3, effect: "read" });
@@ -107,8 +107,8 @@ for (const paused of [false, true]) {
       expect((await checked(key)).complete).toBe(false);
       await stack.submit(acme.owner.browser, "/mcp-permissions",
         new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
-      expect(await listed(key)).toHaveLength(10);
-      expect(await listed(fixed)).toHaveLength(10);
+      expect(await listed(key)).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+      expect(await listed(fixed)).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       expect((await check(fixed)).reads.every(r => r.state === "unavailable")).toBe(true);
       expect((await read("billing_wallet_summary", fixed)).result?.isError).toBe(true);
       expect((await checked(fixed)).complete).toBe(false);
@@ -116,7 +116,7 @@ for (const paused of [false, true]) {
       expect(await listed(machine)).toEqual(delegated);
       expect(stack.unexpected).toEqual([]);
       console.log("MCP_RENDERED", JSON.stringify({
-        paused, owner: owner.length, agent: delegated.length, fixed: exact.length, off: 10, verifiedLive: false,
+        paused, owner: owner.length, agent: delegated.length, fixed: exact.length, off: MCP_CORE_TOOL_NAMES.length, verifiedLive: false,
       }));
     } finally {
       await stack.dispose();

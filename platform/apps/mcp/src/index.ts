@@ -15,7 +15,8 @@ import { tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { productRoutes, serviceFetch } from "./routes.js";
 import { eventFields, requestFields } from "./telemetry.js";
 import { createLogger, tracedFetch, withTrace } from "@admetos/sdk/trace";
-import { durableObjectLimiter, memoryLimiter } from "@admetos/sdk/ratelimit";
+import { durableObjectLimiter } from "@admetos/sdk/ratelimit";
+import { memoryGatewayLimiter } from "./rate-counter.js";
 import { DEFAULT_GATEWAY_LIMITS, gatewayLimits, type GatewayLimits } from "./limits.js";
 import { httpPolicy } from "./policy.js";
 import { accountsServiceToken, httpApprovals, sharedSecret, type ServiceCredential } from "./govern.js";
@@ -171,7 +172,7 @@ const runtimeFor = deploymentCache((env: Env) => {
       ...(env.JOURNAL && env.EVENTS_URL
         ? { events: httpCallEvents({ issuer: env.ISSUER, clientId: env.MCP_CLIENT_ID, clientSecret: env.MCP_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: sendEvent }) }
         : {}),
-      limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER, { weighted: true }) : memoryLimiter(),
+      limiter: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER, { weighted: true }) : memoryGatewayLimiter(),
       limits: limitsFor(env.RATE_LIMITS),
       taint: env.TAINT ? durableObjectTaintLabels(env.TAINT) : memoryTaintLabels(),
       log: (entry) => log.info("gateway", entry),
