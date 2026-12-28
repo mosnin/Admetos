@@ -34,7 +34,9 @@
         },
         "homepage": {
           "type": "string",
-          "format": "uri"
+          "maxLength": 2048,
+          "format": "uri",
+          "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*)?$"
         },
         "publisher": {
           "type": "object",
@@ -46,7 +48,9 @@
             },
             "url": {
               "type": "string",
-              "format": "uri"
+              "maxLength": 2048,
+              "format": "uri",
+              "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*)?$"
             },
             "firstParty": {
               "default": false,
@@ -67,7 +71,9 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "format": "uri"
+                "maxLength": 2048,
+                "format": "uri",
+                "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?][^\\s\\x00-\\x1f\\x7f\\\\{}#]*)?$"
               }
             },
             "postLogoutRedirectUris": {
@@ -76,12 +82,16 @@
               "type": "array",
               "items": {
                 "type": "string",
-                "format": "uri"
+                "maxLength": 2048,
+                "format": "uri",
+                "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*)?$"
               }
             },
             "backchannelLogoutUri": {
               "type": "string",
-              "format": "uri"
+              "maxLength": 2048,
+              "format": "uri",
+              "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?][^\\s\\x00-\\x1f\\x7f\\\\{}#]*)?$"
             },
             "scopes": {
               "minItems": 1,
@@ -131,7 +141,9 @@
                   "type": "array",
                   "items": {
                     "type": "string",
-                    "format": "uri"
+                    "maxLength": 2048,
+                    "format": "uri",
+                    "pattern": "^http:\\/\\/(?:127\\.0\\.0\\.1|\\[::1\\])(?:[/?][^\\s\\x00-\\x1f\\x7f\\\\{}#]*)?$"
                   }
                 }
               },
@@ -216,7 +228,9 @@
                   },
                   "schema": {
                     "type": "string",
-                    "format": "uri"
+                    "maxLength": 2048,
+                    "format": "uri",
+                    "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*)?$"
                   }
                 },
                 "required": [
@@ -246,7 +260,9 @@
                   },
                   "endpoint": {
                     "type": "string",
-                    "format": "uri"
+                    "maxLength": 2048,
+                    "format": "uri",
+                    "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?][^\\s\\x00-\\x1f\\x7f\\\\{}#]*)?$"
                   },
                   "quiet": {
                     "type": "object",
@@ -293,7 +309,9 @@
           "properties": {
             "url": {
               "type": "string",
-              "format": "uri"
+              "maxLength": 2048,
+              "format": "uri",
+              "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?][^\\s\\x00-\\x1f\\x7f\\\\{}#]*)?$"
             },
             "tools": {
               "default": [],
@@ -603,7 +621,8 @@
               "url": {
                 "type": "string",
                 "maxLength": 300,
-                "format": "uri"
+                "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*\\{id\\}[^\\s\\x00-\\x1f\\x7f\\\\{}]*$",
+                "format": "uri-template"
               },
               "description": {
                 "type": "string",
@@ -640,7 +659,9 @@
               },
               "url": {
                 "type": "string",
-                "format": "uri"
+                "maxLength": 2048,
+                "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*\\{urn\\}[^\\s\\x00-\\x1f\\x7f\\\\{}]*$",
+                "format": "uri-template"
               }
             },
             "required": [
@@ -676,7 +697,9 @@
           "properties": {
             "intentUrl": {
               "type": "string",
-              "format": "uri"
+              "maxLength": 2048,
+              "format": "uri",
+              "pattern": "^https:\\/\\/[^\\s\\x00-\\x1f\\x7f\\\\/?#@{}]+(?:[/?#][^\\s\\x00-\\x1f\\x7f\\\\{}]*)?$"
             }
           },
           "required": [

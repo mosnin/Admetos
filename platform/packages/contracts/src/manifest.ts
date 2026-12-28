@@ -12,6 +12,7 @@ import { MESSAGING_APP } from "./messaging.js";
 import { RESEARCH_APP } from "./research.js";
 import { DRIVE_APP } from "./drive.js";
 import { ObjectDeclaration } from "./objects.js";
+import { HttpsEndpoint, HttpsUrl, LoopbackRedirectUri, httpsTemplate } from "./manifest-url.js";
 import { ToolPolicyDeclaration, toolDeclarationProblems } from "./policy.js";
 
 /**
@@ -34,23 +35,6 @@ export function openerUrl(template: string, urn: string): string {
   return template.replace("{urn}", encodeURIComponent(urn));
 }
 
-const HttpsUrl = z
-  .string()
-  .url({ abort: true })
-  .refine((u) => new URL(u).protocol === "https:", "must be https");
-
-/**
- * RFC 8252 loopback redirect for a native app or CLI: http on an IP literal,
- * registered without a port. Any port the app binds at runtime then matches.
- */
-const LoopbackRedirectUri = z
-  .string()
-  .url({ abort: true })
-  .refine((u) => {
-    const url = new URL(u);
-    return url.protocol === "http:" && (url.hostname === "127.0.0.1" || url.hostname === "[::1]") && !url.port && !url.hash && !url.username;
-  }, "must be http://127.0.0.1/<path> or http://[::1]/<path>, without a port");
-
 /**
  * admetos.app.json — the one file an app ships to join the ecosystem.
  * Served at /.well-known/admetos-app.json and submitted to the store.
@@ -71,9 +55,9 @@ export const AppManifest = z.object({
     firstParty: z.boolean().default(false),
   }),
   auth: z.object({
-    redirectUris: z.array(HttpsUrl).min(1).max(10),
+    redirectUris: z.array(HttpsEndpoint).min(1).max(10),
     postLogoutRedirectUris: z.array(HttpsUrl).max(10).default([]),
-    backchannelLogoutUri: HttpsUrl.optional(),
+    backchannelLogoutUri: HttpsEndpoint.optional(),
     scopes: z.array(Scope).min(1).refine((s) => s.includes("openid"), "openid is required"),
     /**
      * A public client for the app's CLI, desktop app or agents: PKCE with
@@ -98,7 +82,7 @@ export const AppManifest = z.object({
        * as subscribes. Merely declaring a filter starts no delivery. */
       consumes: z.array(TypeFilter.max(200)).max(50).optional(),
       /** `quiet` (ADR 0039): the bus publishes `com.admetos.events.subscription.quiet` when nothing this subscription receives arrives for `after_seconds`. */
-      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsUrl, quiet: QuietWatch.optional() })).max(50).default([]),
+      subscribes: z.array(z.object({ filter: TypeFilter, endpoint: HttpsEndpoint, quiet: QuietWatch.optional() })).max(50).default([]),
     })
     .default({ publishes: [], subscribes: [] }),
   /**
@@ -109,7 +93,7 @@ export const AppManifest = z.object({
    */
   mcp: z
     .object({
-      url: HttpsUrl,
+      url: HttpsEndpoint,
       /**
        * What each tool does, for the policy plane (ADR 0025): its effect, the
        * areas it touches, the environment and record it acts on. The gateway
@@ -139,7 +123,7 @@ export const AppManifest = z.object({
       z.object({
         label: z.string().min(1).max(40),
         types: z.array(MediaTypePattern).min(1).max(20),
-        url: HttpsUrl.refine((u) => u.split("{urn}").length === 2, "must hold {urn} once"),
+        url: httpsTemplate("urn", 2048),
       }),
     )
     .max(10)
@@ -226,6 +210,9 @@ export function manifestProblems(m: AppManifest): string[] {
   const hosts = new Set([m.homepage, ...m.auth.redirectUris].map((u) => new URL(u).host));
   for (const o of m.objects) {
     if (!hosts.has(new URL(o.url.replace("{id}", "x")).host)) problems.push(`objects.${o.kind}: url host is not the homepage or a redirect host`);
+  }
+  for (const [i, opener] of m.opens.entries()) {
+    if (!hosts.has(new URL(opener.url.replace("{urn}", "x")).host)) problems.push(`opens.${i}: url host is not the homepage or a redirect host`);
   }
   if (m.auth.backchannelLogoutUri) {
     const host = new URL(m.auth.backchannelLogoutUri).host;
