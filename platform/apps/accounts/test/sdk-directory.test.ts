@@ -52,7 +52,7 @@ describe("MCP workspace directory", () => {
     const { db, take } = monitor((await env.auth.$context).adapter);
     const add = install(env, id, owner.id);
     const caller: Subject = {
-      kind: "person", userId: owner.id, clientId: "cl-example", org: { id, slug, name: "Directory", role: "owner" },
+      kind: "person", userId: owner.id, clientId: "cl-example", authority: { kind: "consent", id: "con-example" }, org: { id, slug, name: "Directory", role: "owner" },
       scopes: ["context:read", "context:write"], exp: 2_000_000_000,
     };
     const samples = [];
