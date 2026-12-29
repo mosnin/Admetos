@@ -2,7 +2,7 @@ import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand
 import { canRead, canWrite, getFile, DriveError, sharingControls, type Drive } from "./drive.js";
 import { copyState } from "./access-state.js";
 import { sendAppCopy } from "./app-receipts.js";
-import { connect, toolStamp } from "./connections.js";
+import { connect, existingTool, toolStamp } from "./connections.js";
 import { enforce } from "./delivery.js";
 import type { Person } from "./guest.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex } from "./util.js";
@@ -45,6 +45,20 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
   )
     throw new DriveError("forbidden", "Ask the file owner or manager to connect this tool");
   if (a.version !== file.versionId) throw changed();
+  const stamp = await toolStamp(action);
+  const existing =
+    action.access === "copy"
+      ? undefined
+      : await existingTool(d, p, {
+          file: file.id,
+          app: a.app,
+          origin: a.origin,
+          installation: recipient.epoch,
+          viewerAction: action.id,
+          action: action.access,
+          stamp,
+          version: action.access === "read" ? a.version : null,
+        });
   const expires = a.op === "reviewFileAction" ? d.now() + 10 * 60000 : a.expires;
   const proof = await hmacSha256Hex(
     d.urlSecret,
@@ -60,14 +74,30 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
         action,
         provider: recipient.name,
         epoch: recipient.epoch,
-        ...(snapshot ? { state: snapshot.state, path: snapshot.seal?.value ?? null, session: p.filesSession ?? null } : {}),
+        session: p.filesSession ?? null,
+        ...(snapshot ? { state: snapshot.state, path: snapshot.seal?.value ?? null } : { existing: existing ?? null }),
       }),
   );
   if (a.op === "reviewFileAction")
-    return { app: a.app, provider: recipient.name, name: file.name, version: file.version, bytes: file.bytes, action, proof, expires };
+    return {
+      app: a.app,
+      provider: recipient.name,
+      name: file.name,
+      version: file.version,
+      bytes: file.bytes,
+      action,
+      proof,
+      expires,
+      ...(existing ? { existing } : {}),
+    };
   if (expires <= d.now() || !constantTimeEqual(a.proof, proof)) throw changed();
   if (a.op === "sendFileCopy" && snapshot) return sendAppCopy(d, p, a, action, recipient.epoch, snapshot);
   if (a.op !== "approveFileAction" || action.access === "copy") throw unavailable();
+  if (existing) {
+    const url = new URL(action.url);
+    url.hash = new URLSearchParams({ admetosFile: existing.id }).toString();
+    return { url: url.href, grant: existing.id, expiresAt: existing.expiresAt, reused: true };
+  }
   const granted = await connect(
     d,
     p,
@@ -80,7 +110,7 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
       tracking: action.access === "edit" ? "latest" : "keep",
       days: a.days,
     },
-    { epoch: recipient.epoch, id: action.id, stamp: await toolStamp(action), name: file.name },
+    { epoch: recipient.epoch, id: action.id, stamp, name: file.name },
   );
   // This opaque identifier alone cannot read anything. The installed app
   // must still present its own drive:app token with the matching workspace.

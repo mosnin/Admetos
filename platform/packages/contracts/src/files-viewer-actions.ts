@@ -33,6 +33,17 @@ export const FileViewerTool = z
   })
   .refine((v) => !v.managersOnly || v.access === "copy", "Manager-only delivery requires a copy action");
 export type FileViewerTool = z.infer<typeof FileViewerTool>;
+/** The product server supplies its own session subject and workspace
+ * plus the expected registered page and purpose. A fragment is only a
+ * routing hint. It must never decide who receives an editor session. */
+export const OpenFileAction = z.strictObject({
+  action: id,
+  person: text.max(128),
+  workspace: text.max(128),
+  url: FileViewerTool.shape.url,
+  access: z.enum(["read", "edit"]),
+});
+export type OpenFileAction = z.infer<typeof OpenFileAction>;
 const input = {
   actor: z.strictObject({ workspace: text.max(128), person: text.max(128) }),
   file: z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/),
@@ -71,8 +82,10 @@ export interface ViewerToolReplies {
     action: FileViewerTool;
     expires: number;
     proof: string;
+    /** A matching grant can be reused only until its existing deadline. */
+    existing?: { id: string; expiresAt: string };
   };
-  approveFileAction: { url: string; grant: string; expiresAt: string };
+  approveFileAction: { url: string; grant: string; expiresAt: string; reused?: true };
   sendFileCopy: { url: string; receipt: string; expiresAt: string };
 }
 

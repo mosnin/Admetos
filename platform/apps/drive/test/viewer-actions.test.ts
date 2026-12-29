@@ -78,7 +78,19 @@ describe("Viewer tools", () => {
       accessToken: async () => token,
       fetch: (async (url: string, init: RequestInit) => h.app.request(url, init)) as typeof fetch,
     });
-    const selection = await app.selection(grant);
+    const launch = { person: ADA, workspace: ORG, action: "format", url: tool.url, access: "edit" as const };
+    const selection = await app.openAction(grant, launch);
+    expect(selection).toEqual(await app.selection(grant));
+    for (const mismatch of [
+      { person: BOB },
+      { workspace: "another" },
+      { action: "other" },
+      { url: origin + "/other" },
+      { url: "https://other.example.com/format" },
+      { access: "read" as const },
+    ])
+      await expect(app.openAction(grant, { ...launch, ...mismatch })).rejects.toMatchObject({ status: 404 });
+    await expect(app.openAction(grant, { ...launch, url: tool.url + "?grant=" + grant })).rejects.toMatchObject({ status: 400 });
     expect(selection).toMatchObject({
       viewerAction: "format",
       grant: { id: grant, action: "edit" },
@@ -98,6 +110,7 @@ describe("Viewer tools", () => {
     const ticket = await selectedUpload(d, appP("notes"), grant, { version: v.versionId, bytes: 4 });
     await putPart(d, ticket.uploadId, ticket.token, 1, text("Edit"));
     await command(d, owner, { op: "disconnect", id: grant });
+    await expect(app.openAction(grant, launch)).rejects.toMatchObject({ status: 404 });
     await expect(completeUpload(d, ticket.uploadId, ticket.token)).rejects.toThrow();
     expect(w.usageRow()?.reserved_bytes).toBe(0);
   });
@@ -107,5 +120,26 @@ describe("Viewer tools", () => {
     await writeFile(d, owner, { name: file.name, bytes: text("Second"), replaceFileId: file.id });
     expect(await command(d, owner, { op: "apps" })).toMatchObject([{ file: { versionId: file.versionId, tracking: "keep" } }]);
     await expect(selectedUpload(d, appP("notes"), grant, { version: file.versionId, bytes: 4 })).rejects.toThrow();
+  });
+  it("reopens without accumulating rights, changing expiry or reviving a revoked approval", async () => {
+    const { d, owner, review, plan, run, file, w } = await setup();
+    const request = await plan();
+    await expect(command(d, { ...owner, filesSession: "new" } as typeof owner, request)).rejects.toMatchObject({ code: "conflict" });
+    const attempts = await Promise.allSettled([run(request), run(request)]);
+    expect(attempts.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    const opened = attempts.find((r) => r.status === "fulfilled")!.value;
+    w.clock.t += 20000;
+    const active = await review();
+    expect(active.existing).toEqual({ id: opened.grant, expiresAt: opened.expiresAt });
+    await expect(run({ ...(await plan()), days: 7 })).resolves.toEqual({ ...opened, reused: true });
+    expect(await command(d, owner, { op: "apps", file: file.id })).toHaveLength(1);
+    const next = await plan();
+    await command(d, owner, { op: "disconnect", id: opened.grant });
+    await expect(run(next)).rejects.toMatchObject({ code: "conflict" });
+    expect((await review()).existing).toBeUndefined();
+    const replacement = await run(await plan());
+    expect(replacement.grant).not.toBe(opened.grant);
+    w.clock.t = Date.parse(replacement.expiresAt);
+    expect((await review()).existing).toBeUndefined();
   });
 });

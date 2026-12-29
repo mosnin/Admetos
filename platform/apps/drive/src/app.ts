@@ -47,7 +47,7 @@ import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./reque
 import { THUMBNAIL_TYPE } from "./preview.js";
 import { findSelectionProperties,selectionProperties,setSelectionProperties } from "./properties.js";
 import { receivedAppCopy } from "./app-receipts.js";
-import { selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
+import { openFileAction, selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
 import { contentResponse, parseRange } from "./content.js";
 import { currentActor } from "./current.js";
 import { activityTarget } from "./service.js";
@@ -299,6 +299,16 @@ export function createApp(deps: Deps) {
     const p=await caller(c);if(p instanceof Response)return p;
     try{c.header("cache-control","no-store");return c.json(await selectedFile(d,p,c.req.param("grant")))}
     catch(err){return failed(c,err)}
+  });
+  app.post("/v1/selections/:grant/open", async c => {
+    c.header("cache-control", "no-store");
+    const p = await caller(c);
+    if (p instanceof Response) return p;
+    try {
+      return c.json(await openFileAction(d, p, c.req.param("grant"), await json(c, 2048)));
+    } catch (err) {
+      return failed(c, err);
+    }
   });
   app.get("/v1/selections/:grant/properties",async c=>{
     const p=await caller(c);if(p instanceof Response)return p;

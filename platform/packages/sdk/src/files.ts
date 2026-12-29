@@ -378,6 +378,12 @@ export function filesClient(options: FilesClientOptions) {
     selection(grant: string): Promise<GrantedFile> {
       return json(grantPath(grant));
     },
+    /** Resolve an Open with launch against the product's signed-in person
+     * and its registered action. Take only the grant from the browser.
+     * Keep identity, page URL, action and access mode server-side. */
+    openAction(grant: string, input: import("@admetos/contracts").OpenFileAction): Promise<GrantedFile> {
+      return json(grantPath(grant) + "/open", input);
+    },
     /** Per-installation fields live only as long as this selection. */
     selectionProperties(grant: string): Promise<import("@admetos/contracts").SelectionProperties> {
       return json(grantPath(grant) + "/properties");
@@ -634,9 +640,9 @@ export function filesReferenceUrl(urn:string,workspace:string,webOrigin=defaultA
  return url.href;
 }
 
-/** Read the identifier from a tool's registered page without submitting it in
- * a URL. Resolve it with the app's machine token and verify viewerAction on
- * the server before enabling the action. This is never a bearer credential. */
+/** Remove the identifier from the fragment. Use openAction on the
+ * product server to verify the person, workspace and registered action.
+ * The identifier is never a bearer credential. */
 export function takeFileAction():string|null{
  const url=new URL(window.location.href);
  const match=/^#admetosFile=(fga_[a-z0-9]{32})$/.exec(url.hash);

@@ -104,7 +104,7 @@ export async function script(name, entry, bindings = {}, outboundService = unava
     dev: { rootPath: platform, outboundService, unsafeRegisterWorker: false },
   };
 }
-export async function start() {
+export async function start({ withEditor = false } = {}) {
   await readFile(join(root, "index.html"));
   const assetHeaders = await readAssetHeaders();
   // Keep the test on the exact entry modules used by Wrangler.
@@ -236,7 +236,7 @@ export async function start() {
     await runtime.ready;
     await migrations(runtime, "accounts", "apps/accounts");
     const fixtures = await runtime.getWorker("fixtures");
-    const { clientId, clientSecret, ...people } = await fixtures.createPeople();
+    const { clientId, clientSecret, ...people } = await fixtures.createPeople(withEditor);
     front.config.env.CLIENT_ID = { type: "text", value: clientId };
     front.config.env.CLIENT_SECRET = { type: "text", value: clientSecret };
     await runtime.setOptions(opts);

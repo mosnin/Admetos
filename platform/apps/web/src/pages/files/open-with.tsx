@@ -1,5 +1,5 @@
-import { useState } from "react";
-import type { DriveItem, DriveOpener } from "../../client/types";
+import { useEffect, useState } from "react";
+import type { DriveFileDetail, DriveItem, DriveOpener } from "../../client/types";
 import { Button, Modal, Select } from "../../components/ui";
 import { Menu } from "../../components/data";
 import { useShell } from "../../shell";
@@ -8,8 +8,15 @@ import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 import "./products.css";
 
-type Request = { item: DriveItem; opener: DriveOpener; close: () => void; changed: () => void };
-function Confirm({ item, opener, close, changed }: Request) {
+export type OpenedAction = {
+  provider: string;
+  file: string;
+  version: string;
+  grant: string;
+};
+type OpenProps = { item: DriveItem; changed: () => void; opened: (session: OpenedAction) => void };
+type Request = OpenProps & { opener: DriveOpener; close: () => void };
+function Confirm({ item, opener, close, changed, opened }: Request) {
   const { viewer } = useShell(),
     client = useClient();
   const [busy, wait] = useState(false),
@@ -33,6 +40,7 @@ function Confirm({ item, opener, close, changed }: Request) {
     wait(true);
     fail("");
     let grant = "";
+    let issued = false;
     const tab = window.open("about:blank", "_blank");
     if (!tab) {
       fail("Allow Files to open a new tab for this app.");
@@ -51,10 +59,17 @@ function Confirm({ item, opener, close, changed }: Request) {
       } else if (opener.action && plan) {
         const approved = await client.files({ op: "approveFileAction", ...input, days, proof: plan.proof, expires: plan.expires });
         grant = approved.grant;
+        issued = !approved.reused;
         destination = new URL(approved.url);
         const base = new URL(destination);
         base.hash = "";
-        if (base.href !== url.href || destination.hash !== "#admetosFile=" + grant) throw new Error();
+        if (
+          !/^fga_[a-z0-9]{32}$/.test(grant) ||
+          base.href !== url.href ||
+          destination.hash !== "#admetosFile=" + grant ||
+          (plan.existing && (grant !== plan.existing.id || !approved.reused || approved.expiresAt !== plan.existing.expiresAt))
+        )
+          throw new Error();
       } else {
         // A legacy opener gets the URN only and reads under its own permissions.
         const latest = await client.driveFile(item.id);
@@ -69,12 +84,13 @@ function Confirm({ item, opener, close, changed }: Request) {
       }
       if (tab.closed) throw new Error();
       tab.location.replace(destination.href);
+      if (grant && plan && item.versionId) opened({ provider: plan.provider, file: item.id, version: item.versionId, grant });
       if (grant || sending) changed();
       close();
     } catch {
       if (!tab.closed) tab.close();
       let revoked = true;
-      if (grant)
+      if (grant && issued)
         await client.files({ op: "disconnect", id: grant }).catch(() => {
           revoked = false;
         });
@@ -102,7 +118,15 @@ function Confirm({ item, opener, close, changed }: Request) {
             Cancel
           </Button>
           <Button variant="primary" loading={busy} disabled={!ready || (!!error && !sending)} onClick={() => void ok()}>
-            {sending ? (error ? "Retry delivery" : "Send copy and open") : opener.action ? "Allow and open" : "Open app"}
+            {sending
+              ? error
+                ? "Retry delivery"
+                : "Send copy and open"
+              : plan?.existing
+                ? "Open with existing access"
+                : opener.action
+                  ? "Allow and open"
+                  : "Open app"}
           </Button>
         </>
       }
@@ -160,13 +184,24 @@ function Confirm({ item, opener, close, changed }: Request) {
                   {plan.action.creates && (
                     <p>The app can offer a separate edited file. You’ll review the folder and audience before saving it.</p>
                   )}
-                  <label>
-                    Allow access for
-                    <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>
-                      <option value="1">1 day</option>
-                      <option value="7">7 days</option>
-                    </Select>
-                  </label>
+                  {plan.existing ? (
+                    <div>
+                      <h3>Already connected</h3>
+                      <p>
+                        This action has access until{" "}
+                        <time dateTime={plan.existing.expiresAt}>{new Date(plan.existing.expiresAt).toLocaleString()}</time>. Reopening
+                        keeps that deadline.
+                      </p>
+                    </div>
+                  ) : (
+                    <label>
+                      Allow access for
+                      <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>
+                        <option value="1">1 day</option>
+                        <option value="7">7 days</option>
+                      </Select>
+                    </label>
+                  )}
                   <p>
                     Stop access in Files settings → Connected apps. The app may keep copies it already downloaded. Your file stays open
                     here.
@@ -191,7 +226,7 @@ function Confirm({ item, opener, close, changed }: Request) {
   );
 }
 
-export function OpenWith({ item, changed }: { item: DriveItem; changed: () => void }) {
+export function OpenWith({ item, changed, opened }: OpenProps) {
   const [selected, choose] = useState<DriveOpener>();
   const r = useResource("drive:open-with:" + item.id + ":" + item.versionId, (c) => c.driveOpenWith(item.id));
   const apps = (r.error ? [] : (r.data ?? [])).filter((o) => {
@@ -214,7 +249,135 @@ export function OpenWith({ item, changed }: { item: DriveItem; changed: () => vo
           </Button>
         )}
       />
-      {selected && <Confirm item={item} opener={selected} close={() => choose(undefined)} changed={changed} />}
+      {selected && <Confirm item={item} opener={selected} close={() => choose(undefined)} changed={changed} opened={opened} />}
     </>
+  );
+}
+
+type NoticeProps = {
+  action: OpenedAction;
+  file: DriveFileDetail;
+  previous: (version: string) => void;
+  dismiss: () => void;
+  changed: () => void;
+};
+
+// The editor runs in its own origin and cannot message back a file name
+// or claim a save. Only the verified Files detail can announce a version.
+export function OpenedActionNotice({ action, file, previous, dismiss, changed }: NoticeProps) {
+  const client = useClient();
+  const [confirm, ask] = useState(false);
+  const [busy, wait] = useState(false);
+  const [error, report] = useState(false);
+  const [ended, finish] = useState(false);
+  const refs = useResource("files:launched:" + action.grant, (c) => c.files({ op: "apps", file: action.file }), "fresh");
+  const { reload } = refs;
+  const connection = refs.data?.find((r) => r.grant.id === action.grant && r.file.id === action.file);
+  const expires = connection?.grant.expiresAt;
+  useEffect(() => {
+    const check = () => {
+      if (!document.hidden) reload();
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    const expiry = expires ? window.setTimeout(reload, Math.max(1500, Date.parse(expires) - Date.now() + 500)) : undefined;
+    return () => {
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+      window.clearTimeout(expiry);
+    };
+  }, [reload, expires]);
+  const prior = file.versions.find((r) => r.id === action.version && !r.current);
+  const revoke = async () => {
+    if (busy || !connection) return;
+    wait(true);
+    report(false);
+    try {
+      await client.files({ op: "disconnect", id: action.grant });
+      finish(true);
+      ask(false);
+      changed();
+      reload();
+    } catch {
+      report(true);
+      reload();
+    } finally {
+      wait(false);
+    }
+  };
+  if (refs.status === "loading") return null;
+  return (
+    <section className="files-tool-access" aria-label="Opened in a connected app">
+      <div role="status">
+        <strong dir="auto">{action.provider}</strong>
+        <span>
+          {ended ? (
+            "Access stopped for this connection"
+          ) : refs.error ? (
+            "Couldn’t check app access"
+          ) : !connection || !expires ? (
+            "Connection no longer listed"
+          ) : (
+            <>
+              {connection.grant.action === "edit" ? "Read and save" : "Read only"} until{" "}
+              <time dateTime={expires}>{new Date(expires).toLocaleString()}</time>
+            </>
+          )}
+          {prior && " · Version " + file.version + " is now open"}
+        </span>
+      </div>
+      {prior && (
+        <Button size="sm" onClick={() => previous(prior.id)}>
+          View version {prior.version}
+        </Button>
+      )}
+      {refs.error && !ended && (
+        <Button size="sm" onClick={reload}>
+          Check access
+        </Button>
+      )}
+      {connection && !ended && (
+        <Button
+          size="sm"
+          onClick={() => {
+            report(false);
+            ask(true);
+          }}
+        >
+          Stop this access
+        </Button>
+      )}
+      <button type="button" className="files-glyph" onClick={dismiss} aria-label="Dismiss app notice">
+        ×
+      </button>
+      {confirm && connection && (
+        <Modal
+          open
+          title="Stop this app connection?"
+          onClose={() => {
+            if (!busy) ask(false);
+          }}
+          footer={
+            <>
+              <Button disabled={busy} onClick={() => ask(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" loading={busy} onClick={() => void revoke()}>
+                Revoke access
+              </Button>
+            </>
+          }
+        >
+          <div className="product-review">
+            <p>
+              <bdi>{action.provider}</bdi> will lose this connection to <bdi>{file.item.name}</bdi>. Any unsaved changes in the app may need
+              to be saved separately.
+            </p>
+            <p>Files will remove this connection’s app fields. Other connections and previously downloaded copies are unaffected.</p>
+            {error && <p role="alert">Couldn’t confirm the change. Check the connection and try again.</p>}
+          </div>
+        </Modal>
+      )}
+    </section>
   );
 }

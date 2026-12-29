@@ -1,4 +1,4 @@
-import {OpenWith} from "./open-with";
+import { OpenWith, OpenedActionNotice, type OpenedAction } from "./open-with";
 import { lazy,Suspense,useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { sourcePosition } from "./citation";
@@ -70,6 +70,8 @@ export function Viewer(props: Props) {
   const [details, setDetails] = useState(props.details);
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
+  const [appAction, setAppAction] = useState<OpenedAction>();
+  useEffect(() => setAppAction(undefined), [id]);
   useEffect(() => setVersion(props.initialVersion), [props.initialVersion]);
   const missing = version && resource.data && !resource.data.versions.some((v) => v.id === version);
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
@@ -151,7 +153,9 @@ export function Viewer(props: Props) {
                           : "Edit document"}
                     </Button>
                   )}
-                {!denied.includes("apps") && !resource.data.external && !historical && <OpenWith key={id+(resource.data.item.versionId??"")} item={resource.data.item} changed={props.onChange}/>}
+                {!denied.includes("apps") && !resource.data.external && !historical && (
+                  <OpenWith key={id + (resource.data.item.versionId ?? "")} item={resource.data.item} changed={props.onChange} opened={setAppAction}/>
+                )}
                 {offline &&
                   !denied.includes("offline") &&
                   !props.choose &&
@@ -206,6 +210,11 @@ export function Viewer(props: Props) {
             </>
           )}
         </header>
+        {appAction?.file === id && !resource.error && resource.data && !missing && !historical &&
+          !resource.data.external && !denied.includes("apps") && (
+            <OpenedActionNotice key={appAction.grant} action={appAction} file={resource.data}
+              dismiss={() => setAppAction(undefined)} changed={props.onChange} previous={setVersion} />
+        )}
         {resource.status === "error" && (resource.error.code === "not_found" || resource.error.code === "forbidden") ? (
           <AskForAccess id={id} refresh={resource.reload} />
         ) : missing ? (

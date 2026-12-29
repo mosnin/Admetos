@@ -110,6 +110,29 @@ describe("scoped selections",()=>{
    expect(url.searchParams.get("workspace")).toBe(input.workspace);
    expect(url.searchParams.get("folder")).toBe(folder.id);
  });
+ it("posts the registered action and session identity separately from a validated launch ID",async()=>{
+    const grant = "fga_" + "2".repeat(32);
+    const requests: Request[] = [];
+    const client = filesClient({
+      accessToken: async() => "fresh",
+      fetch: async(url,init) => {
+        requests.push(new Request(url,init));
+        return Response.json({});
+      }
+    });
+    const input = {
+      person: "usr_alice", workspace: "org_studio", action: "revise",
+      url: "https://notes.example.test/revise", access: "edit" as const
+    };
+    expect(() => client.openAction(grant + "/extra", input)).toThrow();
+    await client.openAction(grant,input);
+    expect(requests).toHaveLength(1);
+    const request = requests[0]!;
+    expect(request.method).toBe("POST");
+    expect(request.url).toMatch("/v1/selections/" + grant + "/open");
+    expect(request.headers.get("authorization")).toBe("Bearer fresh");
+    expect(await request.json()).toEqual(input);
+ });
  it("binds reads, metadata and upload initiation to the selected grant",async()=>{
    const grant={id:"fga_"+"a".repeat(32),action:"edit" as const,expiresAt:"2027-01-01T00:00:00.000Z"};
    const requests:{url:string;init?:RequestInit}[]=[];

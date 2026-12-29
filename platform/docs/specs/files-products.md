@@ -126,16 +126,18 @@ A tool can declare its purpose, the media types it accepts, its registered HTTPS
 }
 ```
 
-For read and edit, Files renders the action and asks the user to confirm one or seven days of access. **Read** pins only the selected revision. **Edit** follows the latest version and requires saving against a base version. The viewer rechecks installation, authorization, declaration, type and version. It opens a separate tab without an opener. The original tab and folder stay in place. The browser may close the new tab after granting access, so the user can always check **Connected apps** for the actual grant.
+For read and edit, Files renders the action and asks the user to confirm one or seven days of access. **Read** pins only the selected revision. **Edit** follows the latest version and requires saving against a base version. The viewer rechecks installation, authorization, declaration, type and version. It opens a separate tab without an opener. The original tab and folder stay in place. Reopening the same edit connection, or the same pinned version for a reader, uses the existing grant and preserves its original deadline. The user still confirms the app and purpose. Another version for a reader needs its own grant. Files checks the connection again when the preview regains focus. **View version** opens the earlier version if it is still available. **Stop this access** disconnects only that grant. **Files settings → Connected apps** lists the other connections, including ones whose tab closed unexpectedly.
 
-In the registered page, call `takeFileAction()` from `@admetos/sdk/files` as early as possible. It returns the opaque selection ID from the fragment and removes it from the address bar. Pass this ID to the app backend under the signed-in product session. Treat it as untrusted input. Check the expected workspace and the provider’s own access rules before displaying any details.
+In the registered page, call `takeFileAction()` from `@admetos/sdk/files` as early as possible. It returns the opaque selection ID from the fragment and removes it from the address bar. Pass this ID to the app backend under the signed-in product session. Treat it as untrusted input. Use `client.openAction` to verify this link. Take the person and team from the authenticated product session. Keep the expected action, exact registered URL and permission on the server. Apply the product’s own access controls before displaying any details. Avoid recording fragments or grants in analytics.
 
 ```ts
-const selected = await client.selection(grantId)
-if (selected.viewerAction !== "format" || selected.grant.action !== "edit") {
-  throw new Error("Use the approved format action")
-}
-const { file } = selected
+const { file } = await client.openAction(grantId, {
+  person: session.admetosUserId,
+  workspace: session.workspaceId,
+  action: "format",
+  url: "https://notes.example.test/format",
+  access: "edit",
+})
 const original = await client.read({ ...file, tracking: "keep" })
 const formatted = formatText(await original.text())
 await client.upload({
@@ -145,7 +147,7 @@ await client.upload({
 })
 ```
 
-The backend needs its own current workspace machine credential. A selection ID alone provides no access. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.
+The backend needs its own current workspace machine credential. A selection ID alone provides no access. Keep the opened revision with the draft in a server-side session. For longer edits, check the action and product session again on save. Keep the original base version for `replace`. If Files returns 409, preserve the unsaved text and let the author review the newer version. A new selection lookup must never silently rebase old edits. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.
 
 ## Review a copy in a connected product
 
@@ -216,7 +218,7 @@ const saved = await createInFiles({
 })
 ```
 
-Use the selection returned by the product server after resolving `takeFileAction()` with its installed credential. Files verifies the app, action, person, source permission and pinned revision again before publication. A writable folder with a visible path can be suggested inside the consent screen. Readers of the derivative see the product attribution. They can follow the reference to the original version only while they independently qualify for it. Removing that version removes the reference.
+Use the selection returned by the product server after resolving `takeFileAction()` with `client.openAction` and its installed credential. Files verifies the app, action, person, source permission and pinned revision again before publication. A writable folder with a visible path can be suggested inside the consent screen. Readers of the derivative see the product attribution. They can follow the reference to the original version only while they independently qualify for it. Removing that version removes the reference.
 
 ## Keep product references current
 

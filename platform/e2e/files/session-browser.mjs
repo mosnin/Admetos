@@ -9,8 +9,9 @@ import { publicAccountAsset, WEB, ISSUER, STORE } from "./session-runtime.mjs";
 
 // Use the real registered origins, resolved to this ephemeral TLS socket
 // only in one clean test browser. All other DNS resolution is disabled.
-export async function localBrowser(state) {
+export async function localBrowser(state, editor) {
   const hosts = [WEB, ISSUER, STORE].map((origin) => new URL(origin).hostname);
+  if (editor) hosts.push("notebook.example.test");
   const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
     (p) => p && existsSync(p),
   );
@@ -69,9 +70,11 @@ export async function localBrowser(state) {
           errors.push("Unexpected sign-in origin or referring URL");
       }
       const response =
-        host === new URL(ISSUER).hostname && req.method === "GET" && /^\/(?:assets\/|brand-mark-96.png|favicon.ico)/.test(req.url)
-          ? await publicAccountAsset(req.url)
-          : await deliver(state.runtime, state.relayKey, "https://" + host + req.url, req.method, headers, chunks);
+        editor && host === "notebook.example.test"
+          ? await editor({ path: req.url, method: req.method, headers, body: Buffer.concat(chunks) })
+          : host === new URL(ISSUER).hostname && req.method === "GET" && /^\/(?:assets\/|brand-mark-96.png|favicon.ico)/.test(req.url)
+            ? await publicAccountAsset(req.url)
+            : await deliver(state.runtime, state.relayKey, "https://" + host + req.url, req.method, headers, chunks);
       for (const [k, v] of response.headers)
         if (!["set-cookie", "content-encoding", "transfer-encoding", "content-length", "connection"].includes(k)) res.setHeader(k, v);
       if (response.cookies.length) res.setHeader("set-cookie", response.cookies);

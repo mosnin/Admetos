@@ -1,7 +1,7 @@
 import { currentActor } from "./current.js";
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { canonicalJson, sha256Hex } from "./util.js";
-import { FileViewerTool, opensMediaType, viewerMediaType } from "@admetos/contracts";
+import { FileViewerTool, OpenFileAction, opensMediaType, viewerMediaType } from "@admetos/contracts";
 import { enforce, restricted } from "./delivery.js";
 import type { FileChanges, FilesCommand, FilesContext, GrantedFile, DriveReadOptions } from "@admetos/contracts";
 import {
@@ -96,6 +96,35 @@ async function installation(d: Drive, org: string, app: string, origin: string) 
 export function toolStamp(action: FileViewerTool) {
   return sha256Hex(canonicalJson(action));
 }
+
+type ToolKey = {
+  file: string;
+  app: string;
+  origin: string;
+  installation: string;
+  viewerAction: string;
+  action: "read" | "edit";
+  stamp: string;
+  version: string | null;
+};
+// A read grant belongs to the exact revision. Editing follows the file.
+// Never use a different person's, product's or installation's approval.
+const matching = `org_id=? AND owner=? AND file_id=? AND app_id=? AND origin=? AND installation=?
+  AND viewer_action=? AND action=? AND action_stamp=? AND version_id IS ?
+  AND revoked_at IS NULL AND expires_at>?`;
+function matchingArgs(p: Person, key: ToolKey, now: number) {
+  return [p.orgId, p.userId, key.file, key.app, key.origin, key.installation, key.viewerAction, key.action, key.stamp, key.version, now];
+}
+export async function existingTool(d: Drive, p: Person, key: ToolKey) {
+  const current = await d.db
+    .prepare(
+      `SELECT id,expires_at FROM files_app_grant WHERE ${matching}
+    ORDER BY expires_at DESC,id LIMIT 1`,
+    )
+    .bind(...matchingArgs(p, key, d.now()))
+    .first<{ id: string; expires_at: number }>();
+  return current ? { id: current.id, expiresAt: new Date(current.expires_at).toISOString() } : undefined;
+}
 async function validTool(
   registered: FileViewerTool[] | undefined,
   id: string,
@@ -159,6 +188,22 @@ export async function connect(
   const version = a.tracking === "keep" ? a.version : null;
   const now = d.now();
   const expires = now + a.days * day;
+  const preventDuplicate = tool
+    ? matchingArgs(
+        p,
+        {
+          file: f.id,
+          app,
+          origin,
+          installation: recipient.epoch,
+          viewerAction: tool.id,
+          action: a.action,
+          stamp: tool.stamp,
+          version,
+        },
+        now,
+      )
+    : [];
   if (version && detail.level < CONTRIBUTE) throw missing();
   const inserted = { when: "changes()=1", args: [] };
   // Put the grant, the exact version promise and their events in the same
@@ -172,7 +217,8 @@ export async function connect(
    AND EXISTS(SELECT 1 FROM file_version v WHERE v.id=file.version_id AND v.file_id=file.id AND v.scan='clean')
    AND NOT EXISTS(SELECT 1 FROM org_usage WHERE org_id=file.org_id AND deleting=1)
    AND NOT EXISTS(SELECT 1 FROM file_deletion WHERE target_id=file.id)
-   AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
+   AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)
+   ${tool ? `AND NOT EXISTS(SELECT 1 FROM files_app_grant WHERE ${matching})` : ""}`,
       )
       .bind(
         id,
@@ -198,6 +244,7 @@ export async function connect(
         f.folderId,
         p.orgId,
         p.userId,
+        ...preventDuplicate,
       ),
     ...(version
       ? [
@@ -252,13 +299,22 @@ export async function disconnect(d: Drive, p: Person, id: string) {
   return null;
 }
 
-export async function resolveSelection(d: Drive, p: Principal, id: string) {
+export async function resolveSelection(d: Drive, p: Principal, id: string, launch?: OpenFileAction) {
   if (p.kind !== "app" || !/^fga_[a-z0-9]{32}$/.test(id)) throw missing();
   const row = await d.db
     .prepare(active + " AND g.app_id=?3 AND g.id=?4")
     .bind(p.orgId, d.now(), p.appId, id)
     .first<Resolved>();
   if (!row) throw missing();
+  if (
+    launch &&
+    (row.owner !== launch.person ||
+      row.org_id !== launch.workspace ||
+      row.viewer_action !== launch.action ||
+      row.action !== launch.access ||
+      row.origin !== new URL(launch.url).origin)
+  )
+    throw missing();
   // A grant cannot outlive the grantor's right to share this item.
   // Membership events may arrive after the permission was withdrawn.
   if (d.filePrincipal) {
@@ -285,6 +341,7 @@ export async function resolveSelection(d: Drive, p: Principal, id: string) {
   if ((await restricted(d, p, p.orgId, [row.file_id], ["apps", "download"], true)).size) throw missing();
   const bound = await installation(d, p.orgId, p.appId, row.origin);
   if (bound.epoch !== row.installation) throw missing();
+  if (launch && bound.actions?.run?.find((action) => action.id === launch.action)?.url !== launch.url) throw missing();
   if (
     row.viewer_action &&
     !(await validTool(
@@ -301,6 +358,13 @@ export async function resolveSelection(d: Drive, p: Principal, id: string) {
 }
 export async function selectedFile(d: Drive, p: Principal, id: string) {
   return describe(await resolveSelection(d, p, id));
+}
+/** Validate the product's current session without telling it another
+ * person's identity or which check failed. This does not mint a grant. */
+export async function openFileAction(d: Drive, p: Principal, id: string, input: unknown) {
+  const parsed = OpenFileAction.safeParse(input);
+  if (!parsed.success) throw new DriveError("invalid", "Expected an authenticated file action");
+  return describe(await resolveSelection(d, p, id, parsed.data));
 }
 export async function selectedContent(d: Drive, p: Principal, id: string, opts: DriveReadOptions) {
   const row = await resolveSelection(d, p, id);

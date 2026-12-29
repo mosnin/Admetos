@@ -18,3 +18,25 @@
  .product-from span{max-width:none;width:100%;text-align:left}
  .product-person select{flex:1}
 }
+
+.files-tool-access {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  padding:9px 14px;
+  gap:8px;
+  background:color-mix(in srgb,var(--file-brand) 5%,var(--file-paper));
+  border-bottom:var(--file-hair);
+  font-size:12px;
+}
+.files-tool-access > div { display:flex; align-items:baseline; gap:3px 8px; flex:1 1 265px; flex-wrap:wrap; min-width:0; color:var(--file-muted); }
+.files-tool-access strong { color:hsl(var(--foreground)); font-weight:560; font-size:13px; overflow-wrap:anywhere; }
+.files-tool-access > .files-glyph { margin-left:auto; }
+.files-tool-access > button { flex:none; }
+@media(max-width:600px) {
+  .files-tool-access { padding:7px 10px; gap:6px; }
+  .files-tool-access > div { flex-basis:100%; padding-right:25px; }
+  .files-tool-access > button { font-size:12px; padding-inline:9px; }
+  .files-tool-access { position:relative; }
+  .files-tool-access > .files-glyph { position:absolute; inset:5px 5px auto auto; font-size:16px; }
+}

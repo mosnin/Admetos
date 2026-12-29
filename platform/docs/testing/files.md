@@ -27,6 +27,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | Check | Coverage |
 | --- | --- |
 | `e2e/files/signed-session.mjs` | Actual Accounts email-code and password sign-in, Workspace switch, independent browser sessions, private uploads, scanner errors, D1/R2 digests, role changes, Collab, product grants, cold restart and sign-out on the local Worker stack. |
+| `e2e/files/session-editor.mjs` | Registered local editor, isolated TLS product session, cross-account refusal, revision conflicts, pinned reads, exact bytes for 13 formats, grant reuse, preview revocation and return to the same folder. |
 | `e2e/test/files.test.ts` | In-process Accounts, OAuth, Web session vault, Files, product SDK and Collab on local test stores. Exercises personal and two team contexts, role changes, removal, signed app access, individual revocation, comments, native reads, uninstall and logout. |
 | `e2e/test/files-candor.ts` | Signed app delivery to Candor. With `FILES_APP_BROWSER=1` the built Web UI opens a loopback-only TLS receiver. Chromium sends real cookies and same-origin headers. Checks cancellation, review, submission, original privacy and removal. |
 | `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |

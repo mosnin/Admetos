@@ -7,6 +7,7 @@ pnpm --filter @admetos/contracts build
 pnpm --filter @admetos/sdk build
 pnpm --filter @admetos/web build
 pnpm --filter @admetos/e2e files:session
+pnpm --filter @admetos/e2e files:editor
 ~~~
 
 ## What runs
@@ -28,5 +29,14 @@ Never deploy the relay or fixture scripts, send real credentials to this test or
 7. Install Candor, obtain a signed product token, deny an unapproved read and allow a specifically approved selection through the Files SDK. Uninstall Candor and reject the same token. Remove the member from Accounts and verify Files and Collab deny further requests.
 8. Create a [test sample pair](files-proof.md) with two distinct logins, recover a partial WebM transfer, repeat completion and cross-check both signed downloads, a video range crossing a part boundary, daily peaks and D1 records with the R2 digests. Check that the other member cannot read the samples. Deliberately alter the evidence and test a corrupted object.
 9. Sign out from the Admetos workspace menu. Verify that the former browser session no longer works and the other login still does.
+
+## Opening in a registered editor
+
+The second command installs the test-only Notebook manifest in a separate empty workspace. Accounts issues the installed credential. Two members sign in to Web through Accounts. An isolated TLS host represents the product's own signed-in member using a random test cookie. Only its server calls the Files SDK with the app credential. It uses the real `takeFileAction` and `openAction` flow. This is a compatibility check for the Files integration. It does not authenticate or certify a third-party vendor.
+
+- Create a private folder and upload a note in Web. Cancel a review, open the selected version, reject a copied fragment presented by the other member and save a revision. Return to the original preview and open the previous version.
+- Reopen the editor with its existing expiration. Simulate a competing save. Check that the draft survives a conflict and the latest revision remains intact.
+- Open a read-only review, change the source again and verify each connection sees the right version. Revoke one from a narrow preview, check that the other still works and confirm the original folder. Check five permission and preview states with axe.
+- Compare the exact receiver digest, file ID, version and return location for PDF, Markdown, TypeScript, TSV, ZIP, DOCX, PPTX, XLSX, ODT, PNG, WebM and WAV. These tests check handoff. Separate format tests cover rendering and editing inside Files. Remove the installation and verify the app credential stops working.
 
 This test covers the integrated branch locally. The [Cloudflare rollout checks](../runbooks/files.md#verify-the-actual-account) cover real DNS, secrets, bucket privacy, database identities, operator configuration and delivery. The [Candor acceptance check](files.md) verifies the product's own evidence form. Browser and provider latency measured on this local stack do not set production service levels.

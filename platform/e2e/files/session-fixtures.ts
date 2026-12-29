@@ -8,6 +8,7 @@ import { install, uninstall } from "../../apps/accounts/src/installations";
 import { appToken } from "@admetos/sdk/auth";
 import { filesClient, FilesError } from "@admetos/sdk/files";
 import { DRIVE_AUDIENCE } from "@admetos/contracts";
+import editor from "./test-editor.json";
 import product from "../../apps/candor/admetos-app.json";
 import web from "../../apps/web/admetos-app.json";
 
@@ -24,7 +25,7 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
     if (this.env.TEST_ONLY !== "local-files-browser") throw Error("Local fixture only");
     return localAuth(this.env);
   }
-  async createPeople() {
+  async createPeople(withEditor = false) {
     if (this.env.TEST_ONLY !== "local-files-browser" || (await this.env.DB.prepare('SELECT id FROM "user" LIMIT 1').first()))
       throw Error("Expected an empty local test database");
     const { auth, env } = this.#auth();
@@ -48,6 +49,7 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
     env.OPERATOR_USER_IDS = operator.user.id;
     const { clientId, clientSecret } = await registerAppFromManifest(auth, web, { headers: operator.headers });
     const app = await registerAppFromManifest(auth, product, { headers: operator.headers });
+    const tool = withEditor ? await registerAppFromManifest(auth, editor, { headers: operator.headers }) : undefined;
     const owner = await person("Amelia"),
       member = await person("Casey");
     const studio = await auth.api.createOrganization({ headers: owner.headers, body: { name: "Field Studio", slug: "field-studio" } });
@@ -57,6 +59,7 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
     return {
       clientId,
       clientSecret,
+      ...(tool?.clientSecret ? { editor: { id: tool.clientId, secret: tool.clientSecret } } : {}),
       credentials: { id: app.clientId, secret: app.clientSecret },
       pass: owner.password,
       archive: { id: archive.id, slug: archive.slug, name: archive.name },
@@ -65,12 +68,13 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
       studio: { id: studio.id, slug: studio.slug, name: studio.name },
     };
   }
-  async productAccess(orgId: string, by: string, credentials: { id: string; secret: string } | null) {
+  async productAccess(orgId: string, by: string, credentials: { id: string; secret: string } | null, useEditor = false) {
     const { auth } = this.#auth(),
       db = (await auth.$context).adapter;
-    const target = { orgId, by, appId: product.id };
+    const manifest = useEditor ? editor : product;
+    const target = { orgId, by, appId: manifest.id };
     if (!credentials) return uninstall(db, target);
-    await install(db, { ...target, declared: product.auth.scopes });
+    await install(db, { ...target, declared: manifest.auth.scopes });
     const access = await appToken({
       issuer: this.env.ISSUER,
       resource: DRIVE_AUDIENCE,

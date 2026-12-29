@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 1,
+  "id": "notebook",
+  "name": "Notebook",
+  "description": "Local integration fixture for reviewing and saving selected files.",
+  "homepage": "https://notebook.example.test",
+  "publisher": { "name": "Files test publisher", "url": "https://notebook.example.test" },
+  "auth": {
+    "redirectUris": ["https://notebook.example.test/callback"],
+    "scopes": ["openid", "profile", "org:read", "drive:app"]
+  },
+  "fileActions": {
+    "run": [
+      {
+        "id": "review",
+        "label": "Review version",
+        "purpose": "Review only the version you picked.",
+        "types": ["text/*", "application/*", "image/*", "video/*", "audio/*"],
+        "access": "read",
+        "url": "https://notebook.example.test/review"
+      },
+      {
+        "id": "revise",
+        "label": "Revise text",
+        "purpose": "Edit this note and return a new version to the original folder.",
+        "types": ["text/*"],
+        "access": "edit",
+        "url": "https://notebook.example.test/revise"
+      }
+    ]
+  }
+}
