@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
 import { as, upload, origin } from "./local-client.mjs";
@@ -12,8 +13,8 @@ const user = async (who) => {
   const page = await browser.newPage({
     viewport: { width: 1370, height: 920 },
     reducedMotion: "reduce",
-    extraHTTPHeaders: { "x-fixture-person": who },
   });
+  await page.context().addCookies([{ name: "fixture-person", value: who, url: origin, httpOnly: true, sameSite: "Lax" }]);
   page.on("pageerror", (e) => errors.push(e.message));
   page.setDefaultTimeout(9800);
   return page;
@@ -70,7 +71,9 @@ try {
   await btn(reviewer, "Check in new version").waitFor();
   const download = reviewer.waitForEvent("download");
   await reviewer.getByRole("link", { name: "Download checked-out version" }).click();
-  assert.equal((await download).suggestedFilename(), label);
+  const copy = await download;
+  assert.equal(copy.suggestedFilename(), label);
+  assert.equal(await readFile(await copy.path(), "utf8"), "Report for approval");
   await reviewer.getByLabel("Choose a new version").evaluate((input, name) => {
     const data = new DataTransfer();
     data.items.add(new File(["Older edit"], name, { type: "text/plain", lastModified: 1 }));

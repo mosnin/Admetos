@@ -48,7 +48,10 @@ export default {
     if(path.startsWith("/v1/selections/")&&request.headers.get("authorization")==="Bearer loopback-notes")return env.STORE.fetch(request);
     if (/^\/(?:z|l|c)\//.test(path)) return env.STORE.fetch(request);
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
-    const person = request.headers.get("x-fixture-person");
+    // Native downloads in Chromium can omit Playwright's additional headers.
+    // Use a synthetic session cookie in tests exercising that path.
+    const session = request.headers.get("cookie")?.match(/(?:^|;\s*)fixture-person=(member|owner|reviewer)(?:;|$)/)?.[1];
+    const person = request.headers.get("x-fixture-person") ?? session ?? null;
     const record = identity(person);
     const reviewers=request.headers.get("x-fixture-cases")==="enabled"?[identity("reviewer")]:[];
     if(request.headers.get("x-fixture-session")==="second")record.sid+="_second";
