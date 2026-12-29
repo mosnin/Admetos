@@ -1,24 +1,10 @@
 // The Worker serves only the reviewed files selected here. No runtime
 // filesystem access, product results, provider templates or remote URLs.
-import { createHash } from "node:crypto";
+import { skillSource as source } from "./skill-source.mjs";
 import { readFile, writeFile } from "node:fs/promises";
 import { registry } from "./guide-registry.mjs";
 import { checkWorkflows, workflowGuide, workflowSkill } from "./workflows.mjs";
 import { products, productSkills, skills } from "./render.mjs";
-
-async function source(group, name) {
-  if (!/^admetos-(?:app-)?[a-z][a-z0-9-]{1,44}$/.test(name)) throw Error("Invalid guide name");
-  const bytes = await readFile(new URL("./" + group + "/" + name + "/SKILL.md", import.meta.url));
-  if (bytes.length > 16 * 1024) throw Error("Guide exceeds 16 KiB");
-  const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  const meta = /^---\nname: ([^\n]+)\ndescription: ([^\n]+)\n---\n\n# ([^\n]+)\n/.exec(text);
-  // A deliberately small YAML subset, two plain scalar strings. The
-  // published frontmatter must match exactly and carry no tool grants.
-  if (!meta || meta[1] !== name || !/^[A-Z][A-Za-z0-9, .'()-]{1,510}\.$/.test(meta[2]) || meta[3].length > 128 ||
-      !Buffer.from(text).equals(bytes)) throw Error("Check front matter and heading for " + name);
-  const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
-  return { name, title: meta[3], description: meta[2], size: bytes.length, digest, text };
-}
 
 await checkWorkflows();
 const plan = new URL("./skills/" + workflowSkill + "/SKILL.md", import.meta.url);

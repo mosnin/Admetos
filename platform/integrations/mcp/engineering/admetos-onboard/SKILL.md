@@ -3,6 +3,8 @@ name: admetos-onboard
 description: Add or update an Admetos product on global MCP, define reviewed tools, check the manifest and listing, and prepare a least-privilege installation for an operator.
 ---
 
+# Onboard a product to Admetos MCP
+
 Use this skill in an engineering checkout with an authorized product owner. The live gateway's `admetos_call` cannot register applications or grant permissions. Keep product fixtures, deployment credentials and production records separate.
 
 ## Establish ownership

@@ -334,6 +334,7 @@ const areas = new Map([
   ["0227", "Ticket plan verification"],
   ["0228", "Ticket check display"],
   ["0229", "Concurrent ticket checks"],
+  ["0230", "Local skill verification"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

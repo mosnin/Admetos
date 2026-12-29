@@ -65,11 +65,13 @@ Example body for a read-only modern request with `Mcp-Method: tools/call` and `M
 
 ## Agent guides and prompts
 
-Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The seven shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the twelve core tools alone.
+Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The standard connection offers seven shared guides, eight optional product guides and four prompts regardless of product visibility. Reading them grants no access. A standard host can continue using the twelve core tools alone.
+
+A **governed agent run** receives one resource and one modern skill, `admetos://skills/admetos-agent-reads/SKILL.md`. Its resource template list is empty. Its sole prompt is `admetos-inventory`. It cannot read the shared skills, product guide files or interactive search page through this connection. The [local installer](../../integrations/mcp/README.md#verify-a-skill-selection) supplies these same instructions with `--set governed`. The following tables describe a standard connection.
 
 | Method | Caller supplies | Response |
 | --- | --- | --- |
-| `resources/list` | No cursor | Six names, titles, MIME types, descriptions, UTF-8 sizes and exact URIs |
+| `resources/list` | No cursor | Seven names, titles, MIME types, descriptions, UTF-8 sizes and exact URIs |
 | `resources/read` | One listed `uri` or an exact reviewed product-guide URI | One `text/markdown` document with the corresponding agent skill |
 | `resources/templates/list` | No cursor | One template for approved product instructions, `admetos://products/admetos-app-{app}/SKILL.md` |
 | `prompts/list` | No cursor | `admetos-inventory`, `admetos-plan`, `admetos-reconcile` and `admetos-crosscheck` |
@@ -85,7 +87,7 @@ Both stateless addresses advertise `capabilities.extensions["io.modelcontextprot
 
 | Method | Parameters in addition to `_meta` | What the host receives |
 | --- | --- | --- |
-| `skills/list` | None | One page with six entries. Each has `uri`, `frontmatter` (name and description), and one file in `resources`. |
+| `skills/list` | None | One page with seven entries. Each has `uri`, `frontmatter` (name and description), and one file in `resources`. |
 | `skills/get` | An exact shared skill `uri` from the listing | The same entry in `skill`. No file content. |
 | `resources/read` | The entry's exact `uri` | The UTF-8 text, including its front matter. |
 

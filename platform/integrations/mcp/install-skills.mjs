@@ -1,14 +1,14 @@
 #!/usr/bin/env node
-// Copy only audited SKILL.md files to an explicitly chosen local skills
-// directory. No account, network access, package install or token required.
-import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+// Install approved SKILL.md files without a network, project installer,
+// access token or update operation. Run from trusted local release code.
+import { lstat, mkdir, opendir, writeFile } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { registry } from "./guide-registry.mjs";
-import { products, productSkills, skills } from "./render.mjs";
+import { readSkillBytes } from "./skill-source.mjs";
+import { profiles, skillPlan } from "./skill-selection.mjs";
 
-const engineering = ["admetos-onboard", "admetos-mcp-release"];
-const usage = "Usage: node install-skills.mjs --set agents|products|engineering|all --out DIRECTORY [--product drive] [--check]";
+const usage = "Usage: node install-skills.mjs --set " + profiles.join("|") +
+  " [--product drive] [--exact] [--expect sha256:…] (--plan | --out DIRECTORY [--check])";
 
 async function inspect(path) {
   try { return await lstat(path); } catch (error) {
@@ -16,47 +16,90 @@ async function inspect(path) {
   }
 }
 
-async function run() {
-  const { values: { out, set, check, help, product } } = parseArgs({
-    options: { product: { type: "string", multiple: true }, out: { type: "string" }, set: { type: "string" }, check: { type: "boolean" }, help: { type: "boolean" } },
-  });
-  if (help) return console.log(usage);
-  if (!out?.trim() || !["agents", "products", "engineering", "all"].includes(set) ||
-      (product && !["products", "all"].includes(set))) throw Error(usage);
-  const optional = productSkills(product ?? products);
-  const names = set === "agents" ? skills : set === "engineering" ? engineering :
-    set === "products" ? optional : [...skills, ...optional, ...engineering];
-  const root = resolve(out);
+async function checkPath(root) {
+  const parts = [];
+  for (let parent = dirname(root); parent !== dirname(parent); parent = dirname(parent)) parts.push(parent);
+  for (const path of parts.reverse()) {
+    const folder = await inspect(path);
+    if (!folder) return;
+    if (!folder.isDirectory()) throw Error("Choose a directory with no links in its path");
+  }
+}
+
+function directory(info, exact) {
+  if (!info.isDirectory() || (exact && process.platform !== "win32" && (info.mode & 0o022))) {
+    throw Error("Use a regular directory. Exact installs require private write access.");
+  }
+}
+
+async function only(path, allowed) {
+  for await (const entry of await opendir(path)) {
+    if (!allowed.has(entry.name)) throw Error("Unexpected files in the exact skill installation");
+  }
+}
+
+// Verify every existing selected skill before adding anything. In a
+// shared tree unrelated sibling skills are left alone.
+async function checkTree(root, files, exact) {
+  if (exact) await checkPath(root);
   const base = await inspect(root);
-  if (base && !base.isDirectory()) throw Error("Choose a local directory without a symbolic link at its root");
+  if (base) {
+    directory(base, exact);
+    if (exact) await only(root, files);
+  }
   const pending = [];
-  for (const name of names) {
-    const group = skills.includes(name) ? "skills" : optional.includes(name) ? "products" : "engineering";
-    const source = await readFile(new URL("./" + group + "/" + name + "/SKILL.md", import.meta.url));
-    if (group === "products") await registry.check(name.slice("admetos-app-".length), source);
+  for (const [name, source] of files) {
     const dir = join(root, name);
     const file = join(dir, "SKILL.md");
-    const folder = await inspect(dir);
+    const folder = base && await inspect(dir);
     if (!folder) {
-      pending.push({ dir, file, source, name });
+      pending.push({ name, dir, file, source });
       continue;
     }
-    if (!folder.isDirectory() || !(await inspect(file))?.isFile() || !(await readFile(file)).equals(source)) {
-      throw Error("Existing skill differs or is not a regular installation: " + name + ". Review it separately. Nothing was overwritten.");
+    directory(folder, exact);
+    if (exact) await only(dir, new Set(["SKILL.md"]));
+    if (!(await readSkillBytes(file, exact)).equals(source.bytes)) {
+      throw Error("The installed copy of " + name + " differs. Review it separately.");
     }
   }
+  return pending;
+}
+
+async function run() {
+  const { values, tokens } = parseArgs({
+    tokens: true,
+    options: {
+      product: { type: "string", multiple: true }, out: { type: "string" }, set: { type: "string" },
+      expect: { type: "string" }, exact: { type: "boolean" }, plan: { type: "boolean" },
+      check: { type: "boolean" }, help: { type: "boolean" },
+    },
+  });
+  const { out, set, check, help, product, plan, expect, exact = false } = values;
+  if (help) return console.log(usage);
+  const options = tokens.filter(t => t.kind === "option" && t.name !== "product").map(t => t.name);
+  if (new Set(options).size !== options.length || !profiles.includes(set) ||
+      (plan ? check || out !== undefined : !out?.trim())) throw Error(usage);
+  const { record, files } = await skillPlan({ set, product, exact });
+  if (expect !== undefined && expect !== record.id) throw Error("The selection differs from the reviewed ID");
+  if (plan) return console.log(JSON.stringify(record));
+
+  const root = resolve(out);
+  const pending = await checkTree(root, files, exact);
   if (check && pending.length) throw Error("Missing skills: " + pending.map(p => p.name).join(", "));
-  if (!check && pending.length) {
-    if (!base) await mkdir(root, { recursive: true, mode: 0o700 });
+  if (pending.length) {
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    if (exact) await checkPath(root);
+    directory(await lstat(root), exact);
     for (const { dir, file, source } of pending) {
       await mkdir(dir, { mode: 0o700 });
-      await writeFile(file, source, { flag: "wx", mode: 0o600 });
+      await writeFile(file, source.bytes, { flag: "wx", mode: 0o600 });
     }
+    if ((await checkTree(root, files, exact)).length) throw Error("Installation incomplete");
   }
-  console.log("Verified " + names.length + " skills. Added " + pending.length + ".");
+  console.log("Verified " + files.size + (files.size === 1 ? " skill." : " skills.") + " Added " + pending.length + ".");
 }
 
 run().catch(error => {
-  console.error(error.message);
+  console.error(error.code ? "Check installer options and protected local files. " + error.code : error.message);
   process.exitCode = 1;
 });

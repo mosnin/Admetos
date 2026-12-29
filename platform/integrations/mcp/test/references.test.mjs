@@ -152,6 +152,7 @@ const adrs = [
   "docs/adr/0227-mcp-ticket-evidence.md",
   "docs/adr/0228-mcp-ticket-view.md",
   "docs/adr/0229-mcp-concurrent-inspections.md",
+  "docs/adr/0230-mcp-skill-installation.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -185,7 +186,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1573);
+  assert.ok(decisions.length >= 1587);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -545,5 +546,41 @@ test("validates both cold inspection releases and their issuer grant distributio
   assert.deepEqual(collectBurstRun(line + done), dataset.scheduled.runs[0]);
   for (const invalid of [done + line, line, line + done + done, line + "\n" + line + done]) {
     assert.throws(() => collectBurstRun(invalid));
+  }
+});
+
+test("matches the installed, advertised and documented guide selections", async () => {
+  const base = "integrations/mcp/";
+  const { skillPlan } = await import("../skill-selection.mjs");
+  const spec = read("docs/specs/mcp-gateway.md");
+  const client = read(base + "README.md");
+  const plan = set => skillPlan({ set });
+  const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"];
+  for (const [set, file] of [
+    ["agents", "guides"], ["products", "product-guides"], ["governed", "agent-guides"],
+  ]) {
+    const { record, files } = await plan(set);
+    const guides = JSON.parse(read("apps/mcp/src/" + file + ".json"));
+    const names = guides.map(({ name }) => name);
+    assert.deepEqual(names.slice().sort(), record.entries.map(e => e.name));
+    for (const { name, size, text, digest } of guides) {
+      const entry = files.get(name);
+      assert.deepEqual([entry.size, entry.bytes.toString(), entry.digest], [size, text, digest]);
+      if (set === "governed") assert(spec.includes("admetos://skills/" + name + "/SKILL.md"));
+    }
+    const count = words[guides.length] ?? String(guides.length);
+    if (set === "agents") {
+      assert(spec.includes(count + " shared guides"));
+      assert(spec.includes("One page with " + count + " entries."));
+      assert(spec.toLowerCase().includes("| no cursor | " + count + " names, titles"));
+    }
+    if (set === "products") assert(spec.includes(count + " optional product guides"));
+    if (set === "governed") assert(spec.includes(count + " resource and " + count + " modern skill"));
+  }
+  assert(client.includes("installs the " + (await plan("all")).files.size + " standard files"));
+  for (const set of ["governed", "practice"]) {
+    const { files } = await plan(set);
+    assert.equal(files.size, 1);
+    for (const name of files.keys()) assert(!(await plan("all")).files.has(name));
   }
 });

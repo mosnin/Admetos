@@ -29,6 +29,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
 | Compare evidence across two applications | [Six workflows](specs/mcp-workflows.md), [agent instructions](../integrations/mcp/skills/admetos-workflows/SKILL.md) and [SDK checks](../packages/sdk/README.md#check-a-reviewed-workflow) |
+| Pin only the skills chosen for a local host | [Inspect, install and verify](../integrations/mcp/README.md#verify-a-skill-selection) |
 | Load a verified skill on a compatible host | [Skills over MCP](specs/mcp-gateway.md#skills-over-mcp) |
 | Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
 | Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [change](../integrations/mcp/skills/admetos-change/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
@@ -272,6 +273,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1539–D1550](adr/0227-mcp-ticket-evidence.md) | How much issuer work and latency did a single ticket check save, and what can a missing response mean? | [Measurements and model](testing/mcp-evidence.md#ticket-inspection-latency) |
 | [D1551–D1558](adr/0228-mcp-ticket-view.md) | What can an in-chat display say about a ticket check? | [Display checks](testing/mcp-evidence.md#ticket-display) |
 | [D1559–D1573](adr/0229-mcp-concurrent-inspections.md) | How much repeated signing can a gateway avoid without waiting on another caller? | [Cold bursts](testing/mcp-evidence.md#simultaneous-ticket-checks) |
+| [D1574–D1587](adr/0230-mcp-skill-installation.md) | How can a host verify its approved local instructions and exclude other skills? | [Installer](../integrations/mcp/README.md#verify-a-skill-selection) |
 
 ## Limits that affect a rollout
 

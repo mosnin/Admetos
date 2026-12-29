@@ -222,7 +222,38 @@ pnpm mcp:skills --set engineering --out ../.agents/skills
 pnpm mcp:skills --set engineering --out ../.agents/skills --check
 ```
 
-Use `--set products` without a filter for all eight product guides. Use `--set all` for all fifteen skills, including the two for maintainers. The [installer](install-skills.mjs) also runs directly with Node. The checkout-local `.agents` directory is ignored by Git. Keep it private. The installer checks existing skill files before writing, leaves unrelated skills alone and refuses different contents or symbolic links in the selected entries. Use `--check` to report missing or changed skills without writing. Resolve local modifications separately and use a directory under your control. Running this command does not configure a server or authorize any connection.
+Use `--set products` without a filter for all eight product guides. With no filter, `--set all` installs the 17 standard files, including seven shared, eight product and two engineering skills. `--set all --product drive` selects ten. The [installer](install-skills.mjs) also runs directly with Node. The checkout-local `.agents` directory is ignored by Git. Keep it private. The installer checks existing skill files before writing, leaves unrelated skills alone and refuses different contents or symbolic links in the selected entries. Use `--check` to report missing or changed skills without writing. Resolve local modifications separately and use a directory under your control. Running this command does not configure a server or authorize any connection.
+
+### Verify a skill selection
+
+For a host that loads local Markdown instructions, first choose the smallest set. The two special profiles are independent of `all`.
+
+| Set | Contents | Use |
+| --- | --- | --- |
+| `agents` | Seven shared skills | A standard workspace connection |
+| `products` | Selected app guides | Only the reviewed product instructions |
+| `engineering` | Onboarding and release | A maintainer in a trusted checkout |
+| `all` | Shared, selected product and engineering skills | A maintainer who needs all three |
+| `governed` | [One agent skill](agents/admetos-agent-reads/SKILL.md) | A governed read run with the exact approved arguments |
+| `practice` | [One practice skill](practice/SKILL.md) | A host configured for the [offline server](practice/README.md) |
+
+For a dedicated directory use `--exact`. Review from trusted release code on the approving machine.
+
+```sh
+pnpm --silent mcp:skills --set governed --exact --plan
+```
+
+This prints one JSON object with the version, profile, exact mode, name, size and digest of each file, and the selection `id`. Read each selected file and decide which server, task and rights it may accompany. Deliver the approved `id` to the installer through a separate trusted channel. On the target, set `PIN` to that value and `DEST` to the protected, dedicated skills directory. Run with the same release, set, products and directory mode.
+
+```sh
+pnpm mcp:skills --set governed --exact --out "$DEST" --expect "$PIN"
+pnpm mcp:skills --set governed --exact --out "$DEST" --expect "$PIN" --check
+```
+
+- A stale ID stops before any installation. `--check` never creates a file. Use the same approved ID when reviewing an existing tree. A checksum can detect a difference only when the approved value is trustworthy. The plan neither signs nor authorizes a connection.
+- Exact mode rejects unexpected entries, symbolic links on the directory path, extra links to a selected file and, on POSIX, group or other write bits on the target, its skill directories and files. Use the actual path, including on systems with linked temporary directories. Check platform ACLs, ownership and parents separately. Without `--exact` the installer checks the named files and permits unrelated entries.
+- Trust the checkout and restrict writers for the entire operation. Keep the host stopped during changes. Installation across multiple files can be interrupted. If it fails, leave the old host configuration in place, inspect any partial tree and verify a fresh directory before switching. Remove stale directories from the host search path. Keep approvals for other profiles separate. The installer never replaces or removes files.
+- The [selection contract](../../docs/adr/0230-mcp-skill-installation.md) covers these local skills. For independent product instructions use the [private guide procedure](#private-product-guides). For hosted clients verify the complete [release package](#evidence-and-release-checklist) and the live connection.
 
 ## Evidence and release checklist
 
