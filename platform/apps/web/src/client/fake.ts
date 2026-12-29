@@ -657,7 +657,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         const approval={root:input.folder,nonce:crypto.randomUUID(),expires:Date.now()+3600000,proof:"a".repeat(64)};
         const audience=space==="private"?"self":space==="workspace"?(scenario==="org"?"workspace":"account"):"team";
         const access=(n?.shares??[]).filter(g=>g.role!=="upload").map(g=>({kind:g.kind,role:g.role,count:1}));
-        return {approval,audience,access,...(n?{name:n.item.name}:{})} as never;
+        let depth=0;
+        for(let dir=n;dir&&depth<31;dir=dir.parent?nodes.get(dir.parent):undefined)depth++;
+        return {approval,audience,access,levels:31-depth,rootLevels:31,...(n?{name:n.item.name}:{})} as never;
       }
       if (input.op==="preflight") return [...nodes.values()].filter(n=>!hidden(n)&&n.parent===input.folder&&n.space===input.space&&input.names.includes(n.item.name))
         .map(n=>({id:n.item.id,name:n.item.name,versionId:n.current,bytes:n.item.sizeBytes,updatedAt:n.item.updatedAt,matches:1,

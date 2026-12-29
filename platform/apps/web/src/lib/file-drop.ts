@@ -14,13 +14,42 @@ export const sourceFiles = (files: File[]): SourceFile[] =>
     path: file.webkitRelativePath?.split("/").slice(0, -1) ?? [],
   }));
 
-export function checkSources(sources: SourceEntry[]) {
+// Deeper trees may be inspected and split locally before any remote writes.
+const inspectionDepth = 128;
+export function checkSources(sources: SourceEntry[], inspectPaths = false) {
   if (sources.length > batchLimit) throw new Error("Choose up to 2,000 files and empty folders at a time.");
   const invalid = sources.find(
-    (source) => source.path.length > 31 || !source.path.every(isValidName) || (source.file ? !isValidName(source.file.name) : !source.path.length),
+    (source) =>
+      source.path.length > (inspectPaths ? inspectionDepth : 31) ||
+      !source.path.every(isValidName) ||
+      (source.file ? !isValidName(source.file.name) : !source.path.length),
   );
   if (invalid)
-    throw new Error("Check the name and folder depth of " + (invalid.file?.name ?? invalid.path.at(-1) ?? "that folder") + " before uploading.");
+    throw new Error(
+      "Check the name and folder depth of " + (invalid.file?.name ?? invalid.path.at(-1) ?? "that folder") + " before uploading.",
+    );
+  if (inspectPaths) countFolders(sources);
+}
+
+/** Count distinct path segments without rebuilding every prefix. Repeated
+ * files in one directory reuse the same entry in the transfer queue. */
+export function countFolders(sources: SourceEntry[]) {
+  interface Branch extends Map<string, Branch> {}
+  const tree: Branch = new Map();
+  let count = 0;
+  for (const { path } of sources) {
+    let current = tree;
+    for (const name of path) {
+      let child = current.get(name);
+      if (!child) {
+        if (++count > batchLimit) throw new Error("Choose up to 2,000 folders at a time. Select a smaller branch to upload.");
+        child = new Map();
+        current.set(name, child);
+      }
+      current = child;
+    }
+  }
+  return count;
 }
 
 /** readEntries is paged in Chromium. Capture entries before leaving the drop
@@ -32,17 +61,17 @@ export async function droppedFiles(data: DataTransfer): Promise<SourceEntry[]> {
   // without a corresponding OS path. Calling entry.file() there can lose
   // bytes (WebKit NotFoundError) and flatten webkitRelativePath in Firefox.
   if (!roots.some((entry) => entry?.isDirectory)) {
-    const files=sourceFiles([...data.files]);
-    if(!files.length||files.length<items.length)throw new Error("Some files could not be read. Choose them from your device.");
+    const files = sourceFiles([...data.files]);
+    if (!files.length || files.length < items.length) throw new Error("Some files could not be read. Choose them from your device.");
     return files;
   }
   // Do not silently upload a subset or turn unreadable directories into
   // zero-byte objects when a browser returns mixed kinds.
-  if(roots.some(entry=>!entry))throw new Error("Some files or folders could not be read. Choose them from your device.");
+  if (roots.some((entry) => !entry)) throw new Error("Some files or folders could not be read. Choose them from your device.");
   const out: SourceEntry[] = [];
   let directories = 0;
   async function walk(entry: FileSystemEntry, path: string[]) {
-    if (path.length > 31) throw new Error("This folder is nested too deeply.");
+    if (path.length > inspectionDepth) throw new Error("Select a folder closer to the files. This tree is more than 128 levels deep.");
     if (out.length >= batchLimit) throw new Error("Choose up to 2,000 files and empty folders at a time.");
     if (entry.isFile) {
       const file = await new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));

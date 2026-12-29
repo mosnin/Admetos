@@ -157,7 +157,7 @@ function Files() {
   const { at, view, space } = listingAt(effective, personal);
   const overview = effective.get("view") === "overview" && view === "home" && !at.folder && !params.has("pick");
   const queue = useUploads(refresh, commands.setError, usage.data?.maxFileBytes);
-  const { uploads, dialog, review, checking } = useIntake(queue, commands.setError);
+  const { uploads, dialog, review, checking } = useIntake(queue, commands.setError, usage.data);
   const display = useDisplay(commands.setError);
   const [gallery, setGallery] = useState<DriveItem[]>([]);
   const [linked, manageLinks] = useState(false);
@@ -396,7 +396,8 @@ function Files() {
               label: personal ? "My files" : "Only me",
               save: (sources) => {
                 const space = personal ? "workspace" : "private";
-                uploads.add(sources, { space, folder: null });
+                // The archive dialog already reviewed every path and the private root.
+                uploads.add(sources, { space, folder: null }, "picker", true);
                 go({ space });
               },
             }}

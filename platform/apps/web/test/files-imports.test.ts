@@ -22,6 +22,11 @@ const client = {
 } as unknown as AdmetosClient;
 const review = (source: InputSet, manifest?: File) => reviewExport(client, source, actor, "ada@example.test", signal, noop, manifest);
 describe("Import review", () => {
+  it("offers a safe split level inside an oversized export",()=>{
+    expect(pathIssue(Array(32).fill("n").join("/"))).toContain("1 level deeper");
+    expect(pathIssue(Array(32).fill("n").join("/"),true)).toContain("2 levels deeper");
+    expect(pathIssue(Array(30).fill("n").join("/"),true)).toBe("");
+  });
   it("checks each path and measures the actual uncompressed bytes", async () => {
     for (const path of [
       "/root",

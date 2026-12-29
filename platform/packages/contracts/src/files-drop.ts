@@ -26,6 +26,9 @@ export type DropCommand = z.infer<(typeof DropActions)[number]>;
 export interface DropReplies {
   reviewDrop: {
     name?: string;
+    /** Directory levels still available, excluding the fixed space root. */
+    levels: number;
+    rootLevels: number;
     audience: "self" | "account" | "team" | "workspace" | "shared";
     access: MoveAccess[];
     approval: DropApproval;

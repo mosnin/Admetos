@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import type { DriveUsageView } from "../../client/types";
+import { folderPlan } from "../../lib/folder-plan";
 import type { DropReplies, MoveAccess, ReplacementReview } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import type { UploadTarget } from "../../lib/upload";
@@ -48,26 +50,43 @@ function audienceText(r: Review, workspace: string) {
 export function DropReview({
   target,
   sources,
+  storage,
   result,
   onClose,
   onChoose,
 }: {
   target: UploadTarget;
   sources: SourceEntry[];
+  storage?: DriveUsageView;
   result: Review | null;
   onClose: () => void;
-  onChoose: (target: UploadTarget) => void;
+  onChoose: (target: UploadTarget, sources: SourceEntry[]) => void;
 }) {
   const { workspace, personal, spaceName } = useOrganizer();
   const [here, choose] = useState(!!result);
   const privateName = personal ? "My files" : "Only me";
   const files = sources.filter((s) => s.file).length;
   const total = sources.reduce((n, s) => n + (s.file?.size ?? 0), 0);
+  const [mode, pick] = useState<"split" | "skip">();
+  const [limit, more] = useState(10);
+  const privateRoot = !target.folder && (result?.audience === "self" || result?.audience === "account");
+  const levels = here && result ? result.levels : (result?.rootLevels ?? 31);
+  const plan = useMemo(() => folderPlan(sources, levels), [sources, levels]);
+  const selected = !plan.changes.length ? sources : mode === "split" ? plan.split : mode === "skip" ? plan.fits : undefined;
+  const projected = storage
+    ? storage.bytes + (storage.reservedBytes ?? 0) + (selected ?? sources).reduce((sum, f) => sum + (f.file?.size ?? 0), 0)
+    : 0;
+  const switchTo = (current: boolean) => {
+    choose(current);
+    pick(undefined);
+    more(10);
+  };
   const items = Array.from(new Set(sources.map((s) => s.path[0] ?? s.file!.name)));
   const label = result?.name ?? spaceName(target.space);
   const confirm = () => {
-    if (here && result) onChoose({ ...target, drop: result.approval });
-    else onChoose({ space: personal ? "workspace" : "private", folder: null });
+    if (!selected?.length) return;
+    if (here && result) onChoose({ ...target, drop: result.approval }, selected);
+    else onChoose({ space: personal ? "workspace" : "private", folder: null }, selected);
   };
   return (
     <Modal
@@ -77,8 +96,8 @@ export function DropReview({
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" onClick={confirm}>
-            {here ? "Upload here" : "Upload privately"}
+          <Button variant="primary" disabled={!selected?.length} onClick={confirm}>
+            {here && !privateRoot ? "Upload here" : "Upload privately"}
           </Button>
         </>
       }
@@ -92,11 +111,7 @@ export function DropReview({
               {items.length > 2 ? " +" + (items.length - 2) : ""}
             </strong>
             <small>
-              {[
-                files && count(files, "file"),
-                sources.length !== files && count(sources.length - files, "empty folder"),
-                displayBytes(total),
-              ]
+              {[files && count(files, "file"), plan.folders > 0 && count(plan.folders, "folder"), displayBytes(total)]
                 .filter(Boolean)
                 .join(" · ")}
             </small>
@@ -104,11 +119,12 @@ export function DropReview({
         </div>
         <fieldset>
           <legend>
-            Choose a destination in <bdi>{workspace}</bdi>
+            {privateRoot ? "Destination in " : "Choose a destination in "}
+            <bdi>{workspace}</bdi>
           </legend>
           {result ? (
             <label data-chosen={here}>
-              <input type="radio" name="drop-area" value="here" checked={here} onChange={() => choose(true)} />
+              {!privateRoot && <input type="radio" name="drop-area" value="here" checked={here} onChange={() => switchTo(true)} />}
               <span>
                 <strong dir="auto">{label}</strong>
                 <span>{audienceText(result, workspace)}</span>
@@ -127,14 +143,81 @@ export function DropReview({
           ) : (
             <p role="alert">Couldn’t verify who can open files here. Try again or choose your private folder.</p>
           )}
-          <label data-chosen={!here}>
-            <input type="radio" name="drop-area" value="private" checked={!here} onChange={() => choose(false)} />
-            <span>
-              <strong>{privateName}</strong>
-              <span>Only you can open new files unless you share them.</span>
-            </span>
-          </label>
+          {!privateRoot && (
+            <label data-chosen={!here}>
+              <input type="radio" name="drop-area" value="private" checked={!here} onChange={() => switchTo(false)} />
+              <span>
+                <strong>{privateName}</strong>
+                <span>Only you can open new files unless you share them.</span>
+              </span>
+            </label>
+          )}
         </fieldset>
+        {plan.deepest > 0 && (
+          <div className="files-folder-plan">
+            <p>
+              {count(plan.deepest, "folder level")} selected · {levels} available here
+            </p>
+            {!!plan.changes.length && (
+              <fieldset>
+                <legend>
+                  {count(plan.changes.length, "path")} {plan.changes.length === 1 ? "is" : "are"} too deep
+                </legend>
+                <p>
+                  Nothing has been uploaded.{" "}
+                  {plan.split
+                    ? "Check where each branch would start. Folders with matching names stay separate."
+                    : "Choose a shallower destination or select fewer folders."}
+                </p>
+                <details>
+                  <summary>
+                    {plan.split ? "Review path changes" : "Review skipped paths"} ({plan.changes.length})
+                  </summary>
+                  <ol tabIndex={0} aria-label="Affected paths">
+                    {plan.changes.slice(0, limit).map(({ from, to }, i) => (
+                      <li key={i}>
+                        <bdi>{from}</bdi>
+                        {to && (
+                          <strong>
+                            → <bdi>{to}</bdi>
+                          </strong>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  {plan.changes.length > limit && (
+                    <Button size="sm" onClick={() => more((n) => n + 50)}>
+                      Show more paths
+                    </Button>
+                  )}
+                </details>
+                {plan.split && (
+                  <label data-chosen={mode === "split"}>
+                    <input type="radio" name="paths" value="split" checked={mode === "split"} onChange={() => pick("split")} />
+                    <span>
+                      <strong>Split into shorter paths</strong>
+                      <span>Keep all files. Create {count(plan.splitFolders!, "folder")} using the new paths shown above.</span>
+                    </span>
+                  </label>
+                )}
+                {!!plan.fits.length && (
+                  <label data-chosen={mode === "skip"}>
+                    <input type="radio" name="paths" value="skip" checked={mode === "skip"} onChange={() => pick("skip")} />
+                    <span>
+                      <strong>Skip {count(plan.changes.length, "path")}</strong>
+                      <span>Upload {count(plan.fits.length, "item")} without changing the path{plan.fits.length===1?"":"s"}.</span>
+                    </span>
+                  </label>
+                )}
+              </fieldset>
+            )}
+            {storage && (
+              <small aria-live="polite">
+                Up to {displayBytes(projected)} of {displayBytes(storage.quota)} after upload, including reservations.
+              </small>
+            )}
+          </div>
+        )}
       </div>
     </Modal>
   );

@@ -15,8 +15,11 @@ const blocked = /[\u202a-\u202e\u2066-\u2069\u200b\ufeff]/u;
 
 export function pathIssue(path: string, folder = false) {
   const parts = path.split("/");
-  if (path.length > 2000 || parts.length > (folder ? 30 : 31)) return "Path too long. Shorten it before import.";
+
   if (parts.some((s) => !isValidName(s) || s !== s.trim() || blocked.test(s) || s.includes(":"))) return "Unsafe or ambiguous path";
+  const extra=parts.length-(folder?30:31);
+  if(extra>0)return "Path too deep. Choose Exported folder at least "+extra+(extra===1?" level":" levels")+" deeper in the extracted tree.";
+  if(path.length>2000)return "Path too long. Select a subfolder or shorten names to fit 2,000 characters.";
   if (parts.some((s) => /^(__MACOSX|\.DS_Store|desktop\.ini|Thumbs\.db)$/i.test(s))) return "System metadata";
   return "";
 }

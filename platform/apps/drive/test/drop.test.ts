@@ -45,6 +45,7 @@ describe("Dropped file audience", () => {
     const { review, d, p, space, other, file, clock, usageRow, upload } = setup();
     const { approval: drop, audience } = await review();
     expect(audience).toBe("workspace");
+    expect(await review()).toMatchObject({levels:31,rootLevels:31});
     await expect(startUpload(d, other, { ...file, drop })).rejects.toMatchObject(conflict);
     await expect(startUpload(d, { ...p, filesSession: "elsewhere" } as Principal, { ...file, drop })).rejects.toMatchObject(conflict);
     await expect(startUpload(d, p, { ...file, drop, space })).rejects.toMatchObject(conflict);
@@ -62,7 +63,7 @@ describe("Dropped file audience", () => {
     await share(d, p, b.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
     await add(a.id, CAROL);
     const reply = await review(b.id, other);
-    expect(reply).toMatchObject({ name: "Design", audience: "shared" });
+    expect(reply).toMatchObject({ name: "Design", audience: "shared",levels:29,rootLevels:31 });
     expect(reply.access.map((a) => a.role).sort()).toEqual(["editor", "viewer"]);
     for (const hidden of [a.id, a.name, CAROL, BOB]) expect(JSON.stringify(reply)).not.toContain(hidden);
     const { approval } = await review(b.id);

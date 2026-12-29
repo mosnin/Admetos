@@ -14,7 +14,12 @@ import { displayBytes, MiB } from "./formats";
 import { previewAdvisory } from "./support";
 
 type Group = { sources: SourceEntry[]; target: UploadTarget };
-type Intent = Group & { reviewDestination?: "drop" | "picker"; resolve: (groups: Group[]) => void; reject: (e: Error) => void };
+type Intent = Group & {
+  reviewedTree?: boolean;
+  reviewDestination?: "drop" | "picker";
+  resolve: (groups: Group[]) => void;
+  reject: (e: Error) => void;
+};
 type Choice = "keep" | "replace" | "skip";
 type Conflict = { key: string; name: string; existing?: FileCollision; directory: boolean };
 type Check = { allowance?: BudgetReplies["allowance"]; conflicts: Conflict[]; usage: DriveUsageView };
@@ -140,16 +145,16 @@ export function resolveIntake(group: Group, check: Check, choices: Record<string
 
 /** A queue of independent intents. A second drop cannot replace the files or
  * destination being confirmed in an earlier dialog. */
-export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: string) => void) {
+export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: string) => void, storage?: DriveUsageView) {
   const client = useClient();
   const { viewer } = useShell();
   const [requests, set] = useState<Intent[]>([]);
   const head = requests[0];
   const [check, setCheck] = useState<Check>();
   const [area, setArea] = useState<DropReplies["reviewDrop"] | null>();
-  const chooseArea = (request: Intent, target: UploadTarget) => {
+  const chooseArea = (request: Intent, target: UploadTarget, sources = request.sources) => {
     setArea(undefined);
-    set((q) => q.map((entry) => (entry === request ? { ...entry, target } : entry)));
+    set((q) => q.map((entry) => (entry === request ? { ...entry, target, sources, reviewedTree: true } : entry)));
   };
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const seq = useRef(0);
@@ -174,7 +179,8 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           // A picker opened from an explicitly labelled location can proceed
           // unless there are additional grants or an inherited audience.
           const labelled = head.reviewDestination === "picker" && result.audience !== "shared" && !result.access.length;
-          if (labelled || (!folder && (result.audience === "self" || result.audience === "account"))) {
+          const tree = head.sources.some((s) => s.path.length > 0 && (!head.reviewedTree || s.path.length > result.levels));
+          if (!tree && (labelled || (!folder && (result.audience === "self" || result.audience === "account")))) {
             chooseArea(head, { ...head.target, drop: result.approval });
           } else setArea(result);
         },
@@ -214,17 +220,17 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       seq.current++;
     };
   }, [head, client]);
-  const enqueue = (group: Group & { reviewDestination?: "drop" | "picker" }) =>
+  const enqueue = (group: Omit<Intent, "resolve" | "reject">) =>
     new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
-  const add = (sources: SourceEntry[], target: UploadTarget, reviewDestination: "picker" | "drop" = "picker") => {
+  const add = (sources: SourceEntry[], target: UploadTarget, reviewDestination: "picker" | "drop" = "picker", reviewedTree = false) => {
     if (!sources.length) return;
     try {
-      checkSources(sources);
+      checkSources(sources, true);
     } catch (err) {
       onError((err as Error).message);
       return;
     }
-    void enqueue({ sources, target, reviewDestination }).then(
+    void enqueue({ sources, target, reviewDestination, reviewedTree }).then(
       (groups) => {
         for (const batch of groups) uploads.add(batch.sources, batch.target);
       },
@@ -244,7 +250,8 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
         sources={head.sources}
         result={area}
         onClose={() => finish(head, [])}
-        onChoose={(target) => chooseArea(head, target)}
+        storage={storage}
+        onChoose={(target, sources) => chooseArea(head, target, sources)}
       />
     );
   }

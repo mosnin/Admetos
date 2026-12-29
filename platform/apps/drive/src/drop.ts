@@ -1,4 +1,11 @@
-import { DropApproval, type DropCommand, type DropReplies, type DriveSpace, type ReplacementReview } from "@admetos/contracts";
+import {
+  DRIVE_MAX_DEPTH,
+  DropApproval,
+  type DropCommand,
+  type DropReplies,
+  type DriveSpace,
+  type ReplacementReview,
+} from "@admetos/contracts";
 import { DriveError, placeFor, visibleItem, type Drive, type Principal } from "./drive.js";
 import type { Person } from "./guest.js";
 import { reviewMove, reviewedWhen, type MoveSeal } from "./move-review.js";
@@ -51,6 +58,8 @@ export async function reviewDrop(d: Drive, p: Person, a: DropCommand): Promise<D
           : p.personal
             ? "account"
             : "workspace",
+    levels: Math.max(0, DRIVE_MAX_DEPTH - 1 - (path?.ancestors.length ?? 0)),
+    rootLevels: DRIVE_MAX_DEPTH - 1,
     access: path?.add ?? [],
     approval: await approval(d, p, place, path?.seal, crypto.randomUUID(), d.now() + 24 * 3600000),
   };
