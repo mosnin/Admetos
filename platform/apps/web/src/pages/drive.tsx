@@ -2,6 +2,7 @@
 // service, manifest, scope and URN namespace for existing apps and links.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
+import { positionQuery, sourceKeys } from "./files/citation";
 import type { DriveAt } from "../client/port";
 import type { DriveItem, DriveSpaceChoice } from "../client/types";
 import { PageHead, type MenuItem } from "../components/data";
@@ -220,11 +221,11 @@ function Files() {
     const p = new URLSearchParams(effective);
     p.delete("version");
     p.delete("thread");
-    p.delete("time");
-    p.delete("language");
-    p.delete("area");
-    p.delete("track");
-    p.delete("line");
+    for (const key of sourceKeys) p.delete(key);
+    if(d?.textLocation&&d.versionId){
+      p.set("version",d.versionId);
+      for(const [key,value] of new URLSearchParams(positionQuery({location:d.textLocation})))p.set(key,value);
+    }
     if(d?.moment&&d.versionId){
       p.set("time",String(d.moment.timeMs));
       p.set("language",d.moment.language);

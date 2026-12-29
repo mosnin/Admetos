@@ -42,7 +42,8 @@ async function workbook(xml: Xml, compare = false): Promise<OfficeDocument> {
   const strings = shared ? descendants(shared, "si").map(richString) : [];
   const styles = await xml("xl/styles.xml");
   const formats = new Map<number, string>();
-  if (styles) for (const f of descendants(styles, "numFmt")) formats.set(Number(f.getAttribute("numFmtId")), f.getAttribute("formatCode") ?? "");
+  if (styles)
+    for (const f of descendants(styles, "numFmt")) formats.set(Number(f.getAttribute("numFmtId")), f.getAttribute("formatCode") ?? "");
   const xfs = styles && first(styles, "cellXfs");
   const fmt = xfs ? children(xfs, "xf").map((xf) => Number(xf.getAttribute("numFmtId"))) : [];
   const epoch = /^(true|1)$/.test(first(book, "workbookPr")?.getAttribute("date1904") ?? "") ? 24107 : 25569;
@@ -179,6 +180,20 @@ function openDocument(doc: Document): OfficeDocument {
     if (!sheets.length) throw new Error("Missing sheets");
     return { kind: "workbook", sheets };
   }
+  const show = first(doc, "presentation");
+  if (show) {
+    const parts = children(show, "page");
+    cap(parts.length, 250);
+    const blocks: Block[] = [];
+    for (const page of parts) {
+      if (blocks.length) blocks.push({ kind: "break" });
+      const list = descendants(page, "*").filter((e) => e.localName === "p" || e.localName === "h");
+      if (!list.length) blocks.push(plain(""));
+      for (const element of list) blocks.push(plain(element.textContent ?? "", element.localName === "h" ? 2 : 0));
+      cap(blocks.length, 6000);
+    }
+    return { kind: "document", blocks };
+  }
   const nodes = descendants(doc, "*").filter((e) => e.localName === "p" || e.localName === "h");
   cap(nodes.length, 6000);
   return { kind: "document", blocks: nodes.map((e) => plain(e.textContent ?? "", e.localName === "h" ? 2 : 0)) };
@@ -228,9 +243,35 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare
     }
     const odf = await xml("content.xml");
     if (odf) return openDocument(odf);
-    const slides = [...archive.entries.keys()]
-      .filter((path) => /^ppt\/slides\/slide\d+\.xml$/.test(path))
-      .sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    const presentation = await xml("ppt/presentation.xml");
+    const rels = await xml("ppt/_rels/presentation.xml.rels");
+    const slides: string[] = [];
+    if (presentation && rels) {
+      const paths = new Map<string, string>(),
+        used = new Set<string>();
+      for (const rel of descendants(rels, "Relationship")) {
+        const mode = rel.getAttribute("TargetMode");
+        const id = rel.getAttribute("Id");
+        const path = "ppt/" + (rel.getAttribute("Target") ?? "").replace(/^\.\//, "").replace(/^\/?ppt\//, "");
+        if (!id || (mode && mode !== "Internal") || !/^ppt\/slides\/slide[0-9]{1,9}\.xml$/.test(path) || !archive.entries.has(path))
+          continue;
+        if (paths.has(id)) throw new Error("Duplicate relationship");
+        paths.set(id, path);
+      }
+      const order = first(presentation, "sldIdLst");
+      for (const slide of order ? children(order, "sldId") : []) {
+        const path = paths.get(slide.getAttribute("r:id") ?? "");
+        if (!path) continue;
+        if (used.has(path)) throw new Error("Duplicate slide");
+        used.add(path);
+        slides.push(path);
+      }
+    } else
+      slides.push(
+        ...[...archive.entries.keys()]
+          .filter((path) => /^ppt\/slides\/slide\d+\.xml$/.test(path))
+          .sort((a, b) => a.localeCompare(b, "en", { numeric: true })),
+      );
     if (!slides.length) throw new Error("Unsupported document");
     cap(slides.length, 250);
     const blocks: Block[] = [];
@@ -238,7 +279,9 @@ export async function readOffice(data: ArrayBuffer, signal: AbortSignal, compare
       const slide = await xml(path);
       if (!slide) continue;
       if (blocks.length) blocks.push({ kind: "break" });
-      for (const [i, p] of descendants(slide, "p").entries()) blocks.push(plain(richString(p), i === 0 ? 2 : 0));
+      const paragraphs = descendants(slide, "p");
+      if (!paragraphs.length) blocks.push(plain(""));
+      for (const [i, p] of paragraphs.entries()) blocks.push(plain(richString(p), i === 0 ? 2 : 0));
       cap(blocks.length, 6000);
     }
     if (!compare && archive.entries.has("customXml/admetos-source.xml")) {

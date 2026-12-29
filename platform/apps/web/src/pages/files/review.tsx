@@ -6,7 +6,7 @@ import type { CollabThread } from "../../client/collab";
 import { ThreadTask, useThreadTasks } from "./work-items";
 import { useCollab, useThreads } from "../../lib/collab";
 import { useResource } from "../../lib/data";
-import { useFileReview, type ReviewTools } from "../../lib/file-review";
+import { useFileMatchLocation,useFileReview, type ReviewTools } from "../../lib/file-review";
 import { columnLabel } from "./table";
 import { format } from "./formats";
 import { Button } from "../../components/ui";
@@ -226,13 +226,25 @@ export function ReviewPaper({ children, mount }: { children?: React.ReactNode; m
   }, [mount]);
   const review = useFileReview();
   const [selected, choose] = useState(0);
-  const id = review?.target?.paragraph;
+  const match=useFileMatchLocation();
+  const id = review?.target?.paragraph??(match?.kind==="paragraph"?match.number:undefined);
+  const slide = review?.target?.page??(match?.kind==="slide"?match.number:undefined);
   useEffect(() => {
-    if (id) {
-      choose(id);
-      ref.current?.children.item(id - 1)?.scrollIntoView({ block: "center" });
+    if(!ref.current)return;
+    let target=id;
+    if(slide){
+      let page=1;
+      const index=Array.from(ref.current.children).findIndex(el=>{
+        if(el.tagName==="HR"){page++;return false}
+        return page===slide;
+      });
+      if(index>=0)target=index+1;
     }
-  }, [id, review?.target]);
+    if (target && target<=ref.current.children.length) {
+      choose(target);
+      ref.current.children.item(target - 1)?.scrollIntoView({ block: "center" });
+    }
+  }, [id,slide, review?.target]);
   useEffect(() => {
     const block = ref.current?.children.item(selected - 1);
     if (!block) return;

@@ -6,7 +6,7 @@ export async function zip(parts) {
   const entries = Object.entries(parts).map(([path, value]) => ({ path, open: async () => new Blob([value]).stream() }));
   return new Uint8Array(await new Response(zipStream(entries, Date.now())).arrayBuffer());
 }
-function pdf() {
+export function pdf(second = "Workshop schedule") {
   const page = (n) => "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 595 842] /Contents " + n + " 0 R >>";
   const text = (s) => {
     const body = "BT /F1 30 Tf 56 740 Td (" + s + ") Tj ET\n";
@@ -19,7 +19,7 @@ function pdf() {
     page(6),
     page(7),
     text("Field research"),
-    text("Workshop schedule"),
+    text(second),
   ];
   let document = "%PDF-1.4\n";
   let table = "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";

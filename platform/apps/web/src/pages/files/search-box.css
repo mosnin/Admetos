@@ -60,6 +60,23 @@
   color: var(--file-brand);
   font-weight: 540;
 }
+.files-match mark {
+  color:hsl(var(--foreground));
+  background:color-mix(in srgb,#ffce54 32%,transparent);
+  border-radius:2px;
+  font-weight:600;
+}
+.files-match[data-located=true] .files-reason { display:inline;white-space:normal; }
+.files-match[data-located=true] {
+  white-space:normal;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow-wrap:anywhere;
+  line-height:1.45;
+  padding-bottom:0;
+}
+.files-name-wrap:has(.files-match[data-located=true]) {padding-block:7px;}
 @media (max-width: 550px) {
   .files-completion [role="option"] {
     gap: 6px;

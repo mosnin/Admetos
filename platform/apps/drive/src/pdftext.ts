@@ -492,15 +492,15 @@ function lastRoot(s: string, stats: PdfStats): Ref | null {
  * none to be had (not a PDF, encrypted, scanned, damaged, or text that does
  * not decode to words).
  */
-export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfStats = freshStats()): Promise<string | null> {
+export async function pdfText(bytes: Uint8Array, maxChars: number, stats: PdfStats = freshStats(), pageText?: string[]): Promise<string | null> {
   try {
-    return await extract(bytes, maxChars, stats);
+    return await extract(bytes, maxChars, stats, pageText);
   } catch {
     return null;
   }
 }
 
-async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Promise<string | null> {
+async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats, pageText?: string[]): Promise<string | null> {
   const s = latin1(bytes);
   // The budget pays for every byte from the start: decoding the file and the linear scans over it below.
   if (!s.startsWith("%PDF-") || !spend(stats, s.length) || encrypted(s)) return null;
@@ -641,6 +641,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
   };
   for (const { page, resources } of pages) {
     if (length >= limit || stats.steps > MAX_WORK) break;
+    const first = out.length;
     await need(page.get("Contents"));
     const c = get(page.get("Contents"));
     const parts: Uint8Array[] = [];
@@ -728,6 +729,7 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats): Pr
         win.release();
       }
     }
+    if (pageText) pageText.push(out.slice(first).join("").replace(/[ \t ]+/g," ").replace(/ *\n */g,"\n").replace(/\n{3,}/g,"\n\n").trim());
     emit("\n\n");
   }
 

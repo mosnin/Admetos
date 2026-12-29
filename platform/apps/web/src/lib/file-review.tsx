@@ -20,3 +20,7 @@ export interface ReviewTools {
 }
 export const FileReview = createContext<ReviewTools | null>(null);
 export const useFileReview = () => useContext(FileReview);
+// A version-scoped search result can guide the reader even when comments
+// are disabled. It never opens a thread or provides file access.
+export const FileMatchLocation = createContext<import("@admetos/contracts").FileTextLocation|undefined>(undefined);
+export const useFileMatchLocation = () => useContext(FileMatchLocation);

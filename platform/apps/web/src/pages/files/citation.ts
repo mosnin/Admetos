@@ -1,13 +1,16 @@
-import type { SourcePassage } from "@admetos/contracts";
+import type { FileTextLocation, SourcePassage } from "@admetos/contracts";
+import { columnLabel } from "./table";
 type Area = NonNullable<SourcePassage["area"]>;
 export interface SourcePosition {
+  location?: FileTextLocation;
   area?: Area;
   timeMs?: number;
   language?: string;
   trackRevision?: number;
   line?: number;
 }
-export const sourceKeys = ["line", "time", "language", "track", "area"] as const;
+const documentKeys = ["worksheet", "paragraph", "slide", "page"] as const;
+export const sourceKeys = ["line", "time", "language", "track", "area", ...documentKeys, "cell"] as const;
 
 function positive(value: string | null) {
   return value && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : undefined;
@@ -18,6 +21,21 @@ function positive(value: string | null) {
 export function sourcePosition(params: URLSearchParams, version?: string): SourcePosition | undefined {
   if (!version || params.get("version") !== version || params.getAll("version").length !== 1) return;
   if (sourceKeys.some((k) => params.getAll(k).length > 1)) return;
+  const kind = documentKeys.find((k) => params.has(k));
+  if (kind) {
+    if (sourceKeys.some((key) => key !== kind && !(kind === "worksheet" && key === "cell") && params.has(key))) return;
+    const number = positive(params.get(kind));
+    if (!number || number > 100000) return;
+    if (kind !== "worksheet") return { location: { kind, number } };
+    const location: FileTextLocation = { kind, number, name: "" };
+    if (params.has("cell")) {
+      const address = /^([1-9]\d{0,6})\.([1-9]\d{0,4})$/.exec(params.get("cell") ?? "");
+      if (!address || Number(address[1]) > 1048576 || Number(address[2]) > 16384) return;
+      location.cell = { row: Number(address[1]) - 1, column: Number(address[2]) - 1 };
+    }
+    return { location };
+  }
+  if (params.has("cell")) return;
   if (params.has("line")) {
     const line = positive(params.get("line"));
     return line && !sourceKeys.slice(1).some((k) => params.has(k)) ? { line } : undefined;
@@ -50,6 +68,12 @@ export function sourcePosition(params: URLSearchParams, version?: string): Sourc
 
 export function positionQuery(at?: SourcePosition) {
   const p = new URLSearchParams();
+  if (at?.location) {
+    const hit = at.location;
+    p.set(hit.kind, String(hit.number));
+    if (hit.kind === "worksheet" && hit.cell) p.set("cell", hit.cell.row + 1 + "." + (hit.cell.column + 1));
+    return "&" + p;
+  }
   if (at?.line) p.set("line", String(at.line));
   if (at?.timeMs !== undefined) p.set("time", String(at.timeMs));
   if (at?.language) p.set("language", at.language);
@@ -58,7 +82,16 @@ export function positionQuery(at?: SourcePosition) {
   return p.size ? "&" + p : "";
 }
 
+export function textLocationLabel(at: FileTextLocation) {
+  if (at.kind === "worksheet") {
+    const address = at.cell ? " · " + columnLabel(at.cell.column) + (at.cell.row + 1) : "";
+    return (at.name || "Sheet " + at.number) + address;
+  }
+  return (at.kind === "page" ? "Page " : at.kind === "slide" ? "Slide " : "Paragraph ") + at.number;
+}
+
 export function locationLabel(p: SourcePassage) {
+  if (p.location) return textLocationLabel(p.location);
   const time = (ms: number) => {
     const seconds = Math.floor(ms / 1000);
     return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");

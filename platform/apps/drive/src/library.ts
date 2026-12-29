@@ -1,5 +1,6 @@
 import { moreExcerpts,firstTextBytes,matchSnippet,cleanExcerpt } from "./text-sections.js";
 import { documentRow } from "./search.js";
+import { lookupLocations, matchOffset, type Point } from "./search-locations.js";
 import { freezeMatches, selectionPage } from "./selection.js";
 import { currentGrant } from "./page-access.js";
 import type {
@@ -374,18 +375,26 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     // An exact filename hit is already explained. Avoid enumerating
     // unrelated FTS snippets for a ubiquitous name or extension.
     const matchedText = out.files.filter((f) => ["File contents", "Exact text"].includes(out.matches?.[f.id] ?? ""));
+    const documents=new Map(matchedText.filter(f=>f.mediaType==="application/zip"||f.mediaType==="application/pdf").map(f=>[f.id,f.versionId]));
     const snippets = matchedText.length
       ? await d.db
           .prepare(
-            `SELECT file_id,${matchSnippet("file_text")} AS body
+            `SELECT file_id,${matchSnippet("file_text")} AS body,${documents.size?matchOffset:"0"} AS pos
       FROM file_text WHERE file_text MATCH ?1 AND org_id=?2 AND rowid IN (
        SELECT ${documentRow("j.value")} FROM json_each(?3) j
       ) AND file_id IN (SELECT value FROM json_each(?3))`,
           )
           .bind(terms, p.orgId, JSON.stringify(matchedText.map((f) => f.id)))
-          .all<{ file_id: string; body: string }>()
+          .all<{ file_id: string; body: string; pos:number|null }>()
       : { results: [] };
-    out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, cleanExcerpt(r.body)]));
+    out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, cleanExcerpt(r.body,documents.has(r.file_id))]));
+    const points:Point[]=[];
+    for(const {file_id,pos} of snippets.results){
+      const version=documents.get(file_id);
+      if(version&&pos&&pos>0)points.push([file_id,version,pos]);
+    }
+    for(const [index,location] of await lookupLocations(d,p.orgId,points))
+      (out.textLocations??={})[points[index]![0]]=location;
     const remaining=matchedText.filter(f=>f.bytes>firstTextBytes&&!out.snippets?.[f.id]);
     for(const [id,body] of await moreExcerpts(d,p.orgId,terms,remaining.map(f=>f.id)))out.snippets[id]=body;
     const cues = await d.db

@@ -17,7 +17,7 @@ import { SourceRegion } from "./source-region";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
 import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
-import { useFileReview } from "../../lib/file-review";
+import { FileMatchLocation, useFileReview } from "../../lib/file-review";
 
 const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
@@ -432,7 +432,7 @@ function OfficePreview(props: Props) {
   const { item } = props;
   const kind = format(item).kind;
   const review = useFileReview();
-  const [pages, select] = useState(kind !== "sheet" || format(item).reader === "download");
+  const [pages, select] = useState((kind !== "sheet" && item.textLocation?.kind!=="paragraph") || format(item).reader === "download");
   const { state, source, retry } = useRendition(item, "paper", pages);
   useEffect(() => {
     if (review?.target?.page) select(true);
@@ -505,6 +505,7 @@ function OfficePreview(props: Props) {
 export function Preview(props: Props) {
   return (
     <ReaderBoundary key={props.item.versionId ?? props.item.id}>
+      <FileMatchLocation.Provider value={props.item.textLocation}>
       <Suspense fallback={loading}>
         {props.personal && props.item.versionId && /^(docx|xlsx|pptx|odt|ods|odp|doc|ppt|xls|rtf)$/.test(extension(props.item.name)) ? (
           <OfficePreview {...props} />
@@ -512,6 +513,7 @@ export function Preview(props: Props) {
           <PreviewBody {...props} />
         )}
       </Suspense>
+      </FileMatchLocation.Provider>
     </ReaderBoundary>
   );
 }

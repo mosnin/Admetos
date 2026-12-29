@@ -69,7 +69,9 @@ import { z } from "zod";
 import { objectKey, type BlobObject, type BlobStore } from "./blob.js";
 import { builtinScanner, type Scanner } from "./scan.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
-import { officePackage,officeText,type OcrEngine } from "./office-text.js";
+import { officePackage,type OcrEngine } from "./office-text.js";
+import { officeParts } from "./office-parts.js";
+import { pageMap, backfillLocations, emptyMap, type MappedText } from "./search-locations.js";
 import { pdfText } from "./pdftext.js";
 import { posterExtension, PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
 import { isImage, isText, sniff } from "./sniff.js";
@@ -1424,6 +1426,7 @@ export async function makePreviews(d: Drive, objectKey?: string): Promise<number
 }
 
 interface PreviewRow {
+  places_ready:number;
   thumbnail:number;
   text_bytes:number|null;
   object_key: string;
@@ -1438,22 +1441,35 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   const bytes = o && o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
   let thumb: Uint8Array | null = null;
   let text: Uint8Array | null = null;
-  if (p.text_bytes) {
+  const mapped=p.media_type==="application/pdf"||p.media_type==="application/zip";
+  let places:MappedText|undefined;
+  if (p.text_bytes && (!mapped||p.places_ready)) {
     // Extraction finished earlier. Keep those bytes and retry indexing below.
   } else if (bytes && p.media_type === "application/pdf") {
-    const t = await pdfText(bytes, PREVIEW_TEXT_CHARS);
-    text = t ? new TextEncoder().encode(t) : null;
+    const pages:string[]=[];
+    const t = await pdfText(bytes, PREVIEW_TEXT_CHARS,undefined,pages);
+    if(t){
+      places=pageMap(pages,PREVIEW_TEXT_CHARS);
+      if(pages.length>=500||t.length>=PREVIEW_TEXT_CHARS)places.clipped=true;
+      text=new TextEncoder().encode(places.text);
+    }
   } else if(bytes && p.media_type==="application/zip") {
-    const t=await officeText(bytes,PREVIEW_TEXT_CHARS);
-    text=t ? new TextEncoder().encode(t):null;
+    places=(await officeParts(bytes,PREVIEW_TEXT_CHARS))??emptyMap();
+    text=places.text ? new TextEncoder().encode(places.text):null;
   } else if (bytes && d.thumbnailer && isImage(p.media_type)) {
     thumb = await d.thumbnailer.thumbnail(bytes);
     if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
   }
-  if (!p.text_bytes && !text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
+  if ((!p.text_bytes||mapped&&!p.places_ready) && !text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
     const t=await d.ocr.extract(bytes,p.media_type);
-    text=t ? new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS)):null;
+    if(t?.trim()&&p.media_type==="application/pdf"){
+      const pages=t.split("\f",9);
+      places=pageMap(pages,PREVIEW_TEXT_CHARS);
+      if(pages.length>=8||t.length>=PREVIEW_TEXT_CHARS)places.clipped=true;
+      text=new TextEncoder().encode(places.text);
+    } else text=t ? new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS)):null;
   }
+  if(mapped&&!p.places_ready&&!places)places=emptyMap();
   if (!thumb && !p.thumbnail && bytes && d.renderer?.poster) {
     // Only the sniffed type or a supported Office extension crosses this
     // boundary. No name, object key, account or public location is supplied.
@@ -1475,11 +1491,15 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
   // What was made is recorded while the row stays pending: indexing the files that read these bytes is part of
   // finishing, so a failure there leaves the preview to be tried again, and only success marks it done.
-  const made = await d.db
-    .prepare("UPDATE preview SET thumbnail = MAX(thumbnail,?), text_bytes = COALESCE(?,text_bytes) WHERE object_key = ? AND state = 'pending'")
-    .bind(thumb ? 1 : 0, text ? text.length : null, p.object_key)
-    .run();
-  if (!made.meta.changes) {
+  const [made] = await d.db.batch([
+    d.db.prepare(`UPDATE preview SET thumbnail = MAX(thumbnail,?), text_bytes = COALESCE(?,text_bytes),
+      places_ready=max(places_ready,?) WHERE object_key = ? AND state = 'pending'`)
+      .bind(thumb ? 1 : 0, text ? text.length : null, places?1:0, p.object_key),
+    ...(places?[d.db.prepare(`INSERT OR REPLACE INTO files_text_map(object_key,sections,cells,clipped)
+      SELECT ?,?,?,? WHERE changes()=1`)
+      .bind(p.object_key,JSON.stringify(places.sections),JSON.stringify(places.cells),Number(places.clipped))]:[])
+  ]);
+  if (!made?.meta.changes) {
     // The bytes were deleted while this ran: so is what was made from them.
     await d.blobs.delete([previewKey(p.object_key, "thumbnail"), previewKey(p.object_key, "text")]);
     return;
@@ -1504,18 +1524,19 @@ export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
     await indexSaved(d,file.id,file.version_id,"manual");
   }
   const row=await d.db.prepare(`SELECT v.inspection,f.indexed_bytes AS bytes, f.indexed_version=f.version_id AS fresh,p.state,p.text_bytes,
-      f.index_failures,s.through,s.goal,s.attempts,s.next_at
+      f.index_failures,s.through,s.goal,s.attempts,s.next_at,m.clipped
     FROM file f JOIN file_version v ON v.id=f.version_id LEFT JOIN preview p ON p.object_key=v.object_key
+    LEFT JOIN files_text_map m ON m.object_key=v.object_key
     LEFT JOIN files_search_tail s ON s.file_id=f.id AND s.version_id=f.version_id WHERE f.id=? AND f.version_id=?`)
     .bind(id,file.version_id).first<{inspection:string;bytes:number|null;fresh:number;state:string|null;text_bytes:number|null;
-      index_failures:number;through:number|null;goal:number|null;attempts:number;next_at:number}>();
+      clipped:number|null;index_failures:number;through:number|null;goal:number|null;attempts:number;next_at:number}>();
   const plain=isText(file.media_type);
   const max=plain?searchableBytes:SEARCH_TEXT_BYTES;
   const bytes=!row?.fresh?0:row.through??row.bytes??0;
   const extending=!!row?.goal&&bytes<row.goal;
   const stalled=!row?.fresh && (row?.index_failures??0)>=3;
   const interrupted=stalled || (extending&&row.attempts>=3&&row.next_at<=d.now());
-  const truncated=(plain?file.bytes:row?.text_bytes??0)>max || (row?.text_bytes??0)>=PREVIEW_TEXT_CHARS;
+  const truncated=(plain?file.bytes:row?.text_bytes??0)>max || (row?.clipped ?? ((row?.text_bytes??0)>=PREVIEW_TEXT_CHARS));
   const status=stalled ? "name" : !row?.fresh || row.state==="pending" || (extending&&!interrupted) ? "pending" : !bytes ? "name" : truncated||interrupted?"partial":"text";
   return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr,...(row?.goal?{goal:row.goal,interrupted}:stalled?{interrupted}:{})} as const;
 }
@@ -4554,6 +4575,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await indexSaved(d,row.id,row.version_id,"scheduled");
   }
   await continueSections(d);
+  await backfillLocations(d);
   await queueEarlierCovers(d);
   out.previews = await makePreviews(d);
   // What Stored is told about remembered folders, caught up with every change since the last run (decision 26).

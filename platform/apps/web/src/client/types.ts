@@ -235,6 +235,7 @@ export interface DriveItem {
   snippet?: string;
   match?: import("@admetos/contracts").FileMatch;
   moment?:{timeMs:number;language:string};
+  textLocation?: import("@admetos/contracts").FileTextLocation;
   color?: FolderColor;
   mediaType?: string;
   versionId?: string;

@@ -276,7 +276,7 @@ def recognize(directory, source, content_type):
     pages = [run(directory, ["tesseract", str(image), "stdout", "-l", "eng"], 8).decode("utf-8", "replace")
              for image in images[:8]]
     out = directory / "text.txt"
-    out.write_text(("\n".join(pages).strip()[:256 * 1024] or " "), encoding="utf-8")
+    out.write_text(("\f".join(text.strip() for text in pages)[:256 * 1024] or " "), encoding="utf-8")
     return out, "text/plain; charset=utf-8"
 
 

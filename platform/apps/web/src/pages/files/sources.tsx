@@ -76,7 +76,7 @@ function useEvidence() {
 }
 
 function citation(workspace: string, source: CitedFile, p: SourcePassage) {
-  const at = p.line && source.kind !== "text" ? undefined : p;
+  const at = !p.location && p.line && source.kind !== "text" ? undefined : p;
   return linkPath({ id: source.id, workspace, version: source.version, at });
 }
 function ReadAloud({ answer }: { answer: Answer }) {

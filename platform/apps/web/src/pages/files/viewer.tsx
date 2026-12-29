@@ -1,5 +1,7 @@
 import {OpenWith} from "./open-with";
-import { lazy,Suspense,useEffect, useRef, useState } from "react";
+import { lazy,Suspense,useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
+import { sourcePosition } from "./citation";
 import { ProtectedPreview, DeliveryNotice, PrintPreview } from "./delivery";
 import { type DriveFileDetail, type DriveItem } from "../../client/types";
 import { Discussion, PresenceStack } from "../../components/collab";
@@ -286,8 +288,11 @@ function Versions({
   const [note, annotate] = useState<DriveFileDetail["versions"][number]>();
   const [usage, showUsage] = useState<DriveFileDetail["versions"][number]>();
   const v = file.versions.find((v) => v.id === version) ?? file.versions.find((v) => v.current);
+  const [query]=useSearchParams();
+  const textLocation=useMemo(()=>sourcePosition(query,file.external?undefined:v?.id)?.location,[query,file.external,v?.id]);
   const item: DriveItem = {
     ...file.item,
+    textLocation,
     mediaType: v?.mediaType ?? file.mediaType,
     versionId: v?.id ?? file.item.versionId,
     sizeBytes: v?.bytes ?? file.item.sizeBytes,

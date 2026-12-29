@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui";
-import { useFileReview } from "../../lib/file-review";
+import { useFileMatchLocation,useFileReview } from "../../lib/file-review";
 import { SheetFind, SortRows } from "./sheet-tools";
 import { type CellPosition, cellLimit, columnLabel, columnLimit, readDelimited, rowLimit, type Worksheet } from "./table";
 
@@ -26,6 +26,7 @@ export function SheetGrid({
   const [error, setError] = useState("");
   const area = useRef<HTMLDivElement>(null);
   const review = useFileReview();
+  const match=useFileMatchLocation();
   const [finding, find] = useState(false);
   const [found, mark] = useState<CellPosition>();
   const [sorting, sort] = useState(false);
@@ -36,14 +37,29 @@ export function SheetGrid({
     setBlock(Math.floor(cell.column / columnsPerPage));
     setCurrent([cell.row, cell.column]);
     mark(cell);
-    requestAnimationFrame(() => area.current?.querySelector("[data-highlight=true]")?.scrollIntoView({ block: "center", inline: "center" }));
   }, []);
+  // Wait for the matching sheet and row group to be committed. The
+  // browser can run a frame before a lazy worksheet finishes rendering.
+  useLayoutEffect(()=>{
+    if(!found||found.tab!==tab)return;
+    area.current?.querySelector("[data-highlight=true]")?.scrollIntoView({behavior:"instant",block:"center",inline:"center"});
+  },[found,tab]);
   const openFind = () => {
     find(true);
     area.current?.parentElement?.querySelector<HTMLInputElement>(".files-sheet-find input")?.select();
   };
   useEffect(() => {
-    const cell = review?.target?.cell;
+    const sheet=!review?.target && match?.kind==="worksheet" ? match : undefined;
+    if(sheet){
+      if(!sheets[sheet.number-1]){
+        setError("The matching sheet is outside this preview.");
+        return;
+      }
+      setTab(sheet.number-1);
+      setPage(0);
+      setBlock(0);
+    }
+    const cell = review?.target?.cell ?? (sheet?.cell ? {tab:sheet.number-1,...sheet.cell}:undefined);
     if (!cell) return;
     const target = sheets[cell.tab];
     if (!target || cell.row >= target.rows.length || cell.column >= target.rows.reduce((n, r) => Math.max(n, r.length), 1)) {
@@ -51,7 +67,7 @@ export function SheetGrid({
       return;
     }
     reveal(cell);
-  }, [review?.target, reveal]);
+  }, [review?.target, reveal, match]);
   useEffect(() => {
     const dialog = area.current?.closest("dialog");
     const shortcut = (e: KeyboardEvent) => {

@@ -646,6 +646,11 @@ export interface FilePreference {
 }
 
 export type FileMatch = "Exact name" | "Name" | "Folder and name" | "Description" | "Exact text" | "File contents" | "Captions" | "Related";
+/** The item version travels with a result. Document numbers are one-based.
+ * Worksheet coordinates follow the viewer's zero-based row and column. */
+export type FileTextLocation =
+  | { kind: "worksheet"; number: number; name: string; cell?: { row:number; column:number } }
+  | { kind: "paragraph" | "slide" | "page"; number: number };
 export interface DriveListing {
   selection?:FilesSelection;
   matches?:Record<string,FileMatch>;
@@ -657,6 +662,7 @@ export interface DriveListing {
   /** Count before pagination, under the caller's current grants. */
   total?: number;
   snippets?: Record<string, string>;
+  textLocations?: Record<string, FileTextLocation>;
   moments?: Record<string, {timeMs:number;language:string}>;
   /** Person-specific data is separate from shared file metadata. */
   preferences?: Record<string, FilePreference>;

@@ -92,7 +92,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
         </span>
         {ready && (
           <>
-            <Button size="sm" onClick={() => onOpen(file)}>
+            <Button size="sm" onClick={() => onOpen({...file,textLocation:d.textLocation})}>
               Full view
             </Button>
             {workspaceId && (
@@ -100,7 +100,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
                 className="files-glyph"
                 aria-label="Open preview in new tab"
                 title="Open in new tab"
-                href={linkPath({ id: file.id, workspace: workspaceId, version: file.versionId })}
+                href={linkPath({ id: file.id, workspace: workspaceId, version: file.versionId,at:{location:d.textLocation} })}
                 target="_blank"
                 rel="noopener noreferrer"
               >
@@ -153,7 +153,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
             </div>
           ) : (
             <Suspense fallback={loading}>
-              <Preview item={file} key={file.id + file.versionId} allowCopy={copy} />
+              <Preview item={{...file,textLocation:d.textLocation}} key={file.id + file.versionId} allowCopy={copy} />
             </Suspense>
           )}
         </div>

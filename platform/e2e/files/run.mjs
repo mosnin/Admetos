@@ -202,6 +202,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/deck.mjs");
   await run(process.execPath, "e2e/files/search.mjs");
   await run(process.execPath, "e2e/files/text-sections.mjs");
+  await run(process.execPath, "e2e/files/search-locations.mjs");
   await run(process.execPath, "e2e/files/share-search.mjs");
   await run(process.execPath, "e2e/files/trash-search.mjs");
   await run(process.execPath, "e2e/files/meeting.mjs");

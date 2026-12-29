@@ -38,6 +38,10 @@ describe("embedded Files references", () => {
   it("retains safe citation coordinates when a pinned link is reviewed and sent", async () => {
     for (const at of [
       { line: 42 },
+      { location: { kind: "worksheet" as const, name: "", number: 2, cell: { row: 13, column: 4 } } },
+      { location: { kind: "slide" as const, number: 2 } },
+      { location: { kind: "paragraph" as const, number: 3 } },
+      { location: { kind: "page" as const, number: 45 } },
       { timeMs: 0, area: { x: 0, y: 13, width: 6725, height: 981 } },
       { timeMs: 1250, language: "en-GB", trackRevision: 2 },
     ]) {
@@ -50,6 +54,14 @@ describe("embedded Files references", () => {
     }
     for (const other of [
       latest + "&area=1.2.3.4",
+      latest + "&page=2",
+      pinned + "&cell=1.4",
+      pinned + "&worksheet=1&cell=0.0",
+      pinned + "&worksheet=1&cell=25.16385",
+      pinned + "&paragraph=1&time=0",
+      pinned + "&slide=2&line=2",
+      pinned + "&slide=2&slide=1",
+      pinned + "&slide=1&worksheet=2",
       latest + "&line=25",
       pinned + "&line=3&line=5",
       pinned + "&area=5.5.10000.900",

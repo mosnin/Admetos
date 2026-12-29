@@ -8,6 +8,7 @@ import { checkCollection } from "./organize.js";
 import { preference } from "./library.js";
 import { isText } from "./sniff.js";
 import { PREVIEW_TEXT_CHARS } from "./preview.js";
+import {characters as codePointLength,lookupLocations,type Point} from "./search-locations.js";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 /** This service only quotes current, visible versions. It never sends
@@ -212,6 +213,19 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
       characters = data.text.length;
       partial = data.truncated || (!plain && characters >= PREVIEW_TEXT_CHARS);
       passages = bestPassages(lines(data.text), a.question, a.mode === "highlights");
+      if(!plain&&passages.length&&(v.media_type==="application/pdf"||v.media_type==="application/zip")){
+        const parts=data.text.split("\n");
+        const terms=new Set(words(a.question));
+        const points=passages.map((entry):Point=>{
+          const line=(entry.line??1)-1;
+          const body=parts[line]??"";
+          const start=body.indexOf(entry.quote);
+          const word=terms.size?[...entry.quote.matchAll(/[\p{L}\p{N}]+/gu)].find(m=>words(m[0]).some(w=>terms.has(w))):undefined;
+          const before=parts.slice(0,line).join("\n")+(line?"\n":"")+body.slice(0,start+(word?.index??0));
+          return [id,version,start<0?0:1+codePointLength(before)];
+        });
+        for(const [n,location] of await lookupLocations(d,p.orgId,points))passages[n]!.location=location;
+      }
     } else if (/^(audio|video)\//.test(v.media_type)) {
       const { results: subtitles } = await d.db
         .prepare(

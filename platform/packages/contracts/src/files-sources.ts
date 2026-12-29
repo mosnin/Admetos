@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FileTextLocation } from "./drive.js";
 const file = z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/);
 const version = z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/);
 const offset = z.number().int().min(0).max(1000000).optional();
@@ -22,6 +23,7 @@ export const SourceActions = [
 export type SourceCommand = z.infer<(typeof SourceActions)[number]>;
 export interface SourcePassage {
   quote: string;
+  location?: FileTextLocation;
   line?: number;
   trackRevision?: number;
   language?: string;

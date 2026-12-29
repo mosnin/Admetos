@@ -126,9 +126,23 @@ export function textHits(query: string, bind: Bind, placeholder = bind(query)) {
 export function matchSnippet(table: "file_text" | "file_text_more") {
   const marker = "char(58850,58851)";
   const sample = "snippet(" + table + "," + (table === "file_text" ? 1 : 0) + "," + marker + ",'','…',18)";
-  return "replace(substr(" + sample + ",max(1,instr(" + sample + "," + marker + ")-78),330)," + marker + ",'')";
+  return "substr(" + sample + ",max(1,instr(" + sample + "," + marker + ")-78),330)";
 }
-export const cleanExcerpt = (text: string) => text.replace(/\s+/g, " ").trim().slice(0, 260);
+export function cleanExcerpt(text:string,document=false){
+  const marker=String.fromCharCode(58850,58851);
+  const pos=text.indexOf(marker);
+  if(pos>=0){
+    // Do not show the last line of a previous worksheet or slide as
+    // the opening of a match. Leave room for the term on small screens.
+    const line=document?text.lastIndexOf("\n",pos)+1:0;
+    const max=document?16:48;
+    const prefix=text.slice(line,pos).replace(/\s+/g," ");
+    const cut=prefix.length>max?prefix.indexOf(" ",prefix.length-max):-1;
+    const end=document?text.indexOf("\n",text.lastIndexOf(marker)):-1;
+    text=(prefix.length>max?"…"+(cut<0?"":prefix.slice(cut+1)):prefix)+text.slice(pos,end<0?undefined:end);
+  }
+  return text.replaceAll(marker,"").replace(/\s+/g," ").trim().slice(0,260);
+}
 
 // Request excerpts for already authorized page items only. Select one
 // matching window per file before asking FTS for the body. If separate

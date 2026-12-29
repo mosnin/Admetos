@@ -3,7 +3,7 @@ import { getDocument, PDFWorker, GlobalWorkerOptions, TextLayer, type PDFDocumen
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
-import { useFileReview } from "../../lib/file-review";
+import { useFileMatchLocation,useFileReview } from "../../lib/file-review";
 import { RegionAction, RegionOverlay } from "./review";
 import { SymbolIcon } from "./symbol";
 import { Zoom } from "./zoom";
@@ -291,6 +291,7 @@ export default function Pdf({
     [ready, painted] = useState(0);
   const [locked, lock] = useState<{ unlock: (password: string) => void; again: boolean }>();
   const review = useFileReview();
+  const match=useFileMatchLocation();
   const position = usePosition(item, "page");
   const manual = useRef(false);
   const [selection, pick] = useState<{ x: number; y: number; width: number; height: number; rotation: 0 }>();
@@ -311,15 +312,15 @@ export default function Pdf({
     if (doc && !manual.current && position.saved && position.saved <= doc.numPages) setPage(position.saved);
   }, [doc, position.saved]);
   useEffect(() => {
-    const target = review?.target;
-    if (!doc || !target?.page) return;
-    if (target.page <= doc.numPages) {
+    const target = review?.target?.page??(match?.kind===(slides?"slide":"page")?match.number:undefined);
+    if (!doc || !target) return;
+    if (target <= doc.numPages) {
       manual.current = true;
-      setPage(target.page);
+      setPage(target);
       showText(false);
       panel(undefined);
     }
-  }, [review?.target, doc]);
+  }, [review?.target, doc,match,slides]);
   useEffect(() => {
     let alive = true;
     const task = getDocument({

@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { bound, color, H, W, title, type Slide, type Deck, type Layer } from "./model";
 import { Button } from "../../../components/ui";
-import { useFileReview } from "../../../lib/file-review";
+import { useFileMatchLocation,useFileReview } from "../../../lib/file-review";
 import "./slides.css";
 
 type Edit = {
@@ -288,11 +288,12 @@ export default function DeckReader({ deck }: { deck: Deck }) {
     [show, present] = useState(false),
     [notes, read] = useState(false);
   const review = useFileReview();
+  const match=useFileMatchLocation();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const page = review?.target?.page;
+    const page = review?.target?.page ?? (match?.kind==="slide"?match.number:undefined);
     if (page && page <= deck.slides.length) go(page - 1);
-  }, [deck, review?.target]);
+  }, [deck, review?.target,match]);
   const slide = deck.slides[index]!;
   const register = useCallback(
     (el: HTMLElement | null) => {

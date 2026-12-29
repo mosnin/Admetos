@@ -294,6 +294,7 @@
 .files-name-cell::after,.files-inspect-open::after,.files-storage-link::after{content:"";position:absolute;inset:0;border-radius:9px}
 .files-inspect-open{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:flex-end;gap:4px;padding:10px;background:linear-gradient(transparent 60%,var(--file-paper));color:var(--file-brand);font-size:13px;font-weight:550}
 .files-inspect-open svg{margin-bottom:3px}
+.files-inspect-tile .files-sample b{left:6px;right:auto}
 .files-frame .files-name-wrap:has(:focus-visible),.files-inspect-tile:has(:focus-visible),.files-storage:has(:focus-visible){outline:2px solid var(--file-brand);outline-offset:-2px;border-radius:10px}
 .files-frame .files-browser .files-name-cell:focus-visible{outline:none}
 .files-storage:hover .files-storage-link{text-decoration:underline}

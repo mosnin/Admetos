@@ -1,3 +1,4 @@
+import {textLocationLabel} from "./citation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {useRowFocus,useTouchSelection} from "./row-controls";
 import {allowed,mayPurge} from "./team-rights";
@@ -22,6 +23,12 @@ import { useClient } from "../../lib/data";
 import { appName, stamp } from "../../lib/format";
 import { Author, NameEdit, NEW_FOLDER, recentFirst } from "./actions";
 import { displayBytes, format, MiB, names, type SortKey } from "./formats";
+
+function MatchExcerpt({text,query}:{text:string;query?:string}){
+  const words=query?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0,8);
+  if(!words?.length)return text;
+  return text.split(/([\p{L}\p{N}]+)/gu).map((part,i)=>i%2&&words.some(w=>part.toLowerCase().startsWith(w))?<mark key={i}>{part}</mark>:part);
+}
 
 export type View = FilesView | "trash" | "home";
 export type Action =
@@ -628,8 +635,9 @@ export function Browser(props: Props) {
               {d.limited==="root"&&<small className="files-limited-label">Limited</small>}
               {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
               {(d.match || d.snippet) && (
-                <em className="files-match" dir="auto">
-                  {d.match && <span className="files-reason">{d.match}{d.snippet?" · ":""}</span>}{d.snippet}
+                <em className="files-match" data-located={!!d.textLocation} dir="auto" title={d.snippet}>
+                  {d.match && <span className="files-reason">{d.textLocation?<bdi>{textLocationLabel(d.textLocation)}</bdi>:d.match}{d.snippet?" · ":""}</span>}
+                  {d.snippet&&<MatchExcerpt text={d.snippet} query={props.at.query}/>}
                 </em>
               )}
               <small>
