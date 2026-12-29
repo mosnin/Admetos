@@ -1,3 +1,8 @@
+.files-proposed-access {
+  display: block;
+  font-weight: 560;
+  margin-top: 2px;
+}
 .files-permission-tree {
   font-size: 12px;
   line-height: 1.5;

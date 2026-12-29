@@ -120,7 +120,7 @@ export function AccessLine({
         </strong>
         {report.sources.length > 0 && " through " + via(report) + ". "}
         {stronger && <b>A lower direct role won’t reduce this access.</b>}
-        {proposed && <span> After sharing · {labels[cap(report, stronger ? role : proposed)].toLowerCase()}.</span>}
+        {proposed && <span className="files-proposed-access">After sharing · {labels[cap(report, stronger ? role : proposed)]}</span>}
         <Ceiling report={report} />
         {expires && <ExpirationOutcome report={report} expires={expires} />}
         {agent && <span className="files-expiry-outcome">An agent also needs an active connection with the right permissions.</span>}
