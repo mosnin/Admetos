@@ -117,7 +117,7 @@ export function Directory(props: Props) {
   }, [tick, resource.reload]);
   // Recently published files can reach this page before their previews
   // finish. Refresh only the first visible page, with a finite retry budget.
-  const newestMissingCover=!org.settings.appearance?.iconsOnly && usage.data?.renderer && view!=="trash" && resource.data && !resource.error && resource.data.items.length<=100
+  const newestMissingCover=!org.iconsOnly && usage.data?.renderer && view!=="trash" && resource.data && !resource.error && resource.data.items.length<=100
     ? resource.data.items.filter(item=>!item.thumbnail && item.versionId && (item.sizeBytes??Infinity)<=20*1024**2 &&
       /\.(?:pdf|docx|pptx|xlsx|odt|ods|odp|mp4|mov|webm|ogv|png|jpe?g|gif|webp)$/i.test(item.name))
       .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
@@ -280,7 +280,7 @@ export function Directory(props: Props) {
       )}
       {!props.choose&&!props.chooseFolder&&view==="search"&&!controls.trashSearch&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
-      {overview && org.settings.suggestions && <Suggestions open={(d, all) => props.onOpen(d, all, false, true)} />}
+      {overview && org.canSuggest && !props.choose && !props.chooseFolder && <Suggestions display={props.display} open={(d, all) => props.onOpen(d, all, false, true)} />}
       {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
       {view === "home" && resource.data && !props.choose && !props.chooseFolder && (
         <LinkedItems key={"linked:" + (at.folder ?? home)} tick={tick} location={at.folder ?? home} changed={props.commands.refresh} />

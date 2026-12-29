@@ -10,6 +10,10 @@ import { StorageButton } from "./storage";
 import { type View, Tile } from "./browser";
 import {OfflineButton} from "./offline";
 import type { Destination } from "../drive";
+import { folderColor, type DisplaySettings } from "./display";
+import { GridFormat } from "./tiles";
+import { format } from "./formats";
+import "./suggestions.css";
 
 export function NavigationToggle() {
   const { settings, openDrawer, save } = useOrganizer();
@@ -250,19 +254,38 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
 function highlights(at: DriveAt, tick: number) {
   return { at, key: "files:home:" + at.highlights + ":" + tick };
 }
-export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]) => void }) {
-  const { visit, rootName, dismiss, inspect, commands, tick, save,settings } = useOrganizer();
+export function Suggestions({ open, display }: { display: DisplaySettings; open: (item: DriveItem, all: DriveItem[]) => void }) {
+  const { visit, rootName, dismiss, inspect, commands, tick, save, settings } = useOrganizer();
   const client = useClient();
   const recentFolders = highlights({ view: "recent", highlights: "folders" }, tick);
   const recentFiles = highlights({ view: "recent", highlights: "files" }, tick);
   const folders = useResource(recentFolders.key, (c) => c.drive(recentFolders.at));
   const files = useResource(recentFiles.key, (c) => c.drive(recentFiles.at));
   const [folded, fold] = useState(false);
+  const grid = display.current.layout === "grid";
+  const toggle = grid ? "Show Files as a list" : "Show Files as a grid";
   const suggested = files.data?.items.slice(0, 4) ?? [],
     dirs = folders.data?.items.slice(0, 3) ?? [];
   if (!suggested.length && !dirs.length) return null;
   return (
-    <section aria-label="Suggestions" className="files-suggestions">
+    <section aria-label="Suggestions" className="files-suggestions" data-cards={grid}>
+      <div className="files-suggestion-tools">
+        <span>Only you see these suggestions</span>
+        <button className="files-link" type="button" onClick={() => save({ suggestions: false })}>
+          Hide suggestions
+        </button>
+        {!!suggested.length && (
+          <button
+            type="button"
+            className="files-glyph"
+            aria-label={toggle}
+            title={toggle}
+            onClick={() => display.change({ layout: grid ? "list" : "grid" })}
+          >
+            <SymbolIcon name={grid ? "list" : "grid"} size={17} />
+          </button>
+        )}
+      </div>
       {!!dirs.length && (
         <>
           <div className="files-suggest-title">
@@ -279,14 +302,14 @@ export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]
                     visit({ folder: f.id, space: f.space });
                   }}
                 >
-                  <span>
+                  <span style={{ color: folderColor(f) }}>
                     <SymbolIcon name="folder" size={25} />
                   </span>
                   <span>
                     <strong dir="auto">{f.name}</strong>{" "}
                     <small>
-                      {rootName(f)}
-                      {f.parentName ? " / " + f.parentName : ""}
+                      {f.restrictedParent ? "Shared item" : rootName(f)}
+                      {!f.restrictedParent && f.parentName ? " / " + f.parentName : ""}
                     </small>
                   </span>
                 </button>
@@ -311,54 +334,89 @@ export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]
               <h3>Continue working</h3>
               <SymbolIcon name={folded ? "right" : "down"} size={14} />
             </button>
-            <button onClick={() => save({ suggestions: false })}>Hide suggestions</button>
+            {!dirs.length && <button onClick={() => visit({ view: "recent" })}>See all recent</button>}
           </div>
           {!folded && (
-            <div className="files-continue">
-              <div className="files-continue-head">
-                <span>Name</span>
-                <span>Why it appears</span>
-                <span>Location</span>
-              </div>
+            <div className={grid ? "files-resume-grid" : "files-continue"}>
+              {!grid && (
+                <div className="files-continue-head">
+                  <span>Name</span>
+                  <span>Why it appears</span>
+                  <span>Location</span>
+                </div>
+              )}
               {suggested.map((d) => {
                 const seen = d.openedAt && d.openedAt >= d.updatedAt;
                 const reason =
                   (seen ? "You opened " : "Modified ") +
                   stamp(seen ? d.openedAt! : d.updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
+                const actions = (
+                  <div className="files-resume-actions">
+                    {d.readOnly ? (
+                      <button
+                        title="Details"
+                        data-inspect={d.id}
+                        aria-label={"Inspect suggestion " + d.name}
+                        onClick={() => inspect(d, true)}
+                      >
+                        <SymbolIcon name="info" size={16} />
+                      </button>
+                    ) : (
+                      <button title="Share" aria-label={"Share suggestion " + d.name} onClick={() => commands.setSharing(d)}>
+                        <SymbolIcon name="person" size={16} />
+                      </button>
+                    )}
+                    <button
+                      title="Copy link"
+                      aria-label={"Copy link for suggestion " + d.name}
+                      onClick={() => commands.run("link", [d], { space: d.space ?? "workspace", folder: d.folder ?? null })}
+                    >
+                      <SymbolIcon name="link" size={16} />
+                    </button>
+                    <button title="Hide suggestion" aria-label={"Hide suggestion " + d.name} onClick={() => void dismiss(d.id)}>
+                      <SymbolIcon name="close" size={15} />
+                    </button>
+                  </div>
+                );
+                const resume = {
+                  "data-resume": d.id,
+                  "aria-label": "Continue with " + d.name,
+                  title: d.name,
+                  onClick: () => open(d, suggested),
+                };
+                if (grid)
+                  return (
+                    <div key={d.id} className="files-resume-card">
+                      <div className="files-resume-card-head">
+                        <GridFormat {...format(d)} />
+                        {actions}
+                      </div>
+                      <div className="files-resume-main">
+                        <span className="files-emblem" aria-hidden="true">
+                          <Tile d={d} key={d.versionId} large iconsOnly={settings.appearance?.iconsOnly} />
+                        </span>
+                        <button {...resume} type="button" aria-describedby={"resume-reason-" + d.id}>
+                          <strong dir="auto">{d.name}</strong>
+                        </button>
+                        <span id={"resume-reason-" + d.id} className="files-reason">{reason}</span>
+                      </div>
+                      <Place d={d} full />
+                    </div>
+                  );
                 return (
                   <div className="files-continue-row" key={d.id}>
                     <div className="files-resume">
                       <Tile d={d} iconsOnly={settings.appearance?.iconsOnly} />
                       <span>
-                        <button data-resume={d.id} type="button" aria-label={"Continue with " + d.name} onClick={() => open(d, suggested)}>
+                        <button {...resume} type="button">
                           <strong dir="auto">{d.name}</strong>
                         </button>
                         <small>{reason}</small>
                       </span>
                     </div>
                     <span className="files-reason">{reason}</span>
-                    <Place d={d} />
-                    <div className="files-resume-actions">
-                      {d.readOnly ? (
-                        <button title="Details" data-inspect={d.id} aria-label={"Inspect suggestion " + d.name} onClick={() => inspect(d, true)}>
-                          <SymbolIcon name="info" size={16} />
-                        </button>
-                      ) : (
-                        <button title="Share" aria-label={"Share suggestion " + d.name} onClick={() => commands.setSharing(d)}>
-                          <SymbolIcon name="person" size={16} />
-                        </button>
-                      )}
-                      <button
-                        title="Copy link"
-                        aria-label={"Copy link for suggestion " + d.name}
-                        onClick={() => commands.run("link", [d], { space: d.space ?? "workspace", folder: d.folder ?? null })}
-                      >
-                        <SymbolIcon name="link" size={16} />
-                      </button>
-                      <button title="Hide suggestion" aria-label={"Hide suggestion " + d.name} onClick={() => void dismiss(d.id)}>
-                        <SymbolIcon name="close" size={15} />
-                      </button>
-                    </div>
+                    <Place d={d} full />
+                    {actions}
                   </div>
                 );
               })}

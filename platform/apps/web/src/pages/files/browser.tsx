@@ -282,7 +282,8 @@ export function Browser(props: Props) {
     if(previewing)document.querySelector(".files-entry[data-inspected=true]")?.scrollIntoView({block:"nearest"});
   },[inspected,previewing]);
   const appearance=org.settings.appearance??defaultAppearance;
-  const {columns,mixed,iconsOnly}=appearance;
+  const {columns,mixed}=appearance;
+  const {iconsOnly}=org;
   const ctx:ColumnContext={columns,locations,products:view==="apps",time:trash?"Trashed":view==="recent"&&sort==="default"&&!columns.includes("opened")?"Last opened":"Modified"};
   const shown = [...all];
   if (!mixed && layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));

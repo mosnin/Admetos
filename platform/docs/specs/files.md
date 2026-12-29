@@ -6,7 +6,9 @@ See also the [service contract](drive.md), [design decisions](../adr/0053-admeto
 
 ## Using Files
 
-**Home** shows recent folders, suggestions with reasons and the current library. Hide any suggestion or the section, or change where Files opens in **Files settings**. A direct file link and a linked product’s picker take precedence over the default page.
+**Home** shows recent folders, files to continue working on and the current library. Each suggestion explains when you last opened the file or when it changed. Choose the location beneath a file to return to its folder. List and Grid share the same setting as the library. On a phone, swipe the cards sideways to see more. To browse without fetching thumbnails or originals, open **View options** and clear **Show content previews**.
+
+Hide a suggestion until you reopen it or it changes. You can also hide the entire section or change where Files opens in **Files settings**. A direct file link and a linked product’s picker take precedence over the default page.
 
 1. Choose your destination. **My files** is the personal root on a personal account. You and agents with Files access in that account can open these files. In a workspace, the library with the workspace name is shared. **Only me** is private until you share. Team libraries have their own membership. Check the audience before confirming an upload, replacement, copy or move.
 2. Choose **Upload**, select **New → Upload folder**, or drag files or folders onto a writable location. Folder uploads keep relative paths. Dragging can preserve empty subfolders if the browser provides the entries. The file chooser only returns folders with files.

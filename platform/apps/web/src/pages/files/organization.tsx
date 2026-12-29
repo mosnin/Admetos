@@ -187,6 +187,8 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     workspaceId: viewer?.workspace.id,
     spaces,
     profile,
+    canSuggest: !!source.data && settings.suggestions,
+    iconsOnly: !source.data || !!settings.appearance?.iconsOnly,
     settingsLoaded: source.status !== "loading",
     ready: source.status !== "loading" && policy.status !== "loading",
     settings,
@@ -223,10 +225,10 @@ export function useOrganizer() {
   return value;
 }
 
-export function Place({ d,inRow }: { d: DriveItem;inRow?:boolean }) {
+export function Place({ d,inRow,full }: { d: DriveItem;inRow?:boolean;full?:boolean }) {
   const { rootName, locate } = useOrganizer();
   const text = d.restrictedParent ? "Shared item" : (d.parentName ?? rootName(d));
-  const label = d.parentName ? rootName(d) + " / " + d.parentName : text;
+  const label = d.parentName && !d.restrictedParent ? rootName(d) + " / " + d.parentName : text;
   return (
     <button
       type="button"
@@ -241,7 +243,7 @@ export function Place({ d,inRow }: { d: DriveItem;inRow?:boolean }) {
         name={d.restrictedParent ? "lock" : d.parentName ? "folder" : d.space === "private" ? "lock" : d.sharedSpace ? "people" : "folder"}
         size={14}
       />
-      <span dir="auto">{text}</span>
+      <span dir="auto">{full ? label : text}</span>
     </button>
   );
 }
