@@ -232,6 +232,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "inbox":
     case "invitations":
     case "inviteUpdate":
+    case "spamInvitations":
     case "inviteDecision":
     case "inviteFolder":
     case "unblock":

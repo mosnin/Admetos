@@ -28,6 +28,8 @@ type Invitation = {
   accepted_by: string | null;
   accepted_org: string | null;
   accepted_at: number | null;
+  spam_at: number | null;
+  spam_by: string | null;
 };
 type Ask = {
   id: string;
@@ -159,12 +161,89 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
   if (!added?.meta.changes) throw new DriveError("conflict", "An invitation is active or the item moved. Check access before trying again.");
   return { id };
 }
+type SpamPage = InboxReplies["spamInvitations"];
+// This page deliberately omits target IDs, names, message text and previews.
+// It doesn't participate in inbox counts, notifications or approval prompts.
+async function spamInvitations(d: Drive, p: Person, context: FilesContext, before?: SpamPage["next"]): Promise<SpamPage> {
+  const verified = email(context);
+  if (!verified) return { items: [] };
+  const rows = await d.db
+    .prepare(
+      `SELECT a.id,a.sender_email,a.role,a.spam_at,
+      min(a.expires_at,a.spam_at+2592000000) AS until
+    FROM file_invitation a LEFT JOIN files_policy cfg ON a.org_id=cfg.org_id
+    WHERE a.state='pending' AND a.spam_at IS NOT NULL AND a.spam_by=?1 AND a.recipient_email=?2
+      AND (a.accepted_by IS NULL OR (a.accepted_by=?1 AND a.accepted_org=?3))
+      AND min(a.expires_at,a.spam_at+2592000000)>?4 AND coalesce(cfg.allow_external,1)=1
+      AND (a.role<>'editor' OR cfg.external_edits=1)
+      AND NOT EXISTS(SELECT 1 FROM file_block WHERE user_id=?1 AND sender_id=a.sender_id)
+      AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=a.org_id AND user_id=a.sender_id)
+      AND (a.spam_at,a.id)<(?5,?6) ORDER BY a.spam_at DESC,a.id DESC LIMIT 41`,
+    )
+    .bind(p.userId, verified, p.orgId, d.now(), before?.at ?? Number.MAX_SAFE_INTEGER, before?.id ?? "")
+    .all<{ id: string; sender_email: string; role: DriveRole; spam_at: number; until: number }>();
+  const last = rows.results[39];
+  return {
+    items: rows.results
+      .slice(0, 40)
+      .map((a) => ({ id: a.id, sender: a.sender_email, role: a.role, moved: iso(a.spam_at), until: iso(a.until) })),
+    ...(rows.results.length > 40 && last ? { next: { at: last.spam_at, id: last.id } } : {}),
+  };
+}
+
+async function quarantine(d: Drive, p: Person, ctx: FilesContext, a: Invitation, action: "spam" | "restore") {
+  const verified = address(ctx),
+    now = d.now(),
+    restore = action === "restore";
+  if (a.recipient_email !== verified || (a.accepted_by && (a.accepted_by !== p.userId || a.accepted_org !== p.orgId))) throw denied();
+  if (restore) {
+    if (a.spam_by !== p.userId || a.spam_at === null || a.spam_at + 30 * day <= now || a.state !== "pending") throw denied();
+    await checkExternal(d, a.org_id, a.role);
+    await enforce(d, null, a.org_id, a.target_id, ["external"]);
+  } else if (a.spam_by) throw denied();
+  // Switching back to pending drops guest access to every descendant,
+  // including reviews and unfinished guest writes. Retain any previous
+  // account binding so a recycled email cannot inherit the discussion.
+  const update = restore
+    ? `UPDATE file_invitation SET spam_by=NULL,spam_at=NULL,updated_at=?1
+       WHERE state='pending' AND spam_by=?2 AND spam_at IS NOT NULL AND spam_at+2592000000>?1
+       AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id=file_invitation.org_id AND user_id=file_invitation.sender_id)
+       AND NOT EXISTS (SELECT 1 FROM files_policy c WHERE c.org_id=file_invitation.org_id AND
+         (c.allow_external=0 OR (file_invitation.role='editor' AND c.external_edits=0)))
+       AND EXISTS(SELECT 1 FROM ${a.target_id.startsWith("fld_") ? "folder" : "file"} t
+         WHERE t.id=file_invitation.target_id AND t.org_id=file_invitation.org_id AND t.trashed_at IS NULL
+         ${a.target_id.startsWith("fld_") ? "" : "AND t.scan='clean'"})`
+    : `UPDATE file_invitation SET state='pending',accepted_at=NULL,spam_by=?2,spam_at=?1,updated_at=?1
+       WHERE state IN ('pending','accepted') AND spam_by IS NULL`;
+  const [changed] = await d.db.batch([
+    d.db
+      .prepare(
+        update +
+          ` AND id=?3 AND expires_at>?1 AND recipient_email=?4
+      AND (accepted_by IS NULL OR (accepted_by=?2 AND accepted_org=?5))
+      AND NOT EXISTS(SELECT 1 FROM file_block WHERE user_id=?2 AND sender_id=file_invitation.sender_id)`,
+      )
+      .bind(now, p.userId, a.id, verified, p.orgId),
+    auditStmt(
+      d,
+      p.orgId,
+      actorOf(p),
+      restore ? "invitation.restored" : "invitation.quarantined",
+      a.id,
+      {},
+      { when: "changes()=1", args: [] },
+    ),
+  ]);
+  if (!changed?.meta.changes) throw denied();
+  return null;
+}
+
 async function decide(
   d: Drive,
   p: Person,
   context: FilesContext,
   id: string,
-  action: "accept" | "decline" | "leave" | "revoke" | "block" | "report",
+  action: Extract<InboxCommand, {op:"inviteDecision"}>["action"],
 ) {
   const a = await find(d, id);
   const now = d.now();
@@ -180,6 +259,8 @@ async function decide(
   }
   if (a.accepted_by ? a.accepted_by !== p.userId : a.recipient_email !== address(context)) throw denied();
   if ((a.state !== "accepted" && a.state !== "pending") || a.expires_at <= now || p.userId === a.sender_id) throw denied();
+  if (a.spam_by && (a.spam_by !== p.userId || (a.accepted_org !== null && a.accepted_org !== p.orgId))) throw denied();
+  if (action === "spam" || action === "restore") return quarantine(d,p,context,a,action);
   if (action === "block" || action === "report") {
     await d.db.batch([
       d.db
@@ -206,14 +287,15 @@ async function decide(
       .run();
     return null;
   }
-  if (a.state !== "pending" || a.recipient_email !== address(context)) throw denied();
+  if (a.state !== "pending" || a.spam_by || a.recipient_email !== address(context)) throw denied();
   await checkExternal(d, a.org_id, a.role);
   await enforce(d,null,a.org_id,a.target_id,["external"]);
   const [accepted] = await d.db.batch([
     d.db
       .prepare(
         `UPDATE file_invitation SET accepted_by=?1,accepted_org=?2,accepted_at=?3,updated_at=?3,state='accepted'
-    WHERE id=?4 AND state='pending' AND expires_at>?3 AND recipient_email=?5
+    WHERE id=?4 AND state='pending' AND spam_by IS NULL AND expires_at>?3 AND recipient_email=?5
+    AND (accepted_by IS NULL OR (accepted_by=?1 AND accepted_org=?2))
     AND NOT EXISTS(SELECT 1 FROM file_block WHERE user_id=?1 AND sender_id=file_invitation.sender_id)
     AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=file_invitation.org_id AND user_id=file_invitation.sender_id)`,
       )
@@ -288,13 +370,15 @@ export async function inbox(d: Drive, p: Person, ctx: FilesContext): Promise<Fil
     d.db
       .prepare(
         `SELECT a.* FROM file_invitation a LEFT JOIN files_policy cfg ON a.org_id=cfg.org_id
-     WHERE ((a.state='pending' AND a.recipient_email=? AND a.sender_id<>?) OR (a.state='accepted' AND a.accepted_by=? AND a.accepted_org=?))
-     AND a.expires_at>? AND coalesce(cfg.allow_external,1)=1
-     AND NOT EXISTS(SELECT 1 FROM file_block WHERE user_id=? AND sender_id=a.sender_id)
+     WHERE ((a.state='pending' AND a.spam_by IS NULL AND a.recipient_email=?1 AND a.sender_id<>?2
+          AND (a.accepted_by IS NULL OR (a.accepted_by=?2 AND a.accepted_org=?3)))
+       OR (a.state='accepted' AND a.accepted_by=?2 AND a.accepted_org=?3))
+     AND a.expires_at>?4 AND coalesce(cfg.allow_external,1)=1
+     AND NOT EXISTS(SELECT 1 FROM file_block WHERE user_id=?2 AND sender_id=a.sender_id)
      AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=a.org_id AND user_id=a.sender_id)
      ORDER BY a.state DESC,a.updated_at DESC LIMIT 100`,
       )
-      .bind(verified ?? "", p.userId, p.userId, p.orgId, now, p.userId)
+      .bind(verified ?? "", p.userId, p.orgId, now)
       .all<Invitation>(),
     d.db
       .prepare("SELECT * FROM file_invitation WHERE sender_id=? AND org_id=? ORDER BY updated_at DESC LIMIT 100")
@@ -581,6 +665,8 @@ export async function handleInbox(d: Drive, p: Person, ctx: FilesContext, a: Inb
       if (!updated?.meta.changes) throw new DriveError("conflict","Review the current invitation before changing it.");
       return null;
     }
+    case "spamInvitations":
+      return spamInvitations(d,p,ctx,a.before);
     case "inviteDecision":
       return decide(d, p, ctx, a.id, a.action);
     case "unblock":

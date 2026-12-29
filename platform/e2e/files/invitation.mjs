@@ -79,7 +79,38 @@ try {
   const incoming = row(b, note);
   await incoming.getByText("Show message").click();
   await snap(b, "receive");
-  await doAndCheck(b, "inviteDecision", btn(incoming, "Accept"));
+  const quarantine = async (invitation, accepted) => {
+    await btn(invitation, "Spam or block").click();
+    const dialog = b.getByRole("dialog", { name: "Unwanted invitation" });
+    if (accepted) await dialog.getByText(/end your access/).waitFor();
+    await snap(b, accepted ? "quarantine-accepted" : "quarantine");
+    await btn(dialog, "Cancel").click();
+    await btn(invitation, "Spam or block").click();
+    await doAndCheck(b, "inviteDecision", btn(dialog, "Move to spam"));
+    await invitation.waitFor({ state: "hidden" });
+    await guest.request(path, undefined, 404);
+    const active = await guest.post("/actions", { op: "inbox" });
+    assert.equal(
+      active.incoming.some((item) => item.id === pending.id),
+      false,
+    );
+    await btn(b, "View spam").click();
+    const area = b.getByRole("region", { name: "Spam invitations" });
+    const first = area.locator("li").first();
+    await first.getByText("robin@example.test").waitFor();
+    assert.equal((await area.textContent()).includes(file.name), false);
+    assert.equal((await area.textContent()).includes(note), false);
+    assert.equal(await b.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await snap(b, "spam");
+    await doAndCheck(b, "inviteDecision", btn(first, "Restore to inbox"));
+    await btn(b, "Review invitations").click();
+    await btn(incoming, "Accept").waitFor();
+    await guest.request(path, undefined, 404);
+    await doAndCheck(b, "inviteDecision", btn(incoming, "Accept"));
+    await btn(row(b), "Open").waitFor();
+  };
+  await quarantine(incoming, false);
+  await quarantine(row(b), true);
   await btn(row(b), "Open").click();
   await b.getByLabel("Review note").fill("Check Q2");
   await btn(b, "Post note").click();
@@ -106,7 +137,7 @@ try {
   assert.deepEqual(problems, []);
   console.log(
     engine,
-    "verified personal account invitation, time-preserving update, guest review on phone, threaded reply, revoke, request and reduced role passed",
+    "verified personal account invitation, time-preserving update, quarantine before and after acceptance, guest review on phone, threaded reply, revoke, request and reduced role passed",
   );
 } catch (e) {
   for (const [p, name] of [

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import type { DriveCaller, DriveResult, FilesCommand, FilesReplies, DriveRole } from "@admetos/contracts";
 import { world, ADA, BOB, CAROL, ORG, OTHER_ORG, person, text } from "./harness.js";
-import { createFolder, writeFile, trash, moveFile } from "../src/drive.js";
+import { createFolder, writeFile, trash, moveFile, sweep } from "../src/drive.js";
 const owner: DriveCaller = { userId: ADA, orgId: ORG, role: "owner", personal: true };
 const bob: DriveCaller = { userId: BOB, orgId: OTHER_ORG, role: "owner", personal: false };
 const carol = { ...bob, userId: CAROL };
@@ -210,5 +210,131 @@ describe("requests and moderation", () => {
     await A({ op: "policy", value: editable });
     expect((await s.get(bob, file.id)).ok).toBe(false);
     expect((await B({ op: "inbox" })).incoming).toEqual([]);
+  });
+});
+
+describe("quarantined external invitations", () => {
+  const decision = (id: string, action: "accept" | "spam" | "decline" | "restore" | "report" | "revoke") => ({
+    op: "inviteDecision" as const,
+    id,
+    action,
+  });
+  it("masks pending invitations, excludes stale acceptance and restores only to review", async () => {
+    const { A, B, C, s, invite, file, clock, expiresAt, audit } = await setup();
+    const { id } = await invite();
+    await expect(C(decision(id, "spam"))).rejects.toThrow();
+    expect((await s.command(bob, decision(id, "spam"))).ok).toBe(false);
+    await B(decision(id, "spam"));
+    expect((await B({ op: "inbox" })).incoming).toEqual([]);
+    expect((await B({ op: "spamInvitations" })).items).toEqual([
+      { id, sender: emails[ADA], role: "viewer", moved: new Date(clock.t).toISOString(), until: expiresAt },
+    ]);
+    expect((await C({ op: "spamInvitations" })).items).toEqual([]);
+    expect(good(await s.command(bob, { op: "spamInvitations" }))).toEqual({ items: [] });
+    await expect(C(decision(id, "restore"))).rejects.toThrow();
+    await expect(B(decision(id, "accept"))).rejects.toThrow();
+    await expect(B(decision(id, "spam"))).rejects.toThrow();
+    await expect(invite()).rejects.toThrow();
+    expect((await A({ op: "invitations", id: file.id }))[0]!.state).toBe("pending");
+    await B(decision(id, "restore"));
+    expect((await B({ op: "spamInvitations" })).items).toEqual([]);
+    await expect(B(decision(id, "restore"))).rejects.toThrow();
+    expect((await B({ op: "inbox" })).incoming).toMatchObject([{ id, state: "pending", note: "Please review" }]);
+    expect((await s.get(bob, file.id)).ok).toBe(false);
+    await B(decision(id, "accept"));
+    expect((await s.get(bob, file.id)).ok).toBe(true);
+    expect(
+      audit()
+        .filter((a) => a.target === id)
+        .map((a) => a.action),
+    ).toEqual(["invitation.quarantined", "invitation.restored"]);
+  });
+  it("ends folder reads and comments and keeps the former recipient bound through a recovery", async () => {
+    const { A, B, s, file, folder, child, accept } = await setup();
+    const id = await accept("commenter", folder.id);
+    const post = { op: "review" as const, id, file: file.id, post: { version: file.versionId, body: "Not public" } };
+    await B(post);
+    await B(decision(id, "spam"));
+    expect((await B({ op: "inbox" })).conversations).toEqual([]);
+    expect((await A({ op: "inbox" })).conversations).toEqual([]);
+    expect((await s.get(bob, file.id)).ok).toBe(false);
+    expect((await s.content(bob, file.id, {})).ok).toBe(false);
+    await expect(B({ op: "inviteFolder", id, folder: child.id })).rejects.toThrow();
+    await expect(B(post)).rejects.toThrow();
+    const verified = { verifiedEmail: emails[BOB]! };
+    expect((await s.command({ ...bob, orgId: "org_else" }, decision(id, "restore"), verified)).ok).toBe(false);
+    await B(decision(id, "restore"));
+    const recycled = good(await s.command(carol, { op: "inbox" }, verified)) as FilesReplies["inbox"];
+    expect(recycled.incoming).toEqual([]);
+    expect((await s.command(carol, decision(id, "accept"), verified)).ok).toBe(false);
+    expect((await s.get(bob, file.id)).ok).toBe(false);
+    await B(decision(id, "accept"));
+    expect((await B({ op: "review", id, file: file.id })).items[0]?.body).toBe("Not public");
+  });
+  it("cancels a guest commit and releases its reservation", async () => {
+    const { A, B, s, accept, file, edit, usageRow } = await setup();
+    await A({ op: "policy", value: editable });
+    const id = await accept("editor");
+    const complete = await edit();
+    await B(decision(id, "spam"));
+    expect((await complete()).ok).toBe(false);
+    expect(usageRow()!.reserved_bytes).toBe(0);
+    expect(good(await s.get(owner, file.id)).version).toBe(1);
+  });
+  it.each(["revoke", "policy", "report", "decline", "expiration"])("does not revive access after %s", async (reason) => {
+    const { A, B, accept, clock, s, file } = await setup();
+    const id = await accept();
+    await B(decision(id, "spam"));
+    if (reason === "revoke") await A(decision(id, "revoke"));
+    if (reason === "policy") await A({ op: "policy", value: { ...editable, external: false } });
+    if (reason === "decline") await B(decision(id, "decline"));
+    if (reason === "expiration") clock.t += 3600000;
+    if (reason === "report") {
+      await B(decision(id, "report"));
+      expect((await B({ op: "inbox" })).blocked[0]?.reported).toBe(true);
+      await B({ op: "unblock", user: ADA });
+    }
+    await expect(B(decision(id, "restore"))).rejects.toThrow();
+    expect((await B({ op: "spamInvitations" })).items).toEqual([]);
+    expect((await s.get(bob, file.id)).ok).toBe(false);
+  });
+  it("honors the recovery window before and after a scheduled sweep", async () => {
+    const { A, B, file, clock, drive, raw } = await setup();
+    const day = 86400000;
+    const { id } = await A({
+      op: "invite",
+      role: "viewer",
+      id: file.id,
+      email: emails[BOB]!,
+      expiresAt: new Date(clock.t + 60 * day).toISOString(),
+      note: "",
+    });
+    await B(decision(id, "spam"));
+    expect((await B({ op: "spamInvitations" })).items[0]!.until).toBe(new Date(clock.t + 30 * day).toISOString());
+    clock.t += 30 * day;
+    await expect(B(decision(id, "restore"))).rejects.toThrow();
+    expect((await B({ op: "spamInvitations" })).items).toEqual([]);
+    await sweep(drive);
+    expect(raw.prepare("SELECT state,spam_at,spam_by FROM file_invitation WHERE id=?").get(id)).toEqual({
+      state: "declined",
+      spam_at: null,
+      spam_by: null,
+    });
+  });
+  it("pages equal timestamps without showing other accounts or duplicating entries", async () => {
+    const { B, clock, raw } = await setup();
+    const add = raw.prepare(
+      "INSERT INTO file_invitation (id,org_id,target_id,sender_id,sender_email,recipient_email,role,state,created_at,updated_at,expires_at,spam_by,spam_at) VALUES (?,?,?,?,?,?,'viewer','pending',?,?,?,?,?)",
+    );
+    for (let n = 0; n < 44; n++) {
+      const key = String(n).padStart(20, "0");
+      add.run("inv_" + key, ORG, "fil_" + key, ADA, emails[ADA]!, emails[BOB]!, clock.t, clock.t, clock.t + 5000, BOB, clock.t);
+    }
+    const first = await B({ op: "spamInvitations" });
+    expect(first.items).toHaveLength(40);
+    const second = await B({ op: "spamInvitations", before: first.next });
+    expect(second.items).toHaveLength(4);
+    expect(second.next).toBeUndefined();
+    expect(new Set([...first.items, ...second.items].map((r) => r.id)).size).toBe(44);
   });
 });

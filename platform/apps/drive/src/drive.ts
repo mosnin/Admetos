@@ -4528,6 +4528,9 @@ async function removeSearch(d: Drive, org: string, ids: string[]) {
 export async function sweep(d: Drive): Promise<{ aborted: number; finished: number; purged: number; previews: number }> {
   const now = d.now();
   await d.db.batch([
+    d.db.prepare(`UPDATE file_invitation SET state='declined',updated_at=?1 WHERE id IN
+     (SELECT id FROM file_invitation WHERE state='pending' AND spam_at IS NOT NULL
+       AND min(expires_at, spam_at+2592000000)<=?1 LIMIT 250)`).bind(now),
     d.db.prepare("DELETE FROM files_archive_part WHERE rowid IN (SELECT rowid FROM files_archive_part WHERE expires_at<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_selection WHERE id IN (SELECT id FROM files_selection WHERE expires<=? LIMIT 30)").bind(now),
     d.db.prepare(`DELETE FROM files_trash_job WHERE id IN (SELECT id FROM files_trash_job t

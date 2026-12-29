@@ -1,0 +1,61 @@
+.files-spam > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.files-spam > header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 620;
+}
+.files-spam > p {
+  max-width: 64ch;
+  margin: 8px 0;
+  color: var(--file-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.files-spam-options {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.files-spam-options p {
+  margin-bottom: 12px;
+}
+.files-spam-options fieldset {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.files-spam-options label {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  border-radius: 13px;
+  border: 1px solid hsl(var(--border));
+}
+.files-spam-options label:has(input:checked) {
+  background: hsl(var(--muted) / 0.65);
+  border-color: hsl(var(--primary));
+}
+.files-spam-options input {
+  margin: 4px 0 0;
+  flex: none;
+}
+.files-spam-options small {
+  display: block;
+  font-size: 13px;
+  margin-top: 3px;
+  color: hsl(var(--muted-foreground));
+}
+.files-spam-options strong {
+  font-weight: 600;
+}
+.files-spam-options [role="alert"],
+.files-spam [role="alert"] {
+  color: hsl(var(--destructive));
+}

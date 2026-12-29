@@ -1,9 +1,10 @@
 import { ExpiryField, useExpiry } from "./expiry-field";
 import { formatGrantTime } from "./access-time";
 import { useSearchParams } from "react-router";
+import { InvitationSafety, SpamList } from "./spam";
 import { Decision, RoleChoice, type Job } from "./access-decision";
 import { CommentAlerts, useCommentAlerts } from "./activity";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DriveRole, FilesInvite, FilesPolicy, SharedTarget } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
@@ -523,7 +524,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   const alerts=useCommentAlerts(!shared);
   const [params]=useSearchParams();
   const focus=params.get("activity");
-  const [page, choose] = useState<"records" | "comments" | "attention" | "reviews" | "sent" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="records"?"records":focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
+  const [page, choose] = useState<"records" | "comments" | "attention" | "reviews" | "sent" | "spam" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="spam"?"spam":focus==="records"?"records":focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -547,8 +548,24 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   };
   const browse = (d: SharedTarget) => (d.folder ? visit({ folder: d.id }) : open(d.id));
   const pending = data?.incoming.filter((a) => a.state === "pending") ?? [];
+  const tabs = useRef<HTMLDivElement>(null);
+  const [result, setResult] = useState<"spam" | "restore" | "report" | "block" | "decline">();
+  function changed(action: NonNullable<typeof result>) {
+    setResult(action);
+    inbox.reload();
+    commands.refresh();
+  }
+  useEffect(() => {
+    setResult(undefined);
+    if (shared) return;
+    const strip = tabs.current;
+    const selected = strip?.querySelector<HTMLElement>("button[aria-pressed=true]");
+    if (!strip || !selected) return;
+    const box = strip.getBoundingClientRect(), tab = selected.getBoundingClientRect();
+    if (tab.left < box.left || tab.right > box.right) strip.scrollLeft += (tab.left + tab.right - box.left - box.right) / 2;
+  }, [page, shared]);
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
-  if (shared && !accepted.length) return null;
+  if (shared && !accepted.length && !result) return null;
   const noWaiting = !records.count&&!alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
@@ -561,7 +578,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             <div className="flex flex-wrap items-center gap-2"><DigestOptions/>{manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}</div>
           </div>
           {focus==="expired"&&<p className="files-notice" role="status">That notification expired or belongs to another sign-in. You’re viewing your current inbox.</p>}
-          <div className="files-inbox-tabs">
+          <div className="files-inbox-tabs" ref={tabs}>
             <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>
               Needs attention
             </button>
@@ -584,6 +601,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             <button aria-pressed={page === "sent"} onClick={() => choose("sent")}>
               Sent
             </button>
+            <button aria-pressed={page === "spam"} onClick={() => choose("spam")}>Spam</button>
             <button aria-pressed={page === "blocked"} onClick={() => choose("blocked")}>
               Blocked
             </button>
@@ -604,6 +622,14 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
           {error}
         </p>
       )}
+      {result && <p className="files-notice" role="status">
+        {result === "spam" ? "Moved to spam." : result === "restore" ? "Restored to your inbox. Review it before accepting." :
+          result === "report" ? "Reported and blocked." : result === "block" ? "Sender blocked." : "Invitation deleted."}{" "}
+        {result === "spam" && (shared ? <a className="files-link" href="/files?view=inbox&activity=spam">View spam</a> :
+          <button className="files-link" onClick={() => choose("spam")}>View spam</button>)}
+        {result === "restore" && <button className="files-link" onClick={() => choose("attention")}>Review invitations</button>}
+      </p>}
+      {!shared && page === "spam" && data?.verified && <SpamList done={changed} />}
       {!shared && !personal && (page === "attention" || page === "handoffs") && <HandoffQueue incomingOnly={page === "attention"} />}
       {!shared&&(page==="comments"||page==="attention")&&<CommentAlerts alerts={alerts} compact={page==="attention"} showAll={()=>choose("comments")}/>}
       {!shared&&(page==="records"||page==="attention"&&!!records.count)&&<RecordQueue compact={page==="attention"}/>}
@@ -702,15 +728,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
                       <small>Accept to open in {workspace}. The original stays with the sender.</small>
                     </div>
                     <div className="files-inbox-buttons">
-                      <button
-                        className="files-link"
-                        onClick={() => run(() => client.files({ op: "inviteDecision", id: a.id, action: "report" }))}
-                      >
-                        Report and block
-                      </button>
-                      <Button size="sm" onClick={() => run(() => client.files({ op: "inviteDecision", id: a.id, action: "block" }))}>
-                        Block
-                      </Button>
+                      <InvitationSafety id={a.id} sender={a.email} done={changed} />
                       <Button size="sm" onClick={() => run(() => client.files({ op: "inviteDecision", id: a.id, action: "decline" }))}>
                         Decline
                       </Button>
@@ -751,12 +769,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
                       </p>
                     </div>
                     <div className="files-inbox-buttons">
-                      <button
-                        className="files-link"
-                        onClick={() => run(() => client.files({ op: "inviteDecision", id: a.id, action: "block" }))}
-                      >
-                        Block
-                      </button>
+                      <InvitationSafety id={a.id} sender={a.email} done={changed} accepted />
                       <Button size="sm" onClick={() => run(() => client.files({ op: "inviteDecision", id: a.id, action: "leave" }))}>
                         Leave
                       </Button>
