@@ -124,13 +124,14 @@ const adrs = [
   "docs/adr/0199-mcp-agent-requirements.md",
   "docs/adr/0200-mcp-agent-receipts.md",
   "docs/adr/0201-mcp-product-tickets.md",
+  "docs/adr/0202-mcp-python-tickets.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
   "docs/mcp.md", "docs/runbooks/mcp.md", "docs/runbooks/mcp-health.md", "docs/runbooks/mcp-targets.md", "docs/runbooks/mcp-release-evidence.md", "docs/testing/mcp.md", "docs/testing/mcp-evidence.md", "docs/testing/mcp-policy-service.md",
   "docs/specs/mcp-gateway.md", "docs/specs/mcp-local.md", "docs/specs/mcp-products.md", "docs/specs/mcp-ecosystem.md", "docs/specs/mcp-product-guide.md",
   "docs/specs/mcp-permissions.md", "docs/specs/mcp-workflows.md", "integrations/mcp/README.md", "integrations/mcp/stdio/README.md",
-  "packages/sdk/README.md", "apps/mcp/README.md", ...adrs,
+  "packages/sdk/README.md", "apps/mcp/README.md", "integrations/mcp/python/README.md", ...adrs,
 ];
 
 test("the operator, product and client guides point at actual repository files and sections", () => {
@@ -157,7 +158,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1105);
+  assert.ok(decisions.length >= 1117);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {

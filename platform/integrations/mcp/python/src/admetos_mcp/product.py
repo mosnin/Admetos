@@ -125,6 +125,8 @@ class Product:
             raise ValueError("Invalid server version or deadline")
         if not callable(keys) or not callable(authorize):
             raise TypeError("Both verification and domain authorization are required")
+        if any(t.read_ticket for t in catalog.tools.values()) and not callable(redeem):
+            raise TypeError("A ticket requirement needs a durable redemption store")
         self.catalog = catalog
         self._issuer = issuer
         self._keys = keys
@@ -234,6 +236,12 @@ class Product:
                     "content": [{"type": "text", "text": "Read unavailable."}],
                 },
             )
+
+        if read.read_ticket and (
+            auth.ticket is None
+            or (read.read_ticket == "fixed-single-use" and "fixedInput" not in auth.permit)
+        ):
+            return refuse()
 
         data = params.get("arguments", {})
         if type(data) is not dict or "com.admetos/if-match" in meta:

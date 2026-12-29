@@ -34,7 +34,7 @@ def build(
     notes: Notes,
     load_public_keys: Callable[[], Awaitable[dict[str, Any]]],
     *,
-    redeem: Callable[[str, int], Awaitable[bool]] | None = None,
+    redeem: Callable[[str, int], Awaitable[bool]],
 ) -> Product:
     async def lookup(actor: Principal, args: GetNote) -> Title:
         value = await notes.visible_title(actor.workspace, actor.id, args.note_id)
@@ -57,6 +57,7 @@ def build(
         description="Read one note title the current person can see.",
         scopes=("context:read",),
         principals=("person",),
+        read_ticket="fixed-single-use",
         arguments=GetNote,
         result=Title,
         execute=lookup,

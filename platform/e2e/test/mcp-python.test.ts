@@ -4,15 +4,17 @@ import { tmpdir } from "node:os";
 import { mkdtempSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
+import { createLocalJWKSet, decodeJwt, exportJWK, generateKeyPair, SignJWT, type JSONWebKeySet } from "jose";
 import { expect, it } from "vitest";
 import {
   CREDENTIAL_PREFIXES, MCP_AUDIENCE, MCP_ORIGIN, MCP_PILOT_READ_SCOPES, MCP_REVIEWED_ROUTES,
-  MCP_STATELESS_VERSION, mcpCallDigest, mcpDigest, nativeMcpName,
+  MCP_STATELESS_VERSION, mcpCallDigest, mcpDigest, mcpFixedReadProof, nativeMcpName,
 } from "@admetos/contracts";
-import { stageMcpProduct } from "@admetos/conformance";
-import { mintAgentToken } from "@admetos/sdk/auth";
-import { MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
+import { stageMcpProduct, verifyMcpReadRedemptions } from "@admetos/conformance";
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
+import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
+import { admetosVerifier, mintAgentReadToken, mintAgentToken, verifyAgentToken } from "@admetos/sdk/auth";
+import { MCP_READ_REDEMPTIONS_SQL, sqliteMcpReadRedemptions } from "@admetos/sdk/mcp";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
@@ -38,8 +40,13 @@ function asgi(data: Json) {
   return JSON.parse(proc.stdout);
 }
 
-it.skipIf(!python)("stages a Python ASGI product and executes signed person and agent reads", async () => {
-  const { auth, mcp, listing, scopes, protocol, prefixes } = asgi({});
+it.skipIf(!python).each([undefined, "fixed-single-use"] as const)(
+  "stages a Python ASGI product and executes signed person and agent reads (ticket minimum %s)", run, 90_000);
+
+async function run(guarded?: "fixed-single-use") {
+  const { auth, mcp, listing, scopes, protocol, prefixes } = asgi({ guarded });
+  expect(mcp.tools[0].readTicket).toBe(guarded);
+  expect(mcp.tools[1].readTicket).toBeUndefined();
   // Keep the signed parameter form identical across runtimes. Unicode
   // keys include a pair whose ordering differs in UTF-16 and UTF-8.
   const vectors = [null, true, false, "旅行", "é", "e\u0301", "a\nb", 0, -0, 1e-7, 1e-6, -1.25,
@@ -77,7 +84,7 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     }
     const local: typeof fetch = (url, init) => Promise.resolve(env.app.request(String(url), init));
     const subjects = { person: acme.owner.id, agent: agent.id };
-    const fixture = { issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary };
+    const fixture = { guarded, issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary };
     let reads = 0, lookups = 0, denials = 0, fixedCalls = 0;
     const exposed: { bits: string; names: string[] }[] = [];
     const service = { async fetch(request: Request) {
@@ -89,13 +96,22 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       expect(response.headers["cache-control"]).toBe("no-store");
       const jwt = decodeJwt(data.headers.authorization!.slice(7));
       if ((jwt.admetos_mcp as Json).fixedInput) {
-        expect(jwt.client_id).toBe("admetos-access-key");
+        if ("agent" in jwt) {
+          expect(guarded).toBe("fixed-single-use");
+          expect(jwt.app).toBe("govern");
+          expect(jwt.admetos_agent_input).toBe("once");
+          expect(jwt.admetos_agent_reads).toBeUndefined();
+        } else {
+          expect(jwt.client_id).toBe("admetos-access-key");
+          expect(jwt.admetos_agent_input).toBeUndefined();
+        }
         expect((jwt.admetos_mcp as Json).singleUse).toBe(true);
         const ticket = await mcpDigest(["admetos.mcp-read-ticket/v1", ISSUER, "notes", jwt.jti]);
         expect(db.prepare("select ticket, expires_at from admetos_mcp_read_redemptions").all())
-          .toEqual([{ ticket, expires_at: jwt.exp }]);
-        // New processes, both with the original primary and without a store.
-        for (const shared of [primary, undefined]) {
+          .toContainEqual({ ticket, expires_at: jwt.exp });
+        // Reopen the database in a fresh Python process. An unguarded
+        // deployment may also have replicas with no store at all.
+        for (const shared of guarded ? [primary] : [primary, undefined]) {
           const repeat = asgi({ ...fixture, request: data, primary: shared });
           expect(repeat.reads).toBe(0);
           expect(JSON.parse(repeat.body).result.isError).toBe(true);
@@ -106,6 +122,9 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       if (data.headers["mcp-method"] === "tools/list") {
         const view = jwt.admetos_mcp_selection as { bits: string };
         expect(view).toMatchObject({ v: 1, count: 2, catalog: expect.stringMatching(/^sha256:[a-f0-9]{64}$/) });
+        if (guarded) expect(view).toMatchObject({
+          catalog: await mcpDigest(["admetos.mcp-list/v2", "notes", [["note.get", guarded], ["owner_view", null]]]),
+        });
         const names = JSON.parse(response.body).result.tools.map((t: { name: string }) => t.name);
         exposed.push({ bits: view.bits, names });
       } else expect(jwt.admetos_mcp_selection).toBeUndefined();
@@ -125,11 +144,16 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       lookups += response.lookups;
       return new Response(response.body, { status: response.status, headers: response.headers });
     } };
+    const routes = productRoutes(MCP_REVIEWED_ROUTES, { MCP_PRODUCT_NOTES: service }, staged.candidate);
+    const bound: typeof fetch = async (url, init) => {
+      const req = new Request(url, init);
+      return gatewayRequest(req, ISSUER, async () => env.app.request(req));
+    };
     const gateway = createGateway({
       origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks: createLocalJWKSet(jwks) }),
       accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
-        fetch: local, requireAccessVersion: true }),
-      routes: productRoutes(MCP_REVIEWED_ROUTES, { MCP_PRODUCT_NOTES: service }, staged.candidate),
+        fetch: guarded ? bound : local, requireAccessVersion: true, privateSubjects: !!guarded, checkListing: routes.checkListing }),
+      routes,
       metadataCache: "credential", enterprise: true, policy: memoryPolicy(), operations: memoryOperations(),
       resolve: async () => { throw Error("No public resolution in the cross-language test"); },
       fetch: async () => { throw Error("No network in the cross-language test"); }, log: () => {},
@@ -157,6 +181,55 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
       return msg.result;
     }
     const name = nativeMcpName("notes", "note.get")!;
+    const fixedKey = () => issueFixedReads("acme", "admetos.read-list/v1 person\nnotes_note.get context:read\n",
+      async (path, fields) => (await acme.owner.browser.fetch(path, {
+        method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString(),
+      })).text(), 1, JSON.stringify({ "notes_note.get": { record: "visible" } }));
+    if (guarded) {
+      for (const token of [person, machine]) {
+        const names = (await rpc(token, "tools/list", {})).tools.map(t => t.name);
+        expect(names).not.toContain(name);
+        expect(names.includes("notes_owner_view")).toBe(token === person);
+      }
+      const record = "visible";
+      const readList = "admetos.read-list/v1 agent\nnotes_note.get context:read\n";
+      const readInputs = JSON.stringify({ "notes_note.get": { record } });
+      const issue = (oncePerTool?: true) => mintAgentReadToken({
+        issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
+        orgId: acme.id, agent, jwks: createLocalJWKSet(jwks), readList, readInputs, oncePerTool, fetch: local,
+      });
+      await expect(issue()).rejects.toThrow();
+      const run = (await issue(true)).access_token;
+      const api = createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "python", version: "1" },
+        fetch: async (input, init) => gateway.fetch(new Request(input, init)) });
+      for (const [token, kind] of [[run, "agent"], [await fixedKey(), "person"]] as const) {
+        const auth = () => ({ token, signal: AbortSignal.timeout(30_000) });
+        const prepared = await api.prepareReads({ ...auth(), names: ["notes_note.get"] });
+        expect(prepared.complete).toBe(true);
+        const submit = (record: string) => api.readPrepared({
+          ...auth(), prepared, reads: [{ name: "notes_note.get", arguments: { record } }],
+        });
+        const before = reads;
+        expect(await submit("other")).toMatchObject({ complete: false, outcomes: [{
+          state: "tool_error", reply: { result: { structuredContent: { error: { code: -32602 } } } },
+        }] });
+        expect(reads).toBe(before);
+        expect(await submit(record)).toMatchObject({
+          complete: true, outcomes: [{ state: "success", result: { structuredContent: { kind, title: "Sample · 旅行" } } }],
+        });
+        expect((await submit(record)).complete).toBe(false);
+        expect(reads).toBe(before + 1);
+      }
+      expect([fixedCalls, denials, reads]).toEqual([2, 2, 2]);
+      expect(db.prepare("select ticket from admetos_mcp_read_redemptions").all()).toHaveLength(2);
+      expect(exposed).toContainEqual({ bits: "AQ", names: ["note.get"] });
+      expect(exposed).toContainEqual({ bits: "Ag", names: ["owner_view"] });
+      if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_TICKETS " + JSON.stringify({
+        guarded, protocol, reads, lookups, signedLists: exposed.length, bindingDenials: denials,
+        credentials: ["agent", "person"], restarts: fixedCalls, weakHidden: 2, changed: 2, exhausted: 2,
+      }));
+      return;
+    }
     const read = (token: string, record: string) =>
       rpc(token, "tools/call", { name, arguments: { record, hint: 0.00125 } });
     for (const [token, kind] of [[person, "person"], [machine, "agent"]] as const) {
@@ -197,10 +270,7 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     expect(denials).toBe(2);
     expect(lookups).toBeGreaterThanOrEqual(7);
     fixture.current = true;
-    const fixed = await issueFixedReads("acme", "admetos.read-list/v1 person\nnotes_note.get context:read\n",
-      async (path, fields) => (await acme.owner.browser.fetch(path, {
-        method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString(),
-      })).text(), 1, JSON.stringify({ "notes_note.get": { record: "visible" } }));
+    const fixed = await fixedKey();
     const precise = await rpc(fixed, "tools/call", { name, arguments: { record: "visible" } });
     expect(precise.isError).not.toBe(true);
     expect(JSON.stringify(precise)).toContain("Sample · 旅行");
@@ -213,4 +283,107 @@ it.skipIf(!python)("stages a Python ASGI product and executes signed person and 
     rmSync(temp, { recursive: true, force: true });
     env.sqlite.close();
   }
+}
+
+// Both runtimes verify the same ephemeral ES256 credentials and complete
+// request. Only the ordered decision digest leaves this process in evidence.
+it.skipIf(!python)("agrees on signed product credentials, original arguments and current receipt", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("ES256");
+  const keys = { keys: [{ ...await exportJWK(publicKey), kid: "test", alg: "ES256", use: "sig" }] };
+  const verifier = { issuer: ISSUER, audience: "notes", jwks: createLocalJWKSet(keys) };
+  const person = admetosVerifier(verifier);
+  const url = "https://notes.example.com/mcp";
+  const authority = await mcpDigest("fixture"), destination = await mcpDigest(url);
+  const name = "note.get", receipt = "receipt-1";
+  const fixedInput = await mcpFixedReadProof("ab7adb95-14c3-416b-ad17-b19cb5879548", "notes", name, { record: "visible" });
+  const forms = await Promise.all(["visible", "changed"].map(async record => {
+    const params = { name, arguments: { record }, _meta: {
+      "io.modelcontextprotocol/protocolVersion": MCP_STATELESS_VERSION,
+      "io.modelcontextprotocol/clientCapabilities": {},
+      "io.modelcontextprotocol/clientInfo": { name: "admetos-mcp-gateway", version: "1.0.0" },
+    } };
+    return { params, request: await mcpCallDigest(params, receipt) };
+  }));
+  const orgBase = { id: "org_test", slug: "test", name: "Test" };
+  let observations = "";
+  for (const marker of [undefined, true, "once", 1, null]) {
+    const proofs = [];
+    let batch = "";
+    const iat = Math.floor(Date.now() / 1000);
+    for (let mask = 0; mask < 512; mask++) {
+      const bit = (n: number) => !!(mask & 2 ** n);
+      const machine = bit(0), key = bit(1), govern = bit(2), fixed = bit(3), once = bit(4);
+      const compact = bit(5), changed = bit(6), moved = bit(7), raw = bit(8);
+      const { request, params } = forms[Number(changed)]!;
+      const jwt = await new SignJWT({
+        iss: ISSUER, aud: "urn:admetos:app:notes", exp: iat + 60, iat, scope: "context:read",
+        sub: machine ? "agent:" + agent.id : "user_test", client_id: key ? "admetos-access-key" : "client",
+        app: govern ? "govern" : "other", jti: compact ? "Z".repeat(32) : "test-nonce",
+        org: { ...orgBase, role: machine ? "agent" : "member" }, ...(machine && { agent }),
+        admetos_agent_input: marker, ...(raw && { admetos_agent_reads: {} }),
+        admetos_mcp: { purpose: "call", v: 1, effect: "read", tool: name, authority, destination, request,
+          ...(fixed && { fixedInput }), ...(once && { singleUse: true }) },
+      }).setProtectedHeader({ typ: "at+jwt", kid: "test", alg: "ES256" }).sign(privateKey);
+      const actual = moved ? "receipt-2" : receipt;
+      proofs.push([jwt, params, actual]);
+      const mcpRequest = new Request(url, { method: "POST", headers: {
+        "content-type": "application/json", "mcp-method": "tools/call", "mcp-name": name,
+        "mcp-protocol-version": MCP_STATELESS_VERSION, "admetos-receipt-id": actual,
+      }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params }) });
+      const result = machine ? verifyAgentToken(jwt, { ...verifier, mcpRequest }) :
+        person.verifyAccessToken(jwt, [], mcpRequest);
+      const accepts = await result.then(() => true, () => false);
+      const allowed = !raw && !moved && (!once || compact) && (!fixed || !changed) && (
+        marker === undefined ? (!fixed && !once || !machine && key) :
+        (machine && !key && govern && fixed && marker === (once ? "once" : true))
+      );
+      if (allowed !== accepts) throw Error("Unexpected signed approval at " + (observations.length + mask));
+      batch += accepts ? "1" : "0";
+    }
+    const found = asgi({ issuer: ISSUER, jwks: keys, proofs });
+    expect(found).toBe(batch);
+    observations += batch;
+  }
+  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_POLICY " + JSON.stringify({
+    cases: observations.length, allowed: observations.split("1").length - 1, digest: await mcpDigest(observations),
+  }));
 }, 60_000);
+
+it.skipIf(!python)("denies every spent ticket across a rolling Node and Python deployment", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "admetos-shared-redemptions-"));
+  const primary = join(dir, "shared.sqlite");
+  const db = new DatabaseSync(primary);
+  const handles: DatabaseSync[] = [];
+  try {
+    db.exec(MCP_READ_REDEMPTIONS_SQL);
+    const records = () => db.prepare("select ticket, expires_at from admetos_mcp_read_redemptions")
+      .all() as { ticket: string; expires_at: number }[];
+    const open = () => {
+      const handle = new DatabaseSync(primary);
+      handles.push(handle);
+      return sqliteMcpReadRedemptions(handle);
+    };
+    const report = await verifyMcpReadRedemptions({ open });
+    expect(report).toEqual({
+      format: "admetos.mcp-read-redemptions/v1", ok: true, approved: false, contenders: 32, unique: 34, repeats: 65,
+    });
+    const spent = records();
+    expect(spent).toHaveLength(34);
+    const result = asgi({ primary, spent });
+    expect(result).toEqual({ report, denied: 34, schema: MCP_READ_REDEMPTIONS_SQL });
+    const after = records().filter(row => !spent.some(old => old.ticket === row.ticket));
+    expect(after).toHaveLength(34);
+    const fresh = open();
+    for (const row of after) expect(await fresh.redeem(row.ticket, row.expires_at)).toBe(false);
+    // Expiry must not be what prevented any duplicate.
+    expect(records()).toHaveLength(68);
+    expect(records().every(row => row.expires_at * 1000 > Date.now())).toBe(true);
+    if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_STORES " + JSON.stringify({
+      report, pythonDenied: result.denied, nodeDenied: after.length, rows: records().length,
+    }));
+  } finally {
+    for (const handle of handles) handle.close();
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 30_000);

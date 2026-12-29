@@ -10,6 +10,7 @@ from pydantic import Field
 
 from admetos_mcp import (
     PROTOCOL,
+    READ_REDEMPTIONS_SQL,
     READ_SCOPES,
     Access,
     Catalog,
@@ -19,8 +20,10 @@ from admetos_mcp import (
     Read,
     Record,
     sqlite_read_redemptions,
+    verify_read_redemptions,
 )
 from admetos_mcp._codec import CREDENTIAL_PREFIXES, digest
+from admetos_mcp.identity import verify
 
 
 class Lookup(Record):
@@ -34,6 +37,20 @@ class Label(Record):
 
 
 async def run(data):
+    if "spent" in data:
+        primary = Path(data["primary"])
+
+        async def connect(index):
+            return sqlite_read_redemptions(primary)
+
+        retries = await asyncio.gather(
+            *(sqlite_read_redemptions(primary)(row["ticket"], row["expires_at"]) for row in data["spent"])
+        )
+        return {
+            "report": await verify_read_redemptions(connect),
+            "denied": sum(v is False for v in retries),
+            "schema": READ_REDEMPTIONS_SQL,
+        }
     if "vectors" in data:
         return [digest({"method": "tools/call", **vector}) for vector in data["vectors"]]
     counts = {"lookups": 0, "reads": 0}
@@ -69,6 +86,7 @@ async def run(data):
                 scopes=("context:read",),
                 principals=principals,
                 person_roles=roles,
+                read_ticket=data.get("guarded") if name == "note.get" else None,
                 execute=lookup,
             )
             for name, principals, roles in (
@@ -77,6 +95,26 @@ async def run(data):
             )
         ],
     )
+    if "proofs" in data:
+        snapshot = PublicKeys(data["jwks"])
+
+        def approve(token, params, receipt):
+            try:
+                credential = verify(
+                    token,
+                    snapshot,
+                    data["issuer"],
+                    catalog.app,
+                    catalog.destination,
+                    catalog.names,
+                    catalog.namespace,
+                )
+                return credential.covers("tools/call", params, receipt)
+            except ValueError:
+                return False
+
+        return "".join("1" if approve(*case) else "0" for case in data["proofs"])
+
     if "request" not in data:
         return {
             "listing": catalog.listing,
@@ -93,7 +131,11 @@ async def run(data):
         return snapshot
 
     app = Product(
-        catalog, version="1.0.0", issuer=data["issuer"], keys=keys, authorize=authorize,
+        catalog,
+        version="1.0.0",
+        issuer=data["issuer"],
+        keys=keys,
+        authorize=authorize,
         redeem=sqlite_read_redemptions(Path(data["primary"])) if data.get("primary") else None,
     )
     request = data["request"]

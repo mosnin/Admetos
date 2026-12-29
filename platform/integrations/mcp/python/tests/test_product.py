@@ -27,6 +27,7 @@ from admetos_mcp import (
     Read,
     Record,
     sqlite_read_redemptions,
+    verify_read_redemptions,
 )
 from admetos_mcp._codec import PREFIX, REQUEST, digest, dumps, loads, safe_output
 
@@ -36,6 +37,12 @@ HOST = "notes.example.org"
 URL = f"https://{HOST}/mcp"
 SCOPE = "context:read"
 ORG = {"name": "Example", "id": "org_example", "slug": "example", "role": "member", "membershipVersion": 2}
+AGENT = {
+    "sub": "agent:agt_12345678",
+    "app": "govern",
+    "agent": {"id": "agt_12345678", "name": "Survey"},
+    "org": {"id": ORG["id"], "name": "Example", "slug": "example", "role": "agent"},
+}
 META = {PREFIX + "protocolVersion": PROTOCOL, PREFIX + "clientCapabilities": {}}
 SIGNER = ec.generate_private_key(ec.SECP256R1())
 PUBLIC = {
@@ -261,6 +268,63 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         await request(app, msg)
         self.assertEqual((len(self.calls), len(visits)), (1, 1))
 
+    async def test_redemption_fixture_contract_and_first_failure(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "shared.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript(READ_REDEMPTIONS_SQL)
+
+                async def connect(index):
+                    return sqlite_read_redemptions(path)
+
+                result = await verify_read_redemptions(connect)
+                self.assertEqual(
+                    result,
+                    {
+                        "format": "admetos.mcp-read-redemptions/v1",
+                        "ok": True,
+                        "approved": False,
+                        "contenders": 32,
+                        "unique": 34,
+                        "repeats": 65,
+                    },
+                )
+                sql = "select count(*) from admetos_mcp_read_redemptions"
+                self.assertEqual(db.execute(sql).fetchone(), (34,))
+
+        for defect in ["handles", "deadline", "race", "independent", "fresh-handle"]:
+            entries = set()
+
+            async def broken(index, defect=defect, entries=entries):
+                if defect == "handles":
+                    raise RuntimeError("private connection failure")
+
+                async def redeem(ticket, expires):
+                    now = int(time.time())
+                    if not now < expires <= now + 65:
+                        return 0 if defect == "deadline" else False
+                    if defect == "race":
+                        return True
+                    if defect == "independent" and entries:
+                        return False
+                    if defect == "fresh-handle" and index == 32:
+                        return True
+                    won = ticket not in entries
+                    entries.add(ticket)
+                    return won
+
+                return redeem
+
+            self.assertEqual(
+                await verify_read_redemptions(broken),
+                {
+                    "format": "admetos.mcp-read-redemptions/v1",
+                    "ok": False,
+                    "approved": False,
+                    "stage": defect,
+                },
+            )
+
     async def test_concurrent_single_use_primary_and_restart(self):
         msg = message()
         claims = {"client_id": "admetos-access-key", "jti": "fixture".ljust(32, "0")}
@@ -291,7 +355,8 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(FileNotFoundError):
                 sqlite_read_redemptions(path)
 
-    async def test_fixed_input_and_current_call_are_both_required(self):
+    @staticmethod
+    def fixed_call():
         meta = {
             **META,
             PREFIX + "clientInfo": {"name": "admetos-mcp-gateway", "version": "1.0.0"},
@@ -312,6 +377,12 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
                 ]
             ),
         }
+        return msg, proof
+
+    async def test_fixed_input_and_current_call_are_both_required(self):
+        msg, proof = self.fixed_call()
+        meta = msg["params"]["_meta"]
+        nonce = proof["nonce"]
         key = {"client_id": "admetos-access-key"}
 
         async def submit(wire=msg, expected=proof, client=key, receipt="decision-1", **kwargs):
@@ -365,6 +436,115 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((len(self.lookups), len(self.calls)), (0, 0))
         self.assertEqual(await submit(), 200)
         self.assertEqual((len(self.lookups), len(self.calls)), (1, 1))
+
+    async def test_agent_proof_matches_actor_input_and_usage(self):
+        msg, proof = self.fixed_call()
+        receipt = "decision-2"
+        extra = {"admetos-receipt-id": receipt}
+        fixed = {"fixedInput": proof}
+        metered = {**fixed, "singleUse": True}
+        agent = {**AGENT, "jti": "a" * 32}
+        approved = {**agent, "admetos_agent_input": True}
+        once = {**agent, "admetos_agent_input": "once"}
+        visits = []
+
+        async def claim(ticket, expires):
+            visits.append(ticket)
+            return visits.count(ticket) == 1
+
+        app = self.serve(self.catalog, redeem=claim)
+
+        async def submit(actor, permit, payload=msg):
+            token = sign(payload, claims=actor, permit=permit, receipt=receipt)
+            return await request(app, payload, signed=token, extra=extra)
+
+        for actor, permit in [
+            (agent, fixed),
+            (agent, metered),
+            (agent, {"singleUse": True}),
+            (approved, {}),
+            (approved, metered),
+            (once, fixed),
+            (once, {"singleUse": True}),
+            ({**once, "client_id": "admetos-access-key"}, metered),
+            ({**once, "jti": "bad_ticket"}, metered),
+            ({**approved, "app": "notes"}, fixed),
+            ({**approved, "admetos_agent_reads": {}}, fixed),
+            ({**approved, "admetos_agent_input": 1}, fixed),
+            ({**once, "admetos_agent_input": None}, metered),
+            ({"admetos_agent_input": True, "client_id": "admetos-access-key"}, fixed),
+            ({"admetos_agent_input": None}, {}),
+            ({"admetos_agent_reads": {}}, {}),
+        ]:
+            self.assertEqual((await submit(actor, permit))[0], 401)
+        changed = message(args={"record": "other"}, meta=msg["params"]["_meta"])
+        self.assertEqual((await submit(once, metered, changed))[0], 401)
+        listing = message("tools/list")
+        selection = {"v": 1, "catalog": self.catalog.namespace, "count": 1, "bits": "AQ"}
+        token = sign(listing, claims={**approved, "admetos_mcp_selection": selection})
+        self.assertEqual((await request(app, listing, signed=token))[0], 401)
+        self.assertFalse(self.lookups or visits or self.calls)
+        self.assertIn("structuredContent", (await submit(approved, fixed))[1]["result"])
+        self.assertFalse(visits)
+        self.assertIn("structuredContent", (await submit(once, metered))[1]["result"])
+        self.assertTrue((await submit(once, metered))[1]["result"]["isError"])
+        self.assertEqual(visits, [digest(["admetos.mcp-read-ticket/v1", ISSUER, APP, once["jti"]])] * 2)
+        self.assertEqual([actor.kind for actor, _ in self.calls], ["agent", "agent"])
+
+    async def test_ticket_minima_before_acl_and_committed_listing(self):
+        msg, proof = self.fixed_call()
+        receipt = "decision-3"
+        extra = {"admetos-receipt-id": receipt}
+        visits = []
+
+        async def claim(ticket, expires):
+            visits.append(ticket)
+            return True
+
+        for bad in [True, False, "", "once", [], "SINGLE-USE"]:
+            with self.assertRaises(ValueError):
+                self.define(read_ticket=bad)
+        self.assertEqual(self.catalog.namespace, digest(["admetos.mcp-list/v1", APP, ["get"]]))
+        self.assertNotIn("readTicket", self.read.declaration)
+
+        for requirement in ["single-use", "fixed-single-use"]:
+            guarded = self.define(read_ticket=requirement)
+            catalog = Catalog(APP, URL, [self.define(name="title"), guarded])
+            self.assertEqual(catalog.mcp["tools"][0]["readTicket"], requirement)
+            self.assertEqual(guarded.wire, self.read.wire)
+            self.assertEqual(
+                catalog.namespace,
+                digest(["admetos.mcp-list/v2", APP, [["get", requirement], ["title", None]]]),
+            )
+            for invalid in [None, True, {}]:
+                with self.assertRaises(TypeError):
+                    self.serve(catalog, redeem=invalid)
+            app = self.serve(catalog, redeem=claim)
+            listing = message("tools/list")
+            for version, code in [
+                (digest(["admetos.mcp-list/v1", APP, ["get", "title"]]), 401),
+                (catalog.namespace, 200),
+            ]:
+                selection = {"v": 1, "catalog": version, "count": 2, "bits": "AQ"}
+                token = sign(listing, claims={"admetos_mcp_selection": selection})
+                self.assertEqual((await request(app, listing, signed=token))[0], code)
+
+            for single, fixed in [(False, False), (False, True), (True, False), (True, True)]:
+                cap = {}
+                if fixed:
+                    cap["fixedInput"] = proof
+                if single:
+                    cap["singleUse"] = True
+                claims = {"client_id": "admetos-access-key", "jti": uuid4().hex}
+                token = sign(msg, claims=claims, receipt=receipt, permit=cap)
+                self.lookups.clear()
+                visits.clear()
+                self.calls.clear()
+                status, data = await request(app, msg, signed=token, extra=extra)
+                expected = int(single and (fixed or requirement == "single-use"))
+                self.assertEqual(status, 200)
+                self.assertEqual("structuredContent" in data["result"], bool(expected))
+                self.assertEqual((len(self.lookups), len(visits), len(self.calls)), (expected,) * 3)
 
     async def test_identity_scope_lifetime_and_purpose(self):
         msg = message()
@@ -470,12 +650,7 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         msg = message()
         self.assertEqual((await request(app, msg))[0], 400)
         self.assertFalse(self.lookups)
-        agent = {
-            "sub": "agent:agt_12345678",
-            "app": "govern",
-            "agent": {"id": "agt_12345678", "name": "Survey"},
-            "org": {"id": ORG["id"], "name": "Example", "slug": "example", "role": "agent"},
-        }
+        agent = AGENT
         self.assertEqual((await request(app, msg, signed=sign(msg, claims=agent)))[0], 200)
         self.assertEqual(self.calls[-1][0].kind, "agent")
         self.assertEqual(self.calls[-1][0].id, "agt_12345678")
@@ -636,16 +811,41 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
             async def visible_title(self, workspace, person, note):
                 return "Example" if await self.can_read(workspace, person, note) else None
 
-        app = example.build(Reader(), self.load)
-        for record in ["visible", "hidden"]:
-            msg = message(tool="get_note", args={"note_id": record})
-            status, reply = await request(app, msg)
-            self.assertEqual(status, 200)
-            if record == "visible":
-                self.assertEqual(reply["result"]["structuredContent"], {"title": "Example"})
-            else:
-                self.assertTrue(reply["result"]["isError"])
-        self.assertEqual(self.key_reads, 1)
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "notes.sqlite"
+            with closing(sqlite3.connect(path)) as db:
+                db.executescript(READ_REDEMPTIONS_SQL)
+                app = example.build(Reader(), self.load, redeem=sqlite_read_redemptions(path))
+                self.assertEqual(app.catalog.mcp["tools"][0]["readTicket"], "fixed-single-use")
+                meta = self.fixed_call()[0]["params"]["_meta"]
+                for record in ["visible", "hidden"]:
+                    args = {"note_id": record}
+                    msg = message(tool="get_note", args=args, meta=meta)
+                    self.assertTrue((await request(app, msg))[1]["result"]["isError"])
+                    nonce = str(uuid4())
+                    proof = {
+                        "v": 1,
+                        "app": APP,
+                        "nonce": nonce,
+                        "digest": digest(["admetos.fixed-read-input/v1", nonce, APP, "get_note", args]),
+                    }
+                    token = sign(
+                        msg,
+                        receipt="test-1",
+                        claims={"client_id": "admetos-access-key", "jti": uuid4().hex},
+                        permit={"fixedInput": proof, "singleUse": True},
+                    )
+                    delivery = {"signed": token, "extra": {"admetos-receipt-id": "test-1"}}
+                    status, reply = await request(app, msg, **delivery)
+                    self.assertEqual(status, 200)
+                    if record == "visible":
+                        self.assertEqual(reply["result"]["structuredContent"], {"title": "Example"})
+                    else:
+                        self.assertTrue(reply["result"]["isError"])
+                    self.assertTrue((await request(app, msg, **delivery))[1]["result"]["isError"])
+                sql = "select count(*) from admetos_mcp_read_redemptions"
+                self.assertEqual(db.execute(sql).fetchone(), (1,))
+                self.assertEqual(self.key_reads, 1)
 
     def test_keys_and_json_limits(self):
         self.assertFalse(safe_output(dumps({"key": "amk_" + "Q" * 40})))

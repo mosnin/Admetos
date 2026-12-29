@@ -4,7 +4,7 @@ import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Generic, TypeVar
+from typing import Any, Generic, Literal, TypeVar
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict
@@ -105,6 +105,7 @@ class Read(Generic[Input, Output]):
     result: type[Output]
     execute: Callable[[Principal, Input], Awaitable[Output | Mapping[str, Any]]]
     person_roles: tuple[str, ...] | None = None
+    read_ticket: Literal["single-use", "fixed-single-use"] | None = None
     _wire: bytes = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -121,6 +122,10 @@ class Read(Generic[Input, Output]):
             "person" not in self.principals or not _subset(self.person_roles, ROLES)
         ):
             raise ValueError("Invalid person roles")
+        if self.read_ticket is not None and (
+            type(self.read_ticket) is not str or self.read_ticket not in ("single-use", "fixed-single-use")
+        ):
+            raise ValueError("Invalid read ticket requirement")
         wire = dumps(
             {
                 "name": self.name,
@@ -154,7 +159,13 @@ class Read(Generic[Input, Output]):
         access = {"scopes": list(self.scopes), "principals": list(self.principals)}
         if self.person_roles is not None:
             access["personRoles"] = list(self.person_roles)
-        return {"name": self.name, "effect": "read", "output": "untrusted", "access": access}
+        return {
+            "name": self.name,
+            "effect": "read",
+            "output": "untrusted",
+            "access": access,
+            **({"readTicket": self.read_ticket} if self.read_ticket else {}),
+        }
 
     @property
     def wire(self) -> dict[str, Any]:
@@ -216,7 +227,12 @@ class Catalog:
         object.__setattr__(self, "path", path)
         object.__setattr__(self, "destination", digest(url))
         object.__setattr__(self, "names", tuple(ordered))
-        object.__setattr__(self, "namespace", digest(["admetos.mcp-list/v1", app, list(ordered)]))
+        if any(t.read_ticket for t in ordered.values()):
+            policies = [[name, t.read_ticket] for name, t in ordered.items()]
+            namespace = digest(["admetos.mcp-list/v2", app, policies])
+        else:
+            namespace = digest(["admetos.mcp-list/v1", app, list(ordered)])
+        object.__setattr__(self, "namespace", namespace)
 
     @property
     def listing(self) -> dict[str, Any]:

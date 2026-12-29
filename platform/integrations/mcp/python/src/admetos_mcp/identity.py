@@ -303,7 +303,7 @@ def verify(
     claims = keys.decode(token, issuer, app)
     org, sub = claims["org"], claims["sub"]
     if (
-        {"act", "cnf"}.intersection(claims)
+        {"act", "cnf", "admetos_agent_reads"}.intersection(claims)
         or not _text(sub)
         or not _text(claims["client_id"])
         or not _text(claims["jti"], 8)
@@ -353,6 +353,21 @@ def verify(
         or not _HASH.fullmatch(permit["authority"])
     ):
         raise ValueError("Invalid permit")
+    # Accounts exchanges a Govern run for a product-bound proof. A marker
+    # must match both the principal and the signed permit in either direction.
+    key = claims["client_id"] == "admetos-access-key"
+    if "admetos_agent_input" in claims:
+        marker = claims["admetos_agent_input"]
+        if (
+            kind != "agent"
+            or key
+            or claims["app"] != "govern"
+            or "fixedInput" not in permit
+            or (marker != "once" if "singleUse" in permit else marker is not True)
+        ):
+            raise ValueError("Invalid agent read approval")
+    elif ("fixedInput" in permit or "singleUse" in permit) and (kind != "person" or not key):
+        raise ValueError("Invalid key read approval")
     ticket = None
     if permit["purpose"] == "list" and set(permit) == base:
         lifetime = 300
@@ -365,20 +380,13 @@ def verify(
     ):
         lifetime = 60
         if "singleUse" in permit:
-            if (
-                permit["singleUse"] is not True
-                or kind != "person"
-                or claims["client_id"] != "admetos-access-key"
-                or not re.fullmatch(r"[a-zA-Z0-9]{32}", claims["jti"])
-            ):
+            if permit["singleUse"] is not True or not re.fullmatch(r"[a-zA-Z0-9]{32}", claims["jti"]):
                 raise ValueError("Invalid read grant")
             ticket = digest(["admetos.mcp-read-ticket/v1", issuer, app, claims["jti"]])
         if "fixedInput" in permit:
             proof = permit["fixedInput"]
             if (
-                kind != "person"
-                or claims["client_id"] != "admetos-access-key"
-                or type(proof) is not dict
+                type(proof) is not dict
                 or set(proof) != {"v", "app", "nonce", "digest"}
                 or type(proof["v"]) is not int
                 or proof["v"] != 1

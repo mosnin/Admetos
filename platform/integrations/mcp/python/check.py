@@ -22,7 +22,15 @@ PLATFORM = HERE.parents[2]
 # Match Flit's default timestamp for generated metadata. Source mtimes
 # and local build paths must not change the distributed bytes.
 EPOCH = "1451606400"
-MODULES = ("__init__.py", "_codec.py", "catalog.py", "identity.py", "product.py", "redemptions.py", "py.typed")
+MODULES = (
+    "__init__.py",
+    "_codec.py",
+    "catalog.py",
+    "identity.py",
+    "product.py",
+    "redemptions.py",
+    "py.typed",
+)
 
 
 def verify_wheel(wheel: Path) -> None:

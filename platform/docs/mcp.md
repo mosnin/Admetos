@@ -232,6 +232,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1061–D1078](adr/0199-mcp-agent-requirements.md) | How do workspace and individual agent requirements combine? | [Controls](specs/mcp-permissions.md#require-a-credential-for-one-agent) and [checks](testing/mcp-evidence.md#named-agent-requirements) |
 | [D1079–D1088](adr/0200-mcp-agent-receipts.md) | Do the two saved revisions require the expected credential? | [Offline review](specs/mcp-permissions.md#check-an-agent-and-its-workspace) and [checks](testing/mcp-evidence.md#agent-receipt-pairs) |
 | [D1089–D1105](adr/0201-mcp-product-tickets.md) | Can the product require single use and exact arguments for individual reads? | [Product choices](specs/mcp-product-guide.md#require-read-tickets), [users](specs/mcp-permissions.md#when-a-product-requires-a-ticket) and [checks](testing/mcp-evidence.md#product-ticket-minimum) |
+| [D1106–D1117](adr/0202-mcp-python-tickets.md) | How do Python products verify Govern reads, ticket minima and mixed deployments? | [ASGI setup](../integrations/mcp/python/README.md#ticket-requirements) and [signed cases](testing/mcp-evidence.md#python-ticket-checks) |
 
 ## Limits that affect a rollout
 

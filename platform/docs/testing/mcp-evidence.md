@@ -1896,3 +1896,28 @@ The [replica exercise](../../e2e/test/mcp-ticket-fixture.ts) uses a local issuer
 | 12 | 12 | 36 | 72 | 12 | 12 | 12 | 36 |
 
 All keys refused a subsequent request with HTTP 401 after exhaustion. The test also refused three weaker key proposals and an invalid input name before dispatch. Each issued ticket produced one committed row. Query entry counts were twice the product count, since delivery and late withdrawal reach the query while a lost acknowledgment does not. This uses independent connections in the same local process. Validate production failover, replica consistency, permissions, alarms and disaster recovery with the actual provider.
+
+## Python ticket checks
+
+[ADR 0202](../adr/0202-mcp-python-tickets.md) extends the [ASGI profile](../../integrations/mcp/python/README.md#ticket-requirements). The rc4 wheel's two clean builds produced the same SHA-256, `687429e34540154401af59d9562fde5db665d36f474314abbac77d38f384b04d`. Twenty [Python tests](../../integrations/mcp/python/tests/test_product.py) and four [cross-runtime tests](../../e2e/test/mcp-python.test.ts) per pairing passed with CPython 3.11.18 and Node 22.24.0, CPython 3.12.14 and Node 24.22.3, and CPython 3.13.5 and Node 24.22.3. Rebuild and check the exact wheel using [these steps](mcp.md#python-product-reads).
+
+The synthetic Accounts fixture signed delegations for a two-read Notes service. Only one read required `fixed-single-use`. An ordinary person key saw its unguarded sibling. A general agent saw neither. Accounts refused to issue the exact agent run without a ticket. A reviewed person key and Govern run each returned the approved title once. Changing the argument, changing the receipt, retrying in a new interpreter or retrying after exhaustion never returned a second title. The test checks list namespace v2 and both bits for this mixed service. The unguarded fixture retained its original behavior.
+
+### Signed approval cases
+
+The two product verifiers processed identical ephemeral ES256 credentials. Vary nine binary fields in ascending bit order, from the least significant bit. The fields are agent, key client, Govern, fixed input, single use, compact ticket id, different argument with a matching current digest, changed receipt and misplaced raw grant. Repeat for an absent marker, `true`, `"once"`, the number `1` and `null`. For these 2,560 cases the ordered bit string of verifier decisions had `mcpDigest` value `sha256:4315f2e75ddef71d69c803dd73291db7d7dbf432006b41aca0b1a8b048e7461a`. Only 45 combinations passed credential verification. They still require product authorization.
+
+| Accepted class with a matching receipt and no raw grant | Cases |
+| --- | ---: |
+| Ordinary caller with neither proof nor ticket | 32 |
+| Person key, fixed input only | 4 |
+| Person key, single use only | 4 |
+| Person key, both | 2 |
+| Govern agent, exact input with the Boolean marker | 2 |
+| Govern agent, exact input and ticket with the once marker | 1 |
+
+The classes are disjoint. For example, the last row fixes every field. The previous row leaves only the compact id bit free. An independent finite enumeration over these classes matched every decision. Each of the ten fields distinguishes at least one allowed case from a refusal. This result is specific to the stated variations.
+
+### Shared primary
+
+[Both store fixtures](../specs/mcp-product-guide.md#require-read-tickets) checked the same SQLite schema on a disposable primary. Each admitted one of 32 commitments to a common ticket, admitted 32 distinct tickets, then wrote a final ticket on a fresh handle. Every one of the 65 duplicate attempts per check failed. Python refused all 34 prior Node claims. A new Node handle refused all 34 Python claims. All 68 records were still live. The Python fixture separately detected bad handle creation, incorrect deadline handling, duplicate acceptance, lost independence and forgotten history. These tests exercise local commit visibility. They do not establish production durability, crash recovery or authorization for a real tenant.

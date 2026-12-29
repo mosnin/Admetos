@@ -498,7 +498,7 @@ After the change is authorized, promote only the reviewed candidates that differ
 
 ### Require read tickets
 
-Choose the minimum separately for each read when authoring a product manifest. Apply it to a stateless product with explicit access for every tool. A protected tool must qualify for an [exact read list](mcp-permissions.md#prepare-a-read-list) for every listed principal. A name that returns a credential, exposes a secret, needs payment or changes state cannot enter this class.
+Choose the minimum separately for each read when authoring a product manifest. In [Python](../../integrations/mcp/python/README.md#ticket-requirements), `Read(read_ticket="fixed-single-use", ...)` exports `readTicket` on the declaration. Supply `redeem` at service construction and test `verify_read_redemptions` against a disposable primary with the same privileges as the planned service. Apply it to a stateless product with explicit access for every tool. A protected tool must qualify for an [exact read list](mcp-permissions.md#prepare-a-read-list) for every listed principal. A name that returns a credential, exposes a secret, needs payment or changes state cannot enter this class.
 
 ```json
 {
