@@ -24,6 +24,8 @@ Run `verifyMcpPilotIsolation` with the same shape plus an `other` observation pe
 
 For a product with existing account and workspace IDs, run `admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot`. The [local adapter](../../docs/specs/mcp-local.md) includes an empty SQLite schema, two-tenant tests, signed discovery and a record query that checks the current grant revision. Use Node 22.13+ for the example and the matching packed packages. Install them inside the new directory and run `npm test`, then `npm run mcp:export -- review-1`.
 
+For a private D1 service, use `admetos-conformance --init-mcp-worker notebooks --origin https://notebooks.example.org --issuer https://accounts.example.org --out private-pilot`. The project includes one person read with fixed arguments and a one-use ticket. Use a new directory and Node 22.13+. Inspect the generated README, run its private tests and export a separate review. Product grant writers, a real database identifier and installation require an owner. From the matching platform checkout run `pnpm mcp:verify:worker-starter` to compile the sample and exercise three local isolates.
+
 Existing manifests can use a local worksheet. The equivalent APIs are `planMcpAdoption(manifest)`, `resumeMcpAdoption(plan, manifest?)` and `prepareMcpAdoption(manifest, plan, listing)`.
 
 ```sh

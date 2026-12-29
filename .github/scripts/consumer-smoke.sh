@@ -210,6 +210,11 @@ then
   node --test local-pilot/product.test.mjs
   node local-pilot/export.mjs local-review
   npx --no-install admetos-conformance --mcp local-review/admetos.app.json --listing local-review/tools-list.json
+  npx --no-install admetos-conformance --init-mcp-worker notebooks --origin https://notebooks.example.org \
+    --issuer https://accounts.example.org --out private-pilot
+  node --test private-pilot/product.test.mjs
+  node private-pilot/export.mjs private-review
+  npx --no-install admetos-conformance --mcp private-review/admetos.app.json --listing private-review/tools-list.json
 fi
 node starter/export.mjs starter/review-1
 npx --no-install admetos-conformance --mcp starter/review-1/admetos.app.json --listing starter/review-1/tools-list.json

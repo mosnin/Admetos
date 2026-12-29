@@ -20,6 +20,8 @@ A host label, agent skill, display name or schema is never access control. Keep 
 
 ## 2. Generate a project or use an existing service
 
+For a private Worker backed by D1, follow [Add one private read on a Worker](mcp-worker-starter.md). This example starts with a person, a specific record, fixed arguments and one ticket. Test the Worker and its migrations locally with `pnpm mcp:verify:worker-starter`.
+
 For Python services, use the [ASGI read adapter](../../integrations/mcp/python/README.md) and [Notes example](../../integrations/mcp/python/examples/notes.py). It supports the eleven [pilot read scopes](../../packages/contracts/src/mcp-read-list.ts). Export `product.catalog.mcp`, merge `product.catalog.auth` with the complete product settings, and review `product.catalog.listing` alongside the manifest. Run `pnpm mcp:check:python` on the installed wheel. Continue with [the authority diff](#5-produce-an-authority-diff) and deployment review. No route may proxy a common desktop account.
 
 Use a matching set of `@admetos/contracts`, `@admetos/sdk` and `@admetos/conformance`. For this release candidate install trusted local tarballs or use a registry where the operator has published the matching versions. The generated starter supports Node.js 20 or later. The platform test workspace uses Node.js 24 and pnpm 10.28.0.

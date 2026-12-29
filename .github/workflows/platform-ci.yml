@@ -69,6 +69,10 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: node apps/mcp/test/local/check.mjs
+      - name: Check the generated private read Worker with local D1
+        env:
+          WRANGLER_SEND_METRICS: "false"
+        run: pnpm mcp:verify:worker-starter
       - name: Exercise both gateway instances and the local product Workers
         env:
           WRANGLER_SEND_METRICS: "false"

@@ -23,7 +23,8 @@ export async function createReadNetwork() {
     const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
     const acme = await org(env, "acme");
     const browser = acme.member.browser;
-    const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
+    const publicKeys = await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet;
+    const jwks = createLocalJWKSet(publicKeys);
     const services: Record<string, { fetch(req: Request): Promise<Response> }> = {};
     const listings: { app: string; names: string[]; selected: string[]; scopes: string[] }[] = [];
     const calls: string[] = [];
@@ -36,7 +37,8 @@ export async function createReadNetwork() {
       clientId: MCP_ACCESS_KEY_CLIENT, membershipVersion: version?.version ?? null, jwks,
     });
     let issued = false;
-    async function add(catalog: McpCatalog, service: { fetch(req: Request): Promise<Response> }) {
+    async function add(catalog: Omit<McpCatalog, "tools"> & { tools: readonly Pick<McpCatalog["tools"][number], "wire">[] },
+      service: { fetch(req: Request): Promise<Response> }) {
       const { appId: app, mcp: { url, tools } } = catalog;
       if (issued || !tools.every(isMcpPilotRead) || services[mcpServiceRoute(app, url).binding]) {
         throw Error("Use separate local read products before issuing a key");
@@ -121,7 +123,7 @@ export async function createReadNetwork() {
         },
       };
     }
-    return { identity, calls, listings, add, propose, issue, close: () => env.sqlite.close() };
+    return { identity, publicKeys, calls, listings, add, propose, issue, close: () => env.sqlite.close() };
   } catch (error) {
     env.sqlite.close();
     throw error;

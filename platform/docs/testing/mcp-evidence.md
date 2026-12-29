@@ -2093,3 +2093,18 @@ In each run one product withheld the attempted read after withdrawal. A second, 
 Independent review enumerated 79 distinct feasible combinations of added products, groups, built-in reads, credentials and preparations on one or two member keys. Every size attained the bounds in the [grouping argument](mcp-workspace.md#why-these-groups). Seven and eight additions each took 32 SDK requests after splitting four groups evenly, down from 33. Total SDK calls across the twelve sizes were 361. This counts the named client in the harness, excluding browser submissions, the independent native listing and downstream traffic.
 
 A private repeat with the reviewed source portions for twelve independent services used synthetic records, the packed SDK and both alternative product sets in separate runs. Each run reached all twenty handlers, including thirteen independent record query entries. Each matched the twelve-addition row. The public sweep uses fixture services and requires no external source. Neither run changed a production grant or checked a live deployment. Test policy, vendor responses, account state, product boundaries and durable storage still need validation in each target.
+
+## Private Worker starter
+
+29 December 2026. `pnpm mcp:verify:local` passed four scaffold and generated-product checks, including the shared 32,768-case SQLite authorization table, 16 accepted configurations, and five tests in the generated D1 project. Signed isolation in the D1 example used three person roles, two tenants, one visible record ID and one hidden ID. It recorded 15 executions and 18 denials, including weaker credentials and repeated tickets. [The package smoke test](../../../.github/scripts/consumer-smoke.sh) also created the project and verified its exported manifest and listing from the packed dependencies.
+
+`pnpm mcp:verify:worker-starter` compiled the [Worker starter](../specs/mcp-worker-starter.md) with the local Wrangler compiler. The [fixture](../../e2e/test/mcp-worker-starter.test.ts) shared one local D1 primary across two simultaneous workers and a third fresh worker. It tested the following transitions with local Accounts, signed credentials and the gateway.
+
+| Record access at call | Issuer debits | Product redemptions | Results across simultaneous copies |
+| --- | ---: | ---: | ---: |
+| Authorized | 1 | 1 | 1 |
+| Record grant removed | 1 | 0 | 0 |
+| Link withdrawn during redemption | 1 | 1 | 0 |
+| Restored under new authority | 1 | 1 | 1 |
+
+The still-unspent part of the key could no longer list the read after a membership mismatch. Revocation ended the connection. The third isolate rejected both tested spent tickets, including the one withheld after withdrawal. Each isolate fetched the local public signing keys once. No unexpected outbound destination was observed. These results cover a local emulator, synthetic access records and a fixed example. They give no production latency or recovery guarantee.

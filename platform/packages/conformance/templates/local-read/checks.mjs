@@ -103,15 +103,15 @@ test("the record query rechecks current permission, revision, actor and role aft
   const { workspaceId, actorId, grantId, revision, role } = link;
   const ctx = { workspaceId, actorId, grantId, revision, role, kind: "person", signal, tool: "get_record" };
   const input = { id: "one" };
-  assert.equal(store.authorize(ctx, input), true);
+  assert.equal(await store.authorize(ctx, input), true);
   assert.equal((await store.query(ctx, input)).value.title, "Here");
   for (const change of [
     { workspaceId: "workspace-1" }, { actorId: "local-agent" }, { grantId: "grant-person1" },
     { kind: "agent" }, { revision: "4" },
   ]) assert.equal(await store.query({ ...ctx, ...change }, input), null);
-  assert.equal(store.authorize(ctx, { id: "admin" }), true);
+  assert.equal(await store.authorize(ctx, { id: "admin" }), true);
   assert.equal(await store.query({ ...ctx, role: "member" }, { id: "admin" }), null);
-  assert.equal(store.authorize(ctx, { id: "hidden" }), false);
+  assert.equal(await store.authorize(ctx, { id: "hidden" }), false);
   assert.equal(await store.query(ctx, { id: "hidden" }), null);
   const remove = db.prepare("DELETE FROM record_access WHERE grant_id = ? AND record_id = 'one'");
   remove.run(grantId);
@@ -121,7 +121,7 @@ test("the record query rechecks current permission, revision, actor and role aft
   const current = await store.lookup(key, signal);
   assert.equal(Number(current.revision), Number(revision) + 2);
   const renewed = { ...ctx, revision: current.revision };
-  assert.equal(store.authorize(renewed, input), true);
+  assert.equal(await store.authorize(renewed, input), true);
   db.prepare("UPDATE local_links SET get_record = 0, revision = revision + 1 WHERE grant_id = ?").run(grantId);
   assert.equal(await store.query(renewed, input), null);
   assert.equal(await store.lookup(key, signal), null);
@@ -195,7 +195,7 @@ test("all finite link, role and record combinations agree before and during the 
         const record = id === "one" || (id === "admin" && ["admin", "owner"].includes(role));
         const expected = active && enabled && access && identity && roles.includes(role) &&
           revision === current && tool === "get_record" && record;
-        const admitted = store.authorize(context, { id });
+        const admitted = await store.authorize(context, { id });
         const reply = await store.query(context, { id });
         if (admitted !== expected || (reply !== null) !== expected) assert.fail("Decision mismatch at " + checks);
         if (reply) {

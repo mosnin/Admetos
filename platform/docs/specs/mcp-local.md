@@ -4,6 +4,8 @@ Use this guide when a product already has its own workspace, actor identities, r
 
 ## Run the reference product
 
+The [D1 starter](mcp-worker-starter.md) shares this record query and adds a pinned issuer, private Worker and ticket ledger. Use `--init-mcp-local` below for a Node SQLite project.
+
 With the [matching packages](../../packages/conformance/README.md) available and Node 22.13 or later, use a new directory.
 
 ```sh

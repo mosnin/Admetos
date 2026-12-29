@@ -309,6 +309,7 @@ const areas = new Map([
   ["0209", "Reserve every group ticket"],
   ["0210", "Recheck pooled key access at debit"],
   ["0211", "Mixed workspace rehearsal"],
+  ["0212", "Private read Worker"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

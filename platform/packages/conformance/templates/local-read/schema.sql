@@ -1,7 +1,5 @@
 -- Disposable example schema for an existing product. No default grants.
 -- Apply only to a fresh test database. SQLite 3.37+ with foreign keys on.
-PRAGMA foreign_keys = ON;
-PRAGMA recursive_triggers = ON;
 
 -- Bind one remote tenant to exactly one local workspace. A verified
 -- account in that workspace maps to one local actor, even across clients.
