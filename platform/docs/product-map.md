@@ -21,7 +21,7 @@ One Admetos account opens every product, the way one Google account opens Gmail,
 | Revenue | Scalar | The CRM: people, companies, deals | Everest's people, deals and leads; Company OS's Sales app; Glove's and Callix's lead lists |
 | | Everest | The desk: everything customers send, answered by people and agents | Company OS's Help desk; TellMe-powered intake |
 | | TellMe | Forms that interview people | Everest's intake forms |
-| | Glove | AI-run live product demos | |
+| | Glove | AI product demos, consented sales callbacks and support for the product | Embedded and internal support from Agent Support. Scalar keeps pipeline ownership. |
 | | Marketer | Make, publish and prove marketing | Callix (revenue proof), Everest's marketing area |
 | Build software | Symbolic | The control plane for software built by coding agents | GunkHub, Overkill Setup, Onboarding OS |
 | | Poggle | The memory coding agents share | runs on Stored's engine; Handoff reads it |
@@ -38,7 +38,7 @@ Nine universal kinds and seven relations (`packages/contracts/src/objects.ts`, A
 | person | Scalar (people outside the org). Members of the org are Accounts identities, not records | Everest (conversation participant, `same_as` Scalar), TellMe (respondent), Glove (attendee) |
 | agent | Govern | Cadre (bot profile), Operate (agent profile), Podium (seated agent), all keyed by the Govern agent id (ADR 0003) |
 | work | Operate | Symbolic (issue, gate criterion), Scalar (deal), Everest (follow-up), Cadre (routine), any app's approval request |
-| document | Company OS (the company record), Stored (memory) | Operate (page), Marketer (article, post), TellMe (submission record), Podium (call notes) |
+| document | Company OS (the company record), Stored (memory) | Operate (page), Marketer (article, post), TellMe (submission record), Podium (call notes), Glove (demo flow) |
 | thread | Podium (internal), Everest (customer conversation) | TellMe (form session), Scalar (email thread), Cadre (bot conversation) |
 | message | owner of its thread | |
 | meeting | Podium | Glove (demo session), Everest (booking) |
@@ -184,15 +184,15 @@ Two shared-model rules this map adds:
 
 ## Glove
 
-**What it is.** AI agents that run live product demos: voice and a controlled browser, in real time, while a person supervises. Repo `aidemo`, most developed branch `codex/glove-d003` (532 commits).
+**What it is.** People and agents run product demos, answer questions and schedule a demo from a verified request for a sales call. See the [product map](https://docs.admetos.si/glove/platform) and [installation runbook](runbooks/glove.md). Source lives in [aidemo](https://github.com/mosnin/aidemo/tree/codex/glove-communications-20261226) and [agentic-support](https://github.com/mosnin/agentic-support/tree/codex/glove-runtime-20261226). These describe a release candidate. Check the installed manifest and workspace access before assuming a capability is live.
 
-**What is built.** Next.js 16, Convex (about 85 tables), LiveKit and Daily rooms, Browserbase and Playwright, OpenAI Realtime, Mux replays, a Python demo runtime worker, demo flows, knowledge, sessions, attendees with consent, CTA pages, follow-up drafts and workflows, quality reviews, objection library, scheduling, leads, an MCP endpoint, Stripe.
+**What is built.** Glove keeps the flow editor, product knowledge, scheduling, rooms, consent records, browser presenter, recordings, replay, calls to action, follow-up drafts, reviews, objections, automations and billing. An internal inbox and origin-bound widget share team policies and handoffs. Channels can connect a separately installed support workspace. Approved plans create bounded work for people and agents. Each task has an owner, a lease and an outcome. An optional graph indexes relationships between work items.
 
-**Its job in Admetos.** The sales demo, done by an agent. It sits between Marketer (who came) and Scalar (who bought).
+**Its job in Admetos.** Accounts supplies identity and the active organization. Govern and the workspace grant limit delegated agent access. Scalar owns leads, contacts, companies, deals, pipeline, cold outreach and the CRM timeline. Glove can accept a separately verified callback request and attach meeting activity to one authorized Scalar identity. A lead or an outbound campaign carries no permission to call. A booked time grants no room or recording consent.
 
-**Owns in the shared model.** `demo_session` as `meeting`, `recording` and `replay` as `file`, `demo_summary` as `document`, `follow_up_draft` as `work` while it waits for approval. Leads and attendees link `same_as` Scalar `person`.
+**Current shared objects.** The candidate manifest declares `demo` as `meeting`, `demo_flow` as `document`, `prospect` as `person` and `recording` as `file`. A local prospect can link to a Scalar contact. The two products exchange signed, installation-scoped events. Native support records, private notes, call evidence, credentials and task lease values remain local. The connected channel service keeps its own conversations, access grants and delivery receipts.
 
-**What changes.** Its `leads` table stops being a CRM: leads are written to Scalar and the timeline reads from there. Clerk gives way to Accounts. Its demo agent is a Govern agent. It keeps its own LiveKit runtime; Podium's floor manager is not needed for a one-agent demo.
+**Boundary with other products.** Glove's queues coordinate communication work within a product. Operate remains the owner for shared work, Everest for the shared customer desk and Podium for shared conversations and meetings under [ADR 0016](adr/0016-product-map.md). A local task, room or handoff does not imply that another application has received a copy. Check the verified object links and receipts. Future shared summary, replay or follow-up types need contracts before a consumer relies on them.
 
 ## Stored
 

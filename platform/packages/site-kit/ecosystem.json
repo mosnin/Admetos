@@ -82,7 +82,14 @@
       "domain": "glove.so",
       "theme": "molle-theme",
       "repo": "aidemo",
-      "tagline": "AI agents that run your live product demos.",
+      "tagline": "Run live product demos, answer support requests and schedule calls with verified opt-in.",
+      "mcp": "https://www.glove.so/api/mcp",
+      "guides": {
+        "home": "https://docs.admetos.si/glove",
+        "help": "https://docs.admetos.si/glove/help/getting-started/find-your-way-around",
+        "quickstart": "https://docs.admetos.si/glove/quickstart",
+        "agentSetup": "https://docs.admetos.si/glove/mcp"
+      },
       "category": "Applications"
     },
     {
