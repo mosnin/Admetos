@@ -109,8 +109,12 @@ async function serve(directory=active) {
   );
   const deadline = Date.now() + 90000;
   while (Date.now() < deadline && children.has(worker)) {
-    const response = await fetch(origin + "/api/test-only/ready", { signal: AbortSignal.timeout(1500), redirect: "manual" }).catch(() => null);
-    if (response?.ok && (await response.text()) === "files-loopback") return;
+    // On a cold restart the first probe can time out between receiving
+    // the headers and reading the sentinel. Retry both under one deadline.
+    const ready = await fetch(origin + "/api/test-only/ready", { signal: AbortSignal.timeout(3000), redirect: "manual" })
+      .then(async response => response.ok && (await response.text()) === "files-loopback")
+      .catch(() => false);
+    if (ready) return;
     await delay(200);
   }
   throw new Error("The loopback Files fixture failed to start");
