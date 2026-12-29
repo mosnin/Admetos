@@ -24,7 +24,10 @@ async function key(name) {
   await page.keyboard.press(name);
   await hold();
 }
+const savedDisplay = await owner.get("/display");
 try {
+  // The spoken name checks below follow alphabetical order.
+  await owner.post("/display", { layout: "list", ascending: true, sort: "name" });
   await page.goto(origin + "/files?space=private&folder=" + folder.id);
   await btn(names[0]).waitFor();
   await page.bringToFront();
@@ -60,4 +63,5 @@ try {
   console.log("Signed-in desktop selection, menu, inspection, preview, focus return and search completed in the screen reader session");
 } finally {
   await browser.close();
+  await owner.post("/display", savedDisplay);
 }
