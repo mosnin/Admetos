@@ -95,6 +95,11 @@ async function scenario(theme, width, forcedColors = "none") {
   await btn("Compare sources").click();
   await page.locator(".files-source-rows").waitFor();
   await verify(page, key + "-compare", "dialog[open]");
+  await btn("Save excerpts").click();
+  await page.locator(".embed-browser .embed-access").waitFor();
+  const saving = 'dialog[open][aria-label="Save to Files"]';
+  await verify(page, key + "-save", saving);
+  await page.locator(saving).getByRole("button", { name: "Cancel", exact: true }).click();
   await btn("Done").click();
   if (await btn("Clear selection").isVisible()) await btn("Clear selection").click();
   await btn("Grid").click();

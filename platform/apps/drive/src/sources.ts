@@ -1,3 +1,4 @@
+import { authorizedFiles, allowedSources } from "./source-access.js";
 import { words, lines, split, bestPassages } from "./source-passages.js";
 import { textBudget, readPlain } from "./source-text.js";
 export { bestPassages } from "./source-passages.js";
@@ -97,23 +98,7 @@ export async function handleSources(d: Drive, p: Person, a: SourceCommand): Prom
     case "sourceAccess": {
       const active = await currentActor(d, p);
       if (active?.kind !== "person") return { allowed: [] };
-      const refs = await authorizedFiles(d, active, a);
-      const ids = refs.map((f) => f.id);
-      const captions = a.files.filter((r) => r.tracks && ids.includes(r.id));
-      if (!captions.length) return { allowed: ids };
-      // No source text crosses the wire. A track can change independently
-      // of the object version, even while a comparison is open.
-      const { results: stale } = await d.db
-        .prepare(
-          `SELECT r.value->>'id' id FROM json_each(?) r
-       WHERE EXISTS(SELECT 1 FROM json_each(r.value,'$.tracks') c
-        WHERE NOT EXISTS(SELECT 1 FROM files_track t WHERE t.org_id=? AND t.file_id=r.value->>'id'
-        AND t.version_id=r.value->>'version' AND t.language=c.value->>'language'
-        AND t.revision=c.value->>'revision' AND t.stamp=c.value->>'stamp'))`,
-        )
-        .bind(JSON.stringify(captions), active.orgId)
-        .all<{ id: string }>();
-      return { allowed: ids.filter((id) => !stale.some((s) => s.id === id)) };
+      return { allowed: await allowedSources(d, active, a) };
     }
     case "evidence":
       return evidence(d, p, a);
@@ -134,22 +119,6 @@ function* cues(rows: CueRow[]) {
     });
 }
 type Evidence = Extract<SourceCommand, { op: "evidence" }>;
-async function authorizedFiles(d: Drive, p: Person, a: Extract<SourceCommand, { op: "evidence" | "sourceAccess" }>) {
-  if (a.actor && (p.orgId !== a.actor.workspace || p.userId !== a.actor.person))
-    throw new DriveError("forbidden", "Reopen Files for this account");
-  const all = a.files.map((x) => x.id);
-  if (new Set(all).size !== all.length) throw new DriveError("invalid", "Select each file only once");
-  const start = await visiblePage(d, p, all);
-  const selected = a.files.filter((x) => start.get(x.id)?.file?.versionId === x.version);
-  const hidden = await restricted(
-    d,
-    p,
-    p.orgId,
-    selected.map((x) => x.id),
-    ["copy", "download"],
-  );
-  return selected.filter((x) => !hidden.has(x.id));
-}
 async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies["evidence"]> {
   if (a.topic && (a.mode !== "question" || a.visual))
     throw new DriveError("invalid", "A topic applies only to a question about existing text");
@@ -290,24 +259,22 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
   // language can start a new track at the same revision number.
   const timed = authorized.flatMap(
     ({ id, version }) =>
-      readings
-        .get(id)
-        ?.passages.flatMap((q) =>
-          q.language
-            ? [
-                {
-                  id,
-                  version,
-                  language: q.language,
-                  revision: q.trackRevision,
-                  stamp: q.trackStamp,
-                  start: q.timeMs,
-                  end: q.endMs,
-                  quote: q.quote,
-                },
-              ]
-            : [],
-        ) ?? [],
+      readings.get(id)?.passages.flatMap((q) =>
+        q.language
+          ? [
+              {
+                id,
+                version,
+                language: q.language,
+                revision: q.trackRevision,
+                stamp: q.trackStamp,
+                start: q.timeMs,
+                end: q.endMs,
+                quote: q.quote,
+              },
+            ]
+          : [],
+      ) ?? [],
   );
   if (timed.length) {
     const { results: stale } = await d.db

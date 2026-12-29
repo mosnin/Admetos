@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { DriveUsageView } from "../../client/types";
 import { folderPlan } from "../../lib/folder-plan";
-import type { DropReplies, MoveAccess, ReplacementReview } from "@admetos/contracts";
+import type { DropReplies } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import type { UploadTarget } from "../../lib/upload";
 import type { SourceEntry } from "../../lib/file-drop";
@@ -9,44 +9,8 @@ import { displayBytes } from "./formats";
 import { useOrganizer } from "./organization";
 import { SymbolIcon } from "./symbol";
 
+import { NewFileAudience, audienceCount as count } from "./save-audience";
 type Review = DropReplies["reviewDrop"];
-const names: Record<MoveAccess["kind"], string> = {
-  person: "person",
-  team: "team",
-  workspace: "workspace",
-  guest: "guest invitation",
-  link: "anyone with a link",
-  agent: "agent",
-  memory: "agent memory enabled",
-  shareLock: "managers control sharing",
-};
-const count = (n: number, one: string, more = one + "s") => n + " " + (n === 1 ? one : more);
-
-export function ExistingAudience({ access }: { access: ReplacementReview }) {
-  const parts = [
-    access.direct && count(access.direct, "direct grant"),
-    access.external && count(access.external, "guest invitation"),
-    access.apps && count(access.apps, "app connection"),
-  ].filter(Boolean);
-  return parts.length ? <small className="files-replacement-access">A replacement also keeps {parts.join(", ")}.</small> : null;
-}
-
-function audienceText(r: Review, workspace: string) {
-  switch (r.audience) {
-    case "workspace":
-      return workspace + " members can edit new files.";
-    case "team":
-      return "Team members have access according to their library roles.";
-    case "shared":
-      return "The folder owner and people with access to this folder can open new files.";
-    case "self":
-    case "account":
-      return r.access.some((a) => a.kind !== "shareLock" && a.kind !== "memory")
-        ? "New files inherit access from this folder and its parents."
-        : "Only you can open new files unless you share them.";
-  }
-}
-
 export function DropReview({
   target,
   sources,
@@ -127,17 +91,7 @@ export function DropReview({
               {!privateRoot && <input type="radio" name="drop-area" value="here" checked={here} onChange={() => switchTo(true)} />}
               <span>
                 <strong dir="auto">{label}</strong>
-                <span>{audienceText(result, workspace)}</span>
-                {!!result.access.length && (
-                  <small>
-                    Folder permissions ·{" "}
-                    {result.access
-                      .map(
-                        (a) => a.count + " × " + names[a.kind] + (a.kind === "shareLock" || a.kind === "memory" ? "" : " (" + a.role + ")"),
-                      )
-                      .join(", ")}
-                  </small>
-                )}
+                <NewFileAudience result={result} workspace={workspace} />
               </span>
             </label>
           ) : (
@@ -205,7 +159,9 @@ export function DropReview({
                     <input type="radio" name="paths" value="skip" checked={mode === "skip"} onChange={() => pick("skip")} />
                     <span>
                       <strong>Skip {count(plan.changes.length, "path")}</strong>
-                      <span>Upload {count(plan.fits.length, "item")} without changing the path{plan.fits.length===1?"":"s"}.</span>
+                      <span>
+                        Upload {count(plan.fits.length, "item")} without changing the path{plan.fits.length === 1 ? "" : "s"}.
+                      </span>
                     </span>
                   </label>
                 )}

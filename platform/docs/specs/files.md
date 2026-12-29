@@ -38,6 +38,8 @@ Use **Ask a follow-up** to keep a topic in the same passage or clear **Keep prev
 
 Use **Organize these files** to review suggested destinations and exclusions. Review the audience again before sharing. A reviewer can correct a suggested label. A suggestion alone never publishes a classification or moves a file.
 
+Choose **Save excerpts** to keep an editable Markdown note. It contains quoted text, source names and links to the saved versions. Your questions and the conversation history stay out of the note. One-time media checks are excluded. Review the destination, inherited access and any permissions a replacement keeps. Readers of the note can see the copied words even if their access to the originals changes. Each link still requires access to its own file.
+
 When you cite a transcript, Files records the media revision, time, language and caption edit. An older citation still opens the recording at the saved time and warns when the captions have changed or disappeared. If another editor changes a track, copy your draft before reopening the file.
 
 ### Questions about an image or video

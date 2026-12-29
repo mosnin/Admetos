@@ -564,7 +564,7 @@ export async function driveApi(
     const parent = b.parent === null || b.parent === undefined ? null : str(b.parent, 64);
     if (!name || (parent !== null && !idOk(parent, "fld_"))) return json({ error: "invalid" }, 400);
     const drop=b.drop===undefined?null:DropApproval.safeParse(b.drop);
-    if(drop&&(!drop.success||!b.actor||drop.data.replace))return json({error:"invalid"},400);
+    if(drop&&(!drop.success||!b.actor||drop.data.sources||drop.data.replace))return json({error:"invalid"},400);
     return answer(await drive.createFolder(c, { ...(drop?{drop:drop.data}:{}), space: spaceOf(b.space, c), parentId: parent, name }), (f) => toDriveFolderItem(f, false, viewer));
   }
   if (seg[0] === "items" && idOk(seg[1]) && seg.length === 3) {
@@ -596,7 +596,9 @@ export async function driveApi(
         if (folder !== null && !idOk(folder, "fld_")) return json({ error: "invalid" }, 400);
         const into = { space: spaceOf(b.space, c), folderId: folder };
         if(b.versionId!==undefined && (typeof b.versionId!=="string"||!idOk(b.versionId,"ver_")))return json({error:"invalid"},400);
-        if (id.startsWith("fil_")) return answer(await drive.copy(c, id, {...into,...(typeof b.versionId==="string"?{versionId:b.versionId}:{})}), (f) => ({ id: f.id }));
+        const drop=b.drop===undefined?null:DropApproval.safeParse(b.drop);
+        if(drop&&(!drop.success||drop.data.sources||drop.data.replace||!b.versionId||!id.startsWith("fil_")))return json({error:"invalid"},400);
+        if (id.startsWith("fil_")) return answer(await drive.copy(c, id, {...into,...(drop?{drop:drop.data}:{}),...(typeof b.versionId==="string"?{versionId:b.versionId}:{})}), (f) => ({ id: f.id }));
         return answer(await drive.planCopy(c, id, into), (p) => ({ plan: p.plan, digest: p.digest, count: p.count, folders: p.folders, files: p.files, left: p.left }));
       }
       case "rename": {

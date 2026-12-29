@@ -310,7 +310,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   attach(c: DriveCaller, id: string, versionId: string, app: string) {
     return this.service().attach(c, id, versionId, app);
   }
-  copy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null;versionId?:string }) {
+  copy(c: DriveCaller, id: string, into: { drop?:import("@admetos/contracts").DropApproval; space: DriveSpace; folderId: string | null;versionId?:string }) {
     return this.service().copy(c, id, into);
   }
   planCopy(c: DriveCaller, id: string, into: { space: DriveSpace; folderId: string | null }) {

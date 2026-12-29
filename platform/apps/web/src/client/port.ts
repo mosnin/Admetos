@@ -160,7 +160,7 @@ export interface AdmetosClient {
   drivePurgeCheck(id: string): Promise<{ lastCopy: boolean }>;
   /** A copy of a file, sharing its stored bytes (ADR 0053 decision 20). */
   /** Copy a file; answers the copy, which trashing takes back. */
-  driveCopy(id: string, to: DrivePlace,versionId?:string): Promise<{ id: string }>;
+  driveCopy(id: string, to: DrivePlace,versionId?:string,drop?:import("@admetos/contracts").DropApproval): Promise<{ id: string }>;
   /** A folder's copy is planned first and made only as planned. */
   drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
   driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>;

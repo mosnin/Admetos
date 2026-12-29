@@ -87,6 +87,7 @@ import type { FileLibraryRole } from "@admetos/contracts";
 import { sweepHolds } from "./preservation.js";
 import { publishCopy } from "./transfers.js";
 import { beginDrop, publishDrop, reviewReplacement } from "./drop.js";
+import { beginExcerpts, publishExcerpts, sourceGuards } from "./source-access.js";
 import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
@@ -238,6 +239,7 @@ interface UploadRow {
   account_copy:string|null;
   sync_review:string|null;
   drop_review:string|null;
+  excerpt_refs:string|null;
   product_review:string|null;
   proposal_id:string|null;
   app_grant:string|null;
@@ -693,8 +695,9 @@ export async function startUpload(
   const drop=input.drop?await beginDrop(d,p,place,input.drop,input.replaceFileId?{id:input.replaceFileId,version:input.baseVersionId!}:undefined):undefined;
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
+  const excerpts=input.drop?.sources?await beginExcerpts(d,p,input.drop.sources):undefined;
   const resumable =
-    !sync && !product && input.mediaType !== "application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId;
+    !excerpts && !sync && !product && input.mediaType !== "application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId;
   let startKey: string | undefined;
   if (input.startIntent !== undefined) {
     if (
@@ -721,6 +724,7 @@ export async function startUpload(
       baseVersionId: input.baseVersionId,
       ...(checkoutToken ? { checkoutToken } : {}),
       ...(drop ? { dropReview: drop.stamp } : {}),
+      ...(excerpts ? { excerpts } : {}),
       ...(startKey ? { startKey } : {}),
       resumable,
     },
@@ -744,7 +748,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string; excerpts?:string },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
@@ -814,10 +818,10 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review,start_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review,start_key,excerpt_refs)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), expires, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null,input.startKey??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), expires, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null,input.startKey??null,input.excerpts??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
@@ -1287,6 +1291,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   }
   if(u.drop_review){
     try{stmts.push(...await publishDrop(d,u));}
+    catch(e){await abort(d,u,"completing");throw e;}
+  }
+  if(u.excerpt_refs){
+    try{stmts.push(...await publishExcerpts(d,u));}
     catch(e){await abort(d,u,"completing");throw e;}
   }
   if(u.sync_review){
@@ -4207,13 +4215,19 @@ function copyStays(p: Principal, from: { space_kind: SpaceKind; space_ref: strin
  * Copy a file into a folder or the top of a space `p` may add to, in the same workspace. A person needs only to
  * read the source; an agent or app also keeps the copy in the source's own space (`copyStays`).
  */
-export async function copyFile(d: Drive, p: Principal, id: string, into: { space?: DriveSpace; folderId: string | null; versionId?:string }): Promise<DriveFile> {
+export async function copyFile(d: Drive, p: Principal, id: string, into: { drop?: import("@admetos/contracts").DropApproval; space?: DriveSpace; folderId: string | null; versionId?:string }): Promise<DriveFile> {
   const { file } = await fileFor(d, p, id, VIEWER);
   await enforce(d,p,file.org_id,id,["copy"]);
   if (into.versionId && file.version_id!==into.versionId) throw new DriveError("conflict","The selected version changed. Select it again.");
   copyable(p, file, file.scan);
   const place = await placeFor(d, p, into.space, into.folderId);
   copyStays(p, file, place);
+  if (into.drop) {
+    if(p.kind!=="person" || into.drop.sources || !into.versionId) throw new DriveError("invalid","Choose a current file");
+    const review=await beginDrop(d,p,place,into.drop);
+    const source=await sourceGuards(d,p,[{id,version:into.versionId}]);
+    return copyInto(d,p,file,place,[...review.guards,...source]);
+  }
   return copyInto(d, p, file, place);
 }
 
@@ -4229,10 +4243,13 @@ export async function attachFile(d: Drive, p: Principal, id: string, versionId: 
   return copyInto(d, p, file, { kind: "app", ref: app, folderId: null });
 }
 
-async function copyInto(d: Drive, p: Principal, file: FileRow, place: { kind: SpaceKind; ref: string; folderId: string | null }) {
+async function copyInto(d: Drive, p: Principal, file: FileRow, place: { kind: SpaceKind; ref: string; folderId: string | null }, guards:D1PreparedStatement[] = []) {
   const beside = place.kind === file.space_kind && place.ref === file.space_ref && place.folderId === file.folder_id;
   const to = { id: newId("fil"), versionId: newId("ver"), kind: place.kind, ref: place.ref, folderId: place.folderId, name: copyName(file.name, beside) };
-  await d.db.batch(copyStmts(d, file, to, actorOf(p))).catch(e=>{throw budgetError(e)});
+  await d.db.batch([...guards,...copyStmts(d, file, to, actorOf(p))]).catch(e=>{
+    if(String(e).includes("upload_target_unavailable"))throw new DriveError("conflict","Review the current source and destination again");
+    throw budgetError(e);
+  });
   const made = await fileRow(d, to.id);
   if (!made) throw new DriveError("conflict", "That file changed while it was copied; try again");
   await indexSaved(d, made.id, made.version_id);

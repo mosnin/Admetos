@@ -1,29 +1,15 @@
-import { FileCopyRequest, FileViewerTool, type DriveFile, type ViewerToolCommand, type ReceivedFileCopy } from "@admetos/contracts";
+import { FileCopyRequest, FileViewerTool, type ViewerToolCommand, type ReceivedFileCopy } from "@admetos/contracts";
 import { actorOf, auditStmt, budgetError, copyStmts, DriveError, fileFor, indexSaved, VIEWER, type Drive, type Principal } from "./drive.js";
 import { type Person } from "./guest.js";
 import { currentActor } from "./current.js";
 import { enforce } from "./delivery.js";
-import { fileState } from "./access-state.js";
-import { reviewedWhen, reviewMove } from "./move-review.js";
+import { fileState, copyState } from "./access-state.js";
+import { reviewedWhen } from "./move-review.js";
 import { toolStamp } from "./connections.js";
 import { newId, sha256Hex } from "./util.js";
 
 const stale = () => new DriveError("conflict", "Review the intended copy and destination again");
 const missing = () => new DriveError("not_found", "This delivery is unavailable");
-
-export async function copyState(d: Drive, p: Person, file: DriveFile) {
-  const args = [JSON.stringify([p.userId]), file.id, p.orgId];
-  const state = (
-    await d.db
-      .prepare(fileState)
-      .bind(d.now(), ...args)
-      .first<{ state: string }>()
-  )?.state;
-  if (!state || state.length > 48000) throw stale();
-  const path = file.folderId ? await reviewMove(d, null, file.folderId, d.now()) : undefined;
-  if (file.folderId && !path) throw stale();
-  return { state, seal: path?.seal, args };
-}
 
 type Action = Extract<ViewerToolCommand, { op: "sendFileCopy" }>;
 type Snapshot = Awaited<ReturnType<typeof copyState>>;

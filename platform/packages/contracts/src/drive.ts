@@ -921,7 +921,7 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
    * Copy a file (ADR 0053 decision 20) into a folder or the top of a space the caller may add to, in the same
    * workspace. The copy reads the same stored bytes, so it adds nothing to the workspace's storage.
    */
-  copy(caller: DriveCaller, fileId: string, into: { space: DriveSpace; folderId: string | null;versionId?:string }): Promise<DriveResult<DriveFile>>;
+  copy(caller: DriveCaller, fileId: string, into: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; folderId: string | null;versionId?:string }): Promise<DriveResult<DriveFile>>;
   /** Plan copying a folder with everything in it: changes nothing; `applyPlan` makes the copies the plan lists. */
   planCopy(caller: DriveCaller, folderId: string, into: { space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveCopyPlan>>;
   /** Apply a plan its caller made, exactly as planned (ADR 0053 decision 17). */

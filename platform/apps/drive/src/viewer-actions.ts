@@ -1,6 +1,7 @@
 import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand, type ViewerToolReplies } from "@admetos/contracts";
 import { canRead, canWrite, getFile, DriveError, sharingControls, type Drive } from "./drive.js";
-import { copyState, sendAppCopy } from "./app-receipts.js";
+import { copyState } from "./access-state.js";
+import { sendAppCopy } from "./app-receipts.js";
 import { connect, toolStamp } from "./connections.js";
 import { enforce } from "./delivery.js";
 import type { Person } from "./guest.js";

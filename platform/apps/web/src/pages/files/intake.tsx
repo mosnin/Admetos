@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { DropReview, ExistingAudience } from "./drop-review";
+import { DropReview } from "./drop-review";
+import { ExistingAudience } from "./save-audience";
 import type { DropReplies, FileCollision, BudgetReplies } from "@admetos/contracts";
 import type { AdmetosClient } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";

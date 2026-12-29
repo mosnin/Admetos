@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { FileCollision } from "@admetos/contracts";
+import type { CitationRefs, DropReplies, FileCollision } from "@admetos/contracts";
+import { ExistingAudience, NewFileAudience } from "./save-audience";
 import type { DriveAt } from "../../client/port";
 import type { DriveFileDetail, DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice } from "../../client/types";
 import { Button, Input, Modal, Select } from "../../components/ui";
@@ -16,7 +17,7 @@ import "./embedded.css";
 
 type SaveInput =
   | { name: string; product: string; choose: (name: string, to: DrivePlace, destination: string) => void }
-  | { name: string; text: string; mime?: string }
+  | { name: string; text: string; mime?: string; sources?: CitationRefs }
   | { file: DriveItem };
 type PickOptions = {
   picked: Attachment[];
@@ -30,6 +31,7 @@ type Location = DriveSpaceChoice | "matching" | "recent" | "starred" | "shared" 
 type Selection = { space: Location; folder?: string; cursor?: string };
 
 function EmbeddedBrowser(props: Options) {
+  const labels = useId();
   const limit = ("limit" in props && props.limit) || maxAttachments;
   const accept = "accept" in props ? props.accept : undefined;
   const save = "save" in props ? props.save : undefined,
@@ -50,7 +52,8 @@ function EmbeddedBrowser(props: Options) {
     ...(save ? [] : (profile.data?.collections ?? []).map((c) => ({ value: c.id as Location, name: "Collection · " + c.name }))),
     { value: "private", name: "Only me" },
     { value: "workspace", name: personal ? "My files" : "Workspace" },
-    ...(directory.data?.teams.filter((t) => mine.has(t.id)).map((t) => ({ value: ("team:" + t.id) as DriveSpaceChoice, name: t.name })) ?? []),
+    ...(directory.data?.teams.filter((t) => mine.has(t.id)).map((t) => ({ value: ("team:" + t.id) as DriveSpaceChoice, name: t.name })) ??
+      []),
   ];
   const [location, go] = useState<Selection>({ space: save ? "private" : accept ? "matching" : "recent" });
   const [query, type] = useState(""),
@@ -75,6 +78,33 @@ function EmbeddedBrowser(props: Options) {
     physical && data?.writable !== false && !!data && (!folder || data.folder?.id === folder)
       ? { space: space as DriveSpaceChoice, folder: folder ?? null }
       : undefined;
+  // Product exports have a separate approval screen. Browser-authored
+  // notes and attachment copies must carry this exact destination review.
+  const internal = !!save && !("choose" in save);
+  const [approval, setApproval] = useState<{ key: string; review?: DropReplies["reviewDrop"] }>();
+  const reviewKey = internal && to && !done ? JSON.stringify([actor.workspace, actor.person, to.space, to.folder, tick]) : "";
+  const review = reviewKey && approval?.key === reviewKey ? approval.review : undefined;
+  useEffect(() => {
+    if (!reviewKey || !to) return;
+    let live = true;
+    void client.files({ op: "reviewDrop", ...to }).then(
+      (value) => {
+        if (live) setApproval({ key: reviewKey, review: value });
+      },
+      () => {
+        if (live) setApproval({ key: reviewKey });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [client, reviewKey]);
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (error || clash) notice.current?.scrollIntoView({ block: "nearest" });
+  }, [error, clash, review]);
+  const canReplace = !!(clash?.matches === 1 && clash.versionId && clash.audience && save && "text" in save);
+  const ready = !!to && (!internal || !!review) && isValidName(name) && !query.trim() && folderName === null;
   function visit(next: Selection) {
     go(next);
     type("");
@@ -98,13 +128,17 @@ function EmbeddedBrowser(props: Options) {
     missing(false);
     // Ask the service to filter before paging. Keep folders navigable
     // when browsing a specific location, and check eligibility there too.
-    const at: DriveAt = filter || space === "matching"
-      ? { view: "search", query: accept ? searchText(filter, {extension: accept.extension, maximumBytes: accept.maximumBytes}) : filter }
-      : collection
-        ? { view: "collection", collection }
-        : view
-          ? { view }
-          : { space: space as DriveSpaceChoice, folder };
+    const at: DriveAt =
+      filter || space === "matching"
+        ? {
+            view: "search",
+            query: accept ? searchText(filter, { extension: accept.extension, maximumBytes: accept.maximumBytes }) : filter,
+          }
+        : collection
+          ? { view: "collection", collection }
+          : view
+            ? { view }
+            : { space: space as DriveSpaceChoice, folder };
     at.cursor = cursor;
     at.browse = { sort: physical ? "name" : "default", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
     client.drive(at).then(
@@ -149,12 +183,17 @@ function EmbeddedBrowser(props: Options) {
     }
   }
   async function saveHere(policy?: "new" | "replace") {
-    if (!to || !save || !viewer || busy || !isValidName(name) || query.trim()) return;
+    if (!to || !save || !viewer || !ready || busy || (policy === "replace" && !canReplace)) return;
     wait(true);
     fail("");
     try {
       if (!policy) {
-        const matches = await client.files({ op: "preflight", ...to, names: [name.trim()] });
+        const matches = await client.files({
+          op: "preflight",
+          ...to,
+          names: [name.trim()],
+          ...("text" in save ? { reviewReplacement: true as const } : {}),
+        });
         const hit = matches[0];
         if (hit) {
           conflict(hit);
@@ -165,20 +204,31 @@ function EmbeddedBrowser(props: Options) {
         save.choose(name.trim(), to, [here, data?.folder?.name].filter(Boolean).join(" / "));
         return;
       }
+      if (!review) throw new Error();
       if ("file" in save) {
         const latest = await client.driveFile(save.file.id);
         if (!save.file.versionId || latest.item.versionId !== save.file.versionId || latest.item.name !== save.file.name) throw new Error();
-        const { id } = await client.driveCopy(save.file.id, to, save.file.versionId);
+        const { id } = await client.driveCopy(save.file.id, to, save.file.versionId, review.approval);
         saved(id);
       } else {
         const file = new File([save.text], name.trim(), { type: save.mime ?? "text/markdown" });
         const target = policy === "replace" && clash ? { replace: clash.id, baseVersionId: clash.versionId } : {};
-        const item = await uploadFile(client, file, { ...to, actor, ...target });
+        const drop = {
+          ...review.approval,
+          ...(save.sources ? { sources: save.sources } : {}),
+          ...(policy === "replace" && clash?.audience ? { replace: clash.audience.proof } : {}),
+        };
+        const item = await uploadFile(client, file, { ...to, actor, ...target, drop });
         saved(item.id);
       }
     } catch {
       conflict(null);
-      fail("Could not save this version. Check that you still have access and enough storage, then try again.");
+      refresh((n) => n + 1);
+      fail(
+        save && "text" in save && save.sources
+          ? "Couldn’t save these excerpts. Check storage, ask again for current sources and review folder access."
+          : "Could not save this version. Check that you still have access and enough storage, then try again.",
+      );
     } finally {
       wait(false);
     }
@@ -218,22 +268,17 @@ function EmbeddedBrowser(props: Options) {
               </Button>
             ) : clash ? (
               <>
-                {clash.matches === 1 && clash.versionId && save && "text" in save && (
-                  <Button loading={busy} onClick={() => void saveHere("replace")}>
+                {canReplace && (
+                  <Button disabled={!ready} loading={busy} onClick={() => void saveHere("replace")}>
                     Save new version
                   </Button>
                 )}
-                <Button variant="primary" disabled={busy} onClick={() => void saveHere("new")}>
+                <Button variant="primary" disabled={busy || !ready} onClick={() => void saveHere("new")}>
                   Keep both
                 </Button>
               </>
             ) : (
-              <Button
-                variant="primary"
-                disabled={!to || !isValidName(name) || !!query.trim() || folderName !== null}
-                loading={busy}
-                onClick={() => void saveHere()}
-              >
+              <Button variant="primary" disabled={!ready} loading={busy} onClick={() => void saveHere()}>
                 {save && "choose" in save ? "Review save" : "Save here"}
               </Button>
             )}
@@ -250,7 +295,11 @@ function EmbeddedBrowser(props: Options) {
         </p>
       ) : (
         <fieldset className="embed-browser" disabled={busy}>
-          {accept && <p>Choose one .{accept.extension} file up to {displayBytes(accept.maximumBytes)}.</p>}
+          {accept && (
+            <p>
+              Choose one .{accept.extension} file up to {displayBytes(accept.maximumBytes)}.
+            </p>
+          )}
           {save && "choose" in save && (
             <p>
               From <strong>{save.product}</strong> · Choose a folder for a separate copy.
@@ -337,45 +386,59 @@ function EmbeddedBrowser(props: Options) {
             ) : data.items.length ? (
               data.items.map((item) => {
                 const picked = selected.some((f) => f.item.id === item.id);
-                const incompatible = !!accept && (!item.versionId || !item.name.toLowerCase().endsWith("." + accept.extension) ||
-                  item.sizeBytes == null || item.sizeBytes > accept.maximumBytes);
+                const incompatible =
+                  !!accept &&
+                  (!item.versionId ||
+                    !item.name.toLowerCase().endsWith("." + accept.extension) ||
+                    item.sizeBytes == null ||
+                    item.sizeBytes > accept.maximumBytes);
                 const dir = item.kind === "folder",
                   blocked = dir
                     ? !item.space
                     : !!save || incompatible || !!item.limited || item.app !== "drive" || (!picked && selected.length >= limit);
+                const info = labels + "-location-" + item.id;
+                const size = labels + "-size-" + item.id;
                 return (
-                  <button
-                    type="button"
-                    key={item.id}
-                    disabled={blocked}
-                    aria-label={(dir ? "Browse " : "Select ") + item.name}
-                    aria-pressed={dir ? undefined : picked}
-                    onClick={() => toggle(item)}
-                  >
+                  <div className="embed-row" key={item.id}>
                     <SymbolIcon name={dir ? "folder" : picked ? "check" : "file"} size={19} />
-                    <span>
-                      <b>{item.name}</b>
-                      <small>
-                        {item.limited
-                          ? "Limited access"
-                          : (item.parentName ??
-                            (item.space === "private"
-                              ? "Only me"
-                              : item.space === "workspace"
-                                ? "Workspace"
-                                : item.sharedSpace
-                                  ? "Shared"
-                                  : item.app !== "drive"
-                                    ? item.app
-                                    : format(item).label))}
-                      </small>
-                    </span>
-                    {dir ? <SymbolIcon name="right" size={16} /> : <small>{displayBytes(item.sizeBytes ?? 0)}</small>}
-                  </button>
+                    <button
+                      type="button"
+                      disabled={blocked}
+                      aria-label={(dir ? "Browse " : "Select ") + item.name}
+                      aria-describedby={dir ? info : info + " " + size}
+                      aria-pressed={dir ? undefined : picked}
+                      onClick={() => toggle(item)}
+                    >
+                      <bdi>{item.name}</bdi>
+                    </button>
+                    <small id={info}>
+                      {item.limited
+                        ? "Limited access"
+                        : (item.parentName ??
+                          (item.space === "private"
+                            ? "Only me"
+                            : item.space === "workspace"
+                              ? "Workspace"
+                              : item.sharedSpace
+                                ? "Shared"
+                                : item.app !== "drive"
+                                  ? item.app
+                                  : format(item).label))}
+                    </small>
+                    {dir ? <SymbolIcon name="right" size={16} /> : <small id={size}>{displayBytes(item.sizeBytes ?? 0)}</small>}
+                  </div>
                 );
               })
             ) : (
-              <p>{filter ? "No matches" : space === "matching" ? "No matching files in this account." : save ? "No subfolders. Save here or create a folder." : "No files here yet"}</p>
+              <p>
+                {filter
+                  ? "No matches"
+                  : space === "matching"
+                    ? "No matching files in this account."
+                    : save
+                      ? "No subfolders. Save here or create a folder."
+                      : "No files here yet"}
+              </p>
             )}
             {(cursor || data?.cursor) && (
               <div className="flex justify-between">
@@ -394,7 +457,11 @@ function EmbeddedBrowser(props: Options) {
           </div>
           {selected.length > 0 && (
             <div className="embed-chips">
-              {limit < maxAttachments && <small>{selected.length} of {limit} files</small>}
+              {limit < maxAttachments && (
+                <small>
+                  {selected.length} of {limit} files
+                </small>
+              )}
               {selected.map((f) => (
                 <button type="button" key={f.item.id} onClick={() => toggle(f.item)} aria-label={"Remove " + f.item.name}>
                   <span>{f.item.name}</span>
@@ -403,22 +470,52 @@ function EmbeddedBrowser(props: Options) {
               ))}
             </div>
           )}
-          {save && to && (
+          {save && "text" in save && save.sources && (
+            <p className="embed-note-scope">
+              This note contains excerpts from {save.sources.length} {save.sources.length === 1 ? "file" : "files"} and links to the
+              originals. People who can open the note can read the copied text even if the originals are later restricted.
+            </p>
+          )}
+          {internal &&
+            to &&
+            (review ? (
+              <p className="embed-access" role="status">
+                <NewFileAudience result={review} workspace={viewer?.workspace.name || "Workspace"} />
+              </p>
+            ) : approval?.key === reviewKey ? (
+              <div>
+                <p role="alert">Couldn’t check who can open files here.</p>
+                <Button size="sm" onClick={() => refresh((n) => n + 1)}>
+                  Check again
+                </Button>
+              </div>
+            ) : (
+              <p role="status">Checking who can open files here…</p>
+            ))}
+          {save && !internal && to && (
             <p>
               {audience}
               {to.folder ? " and anyone who has access to this folder" : ""} can open the saved file.
             </p>
           )}
           {clash && (
-            <p role="alert">
+            <p role="alert" className="embed-conflict" ref={notice}>
               This name is already in use. Keep both to create a separate file
-              {clash.matches === 1 && clash.versionId && save && "text" in save
-                ? " or save a new version with the existing file’s sharing settings"
-                : ""}
-              .
+              {canReplace ? " or save a new version with the existing file’s sharing settings" : ""}.
+              {canReplace && clash.audience && <ExistingAudience access={clash.audience} />}
+              {save &&
+                "text" in save &&
+                clash.matches === 1 &&
+                clash.versionId &&
+                !clash.audience &&
+                " Couldn’t verify the sharing settings for a replacement."}
             </p>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <p role="alert" ref={notice}>
+              {error}
+            </p>
+          )}
         </fieldset>
       )}
     </Modal>
@@ -525,7 +622,8 @@ export function FileCard({ file }: { file: FileLink }) {
       void Promise.all([client.driveFile(file.id), client.files({ op: "access", id: file.id })]).then(
         ([detail, access]) => {
           if (current !== seq) return;
-          const safe = !detail.item.trashedAt && access.role !== "none" && (!file.version || detail.versions.some((v) => v.id === file.version));
+          const safe =
+            !detail.item.trashedAt && access.role !== "none" && (!file.version || detail.versions.some((v) => v.id === file.version));
           set(safe ? { key, detail, access: access.manager ? "Manager" : access.role } : { key });
         },
         () => {

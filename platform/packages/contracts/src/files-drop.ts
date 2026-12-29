@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { CitationRefs } from "./files-sources.js";
 import type { MoveAccess } from "./files-assist.js";
 
 const folder = z
@@ -13,6 +14,8 @@ export const DropApproval = z.strictObject({
   proof: digest,
   /** Returned by collision preflight for this exact existing version. */
   replace: digest.optional(),
+  /** Additional conditions for a user saving excerpts. Grants no rights. */
+  sources: CitationRefs.optional(),
 });
 export type DropApproval = z.infer<typeof DropApproval>;
 export const DropActions = [

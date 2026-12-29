@@ -57,7 +57,7 @@ async function upload(page, name, content) {
   await btn(queue, "Dismiss").click();
   return file;
 }
-async function checkObject(s, person, workspace, file, content) {
+async function checkObject(s, person, workspace, file, content, extra = 0) {
   const version = await s.store
     .prepare("SELECT org_id,created_by,object_key,sha256,bytes,scan,inspection FROM file_version WHERE id=? AND file_id=?")
     .bind(file.versionId, file.id)
@@ -75,7 +75,7 @@ async function checkObject(s, person, workspace, file, content) {
   assert(blob);
   assert.equal(digest(new Uint8Array(await blob.arrayBuffer())), version.sha256);
   const usage = await s.store.prepare("SELECT used_bytes,reserved_bytes FROM org_usage WHERE org_id=?").bind(workspace.id).first();
-  assert.equal(usage.used_bytes, version.bytes);
+  assert.equal(usage.used_bytes, version.bytes + extra);
   assert.equal(usage.reserved_bytes, 0);
 }
 async function share(person, owner, file, name) {
@@ -206,7 +206,26 @@ async function filesInChat(owner, member, file, label, content, room, grant) {
   await panel.getByLabel("Question for Files").fill("Monday");
   await btn(panel, "Ask Files").click();
   await quote.waitFor();
+  await btn(panel, "Save excerpts").click();
+  const picker = owner.getByRole("dialog", { name: "Save to Files", exact: true });
+  await picker.getByLabel("File name").fill("Print delivery.md");
+  await picker.getByText("Only you can open new files unless you share them.").waitFor();
+  await capture(owner, "save");
+  await btn(picker, "Save here").click();
+  const success = owner.getByRole("dialog", { name: "Saved to Files", exact: true });
+  const open = new URL(await success.getByRole("link", { name: "Open in Files" }).getAttribute("href"), WEB);
+  const id = open.searchParams.get("item").split(":").at(-1);
+  const note = (await data(owner, "drive/files/" + id)).item;
+  assert.equal(note.name, "Print delivery.md");
+  assert.equal(note.space, "private");
+  const path = "drive/files/" + id + "/content?v=" + note.versionId;
+  const body = await data(owner, path, { raw: true });
+  assert(body.includes(content) && body.includes(link.href));
+  assert(!body.includes("When do the prints arrive?"));
+  assert.equal((await api(member, path, { raw: true })).status, 404);
+  await btn(success, "Done").click();
   await btn(panel, "Done").click();
+  console.log("Saved private excerpts with an exact source link inside Chat. No prompt or new source grant.");
   console.log("The signed-in Files question and follow-up opened directly in Chat with the exact saved source.");
   await btn(owner, "File activity").click();
   const card = owner.locator(".files-comment-alerts ul>li").filter({ hasText: label }).first();
@@ -236,6 +255,7 @@ async function filesInChat(owner, member, file, label, content, room, grant) {
   owner.off("request", observe);
   assert.deepEqual(messages, []);
   console.log("A signed-in Files access decision in Chat reached the correct account. No agent message was sent.");
+  return { note, body, path };
 }
 
 async function verify(state, local) {
@@ -285,7 +305,8 @@ async function verify(state, local) {
       anchor: fileAnchor(file.versionId, { paragraph: 1 }),
     },
   });
-  await filesInChat(owner, member, file, label, content, room, grant);
+  const saved = await filesInChat(owner, member, file, label, content, room, grant);
+  await checkObject(state, actor, studio, saved.note, saved.body, Buffer.byteLength(content));
   assert.equal((await api(member, bytes, { raw: true })).status, 404);
   assert.equal((await api(member, room)).status, 404);
   console.log("Second login, explicit sharing, discussion and immediate revocation passed.");
@@ -301,7 +322,10 @@ async function verify(state, local) {
   }
   assert.equal(await data(owner, bytes, { raw: true }), content);
   assert.equal((await api(member, bytes, { raw: true })).status, 404);
-  await checkObject(state, actor, studio, file, content);
+  await checkObject(state, actor, studio, file, content, Buffer.byteLength(saved.body));
+  await checkObject(state, actor, studio, saved.note, saved.body, Buffer.byteLength(content));
+  assert.equal(await data(owner, saved.path, { raw: true }), saved.body);
+  assert.equal((await api(member, saved.path, { raw: true })).status, 404);
   console.log("R2, metadata, session and revoked access survived a cold runtime restart.");
   const second = await signIn(local, state, actor, studio, state.people.pass);
   assert.notEqual((await data(second, "session")).filesContext, start.filesContext);

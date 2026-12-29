@@ -34,6 +34,8 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating existing Office search results
 
+Migration 0086 adds temporary checks for cited uploads. Apply the migration and deploy the storage Worker before enabling the new save UI. The upload row binds source IDs, versions, caption edits and a scoped session digest. Successful completion and cancellation clear that field. A reviewed upload with citations cannot be resumed from a different session. The ordinary transfer policy is unchanged.
+
 Migration 0085 adds an edit identifier to each saved caption track. Existing tracks use a reserved value until the next edit. After applying the migration, deploy the Files and Web Workers together. Older open tabs must reload before updating or deleting captions. The Worker rejects edits that omit the identifier.
 
 Migration 0084 adds a partial index for the preview queue. Each scheduled sweep can renew two old Office maps. Existing results remain readable while the new Worker is rolling out. The Worker reads both original tuples and grouped addresses. Only a current, visible revision can supply a location. The last preview deletion also removes its map.

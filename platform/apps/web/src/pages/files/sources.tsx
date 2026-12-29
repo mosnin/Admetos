@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CompareSources } from "./compare-sources";
 import { CompareVisit } from "./compare-visit";
 import { useNavigate } from "react-router";
-import type { FilesReplies, SourcePassage, CitedFile } from "@admetos/contracts";
+import type { FilesReplies, CitedFile } from "@admetos/contracts";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { ClientError } from "../../client/port";
@@ -11,7 +11,8 @@ import { useShell } from "../../shell";
 import { locationLabel as position } from "./citation";
 import { displayBytes } from "./formats";
 import { linkPath } from "./attachments";
-import { ChooseFromFiles } from "./embedded";
+import { ChooseFromFiles, SaveToFiles } from "./embedded";
+import { citation, citationRefs, excerptNote } from "./excerpts";
 import { SymbolIcon } from "./symbol";
 import "./sources.css";
 
@@ -65,12 +66,7 @@ function useEvidence() {
       const { allowed } = await client.files({
         op: "sourceAccess",
         actor: { person, workspace },
-        files: answer.sources.map(({ id, version, passages }) => {
-          const tracks = passages.flatMap((p) =>
-            p.language && p.trackRevision && p.trackStamp ? [{ language: p.language, revision: p.trackRevision, stamp: p.trackStamp }] : [],
-          );
-          return { id, version, ...(tracks.length ? { tracks } : {}) };
-        }),
+        files: citationRefs(answer.sources),
       });
       if (seq.current !== request || document.hidden) return false;
       if (answer.sources.every((s) => allowed.includes(s.id))) return true;
@@ -146,10 +142,6 @@ function useEvidence() {
   return { run, reading, error, answer, reset, validate };
 }
 
-function citation(workspace: string, source: CitedFile, p: SourcePassage) {
-  const at = !p.location && p.line && source.kind !== "text" ? undefined : p;
-  return linkPath({ id: source.id, workspace, version: source.version, at });
-}
 function ReadAloud({ answer }: { answer: Answer }) {
   const [voice, choose] = useState<SpeechSynthesisVoice>();
   const [speaking, speak] = useState(false);
@@ -228,6 +220,21 @@ function Evidence({
 }) {
   const [compare, compareWith] = useState(false),
     [checking, wait] = useState(false);
+  const [saving, save] = useState<{ answer: Answer; input: NonNullable<ReturnType<typeof excerptNote>> }>();
+  useEffect(() => {
+    save(undefined);
+  }, [answer]);
+  const [preparing, prepare] = useState(false);
+  const startNote = async () => {
+    prepare(true);
+    try {
+      if (!(await validate())) return;
+      const input = excerptNote(answer.sources, workspace, window.location.origin, new Date());
+      if (input) save({ answer, input });
+    } finally {
+      prepare(false);
+    }
+  };
   const toggle = async () => {
     if (compare) {
       compareWith(false);
@@ -257,6 +264,8 @@ function Evidence({
   const objects = answer.sources.some((s) => s.visual?.objects);
   const comparable = answer.sources.length > 1 && cited.length > 0 && !objects;
   const table = comparable && compare;
+  const canSave =
+    cited.length > 0 && !cited.some((s) => s.visual || s.passages.some((p) => p.detection || p.area || (p.language && !p.trackStamp)));
   return (
     <div ref={result} className="files-evidence" aria-live="polite">
       <div className="files-evidence-heading">
@@ -281,14 +290,21 @@ function Evidence({
             ? " · Access rechecked"
             : " · " + answer.characters.toLocaleString() + " characters checked · Exact excerpts"}
       </p>
-      {(comparable || (follow && answer.sources.length > 0)) && (
+      {(comparable || canSave || (follow && answer.sources.length > 0)) && (
         <div className="files-question-tools">
-          {comparable && (
+          {(comparable || canSave) && (
             <div>
-              <Button size="sm" aria-pressed={table} loading={checking} onClick={() => void toggle()}>
-                <SymbolIcon name={table ? "list" : "sheet"} size={16} />
-                {table ? "Show passages" : "Compare sources"}
-              </Button>
+              {comparable && (
+                <Button size="sm" aria-pressed={table} loading={checking} onClick={() => void toggle()}>
+                  <SymbolIcon name={table ? "list" : "sheet"} size={16} />
+                  {table ? "Show passages" : "Compare sources"}
+                </Button>
+              )}
+              {canSave && (
+                <Button size="sm" loading={preparing} onClick={() => void startNote()}>
+                  Save excerpts
+                </Button>
+              )}
             </div>
           )}
           {follow && answer.sources.length > 0 && (
@@ -298,6 +314,7 @@ function Evidence({
           )}
         </div>
       )}
+      {saving?.answer === answer && <SaveToFiles input={saving.input} onClose={() => save(undefined)} />}
       {!!answer.excluded && <p role="status">{answer.excluded} changed or unavailable. Choose again to read the latest version.</p>}
       {answer.sources.map(
         (s) =>

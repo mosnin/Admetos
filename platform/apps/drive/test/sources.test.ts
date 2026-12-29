@@ -119,7 +119,7 @@ describe("private sources", () => {
     const original = (await save("Confidential interview")) as { stamp: string };
     const access = {
       op: "sourceAccess" as const,
-      actor: { person: owner.userId, workspace: owner.orgId },
+      actor: { person: ADA, workspace: owner.orgId },
       files: [{ ...ref, tracks: [{ language: "en", revision: 1, stamp: original.stamp }] }],
     };
     expect(await command(d, owner, access)).toEqual({ allowed: [media.id] });
