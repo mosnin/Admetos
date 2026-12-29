@@ -104,7 +104,7 @@ export default {
     } catch (e) {
       // Public links and sealed transfer handles can appear in the path.
       // Keep both the URL and exceptions quoting it out of diagnostic logs.
-      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p.startsWith("/api/drive/file-alerts") || p.startsWith("/api/drive/uploads/")) console.error("web: Files request failed");
+      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p === "/api/drive" || p.startsWith("/api/drive/") || p === "/files" || p.startsWith("/files/")) console.error("web: Files request failed");
       else console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
       return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
     }

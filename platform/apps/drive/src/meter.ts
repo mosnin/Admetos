@@ -8,7 +8,8 @@ import {
   DRIVE_STORAGE_METER,
 } from "@admetos/contracts";
 import { appToken } from "@admetos/sdk/auth";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 
 const log = createLogger("drive");
 
@@ -205,7 +206,7 @@ export function httpStorageMeter(opts: {
           return { ok: false, refused: true, code: body.error };
         return { ok: false, refused: false };
       } catch (err) {
-        log.warn("billing unreachable; storage stays unbilled", errorFields(err));
+        log.warn("billing unreachable; storage stays unbilled", fileDiagnostic(err));
         return { ok: false, refused: false };
       }
     },

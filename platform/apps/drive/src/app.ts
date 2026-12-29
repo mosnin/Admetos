@@ -1,9 +1,11 @@
 import { visitorRequest } from "./visitor.js";
 import { Hono, type Context } from "hono";
+import { routePath } from "hono/route";
+import { fileDiagnostic } from "./diagnostics.js";
 import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveFileId, DriveFolderId, DriveVersionId, DriveName, DriveSpace, TeamId, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { createLogger, errorFields, setLogFields } from "@admetos/sdk/trace";
+import { createLogger, setLogFields } from "@admetos/sdk/trace";
 import { z } from "zod";
 import {
   abortRequestUpload,
@@ -154,6 +156,10 @@ export function createApp(deps: Deps) {
   const app = new Hono();
   const d = deps.drive;
   app.use("*", async (c, next) => {
+    // Use only the static registered path, even on requests that fail.
+    // Links, download tickets, uploads and grants have private segments.
+    const pattern = routePath(c, -1);
+    setLogFields({ path: pattern === "/*" ? "/:unknown" : pattern });
     await next();
     c.res = withSecurityHeaders(c.res);
   });
@@ -171,7 +177,7 @@ export function createApp(deps: Deps) {
       return r.ok ? undefined : tooMany(c, r.retryAfterSeconds);
     } catch (err) {
       // Throughput guards: open, like the card vault's per-principal caps.
-      log.warn("rate limiter unavailable; allowed", { class: cls, failed: "open", ...errorFields(err) });
+      log.warn("rate limiter unavailable; allowed", { class: cls, failed: "open", ...fileDiagnostic(err) });
       return undefined;
     }
   }
@@ -185,7 +191,7 @@ export function createApp(deps: Deps) {
       const r = await limiter.take(`org:${p.orgId}`, list);
       return r.ok ? undefined : tooMany(c, r.retryAfterSeconds);
     } catch (err) {
-      log.warn("rate limiter unavailable; allowed", { failed: "open", orgId: p.orgId, ...errorFields(err) });
+      log.warn("rate limiter unavailable; allowed", { failed: "open", orgId: p.orgId, ...fileDiagnostic(err) });
       return undefined;
     }
   }
@@ -730,7 +736,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
   });
 
   app.onError((err, c) => {
-    log.error("request failed", errorFields(err));
+    log.error("request failed", fileDiagnostic(err));
     return c.json({ error: "internal" }, 500);
   });
 

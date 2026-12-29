@@ -1,5 +1,6 @@
 import { addressBucket, type RateLimiter } from "@admetos/sdk/ratelimit";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 import { sha256Hex } from "./util.js";
 
 const log = createLogger("drive");
@@ -29,7 +30,7 @@ export async function takeRequest(limiter: RateLimiter, limits: RequestLimits, t
       if (!r.ok) return r.retryAfterSeconds;
     }
   } catch (err) {
-    log.warn("rate limiter unavailable; allowed", { class: "request", failed: "open", ...errorFields(err) });
+    log.warn("rate limiter unavailable; allowed", { class: "request", failed: "open", ...fileDiagnostic(err) });
   }
   return null;
 }

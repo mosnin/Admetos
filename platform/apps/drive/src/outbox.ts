@@ -1,6 +1,7 @@
 import { DRIVE_APP, EVENTS_AUDIENCE, EventEnvelope } from "@admetos/contracts";
 import { appToken } from "@admetos/sdk/auth";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 
 const log = createLogger("drive");
 
@@ -78,7 +79,7 @@ export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number
           .run();
         sent += result.meta.changes;
       } catch (err) {
-        log.error("publishing events failed", { events: chunk.length, orgId, ...errorFields(err) });
+        log.error("publishing events failed", { events: chunk.length, orgId, ...fileDiagnostic(err) });
         await db
           .prepare(
             `UPDATE outbox SET attempted_at=max(coalesce(attempted_at,created_at),?1),attempts=attempts+1

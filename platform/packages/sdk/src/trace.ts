@@ -277,11 +277,14 @@ export function createLogger(service: string): Logger {
  * it, answer with `traceparent` (this service's span) and log one line per
  * request (method, path, status, duration, and whatever the handler added
  * with `setLogFields`). The query string is not logged: it can carry codes
- * and tokens.
+ * and tokens. For routes containing private path segments, pass routeOnly
+ * and setLogFields({ path: registeredPattern }) in the router. That mode
+ * never falls back to a request URL or records an exception message.
  */
 export function withTrace<A extends unknown[]>(
   service: string,
   handler: (request: Request, ...rest: A) => Response | Promise<Response>,
+  options?: { routeOnly: boolean },
 ): (request: Request, ...rest: A) => Promise<Response> {
   const log = createLogger(service);
   return (request, ...rest) => {
@@ -291,12 +294,13 @@ export function withTrace<A extends unknown[]>(
     const logFields: Fields = {};
     return storage.run({ trace, service, logFields, ...(span ? { span } : {}) }, async () => {
       const started = Date.now();
-      const path = new URL(request.url).pathname;
+      const requestPath = options?.routeOnly ? undefined : new URL(request.url).pathname;
+      const path = () => requestPath ?? (typeof logFields.path === "string" && logFields.path.startsWith("/") ? logFields.path : "/:unknown");
       const method = methodOf(request.method);
       const end = (status: number | undefined, err?: unknown) => {
         if (!span) return;
         span.attributes["http.request.method"] = method;
-        span.attributes["url.path"] = path;
+        span.attributes["url.path"] = path();
         if (status !== undefined) span.attributes["http.response.status_code"] = status;
         if (err !== undefined) span.attributes["error.type"] = errorType(err);
         if (err !== undefined || (status ?? 0) >= 500) span.status = "error";
@@ -315,11 +319,12 @@ export function withTrace<A extends unknown[]>(
       try {
         res = await handler(request, ...rest);
       } catch (err) {
-        log.error("request failed", { ...logFields, method: request.method, path, ms: Date.now() - started, ...errorFields(err) });
+        const details = options?.routeOnly ? { errorName: errorType(err) } : errorFields(err);
+        log.error("request failed", { ...logFields, method: request.method, path: path(), ms: Date.now() - started, ...details });
         end(undefined, err);
         throw err;
       }
-      log.info("request", { ...logFields, method: request.method, path, status: res.status, ms: Date.now() - started });
+      log.info("request", { ...logFields, method: request.method, path: path(), status: res.status, ms: Date.now() - started });
       end(res.status);
       // A protocol upgrade (101) hands over a socket: its response cannot be copied, and its headers are already the peer's.
       if (res.status === 101) return res;

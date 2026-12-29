@@ -4,7 +4,8 @@ import { currentActor } from "./current.js";
 import type { DesktopAuthority } from "@admetos/contracts";
 import { desktopLookup, manageDesktop } from "./desktop-store.js";
 import { readDesktop } from "./desktop.js";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import {searchable} from "./capture.js";
 import { directory, display, library, personalize, preference } from "./library.js";
@@ -95,7 +96,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       return { ok: true, value: await work() };
     } catch (err) {
       if (err instanceof DriveError) return { ok: false, code: err.code, message: err.message };
-      log.error("drive call failed", errorFields(err));
+      log.error("drive call failed", fileDiagnostic(err));
       return { ok: false, code: "unavailable", message: "Files is unavailable right now. Try again." };
     }
   }

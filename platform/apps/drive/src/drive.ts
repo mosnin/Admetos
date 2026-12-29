@@ -68,7 +68,8 @@ import { outboundTraceparent } from "@admetos/sdk/trace";
 import { z } from "zod";
 import { objectKey, type BlobObject, type BlobStore } from "./blob.js";
 import { builtinScanner, type Scanner } from "./scan.js";
-import { createLogger, errorFields } from "@admetos/sdk/trace";
+import { createLogger } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 import { officePackage,type OcrEngine } from "./office-text.js";
 import { officeParts } from "./office-parts.js";
 import { supportedScan } from "./recognition.js";
@@ -1556,12 +1557,12 @@ export async function makePreviews(d: Drive, objectKey?: string): Promise<number
         await makePreview(d, p);
         made++;
       } catch (err) {
-        log.warn("could not make a preview", { mediaType: p.media_type, attempt: p.attempts + 1, ...errorFields(err) });
+        log.warn("could not make a preview", { mediaType: p.media_type, attempt: p.attempts + 1, ...fileDiagnostic(err) });
         if (p.attempts + 1 >= PREVIEW_ATTEMPTS) await d.db.prepare("UPDATE preview SET state = 'none' WHERE object_key = ? AND state = 'pending'").bind(p.object_key).run();
       }
     }
   } catch (err) {
-    log.warn("previews failed", errorFields(err));
+    log.warn("previews failed", fileDiagnostic(err));
   }
   return made;
 }
@@ -4836,7 +4837,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
        ORDER BY memory_synced_at IS NOT NULL, memory_synced_at, org_id LIMIT 50`,
     )
     .all<{ org_id: string }>();
-  for (const r of remembering) await syncMemory(d, r.org_id).catch((e: unknown) => log.warn("memory sync failed", { org: r.org_id, ...errorFields(e) }));
+  for (const r of remembering) await syncMemory(d, r.org_id).catch((e: unknown) => log.warn("memory sync failed", { org: r.org_id, ...fileDiagnostic(e) }));
   return out;
 }
 

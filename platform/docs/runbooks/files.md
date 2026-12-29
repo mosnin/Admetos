@@ -16,6 +16,8 @@ The [test command](../testing/files.md) runs the signed-in Web path, local Cloud
 
 Treat `/r/*`, `/api/requests/*`, `/l/*`, signed content URLs, download tickets and upload handles as private capabilities. Exclude them from access logs, analytics, error reporting and shared caches. Use the existing no-referrer and no-store response policies on the public Web routes.
 
+The Files Worker records the registered route pattern in its request log and server span. Unknown or uninitialized paths use `/:unknown`. Private paths include `/visit/*`, `/z/*`, `/v1/selections/*` and `/v1/uploads/*`. Keep these paths, fragments, request bodies, query strings, cookies and authorization headers out of proxy, CDN, analytics, Worker invocation and third-party product logs as well. Application code cannot filter provider access logs. Verify those settings with synthetic identifiers before onboarding people.
+
 ## Bind the right environment
 
 Review the [data location inventory and optional EU storage setup](files-location.md) before provisioning.

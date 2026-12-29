@@ -109,6 +109,29 @@ describe("spans", () => {
     expect(c.requests[0]!.body).not.toContain("querysecret");
   });
 
+  it("uses only a registered pattern for private routes in logs and exported spans, even on failure", async () => {
+    const c = collector();
+    installRecorder(spanRecorder({ endpoint: COLLECTOR, fetch: c.fetch }));
+    const lines: string[] = [];
+    vi.spyOn(console, "log").mockImplementation((l: string) => void lines.push(l));
+    vi.spyOn(console, "error").mockImplementation((l: string) => void lines.push(l));
+    const handler = withTrace("drive", async (req: Request, ctx: unknown) => {
+      if (req.method === "POST") throw new TypeError("failed " + req.url);
+      setLogFields({ path: "/l/:token" });
+      return new Response("ok");
+    }, { routeOnly: true });
+    for (const method of ["GET", "POST"]) {
+      const ctx = context();
+      const request = new Request("https://drive.example/l/private-example?querysecret", { method, headers: { traceparent: SAMPLED } });
+      if (method === "GET") expect((await handler(request, ctx)).ok).toBe(true);
+      else await expect(handler(request, ctx)).rejects.toThrow(TypeError);
+      await ctx.settle();
+    }
+    const paths = ["/l/:token", "/:unknown"];
+    expect(lines.map((l) => JSON.parse(l).path)).toEqual(paths);
+    expect(c.spans().map((s) => attr(s, "url.path"))).toEqual(paths);
+    expect(lines.join("") + JSON.stringify(c.requests)).not.toMatch(/private-example|querysecret/);
+  });
   it("records nothing, and passes the flag on, when the caller did not sample", async () => {
     const c = collector();
     installRecorder(spanRecorder({ endpoint: COLLECTOR, fetch: c.fetch }));

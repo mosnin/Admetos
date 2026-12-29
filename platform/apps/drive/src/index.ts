@@ -7,7 +7,8 @@ import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
 import type { DesktopRequest, DesktopIdentity, DesktopAction, DesktopSetup } from "@admetos/contracts";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
-import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { createLogger, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
+import { fileDiagnostic } from "./diagnostics.js";
 import { createApp } from "./app.js";
 import { memoryBlobStore, r2BlobStore, type BlobStore } from "./blob.js";
 import { sweep, type Drive } from "./drive.js";
@@ -148,7 +149,7 @@ const handle = withTrace("drive", (request: Request, env: Env, ctx: ExecutionCon
     limiter: limiterFor(env),
   });
   return app.fetch(request, env, ctx);
-});
+}, { routeOnly: true });
 
 /** Uploads, the trash, deleted workspaces, storage bills and events. */
 function scheduled(env: Env): Promise<void> {
@@ -184,7 +185,7 @@ function scheduled(env: Env): Promise<void> {
       const failed = results.flatMap((result, i) => {
         if (result.status !== "rejected") return [];
         const name = Object.keys(jobs)[i]!;
-        log.error("scheduled Files task failed", { name, ...errorFields(result.reason) });
+        log.error("scheduled Files task failed", { name, ...fileDiagnostic(result.reason) });
         return [name];
       });
       if (failed.length) throw new Error("Files maintenance failed for " + failed.join(", "));
@@ -392,7 +393,7 @@ export class DriveStore extends WorkerEntrypoint<Env> {
       return await this.service().accountsEvent(envelope);
     } catch (err) {
       // Accounts keeps the event in its outbox and hands it over again.
-      log.error("applying a lifecycle event failed", errorFields(err));
+      log.error("applying a lifecycle event failed", fileDiagnostic(err));
       throw err;
     }
   }
