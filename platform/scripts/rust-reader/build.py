@@ -1,0 +1,271 @@
+"""Create an offline backend handbook from verified release inputs. No Cargo or network access."""
+from argparse import ArgumentParser
+from base64 import b64encode
+from hashlib import sha256
+from html import escape as esc
+import json
+from pathlib import Path
+import re
+from urllib.parse import unquote, urlsplit
+
+from bs4 import BeautifulSoup
+from markdown_it import MarkdownIt
+from pygments import highlight
+from pygments.formatters import HtmlFormatter
+from pygments.lexers import get_lexer_by_name
+
+HERE = Path(__file__).resolve().parent
+DEFAULT = HERE.parents[1]
+RUST_DIGEST = "ebbb67f59893ec936a26ed93e808adf0a28206cc863ee53512df1068da9a708e"
+RELEASE = "0.1.0-preview.1"
+ARCHITECTURE = "1.26"
+BOOK = [
+    ("Start", [
+        ("welcome", "Admetos for Rust", None),
+        ("native", "Run the examples", "rust/README.md"),
+        ("first-read", "Build Queue Watch", "docs/sdk/rust/first-read-1.26.md"),
+        ("starter", "Job Desk starter", "rust/starter/README.md"),
+    ]),
+    ("Design", [
+        ("architecture", "Request and recovery", "docs/sdk/rust/architecture-1.26.md"),
+        ("placement", "Placement explorer", None),
+        ("adopt", "Adoption evidence", "docs/sdk/rust/adoption-1.26.md"),
+        ("decision", "Decision 0081", "docs/adr/0081-native-application-sdk.md"),
+    ]),
+    ("Operate", [
+        ("operations", "Trust and rollout", "docs/sdk/rust/operations-1.26.md"),
+        ("offline", "Offline builds", "docs/sdk/rust/offline-1.26.md"),
+        ("verify", "Repeat the checks", "rust/checks/README.md"),
+    ]),
+    ("Reference", [
+        ("languages", "Language boundaries", "docs/sdk/rust/interfaces-1.26.md"),
+        ("api", "Rust API", None),
+        ("files", "Source files", None),
+    ]),
+]
+PAGES = [(key, title, path, group) for group, items in BOOK for key, title, path in items]
+PUBLISHED = {path: key for key, _, path, _ in PAGES if path}
+SUPPORT = [
+    "docs/adr/0079-application-sdk.md", "docs/adr/0080-gateway-approval-continuity.md",
+    "docs/sdk/v1/README.md", "docs/sdk/v1/api.json", "docs/sdk/v1/python-api.json",
+    "scripts/sdk-rust/check_mirror.py", "scripts/sdk-rust/test_mirror.py", "scripts/sdk-rust/offline.toml",
+    "scripts/sdk-rust/compare_queue.mjs",
+]
+ASSETS = {
+    "brand-mark-96.png": "816eb52a97fc4f29802ba0c2a5114d113b159db1ff2fff9be3356344f27f2cc1",
+    "assets/fonts/inter-latin-opsz.woff2": "2c295d99e26dcf357d4d01bcf270fd6924b600c9a13dd8c363ef114f4c6976fa",
+    "assets/fonts/Inter-LICENSE.txt": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
+}
+
+
+def require(valid, message):
+    if not valid:
+        raise ValueError(message)
+
+
+def text(name):
+    return (HERE / name).read_text(encoding="utf-8")
+
+
+def encode(data):
+    return b64encode(data).decode("ascii")
+
+
+def digest(data):
+    return sha256(data).hexdigest()
+
+
+def fixed(parent, relative):
+    item = parent / relative
+    require(item.is_relative_to(parent) and item.resolve(strict=True) == item and item.is_file(), "Bad source")
+    require(item.stat().st_size <= 4 * 1024**2, "Unexpected size")
+    return item.read_bytes()
+
+
+def inputs(platform, assets):
+    resources = {key: fixed(assets, key) for key in ASSETS}
+    require({k: digest(v) for k, v in resources.items()} == ASSETS, "Unexpected assets")
+    # Never traverse a developer workspace. Include only reviewed public paths.
+    names = text("native-files.txt").splitlines()
+    require(len(names) == 154 and names == sorted(set(names)), "Bad file count")
+    files = {"rust/" + k: fixed(platform, "rust/" + k) for k in names}
+    check = "".join(f"{digest(v)}  ./{k[5:]}\n" for k, v in files.items())
+    require(digest(check.encode()) == RUST_DIGEST, "Native file inventory changed")
+    for k in sorted(set(PUBLISHED).union(SUPPORT).difference(files)):
+        files[k] = fixed(platform, k)
+    files["licenses/Inter-LICENSE.txt"] = resources["assets/fonts/Inter-LICENSE.txt"]
+    return {k: v.decode("utf-8") for k, v in sorted(files.items())}, resources
+
+
+def inventory(files):
+    catalog = json.loads(files["rust/inventory/api-1.26.json"])
+    require(catalog["release"] == RELEASE, "API release changed")
+    owners = dict(admetos_geometry="geometry", admetos_job_desk="starter", admetos_sdk="sdk")
+    items = []
+    for crate, section in catalog["crates"].items():
+        directory = "rust/" + owners[crate] + "/src/"
+        for path, item in section["items"].items():
+            module, *parts = path.split("::")
+            token = parts[-1] if parts else module
+            found = []
+            expr = re.compile(r"^[ \t]*pub (?:const |async )?(?:struct|enum|type|const|fn|trait) "
+                              + re.escape(token) + r"\b", re.M)
+            for key, source in files.items():
+                if not key.startswith(directory) or not key.endswith(".rs"):
+                    continue
+                if parts and re.split(r"[/\.]", key[len(directory):])[0] != module:
+                    continue
+                for match in expr.finditer(source):
+                    head = source[:match.start()].splitlines()
+                    lead = []
+                    for line in reversed(head):
+                        line = line.strip()
+                        if line.startswith("#["):
+                            continue
+                        if not line.startswith("///"):
+                            break
+                        lead.insert(0, line[3:].lstrip())
+                    found.append((key, len(head) + 1, "\n".join(lead)))
+            require(len(found) == 1, "Review the source map for " + path)
+            source, line, description = found[0]
+            items.append(dict(crate=crate, path=path, file=source, line=line, notes=description, **item))
+    require(len(items) == 161, "Unexpected item count")
+    return sorted(items, key=lambda a: (a["crate"] != "admetos_sdk", a["crate"], a["path"]))
+
+
+def syntax(code, lang, *args):
+    if not lang:
+        return ""
+    return highlight(code, get_lexer_by_name(lang), HtmlFormatter(nowrap=True, classprefix="token-"))
+
+
+def slug(value):
+    return re.sub(r"\s+", "-", re.sub(r"[^\w -]", "", value.casefold()).strip())
+
+
+def chapter(files, key, path):
+    parser = MarkdownIt("commonmark", {"html": False, "highlight": syntax}).enable("table")
+    soup = BeautifulSoup(parser.render(files[path]), "html.parser")
+    require(len(soup.select("h1")) == 1, "Check heading in " + path)
+    for link in soup.select("a[href]"):
+        href = urlsplit(link["href"])
+        require(not (href.scheme or href.query or href.netloc), "Expected local link")
+        parts = list(Path(path).parent.parts)
+        if href.path:
+            for bit in unquote(href.path).split("/"):
+                if bit == "..":
+                    parts.pop()
+                elif bit != ".":
+                    parts.append(bit)
+            dest = "/".join(parts)
+        else:
+            dest = path
+        require(dest in files, "Missing file " + dest)
+        if dest in PUBLISHED:
+            link["href"] = "#" + PUBLISHED[dest] + ("--" + unquote(href.fragment) if href.fragment else "")
+        else:
+            require(not href.fragment, "Unsupported file anchor")
+            link["href"] = "#files/" + dest
+            link["class"] = "file-link"
+    headings = []
+    for heading in soup.select("h2,h3,h4"):
+        heading["id"] = key + "--" + slug(heading.get_text())
+        if heading.name == "h2":
+            headings.append((heading["id"], heading.get_text()))
+    for cell in soup.select("[style]"):
+        require(cell.name in ("td", "th") and cell["style"] == "text-align:right", "Unexpected inline style")
+        del cell["style"]
+        cell["class"] = "amount"
+    for table in soup.find_all("table"):
+        for th in table.select("thead th"):
+            th["scope"] = "col"
+        table.wrap(soup.new_tag("div", attrs={"class": "table-wrap"}))
+    return str(soup), headings
+
+
+def navigation():
+    rows = []
+    for group, entries in BOOK:
+        links = "".join(f'<a href="#{k}">{esc(t)}</a>' for k, t, _ in entries)
+        rows.append(f'<div class="nav-group"><h2>{group}</h2>{links}</div>')
+    return "".join(rows)
+
+
+def articles(files):
+    sections = []
+    for number, (key, title, path, group) in enumerate(PAGES):
+        if path:
+            markup, headings = chapter(files, key, path)
+        else:
+            markup, headings = text(key + ".html"), []
+        if key == "welcome":
+            markup = markup.replace("@@CONTENTS@@", navigation())
+        side = ""
+        if headings:
+            subtitle = "".join(f'<a href="#{esc(i)}">{esc(s)}</a>' for i, s in headings)
+            side = f'<nav aria-label="In this chapter" class="within"><p>In this chapter</p>{subtitle}</nav>'
+        before = ""
+        if number:
+            left = PAGES[number-1]
+            before = f'<a class="prev" href="#{left[0]}">← {esc(left[1])}</a>'
+        after = ""
+        if number+1 < len(PAGES):
+            right = PAGES[number+1]
+            after = f'<a class="next" href="#{right[0]}">{esc(right[1])} →</a>'
+        detail = f'<p class="kicker">{esc(group)} <span> / </span> {esc(title)}</p>' if number else ""
+        foot = f'<nav class="pager" aria-label="Adjacent chapters">{before}{after}</nav>'
+        sections.append(f'<article data-title="{esc(title)}" id="{key}" tabindex="-1">'
+                        f'<div class="page"><div class="content">{detail}{markup}</div>{foot}</div>{side}</article>')
+    return "".join(sections)
+
+
+def prepare(platform, assets):
+    files, resources = inputs(platform, assets)
+    data = dict(api=inventory(files), files=files, release=RELEASE, native=RUST_DIGEST,
+                hashes={k: digest(v.encode("utf-8")) for k, v in files.items()})
+    articles_html = articles(files)
+    markup = BeautifulSoup(articles_html, "html.parser")
+    require(not markup.select("[style],script,link,style,iframe,img,video"), "Unexpected chapter content")
+    ids = [e["id"] for e in markup.select("[id]")]
+    require(len(ids) == len(set(ids)), "Duplicate id")
+    for item in markup.select("a[href]"):
+        href = item["href"]
+        require(href.startswith("#"), "Unexpected destination")
+        if href.startswith("#files/"):
+            require(href[7:] in files, "Missing file " + href)
+        elif href.startswith("#api/"):
+            require(href[5:] in {v["crate"] + "::" + v["path"] for v in data["api"]}, "Missing item " + href)
+        else:
+            require(href[1:] in ids, "Missing link " + href)
+    # JSON payload remains inert. Only the trusted script is covered by script-src.
+    raw = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    raw = raw.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
+    code = text("reader.js")
+    style = text("reader.css").replace("@@FONT@@", encode(resources["assets/fonts/inter-latin-opsz.woff2"]))
+    require("</script" not in code.lower() and "</style" not in style.lower(), "Unexpected template content")
+    parts = dict(SIDEBAR=navigation(), PAGES=articles_html, STYLE=style, SCRIPT=code, DATA=raw,
+                 LOGO=encode(resources["brand-mark-96.png"]), RELEASE=RELEASE, REV=ARCHITECTURE,
+                 SCRIPT_HASH=encode(sha256(code.encode()).digest()), STYLE_HASH=encode(sha256(style.encode()).digest()))
+    template = text("reader.html")
+    regex = re.compile(r"@@([A-Z_]+)@@")
+    require(set(regex.findall(template)) == set(parts), "Unexpected substitutions")
+    return regex.sub(lambda m: parts[m[1]], template).encode("utf-8"), len(files), len(markup.select("a[href]"))
+
+
+def main():
+    parser = ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--platform", type=Path, default=DEFAULT)
+    parser.add_argument("--assets", type=Path)
+    args = parser.parse_args()
+    platform = args.platform.resolve(strict=True)
+    assets = (args.assets or platform / "apps/accounts/public").resolve(strict=True)
+    data, entries, links = prepare(platform, assets)
+    with args.output.open("xb") as stream:
+        stream.write(data)
+    print(f"{len(PAGES)} chapters, {entries} sources, 161 items, {links} links")
+    print(digest(data), len(data))
+
+
+if __name__ == "__main__":
+    main()
