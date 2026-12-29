@@ -14,11 +14,30 @@ function files(dir: string): string[] {
   });
 }
 
-const SMALL = "(?:[1-9]|1[0-2])px|0?\\.[5-9]\\d*rem|[1-7]\\d*\\.?\\d*(?:px)";
-const roundSmall = new RegExp(`(?:width|height): ?(?:${SMALL})[^}"]*border-radius: ?(?:50%|9999?px|999px)|border-radius: ?(?:50%|9999?px|999px)[^}"]*(?:width|height): ?(?:${SMALL})`);
-const banned = [/[●○◉]|&#9679;|&#x25cf;/i, /class="[^"]*\b(?:status-)?dot\b/, /\banimate-ping\b|@keyframes (?:pulse|ping|blink)\b/, roundSmall];
+// Test complete dimensions through one rem. A leading digit alone also
+// matched the 36px login button and 44px Orbit colour picker after the
+// actual Accounts assets were built. Keep the glyph, class and motion
+// checks independent of dimensions, including in generated CSS.
+const SMALL = String.raw`(?:(?:(?:[1-9]|1[0-5])(?:\.\d+)?|16(?:\.0+)?|0?\.\d+)px|(?:0?\.\d+|1(?:\.0+)?)rem)`;
+const size = String.raw`(?<![\w-])(?:(?:min|max)-)?(?:width|height|inline-size|block-size)\s*:\s*${SMALL}\b`;
+const round = String.raw`\bborder-radius\s*:\s*(?:50%|9999?px)`;
+const roundSmall = new RegExp(`${size}[^}"]*${round}|${round}[^}"]*${size}`, "i");
+const banned = [/[●○◉]|&#9679;|&#x25cf;/i, /class=["'][^"']*\b(?:status-)?dot\b/, /\banimate-(?:ping|pulse)\b|@keyframes\s+(?:pulse|ping|blink)\b/, roundSmall];
 
 describe("no dots", () => {
+  it("distinguishes indicators from full-size controls without a file exemption", () => {
+    const detects = (line: string) => banned.some((re) => re.test(line));
+    for (const unit of ["2px", "7.5px", "8.5px", "12px", "16px", ".25rem", "0.75rem", "1rem"]) {
+      expect(detects("width: " + unit + "; border-radius:50%"), unit).toBe(true);
+      expect(detects("border-radius: 999px;block-size:" + unit), unit).toBe(true);
+    }
+    for (const marker of ["●", "<i class='status-dot'>", "animate-pulse", "@keyframes ping"]) {
+      expect(detects(marker), marker).toBe(true);
+    }
+    expect(detects("height:36px;width:100%;border-radius:999px;line-height:16px")).toBe(false);
+    expect(detects("border-radius:50%;height:44px;width:44px")).toBe(false);
+    expect(detects("border-radius:50%;height:44px} .mark{width:8px}")).toBe(false);
+  });
   it("draws no dot, pulse or ping in the pages Accounts serves", () => {
     const offenders: string[] = [];
     for (const dir of ["src", "public"]) {

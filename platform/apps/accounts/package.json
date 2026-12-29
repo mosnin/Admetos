@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:release": "node ../web/scripts/build-feedback.mjs && vitest run"
   },
   "dependencies": {
     "@admetos/contracts": "workspace:*",
