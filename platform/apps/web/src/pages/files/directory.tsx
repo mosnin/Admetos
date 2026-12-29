@@ -163,15 +163,22 @@ export function Directory(props: Props) {
               {outside ? (
                 <button onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</button>
               ) : (
-                <button onClick={() => go({ space: home })}>
+                <button
+                  {...org.drag.target({ space: home, folder: null, name: org.spaceName(home), limited: false })}
+                  onClick={() => go({ space: home })}
+                >
                   {home === "workspace" && !personal ? workspace + " workspace" : org.spaceName(home)}
                 </button>
               )}
-              {resource.data?.path.map((f) => (
+              {resource.data?.path.map((f, i, path) => (
                 <span key={f.id}>
                   {" "}
                   /{" "}
-                  <button onClick={() => go({ folder: f.id, space: home })} title={f.name}>
+                  <button
+                    {...(!outside && org.drag.target({ space: home, folder: f.id, name: f.name, parents: path.slice(0,i).map(p=>p.id) }))}
+                    onClick={() => go({ folder: f.id, space: home })}
+                    title={f.name}
+                  >
                     {f.name}
                   </button>
                 </span>

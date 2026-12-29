@@ -38,8 +38,10 @@ export function NavigationToggle() {
   );
 }
 
-function Tree({ space, parent, depth = 0 }: { space: DriveSpaceChoice; parent?: string; depth?: number }) {
-  const { visit, tick } = useOrganizer();
+function Tree({ space, parents = [], active }: { space: DriveSpaceChoice; parents?: string[]; active: string | undefined }) {
+  const { visit, tick, drag } = useOrganizer();
+  const parent = parents.at(-1);
+  const canExpand = parents.length < 31;
   const [cursor, next] = useState<string>();
   const client = useClient();
   const tree = useResource(["files:branch", space, parent, cursor, tick].join(":"), (c) =>
@@ -57,7 +59,7 @@ function Tree({ space, parent, depth = 0 }: { space: DriveSpaceChoice; parent?: 
       ) : null}
       {tree.data?.items.map((d) => (
         <div key={d.id} className="files-tree-branch">
-          {depth < 3 && (
+          {canExpand && (
             <button
               aria-label={(branch === d.id ? "Collapse " : "Expand ") + d.name}
               aria-expanded={branch === d.id}
@@ -67,8 +69,13 @@ function Tree({ space, parent, depth = 0 }: { space: DriveSpaceChoice; parent?: 
             </button>
           )}
           <button
+            {...(!d.readOnly && d.space === space && drag.target(
+              { folder: d.id, name: d.name, space, parents, limited: !!d.limited },
+              canExpand && branch !== d.id ? () => expand(d.id) : undefined,
+            ))}
             title={d.name}
             aria-label={"Go to " + d.name}
+            aria-current={d.id === active ? "page" : undefined}
             onClick={() => {
               void client.drivePreference(d.id, "open").catch(() => {});
               visit({ space, folder: d.id });
@@ -76,7 +83,7 @@ function Tree({ space, parent, depth = 0 }: { space: DriveSpaceChoice; parent?: 
           >
             <span dir="auto">{d.name}</span>
           </button>
-          {branch === d.id && <Tree parent={d.id} space={space} depth={depth + 1} />}
+          {branch === d.id && canExpand && <Tree parents={[...parents, d.id]} space={space} active={active} />}
         </div>
       ))}
       {cursor && <button onClick={() => next(undefined)}>First folders</button>}
@@ -113,12 +120,22 @@ export function Navigation(props: NavProps) {
   );
 }
 function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
-  const { personal, workspace, visit, profile, pending, show, editGroup, spaces, openDrawer } = useOrganizer();
+  const { personal, workspace, visit, profile, pending, show, editGroup, spaces, openDrawer, drag } = useOrganizer();
   const [branch, expand] = useState<string>();
   const [teams, setTeams] = useState(false);
   const link = (symbol: Glyph, label: string, to: Destination, active: boolean, aria = label, right?: ReactNode) => (
     <div className="files-nav-line" key={to.collection ?? label} data-current={active}>
-      <button type="button" aria-label={aria} title={label} aria-current={active ? "page" : undefined} onClick={() => visit(to)}>
+      <button
+        type="button"
+        {...(to.view === "home" && to.space && drag.target(
+          { space: to.space, folder: null, name: label, limited: false },
+          branch !== to.space ? () => expand(to.space) : undefined,
+        ))}
+        aria-label={aria}
+        title={label}
+        aria-current={active && !(to.view === "home" && at.folder) ? "page" : undefined}
+        onClick={() => visit(to)}
+      >
         <SymbolIcon name={symbol} size={17} />
         <span dir="auto">{label}</span>
       </button>
@@ -141,7 +158,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
           <SymbolIcon name={branch === key ? "down" : "right"} size={14} />
         </button>,
       )}
-      {branch === key && <Tree space={key} />}
+      {branch === key && <Tree space={key} active={at.folder} />}
     </div>
   );
   return (

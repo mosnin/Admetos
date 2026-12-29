@@ -5,6 +5,7 @@ import {textLocationLabel} from "./citation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {useRowFocus,useTouchSelection} from "./row-controls";
 import { useBoxSelection } from "./box-selection";
+import { movable } from "./file-drag";
 import {allowed,mayPurge} from "./team-rights";
 import {useRestrictions} from "./delivery";
 import {Exposure,useExposures} from "./security";
@@ -56,7 +57,6 @@ export type Action =
   | "download"
   | "location"
   | "color";
-export const dragType = "application/x-admetos-files";
 const icons = { folder: Folder, document: Book, sheet: Calculator, slides: Book, image: Camera, zip: Cube, audio: Music };
 
 /** Fetch only visible thumbnails, never start playback in the grid. */
@@ -223,6 +223,7 @@ export function Browser(props: Props) {
   const { items, view, draft, editing, display, onName, onOpen, onAction, busy } = props;
   const client = useClient();
   const org = useOrganizer();
+  useEffect(() => org.drag.end, [org.drag.end]);
   const offline=useOfflinePanel();
   const trash = view === "trash" || props.controls.trashSearch;
   const restricted=useRestrictions(items,org.tick,trash);
@@ -491,6 +492,9 @@ export function Browser(props: Props) {
     const isDraft = d.id === NEW_FOLDER;
     const writing = editing === d.id;
     const canDrop = isFolder && !trash && !writing && !d.readOnly;
+    const receiver = canDrop && d.space && !d.sharedSpace && d.app === "drive"
+      ? org.drag.target({ folder: d.id, space: d.space, name: d.name, parents: d.folder ? [d.folder] : [], limited: !!d.limited })
+      : undefined;
     const date = d.trashedAt ?? (ctx.time==="Last opened" ? d.openedAt : undefined) ?? d.updatedAt;
     const title = (d.starred ? "Unstar " : "Star ") + d.name;
     return (
@@ -504,7 +508,7 @@ export function Browser(props: Props) {
         data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
-        draggable={!trash && !writing && allowed(d,"arrange") && !busy}
+        draggable={!trash && !writing && !isDraft && movable(d) && !busy}
         onContextMenu={(e) => {
           if (writing || (e.target as Element).closest("[role=menu]")) return;
           e.preventDefault();
@@ -517,45 +521,35 @@ export function Browser(props: Props) {
             e.preventDefault();
             return;
           }
-          e.dataTransfer.effectAllowed = "move";
-          e.dataTransfer.setData(dragType, JSON.stringify(marked ? chosen.map((s) => s.id) : [d.id]));
+          const sources = marked ? chosen : [d];
+          org.drag.begin(e, sources, !sources.some(item => restricted[item.id]?.denied.includes("copy")), clear);
         }}
         onDragEnd={() => {
+          org.drag.end();
           setOver(undefined);
           props.onDragEnd();
         }}
         onDragOver={(e) => {
-          if (!canDrop || !(e.dataTransfer.types.includes(dragType) || e.dataTransfer.types.includes("Files"))) return;
+          if (!canDrop) return;
+          if (!e.dataTransfer.types.includes("Files")) return receiver?.onDragOver(e);
           e.preventDefault();
           e.stopPropagation();
-          e.dataTransfer.dropEffect = e.dataTransfer.types.includes(dragType) ? "move" : "copy";
+          e.dataTransfer.dropEffect = "copy";
           setOver(d.id);
           props.onDragEnd();
         }}
         onDragLeave={(e) => {
+          receiver?.onDragLeave(e);
           if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(undefined);
         }}
         onDrop={(e) => {
           if (!canDrop) return;
+          if (!e.dataTransfer.types.includes("Files")) return receiver?.onDrop(e);
           e.preventDefault();
           e.stopPropagation();
           setOver(undefined);
           props.onDragEnd();
-          if (e.dataTransfer.types.includes("Files")) {
-            props.onDropFiles(e.dataTransfer, d);
-            return;
-          }
-          try {
-            const ids: unknown = JSON.parse(e.dataTransfer.getData(dragType));
-            if (!Array.isArray(ids) || ids.includes(d.id)) return;
-            const from = candidates.filter((s) => ids.includes(s.id) && allowed(s,"arrange"));
-            if (from.length && from.length === ids.length) {
-              onAction("move", from, d);
-              clear();
-            }
-          } catch {
-            /* Ignore foreign drag payloads. */
-          }
+          props.onDropFiles(e.dataTransfer, d);
         }}
         onClick={(e) => {
           if (writing || (e.target as Element).closest("button,input,label,a,[role=menu]")) return;

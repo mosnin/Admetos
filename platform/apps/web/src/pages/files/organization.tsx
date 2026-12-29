@@ -5,6 +5,7 @@ import {useRecordsPage} from "./record-queue";
 import {useTaskList} from "./work-items";
 import { useClient, useResource } from "../../lib/data";
 import { useViewChoices } from "../../components/file-preferences";
+import { useFileDrag } from "./file-drag";
 import { WorkspaceChooser } from "./workspaces";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
@@ -30,6 +31,7 @@ const defaultProfile: FilesProfile = {
 type Panel = "appearance" | "labelWatch" | "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
+  const drag = useFileDrag(commands, tick);
   const client = useClient(),
     { viewer } = useShell();
   const personal = viewer?.workspace.personal ?? true;
@@ -208,6 +210,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     update,
     closeDetails,
     commands,
+    drag,
     tick,
     reload: source.reload,
   };
