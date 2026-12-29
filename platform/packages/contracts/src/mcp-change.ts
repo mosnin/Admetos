@@ -19,7 +19,8 @@ const identity = {
   name: z.string().max(192).refine(value => !!canonicalMcpProductName(value)),
   idempotencyKey: z.string().max(200).regex(MCP_IDEMPOTENCY_KEY),
 };
-const reserved = [MCP_NATIVE_OPERATION_KEY, "idempotencyKey", "ifReadMatches", "ifChangeMatches", "privateNonce", "previewChange"];
+const reserved = [MCP_NATIVE_OPERATION_KEY, "idempotencyKey", "ifReadMatches", "ifChangeMatches", "privateNonce", "previewChange",
+  "ifHeldMatches", "ifApprovalMatches", "requireApprovalCheck", "checkNonce"];
 
 // The gateway has already decoded bounded JSON. The SDK supplies a plain
 // detached snapshot. Avoid dropping arbitrary product-specific fields.
@@ -44,12 +45,13 @@ export type McpChangePayload = z.infer<typeof McpChangePayload>;
 export const McpChangeDraft = z.strictObject({ ...identity, ...fields });
 export type McpChangeDraft = z.infer<typeof McpChangeDraft>;
 export const McpChangePreview = z.strictObject({
-  ...identity, previewChange: z.union([McpChangePayload, z.strictObject({ commitment: Sha256Ref.length(71) })]),
+  ...identity, previewChange: z.union([McpChangePayload, z.strictObject({ commitment: Sha256Ref.length(71), requireApprovalCheck: z.literal(true).optional() })]),
 });
 export type McpChangePreview = z.infer<typeof McpChangePreview>;
 export const McpChangeRequest = z.strictObject({
   ...identity, ...fields, ifChangeMatches: McpChangeGuard, privateNonce: z.string().length(64).regex(MCP_CHANGE_NONCE).optional(),
-});
+  requireApprovalCheck: z.literal(true).optional(),
+}).refine(r => !r.requireApprovalCheck || !!r.privateNonce);
 export type McpChangeRequest = z.infer<typeof McpChangeRequest>;
 
 /** In private mode the SDK withholds nonce and arguments until dispatch.
@@ -81,6 +83,7 @@ export const McpChangeCheck = z.strictObject({
   effect: PolicyEffect.exclude(["read"]),
   irreversible: z.boolean(),
   requiresApproval: McpApprovalMinimum.optional(),
+  requiresApprovalCheck: z.literal(true).optional(),
   compensation: z.enum(["manual", "none", "inverse"]),
   environment: ToolPolicyDeclaration.shape.environment,
   target: ToolPolicyDeclaration.shape.target,
@@ -89,7 +92,7 @@ export const McpChangeCheck = z.strictObject({
   details: McpSearchDetails,
 }).refine(r => r.app === splitFederatedToolName(r.name)?.appId &&
   MCP_CHANGE_MATCH.test(r.ifChangeMatches) && Date.parse(r.expiresAt) === mcpChangeDeadline(r.ifChangeMatches) &&
-  (r.effect === "write" || r.irreversible) && !r.details.returnsCredential &&
+  (!r.requiresApprovalCheck || r.mode === "private") && (r.effect === "write" || r.irreversible) && !r.details.returnsCredential &&
   r.details.requiresIdempotencyKey === true && !!r.details.principals?.length && !!r.details.requiredScopes?.length);
 export type McpChangeCheck = z.infer<typeof McpChangeCheck>;
 

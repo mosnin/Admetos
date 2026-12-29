@@ -1,10 +1,12 @@
 import { expect, it, vi } from "vitest";
 import {
   ACCEPT_CREDENTIAL_META, INDETERMINATE_META, MCP_CHANGE_RESPONSE_META, MCP_RECEIPT_META, MCP_NATIVE_OPERATION_KEY,
+  McpApprovalFollow, MCP_APPROVAL_RESPONSE_META, mcpApprovalInspectionId, mcpApprovalDeliveryId,
+  type McpApprovalObservation, type McpApprovalInspect, type McpApprovalResume,
   McpChangeRequest, PENDING_APPROVAL_META, RECEIPT_ID_HEADER, RETURNS_CREDENTIAL_META, UNTRUSTED_OUTPUT_META,
   mcpChangeCommitment, mcpChangeIntent, mcpChangeResponseId, mcpDigest,
 } from "@admetos/contracts";
-import { createGatewayClient, type GatewayChangeReview } from "../src/mcp-client.js";
+import { createGatewayClient, type GatewayChangeReview, type GatewayProofs } from "../src/mcp-client.js";
 
 const url = "https://mcp.example.org/mount/acme";
 const key = "review-key-1";
@@ -20,13 +22,14 @@ const handle = "apr_" + "x".repeat(26);
 type Json = Record<string, unknown>;
 
 function fixture(options: {
-  url?: string; pending?: boolean; ttl?: number; trusted?: boolean;
+  url?: string; pending?: boolean; ttl?: number; trusted?: boolean; proofs?: GatewayProofs;
   inspect?: (data: Json) => unknown; stated?: (reply: Json) => void;
   submit?: (result: Json, meta: Json, headers: Headers, raw: Json) => void; lost?: boolean;
+  follow?: (request: McpApprovalInspect | McpApprovalResume, result: Json, meta: Json, headers: Headers, raw: Json) => Promise<void>;
 } = {}) {
   const seen: { name: string; args: Json; meta: Json }[] = [];
   const api = createGatewayClient({
-    url: options.url ?? url, client: { name: "host", version: "1" }, acceptCredentials: true,
+    url: options.url ?? url, proofs: options.proofs, client: { name: "host", version: "1" }, acceptCredentials: true,
     fetch: async (input, init) => {
       const req = new Request(input, init);
       const { params, id } = await req.json() as { params: { name: string; arguments: Json; _meta: Json }; id: number };
@@ -55,6 +58,9 @@ function fixture(options: {
         result.structuredContent = info;
         result.content = [{ type: "text", text: JSON.stringify(info) }];
         options.stated?.(result);
+      } else if (params.name === "admetos_approval") {
+        if (!options.follow) throw Error("Unexpected follow");
+        await options.follow(McpApprovalFollow.parse(params.arguments), result, meta, headers, reply);
       } else {
         if (options.lost) throw Error("do not disclose credential-value");
         const request = McpChangeRequest.parse(params.arguments);
@@ -67,6 +73,7 @@ function fixture(options: {
           result.isError = true;
           result.structuredContent = {
             status: "pending_approval", tool: request.name, argumentsHash: hash,
+            ...(request.requireApprovalCheck && { requiresApprovalCheck: true }),
             reasons: [{ code: "policy.requires_approval" }], receipt: { id: receipt, at }, traceId: "2".repeat(32),
             obligations: [{ type: "approval", reason: "policy.requires_approval", count: 1, approvers: ["person"],
               distinctRoles: false, excludeRequester: true, argumentsHash: hash }],
@@ -316,3 +323,156 @@ if (process.env.MCP_CHANGE_REPLY_AUDIT === "1") it("separates completed, errored
   expect(requests).toBe(65536);
   console.log("MCP_CHANGE_REPLY " + JSON.stringify({ cases: history.length, requests, tally, digest: await mcpDigest(history) }));
 }, 180_000);
+
+it("requires explicit agreement on private resumption and never upgrades an ordinary hold", async () => {
+  const w = fixture({ pending: true });
+  const ordinary = await w.run();
+  if (ordinary.status !== "pending_approval") throw Error();
+  await expect(w.api.inspectApproval({ ...source(), pending: ordinary })).rejects.toThrow();
+  for (const invalid of [undefined, null, "true", false, 1]) {
+    await expect(w.api.reviewChange({ ...source(), change: draft(), requireApprovalCheck: invalid as true })).rejects.toThrow();
+  }
+  expect(w.seen.length).toBe(2);
+  await expect(w.api.reviewChange({ ...source(), change: draft(), requireApprovalCheck: true })).rejects.toThrow();
+  expect(w.seen.at(-1)?.args.previewChange).toHaveProperty("requireApprovalCheck", true);
+  const extra = fixture({ inspect(data) { data.requiresApprovalCheck = true; } });
+  await expect(extra.review()).rejects.toThrow();
+  expect(extra.seen).toHaveLength(1);
+  const absent = fixture({ pending: true, inspect(data) { data.requiresApprovalCheck = true; },
+    submit(result) { delete (result.structuredContent as Json).requiresApprovalCheck; } });
+  const required = await absent.api.reviewChange({ ...source(), change: draft(), requireApprovalCheck: true });
+  expect((await absent.submit(required)).status).toBe("unconfirmed");
+  const injected = fixture({ pending: true, submit(result) { (result.structuredContent as Json).requiresApprovalCheck = true; } });
+  expect((await injected.run()).status).toBe("unconfirmed");
+});
+
+async function lockedFixture(
+  inspect: (observation: McpApprovalObservation, result: Json, meta: Json, headers: Headers, rpc: Json) => void,
+  deliver?: (result: Json, meta: Json, headers: Headers, rpc: Json) => void,
+  proofs?: GatewayProofs,
+) {
+  let expiresAt = "";
+  let resumes = 0;
+  const w = fixture({
+    pending: true, proofs,
+    inspect(data) { data.requiresApprovalCheck = true; },
+    submit(result) { expiresAt = String(((result.structuredContent as Json).approval as Json).expiresAt); },
+    async follow(request, result, meta, headers, rpc) {
+      if (request.mode === "resume") {
+        resumes++;
+        meta[MCP_CHANGE_RESPONSE_META] = await mcpApprovalDeliveryId(request);
+        meta[UNTRUSTED_OUTPUT_META] = label;
+        meta[MCP_RECEIPT_META] = receipt;
+        headers.set(RECEIPT_ID_HEADER, receipt);
+        result.content = [body];
+        deliver?.(result, meta, headers, rpc);
+        return;
+      }
+      const row: McpApprovalObservation = {
+        id: handle, tool: draft().name, status: "approved", expiresAt, approvalCheck: 1,
+        ifApprovalMatches: "a1." + (Date.now() + 60_000) + "." + "a".repeat(64),
+        approvals: { given: 1, needed: [{ count: 1, credited: 1, approvers: ["person"] }] },
+      };
+      result.structuredContent = row;
+      inspect(row, result, meta, headers, rpc);
+      meta[MCP_APPROVAL_RESPONSE_META] ??= await mcpApprovalInspectionId(request, row);
+      result.content ??= [{ type: "text", text: JSON.stringify(row) }];
+    },
+  });
+  const review = await w.api.reviewChange({ ...source(), change: draft(), requireApprovalCheck: true });
+  const pending = await w.submit(review);
+  if (pending.status !== "pending_approval" || !pending.requiresApprovalCheck) throw Error("No check requested");
+  return {
+    ...w, pending, resumes: () => resumes,
+    observe: () => w.api.inspectApproval({ ...source(), pending, signal: AbortSignal.timeout(120_000) }),
+  };
+}
+
+it("returns a checked outcome only with the separate receipt, original labels and delivery identity", async () => {
+  for (const mode of ["ok", "error", "subject", "pending", "credential", "receipt", "header", "request",
+    "approval", "control", "label", "indeterminate", "content"] as const) {
+    const w = await lockedFixture(() => {}, (r, m, h, rpc) => {
+      if (mode === "error") r.isError = true;
+      if (mode === "pending") m[PENDING_APPROVAL_META] = true;
+      if (mode === "subject") m[MCP_CHANGE_RESPONSE_META] = "sha256:" + "2".repeat(64);
+      if (mode === "credential") m[RETURNS_CREDENTIAL_META] = false;
+      if (mode === "receipt") delete m[MCP_RECEIPT_META];
+      if (mode === "header") h.delete(RECEIPT_ID_HEADER);
+      if (mode === "request") rpc.id = 123;
+      if (mode === "approval") m[MCP_APPROVAL_RESPONSE_META] = m[MCP_CHANGE_RESPONSE_META];
+      if (mode === "control") m["com.admetos/unrecognized"] = false;
+      if (mode === "label") m[UNTRUSTED_OUTPUT_META] = { ...label, tool: "other" };
+      if (mode === "indeterminate") m[INDETERMINATE_META] = 1;
+      if (mode === "content") r.content = [{ type: "text" }];
+    });
+    const inspection = await w.observe();
+    const answer = await w.api.resumeChange({ inspection, ...source() });
+    expect(answer.status, mode).toBe(mode === "ok" ? "returned" : mode === "error" ? "tool_error" : "unconfirmed");
+    if (answer.status === "unconfirmed") expect(JSON.stringify(answer)).not.toContain("Saved");
+    expect(w.seen.map(r => r.meta[ACCEPT_CREDENTIAL_META])).toEqual([false, false, false, false]);
+    await expect(w.api.resumeChange({ inspection, ...source() })).rejects.toThrow();
+    expect(w.resumes()).toBe(1);
+  }
+});
+
+if (process.env.MCP_APPROVAL_REPLY_AUDIT === "1") it("checks every subset of sixteen independent inspection reply facts", async () => {
+  let history = "";
+  let mask = 0;
+  const unexpected = "sha256:" + "b".repeat(64);
+  const missing = (bit: number) => !(mask & (1 << bit));
+  const w = await lockedFixture((row, r, m, h, rpc) => {
+    if (missing(0)) rpc.id = 0;
+    if (missing(1)) m[MCP_APPROVAL_RESPONSE_META] = unexpected;
+    if (missing(2)) m[PENDING_APPROVAL_META] = true;
+    if (missing(3)) h.set(RECEIPT_ID_HEADER, receipt);
+    if (missing(4)) r.content = [{ type: "text", text: "{}" }];
+    if (missing(5)) r.isError = true;
+    if (missing(6)) row.id = "apr_" + "a".repeat(26);
+    if (missing(7)) row.tool = "other_save";
+    if (missing(8)) row.expiresAt = new Date(Date.parse(row.expiresAt) + 1000).toISOString();
+    if (missing(9)) row.approvals!.needed[0]!.approvers = ["agent"];
+    if (missing(10)) row.approvals!.needed[0]!.credited = 0;
+    if (missing(11)) row.approvals!.given = 0;
+    if (missing(12)) row.ifApprovalMatches = "a1." + Date.now() + "." + "0".repeat(64);
+    if (missing(13)) row.status = "pending";
+    if (missing(14)) row.approvals!.needed[0]!.role = "admin";
+    if (missing(15)) (row as Json).votes = [];
+  });
+  for (mask = 0; mask < 65536; mask++) {
+    const outcome = await w.observe();
+    if (outcome.canResume !== (mask === 65535)) throw Error("Incorrect eligibility at " + mask);
+    if (!outcome.canResume && (outcome.status !== "unconfirmed" || Object.keys(outcome).length !== 3)) {
+      throw Error("Disclosed unverified status");
+    }
+    history += outcome.canResume ? "A" : "-";
+    w.seen.length = 0;
+  }
+  expect(w.resumes()).toBe(0);
+  console.log("MCP_APPROVAL_REPLY " + JSON.stringify({
+    cases: history.length, resumable: history.split("A").length - 1, digest: await mcpDigest(history), deliveries: w.resumes(),
+  }));
+}, 180_000);
+
+it("checks the deadline again after waiting for a proof, before the final POST", async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+  try {
+    let signs = 0;
+    const unexpected = async (): Promise<never> => { throw Error("Unexpected proof"); };
+    const w = await lockedFixture(() => {}, undefined, {
+      url, tokenEndpoint: "https://issuer.example.org/oauth2/token", thumbprint: "fixture",
+      tokenProof: unexpected, approval: unexpected, async resourceProof() {
+        if (++signs === 4) clock.mockReturnValue(now + 60_000);
+        return "proof";
+      },
+    });
+    const inspection = await w.observe();
+    expect(inspection.canResume).toBe(true);
+    const task = { ...source(), inspection };
+    expect(await w.api.resumeChange(task)).toEqual({ status: "unconfirmed", reason: "transport" });
+    await expect(w.api.resumeChange(task)).rejects.toThrow();
+    expect(signs).toBe(4);
+    expect(w.seen).toHaveLength(3);
+    expect(w.resumes()).toBe(0);
+  } finally { clock.mockRestore(); }
+});

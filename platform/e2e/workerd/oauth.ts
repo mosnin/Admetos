@@ -1,3 +1,4 @@
+import { connectGatewayOAuth } from "@admetos/sdk/mcp-oauth";
 import { expect } from "vitest";
 import { MCP_ORIGIN } from "@admetos/contracts";
 import type { GatewayProofs } from "@admetos/sdk/mcp-client";
@@ -74,52 +75,7 @@ export async function oauthHost(
       code_challenge: challenge, code_challenge_method: "S256", state: "worker-check", prompt: "consent",
       ...(proofs ? { dpop_jkt: proofs.thumbprint } : {}),
     }).toString();
-    let current = url;
-    let review = "";
-    for (let i = 0; i < 8; i++) {
-      const page = await stack.send("accounts", current.href, {
-        headers: { cookie: browser.cookieHeader(), accept: "text/html" },
-      });
-      let location = page.headers.get("location");
-      // Local dispatch may supply Sec-Fetch-Mode: cors. The provider then
-      // serializes its redirect as JSON instead of using a Location header.
-      if (!location && page.ok && page.headers.get("content-type")?.startsWith("application/json")) {
-        const body = await page.json() as { redirect?: boolean; url?: string };
-        expect(body.redirect).toBe(true);
-        expect(typeof body.url).toBe("string");
-        location = body.url!;
-      } else if (!location && current.pathname === "/consent") {
-        const html = await page.text();
-        review = /name="mcp_review" value="([^"]+)"/.exec(html)?.[1] ?? "";
-        expect(html).toContain('name="permission" value="drive:read"');
-        expect(html).toContain(proofs ? "private key with every MCP request" : "This registration can use bearer tokens");
-      } else await page.body?.cancel();
-      if (!location) {
-        expect(page.status).toBe(200);
-        break;
-      }
-      current = new URL(location, ISSUER);
-      expect(current.origin).toBe(ISSUER);
-    }
-    expect(current.pathname).toBe("/consent");
-    expect(review).toBeTruthy();
-    const fields = new URLSearchParams({ oauth_query: queryOf(current.href), mcp_review: review });
-    const submit = (body: URLSearchParams) => stack.send("accounts", ISSUER + (firstReads ? "/consent/reads" : "/consent"), {
-      method: "POST", headers: { origin: ISSUER, cookie: browser.cookieHeader(), "content-type": form },
-      body: body.toString(),
-    });
-    if (firstReads) {
-      await approveReadFields(fields, firstReads, submit);
-    } else {
-      fields.set("accept", "true");
-      for (const scope of scopes) fields.append("permission", scope);
-    }
-    const approve = await submit(fields);
-    await approve.body?.cancel();
-    expect(approve.status).toBe(303);
-    const callback = new URL(approve.headers.get("location")!);
-    expect(callback.origin + callback.pathname).toBe(redirect);
-    expect(callback.searchParams.get("state")).toBe("worker-check");
+    const callback = await approveScopes(stack, browser, url, redirect, scopes, !!proofs, firstReads);
     return () => token({
       grant_type: "authorization_code", code: callback.searchParams.get("code")!, redirect_uri: redirect,
       code_verifier: verifier,
@@ -138,4 +94,86 @@ export async function oauthHost(
   return {
     current: current.access_token, previous: [first.access_token, rotated.access_token, login.access_token],
   };
+}
+
+async function approveScopes(
+  stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, url: URL, redirect: string,
+  scopes: readonly string[], proofs: boolean, firstReads?: string,
+) {
+  const form = "application/x-www-form-urlencoded";
+  let current = url;
+  let review = "";
+  for (let i = 0; i < 8; i++) {
+    const page = await stack.send("accounts", current.href, {
+      headers: { cookie: browser.cookieHeader(), accept: "text/html" },
+    });
+    let location = page.headers.get("location");
+    // Local dispatch may supply Sec-Fetch-Mode: cors. The provider then
+    // serializes its redirect as JSON instead of using a Location header.
+    if (!location && page.ok && page.headers.get("content-type")?.startsWith("application/json")) {
+      const body = await page.json() as { redirect?: boolean; url?: string };
+      expect(body.redirect).toBe(true);
+      expect(typeof body.url).toBe("string");
+      location = body.url!;
+    } else if (!location && current.pathname === "/consent") {
+      const html = await page.text();
+      review = /name="mcp_review" value="([^"]+)"/.exec(html)?.[1] ?? "";
+      expect(html).toContain('name="permission" value="drive:read"');
+      expect(html).toContain(proofs ? "private key with every MCP request" : "This registration can use bearer tokens");
+    } else await page.body?.cancel();
+    if (!location) {
+      expect(page.status).toBe(200);
+      break;
+    }
+    current = new URL(location, ISSUER);
+    expect(current.origin).toBe(ISSUER);
+  }
+  expect(current.pathname).toBe("/consent");
+  expect(review).toBeTruthy();
+  const fields = new URLSearchParams({ oauth_query: queryOf(current.href), mcp_review: review });
+  const submit = (body: URLSearchParams) => stack.send("accounts", ISSUER + (firstReads ? "/consent/reads" : "/consent"), {
+    method: "POST", headers: { origin: ISSUER, cookie: browser.cookieHeader(), "content-type": form },
+    body: body.toString(),
+  });
+  if (firstReads) {
+    await approveReadFields(fields, firstReads, submit);
+  } else {
+    fields.set("accept", "true");
+    for (const scope of scopes) fields.append("permission", scope);
+  }
+  const approve = await submit(fields);
+  await approve.body?.cancel();
+  expect(approve.status).toBe(303);
+  const callback = new URL(approve.headers.get("location")!);
+  expect(callback.origin + callback.pathname).toBe(redirect);
+  expect(callback.searchParams.get("state")).toBe(url.searchParams.get("state"));
+  return callback;
+}
+
+/** Run SDK discovery, registration, consent, PKCE, proof and refresh
+ * against the local bundles. Alternate gateways after every MCP POST. */
+export async function changeSession(
+  stack: Pick<Awaited<ReturnType<typeof start>>, "send" | "replica">, browser: Browser, workspace: string,
+) {
+  const scopes = ["drive:read", "drive:write", "offline_access"] as const;
+  let posts = 0;
+  return connectGatewayOAuth({
+    workspace, scopes, issuer: ISSUER, gatewayBase: MCP_ORIGIN, signal: AbortSignal.timeout(15_000),
+    client: { name: "Local review", version: "1" }, redirectUri: "http://127.0.0.1:6274/oauth/callback",
+    authorize: async ({ url, redirectUri }) => (await approveScopes(stack, browser, new URL(url), redirectUri, scopes, true)).href,
+    fetch: async (input, init) => {
+      const req = new Request(input, init);
+      const origin = new URL(req.url).origin;
+      if (req.headers.has("cookie") || req.credentials !== "omit" || req.redirect !== "manual") throw Error("Unsafe SDK request");
+      if (origin !== ISSUER && origin !== MCP_ORIGIN) throw Error("Unexpected origin");
+      // Local workerd transports accept a string payload. Do not pass
+      // a live Node request stream across a Worker RPC boundary.
+      const options = { method: req.method, headers: req.headers, body: req.body ? await req.text() : undefined };
+      if (origin === MCP_ORIGIN && req.method === "POST") {
+        if (!req.headers.has("dpop") || !req.headers.get("authorization")?.startsWith("DPoP ")) throw Error("Missing proof");
+        if (++posts % 2 === 0) return stack.replica(req.url, options);
+      }
+      return stack.send(origin === MCP_ORIGIN ? "mcp" : "accounts", req.url, options);
+    },
+  });
 }

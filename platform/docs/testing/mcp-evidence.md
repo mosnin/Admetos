@@ -1629,3 +1629,20 @@ The pair table fingerprint is `sha256:25addf5f2108932fe9911759d01f034ead919f23f8
 The issuer test in `apps/accounts/test/mcp.test.ts` races four requests per subject for a person and an agent. Each yielded one signed token and three refusals. It checks public-path refusal, binding changes, revocation, role loss, the approval deadline, suppressed audit, the exact claim and absence of reviewer ids from the signed token and audit. Gateway tests race eight followers on the same approved hold. Three script-free Accounts browser scenarios include desktop and phone edits, required acknowledgments and audit checks. Receipt tests include a weaker minimum under a pause. These tests do not exercise hosted approvals, inbox delivery or real provider effects.
 
 The local D1 comparison through migration 0033 matched 11 databases, 94 migrations and 478 explicit objects. Its contract was `sha256:3e32529e5d3a102962b9d3d994ef2db96ebf8a7195da3cfec9050b279fc8e4e2`. Verify in the deployment environment before rollout.
+
+## Private approval replies
+
+[Protocol](../specs/mcp-gateway.md#private-approval-checks) · [Scope](../adr/0186-mcp-approval-checks.md#assurance-boundary) · [SDK examples](../../packages/sdk/README.md#resume-a-private-hold)
+
+Run `pnpm mcp:verify:approval-replies` from `platform`. On December 29, 2026 the [SDK fixture](../../packages/sdk/test/mcp-change.test.ts) observed the same outcome on Node 22 and 24. Of 65,536 responses to separate inspections of the same hold, exactly one enabled local execution. The other 65,535 disclosed no verified state. There were zero resume requests in the table. The canonical outcome digest was `sha256:00990128c6034c25a9cb59df943bf3cfdf79525eee2aad35ce6cf8a0711b6a7a`. The private engineering replay independently computed the Cartesian product of these four blocks.
+
+| Bits | Required observations |
+| --- | --- |
+| 0 through 3 | Correct RPC id, inspection digest, absence of pending marker, absence of a delivery receipt |
+| 4 through 7 | Matching text, success flag, original handle, original tool |
+| 8 through 11 | Original expiry, correct approver category, enough credits, coherent participant count |
+| 12 through 15 | Current comparison, approved state, original role requirement, no extra voter field |
+
+The same suite separately checks marker agreement at preview and hold, changed protocol metadata, product errors, original labels, receipt pairing and expiry while awaiting a proof. The [gateway tests](../../apps/mcp/test/change.test.ts) use both listing surfaces. Reordered votes succeed. Another eligible voter, an extra ballot, changed dates, the exact deadline or an expiry during policy stop delivery. Twelve simultaneous valid wire attempts yielded one product reply and one report in the fixture. A lost product response left status available without a second attempt or a replay copy.
+
+`pnpm mcp:workerd` signs in through a disposable SDK OAuth session. It exercises discovery, registration, consent, PKCE, DPoP, refresh and revocation against local Workers. Alternate requests reach two gateway instances. A direct execute on the same authorized session was refused. After refresh, two concurrent local resume attempts yielded one Drive folder, one additional witnessed issuance and one execution report. Disconnect disabled the original pending object. This uses the real local D1, Durable Object and product bindings with a separately authenticated in-process substitute for Govern. It does not verify hosted Operate task delivery or marketplace clients.

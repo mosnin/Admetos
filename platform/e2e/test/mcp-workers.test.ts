@@ -1,6 +1,6 @@
 import { checkFixtureListing } from "./mcp-fixture-listing.js";
 import { createHash } from "node:crypto";
-import { oauthHost } from "../workerd/oauth.js";
+import { changeSession, oauthHost } from "../workerd/oauth.js";
 import { expect, it } from "vitest";
 import { durableObjectLimiter } from "@admetos/sdk/ratelimit";
 import { d1McpCommands } from "@admetos/sdk/mcp-commands";
@@ -421,6 +421,44 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(stack.approvals.reports).toHaveLength(2);
     expect(stack.approvals.reports.at(-1)).toMatchObject({ handle, outcome: { outcome: "executed" } });
     expect((await follow(replica, "status")).structuredContent?.status).toBe("executed");
+    // Round-trip a guarded change through the OAuth SDK and both Workers.
+    // Rotation preserves the original host while a bare execution cannot
+    // take over the operation even on the very same OAuth session.
+    const session = await changeSession(stack, acme.owner.browser, "acme");
+    const signal = AbortSignal.timeout(20_000);
+    const lockedAction = { ...heldAction, idempotencyKey: "workerd-intent-6", arguments: { name: "Bound approval" } };
+    const locked = await session.reviewChange({ change: lockedAction, signal, requireApprovalCheck: true });
+    expect(locked.check.requiresApprovalCheck).toBe(true);
+    const guarded = await session.submitChange({ review: locked, signal });
+    if (guarded.status !== "pending_approval" || !guarded.requiresApprovalCheck) throw Error("No guarded approval");
+    handle = guarded.approval.id;
+    expect(vote(acme.member.id, "member")).toBe("pending");
+    expect(await session.inspectApproval({ pending: guarded, signal })).toMatchObject({
+      status: "pending", canResume: false, approvals: { given: 1 },
+    });
+    expect(vote(reviewer.id, "admin")).toBe("approved");
+    expect((await session.request({ method: "tools/call", id: ++seq, signal, params: {
+      name: "admetos_approval", arguments: { mode: "execute", id: handle },
+    } })).result?.isError).toBe(true);
+    const inspection = await session.inspectApproval({ pending: guarded, signal });
+    expect(inspection).toMatchObject({ status: "approved", canResume: true, approvals: { given: 2 } });
+    expect(await granted()).toBe(1);
+    expect(await folders()).toBe(3);
+    expect((await session.refresh(signal)).refreshable).toBe(true);
+    const guardedAttempts = await Promise.allSettled([1, 2].map(() => session.resumeChange({ inspection, signal })));
+    expect(guardedAttempts).toMatchObject([
+      { status: "fulfilled", value: { status: "returned", result: { structuredContent: { name: lockedAction.arguments.name } } } },
+      { status: "rejected" },
+    ]);
+    expect(await granted()).toBe(2);
+    expect(await folders()).toBe(4);
+    expect(stack.approvals.reports).toHaveLength(3);
+    expect(stack.approvals.reports.at(-1)).toMatchObject({ handle, outcome: { outcome: "executed" } });
+    expect(await session.inspectApproval({ pending: guarded, signal })).toEqual({
+      status: "executed", canResume: false, tool: lockedAction.name, id: handle, expiresAt: guarded.approval.expiresAt,
+    });
+    await session.disconnect(signal);
+    await expect(session.inspectApproval({ pending: guarded, signal })).rejects.toThrow();
     await changeRequirement(false, true);
     expect(await list()).toContain(action.name);
     const saved = await stack.submit(acme.owner.browser, "/mcp-permissions",
@@ -585,7 +623,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

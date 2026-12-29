@@ -1,0 +1,30 @@
+# 0186 Bind an approved change to its original private host
+
+29 December 2026. See the [gateway protocol](../specs/mcp-gateway.md#private-approval-checks), [host API](../../packages/sdk/README.md#resume-a-private-hold), [rollout](../runbooks/mcp.md#private-approval-checks) and [tests](../testing/mcp-evidence.md#private-approval-replies).
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D852 | Offer `requireApprovalCheck: true` on a private preview. Keep the choice in the review comparison, submission, pending result and status. | The requester can insist the same host handle a hold. This setting alone cannot make a policy require votes or stop an authorized client starting a different intent. |
+| D853 | Forbid silent changes to the choice, inline mode with the choice, and credential results. | Both sides must understand the extension. Older servers refuse unknown fields. An incompatible reply stops the host. |
+| D854 | Use `inspect` and `resume` on `admetos_approval` with closed argument shapes. | Preserve the core tool count. Ordinary status stays available. Legacy execution, omitted execution and every alternate route must fail on a protected hold. |
+| D855 | Give these holds a separate authority domain. | Older reviewed gateways cannot verify them using the earlier comparison. Mixed deployments can temporarily deny even a legitimate status check. |
+| D856 | Derive a private binding from the complete submission, separately from its public reply marker. Include the handle, tool, expiry, arguments hash, original obligations, trace and receipt in `ifHeldMatches`. | A public handle, intent id or submission marker is insufficient. Persist a derived binding at the gateway. The normal waitpoint still contains the original arguments, which require the same protection as product data. |
+| D857 | Use a fresh host challenge on every inspection and a random private salt per hold. | A host can detect replies for a previous request. The public comparison does not provide a reusable hash of a small set of voters. Protect both transports. |
+| D858 | Check the complete canonical ballot history as an unordered multiset including superseded entries. Bind decision time, original policy request, caller binding, challenge, hold and deadline. | Reordering does not invalidate a valid comparison. Changed evidence stops the resume even with the same number of votes. Team array order within a vote is significant. |
+| D859 | Allow at most 60 seconds from the approved observation to admission and never extend the hold. Check before signing, after proof construction, on receipt, after fetching votes and before claiming. | Bound staleness without a new durable lease. Allow five seconds of future clock skew. No grace at expiry. A clock error can block legitimate work. |
+| D860 | Report verified active vote counts on inspection and no individual names, arguments, trace, receipt or product output. | The host can display what is pending. It needs its own record to explain the underlying action. An unreachable approval service cannot produce a positive result. |
+| D861 | Associate the original frozen pending object with the same SDK instance or OAuth session. Bind direct callers to their exact token. | A managed session can rotate in place. Losing the host, signing out or changing direct tokens sacrifices resumption. |
+| D862 | Invalidate earlier inspections as soon as another check starts. Spend the latest approved result locally before token work. | Concurrent and stale attempts cannot both leave this host. Malformed calls rejected before identifying the object spend nothing. Once spent, later inspection is informational only. |
+| D863 | Recheck votes, live authority, contract, operation, provenance, policy and any independent minimum before the one durable claim. | Inspections grant nothing. The external service must present a complete and consistent history. Its observation and product commit cannot be made atomic here. |
+| D864 | Make post-claim failures terminal. Never release a protected claim after a credential or transport failure. | A credential may already have been issued. A refusal can require investigation even if the application never ran. |
+| D865 | Deliver product data only to the winning attempt after its final state was recorded. Persist a result hash without a replay copy. | A second host cannot fetch the response by following the handle. A lost response requires operation and product reconciliation. |
+| D866 | Use distinct correlation markers for submission, inspection and resumed delivery. Apply the same strict receipt, result, provenance and credential checks on both product paths. | A stale, mixed or ordinary status response cannot count as the result of a resumed action. The markers require an authenticated transport. |
+| D867 | Keep private host procedures out of model arguments and expose status guidance through the existing agent skills. | The workflow remains usable in an ordinary client for ordinary holds. Only a host implementing this protocol can resume a protected one. |
+
+## Assurance boundary
+
+For one original pending reply, the SDK starts at most one resume request. For one held call, only a transition from `held` to `running` can reach the product. There is no release edge for the protected path. Independent issuance, operation reservation and product enforcement still apply. The server does not maintain a global sequence of inspections or an exclusive lease on the requester. An earlier still-current wire comparison with unchanged evidence can compete for the same claim if exposed. The SDK suppresses that use locally.
+
+The private binding is a possession check over a high-entropy submission, separate from user authentication, DPoP, policy and recorded votes. Protect the host, service bindings, private store and TLS endpoints. A compromised client, captured full submission with valid authority, a dishonest approval authority, mutable data after inspection or changes after the final observation exceed this guarantee. There is no guarantee of delivery or completion. Never resubmit a held operation.

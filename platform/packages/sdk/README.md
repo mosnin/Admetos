@@ -381,6 +381,40 @@ Persist the operation key securely before submission. Put `untrustedInput` and `
 
 An expired or declined preview alone submits nothing. These methods never follow response links, retry an RPC, accept credential output or choose a different tool. See the [decision record](../../docs/adr/0182-mcp-client-changes.md) for the evidence boundary.
 
+### Resume a private hold
+
+Use this extension when the original trusted host should be the only place a held proposal can be resumed. Add `requireApprovalCheck: true` next to `change` when calling `reviewChange`. Require `review.check.requiresApprovalCheck`. The option affects a hold only. A permitted immediate change may execute on submission. Keep the original proposal available for display in a trusted view until the workflow ends.
+
+`inspectApproval` is a separate non-executing operation. Show the exact originating action, workspace, deadline, status, vote requirements and counts. Do not send host objects or comparisons to a model. Request fresh confirmation to run exactly that approved change. An example of one user-initiated check follows.
+
+```ts
+import type { GatewayApprovalInspection, GatewayPendingChange } from "@admetos/sdk/mcp-client";
+import type { GatewayOAuthSession } from "@admetos/sdk/mcp-oauth";
+
+export async function checkOnce(
+  session: GatewayOAuthSession,
+  pending: GatewayPendingChange,
+  confirmOriginalAction: (status: GatewayApprovalInspection) => Promise<boolean>,
+) {
+  if (!pending.requiresApprovalCheck) throw new Error("Expected an original private hold");
+  const inspection = await session.inspectApproval({
+    pending, signal: AbortSignal.timeout(10_000),
+  });
+  if (inspection.status !== "approved" || !inspection.canResume) return { inspection };
+  if (!await confirmOriginalAction(inspection)) return { inspection };
+  const delivery = await session.resumeChange({
+    inspection, signal: AbortSignal.timeout(15_000),
+  });
+  return { inspection, delivery };
+}
+```
+
+A verified approved check is valid for at most 60 seconds. Each new inspection invalidates the previous local check. Keep the original pending object. A copied or serialized value cannot resume the hold. A managed OAuth refresh in the same session preserves eligibility. With `createGatewayClient` include the exact original `token` on both calls. A changed connection or expired token can prevent execution. A user can check again after a pending answer or a declined confirmation before any attempt.
+
+One attempt spends the pending object's execution opportunity, including cancellation, timeout and uncertain delivery. Keep checking status separately when necessary. The four submission rules above still apply, except a resumed result can never be a new hold. Compare the business result against the original intent. For any ambiguous outcome, reconcile the operation before proceeding. Never repeat the action or fall back to a bare execute.
+
+Call `session.discardApproval(pending)` to drop the local association when done. This cannot cancel an in-flight request, undo an effect or withdraw an approval. Closing the session invalidates its pending objects. If the original host is lost, use authorized status and let an unclaimed hold expire. The server cannot restore this private workflow from a handle.
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

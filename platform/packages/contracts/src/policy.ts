@@ -988,6 +988,8 @@ export function toolDeclarationProblems(tools: readonly ToolPolicyDeclaration[])
 export const PENDING_APPROVAL_META = "com.admetos/pending";
 export const PendingApproval = z.object({
   status: z.literal("pending_approval"),
+  /** Only the original private host can inspect and resume this hold. */
+  requiresApprovalCheck: z.literal(true).optional(),
   tool: z.string(),
   reasons: z.array(PolicyReason).min(1),
   obligations: z.array(PolicyObligation).min(1),

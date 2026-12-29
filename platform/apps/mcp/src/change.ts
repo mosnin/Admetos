@@ -1,6 +1,6 @@
 import {
   ACCEPT_CREDENTIAL_META, IDEMPOTENCY_META, IF_MATCH_META, MANDATE_META, MCP_DEFINITION_META,
-  MCP_CHANGE_MATCH, MCP_CHANGE_NONCE, MCP_CHANGE_RESPONSE_META, MCP_CHANGE_TTL_MS, MCP_IDEMPOTENCY_KEY, UNTRUSTED_INPUT_META,
+  MCP_APPROVAL_RESPONSE_META, MCP_CHANGE_MATCH, MCP_CHANGE_NONCE, MCP_CHANGE_RESPONSE_META, MCP_CHANGE_TTL_MS, MCP_IDEMPOTENCY_KEY, UNTRUSTED_INPUT_META,
   admitsTool, compensationFor, currentMcpProduct, mcpChangeCommitment, mcpChangeDeadline, mcpChangeIntent, mcpDigest,
   type McpChangePreview, type McpChangeRequest, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
@@ -22,10 +22,11 @@ export const previewField = {
   type: "object",
   properties: {
     ...fields,
-    commitment: { type: "string", pattern: "^sha256:[0-9a-f]{64}$", description: "Private SDK mode only. Supply this field alone." },
+    requireApprovalCheck: { type: "boolean", enum: [true], description: "Private SDK only. With a commitment, require the same host to inspect and conditionally resume any hold." },
+    commitment: { type: "string", pattern: "^sha256:[0-9a-f]{64}$", description: "Private SDK mode only. Can be combined with the optional approval check." },
   },
   additionalProperties: false,
-  description: "With a new operation key, review one canonical non-credential action. Supply arguments and any provenance or mandate, or only an SDK commitment. No command or approval is started. Use the returned condition only with admetos_change.",
+  description: "With a new operation key, review one canonical non-credential action. Supply arguments and any provenance or mandate, or a private SDK commitment and optional approval check. No command or approval is started. Use the returned condition only with admetos_change.",
 } as const;
 
 export const changeTool = {
@@ -39,6 +40,7 @@ export const changeTool = {
       idempotencyKey: { type: "string", pattern: MCP_IDEMPOTENCY_KEY.source, description: "The one operation key used in the review." },
       ...fields,
       ifChangeMatches: { type: "string", pattern: MCP_CHANGE_MATCH.source, description: "The unmodified condition from the same review." },
+      requireApprovalCheck: { type: "boolean", enum: [true], description: "Private SDK only. Preserve the option chosen on the preview." },
       privateNonce: { type: "string", pattern: MCP_CHANGE_NONCE.source, description: "Only for the SDK that created the private commitment." },
     },
     required: ["name", "idempotencyKey", "arguments", "ifChangeMatches"], additionalProperties: false,
@@ -46,7 +48,8 @@ export const changeTool = {
   annotations: { title: "Submit a reviewed change", readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
 } as const;
 
-const reserved = [MCP_DEFINITION_META, MCP_CHANGE_RESPONSE_META, "ifChangeMatches", "privateNonce", "previewChange"];
+const reserved = [MCP_APPROVAL_RESPONSE_META, MCP_DEFINITION_META, MCP_CHANGE_RESPONSE_META, "ifChangeMatches", "privateNonce", "previewChange",
+  "requireApprovalCheck", "ifApprovalMatches", "ifHeldMatches", "checkNonce"];
 export function hasChangeControls(value: unknown) {
   return record(value) && reserved.some(key => Object.hasOwn(value, key));
 }
@@ -65,7 +68,7 @@ export function suppliesKey(tool: Tool) {
   return record(tool.inputSchema) && record(tool.inputSchema.properties) && Object.hasOwn(tool.inputSchema.properties, "idempotencyKey");
 }
 
-export type ChangeReview = { pin: string; definition: string; compensation: ReturnType<typeof compensationFor>; source?: { app: string; tool: string } };
+export type ChangeReview = { approval?: { binding: string; salt: string }; pin: string; definition: string; compensation: ReturnType<typeof compensationFor>; source?: { app: string; tool: string } };
 export function changePrincipal(caller: Caller, grant?: string, proofKey?: string) {
   const { id, slug, role, membershipVersion } = caller.org;
   return { id, slug, role, membershipVersion, kind: caller.kind, sub: caller.sub, connection: caller.connection,
@@ -102,6 +105,8 @@ export async function changeCondition(
   const intentId = await mcpChangeIntent(request.name, request.idempotencyKey, commitment);
   const mode = "previewChange" in request ? ("commitment" in request.previewChange ? "private" : "inline")
     : request.privateNonce ? "private" : "inline";
-  const digest = await mcpDigest(["admetos.change-match/v1", mode, until, review.pin, intentId]);
+  const locked = "previewChange" in request ? "commitment" in request.previewChange && request.previewChange.requireApprovalCheck :
+    request.requireApprovalCheck;
+  const digest = await mcpDigest(["admetos.change-match/v1", locked ? "private-approval" : mode, until, review.pin, intentId]);
   return { intentId, expiresAt: new Date(until).toISOString(), ifChangeMatches: `c1.${until}.${digest.slice(7)}` };
 }

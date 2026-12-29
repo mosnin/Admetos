@@ -203,18 +203,34 @@
   "target": "admetos-gateway",
   "tools": [
     {
-      "description": "Check a held call by id with mode status. Only use mode execute to run the original action if approved. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
+      "description": "Check a held call by id with mode status. Use mode execute only for an approved action without a private host check. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "checkNonce": {
+            "description": "Private SDK only. Fresh inspection id, repeated for the associated resume.",
+            "type": "string"
+          },
           "id": {
             "description": "The held call's id, apr_...",
             "type": "string"
           },
+          "ifApprovalMatches": {
+            "description": "Private SDK only. Fresh vote comparison required for resume.",
+            "pattern": "^a1\\.[1-9][0-9]{12}\\.[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "ifHeldMatches": {
+            "description": "Private SDK only. Original hold comparison for inspect and resume.",
+            "pattern": "^h1\\.[0-9a-f]{64}$",
+            "type": "string"
+          },
           "mode": {
-            "description": "Always specify this. Omission checks status on enterprise and may execute on legacy deployments.",
+            "description": "Always specify this. Omission checks status on enterprise and may execute on legacy deployments. Only a trusted private SDK should use inspect or resume.",
             "enum": [
               "execute",
+              "inspect",
+              "resume",
               "status"
             ],
             "type": "string"
@@ -330,6 +346,13 @@
             "pattern": "^[0-9a-f]{64}$",
             "type": "string"
           },
+          "requireApprovalCheck": {
+            "description": "Private SDK only. Preserve the option chosen on the preview.",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
           "untrustedInput": {
             "additionalProperties": false,
             "description": "Preserve the untrusted-output label of any source used as input.",
@@ -382,7 +405,7 @@
           },
           "previewChange": {
             "additionalProperties": false,
-            "description": "With a new operation key, review one canonical non-credential action. Supply arguments and any provenance or mandate, or only an SDK commitment. No command or approval is started. Use the returned condition only with admetos_change.",
+            "description": "With a new operation key, review one canonical non-credential action. Supply arguments and any provenance or mandate, or a private SDK commitment and optional approval check. No command or approval is started. Use the returned condition only with admetos_change.",
             "properties": {
               "arguments": {
                 "additionalProperties": true,
@@ -390,13 +413,20 @@
                 "type": "object"
               },
               "commitment": {
-                "description": "Private SDK mode only. Supply this field alone.",
+                "description": "Private SDK mode only. Can be combined with the optional approval check.",
                 "pattern": "^sha256:[0-9a-f]{64}$",
                 "type": "string"
               },
               "mandate": {
                 "description": "The granted mandate covering this action, if any.",
                 "type": "string"
+              },
+              "requireApprovalCheck": {
+                "description": "Private SDK only. With a commitment, require the same host to inspect and conditionally resume any hold.",
+                "enum": [
+                  true
+                ],
+                "type": "boolean"
               },
               "untrustedInput": {
                 "additionalProperties": false,

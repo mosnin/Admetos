@@ -422,7 +422,8 @@ it("never reinterprets commitment mode or drops conditions on another route", as
   const rejected = await w.preview({ commitment: await mcpChangeCommitment(payload) });
   expect((await w.rpc({ ...base, ...payload, ifChangeMatches: rejected.ifChangeMatches })).isError).toBe(true);
   const good = await w.prepare();
-  for (const field of ["ifChangeMatches", "privateNonce", "previewChange", MCP_DEFINITION_META]) {
+  for (const field of ["ifChangeMatches", "privateNonce", "previewChange", MCP_DEFINITION_META,
+    "ifApprovalMatches", "ifHeldMatches", "requireApprovalCheck", "checkNonce"]) {
     const meta = { [field]: good.ifChangeMatches, [IDEMPOTENCY_META]: key };
     expect((await w.rpc({ ...base, ...payload }, "admetos_call", meta)).isError).toBe(true);
     expect((await w.rpc(payload.arguments, name, meta)).isError).toBe(true);
@@ -655,5 +656,256 @@ it("invalidates a preview or hold on either a stronger or a weaker local rule", 
       expect(w.permits.some(p => p.purpose === "call")).toBe(false);
       expect(w.calls).toHaveLength(0);
     }
+  }
+});
+
+/** Capture the host boundary only in this fixture. Secrets never leave
+ * the host in ordinary return values or reach Govern or the application. */
+async function guarded(surface = "", wrap?: (r: Response, args: Record<string, unknown>) => Promise<Response>) {
+  const w = await withMinimum();
+  w.live.now = Date.now();
+  const sent: Record<string, unknown>[] = [];
+  const client = createGatewayClient({
+    url: origin + "/team" + surface, client: { name: "guarded", version: "1" }, acceptCredentials: true,
+    fetch: async (url, init) => {
+      const req = new Request(url, init);
+      const body = await req.clone().json() as { params: { arguments: Record<string, unknown> } };
+      const args = body.params.arguments;
+      sent.push(args);
+      const response = await w.gateway.fetch(req);
+      return wrap ? wrap(response, args) : response;
+    },
+  });
+  const source = { signal: AbortSignal.timeout(8000), token: "subject-token" };
+  const review = await client.reviewChange({ ...source, change: { ...base, ...payload }, requireApprovalCheck: true });
+  expect(review.check.requiresApprovalCheck).toBe(true);
+  const pending = await client.submitChange({ ...source, review });
+  if (pending.status !== "pending_approval" || !pending.requiresApprovalCheck) throw Error(JSON.stringify(pending));
+  const { id } = pending.approval;
+  const inspect = () => client.inspectApproval({ ...source, pending });
+  const vote = (voter: string, role = "member") => w.approvals.vote(id, {
+    principal: { kind: "person", id: voter, role }, decision: "approve", at: new Date(w.live.now).toISOString(),
+  });
+  const approve = () => { vote("usr_staff"); vote("usr_chief", "admin"); };
+  const follow = (args: object) => w.rpc({ id, ...args }, "admetos_approval");
+  return { ...w, source, client, pending, review, sent, id, inspect, approve, vote, follow };
+}
+
+it("ties a private hold to its latest inspection, refreshes policy and returns a product reply once", async () => {
+  for (const surface of ["", "/all"]) {
+    const w = await guarded(surface);
+    const { review, pending, source, client, sent, id } = w;
+    const waiting = await w.inspect();
+    expect(waiting).toMatchObject({ status: "pending", id, tool: name, canResume: false,
+      approvals: { given: 0, needed: [{ count: 2, credited: 0 }, { count: 1, credited: 0 }] } });
+    await expect(client.resumeChange({ ...source, inspection: waiting })).rejects.toThrow();
+    w.vote("usr_chief", "admin");
+    expect(await w.inspect()).toMatchObject({ status: "pending", approvals: { given: 1 } });
+    w.vote("usr_staff");
+    const earlier = await w.inspect();
+    expect(earlier).toMatchObject({ status: "approved", canResume: true });
+    for (const args of [{ mode: "execute" }, { mode: "execute", ...sent[2], ifApprovalMatches: "bad" }]) {
+      expect((await w.follow(args)).isError).toBe(true);
+    }
+    expect((await w.follow({ mode: "status" })).structuredContent).toMatchObject({
+      status: "approved", requiresApprovalCheck: true,
+    });
+    const inspection = await w.inspect();
+    expect(inspection).toMatchObject({ status: "approved", canResume: true, id, tool: name,
+      approvals: { given: 2, needed: [{ count: 2, credited: 2 }, { count: 1, credited: 1 }] } });
+    expect(Object.isFrozen(inspection)).toBe(true);
+    const before = sent.length;
+    for (const unusable of [earlier, structuredClone(inspection), { ...inspection }]) {
+      await expect(client.resumeChange({ ...source, inspection: unusable })).rejects.toThrow();
+    }
+    await expect(client.inspectApproval({ ...source, pending: structuredClone(pending) })).rejects.toThrow();
+    expect(sent.length).toBe(before);
+    expect(w.calls).toHaveLength(0);
+    const [delivered, race] = await Promise.allSettled([0, 1].map(() => client.resumeChange({ ...source, inspection })));
+    expect(race?.status).toBe("rejected");
+    expect(delivered).toMatchObject({ status: "fulfilled", value: { status: "returned", receipt: expect.any(String),
+      result: { content: [{ type: "text", text: "Saved" }] } } });
+    expect(sent.length).toBe(before + 1);
+    const resume = sent.at(-1)!;
+    expect(resume).toMatchObject({ mode: "resume", ifApprovalMatches: expect.stringMatching(/^a1\./),
+      ifHeldMatches: expect.stringMatching(/^h1\./), checkNonce: sent.at(-2)!.checkNonce });
+    for (const args of [resume, { mode: "execute" }]) {
+      const replay = await w.follow(args);
+      expect(replay.isError).toBe(true);
+      expect(JSON.stringify(replay)).not.toContain("Saved");
+    }
+    const done = await w.inspect();
+    expect(done).toEqual({ id, tool: name, status: "executed", expiresAt: pending.approval.expiresAt, canResume: false });
+    expect(w.calls).toHaveLength(1);
+    const held = await w.waitpoints.get(id);
+    expect(held?.result).toBeUndefined();
+    expect(held).toMatchObject({ status: "ran", resultKept: false, resultHash: expect.any(String) });
+    for (const value of [sent[1]!.privateNonce, resume.ifApprovalMatches, resume.ifHeldMatches,
+      resume.checkNonce, held!.authority!.review!.approval!.binding, held!.authority!.review!.approval!.salt]) {
+      expect(typeof value).toBe("string");
+      expect(JSON.stringify([w.logs, w.requests, w.approvals.opened, w.permits, review, inspection,
+        waiting, done, pending, delivered])).not.toContain(value);
+    }
+    expect(JSON.stringify([done, inspection, pending, waiting])).not.toMatch(/usr_chief|usr_staff|Private title|argumentsHash|traceId/);
+  }
+});
+
+it("requires the same ballot history, expiry, decision time and private conditions on resume", async () => {
+  for (const change of ["reordered", "voter", "time", "decision", "extra", "late", "last", "policy", "expiry-during-policy"] as const) {
+    const w = await guarded();
+    w.approve();
+    const inspection = await w.inspect();
+    expect(inspection.status).toBe("approved");
+    const original = w.approvals.state;
+    w.approvals.state = async (...args) => {
+      const state = structuredClone((await original(...args))!);
+      const later = new Date(w.live.now + 1).toISOString();
+      switch (change) {
+        case "reordered": state.votes.reverse(); state.obligations.reverse(); break;
+        case "voter": state.votes[0]!.principal.id = "usr_other"; break;
+        case "time": state.votes[1]!.at = later; break;
+        case "decision": state.decidedAt = later; break;
+        case "extra": state.votes.push({ ...state.votes[0]!, principal: { kind: "person", id: "usr_other", role: "admin" } }); break;
+      }
+      return state;
+    };
+    if (change === "late") w.live.now += 60_000;
+    if (change === "last") w.live.now += 59_999;
+    if (change === "policy") w.live.decision = "deny";
+    if (change === "expiry-during-policy") {
+      const decide = w.policy.decide;
+      w.policy.decide = async (...args) => { w.live.now += 60_000; return decide(...args); };
+    }
+    const delivered = await w.client.resumeChange({ ...w.source, inspection });
+    const ok = change === "reordered" || change === "last";
+    expect(delivered.status, change).toBe(ok ? "returned" : "unconfirmed");
+    expect(w.calls, change).toHaveLength(ok ? 1 : 0);
+    expect(w.permits.filter(p => p.purpose === "call")).toHaveLength(ok ? 1 : 0);
+    await expect(w.client.resumeChange({ ...w.source, inspection })).rejects.toThrow();
+    if (!ok) expect((await w.inspect()).canResume).toBe(false);
+  }
+});
+
+it("declines mixed modes and proofs without consuming another hold, and lets only one replica deliver", async () => {
+  const w = await guarded("", async (res, args) => {
+    if (args.mode !== "inspect") return res;
+    const copy = await res.clone().json() as { result: Reply };
+    captured = { ...args, mode: "resume", ifApprovalMatches: copy.result.structuredContent!.ifApprovalMatches };
+    return res;
+  });
+  let captured: Record<string, unknown> = {};
+  w.approve();
+  const inspection = await w.inspect();
+  expect(inspection.canResume).toBe(true);
+  const request = captured;
+  const check = w.sent.at(-1)!;
+  const before = w.live.discovery;
+  for (const args of [
+    { ...check, mode: "resume" }, { ...check, mode: "execute" }, { ...check, mode: undefined },
+    { ...request, mode: "status" }, { ...request, mode: "inspect" },
+    { ...request, checkNonce: crypto.randomUUID() }, { ...request, checkNonce: 3 },
+    { ...request, ifHeldMatches: "h1." + "0".repeat(64) }, { ...request, ifApprovalMatches: "a1.1893456000000." + "0".repeat(64) },
+    { ...request, privateNonce: nonce }, { ...request, arguments: payload.arguments },
+    { ...request, ifApprovalMatches: undefined }, { ...request, ifHeldMatches: undefined },
+  ]) expect((await w.follow(args)).isError).toBe(true);
+  const second = await w.hold();
+  expect((await w.follow({ ...request, id: second.id })).isError).toBe(true);
+  expect((await second.follow("status")).structuredContent?.status).toBe("pending");
+  for (const key of [IDEMPOTENCY_META, MANDATE_META, ACCEPT_CREDENTIAL_META, "checkNonce", "ifReadMatches"]) {
+    expect((await w.rpc(request, "admetos_approval", { [key]: true })).isError).toBe(true);
+  }
+  expect(w.live.discovery).toBe(before + 2); // second preview and submission only
+  const original = w.live.caller;
+  w.live.caller = { ...original, connection: { ...original.connection!, keyId: "key_second" } };
+  expect((await w.follow(request)).isError).toBe(true);
+  w.live.caller = original;
+  expect(w.calls).toHaveLength(0);
+  const competitors = await Promise.all(Array.from({ length: 12 }, () => w.follow(request)));
+  expect(competitors.filter(reply => !reply.isError)).toHaveLength(1);
+  expect(competitors.filter(reply => JSON.stringify(reply).includes("Saved"))).toHaveLength(1);
+  expect((await w.client.resumeChange({ ...w.source, inspection })).status).toBe("unconfirmed");
+  expect(w.calls).toHaveLength(1);
+  expect(w.approvals.reports).toHaveLength(1);
+});
+
+it("spends a check locally across cancellation, lost replies, token drift, newer checks and disposal", async () => {
+  for (const fault of ["inspect", "lost", "token", "cancel", "discard", "superseded"] as const) {
+    let first: Response | undefined;
+    const w = await guarded("", async (r, args) => {
+      if (fault === "lost" && args.mode === "resume") throw Error("Ambiguous delivery");
+      if (fault === "inspect" && args.mode === "inspect") {
+        if (first) return first;
+        first = r.clone();
+      }
+      return r;
+    });
+    const { client, pending, source } = w;
+    w.approve();
+    const inspection = await w.inspect();
+    const before = w.sent.length;
+    if (fault === "inspect") expect(await w.inspect()).toEqual({ status: "unconfirmed", canResume: false, reason: "reply" });
+    if (fault === "discard") client.discardApproval(pending);
+    if (fault === "superseded") await expect(client.inspectApproval({ ...source, pending, token: "different" })).rejects.toThrow();
+    const attempt = client.resumeChange({ ...source, inspection, ...(fault === "token" && { token: "different" }),
+      ...(fault === "cancel" && { signal: AbortSignal.abort() }) });
+    if (fault === "lost") expect(await attempt).toMatchObject({ status: "unconfirmed", reason: "transport" });
+    else await expect(attempt).rejects.toThrow();
+    await expect(client.resumeChange({ ...source, inspection })).rejects.toThrow();
+    expect(w.sent).toHaveLength(before + Number(fault === "lost" || fault === "inspect"));
+    if (fault === "lost") expect(await w.inspect()).toMatchObject({ status: "executed", canResume: false });
+    if (fault === "discard") await expect(w.inspect()).rejects.toThrow();
+    if (fault === "token" || fault === "cancel") expect(await w.inspect()).toMatchObject({ status: "approved", canResume: false });
+    expect(w.calls).toHaveLength(fault === "lost" ? 1 : 0);
+  }
+});
+
+it("binds the optional approval check at preview and never adds or removes it silently", async () => {
+  const w = await withMinimum();
+  const commitment = await mcpChangeCommitment(payload, nonce);
+  const plain = await w.preview({ commitment });
+  const guarded = await w.preview({ commitment, requireApprovalCheck: true });
+  expect(plain).not.toHaveProperty("requiresApprovalCheck");
+  expect(guarded.requiresApprovalCheck).toBe(true);
+  expect(guarded.intentId).toBe(plain.intentId);
+  expect(guarded.ifChangeMatches).not.toBe(plain.ifChangeMatches);
+  const request = { ...base, ...payload, privateNonce: nonce };
+  for (const previewChange of [{ commitment, requireApprovalCheck: false }, { ...payload, requireApprovalCheck: true }]) {
+    expect((await w.rpc({ ...base, previewChange }, "admetos_describe")).isError).toBe(true);
+  }
+  for (const bad of [
+    { ...request, ifChangeMatches: guarded.ifChangeMatches },
+    { ...request, ifChangeMatches: plain.ifChangeMatches, requireApprovalCheck: true },
+    { ...base, ...payload, ifChangeMatches: guarded.ifChangeMatches, requireApprovalCheck: true },
+    { ...request, ifChangeMatches: plain.ifChangeMatches, requireApprovalCheck: false },
+  ]) expect((await w.rpc(bad)).isError).toBe(true);
+  expect(w.approvals.opened).toHaveLength(0);
+  expect(w.policy.requests).toHaveLength(0);
+  expect(w.calls).toHaveLength(0);
+});
+
+it("distinguishes pending, unconfirmed, interrupted and terminal holds without exposing retained results", async () => {
+  for (const fault of ["denied", "interrupted", "expired", "unavailable", "missing", "previous"] as const) {
+    const w = await guarded();
+    if (fault === "interrupted") {
+      await w.waitpoints.claim(w.id, w.live.now);
+      expect((await w.inspect()).status).toBe("running");
+      w.live.now += 5 * 60_000;
+    }
+    if (fault === "expired") w.live.now = Date.parse(w.pending.approval.expiresAt);
+    if (fault === "unavailable") w.approvals.state = async () => { throw Error("Unavailable"); };
+    if (fault === "missing") w.approvals.state = async () => null;
+    if (fault === "denied") w.approvals.vote(w.id, { decision: "deny", at: new Date(w.live.now).toISOString(),
+      principal: { id: "usr_staff", kind: "person", role: "member" } });
+    if (fault === "previous") {
+      const held = w.waitpoints.calls.get(w.id)!;
+      delete held.authority!.review!.approval;
+    }
+    const inspection = await w.inspect();
+    expect(inspection.status, fault).toBe(fault === "missing" ? "unknown" :
+      fault === "unavailable" || fault === "previous" ? "unconfirmed" : fault);
+    expect(inspection.canResume).toBe(false);
+    expect(inspection).not.toHaveProperty("approvals");
+    await expect(w.client.resumeChange({ ...w.source, inspection })).rejects.toThrow();
+    expect(w.calls).toHaveLength(0);
   }
 });

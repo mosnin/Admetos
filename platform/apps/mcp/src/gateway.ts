@@ -1,4 +1,5 @@
 import { ProofStoreUnavailable, verifyPresentation, type Presentation, type ProofStore } from "./proofs.js";
+import { approvedComparison, inspectHeldView, matchesHeldChange, type CheckedFollow } from "./approval-check.js";
 import { changeApprovalWitness, withChangeApproval } from "./change-approval.js";
 import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./approval-evidence.js";
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
@@ -30,6 +31,8 @@ import {
   type McpReadGroup, type McpReadGroupOutcome,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
+  MCP_APPROVAL_RESPONSE_META, MCP_HELD_MATCH, MCP_APPROVAL_MATCH, McpApprovalFollow, currentMcpApproval,
+  mcpApprovalInspectionId, mcpApprovalDeliveryId, mcpApprovalBinding,
   mcpApprovalFor, mcpApprovedChangePermit, type McpChangeApproval, type McpExchangePermit,
   nativeMcpName,
   resolveMcpName,
@@ -628,7 +631,8 @@ export function createGateway(deps: GatewayDeps) {
   function connectionId(caller: Caller, review?: ChangeReview) {
     // Earlier gateways compare only the ordinary key and delegation.
     // They must fail closed on a reviewed hold during rolling upgrades.
-    if (review) return tokenDigest(canonicalJson(["admetos.held-change/v1", deps.issuer, origin, principalForChange(caller), review]));
+    if (review) return tokenDigest(canonicalJson([review.approval ? "admetos.guarded-hold/v1" : "admetos.held-change/v1",
+      deps.issuer, origin, principalForChange(caller), review]));
     return tokenDigest(canonicalJson([caller.connection ?? null, caller.delegation ?? []]));
   }
 
@@ -1075,6 +1079,9 @@ export function createGateway(deps: GatewayDeps) {
           !await unsubmitted(caller, app, split.tool, change.idempotencyKey) || !conditionCurrent(change.ifChangeMatches, now())) {
         return { error: { code: -32602, message: "The change review, time window or operation state could not be confirmed. Stop and check the original intent." } };
       }
+    }
+    if (review && change?.requireApprovalCheck) {
+      review.approval = { binding: await mcpApprovalBinding(change), salt: crypto.randomUUID() };
     }
     // Reusing untrusted fields is a new observation. A timestamp supplied
     // by the client cannot age this action out of the workspace window.
@@ -1636,6 +1643,7 @@ export function createGateway(deps: GatewayDeps) {
     if ("refused" in held) return held.refused;
     const pending: PendingApproval = {
       status: "pending_approval",
+      ...(review?.approval && held.approval && { requiresApprovalCheck: true as const }),
       tool: federatedToolName(app.id, tool),
       reasons: decision.reasons,
       obligations: decision.obligations,
@@ -1645,7 +1653,9 @@ export function createGateway(deps: GatewayDeps) {
       ...(held.approval ? { approval: held.approval } : {}),
     };
     const text = held.approval
-      ? `Held for approval (${codes}); nothing has run yet. Follow it with admetos_approval and id ${held.approval.id}. Use mode status to check it. Use mode execute only to run the approved action.`
+      ? review?.approval
+        ? `Held for approval (${codes}). Nothing has run. Only the original host can resume this request after checking approval.`
+        : `Held for approval (${codes}). Nothing has run. Follow it with admetos_approval and id ${held.approval.id}. Use mode status to check it. Use mode execute only to run the approved action.`
       : `Not run: this call needs approval first (${codes}), and ${held.why}. Nothing was changed.`;
     return { result: { isError: true, content: [{ type: "text", text }], structuredContent: pending, _meta: { [PENDING_APPROVAL_META]: true } } };
   }
@@ -1739,7 +1749,11 @@ export function createGateway(deps: GatewayDeps) {
    * fresh decision either allows it or asks only for approvals the recorded
    * votes already satisfy; then the stored arguments run, once.
    */
-  async function followApproval(caller: Caller, token: string, args: Record<string, unknown>, run: boolean, undoCheck?: { id: string; etag?: string }, acceptCredential = true): Promise<ToolResult> {
+  async function followApproval(caller: Caller, token: string, args: Record<string, unknown>, run: boolean,
+    undoCheck?: { id: string; etag?: string }, acceptCredential = true, checked?: CheckedFollow): Promise<ToolResult> {
+    // A guarded follower can observe lifecycle state or receive a fresh
+    // result from its own successful claim. Never replay product content.
+    const includeResult = run && !checked;
     const id = ApprovalHandle.safeParse(args.id);
     if (!id.success) return fail("id must be the approval id a held call returned (apr_...).");
     const handle = id.data;
@@ -1756,6 +1770,8 @@ export function createGateway(deps: GatewayDeps) {
     if (!held || held.handle !== handle || held.orgId !== caller.org.id || held.principal.sub !== caller.sub || held.principal.kind !== caller.kind ||
         !held.authority || held.authority.connection !== await connectionId(caller, held.authority.review)) return missing();
     const review = held.authority.review;
+    if (checked && !await matchesHeldChange(held, checked.request)) return missing();
+    if (review?.approval && run && !checked) return fail("This action requires its original host and a fresh approval check. Nothing was run.");
     // Check live authority even for a completed call, a status GET or an
     // already approved handle. A narrower connection cannot consume it.
     const [app] = await catalog(caller, token, held.app);
@@ -1776,20 +1792,23 @@ export function createGateway(deps: GatewayDeps) {
     if (!deps.enterprise) setSpanAttributes({ "admetos.app": held.app });
 
     if (held.status === "running") {
-      if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(run, held, "running");
+      if (now() - (held.runningSince ?? 0) <= t.call + 5000) return heldView(includeResult, held, "running");
       // The run never reported back. It may or may not have reached the app, so it is never tried again.
       // Only the run this follower saw: if it finished or was reclaimed meanwhile, that one reports.
       const gaveUp = await deps.waitpoints.finish(handle, { status: "running", runningSince: held.runningSince }, { status: "failed", reason: "interrupted" });
       held = gaveUp.call ?? held;
       if (gaveUp.finished) await report(held, { outcome: "failed", reason: "interrupted" });
     }
-    if (held.status !== "held") return heldView(run, held);
+    if (held.status !== "held") {
+      const interruption = checked && held.status === "failed" && held.reason === "interrupted";
+      return heldView(includeResult, held, interruption ? "interrupted" : undefined);
+    }
     const agentHeld = held.principal.kind === "agent" ? held.principal.id : undefined;
     if (now() >= Date.parse(held.expiresAt)) {
       const r = await endHeld(held, "expired");
       // Metered by the follower that ended it, so a lapse counts once however many followers race.
       if (r.ended && agentHeld) deps.meters?.lapsed(held.orgId);
-      return heldView(run, r.call);
+      return heldView(includeResult, r.call);
     }
 
     let state: ApprovalState | null;
@@ -1797,27 +1816,32 @@ export function createGateway(deps: GatewayDeps) {
       state = await deps.approvals.state(held.orgId, handle, AbortSignal.timeout(t.approvals));
     } catch (err) {
       log({ event: "mcp.approvals_unavailable", ...base, reason: reason(err) });
-      return heldView(run, held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
+      return heldView(includeResult, held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
     }
-    if (!state) return heldView(run, await end(held, "unknown"));
-    const checked = approvalEvidence(held, state, now());
-    if (!checked) return heldView(run, await end(held, "mismatch"));
-    state = checked;
-    if (state.status === "pending") return heldView(run, held, "pending", undefined, state);
+    if (!state) return heldView(includeResult, await end(held, "unknown"));
+    const evidence = approvalEvidence(held, state, now());
+    if (!evidence) return heldView(includeResult, await end(held, "mismatch"));
+    state = evidence;
+    if (state.status === "pending") return heldView(includeResult, held, "pending", undefined, state);
     if (state.status !== "approved") {
       const r = await endHeld(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended");
       if (r.ended && agentHeld && state.status === "denied") deps.meters?.answered(held.orgId, answerSeconds(held, state, now()));
       if (r.ended && agentHeld && state.status === "expired") deps.meters?.lapsed(held.orgId);
-      return heldView(run, r.call);
+      return heldView(includeResult, r.call);
     }
-    if (!run) return heldView(run, held, "approved", "Approved. Call admetos_approval with this id and mode execute to run it.", state);
+    if (checked && !await approvedComparison(held, state, checked, now())) {
+      return fail("The approval evidence has changed or expired. Nothing was run. Inspect the original request.");
+    }
+    if (!run) return heldView(includeResult, held, "approved", review?.approval
+      ? "Approved. Resume only through the original host with a current check."
+      : "Approved. Call admetos_approval with this id and mode execute to run it.", state);
 
     // Approved. Re-check against the installation as it is now and the stored arguments, never the cache.
     const stored = JSON.parse(held.arguments) as Record<string, unknown>;
-    if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(run, await end(held, "mismatch"));
-    if (changed) return heldView(run, await refuse(held, "policy_changed"));
+    if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(includeResult, await end(held, "mismatch"));
+    if (changed) return heldView(includeResult, await refuse(held, "policy_changed"));
     const tools = await appTools(token, app, { changeName: review && held.tool }).catch(() => undefined);
-    if (!tools) return heldView(run, held, "approved", "The product catalog is unavailable. Nothing was run. Check its status before proceeding.", state);
+    if (!tools) return heldView(includeResult, held, "approved", "The product catalog is unavailable. Nothing was run. Check its status before proceeding.", state);
     if (review) {
       const approved = declaration(app, held.tool);
       const current = tools.find(t => t.name === held.tool);
@@ -1825,7 +1849,7 @@ export function createGateway(deps: GatewayDeps) {
       const observed = current && key && eligibleChange(caller, app, approved) &&
         await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, current, tools, key);
       if (!observed || fixedInputs.has(caller) || undoCheck || observed.pin !== review.pin || observed.definition !== review.definition ||
-          !await unsubmitted(caller, app, held.tool, key!)) return heldView(run, await refuse(held, "policy_changed"));
+          !await unsubmitted(caller, app, held.tool, key!)) return heldView(includeResult, await refuse(held, "policy_changed"));
       if (review.source && await markInput(caller, { ...review.source, since: new Date(now()).toISOString() })) {
         return fail("The input source could not be recorded. Check approval status before proceeding.");
       }
@@ -1841,30 +1865,34 @@ export function createGateway(deps: GatewayDeps) {
     } catch (err) {
       setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
-      return heldView(run, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+      return heldView(includeResult, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
     }
     const remote = await decideNow(request);
-    if (!remote) return heldView(run, held, "approved", "The policy check could not be made. Nothing was run. Check again later.", state);
+    if (!remote) return heldView(includeResult, held, "approved", "The policy check could not be made. Nothing was run. Check again later.", state);
     const minimum = mcpApprovalFor(app.changeApproval, request.action);
     const decision = withChangeApproval(remote, minimum, request.action.argumentsHash);
-    if (!decision) return heldView(run, await refuse(held, "policy_changed", remote.receipt));
+    if (!decision) return heldView(includeResult, await refuse(held, "policy_changed", remote.receipt));
     setSpanAttributes({ "admetos.mcp.policy": decision.decision });
     log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true,
       ...(minimum && { remote: remote.decision, minimum }) });
     const receipt = decision.receipt;
-    if (decision.decision === "deny") return heldView(run, await refuse(held, "policy_denied", receipt));
+    if (decision.decision === "deny") return heldView(includeResult, await refuse(held, "policy_denied", receipt));
     if (decision.decision === "require_approval") {
       const now_ = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
       const covered = coversCurrentApproval(held, now_, state.votes, request.principal);
-      if (!covered) return heldView(run, await refuse(held, "policy_changed", receipt));
+      if (!covered) return heldView(includeResult, await refuse(held, "policy_changed", receipt));
     }
 
     const witness = minimum && await changeApprovalWitness(minimum, held, state.votes, request.principal, now());
-    if (minimum && !witness) return heldView(run, await refuse(held, "policy_changed", receipt));
+    if (minimum && !witness) return heldView(includeResult, await refuse(held, "policy_changed", receipt));
 
     // Exactly once: only the caller that moves it from held to running sends it.
-    const claimed = await deps.waitpoints.claim(handle, now());
-    if (!claimed) return heldView(run, (await deps.waitpoints.get(handle)) ?? held);
+    const claimTime = now();
+    if (checked && (checked.request.mode !== "resume" || !currentMcpApproval(checked.request.ifApprovalMatches, claimTime))) {
+      return fail("The approval check expired. Nothing was run.");
+    }
+    const claimed = await deps.waitpoints.claim(handle, claimTime);
+    if (!claimed) return heldView(includeResult, (await deps.waitpoints.get(handle)) ?? held);
     // Metered once, by the caller that claimed it: the approval was answered and the call now reaches what it reaches.
     if (agentHeld && deps.meters) {
       deps.meters.answered(held.orgId, answerSeconds(held, state, now()));
@@ -1890,7 +1918,7 @@ export function createGateway(deps: GatewayDeps) {
       downstreamSecret = downstream.access_token;
       session = await openScrubbed(app, downstream.access_token, token, signal);
     } catch (err) {
-      if (witness) {
+      if (witness || checked) {
         // Once claimed, never reacquire a credential for this approval.
         // An uncertain exchange could already have committed its audit.
         const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince },
@@ -1899,12 +1927,12 @@ export function createGateway(deps: GatewayDeps) {
           log({ event: "mcp.held_call_ended", ...base, reason: "approval_unconfirmed" });
           await report(done.call ?? held, { outcome: "refused", reason: "approval_unconfirmed", receipt });
         }
-        return heldView(run, done.call ?? claimed);
+        return heldView(includeResult, done.call ?? claimed);
       }
       // Nothing reached the tool: it may be tried again on the next poll.
       await deps.waitpoints.release(handle);
       log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
-      return heldView(run, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+      return heldView(includeResult, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
     }
     const admission = await admit(caller, app, held.tool, stored, idem, undoCheck?.etag);
     try {
@@ -1917,11 +1945,11 @@ export function createGateway(deps: GatewayDeps) {
         withheld = await labelled(caller, app, held.tool);
       }
     } catch (err) {
-      if (!admission.id && err instanceof DownstreamError && !err.maybeDelivered) {
+      if (!checked && !witness && !admission.id && err instanceof DownstreamError && !err.maybeDelivered) {
         // The app turned the call away before acting on it: as if it never left, so the next poll may try again.
         await deps.waitpoints.release(handle);
         log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
-        return heldView(run, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
+        return heldView(includeResult, held, "approved", `${app.name} is unavailable right now; nothing was run. Try again shortly.`, state);
       }
       interrupted = !(err instanceof RpcError);
       if (err instanceof RpcError) {
@@ -1941,7 +1969,7 @@ export function createGateway(deps: GatewayDeps) {
         : { isError: true, content: [{ type: "text", text: outcome.error?.message ?? "failed" }], ...(errorLabel ? { _meta: { [UNTRUSTED_OUTPUT_META]: errorLabel } } : {}) });
     const failed = Boolean(outcome.error) || (result as { isError?: unknown }).isError === true;
     const credential = returnsCredential(declaration(app, held.tool));
-    const kept = !credential && !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
+    const kept = !checked && !credential && !withheld && new TextEncoder().encode(JSON.stringify(result)).length <= MAX_HELD_RESULT_BYTES;
     const resultHash = await argumentsHash(result);
     const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince }, {
       status: failed ? "failed" : "ran",
@@ -1954,12 +1982,17 @@ export function createGateway(deps: GatewayDeps) {
     if (!done.finished) {
       // Another follower gave up on this run as interrupted first, and Govern heard that: one outcome per call.
       log({ event: "mcp.held_call_late", ...base, outcome: failed ? "failed" : "executed", recorded: done.call?.status ?? "missing", resultHash });
+      if (checked) return fail("The outcome is unconfirmed. Check the operation key.");
       return (withheld?.result ?? result) as ToolResult;
     }
     await report(done.call ?? held, { outcome: failed ? "failed" : "executed", ...(interrupted ? { reason: "interrupted" } : {}), resultHash, receipt });
+    if (checked && !credential && !withheld && !interrupted && outcome.result && !admission.refused) {
+      checked.delivered = true;
+      return result as ToolResult;
+    }
     // A minted secret is delivered only to the execution's owner, once.
     if (credential && !withheld) return result as ToolResult;
-    return heldView(run, done.call ?? held);
+    return heldView(includeResult, done.call ?? held);
   }
 
   /** End a call that is still held. A follower that lost the race (it was claimed, ran or ended meanwhile) changes nothing. */
@@ -1997,6 +2030,7 @@ export function createGateway(deps: GatewayDeps) {
     const data = {
       id: held.handle,
       status: shown,
+      ...(held.authority?.review?.approval && { requiresApprovalCheck: true }),
       tool: federatedToolName(held.app, held.tool),
       argumentsHash: held.argumentsHash,
       expiresAt: held.expiresAt,
@@ -2554,6 +2588,7 @@ export function createGateway(deps: GatewayDeps) {
       operation: { state: "absent", retentionDays: OPERATION_DAYS }, effect: approved.effect,
       irreversible: approved.effect !== "write" || !!approved.irreversible, compensation: review.compensation,
       requiresApproval: mcpApprovalFor(app.changeApproval, approved),
+      ...("commitment" in proposal && proposal.requireApprovalCheck && { requiresApprovalCheck: true }),
       environment: approved.environment, target: approved.target, suppliesProductKey, description: tool.description,
       details: { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, ...toolRequirements(approved, true) },
     };
@@ -2641,6 +2676,24 @@ export function createGateway(deps: GatewayDeps) {
       if (value !== undefined || meta[key] !== undefined) forwarded[key] = value === undefined ? meta[key] : value;
     }
     return outcomeFor(name, await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent, condition));
+  }
+
+  async function followChecked(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>) {
+    const parsed = McpApprovalFollow.safeParse(args);
+    if (!parsed.success || !reviewsAvailable(caller, meta)) return fail("Use a checked approval on its original connection.");
+    const request = parsed.data;
+    if (request.mode === "resume" && !currentMcpApproval(request.ifApprovalMatches, now())) {
+      return fail("The approval check expired. Nothing was run.");
+    }
+    const checked: CheckedFollow = { request };
+    const result = await followApproval(caller, token, args, request.mode === "resume", undefined, false, checked);
+    if (request.mode === "inspect") {
+      const observed = inspectHeldView(result.structuredContent, checked);
+      if (!observed) return fail("The original approval could not be confirmed. Nothing was run.");
+      return { ...ok(observed), _meta: { [MCP_APPROVAL_RESPONSE_META]: await mcpApprovalInspectionId(request, observed) } };
+    }
+    if (!checked.delivered) return fail("No confirmed product reply for this attempt. Check the approval and operation history. Do not retry.");
+    return { ...result, _meta: { ...result._meta, [MCP_CHANGE_RESPONSE_META]: await mcpApprovalDeliveryId(request) } };
   }
 
   async function submitChange(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>) {
@@ -2832,6 +2885,9 @@ export function createGateway(deps: GatewayDeps) {
       case "admetos_fitness":
         return graphRead(caller, name, fitness(caller, token, args));
       case "admetos_approval":
+        if (args.mode === "inspect" || args.mode === "resume" || hasChangeControls(args)) {
+          return followChecked(caller, token, args, meta);
+        }
         if (args.mode !== undefined && args.mode !== "execute" && args.mode !== "status") {
           return Promise.resolve(fail("Choose status to check an approval or execute to run it if approved."));
         }
@@ -2891,7 +2947,7 @@ export function createGateway(deps: GatewayDeps) {
       case "tools/call": {
         const name = typeof params.name === "string" ? params.name : "";
         if (hasChangeControls(params) || hasChangeControls(params._meta) ||
-            (name !== "admetos_change" && name !== "admetos_describe" && hasChangeControls(params.arguments))) {
+            (name !== "admetos_change" && name !== "admetos_describe" && name !== "admetos_approval" && hasChangeControls(params.arguments))) {
           return reply({ result: fail("Use reviewed change fields only in their declared tool arguments. Nothing was run.") });
         }
         if (CORE_NAMES.has(name)) {
@@ -3254,12 +3310,15 @@ export const CORE_TOOLS = [
     name: "admetos_approval",
     title: "Follow a held call",
     description:
-      "Check a held call by id with mode status. Only use mode execute to run the original action if approved. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
+      "Check a held call by id with mode status. Use mode execute only for an approved action without a private host check. Never grants approval. A held undo requires admetos_undo. Some results cannot be kept.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string", description: "The held call's id, apr_..." },
-        mode: { type: "string", enum: ["status", "execute"], description: "Always specify this. Omission checks status on enterprise and may execute on legacy deployments." },
+        mode: { type: "string", enum: ["status", "execute", "inspect", "resume"], description: "Always specify this. Omission checks status on enterprise and may execute on legacy deployments. Only a trusted private SDK should use inspect or resume." },
+        ifHeldMatches: { type: "string", pattern: MCP_HELD_MATCH.source, description: "Private SDK only. Original hold comparison for inspect and resume." },
+        checkNonce: { type: "string", description: "Private SDK only. Fresh inspection id, repeated for the associated resume." },
+        ifApprovalMatches: { type: "string", pattern: MCP_APPROVAL_MATCH.source, description: "Private SDK only. Fresh vote comparison required for resume." },
       },
       required: ["id"],
       additionalProperties: false,

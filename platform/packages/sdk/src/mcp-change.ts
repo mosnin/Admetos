@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { createApprovalScope, type DeliveryCheck } from "./mcp-approval.js";
 import {
   ApprovalHandle, INDETERMINATE_META, MCP_CHANGE_ARGUMENT_BYTES, MCP_CHANGE_RESPONSE_META, MCP_CHANGE_TTL_MS,
   COMPENSATION_META, ETAG_META, JOURNAL_META,
@@ -21,6 +22,8 @@ export interface GatewayChangeInput {
   signal: AbortSignal;
   token: string;
   change: McpChangeDraft;
+  /** Require the original host and a fresh approval comparison if held. */
+  requireApprovalCheck?: true;
 }
 export interface GatewayChangeSubmission {
   signal: AbortSignal;
@@ -29,13 +32,13 @@ export interface GatewayChangeSubmission {
 }
 export type GatewayChangeResult =
   | { status: "returned" | "tool_error"; receipt: string; result: Record<string, unknown> }
-  | { status: "pending_approval"; receipt: string; approval: { id: string; expiresAt: string }; reasons: PendingApproval["reasons"] }
+  | { status: "pending_approval"; requiresApprovalCheck?: true; receipt: string; approval: { id: string; expiresAt: string }; reasons: PendingApproval["reasons"] }
   | { status: "unconfirmed"; reason: "transport" | "reply" | "indeterminate" | "no_receipt"; httpStatus?: number };
 
 type Source = { signal: AbortSignal; token?: string };
 type Review = Omit<GatewayChangeInput, "token"> & Source;
 type Submit = Omit<GatewayChangeSubmission, "token"> & Source;
-type Send = (source: Source, params: { name: "admetos_describe" | "admetos_change"; arguments: Record<string, unknown> }) => Promise<GatewayReply>;
+type Send = (source: Source, params: { name: "admetos_describe" | "admetos_change" | "admetos_approval"; arguments: Record<string, unknown> }) => Promise<GatewayReply>;
 type Entry = { request: McpChangeRequest; response: string; argumentsHash: string; binding?: string };
 
 function invalid() {
@@ -116,11 +119,12 @@ function content(row: unknown) {
 
 /** Treat a returned result, an approval request and lost evidence as
  * separate outcomes. No outcome is a signal to try again. */
-function resultFor(review: GatewayChangeReview, entry: Entry, response: GatewayReply): GatewayChangeResult {
+function resultFor(review: DeliveryCheck, responseId: string, response: GatewayReply,
+  submission?: { server: string; argumentsHash: string; requiresApprovalCheck?: true }): GatewayChangeResult {
   const { status, result, receipt, error } = response;
   const uncertain = () => unconfirmed("reply", status);
   if (status !== 200 || error || !result || !record(result._meta) ||
-      result._meta[MCP_CHANGE_RESPONSE_META] !== entry.response || Object.hasOwn(result._meta, RETURNS_CREDENTIAL_META) ||
+      result._meta[MCP_CHANGE_RESPONSE_META] !== responseId || Object.hasOwn(result._meta, RETURNS_CREDENTIAL_META) ||
       (result.isError !== undefined && typeof result.isError !== "boolean") ||
       (result.structuredContent !== undefined && !record(result.structuredContent)) ||
       !Array.isArray(result.content) || !result.content.every(content)) return uncertain();
@@ -129,19 +133,21 @@ function resultFor(review: GatewayChangeReview, entry: Entry, response: GatewayR
   if (Object.hasOwn(meta, INDETERMINATE_META)) return unconfirmed("indeterminate", status);
   if (Object.hasOwn(meta, PENDING_APPROVAL_META)) {
     const parsed = held.safeParse(result.structuredContent);
-    if (!parsed.success || meta[PENDING_APPROVAL_META] !== true || result.isError !== true || receipt ||
+    if (!submission || !parsed.success || meta[PENDING_APPROVAL_META] !== true || result.isError !== true || receipt ||
         canonicalJson(parsed.data) !== canonicalJson(result.structuredContent) ||
         Object.keys(meta).some(k => controls.has(k) && k !== PENDING_APPROVAL_META && k !== MCP_CHANGE_RESPONSE_META)) return uncertain();
     const pending = parsed.data;
     const { approval } = pending;
-    if (!approval || !ApprovalHandle.safeParse(approval.id).success ||
-        pending.tool !== review.change.name || pending.argumentsHash !== entry.argumentsHash ||
+    if (!approval || pending.requiresApprovalCheck !== submission.requiresApprovalCheck ||
+        !ApprovalHandle.safeParse(approval.id).success ||
+        pending.tool !== review.change.name || pending.argumentsHash !== submission.argumentsHash ||
         !pending.obligations.some(o => o.type === "approval") ||
-        pending.obligations.some(o => o.type === "approval" && o.argumentsHash !== entry.argumentsHash) ||
+        pending.obligations.some(o => o.type === "approval" && o.argumentsHash !== submission.argumentsHash) ||
         !(Date.parse(approval.expiresAt) > Date.parse(pending.receipt.at))) return uncertain();
-    const endpoint = review.server + "/approvals/" + approval.id;
-    if (approval.url !== endpoint && approval.url !== review.server.replace(/\/all$/, "") + "/approvals/" + approval.id) return uncertain();
+    const endpoint = submission.server + "/approvals/" + approval.id;
+    if (approval.url !== endpoint && approval.url !== submission.server.replace(/\/all$/, "") + "/approvals/" + approval.id) return uncertain();
     return { status: "pending_approval", receipt: pending.receipt.id, reasons: pending.reasons,
+      ...(submission.requiresApprovalCheck && { requiresApprovalCheck: true as const }),
       approval: { id: approval.id, expiresAt: approval.expiresAt } };
   }
   if (!receipt) return unconfirmed("no_receipt", status);
@@ -155,6 +161,11 @@ function resultFor(review: GatewayChangeReview, entry: Entry, response: GatewayR
 }
 
 export function createChangeScope(server: string, send: Send, session?: AbortSignal) {
+  const approvals = createApprovalScope(send, session, source, (target, expected, reply) => {
+    const result = resultFor(target, expected, reply);
+    if (result.status === "pending_approval") throw invalid();
+    return result;
+  });
   let entries = new WeakMap<GatewayChangeReview, Entry>();
   session?.addEventListener("abort", () => { entries = new WeakMap(); }, { once: true });
   function check(signal: AbortSignal) {
@@ -162,9 +173,14 @@ export function createChangeScope(server: string, send: Send, session?: AbortSig
     session?.throwIfAborted();
   }
   return {
+    inspectApproval: approvals.inspectApproval,
+    resumeChange: approvals.resumeChange,
+    discardApproval: approvals.discardApproval,
     discard(review: GatewayChangeReview) { return entries.delete(review); },
     async review(input: Review): Promise<GatewayChangeReview> {
-      const copy = fields(input, session ? ["signal", "change"] : ["token", "signal", "change"]);
+      const copy = fields(input, session ? ["signal", "change", "requireApprovalCheck"] : ["token", "signal", "change", "requireApprovalCheck"]);
+      if (Object.hasOwn(copy, "requireApprovalCheck") && copy.requireApprovalCheck !== true) throw invalid();
+      const options = copy.requireApprovalCheck ? { requireApprovalCheck: true as const } : {};
       const context = source(copy, !!session);
       check(context.signal);
       const change = snapshot(copy.change);
@@ -177,11 +193,12 @@ export function createChangeScope(server: string, send: Send, session?: AbortSig
       check(context.signal);
       let reply: GatewayReply;
       try {
-        reply = await send(context, { name: "admetos_describe", arguments: { name, idempotencyKey, previewChange: { commitment } } });
+        reply = await send(context, { name: "admetos_describe", arguments: { name, idempotencyKey, previewChange: { commitment, ...options } } });
       } catch { throw Error("Unconfirmed change preview"); }
       check(context.signal);
       const { check: observed, ifChangeMatches, args } = inspect(reply, change, intentId);
-      const request = McpChangeRequest.parse({ ...change, ifChangeMatches, privateNonce: nonce });
+      if (observed.requiresApprovalCheck !== copy.requireApprovalCheck) throw new Error("Unconfirmed approval mode");
+      const request = McpChangeRequest.parse({ ...change, ...options, ifChangeMatches, privateNonce: nonce });
       const [response, argumentsHash] = await Promise.all([mcpChangeResponseId(request), mcpDigest(args)]);
       check(context.signal);
       const review = freezeReview({ server, change, check: observed });
@@ -206,8 +223,15 @@ export function createChangeScope(server: string, send: Send, session?: AbortSig
         reply = await send(context, { name: "admetos_change", arguments: entry.request });
         check(context.signal);
       } catch { return unconfirmed("transport"); }
-      try { return freezeReview(resultFor(review, entry, reply)); }
-      catch { return unconfirmed("reply"); }
+      try {
+        const result = freezeReview(resultFor(review, entry.response, reply, {
+          server, argumentsHash: entry.argumentsHash, requiresApprovalCheck: review.check.requiresApprovalCheck,
+        }));
+        if (result.status === "pending_approval" && review.check.requiresApprovalCheck) {
+          await approvals.remember(result, review, entry.request, held.parse(reply.result?.structuredContent), context);
+        }
+        return result;
+      } catch { return unconfirmed("reply"); }
     },
   };
 }

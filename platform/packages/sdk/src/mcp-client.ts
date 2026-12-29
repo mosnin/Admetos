@@ -1,5 +1,5 @@
 import {
-  McpApprovalMinimum, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  currentMcpApproval, McpApprovalMinimum, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
   McpReadCheck, McpPreparedReads, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
@@ -12,6 +12,8 @@ export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+import type { GatewayApprovalInput, GatewayResumeInput } from "./mcp-approval.js";
+export type { GatewayApprovalInput, GatewayApprovalInspection, GatewayPendingChange, GatewayResumeInput, GatewayResumeResult } from "./mcp-approval.js";
 import { checkChangeTime, createChangeScope, type GatewayChangeInput, type GatewayChangeSubmission } from "./mcp-change.js";
 export type { GatewayChangeInput, GatewayChangeSubmission, GatewayChangeReview, GatewayChangeResult } from "./mcp-change.js";
 export type { McpChangeDraft, McpChangeCheck } from "@admetos/contracts";
@@ -125,6 +127,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
     });
     const wire = statelessParams(params, client);
     const reviewed = method === "tools/call" && (params.name === "admetos_change" ||
+      (params.name === "admetos_approval" && record(params.arguments) && (params.arguments.mode === "inspect" || params.arguments.mode === "resume")) ||
       (params.name === "admetos_describe" && record(params.arguments) && Object.hasOwn(params.arguments, "previewChange")));
     if (method === "tools/call") {
       if (typeof params.name !== "string" || !CLIENT_TOOL_NAME.test(params.name)) throw new TypeError("Invalid gateway tool name");
@@ -149,6 +152,10 @@ export function createGatewayClient(options: GatewayClientOptions) {
     }
     if (method === "tools/call" && params.name === "admetos_change" && record(params.arguments) &&
         typeof params.arguments.ifChangeMatches === "string") checkChangeTime(params.arguments.ifChangeMatches);
+    // Refresh and proof signing can outlive the comparison.
+    if (reviewed && params.name === "admetos_approval" && record(params.arguments) && params.arguments.mode === "resume" &&
+        (typeof params.arguments.ifApprovalMatches !== "string" ||
+         !currentMcpApproval(params.arguments.ifApprovalMatches, Date.now()))) throw new TypeError("Expired approval check");
     const response = await send(url, { method: "POST", headers, body, signal, redirect: "manual" });
     const { status } = response;
     if (!response.ok) {
@@ -178,6 +185,8 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }));
   const reviewChange = (input: GatewayChangeInput) => changes.review(input);
   const submitChange = (input: GatewayChangeSubmission) => changes.submit(input);
+  const inspectApproval = (input: GatewayApprovalInput) => changes.inspectApproval(input);
+  const resumeChange = (input: GatewayResumeInput) => changes.resumeChange(input);
 
   /** Check exact names without opening records. Treat every returned
    * schema as untrusted metadata. A listing never grants execution. */
@@ -418,5 +427,6 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
-    readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
+    readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard,
+    inspectApproval, resumeChange, discardApproval: changes.discardApproval, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }
