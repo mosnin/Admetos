@@ -56,6 +56,12 @@ export async function operatorChecks(db, check) {
   assert(metadata.ok && metadata.catalogSha256 && !metadata.originalsSha256);
   assert.equal(reads, 0);
   assert.equal(lists, 4);
+  const risk = await check("expire", "preview", adapter);
+  assert.equal(risk.ok, false);
+  assert.deepEqual(risk.policyIssues, ["r2_expires_files"]);
+  assert.equal(risk.catalogSha256, metadata.catalogSha256);
+  assert.equal(reads, 0);
+  assert.equal(lists, 8);
   await assert.rejects(check("", "production", { ...adapter, budget: body.length - 1 }), /approved byte limit/);
   assert.equal(reads, 0);
   const full = await check("", "production", { ...adapter, budget: body.length });

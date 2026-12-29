@@ -99,8 +99,40 @@ const secret = (config, name) => {
   assert(["secret_text", "secrets_store_secret"].includes(row?.type), "Verify the deployed " + name + " secret.");
 };
 const enabled = (config, key) => config?.bindings?.some((b) => b.name === key && b.type === "plain_text" && b.text === "1");
+
+// Only compare prefixes. Neither rule identifiers nor organization and
+// object names should appear in a release report. A rule aimed at a
+// single workspace matters as much as one covering the entire bucket.
+export function bucketPolicyIssues(lifecycle, locks) {
+  const prefixes = ["o/", "p/", "renders/", "drafts/"];
+  const issues = new Set();
+  const overlaps = (prefix, roots) => {
+    assert(prefix == null || typeof prefix === "string", "Verify the R2 policy prefixes.");
+    return !prefix || roots.some((root) => root.startsWith(prefix) || prefix.startsWith(root));
+  };
+  const active = (data) => {
+    assert(Array.isArray(data?.rules) && data.rules.every((r) => typeof r?.enabled === "boolean"), "Verify the R2 rules.");
+    return data.rules.filter((r) => r.enabled);
+  };
+  for (const rule of active(lifecycle)) {
+    const prefix = rule.conditions?.prefix;
+    if (rule.deleteObjectsTransition != null && overlaps(prefix, prefixes)) issues.add("r2_expires_files");
+    if (rule.abortMultipartUploadsTransition != null && overlaps(prefix, ["o/"])) {
+      const when = rule.abortMultipartUploadsTransition.condition;
+      // The R2 account API uses seconds. Keep the entire 24-hour
+      // DRIVE_UPLOAD_TTL_SECONDS window available for transfer recovery.
+      if (when?.type !== "Age" || !Number.isSafeInteger(when.maxAge) || when.maxAge < 24 * 3600) issues.add("r2_short_upload_window");
+    }
+  }
+  for (const rule of active(locks)) {
+    if (overlaps(rule.prefix, prefixes)) issues.add("r2_cleanup_lock");
+  }
+  return [...issues].sort();
+}
+
 export async function verifyTarget({ stage, deep = false, env = process.env, transport = fetch }) {
   assert(stage === "preview" || stage === "production", "Select --preview or --production.");
+  assert(env.NODE_TLS_REJECT_UNAUTHORIZED !== "0", "Enable TLS verification.");
   const prod = stage === "production",
     suffix = prod ? "" : "-preview",
     store = "admetos-drive" + suffix;
@@ -229,19 +261,26 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
     managed.enabled === false && Array.isArray(custom.domains) && custom.domains.length === 0,
     "Require r2.dev disabled and no custom bucket domains.",
   );
+  const policyIssues = bucketPolicyIssues(
+    await api(bucketPath + "/lifecycle", "R2 lifecycle rules"),
+    await api(bucketPath + "/lock", "R2 bucket locks"),
+  );
   const query = async (sql) => {
     assert(sql === migrations || sql === balance, "Unsupported health query.");
     const result = await api("/d1/database/" + id + "/query", "Files database checks", sql);
     assert(result.length === 1 && result[0]?.success === true && Array.isArray(result[0].results), "Cannot verify database checks.");
     return result[0].results;
   };
-  if (deep) return reconcile(query);
+  if (deep) {
+    const result = await reconcile(query);
+    return { ...result, issues: [...result.issues, ...policyIssues], policyIssues };
+  }
   const applied = await query(migrations);
   assert(
     applied.length === releases.length && releases.every((name, i) => applied[i]?.name === name),
     "Review the deployed D1 migration sequence against this checkout.",
   );
-  return { migrations: applied.length, issues: [] };
+  return { migrations: applied.length, issues: policyIssues, policyIssues };
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
@@ -257,6 +296,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       "Verified " + stage + " Files bindings, schedule, database and private bucket settings. " + status.migrations + " migrations applied.",
     );
     if (status.counts) console.log(JSON.stringify(status.counts));
+    if (status.policyIssues.includes("r2_expires_files")) console.error("A lifecycle rule can delete saved Files data outside Admetos.");
+    if (status.policyIssues.includes("r2_short_upload_window")) console.error("An abort rule can cut short the 24-hour upload window.");
+    if (status.policyIssues.includes("r2_cleanup_lock")) console.error("Check bucket locks with the retention owner. Keep required holds intact.");
     if (status.issues.length) throw new Error("Review " + status.issues.join(", ") + ".");
     console.log("Separate checks still apply to sign-in, object contents, private routes, billing, retention and backup recovery.");
   } catch (error) {

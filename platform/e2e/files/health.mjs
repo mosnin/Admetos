@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { inventoryChecks, operatorChecks } from "./object-inventory.mjs";
 import { verifyStore } from "../../apps/drive/scripts/files-verify-store.mjs";
 import { isCatalogQuery } from "../../apps/drive/scripts/files-catalog.mjs";
-import { verifyTarget, reconcile } from "../../apps/drive/scripts/files-health.mjs";
+import { bucketPolicyIssues, verifyTarget, reconcile } from "../../apps/drive/scripts/files-health.mjs";
 import { receiptChecks } from "./receipt-checks.mjs";
 
 const db = new DatabaseSync(":memory:");
@@ -105,6 +105,27 @@ async function check(fault = "", stage = "production", inspect, receipts) {
     if (path === "/r2/buckets/" + store) return { name: store };
     if (path === "/r2/buckets/" + store + "/domains/managed") return { enabled: fault === "public" };
     if (path === "/r2/buckets/" + store + "/domains/custom") return { domains: fault === "domain" ? [{ enabled: true }] : [] };
+    if (path === "/r2/buckets/" + store + "/lifecycle")
+      return {
+        rules: [
+          {
+            id: "private-rule",
+            enabled: true,
+            conditions: { prefix: "" },
+            abortMultipartUploadsTransition: { condition: { type: "Age", maxAge: fault === "early" ? 3600 : 604800 } },
+          },
+          {
+            id: "private-expiry",
+            enabled: fault === "expire",
+            conditions: { prefix: "o/org_private" },
+            deleteObjectsTransition: { condition: { type: "Age", maxAge: 86400 * 30 } },
+          },
+        ],
+      };
+    if (path === "/r2/buckets/" + store + "/lock")
+      return fault === "no-lock-data"
+        ? {}
+        : { rules: fault === "lock" ? [{ id: "private-lock", enabled: true, prefix: "drafts/", condition: { type: "Indefinite" } }] : [] };
     throw Error("Unexpected URL");
   };
   const transport = async (url, options) => {
@@ -128,6 +149,7 @@ async function check(fault = "", stage = "production", inspect, receipts) {
     return Response.json({ success: true, result: await read(url.slice(prefix.length), options) });
   };
   const target = { ...env };
+  if (fault==="tls") target.NODE_TLS_REJECT_UNAUTHORIZED="0";
   if (fault==="push-required") target.FILES_VERIFY_PUSH="1";
   if (fault==="vision-unreviewed") delete target.FILES_VISION_SERVICE;
   if (fault==="vision-mixed") target.FILES_PREVIEW_VISION_SERVICE=target.FILES_VISION_SERVICE;
@@ -136,6 +158,57 @@ async function check(fault = "", stage = "production", inspect, receipts) {
   return verifyTarget({ stage, env: target, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
+for (const stage of ["preview", "production"]) {
+  for (const [scenario, issue] of [
+    ["lock", "r2_cleanup_lock"],
+    ["early", "r2_short_upload_window"],
+    ["expire", "r2_expires_files"],
+  ]) {
+    const result = await check(scenario, stage);
+    assert.deepEqual(result.issues, [issue]);
+    assert.deepEqual(result.policyIssues, [issue]);
+    assert.doesNotMatch(JSON.stringify(result), /private/);
+  }
+  await assert.rejects(check("no-lock-data", stage), /Verify the R2 rules/);
+  await assert.rejects(check("tls", stage), /TLS verification/);
+}
+const rules = (...rules) => ({ rules });
+const abort = (maxAge, prefix) => ({
+  enabled: true,
+  conditions: { prefix },
+  abortMultipartUploadsTransition: { condition: { type: "Age", maxAge } },
+});
+const expiry = (prefix) => ({
+  enabled: true,
+  conditions: { prefix },
+  deleteObjectsTransition: { condition: { type: "Date", date: "2099-01-01T00:00:00Z" } },
+});
+for (const prefix of ["", "o/", "o/org_hidden/fil_hidden", "p", "p/org_hidden", "drafts/", "renders/"]) {
+  assert.deepEqual(bucketPolicyIssues(rules(expiry(prefix), expiry(prefix)), rules({ enabled: true, prefix })), [
+    "r2_cleanup_lock",
+    "r2_expires_files",
+  ]);
+}
+assert.deepEqual(
+  bucketPolicyIssues(
+    rules(
+      abort(86400),
+      abort(10, "p/"),
+      expiry("other/"),
+      { ...expiry("o/"), enabled: false },
+      { enabled: true, storageClassTransitions: [{}] },
+    ),
+    rules({ enabled: false }, { enabled: true, prefix: "objects/" }),
+  ),
+  [],
+);
+for (const maxAge of [86399, 0, "604800", undefined])
+  assert.deepEqual(bucketPolicyIssues(rules(abort(maxAge, "o")), rules()), ["r2_short_upload_window"]);
+assert.throws(
+  () => bucketPolicyIssues(rules({ enabled: true, conditions: { prefix: 5 }, deleteObjectsTransition: {} }), rules()),
+  /prefix/,
+);
+assert.throws(() => bucketPolicyIssues(rules(), rules({ enabled: 1 })), /R2 rules/);
 assert.deepEqual((await check("push-off")).issues, []);
 for (const fault of ["vision-missing", "vision-unreviewed", "vision-mixed", "vision", "ocr", "renderer", "speech"])
   await assert.rejects(check(fault), /FILES_(VISION|OCR|RENDERER|SPEECH)/, fault);
@@ -150,5 +223,5 @@ assert.deepEqual(issues.issues, ["usage_mismatches", "reservation_mismatches"]);
 assert.ok(!JSON.stringify(issues).includes("org_only"));
 db.close();
 console.log(
-  "Offline Cloudflare release checks rejected public access, wrong routes, wrong resources, migration drift, missing schedules and unreconciled totals",
+  "Offline Cloudflare checks flagged expiration, locks, short recovery, public access, wrong routes, wrong resources, migration drift, missing schedules and unreconciled totals",
 );

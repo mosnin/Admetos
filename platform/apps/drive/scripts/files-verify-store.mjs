@@ -94,10 +94,12 @@ export async function verifyStore({ stage, budget }, { env = process.env, transp
         " --reconcile.",
     );
   }
-  ensure(!health.issues.length, "Resolve files:health reconciliation differences before checking R2.");
+  // A policy conflict is a reason to inventory the bucket. Preserve
+  // read-only evidence while reporting that the release is unsafe.
+  ensure(health.issues.length === health.policyIssues.length, "Resolve files:health reconciliation differences before checking R2.");
   const result = await compareObjects(cloud(target), { budget });
   ensure(result.counts.activeOriginals === health.counts.unique_objects, "The catalog has changed since reconciliation.");
-  return result;
+  return health.policyIssues.length ? { ...result, ok: false, policyIssues: health.policyIssues } : result;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
@@ -110,7 +112,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     );
     const result = await verifyStore(config);
     console.log(JSON.stringify(result));
-    if (!result.ok) throw new InventoryError("Object discrepancies found. Investigate without changing the bucket.");
+    if (!result.ok) throw new InventoryError("Review object discrepancies and bucket policies without changing the bucket.");
     console.log("Completed read-only inventory. Check pending multipart uploads, backup retention and the external ledger separately.");
   } catch (error) {
     console.error(error instanceof InventoryError ? error.message : "Could not verify Files storage. Response details withheld.");

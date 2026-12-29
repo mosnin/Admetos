@@ -14,8 +14,21 @@ pnpm --filter @admetos/drive files:health --production
 ```
 
 - Both environments check the intended D1 name and UUID, exact migration sequence, private R2 binding, disabled public access, empty custom domains, durable classes, Accounts directory, URL secret presence and five-minute schedule.
+- Both environments read the bucket’s [lifecycle rules](https://developers.cloudflare.com/r2/buckets/object-lifecycles/) and [locks](https://developers.cloudflare.com/r2/buckets/bucket-locks/). Use a token with permission to read them. Disabled rules and unrelated prefixes are ignored. An unreadable policy leaves the check incomplete.
 - Production also checks the reverse service bindings from Web and Accounts, Web client and origin, Accounts database, Collab route, wallet and event secret names and mandatory scanner. Include all selected private inspection service names and the scan limit. Preview verifies the selected preview services. Include the same signed-off [location review](files-location.md) for a region-specific target.
 - A pass verifies the configuration visible to the account API. Verify secrets with the actual services. Test authenticated sign-in, service routes, file contents, user permissions, third-party grants and wallet decisions separately. Test direct unauthenticated requests against the private processor hosts and confirm they cannot process or return content.
+
+### Resolve a bucket warning
+
+| Finding | Check before release |
+| --- | --- |
+| `r2_expires_files` | An enabled rule can delete originals, previews, drafts or rendered files independently of their database records. Preserve the inventory. Have the storage owner reconcile the rule with the affected records and required retention. |
+| `r2_short_upload_window` | An abort setting on the original prefix could interrupt a resumable transfer. Verify that the age is at least 86,400 seconds. Seven days leaves additional time for cleanup. |
+| `r2_cleanup_lock` | A bucket lock overlaps a Files prefix. It can prevent cleanup of a discarded upload, a draft, a preview or a deleted version. Check its effective dates and scope with the retention owner. Keep required holds in place. |
+
+The check reports only the type of conflict. Inspect the rule names and matching prefixes in your protected Cloudflare console. A lock on a different prefix, a change of storage class and a disabled expiration rule do not produce conflicts. The inventory can still gather evidence if these are the only issues. It returns an unsuccessful result and reports `policyIssues` alongside the counts. The signed-in write check stops before modifying any test data.
+
+### Reconcile the database
 
 Add `--reconcile` to check the Files database. This runs read-only SQL through the D1 query endpoint. It scans version, usage, reservation and history tables. Allow for query cost and schedule the scan away from heavy traffic. A timeout or an incomplete response leaves the check unresolved.
 
