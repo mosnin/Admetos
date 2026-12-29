@@ -9,6 +9,12 @@
   --file-code: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   container: files / inline-size;
 }
+/* A newly enabled action must immediately have its full contrast. Keep
+   press feedback without fading through the disabled opacity. */
+.files-panel button.press {
+  transition: transform var(--duration-press) var(--ease-out), background-color var(--duration-quick) ease,
+              color var(--duration-quick) ease, box-shadow var(--duration-quick) ease, filter var(--duration-quick) ease;
+}
 .files-page {
   font-size: 13px;
   min-height: 100%;
