@@ -272,9 +272,9 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return groupStars(d,p,request.ids,request.starred);
     case "access":
       if (request.user && request.user !== p.userId && !context.memberRole) throw new DriveError("not_found", "Member unavailable");
-      return accessReport(d, p, request.id, request.user && context.memberRole ? { userId: request.user, role: context.memberRole } : undefined,request.explain);
+      return accessReport(d, p, request.id, request.user && context.memberRole ? { userId: request.user, role: context.memberRole } : undefined,request.explain,request.agent);
     case "updateShare":
-      return updateGrant(d, p, request.id, request.role, request.expiresAt);
+      return updateGrant(d, p, request.id, request.role, request.expiresAt,request.expected);
     default:
       return organize(d, p, request);
   }

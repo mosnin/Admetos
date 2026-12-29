@@ -186,6 +186,8 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/changes.mjs");
   await run(process.execPath, "e2e/files/sources.mjs");
   await run(process.execPath, "e2e/files/access-review.mjs");
+  await run(process.execPath, "e2e/files/expiry.mjs");
+  await run(process.execPath, "e2e/files/invitation.mjs");
   await run(process.execPath, "e2e/files/handoff.mjs");
   await run(process.execPath, "e2e/files/delivery.mjs");
   await run(process.execPath, "e2e/files/export-sessions.mjs");

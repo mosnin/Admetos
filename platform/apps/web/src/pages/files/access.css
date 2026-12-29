@@ -79,3 +79,82 @@
   font-size: 13px;
   font-weight: 580;
 }
+
+.files-expiration {
+  min-width: 0;
+  width: 100%;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.files-expiration > label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+.files-expiration input,
+.files-expiration select {
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+.files-expiration button {
+  justify-self: start;
+  font-size: 12px;
+}
+.files-expiration [role="alert"] {
+  color: hsl(var(--destructive));
+}
+.files-grant .files-change .files-expiration {
+  flex: 2 1 215px;
+  max-width: 100%;
+}
+.files-expiry-outcome {
+  display: block;
+  font-size: 12px;
+  margin-top: 4px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 470px) {
+  .files-grant .files-change .files-expiration {
+    flex-basis: 100%;
+  }
+  .files-grant > div:first-child {
+    flex-wrap: wrap;
+    gap: 3px 7px;
+  }
+  .files-grant > div:first-child > span:first-child {
+    flex-basis: 100%;
+  }
+}
+
+/* Keep the decision and the file name within reach as sources expand. */
+.t-modal > div:has(> .files-share) {
+  display: flex;
+  flex-direction: column;
+  max-height: 90vh;
+  max-height: min(90dvh, 950px);
+}
+.t-modal > div:has(> .files-share) > :not(.files-share),
+.files-share > * {
+  flex: none;
+}
+.t-modal > div > .files-share {
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 10px;
+  padding: 5px;
+  margin: -5px;
+}
+@media (max-height: 490px) {
+  .t-modal > div:has(> .files-share) > :first-child {
+    margin-bottom: 10px;
+  }
+  .t-modal > div:has(> .files-share) > :last-child {
+    margin-top: 12px;
+  }
+}

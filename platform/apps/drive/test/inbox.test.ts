@@ -94,6 +94,17 @@ describe("named Files invitations", () => {
     await trash(drive, p, folder.id);
     await expect(B({ op: "inviteFolder", id, folder: child.id })).rejects.toThrow();
   });
+  it("rejects a guest change based on a stale role or expiration", async () => {
+    const { A, file, accept, expiresAt, audit, clock } = await setup();
+    const id = await accept();
+    const edit = { op: "inviteUpdate" as const, id, role:"commenter" as const, expiresAt };
+    await A({ ...edit, expected: { role:"viewer", expiresAt } });
+    const before = audit();
+    await expect(A({ ...edit, role:"viewer", expected: { role:"viewer", expiresAt } })).rejects.toThrow(/conflict/);
+    await expect(A({ ...edit, role:"viewer", expected:{ role:"commenter", expiresAt:new Date(clock.t+20000).toISOString() } })).rejects.toThrow(/conflict/);
+    expect(audit()).toEqual(before);
+    expect((await A({op:"invitations",id:file.id}))[0]).toMatchObject({role:"commenter",expiresAt});
+  });
   it("keeps review conversations scoped to one invitation and the current version", async () => {
     const { A, B, C, file, accept, expiresAt } = await setup();
     const id = await accept();

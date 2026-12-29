@@ -31,6 +31,7 @@ import { InboxActions, type InboxReplies } from "./files-inbox.js";
 import { DraftActions, type DraftReplies } from "./files-drafts.js";
 import { ReaderActions, type ReaderReplies } from "./files-reader.js";
 import { z } from "zod";
+import { AgentId } from "./ids.js";
 import type { DriveCaller, DriveRole, GrantedFile } from "./drive.js";
 
 /** The session worker and Files use the same closed command language. Never
@@ -147,13 +148,15 @@ export const FilesCommand = z.discriminatedUnion("op", [
     space: z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{8,64})$/),
     names: z.array(z.string().min(1).max(255)).max(50),
   }),
-  z.strictObject({ op: z.literal("access"), id: item, user: user.optional(),explain:z.boolean().optional() }),
+  z.strictObject({ op: z.literal("access"), id: item, user: user.optional(), agent: AgentId.optional(), explain:z.boolean().optional() })
+    .refine(a => !(a.user && a.agent), "Choose one recipient"),
   z.strictObject({ op: z.literal("recentPeople") }),
   z.strictObject({
     op: z.literal("updateShare"),
     id: z.string().regex(/^shr_[a-zA-Z0-9]{16,40}$/),
     role,
     expiresAt: z.iso.datetime().nullable(),
+    expected: z.strictObject({role, expiresAt: z.iso.datetime().nullable()}).optional(),
   }),
 ]);
 export type FilesCommand = z.infer<typeof FilesCommand>;
@@ -165,6 +168,8 @@ export type FileAccessSource = {
   expiresAt?: string;
 };
 export interface FileAccess {
+  /** A team role limits what a direct grant can add while membership stands. */
+  ceiling?:DriveRole;
   libraryRole?: import("./files-library-roles.js").FileLibraryRole;
   role: DriveRole | "none";
   manager: boolean;

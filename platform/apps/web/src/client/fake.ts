@@ -702,13 +702,27 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       }
       if (input.op==="access") {
         const n=need(input.id);
-        const direct=n.shares.find(s=>s.ref===input.user);
-        const base=n.space==="workspace" || !input.user;
-        return {role:base?"editor":direct?.role??"none",manager:!input.user,sources:base?[{via:n.space,role:"editor"}]:[],without:direct?{[direct.id]:base?"editor":"none"}:{}} as never;
+        const subject=input.user??input.agent;
+        const sources:import("@admetos/contracts").FileAccessSource[]=[];
+        const locations:Record<number,{id:string;name:string}>={};
+        if (n.space==="workspace"||!subject) sources.push({via:n.space==="workspace"?"workspace":"private",role:"editor"});
+        for(let current:DriveNode|undefined=n;current;current=current.parent?nodes.get(current.parent):undefined) {
+          for(const grant of current.shares) {
+            if(grant.role==="upload"||(grant.expiresAt&&Date.parse(grant.expiresAt)<=Date.now()))continue;
+            if(grant.kind!==(input.agent?"agent":"person")||grant.ref!==subject)continue;
+            if(current!==n && input.explain)locations[sources.length]={id:current.item.id,name:current.item.name};
+            sources.push({role:grant.role,via:current===n?"direct":"folder",...(current===n?{grant:grant.id}:{}),...(grant.expiresAt?{expiresAt:grant.expiresAt}:{})});
+          }
+        }
+        const rank={editor:3,commenter:2,viewer:1};
+        const effective=(omit?:string)=>sources.filter(s=>!omit||s.grant!==omit).sort((a,b)=>rank[b.role]-rank[a.role])[0]?.role??"none";
+        const without=Object.fromEntries(sources.flatMap(s=>s.grant?[[s.grant,effective(s.grant)]]:[]));
+        return {role:effective(),manager:!subject,sources,without,locations} as never;
       }
       if (input.op==="updateShare") {
         const grant=[...nodes.values()].flatMap(n=>n.shares).find(s=>s.id===input.id);
         if (!grant) throw new ClientError("not_found");
+        if(input.expected&&(grant.role!==input.expected.role||grant.expiresAt!==input.expected.expiresAt))throw new ClientError("conflict");
         grant.role=input.role; grant.expiresAt=input.expiresAt;
         return null as never;
       }
@@ -1046,7 +1060,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         n.current = copy.id;
         n.item = { ...n.item, sizeBytes: v.bytes, updatedAt: copy.at };
       }),
-    driveShare: (fid: string, to: {kind:"team";id:string} | { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "commenter" | "editor") =>
+    driveShare: (fid: string, to: {kind:"team";id:string} | { kind: "person"; id: string } | { kind: "agent"; id: string } | { kind: "workspace" } | { kind: "link"; days: number }, role: "viewer" | "commenter" | "editor", options?:{message?:string;expiresAt?:string}) =>
       wait(() => {
         const n = need(fid);
         if (to.kind === "link" && n.item.kind === "folder" && (role === "editor" || hidden(n))) throw new ClientError("invalid");
@@ -1059,7 +1073,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           // A person is named from the members list, as the worker names them (toDriveShare in worker/shapes.ts).
           name: to.kind === "workspace" ? (scenario === "org" ? "Northwind" : "Personal") : to.kind === "person" ? (MEMBERS.find((m) => m.id === to.id)?.name ?? "Former member") : null,
           role,
-          expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : null,
+          expiresAt: to.kind === "link" ? new Date(FAKE_NOW + to.days * 86_400_000).toISOString() : options?.expiresAt??null,
         };
         n.shares = [...n.shares, share];
         if (to.kind === "link" && n.item.kind === "folder") {

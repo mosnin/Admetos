@@ -18,7 +18,7 @@ export const InboxActions = [
   z.strictObject({ op: z.literal("inbox") }),
   z.strictObject({ op: z.literal("invitations"), id: item }),
   z.strictObject({ op: z.literal("invite"), id: item, email: z.email().max(254), role, expiresAt: expiry, note }),
-  z.strictObject({ op: z.literal("inviteUpdate"), id: invitation, role, expiresAt: expiry }),
+  z.strictObject({ op: z.literal("inviteUpdate"), id: invitation, role, expiresAt: expiry, expected: z.strictObject({role, expiresAt:expiry}).optional() }),
   z.strictObject({
     op: z.literal("inviteDecision"),
     id: invitation,

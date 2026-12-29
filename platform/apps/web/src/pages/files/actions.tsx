@@ -26,6 +26,7 @@ import { Load } from "../../components/load";
 import { Avatar, Button, cx, ERROR_COPY, inputCls, Modal, Segmented } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { AccessLine, baseAudience, Grant } from "./access";
+import { ExpiryField,useExpiry } from "./expiry-field";
 import { PersonPicker } from "./people";
 import { appName, stamp } from "../../lib/format";
 import { EmptyNote } from "../../components/page";
@@ -307,7 +308,7 @@ export function Shares({id,shares,onRemove,reload}:{id:string;shares:DriveShareV
   const names=useShareNames();
   const revision=shares.map(s=>s.id+s.role+s.expiresAt).join("/");
   return <ul className="divide-y divide-border">{shares.map(s=>
-    <Grant id={id} key={s.id} revision={revision} name={shareLabel(s,names)} grant={s} onRemove={onRemove} reload={reload}/>
+    <Grant id={id} key={s.id+s.role+s.expiresAt} revision={revision} name={shareLabel(s,names)} grant={s} onRemove={onRemove} reload={reload}/>
   )}</ul>;
 }
 
@@ -732,7 +733,7 @@ export function ShareSheet({
   const client = useClient();
   const [external,outside]=useState(false);
   const [meeting,attend]=useState(false);
-  const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),[expiry,expire]=useState("");
+  const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),expiry=useExpiry();
   const rules=useResource("files:sharing:"+item.id,c=>c.files({op:"sharing",id:item.id}));
   const limited=!!item.limited || rules.data?.limited;
   const readOnly=rules.data?.canShare===false;
@@ -798,8 +799,8 @@ export function ShareSheet({
   // A link that would edit, in a workspace whose links may not: the workspace has to allow it first.
   const blocked = to === "link" && role === "editor" && !allow;
   const prevented = pauseGrants || (to==="agent"&&audience.includes("apps")) || ((to==="link"||to==="request")&&pauseInvites) || (to==="link"&&audience.includes("download"));
-  const existing = to==="person"&&!!who&&detail.data?.some(x=>x.kind==="person"&&x.ref===who);
-  const ready = !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
+  const existing = (to==="person"||to==="agent"||to==="team")&&!!who&&detail.data?.some(x=>x.kind===to&&x.ref===who);
+  const ready = !expiry.error && !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -808,14 +809,14 @@ export function ShareSheet({
     setError(null);
     try {
       const r = grantee
-        ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent","team"].includes(grantee.kind)&&expiry?{expiresAt:new Date(expiry).toISOString()}:{})})
+        ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent","team"].includes(grantee.kind)&&expiry.value?{expiresAt:expiry.value}:{})})
         : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       detail.reload();
       setIssued(r.linkUrl ? { id: r.share.id, url: r.linkUrl } : null);
       setWho("");
       setFind("");
-      setNote("");setMessage("");setNotify(false);expire("");
+      setNote("");setMessage("");setNotify(false);expiry.reset();
       onChange();
     } catch (e) {
       setError(failed(e, "Sharing"));
@@ -870,7 +871,7 @@ export function ShareSheet({
           label="Share with"
           value={to === "request" ? "link" : to}
           onChange={(v) => {
-            setTo(v);setNotify(false);setMessage("");expire("");
+            setTo(v);setNotify(false);setMessage("");expiry.reset();
             setWho("");
             setFind("");
             setIssued(null);
@@ -998,11 +999,12 @@ export function ShareSheet({
             ]}
           />
         )}
-        {existing&&<p className="files-notice">This person already has direct access. Use Change under Shared with to adjust their role or expiry.</p>}
-        {to==="person" && picked && <AccessLine key={who} id={item.id} user={who} proposed={role}/>}
-        {(to==="person"||to==="agent"||to==="team")&&who&&<div className="files-form-stack">
+        {existing&&<p className="files-notice">This {to} already has direct access. Use Change under Shared with to adjust their role or expiry.</p>}
+        {!existing&&to==="person" && picked && <AccessLine key={who} id={item.id} user={who} proposed={role} expires={expiry.value}/>}
+        {!existing&&to==="agent"&&/^agt_[A-Za-z0-9_]{8,64}$/.test(who)&&<AccessLine key={who} id={item.id} agent={who} proposed={role} expires={expiry.value}/>}
+        {!existing&&(to==="person"||to==="agent"||to==="team")&&who&&<div className="files-form-stack">
           {to==="team"&&<p>Everyone on this team, including future members, gets this role. Leaving the team ends this grant for that person. Other access still applies.</p>}
-          <label>Expires (optional) · {Intl.DateTimeFormat().resolvedOptions().timeZone}<input type="datetime-local" aria-label="Grant expiry" value={expiry} onChange={e=>expire(e.target.value)}/></label>
+          <ExpiryField state={expiry}/>
           {to==="person"&&<><label><input type="checkbox" checked={notify} onChange={e=>setNotify(e.target.checked)}/> Notify in Files inbox</label>
           {notify&&<label>Message (optional)<textarea rows={2} aria-label="Share message" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}/></label>}</>}
         </div>}

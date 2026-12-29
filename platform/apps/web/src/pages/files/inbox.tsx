@@ -1,3 +1,5 @@
+import { ExpiryField, useExpiry } from "./expiry-field";
+import { formatGrantTime } from "./access-time";
 import { useSearchParams } from "react-router";
 import { Decision, RoleChoice, type Job } from "./access-decision";
 import { CommentAlerts, useCommentAlerts } from "./activity";
@@ -19,8 +21,6 @@ const names = { viewer: "Can view", commenter: "Can comment", editor: "Can edit"
 const day = 86400000;
 const expires = (days: number) => new Date(Date.now() + day * days - 1000).toISOString();
 const dated = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-const expiryDate = (value: string) =>
-  new Date(new Date(value).valueOf() - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
 
@@ -32,8 +32,9 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
   const [email, address] = useState(""),
     [note, message] = useState(""),
     [role, level] = useState<DriveRole>("viewer");
-  const [until, end] = useState(() => expiryDate(expires(7))),
-    [confirm, set] = useState(false);
+  const [initial] = useState(() => expires(7));
+  const until = useExpiry(initial);
+  const [confirm, set] = useState(false);
   const [success, sent] = useState(""),
     [warning, report] = useState("");
   const [busy, wait] = useState(false);
@@ -45,7 +46,8 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
   const submit = async () => {
     report("");
     sent("");
-    const time = new Date(until).valueOf();
+    if(until.error){report(until.error);set(false);return;}
+    const time = Date.parse(until.value??"");
     if (!Number.isFinite(time) || time <= Date.now() || time > Date.now() + day * 90) {
       report("Choose an expiry within the next 90 days.");
       return;
@@ -110,10 +112,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
               </label>
               <div className="files-invite-fields">
                 <RoleChoice role={role} set={level} edit={settings.externalEdits} />
-                <label>
-                  Expires · {zone}
-                  <input type="datetime-local" required aria-label="Invitation expiry" value={until} onChange={(e) => end(e.target.value)} />
-                </label>
+                <ExpiryField label="Invitation expiry" state={until} required/>
               </div>
               <label>
                 Message (optional)
@@ -126,7 +125,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
             <div className="files-invite-check">
               <b>Outside this workspace</b>
               <p>
-                {email} · {names[role]} · Until {dated(until)} ({zone})
+                {email} · {names[role]} · Until {formatGrantTime(until.value!)} ({zone})
               </p>
               <p>
                 {folder ? "Includes current and future files in this folder. " : ""}The original stays here. Recipients can download the current
@@ -141,7 +140,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
                 Back
               </Button>
             )}
-            <Button type="submit" variant="primary" loading={busy}>
+            <Button type="submit" variant="primary" disabled={!!until.error || !until.value} loading={busy}>
               {confirm ? "Invite account" : "Review invitation"}
             </Button>
           </div>
@@ -153,7 +152,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
         <section>
           <h3>Account invitations</h3>
           {grants.data.map((grant) => (
-            <InviteRow paused={paused} key={grant.id} item={item} folder={folder} grant={grant} reload={reload} />
+            <InviteRow paused={paused} key={grant.id+grant.role+grant.expiresAt} item={item} folder={folder} grant={grant} reload={reload} />
           ))}
         </section>
       )}
@@ -179,12 +178,13 @@ function InviteRow({
   const [expanded, toggle] = useState(false),
     [review, show] = useState(false),
     [role, level] = useState(grant.role),
-    [until, end] = useState(expiryDate(grant.expiresAt)),
     [warning, report] = useState("");
+  const until = useExpiry(grant.expiresAt);
   const change = async (revoke = false) => {
     try {
       if (revoke) await client.files({ op: "inviteDecision", id: grant.id, action: "revoke" });
-      else await client.files({ op: "inviteUpdate", id: grant.id, role, expiresAt: new Date(until).toISOString() });
+      else if(!until.value || until.error) return;
+      else await client.files({ op: "inviteUpdate", id: grant.id, role, expiresAt: until.value, expected:{ role:grant.role, expiresAt:grant.expiresAt } });
       toggle(false);
       report("");
       reload();
@@ -197,7 +197,7 @@ function InviteRow({
       <div>
         <b>{grant.email}</b>
         <p>
-          {grant.state === "accepted" ? "Accepted" : "Pending"} · {names[grant.role]} · Until {dated(grant.expiresAt)}
+          {grant.state === "accepted" ? "Accepted" : "Pending"} · {names[grant.role]} · Until {formatGrantTime(grant.expiresAt)}
         </p>
       </div>
       <div className="files-form-footer">
@@ -206,7 +206,7 @@ function InviteRow({
             Review notes
           </Button>
         )}
-        <Button disabled={paused} size="sm" onClick={() => toggle(!expanded)}>
+        <Button disabled={paused} size="sm" onClick={() => {level(grant.role);until.reset(grant.expiresAt);toggle(!expanded);}}>
           Change access
         </Button>
         <Button size="sm" onClick={() => void change(true)}>
@@ -216,14 +216,11 @@ function InviteRow({
       {expanded && !paused && (
         <div className="files-form-stack">
           <RoleChoice role={role} set={level} label="New invitation role" edit={!!policy.data?.externalEdits} />
-          <label>
-            Expires · {zone}
-            <input type="datetime-local" value={until} onChange={(e) => end(e.target.value)} />
-          </label>
+          <ExpiryField label="Change invitation expiration" state={until} required/>
           <p>
             {role === "editor" ? "This permits file replacements and uses your account’s storage." : "Changes apply to this invitation only."}
           </p>
-          <Button onClick={() => void change()}>Save access</Button>
+          <Button disabled={!until.value||!!until.error} onClick={() => void change()}>Save access</Button>
         </div>
       )}
       {review && <OwnerReview item={item} invitation={grant.id} />}

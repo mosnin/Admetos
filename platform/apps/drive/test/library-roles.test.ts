@@ -110,12 +110,18 @@ describe("team library duties", () => {
   });
   it("does not let existing grants, ongoing uploads or prepared plans bypass a new role", async () => {
     const { d, file, set } = await setup();
-    await share(d, admin, file.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    const {shareId} = await share(d, admin, file.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
     const upload = await startUpload(d, bob, { space, folderId: null, name: "Budget", bytes: 3 });
     await putPart(d, upload.uploadId, upload.token, 1, text("123"));
     const plan = await planBulk(d, bob, { op: "trash", files: [file.id] });
     await set("viewer");
-    expect((await accessReport(d, bob, file.id)).role).toBe("viewer");
+    const report = await accessReport(d, bob, file.id);
+    expect(report).toMatchObject({
+      role: "viewer",
+      ceiling: "viewer",
+      sources: [{ via: "team", role: "viewer" }, { via: "direct", grant: shareId, role: "editor" }],
+      without: { [shareId]: "viewer" },
+    });
     await expect(completeUpload(d, upload.uploadId, upload.token)).rejects.toThrow();
     expect((await applyBulkPlan(d, bob, plan)).skipped).toHaveLength(1);
     expect((await getFile(d, bob, file.id)).file.trashedAt).toBeNull();

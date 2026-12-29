@@ -372,6 +372,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
   if(p.kind==="app"&&p.selection)return p.orgId===node.org_id&&p.selection.file===node.id&&node.kind==="file"?EDITOR:NONE;
   if(p.kind==="person"&&p.guest)return p.guest.item===node.id && p.orgId===node.org_id ? ROLE_LEVEL[p.guest.role]:NONE;
   let base = NONE;
+  let ceiling = MANAGER;
   if (node.space_kind === "team") {
     // One read for the team: whether it was deleted, and whether `p` is in it.
     const team = facts ? (facts.known ? facts : null) : await d.db
@@ -394,9 +395,10 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
         // An explicit team role is a ceiling within this library. A direct
         // editor grant made before a demotion cannot widen the member’s role.
         if(team.member!=="editor"){
-          const role=roleFor(base);
-          if(role!=="none") sources?.push({via:"team",role});
-          return base;
+          if(!sources) return base;
+          // For a review include redundant direct and parent grants as well.
+          // They stay visible so managers can remove them before a role change.
+          ceiling=base;
         }
       }
     }
@@ -441,7 +443,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
       });
     }
   }
-  return base;
+  return Math.min(base,ceiling);
 }
 
 const fileNode = (f: Pick<FileRow, "id" | "org_id" | "folder_id" | "space_kind" | "space_ref">): Node => ({ kind: "file", id: f.id, org_id: f.org_id, space_kind: f.space_kind, space_ref: f.space_ref, parent: f.folder_id });
@@ -2244,13 +2246,17 @@ export async function agentAccess(d:Drive,p:Principal,id:string,agentId:string,v
 }
 
 /** Resolve the same grants used by fileFor, without the fast path that stops
- * at the first editor. A preview may name only a verified workspace member. */
-export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]},explain=false):Promise<FileAccess>{
-  if (p.kind!=="person") throw new DriveError("forbidden","Only people can review access");
-  const subject=member ? {...p,...member}:p;
-  const need=subject.userId===p.userId ? VIEWER:EDITOR;
+ * at the first editor. The session verifies membership. Accounts checks
+ * agents independently, and only editors may review another recipient. */
+export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId:string;role:DriveCaller["role"]},explain=false,agentId?:string):Promise<FileAccess>{
+  if (p.kind!=="person" || p.guest || (member && agentId)) throw new DriveError("forbidden","Only members can review access");
+  const need=agentId || (member && member.userId!==p.userId) ? EDITOR:VIEWER;
   const node=id.startsWith("fld_")?folderNode((await folderFor(d,p,id,need)).folder):fileNode((await fileFor(d,p,id,need)).file);
   if (node.org_id!==p.orgId) throw new DriveError("not_found","Unavailable");
+  const subject = agentId
+    ? await currentActor(d,{kind:"agent",agentId,orgId:p.orgId,scopes:[DRIVE_READ_SCOPE]})
+    : member ? {...p,...member} : p;
+  if(!subject) throw new DriveError("not_found","Recipient unavailable");
   const sources:FileAccessSource[]=[];
   const inherited=new Map<number,string>();
   const level=await levelOn(d,subject,node,sources,inherited);
@@ -2266,18 +2272,23 @@ export async function accessReport(d:Drive,p:Principal,id:string,member?:{userId
   }
   const without:FileAccess["without"]={};
   for (const grant of sources) if (grant.grant) {
-    without[grant.grant]=roleFor(Math.max(NONE,...sources.filter(s=>s.grant!==grant.grant).map(s=>ROLE_LEVEL[s.role])));
+    without[grant.grant]=roleFor(Math.min(level,Math.max(NONE,...sources.filter(s=>s.grant!==grant.grant).map(s=>ROLE_LEVEL[s.role]))));
   }
-  return {...libraryHint(node.space_kind,level),role:roleFor(level),manager:level>=LIBRARIAN,sources,without,...(Object.keys(locations).length?{locations}:{})};
+  const ceiling = level<EDITOR && sources.some(s=>s.via==="team") ? roleFor(level) : "none";
+  return {...(ceiling!=="none"?{ceiling}:{}),...libraryHint(node.space_kind,level),role:roleFor(level),manager:level>=LIBRARIAN,sources,without,...(Object.keys(locations).length?{locations}:{})};
 }
 
 /** Update a named grant in place. Public, upload and cross-workspace links
  * use their own consent and expiry paths, and cannot be promoted here. */
-export async function updateGrant(d:Drive,p:Principal,id:string,role:DriveRole,expiresAt:string|null) {
+export async function updateGrant(d:Drive,p:Principal,id:string,role:DriveRole,expiresAt:string|null,expected?:{role:DriveRole;expiresAt:string|null}) {
   const grant=await d.db.prepare("SELECT target_id,grantee_kind,grantee_id,role,expires_at FROM share WHERE id=? AND org_id=? AND grantee_kind<>'link' AND (expires_at IS NULL OR expires_at>?)")
     .bind(id,p.orgId,d.now()).first<{target_id:string;grantee_kind:string;grantee_id:string;role:DriveRole;expires_at:number|null}>();
   if (!grant || p.kind!=="person") throw new DriveError("not_found","Share unavailable");
+  if(expected && (expected.role!==grant.role || (expected.expiresAt===null?null:Date.parse(expected.expiresAt))!==grant.expires_at))
+    throw new DriveError("conflict","Access changed. Review the latest role and expiration.");
   if (grant.grantee_kind==="workspace" && grant.grantee_id!==p.orgId) throw new DriveError("forbidden","Share belongs to another workspace");
+  if (grant.grantee_kind==="agent" && !await currentActor(d,{kind:"agent",orgId:p.orgId,agentId:grant.grantee_id,scopes:[DRIVE_READ_SCOPE]}))
+    throw new DriveError("not_found","Agent no longer available");
   const target=grant.target_id;
   const access=target.startsWith("fld_")?await folderFor(d,p,target,EDITOR):await fileFor(d,p,target,EDITOR);
   await requireShare(d,p,target,access.level);
@@ -2287,8 +2298,8 @@ export async function updateGrant(d:Drive,p:Principal,id:string,role:DriveRole,e
   const exp=expiresAt===null?null:Date.parse(expiresAt);
   if (exp!==null && (!Number.isFinite(exp)||exp<=d.now())) throw new DriveError("invalid","Choose a future date");
   const [updated]=await d.db.batch([
-    d.db.prepare("UPDATE share SET role=?, expires_at=? WHERE id=? AND org_id=? AND role=? AND expires_at IS ?")
-      .bind(role,exp,id,p.orgId,grant.role,grant.expires_at),
+    d.db.prepare("UPDATE share SET role=?, expires_at=? WHERE id=? AND org_id=? AND role=? AND expires_at IS ? AND (expires_at IS NULL OR expires_at>?)")
+      .bind(role,exp,id,p.orgId,grant.role,grant.expires_at,d.now()),
     auditStmt(d,p.orgId,actorOf(p),"share.updated",target,{share:id,role,expiresAt:exp},{when:"changes()=1",args:[]}),
   ]);
   if (!updated?.meta.changes) throw new DriveError("conflict","Share changed");
@@ -2304,7 +2315,11 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
   await requireShare(d,p,node.id,target.level,g.kind);
   await enforce(d,p,node.org_id,node.id,["share"]);
   if(g.kind==="link"||(g.kind==="workspace"&&g.orgId!==node.org_id))await enforce(d,p,node.org_id,node.id,["external","download"],true);
-  if(g.kind==="agent")await enforce(d,p,node.org_id,node.id,["apps"],true);
+  if(g.kind==="agent") {
+    await enforce(d,p,node.org_id,node.id,["apps"],true);
+    if(!await currentActor(d,{kind:"agent",orgId:node.org_id,agentId:g.agentId,scopes:[DRIVE_READ_SCOPE]}))
+      throw new DriveError("not_found","Select an active agent in this workspace");
+  }
   const exp = input.expiresAt ? Date.parse(input.expiresAt) : null;
   if (exp !== null && (!Number.isFinite(exp) || exp <= d.now())) throw new DriveError("invalid", "expiresAt must be in the future");
   // Out of the workspace (a link, another workspace) needs a manager; never an agent across workspaces.

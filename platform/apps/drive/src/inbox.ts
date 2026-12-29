@@ -572,12 +572,13 @@ export async function handleInbox(d: Drive, p: Person, ctx: FilesContext, a: Inb
       await enforce(d,p,p.orgId,i.target_id,["external","share"]);
       await checkExternal(d, p.orgId, a.role);
       const end = expires(d, a.expiresAt);
-      await d.db.batch([
+      const [updated] = await d.db.batch([
         d.db
-          .prepare("UPDATE file_invitation SET role=?,expires_at=?,updated_at=? WHERE id=? AND state IN ('accepted','pending') AND expires_at>?")
-          .bind(a.role, end, d.now(), i.id, d.now()),
+          .prepare("UPDATE file_invitation SET role=?,expires_at=?,updated_at=? WHERE id=? AND state IN ('accepted','pending') AND expires_at>? AND role=? AND expires_at=?")
+          .bind(a.role, end, d.now(), i.id, d.now(), a.expected?.role??i.role, a.expected? Date.parse(a.expected.expiresAt):i.expires_at),
         auditStmt(d, p.orgId, actorOf(p), "invitation.changed", i.target_id, { invite: a.id, role: a.role }, { when: "changes()=1", args: [] }),
       ]);
+      if (!updated?.meta.changes) throw new DriveError("conflict","Review the current invitation before changing it.");
       return null;
     }
     case "inviteDecision":
