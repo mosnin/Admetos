@@ -29,6 +29,8 @@ describe("format advice", () => {
   const input = (name: string, mib = 10, type = "application/octet-stream") => ({ name, size: mib * 1024 ** 2, type });
   it("distinguishes preview failures from storage checks", () => {
     expect(previewAdvisory(input("receipt.pdf", 49), usage)).toContain("48 MiB");
+    expect(previewAdvisory(input("receipt.pdf", 256), usage)).toContain("Opens online");
+    expect(previewAdvisory(input("receipt.pdf", 257), usage)).toContain("256 MiB");
     expect(previewAdvisory(input("receipt.pdf", 513), usage)).toContain("512 MiB");
     expect(previewAdvisory(input("sheet.xls"), usage)).toContain("Download");
     expect(previewAdvisory(input("sheet.xls"), { ...usage, renderer: true })).toBeNull();

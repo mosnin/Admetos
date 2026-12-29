@@ -87,7 +87,7 @@ try {
   await snap("page");
   await click("Find");
   await page.getByLabel("Find in PDF", { exact: true }).fill("Sandpiper");
-  await click("Match on page 4");
+  await click(/^Page 4 · \d+ match/);
   await page.locator('.pdf-surface[data-loaded=true][data-turn="0"] canvas[aria-label="Page 4"]').waitFor();
   await click("Text");
   await page.locator(".files-text mark").filter({ hasText: "Sandpiper" }).first().waitFor();

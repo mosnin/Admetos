@@ -98,7 +98,7 @@ try {
   if (available) {
     await click("Find");
     await field("Find in PDF").fill("WINTERGREEN");
-    await btn("Match on page 1").waitFor();
+    await btn(/^Page 1 · \d+ match/).waitFor();
     for (let n = 0; n < 12; n++) {
       const search = await owner.get("?view=search&q=WINTERGREEN");
       if (search.items.some((i) => i.id === record.id)) break;

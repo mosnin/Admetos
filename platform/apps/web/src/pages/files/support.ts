@@ -1,5 +1,5 @@
 import type { DriveItem, DriveUsageView } from "../../client/types";
-import { displayBytes, extension, format, limits, MiB } from "./formats";
+import { displayBytes, extension, format, limits, MiB, pdfViewLimit } from "./formats";
 
 export type Family = { name: string; types: string; preview: string; search: string; edit: string; output: string };
 const text = "Workspace index up to 8 MiB · Find inside the open file for later text";
@@ -92,14 +92,14 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     pdf: legend(
       "PDF",
       "PDF",
-      "Pages, outline and find · 48 MiB",
+      "Pages, outline and find · 256 MiB with online page loading above 48 MiB",
       "Embedded text up to 20 MiB" + (ocr ? " · Recognize scans from Details (first 8 pages)" : ""),
-      "Fill supported forms, draw, highlight and comment",
+      "Comment. Fill supported forms, draw and highlight up to 48 MiB",
     ),
     image: legend(
       "Images",
       "PNG, JPEG, WEBP, GIF, AVIF, BMP, HEIC, TIFF",
-      "Zoom and rotate · browser codec required",
+      "Zoom, rotate and play slideshows · browser codec required",
       ocr ? "Recognize text from Details in supported images up to 20 MiB" : names,
       "Region comments",
     ),
@@ -154,6 +154,9 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   const cap = type === "legacy" && usage.renderer ? 24 * MiB : limits[reader];
   if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
+  if (reader==="pdf" && cap && file.size>cap) return file.size<=pdfViewLimit
+    ? "Opens online in parts. Form filling and markup are available up to 48 MiB."
+    : "Download to open. The PDF preview limit is " + displayBytes(pdfViewLimit) + ".";
   if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";

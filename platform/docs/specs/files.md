@@ -83,13 +83,19 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | --- | --- | --- |
 | Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding |
 | Video and audio | Authenticated range playback, seek, speed, captions, transcript search, timed comments and private resume. Optional smaller video rendition. | Browser codecs. Data saver accepts up to 128 MiB and four minutes. |
-| PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | 48 MiB |
+| PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
 | CSV and TSV | Grid, search, editing, paste, row and column operations, sorting and personal analysis. | 8 MiB, 10,000 rows, 256 columns and 150,000 cells for the grid. Larger text files open in sections. |
 | Word and related documents | Text and tables, document editor, headings, lists, images, page breaks and DOCX output. | Reader up to 24 MiB. Optional page layout. |
 | Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
+
+### Read a large PDF
+
+Above 48 MiB, Files requests parts of the current or selected version as needed. Use **Pages**, **Bookmarks**, **Find**, **Text**, the page number or Page Up and Page Down. Find may load more of the file while it looks through the pages. Changing pages and returning to the tab check access even if you opened that page earlier.
+
+The online reader reserves space for the document and limits a single group of requested data to 16 MiB. A page with an unusually large image or complex structure may require downloading the PDF. A read error offers a retry. Files keeps form filling and markup within the smaller size limit.
 
 ### Open a large ZIP
 

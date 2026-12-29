@@ -17,6 +17,9 @@ export type Kind = keyof typeof names;
 export type Reader = "text" | "markdown" | "code" | "table" | "office" | "pdf" | "audio" | "video" | "image" | "zip" | "download";
 export type Format = { kind: Kind; reader: Reader; label: string };
 export const MiB = 1024 ** 2;
+// PDF.js keeps a document-sized address space, even in range mode.
+// Keep form and annotation workers on the smaller in-memory limit below.
+export const pdfViewLimit = 256 * MiB;
 export const limits: Partial<Record<Reader, number>> = {
   text: 4 * MiB,
   markdown: 4 * MiB,

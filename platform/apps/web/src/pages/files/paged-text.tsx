@@ -5,7 +5,8 @@ import { useClient } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { pageSize, readSection, sectionRange } from "./text-section";
 import type { SourcePosition } from "./citation";
-import { accessLost, SectionFind, useTextFind, type MatchLink } from "./section-toolbar";
+import { accessLost } from "./read-access";
+import { SectionFind, useTextFind, type MatchLink } from "./section-toolbar";
 import "./paged-text.css";
 
 type Read = ReturnType<typeof readSection>;

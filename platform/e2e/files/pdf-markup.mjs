@@ -146,7 +146,7 @@ try {
   await click("Zoom in", edit());
   await p.waitForFunction(() => document.querySelector(".files-draw-surface")?.getBoundingClientRect().width > 395);
   assert.equal(await markCount(), 2);
-  await click("Reset zoom", edit());
+  await click("125% · Reset zoom", edit());
   await art().waitFor();
   await click("Close", edit());
   await click("Keep editing");

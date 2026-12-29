@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
@@ -11,6 +11,9 @@ import type { FileRegion } from "@admetos/collab/files";
 import { Zoom } from "./zoom";
 import { canAnnotate, pageAnnotations, readFields, offlinePdfWorker } from "./pdf-fields";
 import { usePosition } from "./position";
+import { pdfTransport, usePdfAccess } from "./pdf-transport";
+import type { PdfSource } from "./pdf-parts";
+import { displayBytes } from "./formats";
 import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = worker;
@@ -241,7 +244,7 @@ function FindPages({
         </p>
       )}
       {hits.slice(0, limit).map(({ n, short, count }, i) => (
-        <button key={n} aria-label={"Match on page " + n} aria-pressed={selected === i} onClick={() => select(i)}>
+        <button key={n} aria-pressed={selected === i} onClick={() => select(i)}>
           <b>
             Page {n} · {count} {count === 1 ? "match" : "matches"}
           </b>
@@ -261,13 +264,13 @@ function FindPages({
  * Only a document's own internal destinations become navigation controls. */
 export default function Pdf({
   bytes,
+  remote,
   item,
   offline,
   slides = false,
   fill,
   annotate,
-}: {
-  bytes: ArrayBuffer;
+}: ({ bytes: ArrayBuffer; remote?: never } | { remote: PdfSource; bytes?: never }) & {
   item?: DriveItem;
   offline?: import("../../lib/offline-files").OfflineFiles;
   slides?: boolean;
@@ -304,6 +307,7 @@ export default function Pdf({
   const [selection, pick] = useState<FileRegion>();
   const [turns, turn] = useState<Record<number, FileRegion["rotation"]>>({});
   const rotation = turns[page] ?? 0;
+  const verified = usePdfAccess(remote, page);
   const editable = !!annotate && !offline && !slides;
   useEffect(() => {
     let active = true;
@@ -354,9 +358,12 @@ export default function Pdf({
   }, [review?.target, doc, match, slides]);
   useEffect(() => {
     let alive = true;
+    const input = remote ? pdfTransport(remote) : { data: bytes.slice(0) };
+    const reader = remote ? new PDFWorker() : undefined;
+    let opening = true;
     const task = getDocument({
-      data: bytes.slice(0),
-      ...(offline ? { worker: offlinePdfWorker(offline) } : {}),
+      ...input,
+      ...(reader ? { worker: reader } : offline ? { worker: offlinePdfWorker(offline) } : {}),
       useWorkerFetch: false,
       useWasm: false,
       maxImageSize: 16000000,
@@ -369,6 +376,7 @@ export default function Pdf({
     };
     task.promise.then(
       (pdf) => {
+        opening = false;
         if (alive) {
           lock(undefined);
           setDoc(pdf);
@@ -382,14 +390,23 @@ export default function Pdf({
         }
       },
       () => {
+        opening = false;
         if (alive) fail("This PDF could not be opened. Download the original to read it.");
       },
     );
     return () => {
       alive = false;
-      void task.destroy();
+      if ("range" in input) input.range.abort();
+      // An incomplete range cannot finish document setup. A graceful Terminate
+      // races the worker's pending cross-reference read and rejects inside PDF.js.
+      // No pages have been returned yet. Dispose this private worker directly.
+      if (reader && opening && (!reader.port || reader.port instanceof Worker)) return reader.destroy();
+      void task
+        .destroy()
+        .catch(() => {})
+        .finally(() => reader?.destroy());
     };
-  }, [bytes, offline]);
+  }, [bytes, offline, remote]);
   useEffect(() => {
     if (!frame.current) return;
     const observer = new ResizeObserver(([entry]) => {
@@ -455,7 +472,7 @@ export default function Pdf({
     return () => dialog.removeEventListener("keydown", key);
   }, [page, doc, present, slides]);
   useEffect(() => {
-    if (!doc || !width) return;
+    if (!doc || !width || !verified) return;
     let live = true,
       cancel: (() => void) | undefined,
       selectable: TextLayer | undefined;
@@ -531,7 +548,7 @@ export default function Pdf({
       selectable?.cancel();
       saved?.replaceChildren();
     };
-  }, [doc, page, width, zoom, plain, slides, present, fit, rotation]);
+  }, [doc, page, width, zoom, plain, slides, present, fit, rotation, verified]);
   useEffect(() => {
     if (!layer.current || ready !== -page) return;
     const needle = mode === "find" ? query.trim().toLocaleLowerCase() : "";
@@ -647,6 +664,7 @@ export default function Pdf({
               size="sm"
               variant="ghost"
               aria-label="Rotate page clockwise"
+              aria-description={"Current rotation " + rotation + " degrees"}
               title="Rotate this page in the preview"
               onClick={() => {
                 mark(false);
@@ -654,7 +672,7 @@ export default function Pdf({
                 turn((current) => ({ ...current, [page]: ((rotation + 90) % 360) as FileRegion["rotation"] }));
               }}
             >
-              Rotate{rotation ? " " + rotation + "°" : ""}
+              Rotate{rotation ? <span aria-hidden="true">{" " + rotation + "°"}</span> : null}
             </Button>
           )}
           {!plain && (
@@ -676,6 +694,9 @@ export default function Pdf({
           )}
         </div>
       )}
+      {remote && !present && (
+        <div className="pdf-size">{displayBytes(remote.size)} · Viewing online in parts · Filling and markup up to 48 MiB</div>
+      )}
       {marking && (
         <p role="status" className="files-notice">
           Drag over the part of the page you want to discuss.
@@ -683,7 +704,7 @@ export default function Pdf({
       )}
       <div className="pdf-layout">
         {doc && mode && (
-          <aside className="pdf-rail" data-mode={mode} aria-label="PDF navigation">
+          <aside className="pdf-rail" data-mode={mode} style={verified ? undefined : { visibility: "hidden" }} aria-label="PDF navigation">
             <header>
               <b>{mode === "pages" ? "Pages" : mode === "outline" ? "Bookmarks" : "Find text"}</b>
               <button type="button" aria-label="Close navigation" onClick={() => panel(undefined)}>
@@ -700,7 +721,9 @@ export default function Pdf({
           </aside>
         )}
         <div ref={frame} className="files-reader-body files-pdf" tabIndex={0} role="region" aria-label="PDF page">
-          {error ? (
+          {!verified ? (
+            <p role="status">Checking access…</p>
+          ) : error ? (
             <p className="files-message" role="alert">
               {error}
             </p>

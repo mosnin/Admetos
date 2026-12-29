@@ -1,9 +1,6 @@
 import { ClientError, type AdmetosClient } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 
-export function archiveLost(error: unknown) {
-  return error instanceof ClientError && ["forbidden", "not_found", "unauthenticated", "blocked"].includes(error.code);
-}
 export const lostArchive = "Access to this ZIP has changed. Check your permissions and reopen the file.";
 
 /** Bytes in a browser, including previously extracted inner archives, are

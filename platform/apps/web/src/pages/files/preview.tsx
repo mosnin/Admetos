@@ -5,9 +5,10 @@ import { useClient } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import type { Archive } from "./archive";
 import type { ArchiveDestination } from "./unpack";
-import { archiveLost, lostArchive } from "./archive-access";
+import { accessLost } from "./read-access";
+import { lostArchive } from "./archive-access";
 import type { Draft } from "./draft";
-import { displayBytes, extension, format, limits, MiB, protectedOffice } from "./formats";
+import { displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
@@ -26,6 +27,7 @@ const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
 const ProtectedOffice=lazy(()=>import("./protected"));
 const Pdf = lazy(() => import("./pdf"));
+const PagedPdf = lazy(() => import("./paged-pdf"));
 const PagedText = lazy(() => import("./paged-text"));
 const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
 const SheetGrid = lazy(() => import("./grid").then((m) => ({ default: m.SheetGrid })));
@@ -324,6 +326,8 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const ext = extension(item.name);
   const max = reader === "zip" && !item.versionId ? 64 * MiB : limits[reader];
   const size = item.sizeBytes ?? 0;
+  const onlinePdf = reader==="pdf" && !local && !!item.versionId && size>limits.pdf!;
+  const pdfPages = onlinePdf && size<=pdfViewLimit;
   const [query]=useSearchParams();
   const at=sourcePosition(query, item.versionId);
   const matchLink = workspace && personal && allowCopy && !folderToken && !local && item.app==="drive" && item.versionId ? {id:item.id,version:item.versionId,workspace} : undefined;
@@ -331,7 +335,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
-  useUnsupported(item, reader === "download" || (!!max && size > max && !paged) || (opened?.kind === "error" && opened.message === unable));
+  useUnsupported(item, reader === "download" || (!!max && size > max && !paged && !pdfPages) || (opened?.kind === "error" && opened.message === unable));
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
   useEffect(() => {
     if (!max || paged || size > max) return;
@@ -357,7 +361,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
             archive = await zip.openArchive(data, signal, { browse: true });
           }
         } catch (error) {
-          return { kind: "error", message: archiveLost(error) ? lostArchive : zip.archiveNotice(error) ?? unable };
+          return { kind: "error", message: accessLost(error) ? lostArchive : zip.archiveNotice(error) ?? unable };
         }
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
@@ -385,6 +389,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     };
   }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged]);
   if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
+  if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
@@ -403,7 +408,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   if (!max || size > max)
     return (
       <div className="files-message files-fallback">
-        <p>{max ? "The preview limit for this format is " + displayBytes(max) + ". Download the full file to open it." : unable}</p>
+        <p>{max ? "The preview limit for this format is " + displayBytes(onlinePdf?pdfViewLimit:max) + ". Download the full file to open it." : unable}</p>
         {guide}
       </div>
     );

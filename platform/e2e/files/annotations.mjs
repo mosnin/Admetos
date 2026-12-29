@@ -58,7 +58,7 @@ try {
   await page.getByText("No internal bookmarks in this PDF.").waitFor();
   await click("Find");
   await field("Find in PDF").fill("Workshop");
-  await click("Match on page 2");
+  await click(/^Page 2 · \d+ match/);
   await page.locator(".pdf-match").first().waitFor();
   await capture("pdf-find");
   await click("Close navigation");

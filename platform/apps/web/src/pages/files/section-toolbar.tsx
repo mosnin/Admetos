@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui";
-import { ClientError } from "../../client/port";
+import { accessLost } from "./read-access";
 import { linkPath, type FileLink } from "./attachments";
 import { displayBytes } from "./formats";
 import { firstByte, InvalidSection, literal, passSize, scanText, searchLimit, type Cursor, type FoundText } from "./section-find";
 import "./section-toolbar.css";
-
-export const accessLost = (err: unknown) =>
-  err instanceof ClientError && ["forbidden", "not_found", "unauthenticated", "blocked"].includes(err.code);
 
 export function useTextFind(enabled = true) {
   const root = useRef<HTMLDivElement>(null);

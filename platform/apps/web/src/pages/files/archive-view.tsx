@@ -5,7 +5,8 @@ import { Button, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { archiveNotice, openArchive, type Archive } from "./archive";
 import type { DriveItem } from "../../client/types";
-import { checkArchive, archiveLost } from "./archive-access";
+import { accessLost } from "./read-access";
+import { checkArchive } from "./archive-access";
 import { archiveDirectory, top, pageSize, type Place, type Sort, type EntryRow } from "./archive-directory";
 import { SymbolIcon } from "./symbol";
 import { GridFormat } from "./tiles";
@@ -187,7 +188,7 @@ export function ArchiveView({
       if (action === "save") save?.(file);
       else download(file);
     } catch (error) {
-      if (!signal.aborted && archiveLost(error)) expired();
+      if (!signal.aborted && accessLost(error)) expired();
       else if (!signal.aborted)
         warn(archiveNotice(error) ?? "This entry could not be read or verified. Download the original archive to continue.");
     } finally {
@@ -225,7 +226,7 @@ export function ArchiveView({
       await authorize(true, signal);
       if (!signal.aborted) destination.save(entries);
     } catch (error) {
-      if (!signal.aborted && archiveLost(error)) expired();
+      if (!signal.aborted && accessLost(error)) expired();
       else if (!signal.aborted)
         warn("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
     } finally {
