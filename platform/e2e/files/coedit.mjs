@@ -62,7 +62,12 @@ const setText = async (p, s, end = true) => {
 };
 const create = async (type, format, ext, fill) => {
   const name = "Coast " + tag + "." + ext;
-  if (a.url() !== "about:blank") await a.waitForLoadState("networkidle");
+  if (a.url() !== "about:blank") {
+    // After leaving the editor, the new preview loads inside the current
+    // SPA document. The original navigation's idle event can predate it.
+    await a.locator(".files-viewer .writer-page, .files-viewer .files-sheet").first().waitFor();
+    await a.waitForLoadState("networkidle");
+  }
   await a.goto(origin + "/files?space=private");
   await a.waitForLoadState("networkidle");
   await click(a, "New");
@@ -83,6 +88,11 @@ const open = async (p, file, edit, join = true) => {
     await p.goto(origin + "/files?item=" + encodeURIComponent(file.urn));
     await p.waitForLoadState("networkidle");
   }
+  const reader = edit === "Edit workbook" ? ".files-sheet" : edit === "Edit slides" ? ".deck-reader" : ".writer-page";
+  await p
+    .locator(".files-viewer " + reader)
+    .first()
+    .waitFor();
   await click(p, edit);
   if (!join) return;
   await click(p, "Edit together");
