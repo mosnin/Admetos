@@ -1,3 +1,4 @@
+import { privateJson } from "./private-json.js";
 import { SpeechCues, speechLanguages, type FilesCommand } from "@admetos/contracts";
 import { actorOf, auditStmt, visibleItem, DriveError, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
@@ -60,33 +61,7 @@ export async function handleSpeech(d: Drive, p: Person, a: Action) {
       signal: AbortSignal.timeout(105000),
       headers: { "content-type": file.mediaType, "x-files-language": a.language, "x-files-length": String(file.bytes) },
     });
-    const length = Number(result.headers.get("x-files-length") ?? result.headers.get("content-length"));
-    if (
-      !result.ok ||
-      !result.body ||
-      !Number.isSafeInteger(length) ||
-      length < 3 ||
-      length > 256 * 1024 ||
-      result.headers.get("content-type") !== "application/json"
-    ) {
-      await result.body?.cancel();
-      throw problem();
-    }
-    const buffer = new Uint8Array(length),
-      reader = result.body.getReader();
-    let offset = 0;
-    while (true) {
-      const r = await reader.read();
-      if (r.done) break;
-      if (offset + r.value.byteLength > length) {
-        await reader.cancel();
-        throw problem();
-      }
-      buffer.set(r.value, offset);
-      offset += r.value.byteLength;
-    }
-    if (offset !== length) throw problem();
-    value = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(buffer));
+    value = await privateJson(result, 256 * 1024);
   } catch {
     throw problem();
   }

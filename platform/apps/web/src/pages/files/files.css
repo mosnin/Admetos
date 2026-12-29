@@ -710,3 +710,9 @@
   line-height: 1;
   font-weight: 400;
 }
+
+/* Position hints only. Source text and the underlying image stay untouched. */
+.files-media[data-video=true] { position:relative; }
+.files-cited-frame { position:absolute; left:50%; top:50%; translate:-50% -50%; pointer-events:none; z-index:1; }
+.files-cited-region { position:absolute; pointer-events:none; z-index:1; background:#ffe45140; outline:3px solid #ffce38; outline-offset:2px; box-shadow:0 0 0 6px #2f1a0b88; border-radius:2px; }
+.files-text mark { padding:1px 0; color:#2c2311; background-color:#ffe88b; box-shadow:0 1px #daa728; }

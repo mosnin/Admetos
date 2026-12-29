@@ -35,6 +35,35 @@ function setup() {
   return { ctx, grant, revoke, set: (state: boolean) => (live = state) };
 }
 describe("embedded Files references", () => {
+  it("retains safe citation coordinates when a pinned link is reviewed and sent", async () => {
+    for (const at of [
+      { line: 42 },
+      { timeMs: 0, area: { x: 0, y: 13, width: 6725, height: 981 } },
+      { timeMs: 1250, language: "en-GB", trackRevision: 2 },
+    ]) {
+      const href = origin + linkPath({ id, workspace, version, at });
+      expect(parseLink(href, origin, workspace)).toEqual({ workspace, id, version, at });
+      const { ctx, set } = setup();
+      set(true);
+      const rows = await reviewAttachments(ctx, draftRefs(href, [], origin, workspace));
+      expect(await sendWithFiles(ctx, href, rows, {}, async (s) => s)).toBe(href);
+    }
+    for (const other of [
+      latest + "&area=1.2.3.4",
+      latest + "&line=25",
+      pinned + "&line=3&line=5",
+      pinned + "&area=5.5.10000.900",
+      pinned + "&time=-1",
+      pinned + "&time=2&line=4",
+      pinned + "&area=1.2.0.6",
+      pinned + "&area=8.1.2.9&language=fr",
+      pinned + "&time=500&track=1",
+      pinned + "&time=5&language=%20",
+      pinned + "&line=two",
+      pinned + "&line=0",
+    ])
+      expect(parseLink(other, origin, workspace)).toBeNull();
+  });
   it("parses signed-in references, refusing ambiguous or untrusted metadata", () => {
     expect(parseLink(latest, origin, workspace)).toEqual({ id, workspace });
     expect(parseLink(pinned, origin, workspace)).toEqual({ id, workspace, version });

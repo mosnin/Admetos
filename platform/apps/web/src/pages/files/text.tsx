@@ -1,5 +1,7 @@
 import StaticFrame from "./static-frame";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { sourcePosition } from "./citation";
+import { useSearchParams } from "react-router";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
@@ -97,20 +99,36 @@ function prose(tokens: Token[], depth = 0): ReactNode {
   });
 }
 
+function lineOffset(text: string, line: number) {
+  const breaks = /\r\n?|\n/g;
+  let start = 0;
+  for (let i = 1; i < line; i++) {
+    if (!breaks.exec(text)) return;
+    start = breaks.lastIndex;
+  }
+  return { start, end: breaks.exec(text)?.index ?? text.length };
+}
+
 export function TextView({
+  version,
   text,
   ext,
   markdown = false,
   code = false,
   action,
 }: {
+  version?: string;
   action?: React.ReactNode;
   text: string;
   ext: string;
   markdown?: boolean;
   code?: boolean;
 }) {
-  const [source, setSource] = useState(false);
+  const [params] = useSearchParams();
+  const cited = sourcePosition(params, version)?.line;
+  const [source, setSource] = useState(!!cited);
+  const [showCitation, show] = useState(!!cited);
+  const mark = useRef<HTMLElement>(null);
   const [frame, showFrame] = useState(false);
   const html = code && (ext === "html" || ext === "htm") && text.length <= 1024 ** 2 && text.length > 0;
   const [wrap, setWrap] = useState(!code);
@@ -134,7 +152,12 @@ export function TextView({
   }, [text, ext, markdown, code]);
   const tokens = parsed?.input === text ? parsed.tokens : undefined;
   const rendered = markdown && !source && tokens?.length;
-  const lines = text.split("\n").length;
+  const lines = text.split(/\r\n?|\n/).length;
+  const active = !!cited && !!showCitation && !rendered && !frame && cited <= lines;
+  useEffect(() => {
+    if (active) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [active, cited, wrap]);
+  const at = active ? lineOffset(text, cited) : undefined;
   return (
     <div className="files-reader">
       <div className="files-reader-tools">
@@ -142,6 +165,19 @@ export function TextView({
           <span>
             {ext.toUpperCase()} · {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
           </span>
+        )}
+        {cited && cited <= lines && (
+          <Button
+            size="sm"
+            aria-pressed={active}
+            onClick={() => {
+              showFrame(false);
+              setSource(true);
+              show(!active);
+            }}
+          >
+            Line {cited}
+          </Button>
         )}
         {markdown && !!tokens?.length && (
           <Button variant="ghost" size="sm" onClick={() => setSource(!source)}>
@@ -190,13 +226,21 @@ export function TextView({
               </pre>
             )}
             <pre className="files-text" data-wrap={wrap}>
-              {code && tokens?.length
-                ? (tokens as Piece[]).map((t, i) => (
-                    <span key={i} data-token={t.token}>
-                      {t.text}
-                    </span>
-                  ))
-                : text}
+              {at ? (
+                <>
+                  {text.slice(0, at.start)}
+                  <mark ref={mark}>{text.slice(at.start, at.end)}</mark>
+                  {text.slice(at.end)}
+                </>
+              ) : code && tokens?.length ? (
+                (tokens as Piece[]).map((t, i) => (
+                  <span key={i} data-token={t.token}>
+                    {t.text}
+                  </span>
+                ))
+              ) : (
+                text
+              )}
             </pre>
           </div>
         )}

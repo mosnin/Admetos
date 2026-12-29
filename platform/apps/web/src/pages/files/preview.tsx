@@ -11,6 +11,9 @@ import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
 import { Zoom } from "./zoom";
+import { useSearchParams } from "react-router";
+import { sourcePosition } from "./citation";
+import { SourceRegion } from "./source-region";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
 import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
@@ -42,7 +45,10 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Picture({ src, name, item }: { src: string; name: string; item: DriveItem }) {
+function Picture({ src, name, item, personal }: { src: string; name: string; item: DriveItem; personal:boolean }) {
+  const [params] = useSearchParams();
+  const {area}=sourcePosition(params, personal ? item.versionId : undefined) ?? {};
+  const [cited,highlight]=useState(!!area);
   const [failed, setFailed] = useState(false);
   useUnsupported(item, failed);
   const [zoom, setZoom] = useState(1);
@@ -80,6 +86,7 @@ function Picture({ src, name, item }: { src: string; name: string; item: DriveIt
             {natural.w} × {natural.h}
           </span>
         )}
+        {area && <Button size="sm" aria-pressed={cited && !rotation} onClick={()=>{highlight(rotation !== 0 || !cited);setRotation(0)}}>Cited region</Button>}
         <Zoom value={zoom} onChange={setZoom} />
         <RegionAction active={marking} set={mark} />
         {marking && <span>Drag to mark an area</span>}
@@ -100,6 +107,7 @@ function Picture({ src, name, item }: { src: string; name: string; item: DriveIt
             style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
             onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           />
+          {area && cited && !rotation && !marking && !review?.target && <SourceRegion area={area}/>}
           <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
         </div>
       </div>
@@ -335,7 +343,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
-      <Picture src={src} name={item.name} item={item} />
+      <Picture personal={personal} src={src} name={item.name} item={item} />
     ) : (
       <Player
         item={item}
@@ -414,7 +422,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
           />
         </>
       ) : (
-        <TextView action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+        <TextView version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
       )}
     </div>
   );

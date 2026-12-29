@@ -184,6 +184,84 @@ def poster(directory, source, ext):
     return result, "image/webp"
 
 
+def read_regions(directory, image, index):
+    """Only return bounded, line-level OCR. The TSV never leaves the job."""
+    data = run(directory, ["tesseract", str(image), "stdout", "-l", "eng",
+                          "--psm", "11", "tsv"], 6).decode("utf-8", "replace")
+    rows = data.splitlines()
+    require(len(rows) > 1)
+    page = rows[1].split("\t")
+    width, height = int(page[8]), int(page[9])
+    require(page[0] == "1" and 0 < width <= 1920 and 0 < height <= 1920)
+    grouped = {}
+    for row in rows[2:]:
+        fields = row.split("\t", 11)
+        if len(fields) != 12 or fields[0] != "5":
+            continue
+        word = "".join(c for c in fields[11] if c.isprintable()).strip()
+        if not word or float(fields[10]) < 25:
+            continue
+        x, y, w, h = map(int, fields[6:10])
+        if not (0 <= x < x+w <= width and 0 <= y < y+h <= height):
+            continue
+        key = tuple(fields[1:5])
+        result = grouped.setdefault(key, [width, height, 0, 0, []])
+        result[0] = min(result[0], x)
+        result[1] = min(result[1], y)
+        result[2] = max(result[2], x+w)
+        result[3] = max(result[3], y+h)
+        result[4].append(word)
+    for x, y, end_x, end_y, words in grouped.values():
+        x1, y1 = x * 10000 // width, y * 10000 // height
+        x2 = math.ceil(end_x * 10000 / width)
+        y2 = math.ceil(end_y * 10000 / height)
+        yield {"text": " ".join(words)[:360], "sample": index,
+               "area": {"x": x1, "y": y1, "width": x2 - x1, "height": y2 - y1}}
+
+
+def visual(directory, source, content_type):
+    """Static images, or at most six sampled frames. No audio or text query."""
+    allowed = {"video/mp4": "mov", "video/quicktime": "mov", "video/webm": "matroska,webm",
+               "image/png": "png_pipe", "image/jpeg": "jpeg_pipe", "image/webp": "webp_pipe"}.get(content_type)
+    require(allowed)
+    options = ["-protocol_whitelist", "file", "-format_whitelist", allowed]
+    info = json.loads(run(directory, ["ffprobe", "-v", "error", *options, "-select_streams", "v:0",
+                      "-show_entries", "stream=width,height:format=duration",
+                      "-of", "json", str(source)], 5))
+    stream = info["streams"][0]
+    video = content_type.startswith("video/")
+    require(0 < stream["width"] * stream["height"] <= (4096 * 3072 if video else 50_000_000))
+    times = [0]
+    if video:
+        length = float(info["format"]["duration"])
+        require(math.isfinite(length) and 0 < length <= 240)
+        count = min(6, max(1, math.ceil(length)))
+        times = [int(length * 1000 * n / count) for n in range(count)]
+    else:
+        require(source.stat().st_size <= 24 * MIB)
+    payload = {"samples": times, "lines": [], "truncated": False}
+    characters = 0
+    for index, time_ms in enumerate(times):
+        image = directory / f"sample-{index}.pgm"
+        seek = ["-ss", f"{time_ms / 1000:.3f}"] if time_ms else []
+        run(directory, ["ffmpeg", "-v", "error", "-nostdin", "-threads", "2", *options,
+            *seek, "-i", str(source), "-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn",
+            "-map_metadata", "-1", "-map_chapters", "-1", "-threads", "2",
+            "-vf", "scale=w='min(iw,1920)':h='min(ih,1920)':force_original_aspect_ratio=decrease,format=gray",
+            str(image)], 6)
+        require(image.is_file() and not image.is_symlink() and image.stat().st_size <= 4 * MIB)
+        for line in read_regions(directory, image, index):
+            characters += len(line["text"])
+            if characters > 20000 or len(payload["lines"]) >= 320:
+                payload["truncated"] = True
+                break
+            payload["lines"].append(line)
+    out = directory / "regions.json"
+    out.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    require(out.stat().st_size <= 160 * 1024)
+    return out, "application/json"
+
+
 def recognize(directory, source, content_type):
     if content_type == "application/pdf":
         with source.open("rb") as stream:
@@ -245,11 +323,11 @@ class Handler(BaseHTTPRequestHandler):
             directory = Path(tmp)
             source = directory / "source"
             try:
-                require(self.path in ("/render", "/text", "/searchable"))
+                require(self.path in ("/render", "/text", "/searchable", "/visual"))
                 length = int(self.headers["Content-Length"])
                 kind = self.headers.get("X-Files-Format", "") if self.path == "/render" else self.path[1:]
                 require(not self.headers.get("Transfer-Encoding"))
-                require(0 < length <= (128 if kind == "mobile" else 24) * MIB)
+                require(0 < length <= (128 if kind in ("mobile", "visual") else 24) * MIB)
                 require(int(self.headers.get("X-Files-Length", length)) == length)
                 with source.open("xb") as target:
                     remaining = length
@@ -267,6 +345,8 @@ class Handler(BaseHTTPRequestHandler):
                 elif kind == "searchable" and self.path == "/searchable":
                     require(length <= 12 * MIB and self.headers.get_content_type() == "application/pdf")
                     result, mime = searchable(directory, source)
+                elif kind == "visual" and self.path == "/visual":
+                    result, mime = visual(directory, source, self.headers.get_content_type())
                 elif kind == "text" and self.path == "/text":
                     result, mime = recognize(directory, source, self.headers.get_content_type())
                 else:

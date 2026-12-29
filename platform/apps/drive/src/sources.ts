@@ -1,7 +1,9 @@
 import type { CitedFile, SourceCommand, SourcePassage, SourceReplies } from "@admetos/contracts";
 import { DriveError, textOf, type Drive, visiblePage } from "./drive.js";
 import type { Person } from "./guest.js";
-import { restricted, permissions } from "./delivery.js";
+import { restricted } from "./delivery.js";
+import { currentActor } from "./current.js";
+import { readVisual, visualAvailable } from "./visual.js";
 import { checkCollection } from "./organize.js";
 import { preference } from "./library.js";
 import { isText } from "./sniff.js";
@@ -13,6 +15,8 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export async function handleSources(d: Drive, p: Person, a: SourceCommand): Promise<SourceReplies[keyof SourceReplies]> {
   const own = [p.orgId, p.userId];
   switch (a.op) {
+    case "visualInfo":
+      return { available: visualAvailable(d, p) };
     case "seen":
       await preference(d, p, a.id, "open", a.version);
       return { ok: true };
@@ -124,8 +128,9 @@ function* lines(text: string) {
   let line = 0;
   for (const part of text.split(/\r\n?|\n/)) yield* split(part, { line: ++line });
 }
-function* cues(rows: { language: string; revision: number; start: number; body: string }[]) {
-  for (const row of rows) yield* split(row.body, { timeMs: row.start, language: row.language, trackRevision: row.revision });
+function* cues(rows: { language: string; revision: number; start: number; end: number; body: string }[]) {
+  for (const row of rows)
+    yield* split(row.body, { timeMs: row.start, endMs: row.end, language: row.language, trackRevision: row.revision });
 }
 /** Ranking selects verbatim spans, with high coverage for a question.
  * A partial hit on one common term is not evidence for a multi-term query. */
@@ -160,6 +165,15 @@ export function bestPassages(pieces: Iterable<Passage>, question: string, highli
 type Evidence = Extract<SourceCommand, { op: "evidence" }>;
 async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies["evidence"]> {
   if (a.mode === "question" && !a.question) throw new DriveError("invalid", "Enter a question");
+  const visual = a.visual;
+  if (
+    visual &&
+    (visual.person !== p.userId ||
+      visual.workspace !== p.orgId ||
+      !a.files.some((f) => f.id === visual.id && f.version === visual.version) ||
+      !visualAvailable(d, p))
+  )
+    throw new DriveError("invalid", "Review the image or video before checking visible text");
   const all = a.files.map((x) => x.id);
   if (new Set(all).size !== all.length) throw new DriveError("invalid", "Select each file only once");
   const start = await visiblePage(d, p, all);
@@ -180,7 +194,10 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     )
     .bind(p.orgId, JSON.stringify(authorized))
     .all<{ file_id: string; id: string; media_type: string; object_key: string; bytes: number }>();
-  const readings = new Map<string, { kind: CitedFile["kind"]; passages: Passage[]; characters: number; partial: boolean }>();
+  const readings = new Map<
+    string,
+    { visual?: CitedFile["visual"]; kind: CitedFile["kind"]; passages: Passage[]; characters: number; partial: boolean }
+  >();
   for (const { id, version } of authorized) {
     const v = results.find((r) => r.file_id === id && r.id === version);
     if (!v) continue;
@@ -198,11 +215,11 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     } else if (/^(audio|video)\//.test(v.media_type)) {
       const { results: subtitles } = await d.db
         .prepare(
-          `SELECT t.language,t.revision,json_extract(c.value,'$.start') start,json_extract(c.value,'$.text') body
+          `SELECT t.language,t.revision,json_extract(c.value,'$.start') start,json_extract(c.value,'$.end') end,json_extract(c.value,'$.text') body
        FROM files_track t,json_each(t.cues) c WHERE t.org_id=? AND t.file_id=? AND t.version_id=? ORDER BY start,t.language LIMIT 1001`,
         )
         .bind(p.orgId, id, version)
-        .all<{ language: string; revision: number; start: number; body: string }>();
+        .all<{ language: string; revision: number; start: number; end: number; body: string }>();
       let used = 0;
       for (const row of subtitles) {
         if (used >= 1000 || characters + row.body.length > maxRead) {
@@ -217,20 +234,74 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
         passages = bestPassages(cues(subtitles.slice(0, used)), a.question, a.mode === "highlights");
       }
     }
-    readings.set(id, { kind, passages, characters, partial });
+    let detail: CitedFile["visual"];
+    if (visual?.id === id && visual.version === version) {
+      const scan = await readVisual(d, p, { id, version, mediaType: v.media_type, bytes: v.bytes, key: v.object_key });
+      if (scan) {
+        detail = { video: scan.video, samples: scan.samples };
+        const recognized = scan.passages.reduce((n, l) => n + l.quote.length, 0);
+        if (recognized) {
+          if (kind === "unreadable") kind = "extracted";
+          if (!scan.video) {
+            characters = 0;
+            passages = [];
+            kind = "extracted";
+          }
+          characters += recognized;
+          passages = bestPassages([...scan.passages, ...passages], a.question, a.mode === "highlights");
+        }
+        partial = partial || scan.partial;
+      } else {
+        detail = { video: v.media_type.startsWith("video/"), samples: 0, unavailable: true };
+      }
+    }
+    readings.set(id, { kind, passages, characters, partial, ...(detail ? { visual: detail } : {}) });
   }
   // R2 and text processing can outlive a grant or a replacement.
-  const final = await visiblePage(
+  const active = await currentActor(d, p);
+  if (active?.kind !== "person") return { sources: [], excluded: all.length, characters: 0 };
+  const ids = authorized.map((r) => r.id);
+  // Caption tracks can change without a file revision. Verify the actual
+  // words and cue times as well as the track revision. Recreating a deleted
+  // language can start a new track at the same revision number.
+  const timed = authorized.flatMap(
+    ({ id, version }) =>
+      readings
+        .get(id)
+        ?.passages.flatMap((q) =>
+          q.language
+            ? [{ id, version, language: q.language, revision: q.trackRevision, start: q.timeMs, end: q.endMs, quote: q.quote }]
+            : [],
+        ) ?? [],
+  );
+  if (timed.length) {
+    const { results: stale } = await d.db
+      .prepare(
+        `SELECT DISTINCT json_extract(ref.value,'$.id') id FROM json_each(?) ref
+      WHERE NOT EXISTS(SELECT 1 FROM files_track t, json_each(t.cues) cue
+      WHERE t.org_id=? AND t.file_id=json_extract(ref.value,'$.id') AND t.version_id=json_extract(ref.value,'$.version')
+        AND t.language=json_extract(ref.value,'$.language') AND t.revision=json_extract(ref.value,'$.revision')
+        AND json_extract(cue.value,'$.start')=json_extract(ref.value,'$.start') AND json_extract(cue.value,'$.end')=json_extract(ref.value,'$.end')
+        AND instr(json_extract(cue.value,'$.text'),json_extract(ref.value,'$.quote'))>0)`,
+      )
+      .bind(JSON.stringify(timed), p.orgId)
+      .all<{ id: string }>();
+    for (const row of stale) readings.delete(row.id);
+  }
+  const final = await visiblePage(d, active, ids);
+  const denied = await restricted(
     d,
-    p,
-    authorized.map((r) => r.id),
+    active,
+    p.orgId,
+    ids.filter((id) => final.has(id)),
+    ["download", "copy"],
   );
   const sources: CitedFile[] = [];
   let characters = 0;
   for (const { id, version } of authorized) {
     const f = final.get(id)?.file;
     const read = readings.get(id);
-    if (f?.versionId !== version || !read || (await permissions(d, p, id)).denied.includes("copy")) continue;
+    if (f?.versionId !== version || !read || denied.has(id)) continue;
     const { characters: amount, ...content } = read;
     characters += amount;
     sources.push({ id, name: f.name, version, number: f.version, ...content });

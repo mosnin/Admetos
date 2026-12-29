@@ -97,3 +97,11 @@ subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "2", "-f", "la
                 "-i", "testsrc2=size=1280x720:rate=24:duration=7", "-c:v", "libx264",
                 "-threads", "2", "-preset", "ultrafast", "-movflags", "+faststart",
                 str(folder / "Reference.mp4")], check=True)
+
+# The receipt appears only after two seconds. A poster, caption-only reader
+# or a seek to the start cannot answer the question in visual.mjs.
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "2", "-loop", "1",
+                "-framerate", "12", "-i", str(png), "-t", "6",
+                "-vf", "pad=1280:720:80:160:white,drawbox=color=white:t=fill:enable='lt(t,2)',format=yuv420p",
+                "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+                "-movflags", "+faststart", str(folder / "Receipt.mp4")], check=True)

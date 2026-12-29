@@ -150,3 +150,36 @@
   max-height: min(520px, 52vh);
   overflow: auto;
 }
+
+.files-visual-check {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  padding: 8px 14px 12px;
+}
+.files-visual-check legend {
+  font-size: 13px;
+  font-weight: 560;
+  padding: 0 4px;
+}
+.files-visual-check label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.files-visual-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.files-scan-coverage {
+  padding: 8px 12px;
+  border-left: 3px solid hsl(var(--primary));
+  background: hsl(var(--muted));
+  border-radius: 4px;
+}

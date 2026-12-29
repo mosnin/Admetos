@@ -1,15 +1,21 @@
+import { positionQuery, sourceKeys, sourcePosition, type SourcePosition } from "./citation";
 import type { FilesReplies } from "@admetos/contracts";
 import type { AdmetosClient } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 
 export interface FileLink {
+  at?: SourcePosition;
   id: string;
   workspace: string;
   version?: string;
 }
 export const maxAttachments = 10;
-export function linkPath({ id, workspace, version }: FileLink) {
-  return "/files?" + new URLSearchParams({ workspace, item: "urn:admetos:drive:file:" + id, ...(version ? { version } : {}) });
+export function linkPath({ id, workspace, version, at }: FileLink) {
+  return (
+    "/files?" +
+    new URLSearchParams({ workspace, item: "urn:admetos:drive:file:" + id, ...(version ? { version } : {}) }) +
+    positionQuery(version ? at : undefined)
+  );
 }
 /** Parse an Admetos reference, never arbitrary text, external URLs, public
  * capabilities or an app's return URL. Display only after a fresh lookup. */
@@ -24,12 +30,15 @@ export function parseLink(input: string, origin: string, current: string): FileL
   if (url.origin !== origin || url.pathname !== "/files" || url.username || url.password || url.hash) return null;
   const params = url.searchParams;
   for (const k of params.keys())
-    if (!["item", "version", "workspace", "space", "folder", "view"].includes(k) || params.getAll(k).length !== 1) return null;
+    if (!["item", "version", "workspace", "space", "folder", "view", ...sourceKeys].includes(k) || params.getAll(k).length !== 1)
+      return null;
   const id = /^urn:admetos:drive:file:(fil_[a-zA-Z0-9]{16,40})$/.exec(params.get("item") ?? "")?.[1];
   const workspace = params.get("workspace") ?? current,
     version = params.get("version");
   if (!id || !/^org_[a-zA-Z0-9_]{1,64}$/.test(workspace) || (version !== null && !/^ver_[A-Za-z0-9]{16,40}$/.test(version))) return null;
-  return { id, workspace, ...(version ? { version } : {}) };
+  const at = sourcePosition(params, version ?? undefined);
+  if (sourceKeys.some((k) => params.has(k)) && !at) return null;
+  return { id, workspace, ...(version ? { version } : {}), ...(at ? { at } : {}) };
 }
 export type Attachment = { item: DriveItem; pin: boolean };
 export type DraftRef = FileLink & { raw: string; pin?: string };
@@ -98,7 +107,8 @@ export async function sendWithFiles<T>(
       if (current.versionId !== row.check.versionId)
         throw new AttachmentError("A file changed during review. Try sending again to review the latest version.");
       if (requested === "copy") {
-        if (!current.canCopy || (version && version !== current.versionId)) throw new AttachmentError("A copy is unavailable for this version.");
+        if (!current.canCopy || (version && version !== current.versionId))
+          throw new AttachmentError("A copy is unavailable for this version.");
         id = (await client.driveCopy(id, { space: "private", folder: null }, current.versionId)).id;
         madeCopy = true;
         version = (await client.driveFile(id)).item.versionId;
@@ -114,7 +124,10 @@ export async function sendWithFiles<T>(
       }
       if (version && (row.pin || requested === "copy")) await client.driveVersionAction(id, version, "keep");
       sent.push({ id, version, workspace });
-      updates.set(row.raw, new URL(linkPath({ id, workspace, version }), origin).href);
+      updates.set(
+        row.raw,
+        new URL(linkPath({ id, workspace, version, ...(requested !== "copy" && row.at ? { at: row.at } : {}) }), origin).href,
+      );
     }
     // Keep inline punctuation and avoid replacing the prefix of a second link.
     const used = new Set<string>();

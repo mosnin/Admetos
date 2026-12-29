@@ -221,6 +221,9 @@ function Files() {
     p.delete("thread");
     p.delete("time");
     p.delete("language");
+    p.delete("area");
+    p.delete("track");
+    p.delete("line");
     if(d?.moment&&d.versionId){
       p.set("time",String(d.moment.timeMs));
       p.set("language",d.moment.language);

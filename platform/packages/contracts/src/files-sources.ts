@@ -2,7 +2,9 @@ import { z } from "zod";
 const file = z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/);
 const version = z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/);
 const offset = z.number().int().min(0).max(1000000).optional();
+const subject = z.string().min(1).max(150);
 export const SourceActions = [
+  z.strictObject({ op: z.literal("visualInfo") }),
   z.strictObject({ op: z.literal("seen"), id: file, version }),
   z.strictObject({ op: z.literal("sourceCheck"), collection: z.string().regex(/^col_[a-zA-Z0-9]{16,40}$/), offset }),
   z.strictObject({ op: z.literal("catchUp"), offset }),
@@ -14,6 +16,7 @@ export const SourceActions = [
       .max(10),
     mode: z.enum(["question", "highlights"]),
     question: z.string().trim().max(320),
+    visual: z.strictObject({ id: file, version, consent: z.literal(true), person: subject, workspace: subject }).optional(),
   }),
 ] as const;
 export type SourceCommand = z.infer<(typeof SourceActions)[number]>;
@@ -23,6 +26,8 @@ export interface SourcePassage {
   trackRevision?: number;
   language?: string;
   timeMs?: number;
+  endMs?: number;
+  area?: { x: number; y: number; width: number; height: number };
 }
 export interface CitedFile {
   id: string;
@@ -30,6 +35,7 @@ export interface CitedFile {
   version: string;
   number: number;
   kind: "text" | "extracted" | "captions" | "unreadable";
+  visual?: { samples: number; video: boolean; unavailable?: true };
   partial: boolean;
   passages: SourcePassage[];
 }
@@ -45,6 +51,7 @@ export interface CatchUpItem {
   seenVersion?: string;
 }
 export interface SourceReplies {
+  visualInfo: { available: boolean };
   seen: { ok: true };
   evidence: { sources: CitedFile[]; excluded: number; characters: number };
   catchUp: { items: CatchUpItem[]; next?: number };

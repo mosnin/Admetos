@@ -100,14 +100,45 @@ describe("private sources", () => {
       track: { label: "English", cues: [{ start: 2700, end: 8500, text: "Page one is in Zürich." }] },
     });
     expect(await command(d, owner, { op: "evidence", files: [ref], mode: "question", question: "zurich" })).toMatchObject({
-      sources: [{ kind: "captions", passages: [{ timeMs: 2700, language: "en", trackRevision: 1 }] }],
+      sources: [{ kind: "captions", passages: [{ timeMs: 2700, endMs: 8500, language: "en", trackRevision: 1 }] }],
     });
   });
+  it("withholds obsolete captions even when a deleted track is recreated as revision one during a read", async () => {
+    const { d, owner, input } = await setup();
+    const media = await writeFile(d, owner, { ...input, name: "Recording.ogg", bytes: text("OggSOpus") });
+    const after = await writeFile(d, owner, { ...input, name: "Other.md", bytes: text("Other material") });
+    const ref = { id: media.id, version: media.versionId };
+    const base = { op: "updateTrack" as const, ...ref, language: "en" };
+    const save = (word: string) =>
+      command(d, owner, { ...base, revision: 0, track: { label: "English", cues: [{ start: 320, end: 9030, text: word }] } });
+    await save("Confidential interview");
+    const get = d.blobs.get.bind(d.blobs);
+    let changed = false;
+    d.blobs.get = async (...args) => {
+      if (!changed) {
+        changed = true;
+        await command(d, owner, { ...base, revision: 1, track: null });
+        await save("Replaced material");
+      }
+      return get(...args);
+    };
+    const answer = await command(d, owner, {
+      op: "evidence",
+      files: [ref, { id: after.id, version: after.versionId }],
+      mode: "question",
+      question: "Confidential",
+    });
+    expect(changed).toBe(true);
+    expect(answer).toMatchObject({ sources: [{ id: after.id }], excluded: 1 });
+    expect(JSON.stringify(answer)).not.toContain("Confidential");
+  });
   it("deduplicates quotes and only returns supplied text, including Unicode", () => {
-    const passages = ["Český Krumlov is near the river.", "Český Krumlov is near the river.", "東京", "The river is wide."].map((quote, i) => ({
-      quote,
-      line: i + 1,
-    }));
+    const passages = ["Český Krumlov is near the river.", "Český Krumlov is near the river.", "東京", "The river is wide."].map(
+      (quote, i) => ({
+        quote,
+        line: i + 1,
+      }),
+    );
     expect(bestPassages(passages, "cesky", false)).toEqual([passages[0]]);
     expect(bestPassages(passages, "東京", false)).toEqual([passages[2]]);
     expect(bestPassages(passages, "", true).map((p) => p.line)).toEqual([1, 3, 4]);

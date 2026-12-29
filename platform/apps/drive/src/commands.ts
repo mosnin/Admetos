@@ -172,6 +172,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "exposure":return handleAdmin(d,p,request);
     case "sourceCheck":
     case "seen":
+    case "visualInfo":
     case "evidence":
     case "catchUp": return handleSources(d,p,request);
     case "retention":

@@ -5,13 +5,15 @@ import { Button, Input, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import type { DriveItem } from "../../client/types";
 import { useShell } from "../../shell";
+import { locationLabel as position } from "./citation";
+import { displayBytes } from "./formats";
 import { linkPath } from "./attachments";
 import { ChooseFromFiles } from "./embedded";
 import { SymbolIcon } from "./symbol";
 import "./sources.css";
 
 type Answer = FilesReplies["evidence"];
-type Request = { items: DriveItem[]; question: string; highlights: boolean };
+type Request = { items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem };
 export type InquiryInput = { items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
 
 function useIdentity() {
@@ -44,7 +46,7 @@ function useEvidence() {
       window.removeEventListener("pagehide", reset);
     };
   }, [actor]);
-  async function run({ items, question, highlights }: Request) {
+  async function run({ items, question, highlights, visual }: Request) {
     const current = ++seq.current;
     wait(true);
     fail("");
@@ -55,6 +57,11 @@ function useEvidence() {
       const result = await client.files({
         op: "evidence",
         files: items.map((item) => ({ id: item.id, version: item.versionId! })),
+        ...(visual?.versionId
+          ? {
+              visual: { id: visual.id, version: visual.versionId, person: viewer.person.id, workspace: viewer.workspace.id, consent: true },
+            }
+          : {}),
         mode: highlights ? "highlights" : "question",
         question,
       });
@@ -68,24 +75,9 @@ function useEvidence() {
   return { run, reading, error, answer, reset };
 }
 
-function position(p: SourcePassage) {
-  if (p.timeMs === undefined) return "Line " + p.line;
-  const s = Math.floor(p.timeMs / 1000);
-  return (
-    Math.floor(s / 60) +
-    ":" +
-    String(s % 60).padStart(2, "0") +
-    " · " +
-    p.language +
-    " captions" +
-    (p.trackRevision ? " r" + p.trackRevision : "")
-  );
-}
 function citation(workspace: string, source: CitedFile, p: SourcePassage) {
-  return (
-    linkPath({ id: source.id, workspace, version: source.version }) +
-    (p.timeMs !== undefined ? "&time=" + p.timeMs + "&language=" + encodeURIComponent(p.language ?? "") : "")
-  );
+  const at = p.line && source.kind !== "text" ? undefined : p;
+  return linkPath({ id: source.id, workspace, version: source.version, at });
 }
 function ReadAloud({ answer }: { answer: Answer }) {
   const [voice, choose] = useState<SpeechSynthesisVoice>();
@@ -149,10 +141,18 @@ function ReadAloud({ answer }: { answer: Answer }) {
 }
 function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean }) {
   const { workspace } = useIdentity();
+  const result = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = result.current;
+    if (!node?.closest("dialog[open]")) return;
+    const dialog = node.closest("dialog")!.getBoundingClientRect();
+    const quote = node.querySelector("blockquote") ?? node;
+    if (quote.getBoundingClientRect().bottom > dialog.bottom - 12) node.scrollIntoView({ block: "start" });
+  }, [answer]);
   const cited = answer.sources.filter((s) => s.passages.length);
   const empty = answer.sources.filter((s) => !s.passages.length);
   return (
-    <div className="files-evidence" aria-live="polite">
+    <div ref={result} className="files-evidence" aria-live="polite">
       <div className="files-evidence-heading">
         <strong>{!cited.length ? "No supporting passage found" : highlights ? "Highlights" : "Answer from your files"}</strong>
         {!!cited.length && <ReadAloud answer={answer} />}
@@ -161,13 +161,34 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
         {cited.length} of {answer.sources.length} sources cited · {answer.characters.toLocaleString()} characters checked · Exact excerpts
       </p>
       {!!answer.excluded && <p role="status">{answer.excluded} changed or unavailable. Choose again to read the latest version.</p>}
+      {answer.sources.map(
+        (s) =>
+          s.visual && (
+            <p key={s.id} role="status" className="files-scan-coverage">
+              {s.name} ·{" "}
+              {s.visual.unavailable
+                ? "Couldn’t check visible text. Only existing text and captions were available."
+                : (s.visual.video
+                    ? "Checked " + s.visual.samples + " sampled frames. Other frames may have different text."
+                    : "Checked the image for text.") + " Recognition can be inaccurate. Verify the marked area."}
+            </p>
+          ),
+      )}
       {cited.map((s) => (
         <section key={s.id}>
           <b>
             {s.name} · v{s.number}
           </b>
           <small>
-            {s.kind === "captions" ? "Captions only" : s.kind === "extracted" ? "Extracted text" : "Text"}
+            {s.visual && !s.visual.unavailable
+              ? s.kind === "captions"
+                ? "Captions and recognized text"
+                : "Recognized text"
+              : s.kind === "captions"
+                ? "Captions only"
+                : s.kind === "extracted"
+                  ? "Extracted text"
+                  : "Text"}
             {s.partial ? " · Partial coverage" : ""}
           </small>
           {s.passages.map((p, i) => (
@@ -200,9 +221,7 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
           ))}
         </details>
       )}
-      {!cited.length && (
-        <p>Try specific words from the document or choose a different source. Image results use extracted text. Videos need captions.</p>
-      )}
+      {!cited.length && <p>Try specific words that appear in the source, or choose Highlights to see what was readable.</p>}
     </div>
   );
 }
@@ -257,7 +276,17 @@ export function AskFiles() {
   );
 }
 
-export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInput; close: () => void; chat?: boolean; omitted?: boolean }) {
+export function Inquiry({
+  initial,
+  close,
+  chat,
+  omitted,
+}: {
+  initial: InquiryInput;
+  close: () => void;
+  chat?: boolean;
+  omitted?: boolean;
+}) {
   const { actor } = useIdentity(),
     nav = useNavigate();
   const [items, select] = useState(initial.items),
@@ -283,6 +312,38 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
     close();
     nav("/chat");
   }
+  const [selection, consent] = useState("");
+  const media = visible.filter(
+    (item) =>
+      item.app === "drive" &&
+      item.versionId &&
+      item.sizeBytes &&
+      ((/^image\/(png|jpeg|webp)$/.test(item.mediaType ?? "") && item.sizeBytes <= 24 * 1024 ** 2) ||
+        (/^video\/(mp4|quicktime|webm)$/.test(item.mediaType ?? "") && item.sizeBytes <= 128 * 1024 ** 2)),
+  );
+  const [available, offer] = useState(false);
+  const client = useClient();
+  const hasMedia = !!media.length;
+  useEffect(() => {
+    let mounted = true;
+    consent("");
+    offer(false);
+    if (hasMedia)
+      void client.files({ op: "visualInfo" }).then(
+        (r) => {
+          if (mounted) offer(r.available);
+        },
+        () => {},
+      );
+    return () => {
+      mounted = false;
+    };
+  }, [hasMedia, actor, client]);
+  const scan = available ? media.find((item) => item.versionId === selection) : undefined;
+  const request = () => {
+    void run({ items: visible, question, highlights, ...(scan ? { visual: scan } : {}) });
+    consent("");
+  };
   const disabled = reading || !visible.length || (!highlights && !question.trim());
   return (
     <Modal
@@ -298,7 +359,7 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
             </Button>
           )}
           <Button onClick={close}>Done</Button>
-          <Button variant="primary" loading={reading} disabled={disabled} onClick={() => void run({ items: visible, question, highlights })}>
+          <Button variant="primary" loading={reading} disabled={disabled} onClick={request}>
             {answer ? "Check again" : highlights ? "Get highlights" : "Ask Files"}
           </Button>
         </>
@@ -320,6 +381,7 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
               key={i.id}
               onClick={() => {
                 reset();
+                consent("");
                 select(visible.filter((row) => row.id !== i.id));
               }}
               aria-label={"Remove source " + i.name}
@@ -336,6 +398,7 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
               aria-pressed={highlights === h}
               onClick={() => {
                 reset();
+                consent("");
                 skim(h);
               }}
             >
@@ -356,12 +419,36 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
             onKeyDown={(e) => {
               if (e.key === "Enter" && !disabled && !e.nativeEvent.isComposing) {
                 e.preventDefault();
-                void run({ items: visible, question, highlights });
+                request();
               }
             }}
           />
         )}
-        <p>Reads up to 128 KiB of text or 1,000 captions per file. Uses existing text and OCR. No model charge. Only you see this answer.</p>
+        <p>Checks up to 128 KiB of text or 1,000 captions per file. Only you see the excerpts. No model charge.</p>
+        {available && hasMedia && (
+          <fieldset className="files-visual-check" disabled={reading}>
+            <legend>Check visible text once</legend>
+            <p>
+              Send one source to the private English text reader at no extra charge. Videos up to four minutes use six frames or fewer.
+              Results aren’t saved.
+            </p>
+            {media.map((item) => (
+              <label key={item.id}>
+                <input
+                  type="checkbox"
+                  checked={selection === item.versionId}
+                  onChange={(e) => {
+                    consent(e.target.checked ? item.versionId! : "");
+                    reset();
+                  }}
+                />
+                <span>
+                  {item.name} · {displayBytes(item.sizeBytes!)}
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        )}
         {reading && <p role="status">Checking access and reading your sources…</p>}
         {error && <p role="alert">{error}</p>}
         {answer && <Evidence answer={answer} highlights={highlights} />}
@@ -373,6 +460,7 @@ export function Inquiry({ initial, close, chat, omitted }: { initial: InquiryInp
           onClose={() => choose(false)}
           onChoose={(picked) => {
             reset();
+            consent("");
             select(picked.map((p) => p.item));
             choose(false);
           }}
@@ -393,8 +481,8 @@ export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; qu
         <div>
           <strong>Ask Files</strong>
           <p>
-            Find exact passages in {candidates.length > 10 ? "the first 10" : chosen.length} {chosen.length === 1 ? "result" : "results"} · No
-            model charge
+            Find exact passages in {candidates.length > 10 ? "the first 10" : chosen.length} {chosen.length === 1 ? "result" : "results"} ·
+            No model charge
           </p>
         </div>
         <div>

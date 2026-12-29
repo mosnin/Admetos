@@ -9,6 +9,8 @@ The binding is optional. The simplified reader remains available without it. Ope
 - Video data saver is on demand. Eligible files up to 128 MiB and four minutes can generate an H.264/AAC MP4 up to 854 × 480, including portrait and lower-resolution sources. Test codec support in the intended browsers.
 - The renderer caps one result at 24 MiB and its private R2 cache at 256 MiB or 200 results per workspace. Results expire after six hours. Deleting a revision schedules cleanup through the existing durable object-deletion queue. This cache is operator overhead like thumbnails. It does not increase user quota. Plan for compute, R2 operations and temporary storage.
 - Optional OCR uses English Tesseract on supported images and up to eight rasterized pages of a PDF without extractable text. It runs as background extraction. A failed OCR attempt should remain visible in the file's indexing status.
+- **Ask about this file → Check visible text once** offers a separate, optional `/visual` operation on the OCR binding. One explicitly chosen source per request. Support includes PNG, JPEG and WebP up to 24 MiB and MP4, QuickTime and WebM up to 128 MiB and four minutes. Tesseract recognizes visible English words on the image or up to six evenly sampled frames. The processor receives only the source bytes, type and size. It returns normalized rectangles, sample times and recognized words. Results disappear on leaving the view and are never added to the index. Existing searchable image text is independent of this step. The viewer links to the approved version and the particular region. This is approximate recognition with partial coverage. It cannot infer unspoken actions or identify subjects.
+- Budget for up to 12 on-demand checks per person per hour. The user pays no per-query fee. The operator covers transient processing. The audit event records the request, revision and type without quotes, coordinates or questions. Access and delivery restrictions apply again at response time. Use the processor and storage builds together.
 - **New → Scan document** accepts up to eight photos and creates a PDF up to 12 MiB. Cropping and page ordering run locally. With OCR enabled the signed-in caller can send that PDF for recognition. The converter rasterizes each page and rebuilds a PDF with an English text layer. It returns the result to the caller without storing the source. Saving then follows the normal upload path. Verify recognized text before relying on it. The optional OCR binding must implement both `/text` and `/searchable` for this mode.
 - An antivirus scanner is a separate required production service. Never configure this renderer for FILES_SCANNER. It provides no malware verdict.
 
@@ -52,6 +54,7 @@ python3 e2e/files/check-writer.py "$work/office"
 FILES_OFFICE_DIR="$work/office" node e2e/files/deck.mjs
 python3 e2e/files/check-deck.py "$work/office"
 FILES_CHECK_OCR=1 FILES_OFFICE_DIR="$work/office" node e2e/files/capture.mjs
+FILES_OFFICE_DIR="$work/office" node e2e/files/visual.mjs
 kill "$runtime" "$relay"
 docker stop admetos-local-processor-tests
 docker network rm admetos-processor-tests

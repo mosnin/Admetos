@@ -1,4 +1,6 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { sourcePosition } from "./citation";
+import { SourceFrame } from "./source-region";
 import { useSearchParams } from "react-router";
 import type { CaptionTrack } from "@admetos/contracts";
 import { Button } from "../../components/ui";
@@ -146,9 +148,10 @@ export default function Player({
     [attempt, retry] = useState(0);
   const id = item.id,
     version = item.versionId;
-  const fromSearch = personal && params.get("version") === version && params.has("time") ? Number(params.get("time")) : undefined;
+  const cited = sourcePosition(params, personal ? version : undefined);
+  const fromSearch = cited?.timeMs;
   const [language, select] = useState(fromSearch !== undefined ? (params.get("language") ?? "") : "");
-  const [show, transcript] = useState(fromSearch !== undefined);
+  const [show, transcript] = useState(fromSearch !== undefined && !cited?.area);
   const [lowData, reduce] = useState(false);
   const proxy = useRendition(video && personal ? item : undefined, "mobile", lowData);
   const backup = useRef<{ time: number; playing: boolean; rate: number } | undefined>(undefined);
@@ -394,9 +397,14 @@ export default function Player({
           </Button>
         )}
       </div>
+      {cited?.trackRevision && tracks && tracks.find(t=>t.language===cited.language)?.revision !== cited.trackRevision && (
+        <p className="files-warning" role="status">The cited captions were changed or removed. Check the recording at the marked time.</p>
+      )}
       <div className="files-playback">
         <div className="files-reader">
           <div className="files-media files-reader-body" data-video={video}>
+            {video && cited?.area && fromSearch !== undefined && el instanceof HTMLVideoElement &&
+              <SourceFrame area={cited.area} el={el} show={Math.abs(fromSearch-now)<120} />}
             {video ? (
               <video {...common} playsInline />
             ) : (

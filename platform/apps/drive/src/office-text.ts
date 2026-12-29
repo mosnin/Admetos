@@ -91,11 +91,13 @@ export async function officeText(bytes: Uint8Array, limit: number): Promise<stri
 /** Optional internal-only text recognition. A service binding receives raw
  * bytes, no filenames, credentials, object keys or external callback URLs. */
 export interface OcrEngine {
+  visual?: Pick<Fetcher,"fetch">;
   searchable?(bytes:Uint8Array):Promise<Uint8Array>;
   extract(bytes: Uint8Array, type: string): Promise<string | null>;
 }
 export function ocrService(binding: Fetcher): OcrEngine {
   return {
+    visual: binding,
     async searchable(bytes){return (await import("./capture.js")).requestPdf(binding,bytes)},
     async extract(bytes, type) {
       const response = await binding.fetch("https://files-ocr.internal/text", {
