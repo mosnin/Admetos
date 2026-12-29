@@ -78,6 +78,9 @@ try {
   await results.getByText(/2 of 3 ready/).waitFor();
   await results.getByText(/Check access to this file/).waitFor();
   assert.deepEqual(reads.sort(), [trip.id, notes.id].sort());
+  const outcome = results.getByRole("list", { name: "Offline results" });
+  await outcome.focus();
+  assert(await outcome.evaluate((el) => el === document.activeElement && el.tabIndex === 0));
   await snap("partial");
   await click("Review again", results);
   await choose(temp).waitFor();

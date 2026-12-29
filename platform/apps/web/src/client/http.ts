@@ -169,7 +169,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     driveFolderShares: (id) => get<{ shares: DriveShareView[] }>(`/api/drive/folders/${encodeURIComponent(id)}`).then((r) => r.shares),
     driveNewFolder: (input) => post("/api/drive/folders", input),
     drivePendingTransfers: () => get("/api/drive/transfers"),
-    driveResumeTransfer: input => post("/api/drive/transfers/resume", input),
+    driveResumeTransfer: (input, signal) => post("/api/drive/transfers/resume", input, undefined, signal),
     driveDiscardTransfer: (id, revision) => post("/api/drive/transfers/discard", { id, revision }).then(() => undefined),
     driveStartUpload: (input) => post("/api/drive/uploads", input),
     driveSendPart: (handle, n, bytes) => api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),

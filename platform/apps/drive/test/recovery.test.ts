@@ -9,14 +9,17 @@ import {
   putPart,
   readContent,
   resumeTransfer,
+  renameFolder,
+  type Principal,
   share,
   startUpload,
   sweep,
   unshare,
   uploadStatus,
 } from "../src/drive.js";
+import { reviewDrop } from "../src/drop.js";
 import { sha256Hex } from "../src/util.js";
-import { ADA, BOB, ORG, OTHER_ORG, person, text, world } from "./harness.js";
+import { ADA, BOB, CAROL, ORG, OTHER_ORG, person, text, world } from "./harness.js";
 const who = person(ADA);
 const ada: DriveCaller = { orgId: ORG, userId: ADA, personal: false, role: "member" };
 const args = { name: "Clip.txt", bytes: 5, resumable: true };
@@ -30,12 +33,22 @@ describe("Resuming Files uploads with a fresh browser session", () => {
     const own = await pendingTransfers(drive, who);
     const transfer = own.items[0]!;
     expect(own.items).toHaveLength(1);
-    expect(transfer).toMatchObject({ id: t.uploadId, received: [1], receivedBytes: 5, bytes: 5, destination: "Workspace", name: args.name });
+    const delegated = person(ADA, "member", ORG, { consent: "delegated-app" });
+    await expect(pendingTransfers(drive, delegated)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(discardTransfer(drive, delegated, t.uploadId, transfer.revision)).rejects.toMatchObject({ code: "forbidden" });
+    expect(transfer).toMatchObject({
+      id: t.uploadId,
+      received: [1],
+      receivedBytes: 5,
+      bytes: 5,
+      destination: "Workspace",
+      name: args.name,
+    });
     expect(JSON.stringify(own)).not.toMatch(/token|sha256|object_key|dut_/);
     expect(await service.pendingTransfers({ ...ada, userId: BOB, role: "owner" })).toMatchObject({ ok: true, value: { items: [] } });
     expect((await pendingTransfers(drive, person(ADA, "owner", OTHER_ORG))).items).toEqual([]);
     const proof = await sha256Hex("1=" + (await sha256Hex("hello")));
-    const input = { id: t.uploadId, revision: transfer.revision, proof };
+    const input = { id: t.uploadId, revision: transfer.revision, review: transfer.review!.proof, proof };
     expect(await service.resumeTransfer({ ...ada, userId: BOB }, input)).toMatchObject({ ok: false, code: "not_found" });
     expect(await service.resumeTransfer(ada, { ...input, id: hidden.uploadId })).toMatchObject({ ok: false, code: "not_found" });
     expect(await service.resumeTransfer(ada, { ...input, proof: await sha256Hex("1=" + (await sha256Hex("world"))) })).toMatchObject({
@@ -54,6 +67,57 @@ describe("Resuming Files uploads with a fresh browser session", () => {
     await abortUpload(drive, hidden.uploadId, hidden.token);
     expect((await pendingTransfers(drive, who)).items).toEqual([]);
   });
+  it("keeps private ancestors hidden, binds the session and checks inherited access before resuming and publishing", async () => {
+    const { drive, usageRow } = world();
+    const bob = person(BOB);
+    const parent = await createFolder(drive, bob, { name: "Restricted parent", parentId: null, space: { kind: "private", userId: BOB } });
+    const child = await createFolder(drive, bob, { name: "Writable destination", parentId: parent.id });
+    await share(drive, bob, child.id, { grantee: { kind: "person", userId: ADA }, role: "editor" });
+    const t = await startUpload(drive, who, { ...args, folderId: child.id });
+    const session = (filesSession: string) => ({ ...who, filesSession }) as Principal;
+    const personA = session("new-session");
+    const current = async () => (await pendingTransfers(drive, personA)).items[0]!;
+    const first = await current();
+    expect(first).toMatchObject({
+      destination: child.name,
+      review: { audience: "shared", access: [{ kind: "person", role: "editor", count: 1 }] },
+    });
+    for (const hidden of [parent.id, parent.name, child.id, BOB, ADA, t.token]) expect(JSON.stringify(first)).not.toContain(hidden);
+    const req = { id: t.uploadId, revision: first.revision, proof: await sha256Hex(""), review: first.review!.proof };
+    await expect(resumeTransfer(drive, session("another-session"), req)).rejects.toMatchObject({ code: "conflict" });
+    await share(drive, bob, parent.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
+    await expect(resumeTransfer(drive, personA, req)).rejects.toMatchObject({ code: "conflict" });
+    const next = await current();
+    expect(next.review!.access.map((a) => a.role).sort()).toEqual(["editor", "viewer"]);
+    expect(JSON.stringify(next)).not.toContain(CAROL);
+    const ticket = await resumeTransfer(drive, personA, { ...req, review: next.review!.proof });
+    await putPart(drive, ticket.uploadId, ticket.token, 1, text("hello"));
+    await renameFolder(drive, bob, parent.id, "Changed ancestor");
+    expect(await current()).toMatchObject({ destination: null });
+    await expect(completeUpload(drive, ticket.uploadId, ticket.token)).rejects.toMatchObject({ code: "conflict" });
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: 0 });
+  });
+  it("does not refresh a stale original upload approval during recovery or use a review for another reservation", async () => {
+    if (who.kind !== "person") throw new Error("Requires a person");
+    const { drive, usageRow } = world();
+    const root = await createFolder(drive, who, { name: "Notes", parentId: null, space: { kind: "private", userId: ADA } });
+    const review = await reviewDrop(drive, who, { op: "reviewDrop", space: "private", folder: root.id });
+    const first = await startUpload(drive, who, { ...args, folderId: root.id, drop: review.approval });
+    const second = await startUpload(drive, who, { ...args, folderId: root.id });
+    const jobs = (await pendingTransfers(drive, who)).items;
+    const item = jobs.find((r) => r.id === first.uploadId)!;
+    const other = jobs.find((r) => r.id === second.uploadId)!;
+    const req = { id: first.uploadId, revision: item.revision, proof: await sha256Hex(""), review: item.review!.proof };
+    await expect(resumeTransfer(drive, who, { ...req, review: other.review!.proof })).rejects.toMatchObject({ code: "conflict" });
+    await share(drive, who, root.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    const changed = (await pendingTransfers(drive, who)).items;
+    expect(changed.find((r) => r.id === first.uploadId)!.review).toBeUndefined();
+    expect(changed.find((r) => r.id === second.uploadId)!.review?.access).toHaveLength(1);
+    await expect(resumeTransfer(drive, who, req)).rejects.toMatchObject({ code: "forbidden" });
+    await discardTransfer(drive, who, req.id, req.revision);
+    await discardTransfer(drive, who, other.id, other.revision);
+    expect(usageRow()?.reserved_bytes).toBe(0);
+  });
   it("matches non-contiguous parts and refuses a stale snapshot", async () => {
     const { drive, usageRow } = world();
     const t = await startUpload(drive, who, { ...args, bytes: DRIVE_PART_BYTES + 3 });
@@ -65,6 +129,7 @@ describe("Resuming Files uploads with a fresh browser session", () => {
     const fresh = await resumeTransfer(drive, who, {
       id: t.uploadId,
       revision: item!.revision,
+      review: item!.review!.proof,
       proof: await sha256Hex("2=" + (await sha256Hex("end"))),
     });
     expect((await uploadStatus(drive, fresh.uploadId, fresh.token)).received).toEqual([2]);
@@ -81,7 +146,9 @@ describe("Resuming Files uploads with a fresh browser session", () => {
     await unshare(drive, bob, grant.shareId);
     const [item] = (await pendingTransfers(drive, who)).items;
     expect(item?.destination).toBeNull();
-    await expect(resumeTransfer(drive, who, { id: t.uploadId, revision: item!.revision, proof: await sha256Hex("") })).rejects.toMatchObject({
+    await expect(
+      resumeTransfer(drive, who, { id: t.uploadId, revision: item!.revision, review: "0".repeat(64), proof: await sha256Hex("") }),
+    ).rejects.toMatchObject({
       code: "forbidden",
     });
     await discardTransfer(drive, who, t.uploadId, item!.revision);
@@ -140,7 +207,12 @@ describe("recover a lost initial upload response", () => {
     const input = { ...args, startIntent: crypto.randomUUID() };
     const prior = await startUpload(drive, who, input);
     const [item] = (await pendingTransfers(drive, who)).items;
-    const resumed = await resumeTransfer(drive, who, { id: prior.uploadId, revision: item!.revision, proof: await sha256Hex("") });
+    const resumed = await resumeTransfer(drive, who, {
+      id: prior.uploadId,
+      revision: item!.revision,
+      review: item!.review!.proof,
+      proof: await sha256Hex(""),
+    });
     await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
     await expect(uploadStatus(drive, prior.uploadId, prior.token)).rejects.toMatchObject({ code: "not_found" });
     await putPart(drive, resumed.uploadId, resumed.token, 1, text("hello"));

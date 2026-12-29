@@ -48,21 +48,18 @@ export async function reviewDrop(d: Drive, p: Person, a: DropCommand): Promise<D
   if (a.folder && !folder) throw stale();
   return {
     ...(folder ? { name: folder.name } : {}),
-    audience:
-      place.kind === "team"
-        ? "team"
-        : place.kind === "private"
-          ? place.ref === p.userId
-            ? "self"
-            : "shared"
-          : p.personal
-            ? "account"
-            : "workspace",
+    audience: audience(p, place),
     levels: Math.max(0, DRIVE_MAX_DEPTH - 1 - (path?.ancestors.length ?? 0)),
     rootLevels: DRIVE_MAX_DEPTH - 1,
     access: path?.add ?? [],
     approval: await approval(d, p, place, path?.seal, crypto.randomUUID(), d.now() + 24 * 3600000),
   };
+}
+
+function audience(p: Person, place: Place): DropReplies["reviewDrop"]["audience"] {
+  if (place.kind === "team") return "team";
+  if (place.kind === "private") return place.ref === p.userId ? "self" : "shared";
+  return p.personal ? "account" : "workspace";
 }
 
 // A same-name replacement also inherits direct file permissions, verified
@@ -118,6 +115,25 @@ export async function reviewReplacement(
 }
 
 type Existing = { id: string; version: string };
+
+/** Bind the displayed destination and inherited access to this reservation,
+ * including ancestors the uploader isn't allowed to see. Never broaden an
+ * existing drop approval when resuming after a restart. */
+export async function recoveryAudience(
+  d: Drive,
+  p: Person,
+  place: Place,
+  destination: string,
+  transfer: { id: string; parts_revision: number; drop_review: string | null },
+) {
+  if (p.guest || place.kind === "app") throw stale();
+  const current = await snapshot(d, p.orgId, p.userId, place);
+  if (transfer.drop_review && transfer.drop_review !== current.stamp) throw stale();
+  const scope = { audience: audience(p, place), access: current.point?.add ?? [] };
+  const proof = await seal(d, ["recovery", sender(p), transfer.id, transfer.parts_revision, destination, scope, current.stamp]);
+  return { review: { ...scope, proof }, stamp: current.stamp };
+}
+
 async function snapshot(d: Drive, org: string, person: string, place: Place, existing?: Existing) {
   const point = await location(d, place.folderId);
   const extra = existing ? await fileSnapshot(d, org, person, existing.id, existing.version, place.folderId) : undefined;

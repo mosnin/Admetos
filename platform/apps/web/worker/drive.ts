@@ -400,7 +400,9 @@ export async function driveApi(
       return json({ error: "invalid" }, 400);
     if (seg[1] === "discard") return answer(await drive.discardTransfer(c, id, revision), () => ({}));
     if (seg[1] !== "resume" || typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof)) return json({ error: "invalid" }, 400);
-    const resumed = await drive.resumeTransfer(c, { id, revision, proof });
+    const review = b.review;
+    if (typeof review !== "string" || !/^[a-f0-9]{64}$/.test(review)) return json({ error: "invalid" }, 400);
+    const resumed = await drive.resumeTransfer(c, { id, revision, proof, review });
     if (!resumed.ok) return answer(resumed, () => null);
     const t = resumed.value;
     return json({ handle: await sealHandle(sessionKey, owner, { id: t.uploadId, token: t.token }), parts: t.parts, partBytes: t.partBytes, expiresAt: t.expiresAt } satisfies DriveUploadTicket);

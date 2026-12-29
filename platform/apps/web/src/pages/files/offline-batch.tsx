@@ -219,7 +219,7 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
               )}
             </div>
             {!status.locked && (
-              <ul aria-label="Offline results" className="files-offline-choices">
+              <ul aria-label="Offline results" tabIndex={0} className="files-offline-choices">
                 {rows
                   .filter((r) => run.ids.includes(r.item.id))
                   .map(({ item }) => {
@@ -303,7 +303,11 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
                     {matches ? "Clear matches" : "Clear"}
                   </Button>
                 </div>
-                <ul className="files-offline-choices" aria-label="Files for offline use">
+                <ul
+                  className="files-offline-choices"
+                  tabIndex={visible.slice(0, shown).some((r) => !r.reason) ? undefined : 0}
+                  aria-label="Files for offline use"
+                >
                   {visible.slice(0, shown).map(({ item, path, reason }) => (
                     <li key={item.id}>
                       <label>

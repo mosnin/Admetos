@@ -5,11 +5,24 @@ import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { transferProof } from "./transfer-proof";
+import { matchTransfers } from "../../lib/transfer-matches";
+import { RecoveryBatch, type OriginalReview } from "./recovery-batch";
+import { useOrganizer } from "./organization";
+import { NewFileAudience } from "./save-audience";
 
-type Props = { tick: number; review?: () => void; reload: () => void; resume: (file: File, handle: string) => boolean };
+type Props = {
+  tick: number;
+  available: boolean;
+  workspace: string;
+  review?: () => void;
+  reload: () => void;
+  resume: (file: File, handle: string) => boolean;
+};
 
-export function Recovery({ tick, review, reload, resume }: Props) {
+export function Recovery({ tick, available, workspace, review, reload, resume }: Props) {
   const client = useClient();
+  const { spaceName } = useOrganizer();
+  const [plan, choose] = useState<OriginalReview>();
   const transfers = useResource("files:unfinished", (c) => c.drivePendingTransfers());
   const [discard, setDiscard] = useState<FilesTransfer>();
   const [message, setMessage] = useState("");
@@ -23,7 +36,23 @@ export function Recovery({ tick, review, reload, resume }: Props) {
     }
   }, [tick, transfers.reload]);
   useEffect(() => () => verify.current?.abort(), []);
-  const items = transfers.data?.items;
+  const items = transfers.data?.items.map((t) =>
+    t.teamRoot && t.destination ? { ...t, destination: spaceName(("team:" + t.teamRoot) as `team:${string}`) } : t,
+  );
+  if (plan && !review)
+    return (
+      <RecoveryBatch
+        plan={plan}
+        workspace={workspace}
+        resume={resume}
+        close={() => {
+          choose(undefined);
+          transfers.reload();
+          reload();
+        }}
+      />
+    );
+  if (!available) return null;
   if (transfers.error && !review)
     return (
       <p className="files-notice" role="status">
@@ -45,7 +74,7 @@ export function Recovery({ tick, review, reload, resume }: Props) {
     );
 
   const recover = async (t: FilesTransfer, file: File) => {
-    if (verify.current) return;
+    if (verify.current || !t.review || !t.destination || t.busy) return;
     const mismatch = "Choose the original " + t.name + " (" + displayBytes(t.bytes) + "). Its name, size and saved parts must match.";
     if (file.name.trim() !== t.name || file.size !== t.bytes) {
       setMessage(mismatch);
@@ -63,7 +92,7 @@ export function Recovery({ tick, review, reload, resume }: Props) {
         controller.signal,
       );
       controller.signal.throwIfAborted();
-      const ticket = await client.driveResumeTransfer({ id: t.id, revision: t.revision, proof });
+      const ticket = await client.driveResumeTransfer({ id: t.id, revision: t.revision, proof, review: t.review.proof }, controller.signal);
       if (!controller.signal.aborted && !resume(file, ticket.handle)) setMessage("Reopen Files to finish your transfer.");
     } catch (e) {
       if (!controller.signal.aborted) {
@@ -113,6 +142,30 @@ export function Recovery({ tick, review, reload, resume }: Props) {
         Choose the original file to resume. Files verifies the saved parts and sends only what’s missing. Discarding releases reserved space
         and stops this transfer on other devices.
       </p>
+      <div className="files-recovery-tools">
+        {["Review originals", "Find in folder"].map((title, i) => (
+          <label key={title} className="files-reselect" aria-disabled={!!checking}>
+            {title}
+            <input
+              type="file"
+              multiple
+              aria-label={title}
+              disabled={!!checking}
+              ref={(el) => {
+                if (i) el?.setAttribute("webkitdirectory", "");
+              }}
+              onChange={(e) => {
+                const list = e.currentTarget.files;
+                if (list?.length && !verify.current) {
+                  choose({ ...matchTransfers(items, list), more: !!transfers.data?.more });
+                  setMessage("");
+                }
+                e.currentTarget.value = "";
+              }}
+            />
+          </label>
+        ))}
+      </div>
       <ul>
         {items.map((t) => (
           <li key={t.id}>
@@ -126,14 +179,20 @@ export function Recovery({ tick, review, reload, resume }: Props) {
                 {displayBytes(Math.max(0, t.bytes - t.receivedBytes))} remaining ·{" "}
                 <time dateTime={t.expiresAt}>Expires {new Date(t.expiresAt).toLocaleString()}</time>
               </span>
+              {t.review && (
+                <span className="files-recovery-audience">
+                  <NewFileAudience result={t.review} workspace={workspace} />
+                </span>
+              )}
+              {!t.receivedBytes && <span>No saved bytes to check. Choosing the original sends the full file.</span>}
               {t.busy && <span>Upload in progress. Refresh to check again.</span>}
             </div>
-            <label className="files-reselect" aria-disabled={!!checking || t.busy || !t.destination}>
+            <label className="files-reselect" aria-disabled={!!checking || t.busy || !t.destination || !t.review}>
               Choose original
               <input
                 type="file"
                 aria-label={"Resume " + t.name}
-                disabled={!!checking || t.busy || !t.destination}
+                disabled={!!checking || t.busy || !t.destination || !t.review}
                 onChange={(e) => {
                   const file = e.currentTarget.files?.[0];
                   e.currentTarget.value = "";

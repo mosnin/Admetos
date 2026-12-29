@@ -812,9 +812,14 @@ export interface FilesTransfer {
   expiresAt: string;
   busy: boolean;
   destination: string | null;
+  /** Only for a directly writable team root. Resolve its current name in the shell. */
+  teamRoot?: string;
+  /** Omitted when the uploader can no longer confirm the original audience.
+   * A receipt grants no access and is useless for another transfer. */
+  review?: Pick<import("./files-drop.js").DropReplies["reviewDrop"], "access" | "audience"> & { proof: string };
 }
 export interface FilesTransfers { items: FilesTransfer[]; more: boolean }
-export interface ResumeTransfer { id: string; revision: number; proof: string }
+export interface ResumeTransfer { id: string; revision: number; proof: string; review: string }
 
 /** What starting an upload answers: where each part goes, and the credential it goes with. */
 export interface DriveUploadTicket {

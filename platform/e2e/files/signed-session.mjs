@@ -57,7 +57,7 @@ async function upload(page, name, content) {
   await btn(queue, "Dismiss").click();
   return file;
 }
-async function checkObject(s, person, workspace, file, content, extra = 0) {
+async function checkObject(s, person, workspace, file, content, extra = 0, reserved = 0) {
   const version = await s.store
     .prepare("SELECT org_id,created_by,object_key,sha256,bytes,scan,inspection FROM file_version WHERE id=? AND file_id=?")
     .bind(file.versionId, file.id)
@@ -76,7 +76,7 @@ async function checkObject(s, person, workspace, file, content, extra = 0) {
   assert.equal(digest(new Uint8Array(await blob.arrayBuffer())), version.sha256);
   const usage = await s.store.prepare("SELECT used_bytes,reserved_bytes FROM org_usage WHERE org_id=?").bind(workspace.id).first();
   assert.equal(usage.used_bytes, version.bytes + extra);
-  assert.equal(usage.reserved_bytes, 0);
+  assert.equal(usage.reserved_bytes, reserved);
 }
 async function share(person, owner, file, name) {
   await btn(owner, "Actions for " + name).click();
@@ -303,6 +303,69 @@ async function filesInChat(owner, member, file, label, content, room, grant) {
   return { note, body, path };
 }
 
+async function interruptedUpload(owner, member, start) {
+  const ctx = start.filesContext;
+  const subject = { person: start.person.id, workspace: start.workspace.id };
+  const name = "Interrupted installation notes.txt";
+  const text = "Use the north wall for the large prints.";
+  const bytes = Buffer.byteLength(text);
+  const opened = await data(owner, "drive/uploads", {
+    ctx,
+    body: { name, bytes, space: "private", actor: subject, mediaType: "text/plain" },
+  });
+  const path = "drive/uploads/" + opened.handle;
+  assert.equal((await api(owner, path + "/parts/1", { ctx, body: text, binary: true })).status, 200);
+  const { items } = await data(owner, "drive/transfers");
+  assert.equal(items.length, 1);
+  const item = items[0];
+  assert.equal(item.receivedBytes, bytes);
+  assert.equal(item.review.audience, "self");
+  assert.deepEqual((await data(member, "drive/transfers")).items, []);
+  return { item, bytes, text, name, path };
+}
+
+async function restartRecovery(state, owner, second, member, interrupted, extra) {
+  const { item, bytes, text, name, path } = interrupted;
+  const identity = await data(second, "session");
+  const { items } = await data(second, "drive/transfers");
+  assert.equal(items.length, 1);
+  assert.equal(items[0].id, item.id);
+  assert.notEqual(items[0].review.proof, item.review.proof);
+  const stale = await api(second, "drive/transfers/resume", {
+    ctx: identity.filesContext,
+    body: { id: item.id, revision: item.revision, proof: digest("1=" + digest(text)), review: item.review.proof },
+  });
+  assert.equal(stale.status, 409);
+  assert.equal((await data(second, "drive/usage")).reservedBytes, bytes);
+  await second.goto(WEB + "/files?view=storage");
+  await second.getByLabel("Review originals", { exact: true }).setInputFiles([{ name, mimeType: "text/plain", buffer: Buffer.from(text) }]);
+  const dialog = second.getByRole("dialog", { name: "Review unfinished uploads" });
+  await dialog.getByText(/0 B to send/).waitFor();
+  await capture(second, "recovery");
+  let sent = 0;
+  const count = (r) => {
+    if (r.url().includes("/parts/")) sent++;
+  };
+  second.on("request", count);
+  const finished = second.waitForResponse((r) => r.url().startsWith(WEB + "/api/drive/uploads/") && r.url().endsWith("/complete"));
+  await btn(dialog, "Resume 1 upload").click();
+  const response = await finished;
+  assert(response.ok());
+  const file = await response.json();
+  second.off("request", count);
+  assert.equal(sent, 0);
+  await btn(second.getByRole("dialog", { name: "Recovery results" }), "Done").click();
+  const content = "drive/files/" + file.id + "/content";
+  assert.equal(await data(owner, content, { raw: true }), text);
+  assert.equal((await api(member, content, { raw: true })).status, 404);
+  assert.equal((await api(owner, path)).status, 404);
+  assert.deepEqual((await data(owner, "drive/transfers")).items, []);
+  await checkObject(state, identity.person, identity.workspace, file, text, extra);
+  console.log(
+    "A fresh Accounts login resumed after a cold restart. Rejected the old review, resent zero parts and verified private D1 and R2 bytes.",
+  );
+}
+
 async function verify(state, local) {
   const { owner: actor, member: person, studio, archive } = state.people;
   const owner = await signIn(local, state, actor);
@@ -355,6 +418,7 @@ async function verify(state, local) {
   assert.equal((await api(member, bytes, { raw: true })).status, 404);
   assert.equal((await api(member, room)).status, 404);
   console.log("Second login, explicit sharing, discussion and immediate revocation passed.");
+  const interrupted = await interruptedUpload(owner, member, start);
   // Stop the whole runtime. Reopen just the private test stores and
   // confirm both an existing browser cookie and a new login can read.
   // Leave the app in both pages so background refresh and room polls
@@ -367,8 +431,8 @@ async function verify(state, local) {
   }
   assert.equal(await data(owner, bytes, { raw: true }), content);
   assert.equal((await api(member, bytes, { raw: true })).status, 404);
-  await checkObject(state, actor, studio, file, content, Buffer.byteLength(saved.body));
-  await checkObject(state, actor, studio, saved.note, saved.body, Buffer.byteLength(content));
+  await checkObject(state, actor, studio, file, content, Buffer.byteLength(saved.body), interrupted.bytes);
+  await checkObject(state, actor, studio, saved.note, saved.body, Buffer.byteLength(content), interrupted.bytes);
   assert.equal(await data(owner, saved.path, { raw: true }), saved.body);
   assert.equal((await api(member, saved.path, { raw: true })).status, 404);
   console.log("R2, metadata, session and revoked access survived a cold runtime restart.");
@@ -380,6 +444,7 @@ async function verify(state, local) {
   await btn(second, label).click();
   await second.locator(".files-viewer").getByText(content, { exact: true }).waitFor();
   console.log("An independent password sign-in reopened the file and verified its bytes.");
+  await restartRecovery(state, owner, second, member, interrupted, Buffer.byteLength(content) + Buffer.byteLength(saved.body));
   await switchTo(owner, studio, solo);
   assert.equal((await api(owner, bytes, { raw: true })).status, 404);
   assert.equal((await api(owner, "drive/folders", { ctx: start.filesContext, body: { space: "workspace", name: "Stale" } })).status, 409);

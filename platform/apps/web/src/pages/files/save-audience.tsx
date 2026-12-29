@@ -1,6 +1,6 @@
 import { personalReaders } from "../../lib/files-destination";
 import type { DropReplies, MoveAccess, ReplacementReview } from "@admetos/contracts";
-type Review = DropReplies["reviewDrop"];
+type Review = Pick<DropReplies["reviewDrop"], "audience" | "access">;
 const names: Record<MoveAccess["kind"], string> = {
   person: "person",
   team: "team",

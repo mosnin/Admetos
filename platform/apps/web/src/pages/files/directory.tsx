@@ -297,8 +297,11 @@ export function Directory(props: Props) {
         />
       )}
       {view === "storage" && <Quarantine tick={tick} refresh={props.commands.refresh} />}
-      {(view === "storage" || view === "home") && props.uploads.available && (view === "storage" || !!usage.data?.reservedBytes) && (
+      {(view === "storage" || (view === "home" && props.uploads.available && !!usage.data?.reservedBytes)) && (
         <Recovery
+          key={viewer?.person.id + ":" + viewer?.workspace.id + ":" + view}
+          workspace={viewer?.workspace.name ?? "Your workspace"}
+          available={props.uploads.available}
           tick={tick}
           reload={usage.reload}
           resume={props.uploads.resume}

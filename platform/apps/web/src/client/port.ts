@@ -145,7 +145,7 @@ export interface AdmetosClient {
   driveFinishUpload(handle: string): Promise<DriveItem>;
   driveAbortUpload(handle: string): Promise<void>;
   drivePendingTransfers(): Promise<FilesTransfers>;
-  driveResumeTransfer(input: ResumeTransfer): Promise<DriveUploadTicket>;
+  driveResumeTransfer(input: ResumeTransfer, signal?: AbortSignal): Promise<DriveUploadTicket>;
   driveDiscardTransfer(id: string, revision: number): Promise<void>;
   driveRename(id: string, name: string): Promise<void>;
   /** Into a folder, or to the top of its space with null. */
