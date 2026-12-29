@@ -365,6 +365,7 @@ const areas = new Map([
   ["0239", "Live product inventory"],
   ["0240", "Compare visible tools"],
   ["0241", "Product source changes"],
+  ["0242", "Manifest comparison in the toolkit"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

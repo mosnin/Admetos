@@ -355,3 +355,24 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
     #receipt-check .pair>div {grid-row:span 2; grid-template-rows:subgrid; align-items:start}
   }
 }
+
+#source-comparison {margin:1rem 0}
+#source-comparison .pair :is(label,input,textarea) {min-width:0; max-width:100%}
+#source-comparison .pair textarea {min-height:5.75rem; overflow-wrap:anywhere}
+#source-counts {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:var(--canvas);
+  border:1px solid var(--line); margin-bottom:.5rem}
+#source-counts div {display:grid; gap:.125rem; text-align:center; padding:.875rem .25rem; color:var(--second)}
+#source-counts strong {font-size:1.375rem; color:var(--ink)}
+#source-comparison #source-summary dd {max-width:70%; font-family:inherit; color:var(--second)}
+#source-tools .result-bar {display:flex; gap:.625rem; align-items:center; margin:.75rem 0}
+#source-tools .result-bar p {margin:0 auto 0 0}
+#source-rows {margin:0 0 1.25rem; list-style:none; padding:0}
+#source-rows li {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:.75rem;
+  padding:.75rem 0; border-bottom:1px solid var(--line)}
+#source-rows li span:first-child {font:500 .8125rem/1.5 ui-monospace,monospace}
+#source-rows li span:last-child {color:var(--second); text-align:right}
+@media (max-width:36rem) {
+  #source-counts {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #source-rows li {grid-template-columns:minmax(0,1fr); gap:.125rem}
+  #source-rows li span:last-child {text-align:left}
+}

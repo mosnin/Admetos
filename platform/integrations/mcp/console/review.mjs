@@ -1,5 +1,6 @@
 import { MemberRole, SCOPES, MCP_TOOL_SCOPES_META } from "../../../packages/contracts/src/index.ts";
 import { download, encode, readJson } from "./files.mjs";
+import { startSourceCheck } from "./sources.mjs";
 import { startGuide } from "./guide.mjs";
 import {
   planMcpAdoption, resumeMcpAdoption, prepareMcpAdoption, prepareMcpPilot, pilotRead,
@@ -26,6 +27,7 @@ const exampleListing = sample.mcp.tools.map(({ name, effect }) => ({
 export function startReview({ byId, fill, element }) {
   let work, current, buttons, candidate, report, unsaved, editing, upload, exportName;
   const selectGuide = startGuide({ byId, fill });
+  const resetSources = startSourceCheck({ byId, fill, element, start: data => processFile("open", () => data) });
   const picker = byId("review-file");
   const pending = byId("review-pending");
   const filter = byId("review-filter");
@@ -54,6 +56,7 @@ export function startReview({ byId, fill, element }) {
     forgetCandidate();
     visible("review-work", false);
     visible("review-start", true);
+    resetSources(false);
     for (const id of ["index", "scope-options", "actor-options", "title", "digest", "protocol", "name",
       "consequence", "native", "status", "progress", "hint", "count", "locked"]) byId("review-" + id).replaceChildren();
     byId("open-plan").focus();
@@ -90,6 +93,7 @@ export function startReview({ byId, fill, element }) {
     announce("");
     forgetCandidate();
     visible("review-start", false);
+    resetSources(true);
     visible("review-work", true);
     fill("review-title", (work.demo ? "Example · " : "") + work.plan.app);
     fill("review-digest", work.plan.source);

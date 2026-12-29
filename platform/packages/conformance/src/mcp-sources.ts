@@ -1,6 +1,6 @@
 import { canonicalJson, McpAdoptionPlan, ToolPolicyDeclaration, type Scope } from "@admetos/contracts";
 import { planMcpAdoption } from "./mcp-adoption.js";
-import { distinctJson } from "./mcp-files.js";
+import { distinctJson } from "./mcp-json.js";
 
 export const MCP_SOURCE_BYTES = 4 * 1024 * 1024;
 export interface McpSourceFile {

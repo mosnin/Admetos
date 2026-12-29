@@ -325,6 +325,43 @@
             <button class="secondary rounded-control" id="review-demo" type="button">Try an example</button>
           </div>
         </div>
+        <details id="source-comparison" class="sheet rounded-surface receipt-panel">
+          <summary>Compare two product manifests</summary>
+          <p>Choose two revisions of the same application. For each one, paste the <strong>source</strong> digest from its independently reviewed worksheet. Use local JSON files up to 4 MiB each.</p>
+          <div id="source-fields" class="pair">
+            <div>
+              <label>Earlier manifest<input type="file" class="rounded-control" id="earlier-manifest" accept=".json,application/json" autocomplete="off"></label>
+              <label>Earlier source digest<textarea rows="2" id="earlier-pin" class="rounded-control" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            </div>
+            <div>
+              <label>Later manifest<input type="file" class="rounded-control" id="later-manifest" accept=".json,application/json" autocomplete="off"></label>
+              <label>Later source digest<textarea rows="2" id="later-pin" class="rounded-control" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            </div>
+          </div>
+          <div class="actions">
+            <button type="button" id="source-run" class="secondary rounded-control">Compare manifests</button>
+            <button type="button" id="source-clear" class="plain-button">Clear files</button>
+          </div>
+          <p id="source-status" tabindex="-1" role="status"></p>
+          <div id="source-report" hidden>
+            <div id="source-counts" class="rounded-control"></div>
+            <dl id="source-summary"></dl>
+            <div id="source-tools" hidden>
+              <label>Find a change by tool, effect or field<input type="search" id="source-filter" class="rounded-control" autocomplete="off" spellcheck="false"></label>
+              <div class="result-bar">
+                <p class="meta" role="status" id="source-page"></p>
+                <button type="button" id="source-back" class="plain-button">Previous</button>
+                <button type="button" id="source-more" class="plain-button">Next</button>
+              </div>
+              <ol id="source-rows" aria-label="Tool changes"></ol>
+            </div>
+            <p>Save the report privately. Check the actual build and listing separately. Starting a fresh worksheet opens the later manifest and copies no prior answers.</p>
+            <div class="actions">
+              <button type="button" id="source-save" class="secondary rounded-control">Save private report</button>
+              <button type="button" id="source-start" class="primary rounded-control">Start fresh worksheet</button>
+            </div>
+          </div>
+        </details>
         <div id="review-work" hidden>
           <div class="app-row">
             <div><h2 id="review-title"></h2><p class="meta" id="review-progress" role="status"></p></div>

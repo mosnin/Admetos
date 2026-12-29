@@ -128,7 +128,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1784);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1791);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -1603,6 +1603,127 @@ test("personal tickets clear prior guide choices and download only the selected 
     assert.doesNotMatch(await page.textContent("#client-name"), /Admetos Tickets/);
     await compare();
     await page.waitForFunction(() => document.getElementById("package-match").dataset.result === "failed");
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+});
+
+test("two pinned product revisions compare locally and open a fresh worksheet", {
+  skip: process.env.MCP_BROWSER_TEST !== "1",
+}, async t => {
+  const source = JSON.parse(await readFile(new URL("../../../packages/conformance/test/fixtures/mcp-app.json", import.meta.url)));
+  const before = { ...source, mcp: { url: source.mcp.url,
+    tools: [{ name: "find", effect: "read" }, { name: "removed", effect: "write" }] } };
+  const later = { ...before, publisher: { ...before.publisher, name: "Private source text" },
+    auth: { ...before.auth, scopes: [...before.auth.scopes, "wallet:charge"], agents: undefined },
+    mcp: { ...before.mcp, tools: [
+      { name: "find", effect: "write", access: { principals: ["person"], scopes: ["context:read"] } },
+      ...Array.from({ length: 23 }, (_, i) => ({ name: "list." + i, effect: "read" })),
+    ] } };
+  const root = await mkdtemp(join(tmpdir(), "source-comparison-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const cli = (...args) => {
+    const bin = fileURLToPath(new URL("../../../packages/conformance/workspace.mjs", import.meta.url));
+    const p = spawnSync(process.execPath, [bin, ...args], { cwd: root, encoding: "utf8", timeout: 60000 });
+    assert.equal(p.status, 0, p.stderr);
+    return JSON.parse(p.stdout);
+  };
+  for (const [file, value] of [["a", before], ["b", later]]) await writeFile(join(root, file), JSON.stringify(value));
+  const a = cli("--plan-mcp", "a").source;
+  const plan = cli("--plan-mcp", "b");
+  const b = plan.source;
+  cli("--compare-mcp-sources", "a", "--from", a, "--later", "b", "--to", b, "--out", "report.json");
+  const report = await readFile(join(root, "report.json"));
+  await visitToolkit(t, async ({ page, view }) => {
+    const file = async (id, value) => page.setInputFiles("#" + id + "-manifest", {
+      name: "manifest.json", mimeType: "application/json", buffer: Buffer.from(typeof value === "string" ? value : JSON.stringify(value)),
+    });
+    const compare = async expected => {
+      await page.click("#source-run");
+      await page.waitForSelector('#source-status[data-result="' + expected + '"]');
+      assert.equal(await page.isVisible("#source-report"), expected === "verified");
+    };
+    await page.click('a[href="#onboard"]');
+    await page.click("#source-comparison > summary");
+    await file("earlier", before);
+    await file("later", later);
+    await page.fill("#earlier-pin", a);
+    await page.fill("#later-pin", a);
+    await compare("failed");
+    await page.fill("#later-pin", b);
+    await compare("verified");
+    assert.match(await page.innerText("#source-summary"), /wallet:charge/);
+    assert.match(await page.innerText("#source-summary"), /Agent scopes removed/);
+    assert.ok(!(await page.innerText("#source-comparison")).includes("Private source text"));
+    assert.equal(await page.locator("#source-rows li").count(), 20);
+    assert.equal(await page.textContent("#source-page"), "1–20 of 25");
+    await page.locator("#source-status").evaluate(e => e.scrollIntoView({ block: "start" }));
+    await view("source-change");
+    await page.click("#source-more");
+    assert.equal(await page.locator("#source-rows li").count(), 5);
+    assert.match(await page.textContent("#source-rows"), /removed/);
+    await page.click("#source-back");
+    await page.fill("#source-filter", "ACCESS");
+    assert.equal(await page.locator("#source-rows li").count(), 1);
+    assert.match(await page.textContent("#source-rows"), /findModified · read → write · access, effect/);
+    await page.fill("#source-filter", "unused");
+    assert.equal(await page.textContent("#source-page"), "No matching changes");
+    await page.fill("#source-filter", "find");
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#source-save")]);
+    assert.equal(download.suggestedFilename(), "notes.source-comparison.json");
+    assert.ok(report.equals(await readFile(await download.path())));
+    await page.fill("#earlier-pin", b);
+    assert.equal(await page.textContent("#source-rows"), "");
+    assert.ok(await page.isDisabled("#source-start") && await page.isDisabled("#source-save"));
+    await file("earlier", later);
+    await compare("verified");
+    assert.equal(await page.isVisible("#source-tools"), false);
+    assert.match(await page.textContent("#source-status"), /manifests match/);
+    await file("earlier", JSON.stringify(later).replace('"id"', '"id":"old","id"'));
+    assert.ok(await page.isHidden("#source-report"));
+    await compare("failed");
+    await page.click("#source-clear");
+    assert.equal(await page.inputValue("#earlier-pin"), "");
+    assert.equal(await page.inputValue("#later-manifest"), "");
+    async function select() {
+      await file("earlier", before);
+      await file("later", later);
+      await page.fill("#earlier-pin", a);
+      await page.fill("#later-pin", b);
+    }
+    await select();
+    // Hold the selected file open while a reviewer changes the source.
+    await page.evaluate(() => {
+      const current = document.getElementById("earlier-manifest").files[0];
+      const original = current.arrayBuffer.bind(current);
+      current.arrayBuffer = () => new Promise(resolve => {
+        window.releaseRead = async () => { resolve(await original()); };
+      });
+    });
+    await page.click("#source-run");
+    assert.ok(await page.isDisabled("#source-run"));
+    await page.fill("#earlier-pin", b);
+    await page.evaluate(async () => { await window.releaseRead(); delete window.releaseRead; });
+    await file("earlier", later);
+    await compare("verified");
+    assert.match(await page.textContent("#source-status"), /manifests match/);
+    assert.ok(await page.isHidden("#source-tools"));
+    await page.click('a[href="#decisions"]');
+    assert.equal(await page.inputValue("#later-pin"), "");
+    assert.equal(await page.inputValue("#later-manifest"), "");
+    assert.equal(await page.textContent("#source-summary"), "");
+    await page.click('a[href="#onboard"]');
+    await page.click("#source-comparison > summary");
+    await select();
+    await compare("verified");
+    await page.click("#source-start");
+    await page.waitForSelector("#review-editor");
+    assert.equal(await page.textContent("#review-digest"), b);
+    assert.match(await page.textContent("#review-progress"), /1 of 24 answered/);
+    assert.equal(await page.inputValue("#later-manifest"), "");
+    assert.equal(await page.textContent("#source-summary"), "");
+    assert.ok(await page.isHidden("#source-comparison"));
+    await page.click("#review-close");
+    assert.equal(await page.inputValue("#later-pin"), "");
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   });
 });

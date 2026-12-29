@@ -1,12 +1,16 @@
-import { parseJson } from "../../../packages/sdk/src/mcp-wire.ts";
+import { distinctJson } from "../../../packages/conformance/src/mcp-json.ts";
 
 export const encode = value => new Blob([JSON.stringify(value, null, 2) + "\n"], { type: "application/json" });
 
-export async function readJson(file, limit) {
+export async function readBytes(file, limit) {
   if (file.size < 2 || file.size > limit) throw Error();
   const bytes = await file.arrayBuffer();
   if (bytes.byteLength !== file.size) throw Error();
-  return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+  return new Uint8Array(bytes);
+}
+
+export async function readJson(file, limit) {
+  return distinctJson(await readBytes(file, limit));
 }
 
 export function download(name, blob) {

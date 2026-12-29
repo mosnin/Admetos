@@ -60,6 +60,8 @@ The report checks declarations, scopes, principals, destination, protocol and po
 
 When the source changes during review, obtain the `source` field of each independently reviewed worksheet. The worksheet id uses canonical JSON. Verify the actual repository commit, artifact bytes and deployed service separately. Use two complete local manifests of the same product. Both can predate per-tool scope declarations.
 
+For a local visual comparison, open **App onboarding → Compare two product manifests** in the [offline toolkit](../../integrations/mcp/README.md#build-an-offline-toolkit). It accepts the same manifests and source ids. Use **Save private report** before leaving the page.
+
 ```sh
 admetos-conformance --compare-mcp-sources before.json --from "$EARLIER_SOURCE" \
   --later after.json --to "$LATER_SOURCE" --out private-changes.json
