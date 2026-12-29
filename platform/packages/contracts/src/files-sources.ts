@@ -17,14 +17,25 @@ export const SourceActions = [
       .max(10),
     mode: z.enum(["question", "highlights"]),
     question: z.string().trim().max(320),
-    visual: z.strictObject({ id: file, version, consent: z.literal(true), person: subject, workspace: subject }).optional(),
+    visual: z
+      .strictObject({
+        id: file,
+        version,
+        consent: z.literal(true),
+        objects: z.literal(true).optional(),
+        person: subject,
+        workspace: subject,
+      })
+      .optional(),
   }),
 ] as const;
 export type SourceCommand = z.infer<(typeof SourceActions)[number]>;
 export interface SourcePassage {
   quote: string;
+  /** A model observation, kept separate from verbatim quotations. */
+  detection?: { label: string; score: number; position: string; color?: string };
   /** UTF-8 offsets within one immutable revision, used for paged readers. */
-  bytes?: { offset:number; length:number };
+  bytes?: { offset: number; length: number };
   location?: FileTextLocation;
   line?: number;
   trackRevision?: number;
@@ -39,7 +50,7 @@ export interface CitedFile {
   version: string;
   number: number;
   kind: "text" | "extracted" | "captions" | "unreadable";
-  visual?: { samples: number; video: boolean; unavailable?: true };
+  visual?: { samples: number; video: boolean; unavailable?: true; objects?: true };
   partial: boolean;
   coverage?: { read: number; total: number };
   passages: SourcePassage[];
@@ -56,7 +67,11 @@ export interface CatchUpItem {
   seenVersion?: string;
 }
 export interface SourceReplies {
-  visualInfo: { available: boolean };
+  visualInfo: {
+    available: boolean;
+    objects?: true;
+    budget?: { remaining: number; limit: number; resetAt: number; resetInMs: number };
+  };
   seen: { ok: true };
   evidence: { sources: CitedFile[]; excluded: number; characters: number };
   catchUp: { items: CatchUpItem[]; next?: number };

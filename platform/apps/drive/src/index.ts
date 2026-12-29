@@ -66,6 +66,7 @@ export interface Env extends TracingEnv, LocationEnv, VisitorEnv {
   IMAGES?: ImagesLike;
   FILES_OCR?: Fetcher;
   FILES_SPEECH?: Fetcher;
+  FILES_VISION?: Fetcher;
   FILES_RENDERER?: Fetcher;
   FILES_SCANNER?: Fetcher;
   FILES_SCAN_LIMIT_MIB?: string;
@@ -109,6 +110,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
     text: d1FullText(env.DB),
     semantic: semanticFor(env),
     speech:env.FILES_SPEECH,
+    vision: env.FILES_VISION,
     renderer:env.FILES_RENDERER?privateRenderer(env.FILES_RENDERER):undefined,
     scanner: env.FILES_SCANNER ? managedScanner(env.FILES_SCANNER,env.FILES_SCAN_LIMIT_MIB):undefined,
     requireScanner: env.FILES_REQUIRE_SCANNER==="1",

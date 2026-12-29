@@ -8,7 +8,7 @@ import { as, upload, origin } from "./local-client.mjs";
 const path = process.env.FILES_OFFICE_DIR;
 assert(path, "Run office-fixtures.py into FILES_OFFICE_DIR first");
 const owner = as("owner");
-assert.deepEqual(await owner.post("/actions", { op: "visualInfo" }), { available: true });
+assert.equal((await owner.post("/actions", { op: "visualInfo" })).available, true);
 const tag = "Harbor" + randomUUID().slice(0, 6);
 const image = await upload(tag + " receipt.png", await readFile(join(path, "Station receipt.png")), { space: "private" });
 const movie = await upload(tag + " presentation.mp4", await readFile(join(path, "Receipt.mp4")), { space: "private" });

@@ -109,7 +109,7 @@ export function locationLabel(p: SourcePassage) {
     const seconds = Math.floor(ms / 1000);
     return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
   };
-  if (p.area) return p.timeMs === undefined ? "Image region" : time(p.timeMs) + " · On-screen text";
+  if (p.area) return p.timeMs === undefined ? "Image region" : time(p.timeMs) + (p.detection ? " · Object region" : " · On-screen text");
   if (p.timeMs === undefined) return "Line " + p.line;
   const range = time(p.timeMs) + (p.endMs !== undefined && p.endMs > p.timeMs ? "–" + time(p.endMs) : "");
   return range + " · " + p.language + " captions" + (p.trackRevision ? " r" + p.trackRevision : "");

@@ -61,6 +61,8 @@ pnpm --filter @admetos/drive exec wrangler d1 migrations list DB --remote --conf
 pnpm --filter @admetos/drive exec wrangler deploy --dry-run --config wrangler.files.preview.local.toml --env preview
 ```
 
+The [optional object detector](../../apps/drive/vision/README.md) works independently of OCR. Bind `FILES_VISION_SERVICE` or `FILES_PREVIEW_VISION_SERVICE` to its private Worker. Include each configured private service name in the health check environment. The check rejects missing expectations, unexpected target names and a processor shared between preview and production when both names are supplied. Review the services' own routes and logs separately.
+
 ## Runtime secrets
 
 Configure secrets in the target environment through the normal secret manager or Wrangler's interactive secret input. The config generator handles public identifiers only.

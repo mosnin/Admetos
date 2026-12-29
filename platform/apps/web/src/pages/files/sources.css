@@ -1,3 +1,21 @@
+/* Keep the title, close control and actions visible while reading a long answer. */
+@media (min-height: 440px) {
+  dialog.t-modal[open] > div:has(> .files-inquiry) {
+    display: flex;
+    flex-direction: column;
+    max-height: min(90dvh, 90vh);
+  }
+  dialog.t-modal[open] > div:has(> .files-inquiry) > div:not(.files-inquiry) {
+    flex-shrink: 0;
+  }
+  .files-inquiry {
+    overflow-y: auto;
+    min-height: 0;
+    padding: 3px 5px;
+    margin: -3px -5px;
+    overscroll-behavior: contain;
+  }
+}
 .files-inquiry,
 .files-evidence,
 .files-evidence section,
@@ -88,6 +106,10 @@
   margin: 4px 0;
   background: hsl(var(--muted) / 0.5);
   border-radius: 0 9px 9px 0;
+}
+.files-evidence blockquote small {
+  display: block;
+  margin-top: 4px;
 }
 .files-evidence blockquote span {
   display: block;
@@ -185,12 +207,12 @@
 }
 
 .files-change-actions {
-  display:flex;
-  align-items:center;
-  gap:12px;
-  flex-wrap:wrap;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 .files-catch-up article > .files-change-actions > a {
-  font-size:13px;
-  font-weight:500;
+  font-size: 13px;
+  font-weight: 500;
 }

@@ -85,3 +85,7 @@ This is the final set for the first release. Atrium's tool-call skeleton
 (`apps/api/src/tools/execute.ts`) was not adapted: in Candor, Govern decides
 agent calls and the platform's policy floor applies (`apps/candor/src/mcp.ts`,
 written new).
+
+## Optional Files object recognition
+
+The optional private vision container downloads an unmodified [OpenCV Zoo YOLOX-S model](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox) at build time. The Dockerfile pins its source and SHA-256. The model is distributed under the [Apache License 2.0](apps/drive/vision/MODEL_LICENSE). The image includes the license. No weights or external test images are included in this source tree.

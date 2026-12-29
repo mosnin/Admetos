@@ -204,12 +204,16 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
       for (const part of ["PUBLIC_KEY", "PRIVATE_KEY", "SUBJECT"]) secret(web, "FILES_PUSH_" + part);
     }
   }
-  for (const key of ["SCANNER", "OCR", "RENDERER", "SPEECH"]) {
+  for (const key of ["SCANNER", "OCR", "RENDERER", "SPEECH", "VISION"]) {
     const configured = env[prefixKey + key + "_SERVICE"];
-    if (configured) {
-      service(drive, "FILES_" + key, configured);
-      if (key === "SCANNER") plain(drive, "FILES_SCAN_LIMIT_MIB", env[prefixKey + "SCAN_LIMIT_MIB"] || "512");
-    }
+    const binding = "FILES_" + key;
+    if (!configured && !drive.bindings.some((b) => b.name === binding)) continue;
+    assert(safeService.test(configured ?? ""), "Identify the expected private " + binding + " service.");
+    const other = (prod ? "FILES_PREVIEW_" : "FILES_") + key + "_SERVICE";
+    assert(env[other] !== configured, "Separate preview and production for " + binding + ".");
+    assert(!["admetos-drive", "admetos-drive-preview"].includes(configured), "Check the " + binding + " target.");
+    service(drive, binding, configured);
+    if (key === "SCANNER") plain(drive, "FILES_SCAN_LIMIT_MIB", env[prefixKey + "SCAN_LIMIT_MIB"] || "512");
   }
   const info = await api("/d1/database/" + id, "database identity");
   assert(info.uuid === id && info.name === store, "Check D1 database identity.");

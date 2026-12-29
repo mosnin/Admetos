@@ -4,6 +4,7 @@ import { useNavigate } from "react-router";
 import type { FilesReplies, SourcePassage, CitedFile } from "@admetos/contracts";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
+import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { useShell } from "../../shell";
 import { locationLabel as position } from "./citation";
@@ -14,7 +15,7 @@ import { SymbolIcon } from "./symbol";
 import "./sources.css";
 
 type Answer = FilesReplies["evidence"];
-type Request = { items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem };
+type Request = { items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem; objects?: true };
 export type InquiryInput = { items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
 
 function useIdentity() {
@@ -47,7 +48,7 @@ function useEvidence() {
       window.removeEventListener("pagehide", reset);
     };
   }, [actor]);
-  async function run({ items, question, highlights, visual }: Request) {
+  async function run({ items, question, highlights, visual, objects }: Request) {
     const current = ++seq.current;
     wait(true);
     fail("");
@@ -60,15 +61,29 @@ function useEvidence() {
         files: items.map((item) => ({ id: item.id, version: item.versionId! })),
         ...(visual?.versionId
           ? {
-              visual: { id: visual.id, version: visual.versionId, person: viewer.person.id, workspace: viewer.workspace.id, consent: true },
+              visual: {
+                id: visual.id,
+                version: visual.versionId,
+                person: viewer.person.id,
+                workspace: viewer.workspace.id,
+                consent: true,
+                ...(objects ? { objects: true as const } : {}),
+              },
             }
           : {}),
         mode: highlights ? "highlights" : "question",
         question,
       });
       if (current === seq.current && !document.hidden) set(result);
-    } catch {
-      if (current === seq.current) fail("Couldn’t read these sources. Check your workspace and try again.");
+    } catch (error) {
+      if (current === seq.current)
+        fail(
+          error instanceof ClientError && error.status === 429
+            ? visual
+              ? "Media checks are busy or at the hourly limit. You can still ask about existing text and captions."
+              : "Too many requests. Try again in a few minutes."
+            : "Couldn’t read these sources. Check your workspace and try again.",
+        );
     } finally {
       if (current === seq.current) wait(false);
     }
@@ -151,20 +166,36 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
   useEffect(() => {
     const node = result.current;
     if (!node?.closest("dialog[open]")) return;
-    const dialog = node.closest("dialog")!.getBoundingClientRect();
+    const inquiry = node.closest(".files-inquiry");
+    const view = inquiry && getComputedStyle(inquiry).overflowY === "auto" ? inquiry : node.closest("dialog")!;
+    const dialog = view.getBoundingClientRect();
     const quote = node.querySelector("blockquote") ?? node;
-    if (quote.getBoundingClientRect().bottom > dialog.bottom - 12) node.scrollIntoView({ block: "start" });
+    if (quote.getBoundingClientRect().bottom > dialog.bottom - 12) view.scrollTop += node.getBoundingClientRect().top - dialog.top;
   }, [answer]);
   const cited = answer.sources.filter((s) => s.passages.length);
   const empty = answer.sources.filter((s) => !s.passages.length);
+  const objects = answer.sources.some((s) => s.visual?.objects);
   return (
     <div ref={result} className="files-evidence" aria-live="polite">
       <div className="files-evidence-heading">
-        <strong>{!cited.length ? "No supporting passage found" : highlights ? "Highlights" : "Answer from your files"}</strong>
+        <strong>
+          {objects
+            ? cited.length
+              ? "What Files found"
+              : "No matching evidence"
+            : !cited.length
+              ? "No supporting passage found"
+              : highlights
+                ? "Highlights"
+                : "Answer from your files"}
+        </strong>
         {!!cited.length && <ReadAloud answer={answer} />}
       </div>
       <p>
-        {cited.length} of {answer.sources.length} sources cited · {answer.characters.toLocaleString()} characters checked · Exact excerpts
+        {cited.length} of {answer.sources.length} sources cited
+        {objects
+          ? " · Check the highlighted regions in the original."
+          : " · " + answer.characters.toLocaleString() + " characters checked · Exact excerpts"}
       </p>
       {!!answer.excluded && <p role="status">{answer.excluded} changed or unavailable. Choose again to read the latest version.</p>}
       {answer.sources.map(
@@ -172,11 +203,16 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
           s.visual && (
             <p key={s.id} role="status" className="files-scan-coverage">
               {s.name} ·{" "}
-              {s.visual.unavailable
-                ? "Couldn’t check visible text. Only existing text and captions were available."
-                : (s.visual.video
-                    ? "Checked " + s.visual.samples + " sampled frames. Other frames may have different text."
-                    : "Checked the image for text.") + " Recognition can be inaccurate. Verify the marked area."}
+              {s.visual.objects
+                ? s.visual.unavailable
+                  ? "Object detection was unavailable. Only existing text and captions were checked."
+                  : (s.visual.video ? "Checked " + s.visual.samples + " sampled frames. Other frames may differ." : "Checked one image.") +
+                    " Detections can be wrong or incomplete."
+                : s.visual.unavailable
+                  ? "Couldn’t check visible text. Only existing text and captions were available."
+                  : (s.visual.video
+                      ? "Checked " + s.visual.samples + " sampled frames. Other frames may have different text."
+                      : "Checked the image for text.") + " Recognition can be inaccurate. Verify the marked area."}
             </p>
           ),
       )}
@@ -186,21 +222,24 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
             {s.name} · v{s.number}
           </b>
           <small>
-            {s.visual && !s.visual.unavailable
-              ? s.kind === "captions"
-                ? "Captions and recognized text"
-                : "Recognized text"
-              : s.kind === "captions"
-                ? "Captions only"
-                : s.kind === "extracted"
-                  ? "Extracted text"
-                  : "Text"}
+            {s.visual?.objects && !s.visual.unavailable
+              ? "Object matches and available excerpts"
+              : s.visual && !s.visual.unavailable
+                ? s.kind === "captions"
+                  ? "Captions and recognized text"
+                  : "Recognized text"
+                : s.kind === "captions"
+                  ? "Captions only"
+                  : s.kind === "extracted"
+                    ? "Extracted text"
+                    : "Text"}
             {coverage(s)}
             {s.partial ? " · Partial coverage" : ""}
           </small>
           {s.passages.map((p, i) => (
             <blockquote key={i}>
               <span dir="auto">{p.quote}</span>
+              {p.detection && <small>Detector score {p.detection.score}/100</small>}
               <a
                 target="_blank"
                 rel="noopener noreferrer"
@@ -219,17 +258,27 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
           {empty.map((s) => (
             <p key={s.id}>
               {s.name} · v{s.number} ·{" "}
-              {s.kind === "unreadable"
-                ? "No readable text or captions"
-                : s.partial
-                  ? "No match within the reading limit"
-                  : "No matching passage"}
+              {s.visual?.objects
+                ? s.visual.unavailable
+                  ? "Objects unavailable"
+                  : "No matching object or text found"
+                : s.kind === "unreadable"
+                  ? "No readable text or captions"
+                  : s.partial
+                    ? "No match within the reading limit"
+                    : "No matching passage"}
               {coverage(s)}
             </p>
           ))}
         </details>
       )}
-      {!cited.length && <p>Try specific words that appear in the source, or choose Highlights to see what was readable.</p>}
+      {!cited.length && (
+        <p>
+          {objects
+            ? "A missed detection doesn’t rule anything out. Try a common object name or select Highlights."
+            : "Try specific words that appear in the source, or choose Highlights to see what was readable."}
+        </p>
+      )}
     </div>
   );
 }
@@ -330,26 +379,50 @@ export function Inquiry({
         (/^video\/(mp4|quicktime|webm)$/.test(item.mediaType ?? "") && item.sizeBytes <= 128 * 1024 ** 2)),
   );
   const [available, offer] = useState(false);
+  const [canDetect, enableObjects] = useState(false);
+  const [objects, detect] = useState(false);
+  const [budget, remaining] = useState<FilesReplies["visualInfo"]["budget"]>();
+  const [checks, refresh] = useState(0);
   const client = useClient();
   const hasMedia = !!media.length;
   useEffect(() => {
-    let mounted = true;
     consent("");
     offer(false);
+    enableObjects(false);
+    detect(false);
+    remaining(undefined);
+  }, [hasMedia, actor, client]);
+  useEffect(() => {
+    let mounted = true;
+    let reload: number | undefined;
     if (hasMedia)
       void client.files({ op: "visualInfo" }).then(
         (r) => {
-          if (mounted) offer(r.available);
+          if (mounted) {
+            offer(r.available);
+            enableObjects(!!r.objects);
+            detect((previous) => !!r.objects && (!r.available || previous));
+            remaining(r.budget);
+            if (r.budget) reload = window.setTimeout(() => refresh((n) => n + 1), r.budget.resetInMs + 1000);
+          }
         },
         () => {},
       );
     return () => {
       mounted = false;
+      window.clearTimeout(reload);
     };
-  }, [hasMedia, actor, client]);
-  const scan = available ? media.find((item) => item.versionId === selection) : undefined;
+  }, [hasMedia, actor, client, checks]);
+  const exhausted = budget?.remaining === 0;
+  const scan = !exhausted && (objects ? canDetect : available) ? media.find((item) => item.versionId === selection) : undefined;
   const request = () => {
-    void run({ items: visible, question, highlights, ...(scan ? { visual: scan } : {}) });
+    const pending = run({
+      items: visible,
+      question,
+      highlights,
+      ...(scan ? { visual: scan, ...(objects ? { objects: true as const } : {}) } : {}),
+    });
+    if (scan) void pending.then(() => refresh((n) => n + 1));
     consent("");
   };
   const disabled = reading || !visible.length || (!highlights && !question.trim());
@@ -436,13 +509,41 @@ export function Inquiry({
           Checks up to 8 MiB per text file and 16 MiB of plain text in total. Other files use extracted text or up to 1,000 captions. Only
           you see the excerpts. No model charge.
         </p>
-        {available && hasMedia && (
-          <fieldset className="files-visual-check" disabled={reading}>
-            <legend>Check visible text once</legend>
+        {(available || canDetect) && hasMedia && (
+          <fieldset className="files-visual-check" disabled={reading || exhausted}>
+            <legend>{canDetect ? "Check an image or video once" : "Check visible text once"}</legend>
+            {canDetect && available && (
+              <div className="files-inquiry-mode" role="group" aria-label="Media check">
+                {[false, true].map((mode) => (
+                  <button
+                    type="button"
+                    key={String(mode)}
+                    aria-pressed={objects === mode}
+                    onClick={() => {
+                      detect(mode);
+                      consent("");
+                      reset();
+                    }}
+                  >
+                    {mode ? "Find objects" : "Read visible text"}
+                  </button>
+                ))}
+              </div>
+            )}
             <p>
-              Send one source to the private English text reader at no extra charge. Videos up to four minutes use six frames or fewer.
-              Results aren’t saved.
+              {objects
+                ? "Choose one source for private object detection. Try “bicycle” or “cat”. Checks up to eight frames of videos under four minutes. No person labels or identification."
+                : "Send one source to the private English text reader. Videos up to four minutes use six frames or fewer."}{" "}
+              No extra charge. Results aren’t saved.
             </p>
+            {budget && (
+              <p role="note">
+                {exhausted
+                  ? "Media limit reached. Text and captions are still available."
+                  : budget.remaining + " of " + budget.limit + " media checks left this hour."}{" "}
+                Resets at {new Date(budget.resetAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.
+              </p>
+            )}
             {media.map((item) => (
               <label key={item.id}>
                 <input

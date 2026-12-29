@@ -20,6 +20,12 @@ To start from an existing export, see [Bringing an export into Files](files-impo
 - Under **Storage**, see actual and reserved bytes and the largest accessible files. Owners and admins can see aggregate usage for live files, older versions and trash and adjust the limit. The quota is for the whole workspace. Private file names are never exposed through these totals.
 - **Trash** is scoped to the chosen space. Managers can choose **App files** here. Restore an item or confirm permanent deletion. A folder deletion includes only descendants trashed with that folder. Independently trashed entries retain their own recovery period. A large confirmed deletion disappears immediately and finishes reclaiming storage in the scheduled worker.
 
+### Questions about an image or video
+
+If a private recognition service is enabled, select **Ask about this file**. Choose **Read visible text** for a receipt or title card, or **Find objects** for a common item such as a bicycle. Review the item and check its box. One request processes one version with your permission. Each new check requires a new selection. The panel shows how many of the 12 hourly checks you have left and when they reset. You can ask about existing text or captions without using one.
+
+Open a citation to see the selected version and highlighted area. A video opens at the sample time. Detection can miss items between frames or put a box in the wrong place. Counts apply to matching regions in each sampled frame. A reported color describes pixels around the center of the box. The object detector discards the person category. [Processing details and limits](../../apps/drive/vision/README.md)
+
 ## Sharing safely
 
 **Copy link** gives someone a way back to an item they can already access. Use **Share** to grant new access. People, agents and the current workspace can receive targeted permissions.

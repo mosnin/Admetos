@@ -6,7 +6,7 @@ import { DriveError, textOf, type Drive, visiblePage } from "./drive.js";
 import type { Person } from "./guest.js";
 import { restricted } from "./delivery.js";
 import { currentActor } from "./current.js";
-import { readVisual, visualAvailable } from "./visual.js";
+import { readVisual, visualAvailable, visualInfo } from "./visual.js";
 import { checkCollection } from "./organize.js";
 import { preference } from "./library.js";
 import { isText } from "./sniff.js";
@@ -14,13 +14,13 @@ import { PREVIEW_TEXT_CHARS } from "./preview.js";
 import { characters as codePointLength, lookupLocations, type Point } from "./search-locations.js";
 
 const iso = (ms: number) => new Date(ms).toISOString();
-/** This service only quotes current, visible versions. It never sends
- * content to a model, follows instructions in a file or saves a question. */
+/** Only quote current, visible versions. Optional visual observations
+ * require their own consent. Never follow file instructions or save a question. */
 export async function handleSources(d: Drive, p: Person, a: SourceCommand): Promise<SourceReplies[keyof SourceReplies]> {
   const own = [p.orgId, p.userId];
   switch (a.op) {
     case "visualInfo":
-      return { available: visualAvailable(d, p) };
+      return visualInfo(d, p);
     case "seen":
       await preference(d, p, a.id, "open", a.version);
       return { ok: true };
@@ -114,9 +114,9 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     (visual.person !== p.userId ||
       visual.workspace !== p.orgId ||
       !a.files.some((f) => f.id === visual.id && f.version === visual.version) ||
-      !visualAvailable(d, p))
+      !visualAvailable(d, p, !!visual.objects))
   )
-    throw new DriveError("invalid", "Review the image or video before checking visible text");
+    throw new DriveError("invalid", "Review the image or video before checking the selected media");
   const all = a.files.map((x) => x.id);
   if (new Set(all).size !== all.length) throw new DriveError("invalid", "Select each file only once");
   const start = await visiblePage(d, p, all);
@@ -207,8 +207,24 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     }
     let detail: CitedFile["visual"];
     if (visual?.id === id && visual.version === version) {
-      const scan = await readVisual(d, p, { id, version, mediaType: v.media_type, bytes: v.bytes, key: v.object_key });
-      if (scan) {
+      const scan = await readVisual(d, p, {
+        id,
+        version,
+        mediaType: v.media_type,
+        bytes: v.bytes,
+        key: v.object_key,
+        objects: visual.objects ? { question: a.question, highlights: a.mode === "highlights" } : undefined,
+      });
+      if (visual.objects) {
+        detail = scan
+          ? { video: scan.video, samples: scan.samples, objects: true }
+          : { video: v.media_type.startsWith("video/"), samples: 0, unavailable: true, objects: true };
+        if (scan) {
+          if (scan.passages.length && kind === "unreadable") kind = "extracted";
+          passages = [...scan.passages, ...passages];
+          partial = true;
+        }
+      } else if (scan) {
         detail = { video: scan.video, samples: scan.samples };
         const recognized = scan.passages.reduce((n, l) => n + l.quote.length, 0);
         if (recognized) {

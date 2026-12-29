@@ -38,7 +38,7 @@ export const coverage = [
   [
     "Private processors",
     "Inspection and conversion",
-    "Scanner, OCR, office and media conversion, speech, temporary storage, Images, vector and model services",
+    "Scanner, OCR, office and media conversion, object recognition, speech, temporary storage, Images, vector and model services",
   ],
   ["Shared services", "Admetos", "Accounts, collaboration, comments, Work, Inbox, audit, billing, push and connected products"],
   ["Logs", "Provider and operator", "Tracing, analytics, billing IDs, observability, logs, incident evidence and support access"],

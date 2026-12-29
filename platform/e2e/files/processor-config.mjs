@@ -9,7 +9,15 @@ await writeFile(
     .replaceAll("../../apps/drive/", cwd)
     .replace('"local-store.ts"', JSON.stringify(fileURLToPath(new URL("local-store.ts", import.meta.url))))
     .replace("[vars]", process.argv.includes("--scanner") ? '[vars]\nFILES_REQUIRE_SCANNER = "1"' : "[vars]") +
-    (process.argv.includes("--scanner") ? ["SCANNER"] : ["RENDERER", "OCR", ...(process.argv.includes("--speech") ? ["SPEECH"] : [])])
+    (process.argv.includes("--scanner")
+      ? ["SCANNER"]
+      : [
+          "RENDERER",
+          "OCR",
+          ...(process.argv.includes("--vision") ? ["VISION"] : []),
+          ...(process.argv.includes("--speech") ? ["SPEECH"] : []),
+        ]
+    )
       .map((k) => '\n[[services]]\nbinding = "FILES_' + k + '"\nservice = "files-test-web"\nentrypoint = "LocalFilesProcessor"\n')
       .join(""),
 );

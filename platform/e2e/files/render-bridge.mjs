@@ -21,7 +21,7 @@ const worker = createServer((req, res) => {
   const format = headers["x-files-format"] ?? "";
   if (
     req.method !== "POST" ||
-    !["/render", "/text", "/searchable", "/visual", "/transcribe"].includes(url) ||
+    !["/render", "/text", "/searchable", "/visual", "/objects", "/transcribe"].includes(url) ||
     !/^[a-z0-9]{0,10}$/.test(ext) ||
     !["", "paper", "mobile", "poster"].includes(format) ||
     !/^[a-z-]+\/[a-z0-9.+-]+$/.test(type)
@@ -34,7 +34,11 @@ const worker = createServer((req, res) => {
     [
       "exec",
       "-i",
-      url === "/transcribe" ? "admetos-local-speech-tests" : "admetos-local-processor-tests",
+      url === "/objects"
+        ? "admetos-local-vision-tests"
+        : url === "/transcribe"
+          ? "admetos-local-speech-tests"
+          : "admetos-local-processor-tests",
       "python3",
       "-I",
       "-c",
@@ -55,7 +59,7 @@ const worker = createServer((req, res) => {
   job.on("close", (code) => {
     const body = Buffer.concat(chunks);
     const mime =
-      url === "/transcribe" || url === "/visual"
+      url === "/transcribe" || url === "/objects" || url === "/visual"
         ? "application/json"
         : format === "poster"
           ? "image/webp"
@@ -66,7 +70,11 @@ const worker = createServer((req, res) => {
               : "video/mp4";
     console.log(url, ext, code, body.length);
     res
-      .writeHead(code === 0 ? 200 : 422, { "content-type": mime, "content-length": String(body.length), "x-files-length": String(body.length) })
+      .writeHead(code === 0 ? 200 : 422, {
+        "content-type": mime,
+        "content-length": String(body.length),
+        "x-files-length": String(body.length),
+      })
       .end(body);
   });
 });

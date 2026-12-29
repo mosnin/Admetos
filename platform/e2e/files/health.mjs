@@ -23,6 +23,11 @@ const env = {
   FILES_PREVIEW_D1_ID: "00000000-0000-4000-8000-000000000003",
   FILES_VISITOR_MAIL_SERVICE:"private-visitor-mail",
   FILES_SCANNER_SERVICE: "private-scanner",
+  FILES_VISION_SERVICE: "private-vision",
+  FILES_OCR_SERVICE: "private-reader",
+  FILES_RENDERER_SERVICE: "private-reader",
+  FILES_SPEECH_SERVICE: "private-speech",
+  FILES_PREVIEW_VISION_SERVICE: "private-vision-preview",
   FILES_WEB_CLIENT_ID: "web-account",
 };
 const service = (name, service, entrypoint) => ({ name, type: "service", service, entrypoint });
@@ -43,9 +48,13 @@ async function check(fault = "", stage = "production") {
       { name: "LIVE_TEXT", type: "durable_object_namespace", class_name: "FilesTextRoom" },
       secret("DRIVE_URL_SECRET"),
       service("FILES_ACCOUNTS", "admetos-accounts" + suffix, "FilesAuthority"),
+      ...(fault==="vision-missing" ? [] : [service("FILES_VISION", fault==="vision" ? "wrong" : "private-vision" + suffix)]),
       ...(prod
         ? [
             service("FILES_SCANNER", "private-scanner"),
+            service("FILES_OCR", fault==="ocr" ? "wrong" : "private-reader"),
+            service("FILES_RENDERER", fault==="renderer" ? "wrong" : "private-reader"),
+            service("FILES_SPEECH", fault==="speech" ? "wrong" : "private-speech"),
             service("FILES_VISITOR_MAIL", fault==="mail"?"another":env.FILES_VISITOR_MAIL_SERVICE),
             ...(fault==="guest"?[]:[secret("FILES_VISITOR_SECRET")]),
             plain("FILES_REQUIRE_SCANNER", fault === "scanner" ? "0" : "1"),
@@ -95,10 +104,16 @@ async function check(fault = "", stage = "production") {
     if (fault === "access") return new Response("test-only", { status: 403 });
     return Response.json({ success: true, result: await read(url.slice(prefix.length), options) });
   };
-  return verifyTarget({ stage, env: fault==="push-required" ? {...env,FILES_VERIFY_PUSH:"1"} : env, deep: true, transport });
+  const target = { ...env };
+  if (fault==="push-required") target.FILES_VERIFY_PUSH="1";
+  if (fault==="vision-unreviewed") delete target.FILES_VISION_SERVICE;
+  if (fault==="vision-mixed") target.FILES_PREVIEW_VISION_SERVICE=target.FILES_VISION_SERVICE;
+  return verifyTarget({ stage, env: target, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
 assert.deepEqual((await check("push-off")).issues, []);
+for (const fault of ["vision-missing", "vision-unreviewed", "vision-mixed", "vision", "ocr", "renderer", "speech"])
+  await assert.rejects(check(fault), /FILES_(VISION|OCR|RENDERER|SPEECH)/, fault);
 for (const fault of ["push-missing","push-required","push-plain","id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");

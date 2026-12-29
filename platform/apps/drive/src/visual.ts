@@ -1,3 +1,4 @@
+import { objectPassages, region } from "./object-passages.js";
 import type { SourcePassage } from "@admetos/contracts";
 import { z } from "zod";
 import { actorOf, auditStmt, visibleItem, type Drive } from "./drive.js";
@@ -8,8 +9,6 @@ import type { Person } from "./guest.js";
 import { privateJson } from "./private-json.js";
 
 type Region = NonNullable<SourcePassage["area"]>;
-const coord = z.number().int().min(0).max(9999);
-const length = z.number().int().min(1).max(10000);
 const line = z.strictObject({
   text: z
     .string()
@@ -18,9 +17,7 @@ const line = z.strictObject({
     .max(720)
     .regex(/^[^\u0000-\u001F\u007F-\u009F\u202a-\u202e\u2066-\u2069]+$/u),
   sample: z.number().int().min(0).max(5),
-  area: z
-    .strictObject({ x: coord, y: coord, width: length, height: length })
-    .refine(({ x, y, width, height }) => x + width <= 10000 && y + height <= 10000),
+  area: region,
 });
 const output = z
   .strictObject({
@@ -89,18 +86,52 @@ const pictures = /^image\/(png|jpeg|webp)$/;
 const movies = /^video\/(mp4|quicktime|webm)$/;
 const mib = 1024 * 1024;
 
-export function visualAvailable(d: Drive, p: Person) {
-  return !!d.ocr?.visual && !p.guest && !p.consent;
+export function visualAvailable(d: Drive, p: Person, objects = false) {
+  return !!(objects ? d.vision : d.ocr?.visual) && !p.guest && !p.consent;
 }
-type Input = { id: string; version: string; mediaType: string; bytes: number; key: string };
+const hourly = 12;
+export async function visualInfo(d: Drive, p: Person) {
+  const available = visualAvailable(d, p);
+  const objects = visualAvailable(d, p, true);
+  if (!available && !objects) return { available: false };
+  // A read-only estimate. The atomic increment in readVisual is authoritative
+  // even if another tab checks an image between this response and submission.
+  const now = d.now();
+  const hour = Math.floor(now / 3600000);
+  const resetAt = (hour + 1) * 3600000;
+  const row = await d.db
+    .prepare("SELECT uses FROM files_throttle WHERE user_id=? AND operation='readVisual' AND window=?")
+    .bind(p.userId, hour)
+    .first<{ uses: number }>();
+  return {
+    available,
+    ...(objects ? { objects: true as const } : {}),
+    budget: { limit: hourly, remaining: Math.max(0, hourly - (row?.uses ?? 0)), resetAt, resetInMs: resetAt - now },
+  };
+}
+type Input = {
+  objects?: { question: string; highlights: boolean } | undefined;
+  id: string;
+  version: string;
+  mediaType: string;
+  bytes: number;
+  key: string;
+};
 
-/** Only one explicitly selected source per inquiry. The OCR job never
+/** Only one explicitly selected source per inquiry. The private processor never
  * receives the question, object key, user, URL, title, or any account tokens.
  * Its temporary output never enters the index, history, or assistant memory. */
 export async function readVisual(d: Drive, p: Person, input: Input) {
   const { id, version, mediaType, bytes, key } = input;
   const video = movies.test(mediaType);
-  if (!visualAvailable(d, p) || !d.ocr?.visual || (!pictures.test(mediaType) && !video) || bytes < 1 || bytes > (video ? 128 : 24) * mib)
+  const service = input.objects ? d.vision : d.ocr?.visual;
+  if (
+    !visualAvailable(d, p, !!input.objects) ||
+    !service ||
+    (!pictures.test(mediaType) && !video) ||
+    bytes < 1 ||
+    bytes > (video ? 128 : 24) * mib
+  )
     return;
   const active = await currentActor(d, p);
   if (active?.kind !== "person") return;
@@ -115,21 +146,25 @@ export async function readVisual(d: Drive, p: Person, input: Input) {
     (await restricted(d, active, p.orgId, [id], ["download", "copy"])).size
   )
     return;
-  await throttle(d, p, "readVisual", 12);
-  await auditStmt(d, p.orgId, actorOf(p), "file.visual_text_requested", id, { version, media: video ? "video" : "image" }).run();
+  await throttle(d, p, "readVisual", hourly);
+  await auditStmt(d, p.orgId, actorOf(p), input.objects ? "file.visual_objects_requested" : "file.visual_text_requested", id, {
+    version,
+    media: video ? "video" : "image",
+  }).run();
   const file = await d.blobs.get(key);
   if (!file || file.size !== bytes) {
     await file?.body.cancel();
     return;
   }
   try {
-    const res = await d.ocr.visual.fetch("https://files-ocr.internal/visual", {
+    const res = await service.fetch(input.objects ? "https://files-vision.internal/objects" : "https://files-ocr.internal/visual", {
       method: "POST",
       redirect: "manual",
       body: file.body,
       signal: AbortSignal.timeout(105000),
       headers: { "content-type": mediaType, "x-files-length": String(bytes) },
     });
+    if (input.objects) return objectPassages(await privateJson(res, 40 * 1024), video, input.objects.question, input.objects.highlights);
     return visualPassages(await privateJson(res, 160 * 1024), video);
   } catch {
     return;
