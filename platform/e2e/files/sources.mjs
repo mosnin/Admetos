@@ -73,6 +73,21 @@ try {
   const changes = page.locator(".files-catch-up article").filter({ hasText: name });
   await changes.getByText("Opening day moved").waitFor();
   await snap("catch-up");
+  await changes.getByRole("button", { name: "Compare changes" }).click();
+  const comparison = page.getByRole("dialog", { name: "Compare versions" });
+  await comparison.locator(".files-diff-line[data-change=added]").filter({ hasText: "March 30" }).waitFor();
+  assert.equal(await comparison.getByLabel("From version").inputValue(), file.versionId);
+  assert.equal(await comparison.getByLabel("To version").inputValue(), revised.versionId);
+  const previousLine = comparison.getByRole("link", { name: "Open line 2 of v1" });
+  const lineUrl = new URL(await previousLine.getAttribute("href"), origin);
+  assert.equal(lineUrl.searchParams.get("version"), file.versionId);
+  assert.equal(lineUrl.searchParams.get("line"), "2");
+  await snap("catch-up-compare");
+  await comparison.getByRole("button", { name: "Close comparison" }).click();
+  assert(
+    (await act({ op: "catchUp" })).items.some((r) => r.id === file.id),
+    "Comparing unexpectedly advanced the last-opened revision",
+  );
   await changes.getByRole("link", { name: "Previous v1" }).click();
   await page.locator(".files-viewer").waitFor();
   assert(

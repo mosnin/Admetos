@@ -218,3 +218,8 @@
   margin-inline-start: 10px;
   user-select: none;
 }
+
+.files-comparison-links { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-inline-start:auto; }
+.files-comparison-links a,.files-diff-line a { color:var(--file-brand); text-underline-offset:3px; }
+.files-diff-line a { display:block; text-align:right; }
+.files-comparison-links a:hover,.files-diff-line a:hover { text-decoration:underline; }

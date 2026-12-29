@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { CompareVisit } from "./compare-visit";
 import { useNavigate } from "react-router";
 import type { FilesReplies, SourcePassage, CitedFile } from "@admetos/contracts";
 import { Button, Input, Modal } from "../../components/ui";
@@ -139,10 +140,10 @@ function ReadAloud({ answer }: { answer: Answer }) {
     </Button>
   ) : null;
 }
-function coverage(source:CitedFile) {
-  const a=source.coverage;
-  if(!a)return "";
-  return " · " + displayBytes(a.read) + " read" + (a.total>a.read?" · "+displayBytes(a.total-a.read)+" remaining":"");
+function coverage(source: CitedFile) {
+  const a = source.coverage;
+  if (!a) return "";
+  return " · " + displayBytes(a.read) + " read" + (a.total > a.read ? " · " + displayBytes(a.total - a.read) + " remaining" : "");
 }
 function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean }) {
   const { workspace } = useIdentity();
@@ -431,7 +432,10 @@ export function Inquiry({
             }}
           />
         )}
-        <p>Checks up to 8 MiB per text file and 16 MiB of plain text in total. Other files use extracted text or up to 1,000 captions. Only you see the excerpts. No model charge.</p>
+        <p>
+          Checks up to 8 MiB per text file and 16 MiB of plain text in total. Other files use extracted text or up to 1,000 captions. Only
+          you see the excerpts. No model charge.
+        </p>
         {available && hasMedia && (
           <fieldset className="files-visual-check" disabled={reading}>
             <legend>Check visible text once</legend>
@@ -574,7 +578,12 @@ export function CatchUp({ tick }: { tick: number }) {
                 </p>
                 {i.note && <blockquote>{i.note}</blockquote>}
               </div>
-              {i.seenVersion && <a href={linkPath({ id: i.id, version: i.seenVersion, workspace })}>Previous v{i.seenNumber}</a>}
+              {i.seenVersion && (
+                <div className="files-change-actions">
+                  <a href={linkPath({ id: i.id, version: i.seenVersion, workspace })}>Previous v{i.seenNumber}</a>
+                  <CompareVisit change={i} key={i.seenVersion + i.version} />
+                </div>
+              )}
             </article>
           );
         })}

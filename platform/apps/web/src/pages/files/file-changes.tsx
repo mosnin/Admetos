@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { linkPath } from "./attachments";
+import { useShell } from "../../lib/shell-context";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
@@ -76,7 +78,22 @@ export function ChangeNote({ file, version, close, refresh }: { file: string; ve
     </Modal>
   );
 }
-function DifferenceView({ data }: { data: Difference }) {
+type ComparedPair = { workspace: string; file: string; old: Version; newer: Version };
+function DifferenceView({ data, pair }: { data: Difference; pair?: ComparedPair | undefined }) {
+  const lineLink = (side: "old" | "newer", line: number | undefined) => {
+    if (!line || !pair) return line;
+    const v = pair[side];
+    return (
+      <a
+        target="_blank"
+        rel="noopener noreferrer"
+        aria-label={"Open line " + line + " of v" + v.version}
+        href={linkPath({ workspace: pair.workspace, id: pair.file, version: v.id, at: { line } })}
+      >
+        {line}
+      </a>
+    );
+  };
   const [all, showAll] = useState(false);
   const [endings, showEndings] = useState(() => data.kind === "lines" && new Set(data.rows.map((row) => row.eol)).size > 1);
   useEffect(() => go(0), [data]);
@@ -86,7 +103,9 @@ function DifferenceView({ data }: { data: Difference }) {
   const cells = useMemo(
     () =>
       data.kind === "cells"
-        ? data.rows.filter((r) => [r.sheet, r.address, r.before, r.after].some((value) => value.toLowerCase().includes(query.toLowerCase())))
+        ? data.rows.filter((r) =>
+            [r.sheet, r.address, r.before, r.after].some((value) => value.toLowerCase().includes(query.toLowerCase())),
+          )
         : [],
     [data, query],
   );
@@ -177,8 +196,8 @@ function DifferenceView({ data }: { data: Difference }) {
             const gap = prev && row.a !== undefined && prev.a !== undefined && row.a > prev.a + 1;
             return (
               <div key={i} className="files-diff-line" data-gap={!!gap} data-change={row.kind}>
-                <span>{row.a}</span>
-                <span>{row.b}</span>
+                <span>{lineLink("old", row.a)}</span>
+                <span>{lineLink("newer", row.b)}</span>
                 <span>{row.kind === "same" ? " " : row.kind === "added" ? "+" : "−"}</span>
                 <code>
                   {row.value}
@@ -197,6 +216,8 @@ function Comparison({ file, old, newer }: { file: DriveFileDetail; old: Version;
   const client = useClient();
   const [state, set] = useState<Difference | "loading" | "unavailable" | "large">("loading");
   const item = file.item;
+  const { viewer } = useShell();
+  const workspace = viewer?.workspace.id;
   const limit = compareLimit(item);
   useEffect(() => {
     if (old.bytes > limit || newer.bytes > limit) {
@@ -209,6 +230,16 @@ function Comparison({ file, old, newer }: { file: DriveFileDetail; old: Version;
     void (async () => {
       const a = await read(old);
       const b = await read(newer);
+      if (signal.aborted) return;
+      // Parsing an office package may outlive a share or an older version.
+      // Don't display a comparison if either source is no longer available.
+      const fresh = await client.driveFile(item.id);
+      if (
+        fresh.external ||
+        fresh.delivery?.denied.includes("download") ||
+        [old, newer].some((v) => !fresh.versions.some((x) => x.id === v.id))
+      )
+        throw new Error("Version unavailable");
       if (!signal.aborted) set(compare(a, b));
     })().catch(() => {
       if (!signal.aborted) set("unavailable");
@@ -225,11 +256,18 @@ function Comparison({ file, old, newer }: { file: DriveFileDetail; old: Version;
             : "Can’t compare these versions. One may be unavailable, too complex or in a different format."}
       </p>
     );
-  return <DifferenceView data={state} />;
+  return (
+    <DifferenceView
+      data={state}
+      pair={workspace && ["markdown", "code", "text"].includes(format(item).reader) ? { workspace, file: item.id, old, newer } : undefined}
+    />
+  );
 }
 
 export function CompareVersions({ file, active, close }: { file: DriveFileDetail; active: Version; close: () => void }) {
   const versions = file.versions;
+  const { viewer } = useShell();
+  const workspace = viewer?.workspace.id;
   const [from, setFrom] = useState(active.current ? versions[1]!.id : active.id);
   const [to, setTo] = useState(versions.find((v) => v.current)?.id ?? versions[0]!.id);
   const left = versions.find((v) => v.id === from),
@@ -269,6 +307,15 @@ export function CompareVersions({ file, active, close }: { file: DriveFileDetail
             Swap
           </Button>
           {select("To version", to, setTo)}
+          {workspace && left && right && left !== right && (
+            <div className="files-comparison-links">
+              {[left, right].map((v) => (
+                <a key={v.id} href={linkPath({ workspace, id: file.item.id, version: v.id })} target="_blank" rel="noopener noreferrer">
+                  Open v{v.version}
+                </a>
+              ))}
+            </div>
+          )}
         </div>
         {(left?.note?.text || right?.note?.text) && (
           <div className="files-compare-notes">
@@ -281,7 +328,8 @@ export function CompareVersions({ file, active, close }: { file: DriveFileDetail
         )}
         {doc && (
           <p className="files-compare-hint">
-            Compares extracted text or visible worksheet values and Excel formulas. Formatting, charts, objects and hidden sheets are excluded.
+            Compares extracted text or visible worksheet values and Excel formulas. Formatting, charts, objects and hidden sheets are
+            excluded.
           </p>
         )}
         {left && right && left !== right ? (
@@ -494,9 +542,12 @@ function SuggestDocument({
             {!selected && canSuggest && (
               <div className="files-compare-bar">
                 <label>
-                  Reason <input type="text" maxLength={400} value={comment} onChange={(e) => message(e.target.value)} placeholder="Optional" />
+                  Reason{" "}
+                  <input type="text" maxLength={400} value={comment} onChange={(e) => message(e.target.value)} placeholder="Optional" />
                 </label>
-                <small>{tooLarge ? "Suggest a smaller change, up to 3,000 characters." : "Only an editor can apply this suggestion."}</small>
+                <small>
+                  {tooLarge ? "Suggest a smaller change, up to 3,000 characters." : "Only an editor can apply this suggestion."}
+                </small>
                 <Button disabled={busy || !patch || !side || tooLarge} variant="primary" onClick={() => send()}>
                   Submit suggestion
                 </Button>

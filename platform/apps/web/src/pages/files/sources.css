@@ -183,3 +183,14 @@
   background: hsl(var(--muted));
   border-radius: 4px;
 }
+
+.files-change-actions {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  flex-wrap:wrap;
+}
+.files-catch-up article > .files-change-actions > a {
+  font-size:13px;
+  font-weight:500;
+}
