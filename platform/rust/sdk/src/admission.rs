@@ -5,6 +5,11 @@
 //! settled. Dropping a permit after dispatching a detached task would release
 //! its budget too soon. There is no waiting queue or caller identity cache.
 //!
+//! Each call publishes its budget changes together, including the refund
+//! after a capacity refusal. A pending or identified handle retained by the
+//! host remains visible between calls. Successful permits keep their
+//! original route even when later accounting uses a different grouping.
+//!
 //! ```
 //! use admetos_sdk::{admission::Gate, geometry::{Cell, Geometry}};
 //! let one = Geometry::default();
@@ -143,21 +148,22 @@ impl Gate {
 
     /// A single pending slot, released on early return or cancellation.
     pub fn prepare(&self) -> Result<Pending, Hold> {
-        let mut state = self.state()?;
-        if state.total >= self.0.total {
-            return Err(Hold::Total);
-        }
-        state.total += 1;
-        Ok(Pending(Charge {
-            gate: self.clone(),
-            owner: None,
-            home: None,
-        }))
+        let mut charge = Charge::new(self);
+        charge.advance(|_, _, _| Ok(()))?;
+        Ok(Pending(charge))
     }
 
-    /// Charge an already authenticated request when its entire key is available.
+    /// Charge an already authenticated request in one step when its entire key is available.
     pub fn enter<'a>(&self, workspace: &'a str, subject: &'a str) -> Result<Permit<'a>, Hold> {
-        self.prepare()?.identify(workspace)?.enter(subject)
+        // Validate and compute placement outside the lock. Preserve the
+        // stage order on error (process, workspace, then subject and cell).
+        let org = Workspace::new(workspace).map_err(|_| Hold::Invalid);
+        let address = org.and_then(|w| {
+            Subject::new(subject)
+                .map(|s| Address::from_parts(w, s))
+                .map_err(|_| Hold::Invalid)
+        });
+        Charge::new(self).bind(org, address)
     }
 
     /// Aggregate counts for a local metric or drain check.
@@ -220,8 +226,7 @@ impl Gate {
 
 struct Charge {
     gate: Gate,
-    owner: Option<Arc<str>>,
-    home: Option<Home>,
+    debit: Option<Debit>,
 }
 
 fn decrease<K: Ord>(map: &mut BTreeMap<K, usize>, key: K) -> bool {
@@ -238,29 +243,139 @@ fn decrease<K: Ord>(map: &mut BTreeMap<K, usize>, key: K) -> bool {
     }
 }
 
-impl Drop for Charge {
-    fn drop(&mut self) {
-        // Poison or a broken invariant permanently closes admission. Never
-        // attempt to recover capacity by resetting counters under live work.
-        let Ok(mut state) = self.gate.state() else {
-            return;
-        };
+#[derive(Default)]
+struct Debit {
+    owner: Option<Arc<str>>,
+    home: Option<Home>,
+}
+
+impl Debit {
+    fn identify(
+        &mut self,
+        state: &mut State,
+        workspace: Workspace<'_>,
+        limit: usize,
+    ) -> Result<(), Hold> {
+        if self.owner.is_some() {
+            return Err(Hold::Invalid);
+        }
+        let id = Arc::<str>::from(workspace.as_str());
+        let count = state.workspaces.entry(Arc::clone(&id)).or_default();
+        if *count >= limit {
+            return Err(Hold::Workspace);
+        }
+        *count += 1;
+        self.owner = Some(id);
+        Ok(())
+    }
+
+    fn enter<'a>(
+        &mut self,
+        state: &mut State,
+        address: Address<'a>,
+        limit: usize,
+    ) -> Result<Route<'a>, Hold> {
+        if self.home.is_some() || self.owner.as_deref() != Some(address.workspace().as_str()) {
+            return Err(Hold::Invalid);
+        }
+        let route = state.layout.route(address);
+        let count = state.cells.entry(route.cell()).or_default();
+        if *count >= limit {
+            return Err(Hold::Cell);
+        }
+        *count += 1;
+        *state.homes.entry(address.home()).or_default() += 1;
+        self.home = Some(address.home());
+        Ok(route)
+    }
+
+    fn release(self, state: &mut State) -> Result<(), Hold> {
         let Some(left) = state.total.checked_sub(1) else {
             state.healthy = false;
-            return;
+            return Err(Hold::Unavailable);
         };
         state.total = left;
-        if let Some(owner) = self.owner.take()
+        if let Some(owner) = self.owner
             && !decrease(&mut state.workspaces, owner)
         {
             state.healthy = false;
-            return;
+            return Err(Hold::Unavailable);
         }
         if let Some(home) = self.home {
             let cell = state.layout.cell(home);
             if !decrease(&mut state.homes, home) || !decrease(&mut state.cells, cell) {
                 state.healthy = false;
+                return Err(Hold::Unavailable);
             }
+        }
+        Ok(())
+    }
+}
+
+impl Charge {
+    fn new(gate: &Gate) -> Self {
+        Self {
+            gate: gate.clone(),
+            debit: None,
+        }
+    }
+
+    // This helper is private. The only operations under the guard are our
+    // own counter and layout updates. A refusal must refund the earlier
+    // stages here. Relying on Drop would let a regroup or usage read see a
+    // request that had already lost the capacity decision.
+    fn advance<T>(
+        &mut self,
+        step: impl FnOnce(&mut Debit, &mut State, &Shared) -> Result<T, Hold>,
+    ) -> Result<T, Hold> {
+        let limits = &self.gate.0;
+        let mut state = self.gate.state()?;
+        let mut debit = match self.debit.take() {
+            Some(existing) => existing,
+            None => {
+                if state.total >= limits.total {
+                    return Err(Hold::Total);
+                }
+                state.total += 1;
+                Debit::default()
+            }
+        };
+        match step(&mut debit, &mut state, limits) {
+            Ok(result) => {
+                self.debit = Some(debit);
+                Ok(result)
+            }
+            Err(reason) => {
+                debit.release(&mut state)?;
+                Err(reason)
+            }
+        }
+    }
+
+    fn bind<'a>(
+        mut self,
+        workspace: Result<Workspace<'a>, Hold>,
+        address: Result<Address<'a>, Hold>,
+    ) -> Result<Permit<'a>, Hold> {
+        let route = self.advance(|d, s, limits| {
+            d.identify(s, workspace?, limits.per_workspace)?;
+            d.enter(s, address?, limits.per_cell)
+        })?;
+        Ok(Permit {
+            route,
+            _charge: self,
+        })
+    }
+}
+
+impl Drop for Charge {
+    fn drop(&mut self) {
+        // Only a live reservation reaches the lock. A broken invariant or
+        // a poisoned lock permanently stops admission.
+        if let Some(debit) = self.debit.take()
+            && let Ok(mut state) = self.gate.state()
+        {
+            let _ = debit.release(&mut state);
         }
     }
 }
@@ -273,16 +388,9 @@ impl Pending {
     /// Use an authenticated identity. Failure also releases the total charge.
     pub fn identify(mut self, org_id: &str) -> Result<Identified<'_>, Hold> {
         let workspace = Workspace::new(org_id).map_err(|_| Hold::Invalid)?;
-        let id = Arc::<str>::from(org_id);
-        {
-            let mut state = self.0.gate.state()?;
-            let count = state.workspaces.entry(Arc::clone(&id)).or_default();
-            if *count >= self.0.gate.0.per_workspace {
-                return Err(Hold::Workspace);
-            }
-            *count += 1;
-        }
-        self.0.owner = Some(id);
+        self.0.advance(|debit, state, limits| {
+            debit.identify(state, workspace, limits.per_workspace)
+        })?;
         Ok(Identified {
             charge: self.0,
             workspace,
@@ -302,18 +410,9 @@ impl<'a> Identified<'a> {
     pub fn enter(mut self, subject: &'a str) -> Result<Permit<'a>, Hold> {
         let subject = Subject::new(subject).map_err(|_| Hold::Invalid)?;
         let address = Address::from_parts(self.workspace, subject);
-        let route = {
-            let mut state = self.charge.gate.state()?;
-            let route = state.layout.route(address);
-            let count = state.cells.entry(route.cell()).or_default();
-            if *count >= self.charge.gate.0.per_cell {
-                return Err(Hold::Cell);
-            }
-            *count += 1;
-            *state.homes.entry(address.home()).or_default() += 1;
-            route
-        };
-        self.charge.home = Some(address.home());
+        let route = self
+            .charge
+            .advance(|debit, state, limits| debit.enter(state, address, limits.per_cell))?;
         Ok(Permit {
             route,
             _charge: self.charge,
@@ -349,9 +448,7 @@ impl Pending {
     /// only after [crate::access::Request::check] on the trusted owner.
     pub fn route<'a>(self, request: crate::access::Request<'a>) -> Result<Routed<'a>, Hold> {
         let address = request.address();
-        let permit = self
-            .identify(address.workspace().as_str())?
-            .enter(address.subject().as_str())?;
+        let permit = self.0.bind(Ok(address.workspace()), Ok(address))?;
         Ok(Routed { request, permit })
     }
 }
@@ -364,5 +461,63 @@ impl<'a> Routed<'a> {
     /// Admission-time placement. Recheck physical ownership under lock.
     pub const fn route(&self) -> Route<'a> {
         self.permit.route()
+    }
+}
+
+// Check the refund before the refused handle
+// is dropped. One request can be present between stages, never after a hold.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OWNER: &str = "org_example1";
+    const KEY: &str = "urn:admetos:demo:profile:0";
+
+    #[test]
+    fn direct_binding_rejects_mismatched_accounting_keys() {
+        let gate = Gate::new(1, 1, 1, Geometry::default()).unwrap();
+        let before = gate.usage().unwrap();
+        let workspace = Workspace::new(OWNER).unwrap();
+        let address = Address::new("org_example2", KEY).unwrap();
+        assert!(matches!(
+            Charge::new(&gate).bind(Ok(workspace), Ok(address)),
+            Err(Hold::Invalid)
+        ));
+        assert_eq!(gate.usage().unwrap(), before);
+    }
+
+    #[test]
+    fn refused_charge_is_empty_before_its_handle_drops() {
+        let gate = Gate::new(3, 1, 1, Geometry::default()).unwrap();
+        let active = gate.enter(OWNER, KEY).unwrap();
+        let baseline = gate.usage().unwrap();
+        let org = Workspace::new(OWNER).unwrap();
+        let mut pending = gate.prepare().unwrap();
+        assert_eq!(
+            pending
+                .0
+                .advance(|d, s, limits| d.identify(s, org, limits.per_workspace)),
+            Err(Hold::Workspace)
+        );
+        assert!(pending.0.debit.is_none());
+        assert_eq!(gate.usage().unwrap(), baseline);
+
+        let mut bound = gate.prepare().unwrap().identify("org_example2").unwrap();
+        let address = Address::new("org_example2", KEY).unwrap();
+        assert!(matches!(
+            bound
+                .charge
+                .advance(|d, s, limits| d.enter(s, address, limits.per_cell)),
+            Err(Hold::Cell)
+        ));
+        assert!(bound.charge.debit.is_none());
+        assert_eq!(gate.usage().unwrap(), baseline);
+        // A second refund here would erase an independent reservation.
+        let other = gate.prepare().unwrap();
+        let reserved = gate.usage().unwrap();
+        drop((pending, bound));
+        assert_eq!(gate.usage().unwrap(), reserved);
+        drop((active, other));
+        assert_eq!(gate.usage().unwrap().total, 0);
     }
 }
