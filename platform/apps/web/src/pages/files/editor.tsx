@@ -9,6 +9,7 @@ import { readDelimited, delimitedText } from "./table";
 import { SheetGrid } from "./grid";
 import { TextView } from "./text";
 import { FilesWindow } from "./window";
+import { codeLayout, codeName } from "./source-tools";
 import { FormatBar } from "./format-bar";
 import { type Format, markdownEdit, replaceText } from "./markdown";
 
@@ -16,6 +17,7 @@ import { defaults, type Draft } from "./draft";
 import { DraftStatus, useWorkingDraft } from "./working-drafts";
 import { useShell } from "../../shell";
 
+const SourceEditor = lazy(() => import("./source-editor"));
 const LiveEditor = lazy(() => import("./live"));
 const SlidesEditor = lazy(() => import("./slides/editor"));
 const DocumentEditor = lazy(() => import("./writer/editor"));
@@ -59,7 +61,8 @@ function PlainEditor({
   const [name, setName] = useState(draft.recovery?.changed ? "Copy of " + draft.name : draft.name);
   const initialFocus = useRef(true);
   const field = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState(draft.text);
+  const source = useMemo(() => (draft.mode === "code" ? codeLayout(draft.text) : undefined), [draft]);
+  const [text, setText] = useState(source?.content ?? draft.text);
   const [collaborate, join] = useState<"start" | "live">();
   const [dirty, setDirty] = useState(!!draft.recovery);
   const canJoin =
@@ -88,6 +91,7 @@ function PlainEditor({
   // A textarea normalizes line endings on input. Preserve the source's
   // preferred convention in both published and recovered text.
   const serialize = useCallback(() => {
+    if (source) return source.serialize(text);
     if (sheet)
       return delimitedText(rows, {
         ...sheet,
@@ -95,7 +99,7 @@ function PlainEditor({
         escapeFormulae: draft.imported === "sheet",
       });
     return draft.text.includes("\r\n") ? text.replace(/\r?\n/g, "\r\n") : text;
-  }, [sheet, rows, name, replacing, draft, text]);
+  }, [source, sheet, rows, name, replacing, draft, text]);
   const store = useWorkingDraft(draft, target, name, serialize, dirty, busy);
   const leave = async (keep: boolean) => {
     if (busy) return;
@@ -135,8 +139,9 @@ function PlainEditor({
     if (busy || !store.online || !viewer || !valid || sheet?.truncated || sheet?.malformed) return;
     const tsv = extension(name) === "tsv";
     const baseName = name.trim();
-    const suffix = sheet && !/\.(csv|tsv)$/i.test(baseName) ? ".csv" : !baseName.includes(".") ? "." + extension(defaults[draft.mode][1]) : "";
-    const fileName = replacing ? baseName : baseName + suffix;
+    const suffix =
+      sheet && !/\.(csv|tsv)$/i.test(baseName) ? ".csv" : !baseName.includes(".") ? "." + extension(defaults[draft.mode][1]) : "";
+    const fileName = replacing ? baseName : source ? codeName(baseName) : baseName + suffix;
     if (!isValidName(fileName)) {
       setError("Choose a shorter file name.");
       return;
@@ -213,7 +218,7 @@ function PlainEditor({
     );
   return (
     <FilesWindow title={draft.item ? "Edit " + name : "New " + title.toLowerCase()} onClose={close} editor>
-      <div className="files-window-head">
+      <div className="files-window-head" data-code={!!source}>
         <Button variant="ghost" size="sm" disabled={busy} onClick={close}>
           Cancel
         </Button>
@@ -308,6 +313,28 @@ function PlainEditor({
                   }
             }
           />
+        ) : source ? (
+          <Suspense fallback={<p role="status">Opening code editor…</p>}>
+            <SourceEditor
+              text={text}
+              layout={source}
+              focus={!!draft.item}
+              busy={busy}
+              name={name}
+              rename={
+                replacing
+                  ? undefined
+                  : (value) => {
+                      setName(value);
+                      setDirty(true);
+                    }
+              }
+              change={(value) => {
+                setText(value);
+                setDirty(true);
+              }}
+            />
+          </Suspense>
         ) : preview ? (
           <TextView text={text} ext="md" markdown />
         ) : (
@@ -316,14 +343,12 @@ function PlainEditor({
             className="files-editor"
             data-mode={draft.mode}
             autoFocus={!!draft.item}
-            spellCheck={draft.mode !== "code"}
+            spellCheck
             readOnly={busy}
             aria-label={title + " content"}
             value={text}
-            placeholder={
-              draft.mode === "markdown" ? "Start writing with Markdown…" : draft.mode === "code" ? "Type or paste code…" : "Start writing…"
-            }
-            wrap={draft.mode === "code" ? "off" : "soft"}
+            placeholder={draft.mode === "markdown" ? "Start writing with Markdown…" : "Start writing…"}
+            wrap="soft"
             onChange={(e) => {
               setText(e.target.value);
               setDirty(true);
@@ -339,12 +364,6 @@ function PlainEditor({
                 }
                 return;
               }
-              if (draft.mode !== "code" || e.key !== "Tab" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
-              e.preventDefault();
-              const el = e.currentTarget;
-              const position = el.selectionStart + 2;
-              setText(replaceText(el, { from: el.selectionStart, to: el.selectionEnd, value: "  ", selection: [position, position] }));
-              setDirty(true);
             }}
           />
         )}
@@ -354,7 +373,7 @@ function PlainEditor({
         {sheet
           ? "CSV and TSV store values as text. Formulas are not evaluated."
           : draft.mode === "code"
-            ? "Use a file extension to choose the language."
+            ? "Tab indents. Esc then Tab moves focus."
             : draft.mode === "markdown"
               ? "Markdown document"
               : "Plain text"}
@@ -373,12 +392,12 @@ function PlainEditor({
         }
       >
         <p>
-          Other workspace editors can join from this version, see your cursor and change the shared text. Any editor in the session can publish a
-          new version.
+          Other workspace editors can join from this version, see your cursor and change the shared text. Any editor in the session can
+          publish a new version.
         </p>
         <p className="mt-3">
-          Unpublished text stays in the active session. Publish or keep a separate copy before leaving. The session can end after inactivity or a
-          service restart.
+          Unpublished text stays in the active session. Publish or keep a separate copy before leaving. The session can end after inactivity
+          or a service restart.
         </p>
       </Modal>
       <Modal

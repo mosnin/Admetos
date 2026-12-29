@@ -40,7 +40,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "JS, TS, PY, SQL, YAML, JSON, XML, IPYNB, CSS and more",
       "Source with language highlighting · Paged text above 4 MiB",
       text,
-      "Source editing and selection comments. Code stays inert.",
+      "Edit with line numbers, indentation, wrap, find and replace. Select text to comment in preview. Code stays inert.",
     ),
     html: legend(
       "Web pages",

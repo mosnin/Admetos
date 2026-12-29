@@ -71,7 +71,7 @@ try {
   await btn("Files settings").click();
   await menu("Private drafts").click();
   await page.locator(".files-working-list section").filter({ hasText: code }).getByRole("button", { name: "Resume editing" }).click();
-  assert.equal(await input("Code snippet content").inputValue(), "export const x = 2;");
+  assert.equal(await input("Code snippet content").innerText(), "export const x = 2;");
   await btn("Cancel").click();
   await btn("Discard").click();
   await page.locator(".files-window[data-editor=true]").waitFor({ state: "hidden" });

@@ -94,6 +94,17 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 
+### Write a code snippet
+
+Choose **New → Code snippet**. Name the file and choose a language or type the extension. A name without an extension gets `.js` unless it is Dockerfile, Makefile or Gemfile. To revise an existing snippet, open it and choose **Edit file**. The editor reads source locally. It does not run programs or follow their links.
+
+- Choose two spaces, four spaces or tabs for indentation. Select lines and press Tab or Shift with Tab. The **Indent** and **Outdent** buttons also work on a phone. Press Escape then Tab to leave the editor by keyboard.
+- Choose **Wrap** for long lines. **Go to line** or Ctrl or Command with G takes you to a line by number.
+- **Find** or Ctrl or Command with F searches for literal text in a line. Enter moves forward and Shift with Enter goes back. Use **Aa** to match case. **Replace all** is a single undo step. Narrow the query if it matches more than 10,000 times.
+- Ctrl or Command with S saves your changes. To put them aside, choose **Cancel → Keep draft**. A saved edit retains the original UTF-8 byte-order mark and line ending convention. For mixed line endings the editor shows which convention will apply.
+
+The editor offers 30 syntax modes. It turns off highlighting above 262,144 UTF-16 units or 4,000 units per line. Editing stays available up to 4 MiB of UTF-8. Larger files open as read-only sections.
+
 ### Read a large PDF
 
 Above 48 MiB, Files requests parts of the current or selected version as needed. Use **Pages**, **Bookmarks**, **Find**, **Text**, the page number or Page Up and Page Down. Find may load more of the file while it looks through the pages. Changing pages and returning to the tab check access even if you opened that page earlier.
