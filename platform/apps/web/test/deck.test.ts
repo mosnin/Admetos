@@ -17,6 +17,9 @@ describe("Files slides", () => {
       { ...rect, color: "url(https://example.com)" },
       { ...rect, kind: "image", src: "file:///x", alt: "test" },
       { ...rect, onclick: "inline" },
+      { ...rect, constructor: 1 },
+      { ...rect, w: Number.POSITIVE_INFINITY },
+      { ...words(0, 0, 50, 50, 20, "example"), text: "\ud800" },
       { ...words(0, 0, 50, 50, 20, "name"), font: "custom-font" },
     ])
       expect(() => docData({ ...raw, slides: [{ ...raw.slides[0], layers: [item] }] })).toThrow();

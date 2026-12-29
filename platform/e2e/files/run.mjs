@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -134,6 +134,14 @@ try {
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build");
+    // ADR 0050 includes lazy editors and the calculation worker.
+    const assets = join(platform, "apps/web/dist/assets");
+    const chunks = (await readdir(assets)).filter((name) => name.endsWith(".js"));
+    assert(chunks.some((name) => name.startsWith("calculate.worker-")));
+    for (const name of chunks) {
+      assert.doesNotMatch(await readFile(join(assets, name), "utf8"), /ZodError|ZodObject|ZodString|zod\/v4/, name);
+    }
+    console.log("Browser schema boundary passed for", chunks.length, "chunks.");
     await run(process.execPath, "e2e/files/signed-session.mjs");
     await run(process.execPath, "e2e/files/session-editor.mjs");
     await run("pnpm", "--filter", "@admetos/accounts", "exec", "vitest", "run", "test/files-authority.test.ts", "--testTimeout=30000");

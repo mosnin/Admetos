@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { boundedList, colorHex, dataObject, fields, whole, xmlText } from "../office-fields";
 import { columnLabel, type Worksheet } from "../table";
 
 export const MAX_ROWS = 2000,
@@ -6,28 +7,18 @@ export const MAX_ROWS = 2000,
   MAX_CELLS = 20000,
   MAX_TABS = 12;
 export const BOOK_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const paint = z.string().regex(/^#[\da-f]{6}$/i);
-const column = z
-  .number()
-  .int()
-  .min(0)
-  .max(MAX_COLS - 1);
-const string = (max: number) =>
-  z
-    .string()
-    .max(max)
-    .refine((v) => !/[\x00-\x08\x0b-\x0c\x0e-\x1f\ufffe\uffff\ud800-\udfff]/u.test(v));
-const value = z.strictObject({
-  input: string(8192),
-  bold: z.boolean().optional(),
-  italic: z.boolean().optional(),
-  underline: z.boolean().optional(),
-  align: z.enum(["left", "center", "right"]).optional(),
-  fill: paint.optional(),
-  ink: paint.optional(),
-  format: z.enum(["general", "number", "currency", "percent", "date", "integer"]).optional(),
+const column = whole(0, MAX_COLS - 1);
+const value = fields({
+  input: xmlText(8192),
+  bold: v.optional(v.boolean()),
+  italic: v.optional(v.boolean()),
+  underline: v.optional(v.boolean()),
+  align: v.optional(v.picklist(["left", "center", "right"])),
+  fill: v.optional(colorHex),
+  ink: v.optional(colorHex),
+  format: v.optional(v.picklist(["general", "number", "currency", "percent", "date", "integer"])),
 });
-export type Cell = z.infer<typeof value>;
+export type Cell = v.InferOutput<typeof value>;
 export const formats = {
   general: "General",
   number: "#,##0.00",
@@ -36,29 +27,45 @@ export const formats = {
   date: "yyyy-mm-dd",
   integer: "#,##0",
 };
-const rule = z
-  .strictObject({
+const rule = v.pipe(
+  fields({
     column,
-    kind: z.enum(["whole", "positive", "list", "percent"]),
-    choices: z.array(string(55).refine((v) => v.length > 0 && !/[,;"\r\n]/.test(v))).max(24),
-  })
-  .refine((v) => v.kind !== "list" || (v.choices.length > 0 && v.choices.join(",").length <= 250));
-const chart = z.strictObject({ kind: z.enum(["column", "line", "pie"]), title: string(80), labels: column, values: column });
-const sheet = z.strictObject({
-  name: z
-    .string()
-    .regex(/^[A-Za-z_][A-Za-z0-9_]{0,30}$/)
-    .refine((s) => !/^[a-z]{1,3}[0-9]+$/i.test(s)),
-  columns: z.number().int().min(1).max(MAX_COLS),
-  rows: z.number().int().min(1).max(MAX_ROWS),
-  cells: z.record(z.string().regex(/^(0|[1-9]\d{0,5})$/), value),
-  freeze: z.boolean(),
-  rules: z.array(rule).max(MAX_COLS),
-  chart: chart.optional(),
+    kind: v.picklist(["whole", "positive", "list", "percent"]),
+    choices: boundedList(
+      v.pipe(
+        xmlText(55),
+        v.check((s) => s.length > 0 && !/[,;"\r\n]/.test(s)),
+      ),
+      24,
+    ),
+  }),
+  v.check((r) => r.kind !== "list" || (r.choices.length > 0 && r.choices.join(",").length <= 250)),
+);
+const chart = fields({ kind: v.picklist(["column", "line", "pie"]), title: xmlText(80), labels: column, values: column });
+const cells = v.pipe(
+  v.custom<Record<string, unknown>>((raw) => {
+    if (!dataObject(raw)) return false;
+    const keys = Object.keys(raw);
+    return keys.length <= MAX_CELLS && keys.every((k) => /^(0|[1-9]\d{0,5})$/.test(k));
+  }),
+  v.record(v.string(), value),
+);
+const sheet = fields({
+  name: v.pipe(
+    v.string(),
+    v.regex(/^[A-Za-z_][A-Za-z0-9_]{0,30}$/),
+    v.check((s) => !/^[a-z]{1,3}[0-9]+$/i.test(s)),
+  ),
+  columns: whole(1, MAX_COLS),
+  rows: whole(1, MAX_ROWS),
+  cells,
+  freeze: v.boolean(),
+  rules: boundedList(rule, MAX_COLS),
+  chart: v.optional(chart),
 });
-export type Sheet = z.infer<typeof sheet>;
-export type Validation = z.infer<typeof rule>;
-export type Chart = z.infer<typeof chart>;
+export type Sheet = v.InferOutput<typeof sheet>;
+export type Validation = v.InferOutput<typeof rule>;
+export type Chart = v.InferOutput<typeof chart>;
 export type Book = { version: 1; tabs: Sheet[] };
 export type Reading = { text: string; amount?: number; error?: boolean };
 export type View = Record<string, Reading>[];
@@ -71,7 +78,7 @@ export const cellName = (r: number, c: number) => columnLabel(c) + (r + 1);
 export const cell = (s: Sheet, r: number, c: number): Cell => s.cells[address(r, c)] ?? { input: "" };
 export const emptySheet = (name = "Data"): Sheet => ({ name, columns: 12, rows: 60, cells: {}, freeze: false, rules: [] });
 export const header: Partial<Cell> = { bold: true, fill: "#235a53", ink: "#ffffff" };
-const schema = z.strictObject({ version: z.literal(1), tabs: z.array(sheet).min(1).max(MAX_TABS) });
+const schema = fields({ version: v.literal(1), tabs: boundedList(sheet, MAX_TABS, 1) });
 
 // Parse the permitted formula vocabulary before executing *or exporting*.
 // External references, URLs, links, names, macros and dynamic data functions
@@ -138,9 +145,9 @@ function checkBounds(book: Book, draft = false) {
   return book;
 }
 export function parseBook(raw: unknown): Book {
-  const parsed = schema.safeParse(raw);
+  const parsed = v.safeParse(schema, raw, { abortEarly: true });
   if (!parsed.success) throw Error("Check sheet names, sizes and cell values. Sheet names use letters, numbers and underscores.");
-  return checkBounds(parsed.data);
+  return checkBounds(parsed.output);
 }
 export function numeric(value: string) {
   return /^[-+]?(?:0|[1-9]\d*)(?:\.\d+)?(?:[Ee][+-]?\d+)?%?$/.test(value) && Number.isFinite(Number(value.replace(/%$/, "")));
@@ -191,7 +198,7 @@ export function imported(sheets: Worksheet[]): Book {
 export function initial(source: BookSource, recovered?: string): Book {
   // Keep unfinished formulas editable on recovery. The engine and export
   // always revalidate the complete workbook before doing any work.
-  if (recovered !== undefined) return checkBounds(schema.parse(JSON.parse(recovered)), true);
+  if (recovered !== undefined) return checkBounds(v.parse(schema, JSON.parse(recovered), { abortEarly: true }), true);
   if (source.kind === "native") return parseBook(source.book);
   if (source.kind === "values") return imported(source.sheets);
   return { version: 1, tabs: [emptySheet()] };
@@ -262,7 +269,8 @@ export function pivot(book: Book, index: number, view: View[number], p: Pivot) {
     const row = i + 1;
     t.cells[address(row, 0)] = { input: literal(label), bold: true };
     for (const [c] of across.entries()) {
-      const criteria = ref(p.group) + ",$A" + (row + 1) + (p.across === undefined ? "" : "," + ref(p.across) + "," + columnLabel(c + 1) + "$1");
+      const criteria =
+        ref(p.group) + ",$A" + (row + 1) + (p.across === undefined ? "" : "," + ref(p.across) + "," + columnLabel(c + 1) + "$1");
       const input =
         p.measure === "count"
           ? "=COUNTIFS(" + criteria + "," + ref(p.values) + ',"<>")'

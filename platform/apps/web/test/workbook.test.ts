@@ -14,6 +14,28 @@ import {
   type View,
 } from "../src/pages/files/workbook/model";
 describe("Files workbook", () => {
+  it("refuses unsupported fields, malformed cell maps and nonportable XML text", () => {
+    const sheet = emptySheet();
+    const read = (fields: Record<string, unknown>) => parseBook({ version: 1, tabs: [{ ...sheet, ...fields }] });
+    const cell = { input: "Sample" };
+    expect(read({ cells: { "0": cell } }).tabs[0]?.cells["0"]).toEqual(cell);
+    for (const cells of [
+      [],
+      null,
+      { "00": cell },
+      { "0": { input: "a\u0000b" } },
+      { "0": { ...cell, ink: "red" } },
+      { "0": { input: "\ud800" } },
+      JSON.parse('{"__proto__":{"input":"Bad"}}'),
+      { constructor: cell },
+      { "0": { ...cell, constructor: 1 } },
+    ]) {
+      expect(() => read({ cells })).toThrow();
+    }
+    expect(() => read({ toString: 1 })).toThrow();
+    expect(() => read({ rows: 1.5 })).toThrow();
+    expect(() => read({ columns: Number.NaN })).toThrow();
+  });
   it("keeps imported and pasted spreadsheet prefixes literal and preserves leading zeroes", () => {
     const book = imported([
       {

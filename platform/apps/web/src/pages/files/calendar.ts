@@ -1,4 +1,3 @@
-import { z } from "zod";
 import type { Member } from "../../client/types";
 
 export type Meeting = { title: string; start?: string; attendees: string[]; ignored: number; references: string[] };
@@ -7,8 +6,13 @@ export const invitationPicker = {
   limit: 1,
   accept: { name: "Calendar invitations", extension: "ics", maximumBytes: calendarLimit },
 };
-const address = z.email().max(254);
-export const checkedEmail = (value: string) => address.safeParse(value.trim().toLowerCase()).data;
+// Accept a single plain address. The server still resolves the recipient.
+// No display names, separators, folded lines or mailto query parameters.
+const address = /^(?:[a-z0-9_'+-]+\.)*[a-z0-9_'+-]*[a-z0-9_+-]@(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}$/;
+export const checkedEmail = (value: string) => {
+  const clean = value.trim().toLowerCase();
+  return clean.length <= 254 && address.test(clean) ? clean : undefined;
+};
 const skip = "No active meetings with email attendees were found. Choose a calendar invitation in .ics format.";
 
 /** Split a property from its value without treating a colon inside a quoted
@@ -37,7 +41,7 @@ const clean = (text: string) =>
     .replace(/[\p{Cc}\p{Cf}]/gu, " ")
     .trim()
     .slice(0, 130);
-export function readCalendar(text: string, allowFiles=false): Meeting[] {
+export function readCalendar(text: string, allowFiles = false): Meeting[] {
   if (!text || text.length > calendarLimit) throw new Error("Choose a calendar file up to 1 MiB.");
   const lines = text
     .replace(/^\uFEFF/, "")

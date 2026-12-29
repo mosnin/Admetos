@@ -8,6 +8,19 @@ const applicant: Member = { ...guest, id: "inv_pending", invited: true, email: "
 const another: Member = { ...guest, id: "usr_jen", name: "Jen", email: "jab@example.org" };
 const roster = [owner, guest, applicant, another];
 describe("Calendar sharing review", () => {
+  it("keeps address validation limited to a single ASCII mailbox", () => {
+    expect(checkedEmail("  O'Neil+Field.2@Team.Example.COM  ")).toEqual("o'neil+field.2@team.example.com");
+    for (const input of [
+      "a..b@test.org",
+      "name@example.com?subject=x",
+      "first@site.net,other@site.net",
+      "staff@local",
+      "hello\nworld@example.org",
+      "x".repeat(246) + "@test.org",
+    ]) {
+      expect(checkedEmail(input)).toBeUndefined();
+    }
+  });
   it("unfolds invitations, uses addresses independently of display names and skips rooms, resources, cancellation and alarms", () => {
     const input = [
       "BEGIN:VCALENDAR",
