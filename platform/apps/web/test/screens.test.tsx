@@ -2,12 +2,27 @@
 // own answers. Loading and error states are rendered from the shared primitives they all go through.
 import { renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { App, preloadScreens } from "../src/app";
 import { fakeClient, PREVIEW_REQUEST, type Scenario } from "../src/client/fake";
 import { ClientError } from "../src/client/port";
 import { Load } from "../src/components/load";
 import { DataProvider, type Resource } from "../src/lib/data";
+
+// A reader always checks access on entry. Server rendering runs no effects,
+// so simulate a completed response separately from any prior cached file.
+// Keep the real hook active to exercise the initial, unverified screen too.
+vi.mock("../src/pages/files/reader-source", async (original) => {
+  const { useReaderSource } = await original<typeof import("../src/pages/files/reader-source")>();
+  const { useResource } = await import("../src/lib/data");
+  return {
+    useReaderSource(id: string, tick: number) {
+      const current = useReaderSource(id, tick);
+      const verified = useResource("verified-reader:" + id, (c) => c.driveFile(id));
+      return verified.data ? verified : current;
+    },
+  };
+});
 
 async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
   const c = fakeClient(scenario);
@@ -48,8 +63,9 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
   return seed;
 }
 
-async function render(scenario: Scenario, path: string): Promise<string> {
+async function render(scenario: Scenario, path: string, verified = true): Promise<string> {
   const seed = await seedFor(scenario);
+  if (verified && path.includes("file:fl_q4")) seed.set("verified-reader:fl_q4", await fakeClient(scenario).driveFile("fl_q4"));
   await preloadScreens();
   return renderToString(
     <MemoryRouter initialEntries={[path]}>
@@ -63,6 +79,13 @@ async function render(scenario: Scenario, path: string): Promise<string> {
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 describe("screens", () => {
+  it("keeps file details private while a previous visit awaits a fresh access check", async () => {
+    const page = text(await render("org", "/files?item=urn:admetos:drive:file:fl_q4&details=1", false));
+    expect(page).toContain("File preview");
+    expect(page).not.toContain("Everyone in Northwind");
+    expect(page).not.toContain("Version 1");
+  });
+
   it("a brand-new solo account sees a complete first run, not an empty app", async () => {
     const home = text(await render("new", "/"));
     expect(home).toContain("Get set up");
