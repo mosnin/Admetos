@@ -9,6 +9,7 @@ import { as, origin, upload } from "./local-client.mjs";
 const path = process.env.FILES_OFFICE_DIR;
 if (!path) throw Error("Run office-fixtures.py first");
 const names = ["Field report.docx", "Visitor totals.xlsx", "Harbor.pptx", "Registration.pdf", "Reference.mp4", "Station receipt.png"];
+if (process.env.FILES_TEST_PHOTOS === "1") names.push("Elevation.heic", "Elevation.tiff");
 const owner = as("owner"),
   member = as("member");
 const folder = await owner.post("/folders", { name: "Fieldwork " + randomUUID().slice(0, 7), space: "private", parent: null });
@@ -68,6 +69,8 @@ try {
     { timeout: 13000 },
   );
   assert.deepEqual(originals, []);
+  const receipt = page.locator('.files-browser img.files-thumb[src*="' + entries[5].id + '"]');
+  assert.equal(await receipt.evaluate((el) => getComputedStyle(el).objectFit), "contain");
   if (process.env.FILES_CAPTURE_DIR) await page.screenshot({ path: join(process.env.FILES_CAPTURE_DIR, "cover-grid.png") });
   const changed = await upload(
     file.name,
@@ -79,7 +82,7 @@ try {
   await owner.request(thumb(file), undefined, 404);
   await as("other").request(thumb(changed), undefined, 404);
   assert.deepEqual(errors, []);
-  console.log("Six bounded WebP covers on real R2, no original grid requests, revision, sharing and revocation passed");
+  console.log(names.length, "bounded WebP covers on local R2, no original grid requests, revision, sharing and revocation passed");
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-690));
   throw e;

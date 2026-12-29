@@ -32,7 +32,8 @@ export interface CaptionTrack {
   stamp?: string;
   cues: SubtitleCue[];
 }
-export type Rendition = "paper" | "mobile";
+export const renditionFormat = z.enum(["paper", "mobile", "photo"]);
+export type Rendition = z.infer<typeof renditionFormat>;
 export const speechLanguages = [
   "en",
   "es",
@@ -72,7 +73,7 @@ export const ReaderActions = [
     language: z.enum(speechLanguages),
     consent: z.literal(true),
   }),
-  z.strictObject({ op: z.literal("rendition"), ...ref, format: z.enum(["paper", "mobile"]), prepare: z.boolean().optional() }),
+  z.strictObject({ op: z.literal("rendition"), ...ref, format: renditionFormat, prepare: z.boolean().optional() }),
   z.strictObject({
     op: z.literal("exportPreview"),
     ...ref,

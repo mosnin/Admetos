@@ -66,6 +66,9 @@ export function posterExtension(type: string, name?: string) {
     "image/png": "png",
     "image/webp": "webp",
     "image/gif": "gif",
+    "image/heic": "heic",
+    "image/avif": "avif",
+    "image/tiff": "tiff",
     "video/mp4": "mp4",
     "video/webm": "webm",
     "video/quicktime": "mov",
@@ -74,9 +77,12 @@ export function posterExtension(type: string, name?: string) {
   if (type === "application/zip") return name?.toLowerCase().match(/\.(docx|xlsx|pptx|odt|ods|odp)$/)?.[1];
   return Object.hasOwn(mapping, type) ? mapping[type] : undefined;
 }
+export const PHOTO_MAX_BYTES = 8 * 1024 ** 2;
+export const validateCover = (data: Uint8Array) => validWebP(data, THUMBNAIL_MAX_BYTES, THUMBNAIL_PX);
+export const validatePhoto = (data: Uint8Array) => validWebP(data, PHOTO_MAX_BYTES, 4096);
 /** Only a single, bounded lossy VP8 image, no frames or metadata. */
-export function validateCover(data: Uint8Array) {
-  if (data.length < 30 || data.length > THUMBNAIL_MAX_BYTES) return false;
+function validWebP(data: Uint8Array, bytes: number, side: number) {
+  if (data.length < 30 || data.length > bytes) return false;
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const width = view.getUint16(26, true) & 0x3fff,
     height = view.getUint16(28, true) & 0x3fff;
@@ -91,8 +97,8 @@ export function validateCover(data: Uint8Array) {
     data[24] === 1 &&
     data[25] === 0x2a &&
     width > 0 &&
-    width <= THUMBNAIL_PX &&
+    width <= side &&
     height > 0 &&
-    height <= THUMBNAIL_PX
+    height <= side
   );
 }

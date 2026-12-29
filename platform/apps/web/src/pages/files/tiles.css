@@ -13,6 +13,9 @@
 .files-grid-format:is([data-kind=image],[data-kind=audio],[data-kind=video]) svg {color:#bd4172}
 .files-grid-format[data-kind=zip] svg {color:#8b6751}
 .files-grid-format[data-kind=other] svg {color:#6d7384}
+.files-browser[data-layout=grid] .files-emblem img.files-thumb[data-fit],
+.files-resume-card .files-emblem img.files-thumb[data-fit] {object-fit:contain}
+.files-resume-card .files-thumb[data-type]:not([data-type="video"],[data-type="image"]) {object-position:center top;background:white}
 .files-browser[data-layout=grid] .files-sample b {display:none}
 .files-browser[data-layout=grid] .files-entries:not(.files-folders) .files-entry {grid-template-columns:34px minmax(0,1fr) 68px}
 .files-browser[data-layout=grid] .files-entry[data-editing=true] {grid-template-rows:auto}

@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { posterExtension, validateCover, THUMBNAIL_MAX_BYTES, previewKey } from "../src/preview.js";
+import { posterExtension, validateCover, validatePhoto, THUMBNAIL_MAX_BYTES, previewKey } from "../src/preview.js";
+import { sniff } from "../src/sniff.js";
+import { command } from "../src/commands.js";
 import { privateRenderer } from "../src/renditions.js";
-import { writeFile, readThumbnail, sweep, search, share, unshare, getFile } from "../src/drive.js";
+import { streamContent, writeFile, readThumbnail, sweep, search, share, unshare, getFile } from "../src/drive.js";
 import { ADA, BOB, person, world, text } from "./harness.js";
 function image() {
   const bytes = new Uint8Array(64);
@@ -16,6 +18,52 @@ function image() {
   return bytes;
 }
 describe("first page and video covers", () => {
+  it("uses verified photo types and rejects oversize or metadata-bearing results", async () => {
+    expect(sniff(Uint8Array.of(0x49, 0x49, 0x2a, 0))).toBe("image/tiff");
+    expect(sniff(Uint8Array.of(0x4d, 0x4d, 0, 0x2a))).toBe("image/tiff");
+    expect(sniff(text("not a TIFF"), "image/tiff")).not.toBe("image/tiff");
+    for (const ext of ["tiff", "avif", "heic"]) expect(posterExtension("image/" + ext)).toBe(ext);
+    const photo = image(),
+      v = new DataView(photo.buffer);
+    v.setUint16(26, 4096, true);
+    expect(validatePhoto(photo)).toBe(true);
+    expect(validateCover(photo)).toBe(false);
+    v.setUint16(26, 4097, true);
+    expect(validatePhoto(photo)).toBe(false);
+    v.setUint16(26, 100, true);
+    photo.set(text("VP8X"), 12);
+    expect(validatePhoto(photo)).toBe(false);
+  });
+  it("stores photos by checked version, protects the original and checks current membership on every request", async () => {
+    const { drive: d } = world(),
+      owner = person(ADA, "owner"),
+      viewer = person(BOB);
+    const input = { space: { kind: "private" as const, userId: ADA }, name: "Photo.heic", bytes: text("0000ftypheic native image") };
+    const file = await writeFile(d, owner, input);
+    const convert = vi.fn(async (_body: ReadableStream<Uint8Array>, _size: number, _format: string, _extension: string) => image());
+    d.renderer = { convert };
+    const req = { op: "rendition" as const, format: "photo" as const, id: file.id, version: file.versionId, prepare: true };
+    const photo = { rendition: "photo" as const, versionId: file.versionId };
+    const rule = await share(d, owner, file.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    expect(await command(d, viewer, req)).toMatchObject({ state: "ready" });
+    expect(await command(d, viewer, req)).toMatchObject({ state: "ready" });
+    expect(convert).toHaveBeenCalledTimes(1);
+    expect(convert.mock.calls[0]?.slice(1)).toEqual([input.bytes.length, "photo", "heic"]);
+    const response = await streamContent(d, viewer, file.id, photo);
+    expect(response.headers.get("content-type")).toBe("image/webp");
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(image());
+    expect(new Uint8Array(await (await streamContent(d, viewer, file.id, { download: true })).arrayBuffer())).toEqual(input.bytes);
+    await unshare(d, owner, rule.shareId);
+    await expect(streamContent(d, viewer, file.id, photo)).rejects.toThrow();
+    await expect(streamContent(d, owner, file.id, { ...photo, download: true })).rejects.toThrow();
+    const other = await writeFile(d, owner, { ...input, replaceFileId: file.id, bytes: text("not an image") });
+    expect(await command(d, owner, { ...req, version: other.versionId })).toMatchObject({ state: "unavailable" });
+    expect(convert).toHaveBeenCalledTimes(1);
+    await expect(streamContent(d, owner, file.id, { ...photo, versionId: other.versionId })).rejects.toThrow();
+    const bad = await writeFile(d, owner, { ...input, replaceFileId: file.id, bytes: text("0000ftypavif next") });
+    convert.mockResolvedValue(text("RIFFxxxxWEBPVP8Lnot valid"));
+    expect(await command(d, owner, { ...req, version: bad.versionId })).toMatchObject({ state: "unavailable" });
+  });
   it("accepts bounded single-frame WebP from its private binding only", async () => {
     expect(validateCover(image())).toBe(true);
     for (const [offset, value] of [
@@ -84,10 +132,10 @@ describe("first page and video covers", () => {
     const bytes = text("%PDF-1.5\n%%EOF"),
       owner = person(ADA);
     d.ocr = { extract: vi.fn(async () => "Coastal survey") };
-    const { recognitionSettings }=await import("../src/recognition.js");
-    const admin=person(ADA,"owner");
-    if(admin.kind!=="person")throw new Error();
-    await recognitionSettings(d,admin,{automatic:true,revision:0});
+    const { recognitionSettings } = await import("../src/recognition.js");
+    const admin = person(ADA, "owner");
+    if (admin.kind !== "person") throw new Error();
+    await recognitionSettings(d, admin, { automatic: true, revision: 0 });
     const item = await writeFile(d, owner, { name: "Scan.pdf", bytes });
     await sweep(d);
     const key = (raw.prepare("SELECT object_key FROM preview").get() as { object_key: string }).object_key;

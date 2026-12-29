@@ -765,7 +765,7 @@ export interface DriveEditLink {
 
 export interface DriveReadOptions {
   offline?:boolean;
-  rendition?: "paper"|"mobile";
+  rendition?: import("./files-reader.js").Rendition;
   versionId?: string;
   range?: string;
   download?: boolean;

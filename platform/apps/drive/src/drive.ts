@@ -2041,13 +2041,18 @@ export async function streamContent(d: Drive, p: Principal, id: string, opts: Dr
     .first<{ object_key: string; media_type: string; bytes: number }>();
   if (!v) throw new DriveError("not_found", "No such version");
   if (opts.rendition) {
-    if (!d.renderer || p.kind!=="person" || p.guest || opts.download || !opts.versionId || !["paper","mobile"].includes(opts.rendition))
+    if (!d.renderer || p.kind!=="person" || p.guest || opts.download || !opts.versionId || !["paper","mobile","photo"].includes(opts.rendition))
       throw new DriveError("not_found","Preview unavailable");
     const preview=await d.db.prepare("SELECT object_key,bytes FROM files_rendition WHERE version_id=? AND org_id=? AND format=? AND bytes>0 AND expires_at>?")
       .bind(opts.versionId,p.orgId,opts.rendition,d.now()).first<{object_key:string;bytes:number}>();
     if(!preview)throw new DriveError("not_found","Preview unavailable");
-    const paper=opts.rendition==="paper";
-    return streamVersion(d,{name:paper?"Preview.pdf":"Preview.mp4"},{...preview,media_type:paper?"application/pdf":"video/mp4"},opts);
+    const types = {
+      paper:["Preview.pdf","application/pdf"],
+      mobile:["Preview.mp4","video/mp4"],
+      photo:["Preview.webp","image/webp"],
+    } as const satisfies Record<NonNullable<DriveReadOptions["rendition"]>, readonly [string, string]>;
+    const [name, media_type] = types[opts.rendition];
+    return streamVersion(d,{name},{...preview,media_type},opts);
   }
   return streamVersion(d, file, v, opts);
 }

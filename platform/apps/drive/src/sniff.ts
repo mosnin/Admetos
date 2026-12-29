@@ -8,6 +8,8 @@
 const MAGIC: { type: string; at?: number; bytes: number[] }[] = [
   { type: "image/png", bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
   { type: "image/jpeg", bytes: [0xff, 0xd8, 0xff] },
+  { type: "image/tiff", bytes: [0x49, 0x49, 0x2a, 0x00] },
+  { type: "image/tiff", bytes: [0x4d, 0x4d, 0x00, 0x2a] },
   { type: "image/gif", bytes: [0x47, 0x49, 0x46, 0x38] },
   { type: "application/pdf", bytes: [0x25, 0x50, 0x44, 0x46, 0x2d] },
   { type: "application/zip", bytes: [0x50, 0x4b, 0x03, 0x04] },
@@ -72,7 +74,7 @@ export function sniff(head: Uint8Array, declared?: string | null): string {
 }
 
 /** Types a browser may show in place. Everything else is a download, so nothing Drive serves can run as a page. */
-const INLINE = new Set(["image/bmp", "image/x-icon", "image/avif", "image/heic", "audio/aac", "audio/mp4", "audio/ogg", "audio/flac", "video/ogg", "video/quicktime", "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "audio/mpeg", "audio/wav", "video/mp4", "video/webm", "text/plain", "text/markdown", "text/csv", "application/json", "text/tab-separated-values"]);
+const INLINE = new Set(["image/bmp", "image/x-icon", "image/avif", "image/heic", "image/tiff", "audio/aac", "audio/mp4", "audio/ogg", "audio/flac", "video/ogg", "video/quicktime", "image/png", "image/jpeg", "image/gif", "image/webp", "application/pdf", "audio/mpeg", "audio/wav", "video/mp4", "video/webm", "text/plain", "text/markdown", "text/csv", "application/json", "text/tab-separated-values"]);
 
 export function servesInline(mediaType: string): boolean {
   return INLINE.has(mediaType);

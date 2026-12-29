@@ -94,6 +94,11 @@ export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large
         alt=""
         decoding="async"
         loading="lazy"
+        onLoad={({currentTarget: img})=>{
+          // Keep the whole frame for panoramas, tall scans and wide receipts.
+          const ratio=img.naturalWidth/img.naturalHeight;
+          img.toggleAttribute("data-fit",kind==="image"&&(ratio>=2 || ratio<0.85));
+        }}
         onError={() => setFailed(true)}
         src={
           d.thumbnail

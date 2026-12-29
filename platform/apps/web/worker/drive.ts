@@ -262,7 +262,7 @@ export async function driveApi(
       const version = url.searchParams.get("v");
       if (version !== null && !idOk(version, "ver_")) return json({ error: "not_found" }, 404);
       const rendition=url.searchParams.get("rendition");
-      if (rendition!==null && (rendition!=="paper"&&rendition!=="mobile" || !version)) return json({error:"invalid"},400);
+      if (rendition!==null && (rendition!=="paper"&&rendition!=="mobile"&&rendition!=="photo" || !version)) return json({error:"invalid"},400);
       const r = await drive.content(c, seg[1], {
         ...(rendition?{rendition}:{}),
         versionId: version ?? undefined,

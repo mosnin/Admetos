@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
+import { StoredPhoto } from "./stored-photo";
 import { FilesWindow } from "./window";
 import { SymbolIcon, type Glyph } from "./symbol";
 import { usePhotoViewport } from "./photo-viewport";
@@ -102,7 +103,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
   const data = source.data;
   const status = source.status === "loading" ? "loading" : data ? photoStatus(image, data) : "unavailable";
   const item = status === "ready" && visible ? data?.item : undefined;
-  const [loaded, mark] = useState<{ key: string; width: number; height: number }>();
+  const [loaded, mark] = useState<{ key: string; width: number; height: number; converted?: boolean }>();
   const failed = loaded?.key === token && !loaded.width;
   const ready = !!item && loaded?.key === token && !failed;
   const unavailable = !["ready", "loading"].includes(status) || failed;
@@ -238,7 +239,10 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             <h2 dir="auto" title={item?.name}>
               {item?.name ?? (status === "loading" ? "Opening photo…" : "Photo")}
             </h2>
-            <span>{multiple ? position : ready ? loaded.width + " × " + loaded.height : "Image"}</span>
+            <span>
+              {multiple ? position : ready ? loaded.width + " × " + loaded.height : "Image"}
+              {ready && loaded.converted && (data?.mediaType === "image/tiff" ? " · First page" : " · Preview")}
+            </span>
           </div>
           <div className="files-photo-toolbar">
             <Control name="Zoom out" icon="zoomOut" run={() => viewport.zoom(view.zoom / 1.5)} disabled={!ready || view.zoom <= 1} />
@@ -261,13 +265,21 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
         </header>
         <div className="files-photo-stage" ref={viewport.stage} {...viewport.handlers} data-zoomed={ready && view.zoom > 1}>
           {item && !failed && (
-            <img
+            <StoredPhoto
               alt={item.name}
               key={token}
-              src={client.driveContentUrl(item.id, { version: image.version })}
+              item={{ ...item, mediaType: data?.mediaType }}
+              source={client.driveContentUrl(item.id, { version: image.version })}
               draggable={false}
-              onLoad={(e) => mark({ key: token, width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight })}
-              onError={() => mark({ key: token, ...empty })}
+              onLoad={(e) =>
+                mark({
+                  key: token,
+                  width: e.currentTarget.naturalWidth,
+                  height: e.currentTarget.naturalHeight,
+                  converted: !!e.currentTarget.dataset.converted,
+                })
+              }
+              unavailable={() => mark({ key: token, ...empty })}
               style={{
                 width: rect.width,
                 height: rect.height,

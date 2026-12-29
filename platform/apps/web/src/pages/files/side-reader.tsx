@@ -153,7 +153,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
             </div>
           ) : (
             <Suspense fallback={loading}>
-              <Preview item={{...file,textLocation:d.textLocation}} key={file.id + file.versionId} allowCopy={copy} />
+              <Preview photoFallback item={{...file,mediaType:found?.mediaType ?? file.mediaType,textLocation:d.textLocation}} key={file.id + file.versionId} allowCopy={copy} />
             </Suspense>
           )}
         </div>

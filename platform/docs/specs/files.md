@@ -86,7 +86,7 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 
 | Content | What opens inside Files | Main reader limit |
 | --- | --- | --- |
-| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding |
+| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding, plus an optional HEIC, AVIF and TIFF preview up to 24 MiB. |
 | Video and audio | Authenticated range playback, seek, speed, captions, transcript search, timed comments and private resume. Optional smaller video rendition. | Browser codecs. Data saver accepts up to 128 MiB and four minutes. |
 | PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
@@ -131,6 +131,8 @@ The browser reads the archive on your device. The same selection and private ext
 Select a smaller group if the archive contains links or special files. Files will not create links, devices or special files when extracting. For sparse files, non-UTF-8 names, multi-part gzip, unsupported metadata or an archive above the limits, use a compatible local application.
 
 ### Play photos
+
+If this browser can’t decode a HEIC, AVIF or TIFF image, a configured renderer can prepare a converted preview in the signed-in viewer, side panel and slideshow. It shows only the first image or TIFF page and may have less detail or different colors. The preview is limited to 4,096 pixels per side. Some HEIF layouts are unsupported. Download the original for all pages and full quality.
 
 Open a photo and choose **Slideshow** to play the photos in the current view, starting with this one. The show skips documents and uses just the photos already loaded. Open a photo by its link or by itself and choose **Expand** for the same zoom and rotation tools. The original stays unchanged.
 

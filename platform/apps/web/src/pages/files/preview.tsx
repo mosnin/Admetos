@@ -12,6 +12,7 @@ import type { Draft } from "./draft";
 import { displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
+import { StoredPhoto } from "./stored-photo";
 import { ExportPreview } from "./export-preview";
 import { useRendition } from "./rendition";
 import { PageText, useRecognizedPages } from "./recognized";
@@ -52,7 +53,7 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Picture({ src, name, item, personal, canReadText }: { src: string; name: string; item: DriveItem; personal:boolean;canReadText:boolean }) {
+function Picture({ src, name, item, personal, canReadText, convert }: { src: string; name: string; item: DriveItem; personal:boolean;canReadText:boolean; convert:boolean }) {
   const [params] = useSearchParams();
   const {area}=sourcePosition(params, personal ? item.versionId : undefined) ?? {};
   const [cited,highlight]=useState(!!area);
@@ -67,7 +68,7 @@ function Picture({ src, name, item, personal, canReadText }: { src: string; name
   useEffect(() => {
     if (review?.target?.region) {showText(false);setRotation(review.target.region.rotation);}
   }, [review?.target]);
-  const [natural, setNatural] = useState({ w: 0, h: 0 });
+  const [natural, setNatural] = useState({ w: 0, h: 0, converted: false });
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -86,12 +87,14 @@ function Picture({ src, name, item, personal, canReadText }: { src: string; name
         This browser can’t display the file. Download it to open on your device.
       </p>
     );
-  const media = { src, onError: () => setFailed(true), "aria-label": name };
+  const label = item.mediaType === "image/tiff" ? "First page preview" : "Converted preview";
   return (
     <div className="files-reader">
       <div className="files-reader-tools">
         {words && <Button size="sm" aria-pressed={plain} onClick={()=>{showText(!plain);mark(false);}}>{plain?"Image":"Read text"}</Button>}
         {(!plain||!words)&&<>
+        {!natural.w && <span role="status">Opening image…</span>}
+        {natural.converted && <span>{label}</span>}
         {natural.w > 0 && (
           <span className="tabular">
             {natural.w} × {natural.h}
@@ -112,12 +115,16 @@ function Picture({ src, name, item, personal, canReadText }: { src: string; name
           className="files-picture"
           onDoubleClick={() => !marking && setZoom(zoom === 1 ? 2 : 1)}
         >
-          <img
-            {...media}
+          <StoredPhoto
+            key={item.versionId ?? item.id}
+            source={src}
+            item={convert ? item : undefined}
+            unavailable={() => setFailed(true)}
+            aria-label={name}
             alt={name}
             draggable={false}
             style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
-            onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+            onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight, converted: !!e.currentTarget.dataset.converted })}
           />
           {area && cited && !rotation && !marking && !review?.target && <SourceRegion area={area}/>}
           <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
@@ -330,6 +337,7 @@ interface Props {
   folderToken?: string;
   workspace?: string | undefined;
   personal?: boolean;
+  photoFallback?: boolean;
   onFill?: () => void;
   onMarkup?: (page: number, turn: number) => void;
   refresh?: () => void;
@@ -341,7 +349,7 @@ interface Props {
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false }: Props) {
+function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false, photoFallback = personal }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -416,7 +424,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
-      <Picture canReadText={personal && !local && allowCopy} personal={personal} src={src} name={item.name} item={item} />
+      <Picture convert={!local && !folderToken && photoFallback} canReadText={personal && !local && allowCopy} personal={personal} src={src} name={item.name} item={item} />
     ) : (
       <Player
         item={item}

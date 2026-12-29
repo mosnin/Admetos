@@ -38,6 +38,17 @@ describe("format advice", () => {
     expect(previewAdvisory(input("movie.mp4", 500, "video/mp4"), usage)).toBeNull();
     expect(previewAdvisory(input("report.md"), usage)).toContain("4 MiB");
   });
+  it("describes optional photo conversion and its size limit", () => {
+    for (const ext of ["HEIF", "heic", "tif", "tiff", "avif"]) {
+      const file = input("picture." + ext, 24);
+      expect(family({ ...file, kind: "other" })).toBe("image");
+      expect(previewAdvisory(file, { ...usage, renderer: true })).toContain("first image");
+      expect(previewAdvisory(file, usage) ?? "").not.toContain("converted");
+      expect(previewAdvisory(input(file.name, 25), { ...usage, renderer: true }) ?? "").not.toContain("converted");
+    }
+    expect(fileSupport({ renderer: true }).image.preview).toContain("24 MiB");
+    expect(fileSupport().image.preview).toContain("browser codec");
+  });
   it("uses only fixed categories for failures", () => {
     expect(family({ kind: "other", name: "private.CustomType" })).toBe("other");
     expect(fileSupport({ renderer: true }).doc.output).toContain("PDF");

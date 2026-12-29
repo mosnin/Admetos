@@ -145,9 +145,12 @@ def mobile(directory, source):
     return result, "video/mp4"
 
 
-def poster(directory, source, ext):
-    """Render one inert, metadata-free image. Never emit a source frame as-is."""
-    require(source.stat().st_size <= 20 * MIB)
+def raster(directory, source, ext, *, photo=False):
+    """One re-encoded frame. Never pass source pixels or metadata through as-is."""
+    require(source.stat().st_size <= (24 if photo else 20) * MIB)
+    if photo:
+        require(ext in ("tiff", "avif", "heic"))
+    side = 4096 if photo else 512
     result = directory / "cover.webp"
     if ext in ("pdf", "docx", "xlsx", "pptx", "ods", "odt", "odp"):
         if ext != "pdf":
@@ -162,22 +165,29 @@ def poster(directory, source, ext):
     else:
         allowed = {"mp4": "mov", "mov": "mov", "webm": "matroska,webm",
                    "ogg": "ogg", "png": "png_pipe", "jpeg": "jpeg_pipe",
-                   "webp": "webp_pipe", "gif": "gif"}.get(ext)
+                   "webp": "webp_pipe", "gif": "gif", "heic": "mov",
+                   "avif": "mov", "tiff": "tiff_pipe"}.get(ext)
         require(allowed)
         details = json.loads(run(directory, ["ffprobe", "-v", "error",
             "-protocol_whitelist", "file", "-format_whitelist", allowed,
-            "-select_streams", "v:0", "-show_entries", "stream=width,height",
+            "-select_streams", "v:0", "-show_entries", "stream=width,height,codec_name:stream_group=type",
             "-of", "json", str(source)], 5))
         info = details["streams"][0]
-        require(0 < info["width"] * info["height"] <= 50_000_000)
+        require(0 < info["width"] <= 32768 and 0 < info["height"] <= 32768)
+        require(info["width"] * info["height"] <= 50_000_000)
+        if ext in ("tiff", "avif", "heic"):
+            require(info["codec_name"] == {"tiff": "tiff", "avif": "av1", "heic": "hevc"}[ext])
+            # Never misrepresent the first tile of a tiled HEIF as a whole image.
+            require(not details.get("stream_groups"))
     run(directory, ["ffmpeg", "-v", "error", "-nostdin", "-threads", "2",
         "-protocol_whitelist", "file", "-format_whitelist", allowed,
         "-i", str(source), "-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn",
         "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libwebp",
-        "-quality", "78", "-threads", "2", "-vf",
-        "scale=w='min(iw,512)':h='min(ih,512)':force_original_aspect_ratio=decrease,format=yuv420p",
+        "-quality", "88" if photo else "78", "-threads", "2", "-vf",
+        f"scale=w='min(iw,{side})':h='min(ih,{side})':force_original_aspect_ratio=decrease,format=yuv420p",
         str(result)], 12)
-    require(result.is_file() and not result.is_symlink() and result.stat().st_size <= 512 * 1024)
+    require(result.is_file() and not result.is_symlink() and
+            result.stat().st_size <= (8 * MIB if photo else 512 * 1024))
     with result.open("rb") as stream:
         header = stream.read(16)
     require(header[:4] == b"RIFF" and header[8:] == b"WEBPVP8 ")
@@ -340,8 +350,8 @@ class Handler(BaseHTTPRequestHandler):
                         remaining -= len(chunk)
                 if kind == "paper":
                     result, mime = paper(directory, source, self.headers.get("X-Files-Extension"))
-                elif kind == "poster":
-                    result, mime = poster(directory, source, self.headers.get("X-Files-Extension"))
+                elif kind in ("poster", "photo"):
+                    result, mime = raster(directory, source, self.headers.get("X-Files-Extension"), photo=kind == "photo")
                 elif kind == "mobile":
                     result, mime = mobile(directory, source)
                 elif kind == "searchable" and self.path == "/searchable":

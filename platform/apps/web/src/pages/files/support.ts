@@ -100,7 +100,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     image: legend(
       "Images",
       "PNG, JPEG, WEBP, GIF, AVIF, BMP, HEIC, TIFF",
-      "Zoom, rotate and play slideshows · browser codec required",
+      renderer ? "Zoom, rotate and play slideshows · HEIC, HEIF, AVIF and first-page TIFF fallback up to 24 MiB" : "Zoom, rotate and play slideshows · browser codec required",
       ocr ? "Recognize text from Details in supported images up to 20 MiB" : names,
       "Region comments",
     ),
@@ -170,7 +170,9 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
-  if (/^(avi|mkv|mov|flac|heic|tiff?|m4v)$/.test(extension(file.name)))
+  if (usage.renderer && file.size <= 24 * MiB && reader === "image" && /^(heic|heif|avif|tiff?)$/.test(extension(file.name)))
+    return "A converted preview may be available on this device. Only the first image is converted.";
+  if (/^(avi|mkv|mov|flac|heic|heif|tiff?|m4v)$/.test(extension(file.name)))
     return "Playback or display depends on this device. Download if needed.";
   return null;
 }

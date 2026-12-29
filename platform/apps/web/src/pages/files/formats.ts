@@ -57,7 +57,7 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   if (mime === "application/x-age") return {kind:"other",reader:"download",label:"Encrypted"};
   if (mime === "image/svg+xml" || ext === "svg") return typed("code", "code", "SVG");
   if (mime === "application/pdf" || ext === "pdf") return { kind: "pdf", reader: "pdf", label: "PDF" };
-  if (mime.startsWith("image/") || /^(png|jpe?g|webp|gif|avif|bmp|ico|heic|tiff?)$/.test(ext) || file.kind === "image")
+  if (mime.startsWith("image/") || /^(png|jpe?g|webp|gif|avif|bmp|ico|heic|heif|tiff?)$/.test(ext) || file.kind === "image")
     return typed("image", "image", "Image");
   if (mime.startsWith("audio/") || /^(mp3|wav|m4a|aac|opus|ogg|flac|weba)$/.test(ext)) return typed("audio", "audio", "Audio");
   if (mime.startsWith("video/") || /^(mp4|webm|mov|avi|m4v|mkv|ogv)$/.test(ext)) return typed("video", "video", "Video");

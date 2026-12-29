@@ -1,6 +1,6 @@
 import type { FilesCommand, ReaderReplies, Rendition } from "@admetos/contracts";
 import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
-import { THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover } from "./preview.js";
+import { PHOTO_MAX_BYTES, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover, validatePhoto } from "./preview.js";
 import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
 
@@ -13,7 +13,9 @@ const reserve = 256 * MiB;
 const lifetime = 6 * 3600000;
 const unavailable = (): Status => ({ state: "unavailable" });
 const denied = () => new DriveError("not_found", "Preview unavailable");
-const mime = (format: Rendition) => (format === "paper" ? "application/pdf" : "video/mp4");
+const mime = (format: Rendition) => ({ paper: "application/pdf", mobile: "video/mp4", photo: "image/webp" })[format];
+const outputLimit = (format: Rendition | "poster") =>
+  format === "poster" ? THUMBNAIL_MAX_BYTES : format === "photo" ? PHOTO_MAX_BYTES : maxOutput;
 const extensions = /^(docx|pptx|xlsx|odt|odp|ods|doc|xls|ppt|rtf)$/;
 export interface Renderer {
   poster?(body: ReadableStream<Uint8Array>, bytes: number, extension: string): Promise<Uint8Array | null>;
@@ -39,7 +41,7 @@ export function privateRenderer(binding: Pick<Fetcher, "fetch">): Renderer {
       !response.body ||
       !Number.isInteger(size) ||
       size < 12 ||
-      size > (format === "poster" ? THUMBNAIL_MAX_BYTES : maxOutput) ||
+      size > outputLimit(format) ||
       response.headers.get("content-type") !== (format === "poster" ? THUMBNAIL_TYPE : mime(format))
     ) {
       await response.body?.cancel();
@@ -86,8 +88,16 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
     .first<{ bytes: number; object_key: string; media_type: string }>();
   if (!v) throw denied();
   const paper = a.format === "paper";
-  const ext = paper ? (item.file.name.split(".").at(-1) ?? "").toLowerCase() : "video";
-  if (paper ? !extensions.test(ext) || v.bytes > 24 * MiB : !v.media_type.startsWith("video/") || v.bytes > 128 * MiB) return unavailable();
+  const photo = a.format === "photo";
+  // Derive the photo codec from the saved revision, never a renamed extension.
+  let ext = "video";
+  if (paper) {
+    ext = (item.file.name.split(".").at(-1) ?? "").toLowerCase();
+    if (!extensions.test(ext) || v.bytes > 24 * MiB) return unavailable();
+  } else if (photo) {
+    if (!/^image\/(heic|tiff|avif)$/.test(v.media_type) || v.bytes > 24 * MiB) return unavailable();
+    ext = v.media_type.slice(6);
+  } else if (!v.media_type.startsWith("video/") || v.bytes > 128 * MiB) return unavailable();
   const state = async (): Promise<Status> => {
     const row = await d.db
       .prepare("SELECT bytes FROM files_rendition WHERE version_id=? AND org_id=? AND format=? AND expires_at>?")
@@ -124,8 +134,8 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
     if (!object) throw denied();
     const converted = await d.renderer.convert(object.body, v.bytes, a.format, ext);
     const header = new TextDecoder().decode(converted.subarray(0, 9));
-    if (converted.length < 12 || converted.length > maxOutput || !(paper ? header.startsWith("%PDF-") : header.slice(4, 8) === "ftyp"))
-      throw new Error("Unexpected file type");
+    const valid = photo ? validatePhoto(converted) : paper ? header.startsWith("%PDF-") : header.slice(4, 8) === "ftyp";
+    if (converted.length < 12 || converted.length > outputLimit(a.format) || !valid) throw new Error("Unexpected file type");
     if (!(await visibleItem(d, p, a.id))?.file) throw denied();
     await enforce(d, p, p.orgId, a.id, ["download"]);
     await d.blobs.put(key, converted, mime(a.format));

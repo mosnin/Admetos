@@ -23,7 +23,7 @@ const worker = createServer((req, res) => {
     req.method !== "POST" ||
     !["/render", "/text", "/searchable", "/visual", "/objects", "/transcribe"].includes(url) ||
     !/^[a-z0-9]{0,10}$/.test(ext) ||
-    !["", "paper", "mobile", "poster"].includes(format) ||
+    !["", "paper", "mobile", "poster", "photo"].includes(format) ||
     !/^[a-z-]+\/[a-z0-9.+-]+$/.test(type)
   ) {
     res.writeHead(400).end();
@@ -61,7 +61,7 @@ const worker = createServer((req, res) => {
     const mime =
       url === "/transcribe" || url === "/objects" || url === "/visual"
         ? "application/json"
-        : format === "poster"
+        : format === "poster" || format === "photo"
           ? "image/webp"
           : url === "/text"
             ? "text/plain"

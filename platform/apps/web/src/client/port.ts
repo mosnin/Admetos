@@ -56,7 +56,7 @@ export type FilePushAction = {actor:FilesActor} & (
 export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";
 export type PreferenceAction = FilePreferenceAction;
 export type BulkInput = { op: "trash" | "restore" | "move"; files: string[]; folder?: string | null };
-export type ContentOptions = { offline?:boolean;rendition?:"paper"|"mobile"; folderToken?: string; version?: string; download?: boolean };
+export type ContentOptions = { offline?:boolean;rendition?:import("@admetos/contracts").Rendition; folderToken?: string; version?: string; download?: boolean };
 export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal; range?: { offset:number; length:number; total:number } };
 
 export interface DriveAt {
