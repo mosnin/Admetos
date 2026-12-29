@@ -240,3 +240,169 @@ it('accepts only aggregate reader usage and outcomes, emits operator warnings an
     )
   db.close()
 })
+
+it('returns only the closed range to the trusted binding, rechecks stored receipts and excludes changed rows', async () => {
+  const db = new Database(':memory:')
+  for (const name of ['0001_poggle_windows', '0002_poggle_receipts'])
+    db.exec(readFileSync(new URL('../telemetry/' + name + '.sql', import.meta.url), 'utf8'))
+  const env = { METRICS: d1(db) } as Env
+  const org = 'org_history',
+    now = Date.now(),
+    end = Math.floor(now / 60000) * 60000
+  const emit = async (index: number, owner = org) =>
+    ingest(
+      env,
+      {
+        org: owner,
+        start: end - index * 60000,
+        id: crypto.randomUUID().replaceAll('-', ''),
+        bins: [],
+        signals: { passed: 1 },
+      },
+      now,
+    )
+  await emit(61)
+  const earliest = await emit(60)
+  const last = await emit(1)
+  await emit(0)
+  await emit(2, 'org_unrelated')
+  const view = await monitor(env, org, 60, now, end)
+  expect(view).toMatchObject({ since: end - 60 * 60000, windows: 2, fetched: 2, signals: { passed: 2 } })
+  expect(view.receiptList).toMatchObject({ end, truncated: false })
+  expect(view.receiptList!.rows.map(([t, k]) => [t, k])).toEqual([
+    [end - 60000, last.digest],
+    [end - 3600000, earliest.digest],
+  ])
+  const legacy = await monitor(env, org, 60, now)
+  expect(legacy.windows).toBe(3)
+  expect(legacy).not.toHaveProperty('receiptList')
+  expect(JSON.stringify(view)).not.toContain(org)
+  expect(JSON.stringify(view)).not.toContain(last.id)
+  await expect(monitor(env, org, 60, now, end + 60000)).rejects.toThrow('invalid_range')
+  await expect(monitor(env, org, 60, now, end - 180000)).rejects.toThrow('invalid_range')
+  // Simulate a restore from a different snapshot in the isolated database.
+  db.prepare(
+    "UPDATE poggle_worker_windows SET payload=json_set(payload,'$.signals.passed',47) WHERE digest=?",
+  ).run(last.digest)
+  const restored = await monitor(env, org, 60, now, end)
+  expect(restored).toMatchObject({ windows: 1, fetched: 2, signals: { passed: 1 } })
+  expect(restored.receiptList!.rows[0]![1]).toBeNull()
+  expect(restored.warnings.join(' ')).toContain('excluded from the totals')
+  expect((await monitor(env, 'org_unrelated', 60, now, end)).signals).toEqual({ passed: 1 })
+  db.close()
+})
+
+it('checks a complete day with bounded keyset reads and the same cost as the standard chart', async () => {
+  const db = new Database(':memory:')
+  try {
+    for (const name of ['0001_poggle_windows', '0002_poggle_receipts'])
+      db.exec(readFileSync(new URL('../telemetry/' + name + '.sql', import.meta.url), 'utf8'))
+    const store = d1(db)
+    let reads = 0
+    const env = {
+      METRICS: {
+        prepare(sql: string) {
+          if (sql.startsWith('SELECT')) reads++
+          return store.prepare(sql)
+        },
+      },
+    } as unknown as Env
+    const now = Date.now(),
+      end = Math.floor(now / 60000) * 60000,
+      org = 'org_day'
+    const shape = Array.from({ length: 25 }, (_, i) => ({
+      channel: ['agent', 'browser', 'product', 'system', 'mcp'][i % 5]!,
+      operation: ['plan', 'read', 'review', 'dispatch', 'verify'][Math.floor(i / 5)]!,
+      calls: 10000,
+      denied: 1,
+      conflicts: 2,
+      errors: 1,
+      replays: 30,
+      elapsed: 1000000,
+      peak: 100,
+      histogram: [0, 0, 10000, 0, 0, 0, 0, 0, 0, 0],
+    }))
+    for (let i = 0; i <= 1441; i++) {
+      await ingest(
+        env,
+        {
+          org,
+          start: end - i * 60000,
+          id: crypto.randomUUID().replaceAll('-', ''),
+          bins: shape,
+          signals: { planned: 5, claims: 11, passed: 8, tokens: 30000000 },
+        },
+        now,
+      )
+    }
+    reads = 0
+    const t = performance.now()
+    const report = await monitor(env, org, 1440, now, end)
+    const ms = Math.round(performance.now() - t)
+    const pages = reads
+    const list = report.receiptList!
+    const bytes = JSON.stringify(list).length
+    expect(report.windows).toBe(1440)
+    expect(report.signals.tokens).toBe(43200000000)
+    expect(report.summary.calls).toBe(360000000)
+    expect(report.summary.errors).toBe(36000)
+    expect(new Set(list.rows.map((row) => row[0])).size).toBe(1440)
+    expect(list.rows.every((row, i) => row[0] === end - (i + 1) * 60000 && row[1]?.length === 43)).toBe(
+      true,
+    )
+    expect(list.truncated).toBe(false)
+    expect(bytes).toBeLessThan(128 * 1024)
+    expect(pages).toBeLessThanOrEqual(16)
+    reads = 0
+    await monitor(env, org, 1440, now)
+    expect(pages).toBeLessThanOrEqual(reads)
+    if (process.env.POGGLE_METRICS_BENCH)
+      console.log(
+        JSON.stringify({
+          synthetic: true,
+          minutes: list.rows.length,
+          operations: report.summary.calls,
+          pages,
+          bytes,
+          localMs: ms,
+        }),
+      )
+  } finally {
+    db.close()
+  }
+}, 30000)
+
+it('detects an incomplete period and never returns rounded signal counters', async () => {
+  const db = new Database(':memory:')
+  try {
+    for (const name of ['0001_poggle_windows', '0002_poggle_receipts'])
+      db.exec(readFileSync(new URL('../telemetry/' + name + '.sql', import.meta.url), 'utf8'))
+    const env = { METRICS: d1(db) } as Env
+    const now = Date.now(),
+      end = Math.floor(now / 60000) * 60000
+    const emit = async (org: string, tokens: number) =>
+      ingest(
+        env,
+        {
+          org,
+          start: end - 60000,
+          id: crypto.randomUUID().replaceAll('-', ''),
+          bins: [],
+          signals: { tokens },
+        },
+        now,
+      )
+    for (let i = 0; i < 2000; i++) await emit('org_full', 1)
+    expect((await monitor(env, 'org_full', 60, now, end)).receiptList?.truncated).toBe(false)
+    await emit('org_full', 1)
+    const partial = await monitor(env, 'org_full', 60, now, end)
+    expect(partial.receiptList?.truncated).toBe(true)
+    expect(partial.windows).toBe(2000)
+    for (let i = 0; i < 90; i++) await emit('org_large', 1e14)
+    expect((await monitor(env, 'org_large', 60, now, end)).signals.tokens).toBe(9e15)
+    await emit('org_large', 1e14)
+    await expect(monitor(env, 'org_large', 60, now, end)).rejects.toThrow('aggregate_overflow')
+  } finally {
+    db.close()
+  }
+}, 30000)

@@ -68,6 +68,12 @@ For a project runner, open Poggle Settings → Agent setup, select Admetos team 
 
 The local integration test uses isolated identities, a real Accounts consent flow, the shared-path router, the gateway, in-memory approval state, the packaged Node client and the compiled Poggle Worker. It checks a read batch, a submitted assignment, preflight with the public key, a verify call held under the two-approver floor, read-only status before and after the votes, and revocation. It cannot confirm a live installation.
 
+### Receipt history
+
+An owner or administrator can request a comparison through the private binding for a fixed closed UTC range. One paged read verifies the stored frames and produces both the chart and a short list of digests. The public Worker compares the list to the workspace queue and strips it before returning a summary. It signs only a fresh comparison from the workspace. During rollout, upgrade this receiver first. Old calls without a closed end retain their response shape.
+
+Run `POGGLE_METRICS_BENCH=1 pnpm exec vitest run test/metrics.test.ts` for 1,440 stored minutes, a page budget and the transfer bound. With the compiled Poggle Worker and the local Accounts fixture, set `POGGLE_METRICS_E2E=1` on the integrated worker test to rehearse a restore. Use a disposable database. Keep the original records for investigation when the views disagree. Never repair a discrepancy by writing a replacement receipt. A partial period, an unsafe aggregate or missing store cannot establish agreement.
+
 ### Poggle incident monitoring
 
 Deploy this receiver first. It accepts five additional integer counters for open, acknowledgement, recovery, resolution and disabling a rule with a live incident. No schema migration is needed. The public Worker computes each transition from its closed UTC minutes or indexed workspace state, irrespective of a transient receiver failure. Rules, incident IDs, reviewers, dispositions and workspace payloads stay in the originating object.

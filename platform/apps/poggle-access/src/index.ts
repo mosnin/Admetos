@@ -158,12 +158,12 @@ export class PoggleAccess extends WorkerEntrypoint<Env> {
       return result
     })
   }
-  async monitor(auth: Credential, minutes: number, org?: string) {
+  async monitor(auth: Credential, minutes: number, org?: string, closedEnd?: number) {
     return safe(async () => {
       const user = await identity(this.env, auth)
       allow(user.actor.role === 'owner' || user.actor.role === 'admin', 403, 'manager_required')
       allow(org === undefined || org === user.actor.org, 409, 'workspace_changed')
-      return monitor(this.env, user.actor.org, minutes)
+      return monitor(this.env, user.actor.org, minutes, Date.now(), closedEnd)
     })
   }
 }

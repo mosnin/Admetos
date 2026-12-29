@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { allow, hash, type Env, validId } from './shared.js'
 export const bounds = [25, 50, 100, 250, 500, 1000, 2500, 5000, 15000, 60000]
 export type Counters = {
@@ -127,8 +128,15 @@ function cleanSignals(signals?: Signals): Signals | undefined {
   )
   return Object.fromEntries(keys.map((k) => [k, signals[k]!]))
 }
+// Stop before a very large period can lose precision in JSON. The workspace
+// still has current pressure and can inspect a shorter period.
+function exactSum(a: number, b: number) {
+  const sum = a + b
+  allow(Number.isSafeInteger(sum), 503, 'aggregate_overflow')
+  return sum
+}
 function addSignals(target: Signals, src: Signals) {
-  for (const key of Object.keys(src)) target[key] = (target[key] || 0) + src[key]!
+  for (const key of Object.keys(src)) target[key] = exactSum(target[key] || 0, src[key]!)
 }
 function clean(b: Bin) {
   allow(channels.includes(b.channel) && operations.includes(b.operation), 400, 'invalid_dimensions')
@@ -229,7 +237,8 @@ function empty(): Counters {
   }
 }
 function add(dst: Counters, b: Counters) {
-  for (const k of ['calls', 'denied', 'conflicts', 'errors', 'replays', 'elapsed'] as const) dst[k] += b[k]
+  for (const k of ['calls', 'denied', 'conflicts', 'errors', 'replays', 'elapsed'] as const)
+    dst[k] = exactSum(dst[k], b[k])
   dst.peak = Math.max(dst.peak, b.peak)
   b.histogram.forEach((n, i) => {
     dst.histogram[i] = dst.histogram[i]! + n
@@ -241,10 +250,29 @@ function stats(b: Counters) {
   const p95 = b.calls ? (bounds.find((_, i) => (sum += histogram[i]!) >= b.calls * 0.95) ?? null) : null
   return { ...rest, average: b.calls ? Math.round(elapsed / b.calls) : null, p95UpperMs: p95 }
 }
-export async function monitor(env: Env, org: string, minutes: number, now = Date.now()) {
+// Closed-range reads are requested by the current workspace Worker only.
+// Older callers retain their original response. Keep all per-minute digests
+// inside this service binding. No second data query or polling loop is needed.
+export async function monitor(
+  env: Env,
+  org: string,
+  minutes: number,
+  now = Date.now(),
+  closedEnd?: number,
+) {
   allow([60, 360, 1440].includes(minutes), 400, 'invalid_range')
   const key = await partition(org)
-  const since = Math.floor(now / 60000) * 60000 - minutes * 60000
+  const latest = Math.floor(now / 60000) * 60000
+  const end = closedEnd ?? latest
+  allow(
+    Number.isSafeInteger(end) && end % 60000 === 0 && end <= latest && end >= latest - 120000,
+    400,
+    'invalid_range',
+  )
+  const since = end - minutes * 60000
+  const receiptRows: [number, string | null, number][] = []
+  let damaged = 0,
+    truncated = false
   const summary = empty(),
     channels: Record<string, Counters> = {},
     operations: Record<string, Counters> = {},
@@ -260,25 +288,41 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
   // Read bounded pages in the period index's order. Include rowid so
   // two independent receipts in the same minute cannot hide one another.
   const page = 96
-  let before = now + 60000,
+  let before = closedEnd === undefined ? now + 60000 : end - 1,
     rowid = Number.MAX_SAFE_INTEGER,
     total = 0
   while (total < 2000) {
-    const limit = Math.min(page, 2000 - total)
+    // Request one extra slot on the last page so an exact fit is conclusive.
+    const limit = Math.min(page, 2001 - total)
     const res = await env.METRICS.prepare(
-      `SELECT rowid AS seq,start_ms,received,payload FROM poggle_worker_windows
+      `SELECT rowid AS seq,start_ms,received,payload,digest FROM poggle_worker_windows
      WHERE partition=? AND start_ms>=? AND (start_ms,rowid)<(?,?)
      ORDER BY start_ms DESC,rowid DESC LIMIT ?`,
     )
       .bind(key, since, before, rowid, limit)
-      .all<{ seq: number; start_ms: number; received: number; payload: string }>()
+      .all<{ seq: number; start_ms: number; received: number; payload: string; digest: string }>()
     for (const r of res.results) {
+      if (total === 2000) {
+        truncated = true
+        break
+      }
       total++
       before = r.start_ms
       rowid = r.seq
+      // Recheck the exact retained bytes, tenant partition and time. Discard
+      // a changed row before it can affect the counters or a rule preview.
+      const frame = JSON.parse(r.payload) as Frame
+      const actual = createHash('sha256')
+        .update(key + '\n' + r.payload)
+        .digest('base64url')
+      const intact = actual === r.digest && frame?.start === r.start_ms
+      if (closedEnd !== undefined) receiptRows.push([r.start_ms, intact ? actual : null, r.received * 1000])
+      if (!intact) {
+        damaged++
+        continue
+      }
       lastReceipt = Math.max(lastReceipt, r.received * 1000)
       const time = String(Math.floor(r.start_ms / (group * 60000)) * group * 60000)
-      const frame = JSON.parse(r.payload) as Frame
       if (frame.signals) {
         addSignals(signals, frame.signals)
         addSignals((byTime[time] ??= {}), frame.signals)
@@ -305,7 +349,8 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
   if ((stats(summary).p95UpperMs ?? 0) > 1000) warnings.push('The p95 latency bucket is above one second.')
   if (summary.denied >= 10 && summary.denied >= summary.calls * 0.1)
     warnings.push('Check the permissions of connected clients.')
-  if (total >= 2000) warnings.push('Showing the 2,000 most recent snapshots.')
+  if (damaged) warnings.push('Some retained windows failed verification and were excluded from the totals.')
+  if (truncated) warnings.push('Showing the 2,000 most recent snapshots.')
   if (signals.mismatch) warnings.push('An independent reproduction disagreed with a submitted result.')
   if (signals.builtinsBlocked)
     warnings.push('A built-in step stopped. Review the workflow inputs and verification results.')
@@ -333,7 +378,10 @@ export async function monitor(env: Env, org: string, minutes: number, now = Date
     channels: map(channels),
     operations: map(operations),
     signals,
-    windows: total,
+    windows: total - damaged,
+    ...(closedEnd === undefined
+      ? {}
+      : { receiptList: { end, rows: receiptRows, truncated }, fetched: total }),
     series: map(history)
       .reverse()
       .map((x) => ({

@@ -249,11 +249,32 @@ it.skipIf(!project)(
         let report
         for (;;) {
           report = await monitor()
-          if (report.signals?.planned === 1 && report.queue.lastDigest) break
+          if (
+            report.signals?.planned === 1 &&
+            report.queue.lastDigest &&
+            report.collection?.status === 'matched'
+          )
+            break
           if (Date.now() > deadline) throw Error('Did not receive a verified v2 acknowledgement')
           await new Promise((resolve) => setTimeout(resolve, 3000))
         }
         expect(report.operations.some((x: { name: string }) => x.name === 'plan')).toBe(true)
+        expect(report.collection).toMatchObject({
+          schema: 'poggle.collection/1',
+          minutes: 60,
+          status: 'matched',
+          outstanding: 0,
+          discrepancies: 0,
+        })
+        expect(report.collection.counts.matched).toBe(report.windows)
+        expect(report.collection.counts.matched + report.collection.counts.unobserved).toBe(60)
+        expect(report.collection.end).toBe(report.since + 60 * 60000)
+        expect(report).not.toHaveProperty('receiptList')
+        expect(report.queue).not.toHaveProperty('receiptList')
+        expect(JSON.stringify(report.collection)).not.toContain(report.queue.lastDigest)
+        const full = await monitor('minutes=1440')
+        expect(full.collection.minutes).toBe(1440)
+        expect(full.collection.counts.matched).toBeGreaterThanOrEqual(1)
         const stored = await (
           await database('METRICS')
         )
@@ -263,6 +284,45 @@ it.skipIf(!project)(
         expect(JSON.parse(stored)).toMatchObject({ version: 2, signals: { planned: 1 } })
         expect(stored).not.toContain('Private acceptance activity')
         expect(stored).not.toContain(team.id)
+        const cli = pathToFileURL(resolve(project!, 'generated/site/skills/poggle/scripts/poggle.mjs')).href
+        const { verifyCollection } = await import(/* @vite-ignore */ cli)
+        const expected = { end: report.collection.end, minutes: 60 }
+        const authority = (await command('proof.key')).body.data
+        const check = async () => {
+          const copied = await api.post('/api/v1/monitor/export', expected, null, team.id, headers)
+          expect(copied.status).toBe(200)
+          expect(JSON.stringify(copied.body.data)).not.toContain(team.id)
+          return verifyCollection(copied.body.data, {
+            ...expected,
+            pin: authority.keys[0].kid,
+            release: authority.version,
+          })
+        }
+        expect(await check()).toMatchObject({
+          status: 'matched',
+          historical: true,
+          matched: report.windows,
+        })
+        // Rehearse an incomplete restore in this test's in-memory D1. A
+        // changed retained value must never become a verified aggregate.
+        const control = await database('METRICS')
+        const update = async (payload: string) =>
+          control
+            .prepare('UPDATE poggle_worker_windows SET payload=? WHERE digest=?')
+            .bind(payload, report.queue.lastDigest)
+            .run()
+        try {
+          const copy = JSON.parse(stored)
+          copy.signals.planned = 999
+          await update(JSON.stringify(copy))
+          const mismatch = await monitor()
+          expect(mismatch.collection).toMatchObject({ status: 'review', counts: { invalid: 1 } })
+          expect(mismatch.signals.planned).toBeUndefined()
+          expect(await check()).toMatchObject({ status: 'review', historical: true, review: 1 })
+        } finally {
+          await update(stored)
+        }
+        expect(await check()).toMatchObject({ status: 'matched' })
       }
       const grant = await api.post(
         '/api/v1/grants',
