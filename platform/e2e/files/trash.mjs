@@ -77,19 +77,35 @@ try {
   assert.ok(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1));
   await shot("phone");
   await trash(later);
+  const confirmed = page.waitForResponse((res) => res.url().endsWith("/actions") && res.request().postDataJSON()?.op === "trashConfirm");
   await click(dialog, "Delete forever");
-  await progress.getByText("Deleting " + (total + 16) + " items", { exact: true }).waitFor();
+  const receipt = await confirmed;
+  assert.equal(receipt.ok(), true);
+  const job = receipt.request().postDataJSON().id;
+  // A previous receipt can have the same count. Wait for this refresh.
+  await dialog.waitFor({ state: "hidden" });
+  await page.getByText("Added after review " + tag, { exact: true }).first().waitFor();
+  await progress
+    .getByRole("status")
+    .getByText(new RegExp("^Delet(ing|ed) " + (total + 16) + " items$"))
+    .waitFor();
   await page.reload();
-  await progress.getByText("Deleting " + (total + 16) + " items", { exact: true }).waitFor();
+  await progress
+    .getByRole("status")
+    .getByText(new RegExp("^Delet(ing|ed) " + (total + 16) + " items$"))
+    .waitFor();
   await shot("progress");
   assert.ok(await progress.evaluate((d) => d.scrollWidth <= d.clientWidth + 1));
-  await progress.getByText("Deleted " + (total + 16) + " items", { exact: true }).waitFor({ timeout: 40000 });
+  await progress
+    .getByRole("status")
+    .getByText("Deleted " + (total + 16) + " items", { exact: true })
+    .waitFor({ timeout: 40000 });
   assert.deepEqual(
     (await list()).items.map((i) => i.id),
     [later.id],
   );
   const marks = await client.post("/actions", { op: "trashProgress", space: "private" });
-  assert.ok(marks.some((m) => m.remaining === 0 && m.roots === total + 1 && m.files === 15));
+  assert.ok(marks.some((m) => m.id === job && m.remaining === 0 && m.roots === total + 1 && m.files === 15));
   assert.equal((await client.get("/usage")).bytes, before.bytes);
   await restore(later);
   assert.deepEqual(errors, []);

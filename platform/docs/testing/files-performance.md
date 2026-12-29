@@ -112,3 +112,32 @@ counter. Neither measures actual billable bytes. Counters omit other
 Workers' database operations and the SQL inside a processor. No object
 keys, credentials or content are captured. Never point the fixture at
 a deployed account.
+
+## Emptying a large Trash
+
+Run the database test from `platform` with
+`FILES_TEST_TRASH_SCALE=1 pnpm --filter @admetos/drive exec vitest run test/delete-queue.test.ts --reporter=verbose --silent=false`.
+It generates 100,000 synthetic one-byte records and versions in SQLite.
+Three quarters are independent Trash entries, and the rest belong to a
+trashed folder. The queue uses the same accounting, deletion, audit,
+outbox and search logic as the Worker. The test replaces R2 with the
+in-memory store. It verifies a zero final balance, a drained cleanup
+queue and exactly 100,000 file events and audit records.
+
+One run on December 29, 2026 with migrations through 0069 measured 452 ms
+for review and 669 ms for confirmation, including the first cleanup group.
+Draining the queue in a tight loop took 24.36 seconds. The initial request
+and subsequent groups made 783 calls to the object store adapter. The
+median subsequent group took 22 ms and the 95th percentile took 62 ms.
+The test excludes network round trips, object transfer, asynchronous
+scheduling, and event delivery. In the deployed service, scheduled work,
+the Worker's background lifetime and a visible progress panel advance the
+queue in bounded groups. The local result cannot predict completion time
+for a deployed account.
+
+Use `FILES_TEST_SELECTION=large` with the browser suite to exercise a
+second path through local workerd, D1 and R2. It creates 104 top-level
+Trash entries and 15 files in a synthetic private space, cancels a review,
+restores and re-trashes one item, and confirms a fresh review. The test
+checks progress after reload, exact usage, and survival of a new entry
+added after the review was displayed.

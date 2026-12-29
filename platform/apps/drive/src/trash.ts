@@ -132,7 +132,7 @@ async function status(d: Drive, p: Person, scope: Scope, id?: string) {
   return result[1]!.results.map(progress);
 }
 
-async function advance(d: Drive, p: Person, scope: Scope, id: string) {
+async function advance(d: Drive, p: Person, scope: Scope, id: string, continuing = false) {
   // An already authorized queue also runs during scheduled cleanup, even
   // when every tab is closed. A visible progress panel can help it along.
   const now = d.now();
@@ -148,20 +148,40 @@ async function advance(d: Drive, p: Person, scope: Scope, id: string) {
         .bind(now + 30000, id, p.orgId, p.userId, scope.space, now),
     ])
     .catch(translated);
-  if (result[1]!.meta.changes === 1) {
+  const ownsLease = result[1]!.meta.changes === 1;
+  const release = () =>
+    d.db
+      .prepare("UPDATE files_trash_job SET lease_until=? WHERE id=? AND lease_until=?")
+      .bind(d.now() + 1200, id, now + 30000)
+      .run();
+  if (ownsLease) {
     try {
-      await drainDeletions(d, id);
+      await drainDeletions(d, id, continuing);
     } catch {
       /* The queue survives a failed cleanup. Progress below is the durable count. */
-    } finally {
-      await d.db
-        .prepare("UPDATE files_trash_job SET lease_until=? WHERE id=? AND lease_until=?")
-        .bind(d.now() + 1200, id, now + 30000)
-        .run();
     }
   }
   const [out] = await status(d, p, scope, id);
   if (!out) throw stale();
+  if (ownsLease) {
+    if (out.remaining > 0 && d.defer) {
+      // Do useful work after returning the first receipt. Leave room before
+      // the Worker and lease deadlines. A termination simply frees the queue
+      // for the next scheduled pass once this short lease expires.
+      const background = async () => {
+        try {
+          for (let i = 0; i < 8 && d.now() < now + 20000; i++) {
+            const left = await d.db.prepare("SELECT 1 FROM file_deletion WHERE batch_id=? LIMIT 1").bind(id).first();
+            if (!left) break;
+            await drainDeletions(d, id, true);
+          }
+        } finally {
+          await release();
+        }
+      };
+      d.defer(background());
+    } else await release();
+  }
   return out;
 }
 
@@ -208,6 +228,6 @@ export async function handleTrash(d: Drive, p: Person, a: TrashCommand): Promise
     case "trashProgress":
       return status(d, p, scope);
     case "trashContinue":
-      return advance(d, p, scope, a.id);
+      return advance(d, p, scope, a.id, true);
   }
 }

@@ -147,6 +147,23 @@ describe("Empty Trash in one space", () => {
     await sweep(d);
     expect(raw.prepare("SELECT count(*) n FROM files_trash_job").get()?.n).toBe(0);
   });
+  it("uses the Worker's background lifetime to progress after the tab closes", async () => {
+    const { d, raw, file, review, confirm, status, usageRow } = setup();
+    const dir = await createFolder(d, owner, { name: "Review", parentId: null });
+    for (let i = 0; i < 16; i++) await file("Record " + i, dir.id);
+    await trash(d, owner, dir.id);
+    const deferred: Promise<unknown>[] = [];
+    d.defer = (work) => {
+      deferred.push(work);
+    };
+    const receipt = await confirm(await review());
+    expect(receipt.remaining).toBe(5);
+    expect(deferred).toHaveLength(1);
+    await Promise.all(deferred);
+    expect(await status()).toEqual([{ ...receipt, remaining: 0 }]);
+    expect(usageRow()?.used_bytes).toBe(0);
+    expect(raw.prepare("SELECT * FROM file_deletion").all()).toEqual([]);
+  });
   it("keeps physical cleanup retryable after a lost object-storage response", async () => {
     const { d, file, review, confirm, blobs, raw, usageRow } = setup();
     const a = await file("old");

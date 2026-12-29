@@ -1,3 +1,4 @@
+import { takeFiles, takeFolders } from "./delete-queue.js";
 import { currentActor } from "./current.js";
 import { beginProduct, publishProduct } from "./products.js";
 import { pageAccess,type PageAccess } from "./page-access.js";
@@ -4305,31 +4306,15 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
 
 /** Bounded per invocation, including when a single folder holds thousands of
  * versions. Folder foreign keys are respected by removing empty leaves first. */
-export async function drainDeletions(d: Drive, batch?: string): Promise<number> {
-  const filter = batch ? " AND q.batch_id=?" : "";
-  const args = batch ? [batch] : [];
-  const queued = await d.db.prepare(`SELECT f.*,q.user_id AS erased_by FROM file_deletion q JOIN file f ON f.id=q.target_id
-    WHERE f.trashed_at IS NOT NULL${filter} ORDER BY q.requested_at, f.id LIMIT ${batch ? 12 : 32}`).bind(...args).all<FileRow & { erased_by: string }>();
-  for (const file of queued.results) {
-    try { await purgeFile(d,file,{type:"user",id:file.erased_by},"purged"); }
-    catch(error) {
-      // Another worker can finish an already queued deletion between the
-      // SELECT and its guarded write. Do not stop the rest of the sweep.
-      if(!(error instanceof DriveError && error.code==="conflict"))throw error;
-    }
+export async function drainDeletions(d: Drive, batch?: string, continuing=false): Promise<number> {
+  const initial=!!batch&&!continuing;
+  const page=await takeFiles(d,batch,initial?12:128);
+  await releaseObjects(d,page.objects);
+  for(const [org,ids] of page.ids)await removeSearch(d,org,ids);
+  for(let layer=0;layer<8;layer++){
+    if(!await takeFolders(d,batch,initial?24:128))break;
   }
-  for (let i = 0; i < 8; i++) {
-    const empty = "trashed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file WHERE folder_id=folder.id) AND NOT EXISTS (SELECT 1 FROM folder child WHERE child.parent_id=folder.id)";
-    const gone = await d.db.prepare(`SELECT folder.*,q.user_id AS erased_by FROM file_deletion q JOIN folder ON folder.id=q.target_id
-      WHERE ${empty}${filter} ORDER BY q.requested_at LIMIT 24`).bind(...args).all<FolderRow & { erased_by: string }>();
-    if (!gone.results.length) break;
-    await d.db.batch(gone.results.flatMap(f => [
-      auditStmt(d, f.org_id, { type: "user", id: f.erased_by }, "folder.deleted", f.id, { reason: "purged", space: f.space_kind, ref: f.space_ref },
-        { when: `EXISTS (SELECT 1 FROM folder WHERE id=? AND ${empty})`, args: [f.id] }),
-      d.db.prepare(`DELETE FROM folder WHERE id=? AND ${empty}`).bind(f.id),
-    ]));
-  }
-  return queued.results.length;
+  return page.removed;
 }
 
 /** Retry external cleanup without retaining content or filenames in the queue. */
@@ -4427,7 +4412,11 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   const abandoned = await d.db.prepare("SELECT * FROM upload WHERE status='aborted' AND store_upload_id IS NOT NULL LIMIT 20").all<UploadRow>();
   for (const u of abandoned.results) await releaseMultipart(d, u);
   await drainCleanup(d);
-  out.purged += await drainDeletions(d);
+  for(let page=0;page<3;page++){
+    const count=await drainDeletions(d);
+    out.purged+=count;
+    if(count<128)break;
+  }
   const { results: old } = await d.db
     .prepare("SELECT * FROM file WHERE ((trashed_at IS NOT NULL AND trashed_at <= ? AND NOT EXISTS (SELECT 1 FROM files_hold_item WHERE file_id=file.id)) OR org_id IN (SELECT org_id FROM org_usage WHERE deleting = 1)) AND id NOT IN (SELECT target_id FROM file_deletion) LIMIT 60")
     .bind(now - DRIVE_TRASH_DAYS * 86_400_000)
