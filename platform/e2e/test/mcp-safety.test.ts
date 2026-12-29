@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import {
   MCP_INHERIT, MCP_MIXED_READ_SCOPES, MCP_SAFETY, federatedToolName, mcpAccess, mcpBinding,
-  type McpBoundary, type Scope,
+  mcpAuthority, mcpDigest, mcpExchangeTools, type McpBoundary, type Scope,
 } from "@admetos/contracts";
 import discovery from "../../integrations/mcp/discovery.lock.json";
 import catalog from "../../integrations/mcp/inventory.json";
@@ -44,4 +44,42 @@ it("restricts all installed declarations for each role with inherited and pinned
     totals.push(visible.size);
   }
   expect(totals).toEqual([0, 12, 50, 125]);
+});
+
+it("preserves declared reads, admits only guarded actions and excludes credentials across all installed roles", async () => {
+  const { products } = await practiceData(policy, discovery);
+  const request = await mcpDigest("review-limit-case");
+  const totals = { cases: 0, unavailable: 0, credential: 0, read: 0, change: 0 };
+  const rows: string[] = [];
+  for (const { product } of products) for (const role of ["agent", "admin", "member", "owner"]) {
+    const principal = role === "agent" ? "agent" : "person";
+    const scopes = role === "agent" ? product.scopes.filter(s => product.agentScopes?.includes(s)) : product.scopes;
+    const limit = mcpAccess([{ ...MCP_INHERIT, requireChangeReview: true }]);
+    const visible = await limit.apply(product, scopes, principal, role);
+    const entry = visible && { ...product, ...visible };
+    expect(limit.graph).toBe(true);
+    for (const tool of product.tools) {
+      const name = federatedToolName(product.id, tool.name);
+      const manifest = catalog.tools.find(row => row.name === name)!;
+      const eligible = manifest.audiences.includes(role) && manifest.scopes.every(s => scopes.includes(s));
+      const expected = !eligible ? "unavailable" : manifest.extra.includes("issues a credential") ? "credential"
+        : manifest.effect === "read" ? "read" : "change";
+      totals.cases++;
+      totals[expected]++;
+      rows.push([role, name, expected].join("/"));
+      if (expected === "unavailable" || expected === "credential") {
+        expect(entry?.tools.some(t => t.name === tool.name)).not.toBe(true);
+        continue;
+      }
+      if (!entry?.tools.some(t => t.name === tool.name)) throw Error("Missing eligible tool " + name);
+      expect(entry.requireChangeReview).toBe(true);
+      const binding = await mcpAuthority(entry, tool.name);
+      const call = { ...binding, request, purpose: "call" as const, tool: tool.name, effect: tool.effect };
+      expect(mcpExchangeTools(entry, call)).toEqual(expected === "read" ? [tool] : undefined);
+      expect(mcpExchangeTools(entry, { ...call, definition: request })).toEqual(expected === "change" ? [tool] : undefined);
+    }
+  }
+  expect(totals.cases).toBe(500);
+  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_REVIEW_PRODUCTS " +
+    JSON.stringify({ ...totals, digest: await mcpDigest(rows.sort()) }));
 });

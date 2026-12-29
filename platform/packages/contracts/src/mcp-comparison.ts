@@ -24,6 +24,7 @@ export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary
 export const MCP_SELECTION_REASONS = {
   access: "product or graph access",
   safety: "read and action restrictions",
+  directChanges: "direct changes without a matching preview",
   enrollment: "connections without a selection",
   selected: "connections that require a selection",
   time: "time allowed",
@@ -76,6 +77,7 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if (a.mode === "off" || empty(a)) return ["access"];
   const more = new Set<McpSelectionReason>();
   if (mcpSafetyRank(a.safety) < mcpSafetyRank(b.safety)) more.add("safety");
+  if (a.requireChangeReview && !b.requireChangeReview) more.add("directChanges");
   if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
@@ -121,13 +123,13 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   const parent = mcpParentSelection(kind);
   const limits = relationOf(parent, before, after);
   // A pause can hide unrelated edits. Compare the stored choices too.
-  const { safety: previous, ...a } = before;
-  const { safety: next, ...b } = after;
+  const { safety: previous, requireChangeReview: wasRequired, ...a } = before;
+  const { safety: next, requireChangeReview: required, ...b } = after;
   return {
     ...limits,
-    ...(previous || next ? { underlying: {
+    ...(previous || next || wasRequired || required ? { underlying: {
       identical: canonicalJson(a) === canonicalJson(b), ...relationOf(parent, a, b),
-      relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous),
+      relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous) || (!!wasRequired && !required),
     } } : {}),
   };
 }

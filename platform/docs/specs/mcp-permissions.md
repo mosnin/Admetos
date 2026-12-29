@@ -33,6 +33,14 @@ This control does not revoke credentials. A fixed key can be stopped by a parent
 
 For offline verification, [compare the receipts](#compare-two-saved-revisions). Check both the current restriction and the underlying choices. A change to the underlying permissions can remain hidden until a pause is lifted. The [CLI](../../packages/conformance/README.md#compare-private-permission-receipts) `--no-expansion` check requires adjacent revisions, no weaker safety level, and no expansion either with or without this extra limit.
 
+## Require a preview for changes
+
+In **Pause or limit access**, find **How changes are submitted**. Choose **Review requiring a preview**, inspect the target and consequences, then **Apply limit**. Keep client confirmation enabled. An agent can request its own preview. If someone must decide, require a separate approval in Govern.
+
+With this setting, an eligible change needs a [matching preview](mcp-gateway.md#review-one-change) from the same connection. The gateway blocks direct actions, automatic undo and execution of earlier unreviewed approval requests. Products without complete permissions and tools that issue credentials are excluded. Eligible reads stay available under the existing limits. Graph settings do not change. A credential already issued can finish during its remaining lifetime.
+
+Check **View current access** on a connection to see which levels require review. A workspace, team, personal rule or connection can impose the limit. Ordinary edits preserve it, including during a pause. Fixed read keys already exclude changes. When removing a requirement, inspect the underlying permissions on every page. Select **Review removing the requirement** and explicitly acknowledge the change. A requirement at any other level still applies. Compare saved revisions with independent audit fingerprints. See the [decision record](../adr/0183-mcp-review-limit.md).
+
 ## Workspace roles
 
 A product can limit a tool to specific workspace roles. An owner or admin can set a workspace ceiling that includes those tools. A team's choices cover people across eligible roles. Your own connections can select only tools allowed for your current role. A separate agent grant never receives a person's role. For example, a member can list their own cards. A workspace payment lookup requires an owner or admin, or an eligible agent checking its own payment.

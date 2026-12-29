@@ -407,6 +407,8 @@ it("fails the release gate on hidden expansion or a weaker safety limit even for
       [current, { ...current, graph: true }, false],
       [{ ...empty, safety: "paused" }, { ...empty, safety: "reads" }, true],
       [{ ...empty, safety: "basic" }, empty, true],
+      [{ ...empty, requireChangeReview: true }, empty, true],
+      [{ ...current, requireChangeReview: true }, current, true],
     ] as const) {
       const a = file(receipt(1, { boundary: earlier })), b = file(receipt(2, { boundary: later }));
       await writeFile(left, a.bytes);

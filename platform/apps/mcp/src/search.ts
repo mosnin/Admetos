@@ -15,7 +15,7 @@ export interface IndexedTool {
   declaration?: ToolPolicyDeclaration;
   /** The federated name, `<app>_<tool>`. */
   name: string;
-  app: { id: string; name: string };
+  app: { id: string; name: string; requireChangeReview?: true };
   tool: Record<string, unknown> & { name: string };
 }
 

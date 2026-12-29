@@ -26,7 +26,8 @@ export function credentialMetadata(claims: Record<string, unknown>) {
 /** The same subject can still have different reviewed
  * grants. Include the complete current directory projection. */
 export function credentialListingKey(identity: string, app: CatalogApp) {
-  return mcpDigest(["admetos.list-metadata/v1", identity, app.id, app.mcp, app.protocolVersion, app.scopes, app.tools]);
+  return mcpDigest(["admetos.list-metadata/v1", identity, app.id, app.mcp, app.protocolVersion, app.scopes, app.tools,
+    !!app.requireChangeReview]);
 }
 
 export type Tool = Record<string, unknown> & { name: string };

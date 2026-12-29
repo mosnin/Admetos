@@ -1363,6 +1363,8 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
     parts.push("Safety limit · " + safety(d.previousSafety) + " → " + safety(d.safety));
   }
   if (d.requireSelection === 1) parts.push("Individual selections required");
+  if (d.changeReview === 1) parts.push("Matching preview required");
+  else if (d.previousChangeReview === 1) parts.push("Preview requirement removed at this level");
   if (typeof d.expiresAt === "number" && Number.isSafeInteger(d.expiresAt) && d.expiresAt > 0 && d.expiresAt <= 253402300799)
     parts.push("Ends " + new Date(d.expiresAt * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC");
   if (showFiles) {

@@ -70,7 +70,10 @@ export function mcpSafetyRank(level?: McpSafety) {
 // Only workspace, team or personal rules can require a separate selection.
 // Keep this in the strict JSON contract. Older decoders refuse it rather
 // than treating an individually restricted connection as unrestricted.
-const rule = { version: z.literal(1), safety: McpSafety.optional(), requireSelection: z.literal(true).optional(), clients: McpClientRules.optional() };
+const rule = {
+  version: z.literal(1), safety: McpSafety.optional(), requireChangeReview: z.literal(true).optional(),
+  requireSelection: z.literal(true).optional(), clients: McpClientRules.optional(),
+};
 // Exclusive Unix second. Only a deliberate edit can reinstate an
 // expired selection. No timed rule may turn off a denial.
 const timed = { ...rule, expiresAt: z.number().int().positive().max(253402300799).optional() };
@@ -98,7 +101,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
-    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety &&
+    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
       b.apps.every(app => app.scopes.every(isMcpReadScope)))),
@@ -268,6 +271,9 @@ function permissions(boundaries: readonly McpBoundary[]) {
  * Omitting the connection, or setting the parent-only flag on it, denies. */
 export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBoundary, via?: McpConnection) {
   const boundaries = connection ? [...parents, connection] : parents;
+  // Independent of graph permissions and the pause/read limit. Any one
+  // applicable restriction removes the direct mutation paths.
+  const requireChangeReview = boundaries.some(b => b.requireChangeReview);
   let safety: McpSafety | undefined;
   for (const b of boundaries) {
     if (b.safety && mcpSafetyRank(b.safety) < mcpSafetyRank(safety)) safety = b.safety;
@@ -291,6 +297,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
   return {
     safety,
+    requireChangeReview,
     readGrantLimit,
     fixedInputs,
     matchesInput(app: string, tool: string, proof: McpFixedReadProof | undefined) {
@@ -299,7 +306,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       const index = fixedNames!.indexOf(federatedToolName(app, tool));
       return index >= 0 && fixedInputs.hashes[index] === proof.digest;
     },
-    restricted: off || !!safety || managed || grants !== undefined || expiresAt !== undefined,
+    restricted: off || !!safety || requireChangeReview || managed || grants !== undefined || expiresAt !== undefined,
     expiresAt,
     get expired() { return expired(); },
     get candidates() { return off || expired() ? [] : ids; },
@@ -308,9 +315,13 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     get graphTools() { return expired() ? NO_GRAPH : graphTools; },
     /** Pass the full installed product and the intersection of installation,
      * agent and caller scopes. The result is a ceiling for both exchange and discovery. */
-    async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string) {
+    async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string):
+      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true } | null> {
       if (off || expired() || !available.length) return null;
-      if (safety && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
+      if ((safety || requireChangeReview) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
+      // Filtering an unscoped product down to its declared subset must
+      // never turn an unsupported installation into an enterprise one.
+      if (requireChangeReview && product.tools.some(t => !t.access)) return null;
       const ceiling = new Set(product.scopes);
       const grant = grants?.get(product.id);
       if (grants && !grant) return null;
@@ -319,21 +330,23 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       if (!scopes.length) return null;
       const tools = product.tools.filter(t => (!grant || grant.tools.has(t.name)) &&
         admitsTool(t, scopes, principal, role) &&
+        (!requireChangeReview || reviewEligible(t)) &&
         (!safety || (isMcpRead(t) && !!t.access?.scopes.length && t.access.scopes.every(isMcpReadScope) &&
           (safety !== "basic" || t.access.scopes.every(s => MCP_PILOT_READ_SCOPES.includes(s))))) &&
         (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
       if (grant) {
         const binding = await mcpBinding(product);
         if (expired() || grant.binding !== binding) return null;
-      } else if (!safety && !managed && expiresAt === undefined && tools.length === product.tools.length) {
+      } else if (!safety && !requireChangeReview && !managed && expiresAt === undefined && tools.length === product.tools.length) {
         return { scopes, tools };
       }
       if (!tools.length) return null;
-      if (!safety) return { scopes, tools, restricted: true as const };
+      if (!safety && !requireChangeReview) return { scopes, tools, restricted: true as const };
       // The legacy path above cannot apply. A restricted listing and
       // every action must carry a permit. Drop even unrelated read scopes.
       const needed = new Set(tools.flatMap(t => t.access!.scopes));
-      return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const };
+      return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const,
+        ...(requireChangeReview && { requireChangeReview: true as const }) };
     },
   };
 }
@@ -402,7 +415,21 @@ export function mcpCallDigest(params: unknown, receipt?: string | null) {
   return mcpDigest({ method: "tools/call", params, receipt: receipt ?? null });
 }
 
-export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersion" | "scopes"> & { tools?: ToolPolicyDeclaration[] };
+export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersion" | "scopes"> & {
+  tools?: ToolPolicyDeclaration[];
+  requireChangeReview?: true;
+};
+
+function reviewEligible(t: ToolPolicyDeclaration) {
+  return !!t.access?.principals.length && !!t.access.scopes.length && !t.credential &&
+    (t.effect !== "read" || isMcpRead(t));
+}
+
+export function validReviewGrant(app: Pick<McpDestinationGrant, "protocolVersion" | "tools" | "requireChangeReview">) {
+  if (app.requireChangeReview === undefined) return true;
+  return app.requireChangeReview === true && app.protocolVersion === MCP_STATELESS_VERSION &&
+    !!app.tools?.length && app.tools.every(reviewEligible);
+}
 
 /** Accounts recomputes this from the active installation at exchange.
  * The gateway's earlier listing is never taken on trust. */
@@ -411,6 +438,7 @@ async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?:
   const [destination, authority] = await Promise.all([
     mcpDigest(new URL(app.mcp).href),
     mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads, onlyChange,
+      requireChangeReview: app.requireChangeReview,
       tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
   ]);
   return { v: 1 as const, destination, authority };
@@ -466,6 +494,11 @@ export function mcpIssuedPermit(request: McpExchangePermit, metered = false): Mc
  * or let an unsupported selection widen to an ordinary list. */
 export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangePermit) {
   const tools = app.tools ?? [];
+  if (!validReviewGrant(app)) return;
+  if (app.requireChangeReview && request.purpose === "call") {
+    const tool = tools.find(t => t.name === request.tool);
+    if (!tool || tool.effect !== request.effect || (tool.effect !== "read" && !request.definition)) return;
+  }
   if (request.purpose === "call" && request.definition) {
     const tool = tools.find(t => t.name === request.tool);
     if (app.protocolVersion !== MCP_STATELESS_VERSION || !tool?.access?.scopes.length ||
@@ -490,6 +523,9 @@ export async function mcpPermit(app: McpDestinationGrant, call?: {
   const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name), mcpCallDigest(call.params, call.receipt)]);
   const declared = app.tools?.find(t => t.name === call.params.name);
   const effect = declared?.effect ?? "destructive";
+  if (!validReviewGrant(app) || (app.requireChangeReview && (!declared || (effect !== "read" && !call.definition)))) {
+    throw new TypeError("Expected a reviewed change");
+  }
   const meta = call.params._meta;
   const expected = meta && typeof meta === "object" ? (meta as Record<string, unknown>)[MCP_DEFINITION_META] : undefined;
   if (call.definition !== expected || (call.definition !== undefined &&

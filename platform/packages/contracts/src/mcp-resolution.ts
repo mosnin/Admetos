@@ -31,6 +31,7 @@ export type McpReadResolutionRequest = z.infer<typeof McpReadResolutionRequest>;
 const product = z.strictObject({
   id: app, name: z.string().min(1).max(60), mcp: McpDestination,
   protocolVersion: z.literal(MCP_STATELESS_VERSION), restricted: z.literal(true).optional(),
+  requireChangeReview: z.literal(true).optional(),
   scopes: z.array(Scope.refine(s => MCP_SCOPES.includes(s))).min(1).max(MCP_SCOPES.length)
     .refine(scopes => new Set(scopes).size === scopes.length),
   tools: z.array(ToolPolicyDeclaration).min(1).max(500)

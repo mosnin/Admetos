@@ -278,8 +278,9 @@ it("accepts the last millisecond only, and keeps a single operation reservation 
   expect(w.policy.requests.length).toBeGreaterThanOrEqual(1);
 });
 
-async function approved() {
+async function approved(required = false) {
   const w = await fixture({ approval: true });
+  if (required) enforce(w.app);
   const fields = { ...payload, untrustedInput: { ...label, since: new Date(w.live.now - 2000).toISOString() } };
   const check = await w.preview({ commitment: await mcpChangeCommitment(fields, nonce) });
   const pending = await w.rpc({ ...base, ...fields, ifChangeMatches: check.ifChangeMatches, privateNonce: nonce });
@@ -301,6 +302,70 @@ async function approved() {
     decision: "approve", at: new Date(w.live.now).toISOString() })).toBe("approved");
   return { w, id, follow, digest };
 }
+
+function enforce(app: CatalogApp) {
+  app.restricted = true;
+  app.requireChangeReview = true;
+}
+
+it("removes native routes and refuses direct actions before listing, marking input, policy or holds", async () => {
+  const w = await fixture({ approval: true });
+  const client = createGatewayClient({
+    url: origin + "/team/all", client: { name: "test", version: "1" },
+    fetch: (url, init) => w.gateway.fetch(new Request(url, init)),
+  });
+  const auth = () => ({ signal: AbortSignal.timeout(5000), token: "fixture" });
+  const request = (method: "tools/call" | "tools/list", params: Record<string, unknown>) =>
+    client.request({ ...auth(), method, id: 3, params });
+  const native = nativeMcpName("notes", "save.note")!;
+  const list = async () => ((await request("tools/list", {})).result!.tools as { name: string }[]).map(t => t.name);
+  expect(await list()).toContain(native);
+  const before = await w.prepare();
+  enforce(w.app);
+  const discovery = w.live.discovery;
+  for (const surface of ["", "/all"]) for (const spelling of [name, native]) {
+    const refusal = await w.rpc({ ...base, name: spelling, ...payload, untrustedInput: label }, "admetos_call", {}, surface);
+    expect(refusal.isError).toBe(true);
+    expect(refusal.content[0]!.text).toContain("matching previewChange");
+  }
+  const direct = await request("tools/call", { name: native, arguments: { ...payload.arguments, [MCP_NATIVE_OPERATION_KEY]: key } });
+  expect(JSON.stringify(direct)).toContain("matching previewChange");
+  expect(w.live.discovery).toBe(discovery);
+  expect(await list()).not.toContain(native);
+  expect(w.live.discovery).toBeGreaterThan(discovery);
+  const descriptor = (await w.rpc({ name }, "admetos_describe")).structuredContent;
+  expect(descriptor).toMatchObject({ name, requiresChangeReview: true });
+  expect(descriptor).not.toHaveProperty("nativeName");
+  for (const includeSchemas of [true, false]) {
+    const hits = (await client.search({ query: "save", ...auth(), includeSchemas })).hits;
+    expect(hits).toMatchObject([{ name, requiresChangeReview: true }]);
+    expect(hits[0]).not.toHaveProperty("nativeName");
+  }
+  expect((await w.rpc(before)).isError).toBe(true);
+  expect(w.calls.length + w.approvals.opened.length + w.policy.requests.length).toBe(0);
+  const hold = await w.rpc(await w.prepare());
+  expect(hold.structuredContent?.status).toBe("pending_approval");
+  expect(w.approvals.opened).toHaveLength(1);
+});
+
+it("retains status but stops an old direct approval, and admits a reviewed hold after the preview window", async () => {
+  const w = await fixture({ approval: true });
+  const pending = await w.rpc({ ...base, ...payload }, "admetos_call");
+  const id = PendingApproval.parse(pending.structuredContent).approval!.id;
+  expect(w.approvals.vote(id, { principal: { kind: "person", id: "usr_bob00002", role: "admin" },
+    decision: "approve", at: new Date(w.live.now).toISOString() })).toBe("approved");
+  enforce(w.app);
+  const follow = (mode: "status" | "execute") => w.rpc({ id, mode }, "admetos_approval");
+  expect((await follow("status")).structuredContent?.status).toBe("approved");
+  expect((await follow("execute")).isError).toBe(true);
+  expect(w.live.discovery).toBe(1);
+  expect(w.policy.requests).toHaveLength(1);
+  expect(w.calls).toHaveLength(0);
+  const ok = await approved(true);
+  ok.w.live.now += 300001;
+  expect((await ok.follow()).content[0]?.text).toBe("Saved");
+  expect(ok.w.calls).toHaveLength(1);
+});
 
 it("checks identity on status, then refreshes the definition and input source after approval before one delivery", async () => {
   const { w, follow, digest } = await approved();

@@ -204,7 +204,9 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       ${profile}${registry}${identity}
       ${e.parentSafety ? callout("A higher level has a safety limit · " + safetyName(e.parentSafety), "warn") : ""}
+      ${e.parentReview ? callout("A higher level requires a matching preview for changes.", "warn") : ""}
       ${e.option.fixedRead ? "" : `<p>Safety limit · <strong>${safetyName(e.selected.boundary.safety)}</strong></p>
+        <p>Changes · ${e.selected.boundary.requireChangeReview ? "Matching preview required" : "No extra requirement here"}</p>
         <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value))}">Pause or limit access</a>
         <p>Keep the selection on every page. Only the separate safety review can lift a limit.</p>`}
       ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :

@@ -9,6 +9,20 @@ const path = "/mcp-safety";
 const form = (target: string, revision: number, safety: string) =>
   ({ org: "acme", target, revision: String(revision), step: "review", safety });
 
+async function route(browser: Browser, target: string, revision: number, changeReview = "require") {
+  const input = { org: "acme", target, revision: String(revision), step: "review", changeReview };
+  const res = await browser.post(path, input);
+  const html = await res.text();
+  expect(res.status, html.slice(0, 140)).toBe(200);
+  expect(res.headers.get("cache-control")).toContain("no-store");
+  expect(html).not.toContain("<script");
+  expect(html).toContain("An agent can request a preview itself");
+  const fields = Object.fromEntries([...html.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)].map(m => [m[1]!, m[2]!]));
+  expect(fields).toEqual({ ...input, step: "apply", proof: expect.any(String), until: expect.any(String) });
+  expect(html.includes('name="resume"')).toBe(changeReview === "inherit");
+  return fields;
+}
+
 async function preview(browser: Browser, target: string, revision: number, safety: string) {
   const res = await browser.post(path, form(target, revision, safety));
   const html = await res.text();
@@ -320,7 +334,7 @@ it.each(["workspace", "team"] as const)("can pause an exactly full %s rule with 
     }));
     const boundary = { version: 1, mode: "custom", graph: true, apps } as const;
     const capacity = mcpBoundaryBytes(kind) + extra;
-    let left = capacity - Buffer.byteLength(JSON.stringify({ ...boundary, safety: "paused" }));
+    let left = capacity - Buffer.byteLength(JSON.stringify({ ...boundary, safety: "paused", requireChangeReview: true }));
     for (const app of apps) app.tools = app.tools.map(name => {
       const used = Math.min(128 - name.length, left);
       left -= used;
@@ -334,16 +348,78 @@ it.each(["workspace", "team"] as const)("can pause an exactly full %s rule with 
   expect(fitsEditableBoundary(target, full)).toBe(true);
   const db = env.auth.security.db;
   expect(await saveBoundary(db, id, owner.id, target, 0, full)).toBe(true);
-  const { fields } = await preview(owner.browser, choice, 1, "paused");
+  expect((await owner.browser.post(path, await route(owner.browser, choice, 1))).status).toBe(200);
+  const { fields } = await preview(owner.browser, choice, 2, "paused");
   expect((await owner.browser.post(path, fields)).status).toBe(200);
   const saved = env.sqlite.prepare("select boundary from mcpBoundary where kind=?").pluck().get(kind) as string;
   expect(Buffer.byteLength(saved)).toBe(mcpBoundaryBytes(kind));
-  expect(JSON.parse(saved)).toEqual({ ...full, safety: "paused" });
-  const release = await preview(owner.browser, choice, 2, "normal");
+  expect(JSON.parse(saved)).toEqual({ ...full, safety: "paused", requireChangeReview: true });
+  const release = await preview(owner.browser, choice, 3, "normal");
   expect((await owner.browser.post(path, { ...release.fields, resume: "yes" })).status).toBe(200);
-  // Simulate a pre-upgrade row occupying a byte of the reserve.
-  env.sqlite.prepare("update mcpBoundary set boundary=? where kind=?").run(JSON.stringify(build(1)), kind);
+  // An older selection that retained room for just the pause can still
+  // be paused without silently dropping an app or another control.
+  const oldReserve = Buffer.byteLength(',"requireChangeReview":true');
+  const seed = env.sqlite.prepare("update mcpBoundary set boundary=? where kind=?");
+  seed.run(JSON.stringify(build(oldReserve)), kind);
+  expect((await owner.browser.post(path, { org: "acme", target: choice, revision: "4", step: "review", changeReview: "require" })).status).toBe(409);
+  expect((await owner.browser.post(path, (await preview(owner.browser, choice, 4, "paused")).fields)).status).toBe(200);
+  expect(Buffer.byteLength(env.sqlite.prepare("select boundary from mcpBoundary where kind=?").pluck().get(kind) as string)).toBe(mcpBoundaryBytes(kind));
+  seed.run(JSON.stringify(build(oldReserve + 1)), kind);
   const screen = await owner.browser.fetch(path + "?org=acme&target=" + choice);
   expect(await screen.text()).toContain("This earlier selection uses all available space");
-  expect((await owner.browser.post(path, form(choice, 3, "paused"))).status).toBe(409);
+  expect((await owner.browser.post(path, form(choice, 5, "paused"))).status).toBe(409);
 }, 30_000);
+
+it("requires a separate session-bound change for the preview requirement and any later release", async () => {
+  const env = await setup({ passwordHasher: cheapPasswordHasher });
+  const { id, owner: { browser, id: user }, member } = await org(env, "acme");
+  const target = { kind: "workspace" } as const;
+  const standard = { org: "acme", target: "workspace", revision: "1", intent: "save", preset: "inherit" };
+  const current = () => JSON.parse(env.sqlite.prepare("select boundary from mcpBoundary where kind='workspace'").pluck().get() as string);
+  const audit = () => env.sqlite.prepare("select detail from auditLog where action='mcp_permissions.changed' order by seq")
+    .pluck().all().map(row => JSON.parse(row as string));
+  const block = () => env.sqlite.exec(`create temp trigger missing before insert on auditLog
+    when new.action='mcp_permissions.changed' begin select raise(ignore); end`);
+  const restore = () => env.sqlite.exec("drop trigger missing");
+  const grant = { version: 1, mode: "inherit" } as const;
+  const required = { ...grant, requireChangeReview: true } as const;
+  expect(await saveBoundary(env.auth.security.db, id, user, target, 0, required)).toBe(false);
+  const review = await route(browser, "workspace", 0);
+  const pause = await preview(browser, "workspace", 0, "paused");
+  expect((await member.browser.post(path, review)).status).toBe(404);
+  for (const data of [
+    { ...review, proof: pause.fields.proof! }, { ...review, safety: "paused" }, { ...review, changeReview: "inherit" },
+    { ...review, resume: "yes" }, { ...review, revision: "1" }, { ...review, step: "review" },
+    { ...pause.fields, proof: review.proof! }, { ...review, requireChangeReview: "false" },
+  ]) expect((await browser.post(path, data)).status).toBe(409);
+  block();
+  expect((await browser.post(path, review)).status).toBe(503);
+  expect(audit()).toEqual([]);
+  restore();
+  expect((await browser.post(path, review)).status).toBe(200);
+  expect((await browser.post(path, pause.fields)).status).toBe(409);
+  expect((await browser.post(path, review)).status).toBe(409);
+  expect(current()).toEqual(required);
+  expect(audit()).toMatchObject([{ revision: 1, changeReview: 1, receipt: expect.stringMatching(/^sha256:/) }]);
+  expect(await saveBoundary(env.auth.security.db, id, user, target, 1, grant)).toBe(false);
+  for (const key of ["requireChangeReview", "changeReview"]) {
+    expect((await browser.post("/mcp-permissions", { ...standard, [key]: "inherit" })).status).toBe(400);
+  }
+  expect((await browser.post("/mcp-permissions", standard)).status).toBe(200);
+  expect(current()).toEqual(required);
+  const paused = await preview(browser, "workspace", 2, "paused");
+  expect((await browser.post(path, paused.fields)).status).toBe(200);
+  expect(current()).toEqual({ ...required, safety: "paused" });
+  const remove = await route(browser, "workspace", 3, "inherit");
+  expect((await browser.post(path, remove)).status).toBe(409);
+  block();
+  expect((await browser.post(path, { ...remove, resume: "yes" })).status).toBe(503);
+  expect(audit()).toHaveLength(3);
+  expect(current()).toEqual({ ...required, safety: "paused" });
+  restore();
+  expect((await browser.post(path, { ...remove, resume: "yes" })).status).toBe(200);
+  expect(current()).toEqual({ ...grant, safety: "paused" });
+  expect(audit()).toHaveLength(4);
+  expect(audit().at(-1)).toMatchObject({ previousChangeReview: 1, revision: 4, safety: "paused", previousSafety: "paused" });
+  expect(audit().at(-1)).not.toHaveProperty("changeReview");
+});

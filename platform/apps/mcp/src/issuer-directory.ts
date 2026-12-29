@@ -1,7 +1,7 @@
 import {
   MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_SIZE, MCP_CATALOG_VIEW_VERSION, MCP_STATELESS_VERSION,
   MCP_DIRECTORY_SELECTION_VERSION, McpDirectorySelection,
-  McpBrowseApp, McpDestination, Slug, ToolPolicyDeclaration, currentMcpProduct, type McpCatalogView,
+  McpBrowseApp, McpDestination, Slug, ToolPolicyDeclaration, currentMcpProduct, validReviewGrant, type McpCatalogView,
 } from "@admetos/contracts";
 import { TokenRequestError } from "@admetos/sdk/auth";
 import { record } from "@admetos/sdk/mcp-wire";
@@ -60,6 +60,7 @@ export function decodeDirectory(body: unknown, requireAccessVersion: boolean, pa
     }
     const tools = toolDeclarations(row.tools);
     const app = { ...row, tools };
+    if (!validReviewGrant(app) || (app.requireChangeReview && (app.restricted !== true || tools.length !== row.tools?.length))) invalid();
     if (targets && (tools.length !== row.tools?.length || !currentMcpProduct(app) ||
         new Set(tools.map(t => t.name)).size !== tools.length)) invalid();
     if (projected && (tools.length !== row.tools?.length || !currentMcpProduct(app) ||

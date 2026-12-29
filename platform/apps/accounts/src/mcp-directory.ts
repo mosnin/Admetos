@@ -21,6 +21,7 @@ export interface CatalogEntry extends McpProduct {
   name: string;
   /** Exact allowlist. Legacy clients without boundary support receive no restricted apps. */
   restricted?: true;
+  requireChangeReview?: true;
 }
 
 interface Registration {

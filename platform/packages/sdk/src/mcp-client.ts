@@ -82,6 +82,7 @@ export interface GatewaySearchHit {
   name: string;
   app: string;
   nativeName?: string;
+  requiresChangeReview?: true;
   title?: string;
   description?: string;
   arguments: string[];
@@ -350,6 +351,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
         const declared = PolicyEffect.safeParse(tool.effect);
         if (!split || split.appId !== tool.app || !Slug.safeParse(tool.app).success || !ToolName.safeParse(split.tool).success ||
             !declared.success || (effect && effect !== declared.data) ||
+            (tool.requiresChangeReview !== undefined && (tool.requiresChangeReview !== true || declared.data === "read" || tool.nativeName !== undefined)) ||
             (tool.nativeName !== undefined && tool.nativeName !== nativeMcpName(tool.app, split.tool))) throw bad();
         names.add(tool.name);
         const projection: Pick<GatewaySearchHit, "details" | "schemaOmitted"> = {};
@@ -368,6 +370,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
         leaders.push({
           ...projection,
           name: tool.name, app: tool.app, score, effect: declared.data, arguments: tool.arguments,
+          ...(tool.requiresChangeReview === true && { requiresChangeReview: true as const }),
           ...(typeof tool.title === "string" ? { title: tool.title } : {}),
           ...(typeof tool.description === "string" ? { description: tool.description } : {}),
           ...(typeof tool.nativeName === "string" ? { nativeName: tool.nativeName } : {}),

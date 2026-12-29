@@ -868,7 +868,8 @@ describe("workspace, person and connection MCP permissions", () => {
     await w.seed(current);
     const verify = await jwks(env);
     const definition = await mcpDefinitionDigest({ name: "save", inputSchema: { type: "object" } });
-    for (const token of [(await personToken(w)).token, await agentGatewayToken(w)]) {
+    const tokens = [(await personToken(w)).token, await agentGatewayToken(w)];
+    for (const token of tokens) {
       const app = (await aware(w, token)).apps.find(a => a.id === current)!;
       const params = { name: "save", arguments: {}, _meta: { [MCP_DEFINITION_META]: definition, [IDEMPOTENCY_META]: "task-1" } };
       const permit = await mcpPermit(app, { params, definition, receipt: "test-1" });
@@ -897,6 +898,38 @@ describe("workspace, person and connection MCP permissions", () => {
         { ...issue, definition }, { ...permit, definition: "invalid" }, { ...permit, effect: "read" },
         { ...permit, singleUse: true }, { ...permit, tool: "issue" }, { ...await mcpPermit(app), definition },
       ]) expect((await ask(invalid)).status).toBe(400);
+    }
+    const prior = await Promise.all(tokens.map(async token => (await aware(w, token, current)).apps[0]!));
+    const browser = w.acme.owner.browser;
+    const reviewed = await browser.post("/mcp-safety", {
+      org: "acme", target: "workspace", revision: "0", step: "review", changeReview: "require",
+    });
+    const form = Object.fromEntries([...(await reviewed.text()).matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+      .map(m => [m[1]!, m[2]!]));
+    expect((await browser.post("/mcp-safety", form)).status).toBe(200);
+    for (const [i, token] of tokens.entries()) {
+      const app = (await aware(w, token, current)).apps[0]!;
+      expect(app).toMatchObject({ id: current, requireChangeReview: true, restricted: true });
+      expect(app.tools.map(t => t.name)).toEqual(["save", "undo"]);
+      const params = { name: "save", arguments: {}, _meta: { [MCP_DEFINITION_META]: definition, [IDEMPOTENCY_META]: "task-2" } };
+      const call = { params, definition, receipt: "test-2" };
+      const request = await mcpPermit(app, call);
+      const ask = (binding: unknown) => exchange(env, w.gateway, token, current, { admetos_mcp: JSON.stringify(binding) });
+      expect((await exchange(env, w.gateway, token, current)).status).toBe(400);
+      const older = { ...app, requireChangeReview: undefined };
+      const before = await mcpPermit(older, call);
+      expect(request.authority).not.toBe(before.authority);
+      for (const invalid of [
+        await mcpPermit(prior[i]!, call), await mcpPermit(prior[i]!, { params: { name: "issue" } }),
+        before, await mcpChangeListRequest(older, "save"), await mcpPermit(older),
+        { ...request, definition: undefined }, { ...request, definition: undefined, effect: "read" },
+      ]) expect((await ask(invalid)).status).toBe(400);
+      for (const valid of [request, await mcpChangeListRequest(app, "save"), await mcpPermit(app)]) {
+        const result = await ask(valid);
+        expect(result.status).toBe(200);
+        const { payload } = await jwtVerify(String(result.json.access_token), verify, { issuer: ISSUER, audience: appAudience(current) });
+        expect(payload.admetos_mcp).toEqual(mcpIssuedPermit(valid));
+      }
     }
     env.sqlite.close();
   });

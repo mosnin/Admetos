@@ -17,7 +17,7 @@ pnpm exec wrangler d1 migrations list "$DATABASE" --remote
 
 Deploy compatible code against the upgraded schema. Preserve permission, approval, business, audit and command records during code rollback. Reverting to software that ignores active permission restrictions or reservations is unsafe. If a data restore is necessary, pause affected writes and reconcile changes since the restore point before reopening.
 
-## 1. Accounts (D1) through `0031`
+## 1. Accounts (D1) through `0032`
 
 The original production evidence was at `0013`. Check the current ledger in `platform/apps/accounts`. Later files include the following.
 
@@ -55,7 +55,9 @@ The original production evidence was at `0013`. Check the current ledger in `pla
 - `0030_mcp_consent_reads` follows 0029. It adds the `oauthConsent.mcpReadMode` column, immutable `mcpReadApproval` record, transition triggers and a replacement code trigger. The empty `mcpApproveReads` view and its insert trigger require a matched first client selection, original approval, OAuth consent and both audit events. Leave existing grants intact. Apply before enabling the [first read selection form](mcp.md#first-read-selection-rollout).
 - `0031_mcp_safety` follows 0030. It adds a session view and updates the two permission audit triggers. Apply before the [safety limit rollout](mcp.md#safety-limit-rollout). It leaves all existing choices intact. Check for the 18-byte reserve before relying on a reversible stop for an older selection.
 
-After applying, verify `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
+- `0032_mcp_change_review` follows 0031. Apply before the [preview requirement rollout](mcp.md#preview-requirement-rollout). It adds the private membership view and extends both permission audit triggers. Stored documents are unchanged.
+
+After applying, verify `mcpSafetySession`, `mcpSafetyMember`, `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
 
 ## 2. Messaging (D1) through `0009`
 

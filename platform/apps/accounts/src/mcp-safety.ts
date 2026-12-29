@@ -15,7 +15,9 @@ export async function safetyEditor(db: Db, store: Sql, actor: string, sessionId:
   const { org } = context;
   const selected = await safetyBoundary(store, org.id, actor, option.target, { sessionId, choice });
   if (!selected) return;
-  return { actor, sessionId, org, option, selected, room: fitsEditableBoundary(option.target, selected.boundary) };
+  return { actor, sessionId, org, option, selected,
+    room: fitsEditableBoundary(option.target, selected.boundary, false),
+    reviewRoom: fitsEditableBoundary(option.target, selected.boundary) };
 }
 export type SafetyEditor = NonNullable<Awaited<ReturnType<typeof safetyEditor>>>;
 
@@ -23,33 +25,41 @@ const reviewSeconds = 300;
 
 export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secret: string) {
   const step = form.get("step");
-  const value = form.get("safety");
-  if (!e.room || !value || (step !== "review" && step !== "apply") ||
+  const control = form.has("changeReview") ? "changeReview" as const : "safety" as const;
+  const value = form.get(control);
+  if (!(control === "changeReview" ? e.reviewRoom : e.room) || !value || (step !== "review" && step !== "apply") ||
       form.get("org") !== e.org.slug || form.get("target") !== e.option.value ||
       form.get("revision") !== String(e.selected.revision)) return;
-  const proposed = McpSafety.safeParse(value);
-  if (!proposed.success && value !== "normal") return;
-  const { safety: previous, ...selection } = e.selected.boundary;
-  const safety = proposed.data;
-  if (safety === previous) return;
-  const relax = mcpSafetyRank(safety) > mcpSafetyRank(previous);
-  const required = ["org", "target", "revision", "safety", "step"];
+  const { safety: previous, requireChangeReview: prior, ...selection } = e.selected.boundary;
+  let safety = previous;
+  let requireChangeReview = prior;
+  if (control === "changeReview") {
+    if (value !== (prior ? "inherit" : "require")) return;
+    requireChangeReview = prior ? undefined : true;
+  } else {
+    const proposed = McpSafety.safeParse(value);
+    if (!proposed.success && value !== "normal") return;
+    safety = proposed.data;
+    if (safety === previous) return;
+  }
+  const relax = mcpSafetyRank(safety) > mcpSafetyRank(previous) || (!!prior && !requireChangeReview);
+  const required = ["org", "target", "revision", control, "step"];
   if (step === "apply") required.push("proof", "until", ...(relax ? ["resume"] : []));
   if (form.size !== required.length || !required.every(k => form.getAll(k).length === 1)) return;
   const now = Math.floor(Date.now() / 1000);
   const until = step === "review" ? now + reviewSeconds : Number(form.get("until"));
   if (!Number.isSafeInteger(until) || until <= now || until > now + reviewSeconds) return;
-  const boundary = McpBoundary.parse({ ...selection, ...(safety && { safety }) });
+  const boundary = McpBoundary.parse({ ...selection, ...(safety && { safety }), ...(requireChangeReview && { requireChangeReview }) });
   // Do not publish a guessable digest of a small private selection. The
   // signature also binds the original bytes, identity and exact session.
   const proof = await makeSignature(canonicalJson([
-    "admetos.mcp.safety/v1", e.actor, e.sessionId, e.org, e.option.value, e.option.target,
+    "admetos.mcp.safety/v2", control, e.actor, e.sessionId, e.org, e.option.value, e.option.target,
     e.option.label, e.option.via, e.selected.witness, e.selected.revision, e.selected.source, value, until,
   ]), secret);
   if (step === "apply" && (String(until) !== form.get("until") || (relax && form.get("resume") !== "yes") ||
       form.get("proof")!.length !== proof.length || !constantTimeEqual(proof, form.get("proof")!))) return;
   return {
-    step, value, relax, boundary, proof, until,
+    step, control, value, relax, boundary, proof, until,
     comparison: compareMcpBoundaries(e.option.target.kind, e.selected.boundary, boundary),
   };
 }
@@ -59,5 +69,5 @@ export async function applySafety(store: Sql, e: SafetyEditor, review: SafetyRev
   if (review.step !== "apply" || review.until <= Math.floor(Date.now() / 1000)) return false;
   const { revision, source, witness } = e.selected;
   return saveBoundary(store, e.org.id, e.actor, e.option.target, revision, review.boundary,
-    { source, witness, sessionId: e.sessionId, choice: e.option.value, until: review.until });
+    { source, witness, control: review.control, sessionId: e.sessionId, choice: e.option.value, until: review.until });
 }

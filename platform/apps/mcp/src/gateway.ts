@@ -9,7 +9,7 @@ import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
   mcpPermit, mcpListRequest, mcpChangeListRequest,
   McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
-  isMcpRead, admitsTool, currentMcpProduct, type McpBrowseApp,
+  isMcpRead, admitsTool, currentMcpProduct, validReviewGrant, type McpBrowseApp,
   MCP_COMMAND_STATUS,
   MCP_CHANGE_TTL_MS, MCP_CHANGE_VERSION, MCP_CHANGE_RESPONSE_META, mcpChangeResponseId, MCP_DEFINITION_META, McpChangeCheck, McpChangePreview, McpChangeRequest, mcpChangeDeadline,
   McpCommandEvidence,
@@ -180,6 +180,7 @@ export interface CatalogApp {
   tools?: ToolPolicyDeclaration[];
   /** With any custom boundary, tools is the exact set that may be served. */
   restricted?: true;
+  requireChangeReview?: true;
   [ONLY_READS]?: readonly string[];
   [CACHE_KEY]?: string;
 }
@@ -727,7 +728,8 @@ export function createGateway(deps: GatewayDeps) {
         // legacy tool authority. Every deployed enterprise Worker has a
         // route table. Compatibility fixtures without routes can rehearse
         // the older protocol, without enabling an actual deployment.
-        if (deps.enterprise && deps.routes && !currentMcpProduct(app)) {
+        if ((deps.enterprise && deps.routes && !currentMcpProduct(app)) || !validReviewGrant(app) ||
+            (app.requireChangeReview && (!deps.enterprise || !app.restricted))) {
           log({ event: "mcp.registration_incomplete", app: app.id });
           continue;
         }
@@ -758,7 +760,7 @@ export function createGateway(deps: GatewayDeps) {
         // A fresh directory read is mandatory even on a metadata hit.
         // Full-token partitions are disjoint from the digest-only keys.
         const key = identity ? await credentialListingKey(digest, app)
-          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort()]);
+          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview]);
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
@@ -947,7 +949,7 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         const declarations = new Map(app.tools?.map((t) => [t.name, t]));
-        const ref = { id: app.id, name: app.name };
+        const ref = { id: app.id, name: app.name, requireChangeReview: app.requireChangeReview };
         for (const tool of row) {
           const declaration = declarations.get(tool.name);
           // Always check the individual tool as well, including on a
@@ -999,6 +1001,9 @@ export function createGateway(deps: GatewayDeps) {
     const app = (resolved?.apps ?? await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
     if (!app || !accessible(app, split.tool)) return unknown;
     const approved = declaration(app, split.tool);
+    if (app.requireChangeReview && !isMcpRead(approved) && !change) {
+      return { error: { code: -32602, message: "This connection requires a matching previewChange on admetos_describe and submission through admetos_change. Nothing was run." } };
+    }
     if (change && (!eligibleChange(caller, app, approved) || fixedInputs.has(caller))) return unknown;
     // Only installed, current, explicitly scoped reads can pass this route.
     // Accounts later rechecks the live authority before signing the call.
@@ -1741,6 +1746,9 @@ export function createGateway(deps: GatewayDeps) {
         !held.authority.scopes.every((s) => app.scopes.includes(s))) return missing();
     const changed = held.authority.declaration !== await tokenDigest(canonicalJson(declaration(app, held.tool) ?? null));
     if (changed && (held.status !== "held" || !run)) return missing();
+    if (run && app.requireChangeReview && !review && !isMcpRead(declaration(app, held.tool))) {
+      return fail("The connection now requires reviewed changes. This action cannot run here. Check its status and contact the workspace administrator.");
+    }
     if (run && !acceptCredential && returnsCredential(declaration(app, held.tool))) {
       return fail("This client does not accept credentials. Nothing was run.");
     }
@@ -2000,6 +2008,7 @@ export function createGateway(deps: GatewayDeps) {
     if (!app || (deps.enterprise && !entry.destination) || (entry.destination && entry.destination !== await destinationDigest(app)) || !accessible(app, entry.tool) ||
         ("call" in entry.compensation && !accessible(app, entry.compensation.call.tool)) ||
         (entry.observe && !accessible(app, entry.observe.call.tool))) return fail(`No journaled call is named ${id}.`);
+    if (app.requireChangeReview) return fail("This connection requires reviewed changes. Automatic reversal is disabled. Check the record and seek authorized assistance.");
     await republish(entry);
     if ("manual" in entry.compensation) return undoView(entry, MANUAL_REASONS[entry.compensation.manual]);
     const inverse = entry.compensation.call;
@@ -2216,7 +2225,7 @@ export function createGateway(deps: GatewayDeps) {
 
   function searchHit(t: IndexedTool, details: boolean) {
     return {
-      ...summary(t), ...aliasFor(t.app.id, t.tool.name),
+      ...summary(t), ...routeFor(t.app, t.tool.name, t.declaration),
       ...(details ? searchDetails(t, !!deps.enterprise) : {}),
     };
   }
@@ -2438,8 +2447,9 @@ export function createGateway(deps: GatewayDeps) {
     return result;
   }
 
-  function aliasFor(app: string, tool: string) {
-    const nativeName = deps.enterprise && tool.includes(".") && nativeMcpName(app, tool);
+  function routeFor(app: IndexedTool["app"], tool: string, declared?: ToolPolicyDeclaration) {
+    if (app.requireChangeReview && !isMcpRead(declared)) return { requiresChangeReview: true };
+    const nativeName = deps.enterprise && tool.includes(".") && nativeMcpName(app.id, tool);
     return nativeName ? { nativeName } : {};
   }
 
@@ -2545,7 +2555,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     return ok({
       ...present(tool, approved), name: federatedToolName(app.id, split.tool), app: app.id,
-      ...aliasFor(app.id, split.tool),
+      ...routeFor(app, split.tool, approved),
       effect: approved?.effect ?? "destructive",
       ...toolRequirements(approved, !!deps.enterprise),
       ...(operation ? { operation } : {}),

@@ -411,6 +411,8 @@ The schemas apply to canonical `admetos_call` arguments. A native `/all` call us
 
 ### Review one change
 
+The [preview requirement](mcp-permissions.md#require-a-preview-for-changes) is visible as `requiresChangeReview: true` on individual action hits and descriptors. Such an action remains discoverable, with no native entry or alias. The gateway blocks direct submission, automatic reversal and execution of older unreviewed holds. Status inspection still requires the live grant. Use this review workflow for non-credential actions even when the extra setting is absent.
+
 Use the [agent instructions](../../integrations/mcp/skills/admetos-change/SKILL.md) and [decision record](../adr/0181-mcp-changes.md). Confirm the connection, target and authority independently. Require `previewChange` on `admetos_describe` and a separately advertised `admetos_change`. Keep confirmation enabled for consequential operations. Do not submit credentials through this route. Scope a review to one new intent. A lost or uncertain previous submission belongs in [recovery](#check-an-uncertain-write).
 
 **Inline preview.** For an authorized new Drive folder, inspect the exact product and workspace first. This example uses the `arguments` of `admetos_describe`. The example key is illustrative. Generate one new non-secret key for a new operation in the trusted host.

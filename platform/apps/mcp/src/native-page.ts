@@ -1,4 +1,4 @@
-import { CLIENT_TOOL_NAME, Slug, federatedToolName, nativeMcpName, resolveMcpName } from "@admetos/contracts";
+import { CLIENT_TOOL_NAME, Slug, federatedToolName, isMcpRead, nativeMcpName, resolveMcpName } from "@admetos/contracts";
 import { record } from "@admetos/sdk/mcp-wire";
 import { modelOnly } from "./search-view.js";
 import { LIST_PAGE_BUDGET, present, weight, type Tool } from "./catalog.js";
@@ -69,6 +69,7 @@ export function nativePage(
       for (let i = 0; i < n - 1; i++) {
         const app = apps[start + i]!;
         for (const declaration of app.tools ?? []) {
+          if (app.requireChangeReview && !isMcpRead(declaration)) continue;
           const name = spelling(app.id, declaration.name);
           if (name && eligible(app.id, name) && --slots === 0) {
             shortened = true;
@@ -83,13 +84,14 @@ export function nativePage(
      * product independently since Accounts supplies increasing app IDs. */
     add(app: CatalogApp, row: Tool[], before: string | undefined, following: boolean) {
       const candidates: { name: string; tool: Tool }[] = [];
+      const declarations = new Map(app.tools?.map(t => [t.name, t]));
       for (const tool of row) {
+        if (app.requireChangeReview && !isMcpRead(declarations.get(tool.name))) continue;
         const name = spelling(app.id, tool.name);
         if (!name) omitted++;
         else if (eligible(app.id, name)) candidates.push({ name, tool });
       }
       candidates.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
-      const declarations = new Map(app.tools?.map(t => [t.name, t]));
       let last: string | undefined;
       for (const { name, tool } of candidates) {
         const cost = weight(tool) + 512 + (display ? 64 : 0);

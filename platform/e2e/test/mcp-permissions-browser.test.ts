@@ -561,6 +561,11 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
     expect(await w.tools(access!)).toEqual([]);
     await submit(other, "Apply limit", 409);
     expect(await other.locator("body").innerText()).toContain("Nothing was saved");
+    await submit(tab, "Review requiring a preview", 200);
+    expect(await tab.locator("body").innerText()).toContain("Safety limit stays at Paused");
+    expect(await tab.locator('input[name="resume"]').count()).toBe(0);
+    await submit(tab, "Apply limit", 200);
+    expect(await w.tools(access!)).toEqual([]);
     for (const [width, level] of [[1280, "basic"], [375, "reads"], [1280, "normal"]] as const) {
       await tab.setViewportSize({ width, height: 844 });
       await tab.locator('input[value="' + level + '"]').check();
@@ -571,15 +576,26 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
       await consent.check();
       await submit(tab, "Apply limit", 200);
       expect(await tab.locator("body").innerText()).toContain("Safety limit saved");
+      expect(await tab.locator("body").innerText()).toContain("Matching preview required");
       expect(await w.tools(access!)).toEqual(level === "normal" ? full : full.slice(0, 2));
     }
+    await tab.setViewportSize({ width: 375, height: 844 });
+    await submit(tab, "Review removing the requirement", 200);
+    const consent = tab.locator('input[name="resume"]');
+    expect(await consent.isChecked()).toBe(false);
+    expect(await consent.getAttribute("required")).not.toBeNull();
+    await consent.check();
+    await submit(tab, "Apply limit", 200);
+    expect(await tab.locator("body").innerText()).toContain("No extra requirement here");
     expect((await tab.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
     await fits(tab);
     const audit = await tab.locator("body").innerText();
     expect(audit).toContain("Safety limit · Paused → Basic reads only");
     expect(audit).toContain("Safety limit · Product reads only → Saved permissions");
+    expect(audit).toContain("Preview requirement removed at this level");
+    expect(audit).toContain("Matching preview required");
     expect(external).toEqual([]);
-    expect(origins).toEqual(Array(10).fill(ISSUER));
+    expect(origins).toEqual(Array(14).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally { await engine.close(); }
 });

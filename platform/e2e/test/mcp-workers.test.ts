@@ -317,6 +317,29 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const action = { name: "drive_create_folder", arguments: { name: "Reviewed folder" }, idempotencyKey: "workerd-intent-3" };
     const auth = () => ({ token: key, signal: AbortSignal.timeout(15_000) });
     const hosts = [primary, replica];
+    const changeRequirement = async (required: boolean) => {
+      const number = await accounts.prepare("select coalesce(max(revision),0) r from mcpBoundary where organizationId=? and kind='workspace'")
+        .bind(acme.id).first<number>("r");
+      const proposed = await stack.submit(acme.owner.browser, "/mcp-safety", new URLSearchParams({
+        org: "acme", target: "workspace", revision: String(number), step: "review", changeReview: required ? "require" : "inherit",
+      }));
+      const form = new URLSearchParams([...proposed.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+        .map(m => [m[1]!, m[2]!]));
+      if (!required) form.set("resume", "yes");
+      expect(await stack.submit(acme.owner.browser, "/mcp-safety", form)).toContain("Safety limit saved");
+    };
+    const old = await primary.reviewChange({ change: action, ...auth() });
+    const beforeReview = stack.policy.requests.length;
+    await changeRequirement(true);
+    expect(await primary.submitChange({ review: old, ...auth() })).toMatchObject({ status: "unconfirmed" });
+    expect((await call(action.name, action.arguments, action.idempotencyKey)).isError).toBe(true);
+    expect(await list()).not.toContain(action.name);
+    expect(await list(machine)).not.toContain("cards_pay");
+    expect((await replica.search({ ...auth(), app: "drive", query: "create folder", effect: "write" })).hits)
+      .toContainEqual(expect.objectContaining({ name: action.name, requiresChangeReview: true }));
+    expect((await replica.checkReads({ ...auth(), names: namesForGroup })).reads.map(r => r.state))
+      .toEqual(["listed", "listed", "listed"]);
+    expect(stack.policy.requests).toHaveLength(beforeReview);
     const reviews = await Promise.all(hosts.map(host => host.reviewChange({ change: action, ...auth() })));
     expect(new Set(reviews.map(r => r.check.intentId)).size).toBe(2);
     expect(await folders()).toBe(1);
@@ -334,6 +357,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     }
     expect(await folders()).toBe(2);
     expect(await db.prepare("select count(*) as n from admetos_mcp_commands where completed_at is not null").first("n")).toBe(2);
+    await changeRequirement(false);
+    expect(await list()).toContain(action.name);
     const saved = await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
     const digest = /name="digest" value="(sha256:[a-f0-9]{64})"/.exec(saved)?.[1];

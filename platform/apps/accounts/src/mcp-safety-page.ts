@@ -12,6 +12,9 @@ const levels = {
 } as const;
 
 export const safetyName = (level?: McpSafety) => levels[level ?? "normal"][0];
+const reviewName = (required?: true) => required ? "Matching preview required" : "No extra requirement here";
+const reviewDetails = "Changes must match a recent preview on this connection. Direct actions, credential tools, automatic undo and older products without complete tool permissions are blocked. Existing read and graph limits stay in force.";
+const reviewWarning = "An agent can request a preview itself. Require a separate approval in Govern if a person must decide.";
 export const safetyUrl = (org: string, target: string) => "/mcp-safety?" + new URLSearchParams({ org, target }).toString();
 
 export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; saved?: boolean; error?: string; status?: number } = {}) {
@@ -25,6 +28,7 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   const current = panel({
     id: "current", label: "Current limit", note: "Revision " + revision,
     bodyHtml: `<div class="ui-pad"><h2>${safetyName(boundary.safety)}</h2>
+    <p>Changes · ${reviewName(boundary.requireChangeReview)}</p>
     <p>${esc(configured)}</p><p>Keep all saved choices, including those on other pages. A change applies to new access checks until you change it again. Already signed requests can finish.</p>
     <p>Other limits, deadlines, grants and record permissions still apply. Neither read option permits paid scopes, credentials or older products without explicit tool permissions. Reads can disclose private information.</p></div>`,
   });
@@ -41,12 +45,28 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
           <span class="ui-row-meta">${detail}</span></span></label></li>`;
       }).join("")}</ul></fieldset><div class="ui-pad">${button("Review limit")}</div></form>`,
   });
+  const changes = panel({
+    id: "changes", label: "How changes are submitted",
+    bodyHtml: !e.reviewRoom ? callout("To add a preview requirement, save a smaller selection first.", "warn") :
+      `<form method="post" action="/mcp-safety" class="ui-pad">${fields}${hidden("step", "review")}
+       ${hidden("changeReview", boundary.requireChangeReview ? "inherit" : "require")}
+       <h2>${reviewName(boundary.requireChangeReview)}</h2>
+       <p>${reviewDetails}</p><p>${reviewWarning}</p>
+       <p>This choice stays in effect during a pause. Removing it here preserves requirements at other levels.</p>
+       ${button(boundary.requireChangeReview ? "Review removing the requirement" : "Review requiring a preview")}</form>`,
+  });
+  const route = review?.control === "changeReview";
+  const change = review && (route
+    ? `<h2>${reviewName(boundary.requireChangeReview)} → ${reviewName(review.boundary.requireChangeReview)}</h2>
+       <p>${review.relax ? "Saved permissions could allow direct actions, credentials and automatic undo. Any other preview requirements still apply." : reviewDetails}</p>
+       <p>${reviewWarning}</p><p>Safety limit stays at ${safetyName(boundary.safety)}.</p>`
+    : `<h2>${safetyName(boundary.safety)} → ${safetyName(review.boundary.safety)}</h2>
+       <p>${levels[review.boundary.safety ?? "normal"][1]}</p><p>Changes · ${reviewName(boundary.requireChangeReview)}</p>`);
   const confirm = review && panel({
     id: "confirm", label: "Review change",
     bodyHtml: `<form method="post" class="ui-pad" action="/mcp-safety">${fields}${hidden("step", "apply")}
-      ${hidden("until", String(review.until))}${hidden("proof", review.proof)}${hidden("safety", review.value)}
-      <h2>${safetyName(boundary.safety)} → ${safetyName(review.boundary.safety)}</h2>
-      <p>${levels[review.boundary.safety ?? "normal"][1]}</p>${comparisonNote(review.comparison)}
+      ${hidden("until", String(review.until))}${hidden("proof", review.proof)}${hidden(review.control, review.value)}
+      ${change}${comparisonNote(review.comparison)}
       ${review.relax ? callout("Saved settings may have changed during the restriction. Check the current choices before restoring access.", "warn") +
         '<label class="ui-choice ui-consent rounded-control"><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
       <p>Confirm before ${new Date(review.until * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC.</p>
@@ -55,6 +75,6 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   return page(title, view({
     title, answer: e.org.name + " · " + option.label, stack: true,
     back: { href: "/mcp-permissions?" + query, label: "Review saved permissions" },
-    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || choose),
+    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || choose + changes),
   }), status, { layout: "console", localReview: true });
 }

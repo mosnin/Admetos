@@ -91,6 +91,7 @@ function startSingle({ byId, element, fill }) {
     add("Setting", result.kind === "client" ? "OAuth" : result.kind);
     add("Revision", result.revision);
     add("Rule", result.mode);
+    if (result.requireChangeReview) add("Change preview", "Required");
     if (result.safety) {
       add("Safety limit", result.safety);
       add("Graph reads without this limit", result.savedGraphReads);
@@ -107,6 +108,8 @@ function startSingle({ byId, element, fill }) {
     if (result.requiresSelection) add("Individual selection", "Required");
     if (result.hasSelectionDeadline) add("Selection deadline", "Set");
     details.append(rows);
+    if (result.requireChangeReview) details.append(element("p",
+      "Changes require a matching preview. An agent can request its own preview. Check human approval policy separately.", "warning"));
     if (result.safety) details.append(element("p", result.safety === "paused" ?
       "A pause blocks new product and graph access. The counts describe saved choices." :
       "Only qualifying product reads can pass this setting. Saved choices can include other actions.", "warning"));
@@ -195,6 +198,10 @@ export function startReceiptReview({ byId, element, fill }) {
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
     if (underlying) {
       details.append(element("p", "Safety limit · " + (before.safety ?? "none") + " → " + (after.safety ?? "none")));
+      if (before.requireChangeReview || after.requireChangeReview) {
+        const route = record => record.requireChangeReview ? "required" : "no extra requirement here";
+        details.append(element("p", "Change preview · " + route(before) + " → " + route(after)));
+      }
       if (underlying.relaxesSafety) details.append(element("p", "The later revision relaxes the safety limit.", "warning"));
       details.append(element("p", underlying.identical ? "Saved choices beneath the safety limit are identical." :
         "Saved choices beneath the safety limit differ. Without that limit, " + headings[underlying.relation].toLowerCase(),
