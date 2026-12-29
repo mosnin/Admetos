@@ -1,0 +1,15 @@
+[package]
+name = "admetos-geometry"
+description = "Admetos v1 record placement, cell layouts and ordered ranges"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

@@ -1,0 +1,58 @@
+[
+  {
+    "orgId": "org_example1",
+    "subject": "urn:admetos:demo:profile:0",
+    "home": 7557636,
+    "name": "v1/735204",
+    "cell": "011100110101"
+  },
+  {
+    "orgId": "org_example1",
+    "subject": "urn:admetos:demo:profile:999999999",
+    "home": 6543108,
+    "name": "v1/63d704",
+    "cell": "011000111101"
+  },
+  {
+    "orgId": "org_example2",
+    "subject": "urn:admetos:demo:profile:0",
+    "home": 12520781,
+    "name": "v1/bf0d4d",
+    "cell": "101111110000"
+  },
+  {
+    "orgId": "org_example1",
+    "subject": "urn:admetos:work:profile:0",
+    "home": 3011156,
+    "name": "v1/2df254",
+    "cell": "001011011111"
+  },
+  {
+    "orgId": "a\"b\\c",
+    "subject": "urn:admetos:ab:task:_.~-",
+    "home": 387061,
+    "name": "v1/05e7f5",
+    "cell": "000001011110"
+  },
+  {
+    "orgId": "café𐐷",
+    "subject": "urn:admetos:xx:note:21",
+    "home": 14137938,
+    "name": "v1/d7ba52",
+    "cell": "110101111011"
+  },
+  {
+    "orgId": "org_example1",
+    "subject": "urn:admetos:demo:profile:3642",
+    "home": 2711759,
+    "name": "v1/2960cf",
+    "cell": "001010010110"
+  },
+  {
+    "orgId": "org_example1",
+    "subject": "urn:admetos:demo:profile:6899",
+    "home": 2711759,
+    "name": "v1/2960cf",
+    "cell": "001010010110"
+  }
+]

@@ -1,0 +1,15 @@
+<h1>Rust API</h1>
+<p class="lead">The offline HTML edition lets you search the public paths in three crates, including the associated functions and implementations captured by the <a href="#files/rust/inventory/api-1.26.json">release inventory</a>.</p>
+<div class="interactive">
+ <div class="form-grid">
+  <label>Crate<select id="crate"><option value="">All crates</option><option>admetos_sdk</option><option>admetos_geometry</option><option>admetos_job_desk</option></select></label>
+  <label>Filter by path or signature<input id="item-filter" type="search" autocomplete="off" maxlength="160" spellcheck="false" placeholder="Example: status::Store"></label>
+ </div>
+ <label for="api-pick" id="api-count">Item</label><select id="api-pick"></select>
+ <div id="description"></div>
+</div>
+<div class="paper" id="api-print"></div>
+<h2 id="trait-guide">Review a backend</h2>
+<p>Start with <a href="#api/admetos_job_desk::Backend">Backend</a> and its host-selected address. Follow <a href="#api/admetos_sdk::status::Store">Store</a> to the <a href="#api/admetos_sdk::status::Transaction">transaction</a>. Check how the product supplies authority through <a href="#api/admetos_sdk::access::Controls">Controls</a>.</p>
+<p><code>admetos_sdk::geometry</code> re-exports <code>admetos_geometry</code>. Local dependency paths are shown in <a href="#native--integrate-a-crate">Integrate a crate</a>.</p>
+<p class="fine">The inventory summarizes public declarations. Generate rustdoc for full trait details and read the tested implementation before relying on a signature. See <a href="#verify">Repeat the checks</a>.</p>

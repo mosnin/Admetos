@@ -1,0 +1,9 @@
+# Copy to CARGO_HOME/config.toml. Keep registry/ beside the CARGO_HOME folder.
+[net]
+offline = true
+
+[source.crates-io]
+replace-with = "admetos-review"
+
+[source.admetos-review]
+directory = "registry"
