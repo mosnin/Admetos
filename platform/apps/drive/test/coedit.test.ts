@@ -73,6 +73,13 @@ describe("shared Office sessions", () => {
     await expect(sync(b.ticket, 0, step, peer)).rejects.toMatchObject({ code: "forbidden" });
     expect(await sync((await join()).ticket)).toMatchObject({ at: 0, batches: [] });
   });
+  it("rejects a stale service principal during sync and safely retries leaving a closed room", async () => {
+    const { d, join, sync, ref, peer } = await setup();
+    const { ticket } = await join(peer);
+    d.filePrincipal = async () => null;
+    await expect(sync(ticket, 0, step, peer)).rejects.toMatchObject({ code: "forbidden" });
+    for (let n = 0; n < 2; n++) expect(await command(d, peer, { op: "coLeave", ...ref, ticket })).toEqual({ ok: true });
+  });
   it("freezes only a reviewed head, blocks edits until release and credits just a matching upload", async () => {
     const { join, sync, freeze, finish, peer, replace, audit, ref } = await setup();
     const a = await join(),

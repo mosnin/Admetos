@@ -108,6 +108,7 @@ export class CoeditSession {
       return { value: { ticket, tab } };
     }
     const m = this.members.get(a.ticket);
+    if (!m && a.op === "coLeave") return { value: { ok: true } };
     if (!m) return a.op === "coSync" ? { value: { state: "closed" } } : { error: "conflict" };
     if (m.user !== user) return { error: "forbidden" };
     if (a.op === "coLeave") {

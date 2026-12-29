@@ -202,6 +202,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/account-copies.mjs");
   await run(process.execPath, "e2e/files/preservation.mjs");
   await run(process.execPath, "e2e/files/live.mjs");
+  await run(process.execPath, "e2e/files/coedit.mjs");
   await run(process.execPath, "e2e/files/live-comments.mjs");
   await run(process.execPath, "e2e/files/source-comments.mjs");
   await run(process.execPath, "e2e/files/workbook.mjs");

@@ -111,10 +111,10 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
   };
   return { discard, keep, status, online };
 }
-export function DraftStatus({ store }: { store: ReturnType<typeof useWorkingDraft> }) {
+export function DraftStatus({ store, shared = false }: { store: ReturnType<typeof useWorkingDraft>; shared?: boolean }) {
   const words = {
     ready: "Private draft saved · 7 days",
-    waiting: "Unsaved changes",
+    waiting: shared ? "Private draft pending" : "Unsaved changes",
     writing: "Saving draft…",
     offline: "Offline · changes in this tab",
     conflict: "Draft changed in another tab",

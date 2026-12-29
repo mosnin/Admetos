@@ -11,6 +11,7 @@ import {
   visibleItem,
   type Drive,
 } from "./drive.js";
+import { currentActor } from "./current.js";
 import { enforce, permissions } from "./delivery.js";
 import type { Person } from "./guest.js";
 import { LIVE_LIMIT, type LiveRequest } from "./live-session.js";
@@ -33,6 +34,9 @@ export async function handleLive(d: Drive, p: Person, a: LiveCommand): Promise<L
     await run({ op: "leave", user, ticket: a.ticket });
     return { ok: true };
   }
+  const current = await currentActor(d, p);
+  if (current?.kind !== "person") throw denied();
+  p = current;
   const found = await visibleItem(d, p, a.id),
     file = found?.file;
   if (!file || !found.writable || file.space.kind === "app") throw denied();
@@ -40,7 +44,11 @@ export async function handleLive(d: Drive, p: Person, a: LiveCommand): Promise<L
     if (a.op === "liveSync") return { state: "changed" };
     throw changed();
   }
-  if (!/\.(md|markdown|mdown|txt)$/i.test(file.name) || file.bytes > LIVE_LIMIT || !/^text\/(markdown|plain|x-markdown)\b/.test(file.mediaType))
+  if (
+    !/\.(md|markdown|mdown|txt)$/i.test(file.name) ||
+    file.bytes > LIVE_LIMIT ||
+    !/^text\/(markdown|plain|x-markdown)\b/.test(file.mediaType)
+  )
     throw invalid();
   const lock = await d.db
     .prepare("SELECT 1 FROM files_content_lock WHERE file_id=? AND (expires_at IS NULL OR expires_at>?)")

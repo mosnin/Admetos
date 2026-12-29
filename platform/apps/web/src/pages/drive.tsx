@@ -171,6 +171,9 @@ function Files() {
   const [endLinks, setEndLinks] = useState(false);
   const [structured,editStructured]=useState<DriveItem>();
   const [markup,annotate]=useState<import("./files/pdf-editor").MarkupRequest>();
+  // After saving or opening a newly published version, a reader that is
+  // still refreshing must not expose its old Edit action for another frame.
+  const [readerGeneration,reopen]=useState(0);
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
   const drafts=useDrafts(setEditor,tick);
   const panel = useRef<HTMLDivElement>(null);
@@ -390,10 +393,10 @@ function Files() {
         {org.panel === "policy" && <SharingPolicy close={() => org.show(undefined)} />}
         <OrganizationDialogs current={at.collection} />
         <CommandDialogs commands={commands} />
-        {id && (
+        {id && !editor && (
           <Viewer
             choose={picker.choose}
-            key={id}
+            key={id+":"+readerGeneration}
             gallery={gallery}
             id={id}
             tick={tick}
@@ -424,6 +427,7 @@ function Files() {
             close={()=>annotate(undefined)}
             saved={item=>{
               annotate(undefined);
+              reopen(n=>n+1);
               refresh();
               if(item.id!==markup.item.id)setGallery([]);
               preview(item,false,!!id);
@@ -435,6 +439,7 @@ function Files() {
            close={()=>editStructured(undefined)}
            saved={item=>{
              editStructured(undefined);
+             reopen(n=>n+1);
              refresh();
              if(item.id!==structured.id)setGallery([]);
              preview(item,false,!!id);
@@ -453,8 +458,15 @@ function Files() {
               draft={editor.draft}
               target={editor.target}
               onClose={() => {setEditor(undefined);drafts.reload();usage.reload();if(editor.draft.item)refresh();}}
+              onRevoked={()=>{
+                setEditor(undefined);
+                setGallery([]);
+                if(id)preview(undefined,false,true);
+                refresh();
+              }}
               onSaved={(item,cleanupFailed) => {
                 setEditor(undefined);
+                reopen(n=>n+1);
                 refresh();
                 if(cleanupFailed)commands.setError("File saved. A private draft may still be available in Files settings.");
                 if (!editor.draft.item) setGallery([]);

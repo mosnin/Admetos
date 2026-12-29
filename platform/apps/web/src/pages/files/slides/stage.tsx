@@ -3,11 +3,13 @@ import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
 import { bound, color, H, W, title, type Slide, type Deck, type Layer } from "./model";
 import { Button } from "../../../components/ui";
-import { useFileMatchLocation,useFileReview } from "../../../lib/file-review";
+import { useFileMatchLocation, useFileReview } from "../../../lib/file-review";
 import { RegionAction, RegionOverlay } from "../review";
 import "./slides.css";
 
 type Edit = {
+  dragging?: (v: boolean) => void;
+  cursors?: Map<number, string>;
   selected: number;
   select: (i: number) => void;
   update: (i: number, box: Layer, group?: string) => void;
@@ -33,7 +35,17 @@ export const describe = (box: Layer, i: number) =>
 function geometry(b: Layer): CSSProperties {
   return { left: (b.x / W) * 100 + "%", top: (b.y / H) * 100 + "%", width: (b.w / W) * 100 + "%", height: (b.h / H) * 100 + "%" };
 }
-export function Stage({ slide, edit, hints = false, children }: { slide: Slide; edit?: Edit; hints?: boolean; children?: React.ReactNode }) {
+export function Stage({
+  slide,
+  edit,
+  hints = false,
+  children,
+}: {
+  slide: Slide;
+  edit?: Edit;
+  hints?: boolean;
+  children?: React.ReactNode;
+}) {
   const [drag, place] = useState<Drag>();
   const canvas = useRef<HTMLDivElement>(null);
   const begin = (e: PointerEvent<HTMLDivElement>, i: number, b: Layer) => {
@@ -44,6 +56,7 @@ export function Stage({ slide, edit, hints = false, children }: { slide: Slide; 
     edit.select(i);
     e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
+    edit.dragging?.(true);
     place({
       id: e.pointerId,
       index: i,
@@ -71,6 +84,7 @@ export function Stage({ slide, edit, hints = false, children }: { slide: Slide; 
     const b = drag.box,
       v = drag.value;
     place(undefined);
+    edit.dragging?.(false);
     if (b.x !== v.x || b.y !== v.y || b.w !== v.w || b.h !== v.h) edit.update(drag.index, v);
   };
   return (
@@ -82,13 +96,21 @@ export function Stage({ slide, edit, hints = false, children }: { slide: Slide; 
       onPointerDown={() => edit?.select(-1)}
       onPointerMove={move}
       onPointerUp={finish}
-      onPointerCancel={() => place(undefined)}
+      onPointerCancel={() => {
+        place(undefined);
+        edit?.dragging?.(false);
+      }}
+      onLostPointerCapture={() => {
+        place(undefined);
+        edit?.dragging?.(false);
+      }}
     >
       {slide.layers.map((layer, i) => {
         const b = drag?.index === i ? drag.value : layer;
         const selected = edit?.selected === i;
         const style: CSSProperties = {
           ...geometry(b),
+          boxShadow: edit?.cursors?.has(i) ? "inset 0 0 0 3px " + edit.cursors.get(i) : undefined,
           ...(b.kind === "text"
             ? {
                 fontSize: (b.size / W) * 100 + "cqw",
@@ -107,6 +129,7 @@ export function Stage({ slide, edit, hints = false, children }: { slide: Slide; 
             key={i}
             className="deck-layer"
             data-kind={b.kind}
+            data-coedit={edit?.cursors?.has(i) || undefined}
             style={style}
             data-selected={selected}
             role={edit ? "button" : undefined}
@@ -292,12 +315,12 @@ export default function DeckReader({ deck }: { deck: Deck }) {
     [marking, mark] = useState(false);
   useEffect(() => mark(false), [index, show]);
   const review = useFileReview();
-  const match=useFileMatchLocation();
+  const match = useFileMatchLocation();
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const page = review?.target?.page ?? (match?.kind==="slide"?match.number:undefined);
+    const page = review?.target?.page ?? (match?.kind === "slide" ? match.number : undefined);
     if (page && page <= deck.slides.length) go(page - 1);
-  }, [deck, review?.target,match]);
+  }, [deck, review?.target, match]);
   const slide = deck.slides[index]!;
   const register = useCallback(
     (el: HTMLElement | null) => {

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Input, Modal, ERROR_COPY } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { useClient } from "../../lib/data";
+import { useClient, useOnline } from "../../lib/data";
 import { uploadFile, type UploadTarget } from "../../lib/upload";
 import { useShell } from "../../shell";
 import type { Draft } from "./draft";
 import { isValidName } from "./formats";
 import type { Review } from "./intake";
+import { useTogether } from "./coedit/controls";
+import type { SharedEditor } from "./coedit/channel";
 import { FilesWindow } from "./window";
 import { useWorkingDraft, DraftStatus } from "./working-drafts";
 
@@ -16,6 +18,7 @@ export type EditorProps = {
   target: UploadTarget;
   review?: Review | undefined;
   onClose: () => void;
+  onRevoked?: () => void;
   onSaved: (item: DriveItem, cleanupFailed?: boolean) => void;
 };
 export function withExtension(input: string, extension: string) {
@@ -24,6 +27,7 @@ export function withExtension(input: string, extension: string) {
   return value + extension;
 }
 type Props = EditorProps & {
+  collaboration: SharedEditor;
   label: string;
   extension: string;
   mime: string;
@@ -38,8 +42,10 @@ export function NativeFrame({
   target,
   onSaved,
   onClose,
+  onRevoked,
   review,
   label,
+  collaboration,
   extension,
   mime,
   dirty,
@@ -55,28 +61,39 @@ export function NativeFrame({
   const [error, fail] = useState("");
   const [busy, wait] = useState(false);
   const [confirm, ask] = useState(false);
+  const [latest, openLatest] = useState(false);
   const replacing = !!draft.item && !asCopy;
   const edited = dirty || name !== draft.name || !!draft.recovery;
-  const store = useWorkingDraft(draft, target, name, serialize, edited, busy);
   const filename = withExtension(name, extension);
   const valid = name.trim() !== "" && filename.length > extension.length && isValidName(filename);
-  const canSave = ready && valid && store.online && !busy && (!replacing || edited);
+  const shared = useTogether(draft, collaboration, serialize, ready && !edited && replacing, busy, useOnline(), fail);
+  const store = useWorkingDraft(draft, target, name, serialize, edited && !shared.denied, busy);
+  const blocked = busy || shared.disabled;
+  const canSave = ready && valid && store.online && !blocked && (!replacing || edited) && shared.canPublish;
   const select = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!edited || store.status === "ready") return;
+    if (shared.denied || !edited || store.status === "ready") return;
     const warn = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [edited, store.status]);
-  const save = async () => {
+  }, [edited, store.status, shared.denied]);
+  const save = async (reviewed?: number) => {
     if (!canSave || !viewer) return;
+    const room = shared.channel.current;
+    if (room && reviewed === undefined) {
+      if (shared.session) shared.ask(shared.session.at);
+      return;
+    }
+    if (!room && reviewed !== undefined) return;
+    let lease: string | undefined;
     wait(true);
     fail("");
     let handle: string | undefined;
     try {
+      if (room) lease = await room.freeze(reviewed!);
       if (draft.derived) {
         const current = await client.driveFile(draft.derived.file);
         if (
@@ -92,7 +109,7 @@ export function NativeFrame({
         if (
           current.external ||
           current.delivery?.denied.includes("download") ||
-          (current.delivery?.denied.includes("copy") && asCopy) ||
+          (current.delivery?.denied.includes("copy") && (asCopy || !!room)) ||
           current.item.readOnly
         )
           throw new ClientError("forbidden");
@@ -111,21 +128,58 @@ export function NativeFrame({
           handle = h;
         },
       });
+      if (room && lease) {
+        const token = lease;
+        lease = undefined;
+        // Upload completion is authoritative even when a confirmation is
+        // lost or a scanner requires more time before the revision is visible.
+        await room.finish(token, item.versionId).catch(() => room.close());
+      }
       onSaved(item, !(await store.discard()));
     } catch (e) {
       if (handle) void client.driveAbortUpload(handle).catch(() => {});
-      if (replacing && e instanceof ClientError && e.code === "conflict") {
+      if (room && e instanceof ClientError && e.code === "conflict") {
+        fail("Changes arrived or are still syncing. Review the latest contents before saving.");
+      } else if (replacing && e instanceof ClientError && e.code === "conflict") {
         copy(true);
         type("Copy of " + draft.name);
         fail("The original changed. Save a separate copy to keep your changes.");
-      } else fail(e instanceof ClientError ? ERROR_COPY[e.code] : "The file couldn’t be generated. Check its contents or keep a private draft.");
+      } else
+        fail(e instanceof ClientError ? ERROR_COPY[e.code] : "The file couldn’t be generated. Check its contents or keep a private draft.");
     } finally {
+      if (room && lease) await room.finish(lease).catch(() => {});
       wait(false);
     }
   };
+  const loadLatest = async (keep: boolean) => {
+    if (!draft.item || busy) return;
+    wait(true);
+    fail("");
+    try {
+      const current = await client.driveFile(draft.item.id);
+      if (!current.item.versionId || current.item.versionId === draft.item.versionId || current.item.trashedAt)
+        throw new ClientError("conflict");
+      if (keep && edited && !(await store.keep())) {
+        fail("The private draft couldn’t be saved. Try again or save a separate copy.");
+        return;
+      }
+      const cleaned = keep || (await store.discard());
+      onSaved(current.item, !cleaned);
+    } catch (e) {
+      fail(e instanceof ClientError ? ERROR_COPY[e.code] : "Couldn’t open the latest version. Please try again.");
+    } finally {
+      wait(false);
+      openLatest(false);
+    }
+  };
+  const saveCopy = () => {
+    copy(true);
+    type("Copy of " + draft.name);
+    requestAnimationFrame(() => select.current?.focus());
+  };
   const close = () => {
-    if (!busy) {
-      if (edited) ask(true);
+    if (!busy && !shared.starting) {
+      if (edited && !shared.denied) ask(true);
       else onClose();
     }
   };
@@ -140,6 +194,19 @@ export function NativeFrame({
       ask(false);
     }
   };
+  // Unmount editable controls, open slide shows and review dialogs together.
+  // Visibility alone cannot suppress content rendered in the top layer.
+  if (shared.denied)
+    return (
+      <FilesWindow title="Editing access ended" onClose={onRevoked ?? onClose} editor>
+        <div className="files-window-head">
+          <Button size="sm" variant="primary" onClick={() => (onRevoked ?? onClose)()}>
+            Back to files
+          </Button>
+        </div>
+        {shared.strip}
+      </FilesWindow>
+    );
   return (
     <FilesWindow title={label + " · " + name} onClose={close} editor>
       <div className="files-window-head">
@@ -159,7 +226,10 @@ export function NativeFrame({
             disabled={busy}
             aria-invalid={!valid}
             onFocus={(e) =>
-              e.target.setSelectionRange(0, Math.max(0, name.toLowerCase().endsWith(extension) ? name.length - extension.length : name.length))
+              e.target.setSelectionRange(
+                0,
+                Math.max(0, name.toLowerCase().endsWith(extension) ? name.length - extension.length : name.length),
+              )
             }
             onBlur={() => {
               if (name.trim()) type(withExtension(name, extension));
@@ -168,25 +238,30 @@ export function NativeFrame({
           />
         )}
         <div className="files-head-actions">
-          {edited && <DraftStatus store={store} />}
+          {shared.trigger}
+          {edited && !shared.denied && <DraftStatus store={store} shared={!!shared.session} />}
           {replacing && (
             <Button
               size="sm"
-              disabled={busy}
-              onClick={() => {
-                copy(true);
-                type("Copy of " + draft.name);
-                requestAnimationFrame(() => select.current?.focus());
-              }}
+              disabled={busy || shared.starting || shared.denied || shared.session?.phase === "saving"}
+              onClick={() => (shared.session ? shared.ask("copy") : saveCopy())}
             >
               Save as…
             </Button>
           )}
-          <Button size="sm" variant="primary" loading={busy} disabled={!canSave} onClick={() => void save()}>
-            {replacing ? "Save version" : asCopy || draft.imported ? "Save copy" : "Create " + label.toLowerCase()}
-          </Button>
+          {shared.session?.phase === "changed" ? (
+            <Button size="sm" variant="primary" disabled={!store.online || busy} onClick={() => openLatest(true)}>
+              Open latest
+            </Button>
+          ) : (
+            <Button size="sm" variant="primary" loading={busy} disabled={!canSave} onClick={() => void save()}>
+              {replacing ? "Save version" : asCopy || draft.imported ? "Save copy" : "Create " + label.toLowerCase()}
+            </Button>
+          )}
         </div>
       </div>
+      {shared.strip}
+      {shared.dialogs((n) => void save(n), saveCopy, canSave)}
       {!valid && <p className="files-warning">Choose a valid name for this {extension} file.</p>}
       {error && (
         <p className="files-warning" role="alert">
@@ -201,12 +276,14 @@ export function NativeFrame({
         </p>
       )}
       {asCopy && (
-        <p className="files-notice">Separate file in {target.space === "private" ? "Only me" : "My files"} · The original remains unchanged.</p>
+        <p className="files-notice">
+          Separate file in {target.space === "private" ? "Only me" : "My files"} · The original remains unchanged.
+        </p>
       )}
       <div
         className="files-edit-body"
-        aria-busy={busy}
-        inert={busy}
+        aria-busy={busy || shared.starting}
+        inert={blocked}
         onKeyDown={(e) => {
           if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
             e.preventDefault();
@@ -215,8 +292,32 @@ export function NativeFrame({
           }
         }}
       >
-        {children(busy)}
+        {children(blocked)}
       </div>
+      <Modal
+        open={latest}
+        title="Open the latest version?"
+        onClose={() => !busy && openLatest(false)}
+        footer={
+          <>
+            <Button disabled={busy} onClick={() => openLatest(false)}>
+              Cancel
+            </Button>
+            {edited && (
+              <Button disabled={busy} onClick={() => void loadLatest(false)}>
+                Discard local draft
+              </Button>
+            )}
+            <Button variant="primary" loading={busy} onClick={() => void loadLatest(true)}>
+              {edited ? "Keep draft and open" : "Open version"}
+            </Button>
+          </>
+        }
+      >
+        {edited
+          ? "The new file may not include every edit you made. You can keep your current contents in a private draft for seven days."
+          : "A new version has been saved. Open it in Files to review the changes."}
+      </Modal>
       <Modal
         open={confirm}
         title="Finish editing?"
@@ -236,6 +337,12 @@ export function NativeFrame({
         }
       >
         Keep a private draft in Files for seven days or discard the changes in this editor.
+        {shared.session && (
+          <p>
+            Leaving keeps any synced changes visible to editors still in the session. If you are the last editor, leaving ends the session
+            without saving a new version.
+          </p>
+        )}
       </Modal>
     </FilesWindow>
   );

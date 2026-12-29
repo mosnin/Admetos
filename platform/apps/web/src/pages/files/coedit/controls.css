@@ -1,0 +1,110 @@
+.files-coedit,
+.files-coedit-people,
+.files-coedit-people > span {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.files-coedit {
+  padding: 6px 18px;
+  min-height: 40px;
+  flex: none;
+  border-bottom: var(--file-hair);
+  justify-content: space-between;
+  color: var(--file-muted);
+  font-size: 12px;
+}
+.files-coedit [role="status"] {
+  color: var(--file-accent, hsl(var(--foreground)));
+  font-weight: 550;
+}
+.files-coedit[data-error="true"] [role="status"] {
+  color: hsl(var(--destructive));
+}
+.files-coedit-people {
+  overflow: auto;
+  max-width: 68%;
+}
+.files-coedit-people > span {
+  white-space: nowrap;
+  flex: none;
+  gap: 5px;
+}
+.files-coedit-people i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.files-coedit-people bdi {
+  max-width: 148px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: hsl(var(--foreground));
+}
+.files-coedit-people small {
+  font-size: 11px;
+}
+.writer-mount {
+  position: relative;
+}
+.files-coedit-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  user-select: none;
+}
+.files-coedit-caret[data-edge="true"]::after {
+  left: auto;
+  right: 0;
+  border-radius: 4px 4px 0 4px;
+}
+.files-coedit-caret {
+  position: absolute;
+  pointer-events: none;
+  border-left: 2px solid var(--caret);
+  margin-left: -1px;
+  margin-right: -1px;
+}
+.files-coedit-caret::after {
+  content: attr(data-editor);
+  background: var(--caret);
+  color: white;
+  position: absolute;
+  bottom: 100%;
+  left: -2px;
+  font:
+    500 10.5px/1.6 system-ui,
+    sans-serif;
+  border-radius: 4px 4px 4px 0;
+  padding: 0 5px;
+  white-space: nowrap;
+  max-width: 128px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.files-coedit-review section {
+  padding-block: 10px;
+  border-block-end: 1px solid hsl(var(--border));
+  overflow-wrap: anywhere;
+}
+.files-coedit-review section div {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+.files-coedit-review section span {
+  color: hsl(var(--muted-foreground));
+}
+@media (max-width: 720px) {
+  .files-coedit {
+    padding: 5px 12px;
+    flex-wrap: wrap;
+    gap: 3px 8px;
+  }
+  .files-coedit-people {
+    max-width: 100%;
+  }
+}

@@ -1,5 +1,6 @@
 import type { CoeditCommand, CoeditKind, CoeditReplies } from "@admetos/contracts";
 import { actorOf, auditStmt, DriveError, visibleItem, type Drive } from "./drive.js";
+import { currentActor } from "./current.js";
 import { enforce, permissions } from "./delivery.js";
 import type { Person } from "./guest.js";
 
@@ -25,6 +26,9 @@ export async function handleCoedit(d: Drive, p: Person, a: CoeditCommand): Promi
     await run();
     return { ok: true };
   }
+  const current = await currentActor(d, p);
+  if (current?.kind !== "person") throw denied();
+  p = current;
   const found = await visibleItem(d, p, a.id),
     file = found?.file;
   if (!file || !found.writable || file.space.kind === "app") throw denied();

@@ -1,4 +1,5 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { DocumentEditor } from "../coedit/document";
 import { NodeSelection, TextSelection, type Command, type EditorState } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 import type { Node as Doc } from "prosemirror-model";
@@ -48,6 +49,7 @@ function Compose(props: EditorProps & { start: Doc }) {
   const root = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView | null>(null);
   const [state, update] = useState<EditorState>();
+  const [collaboration] = useState(() => new DocumentEditor(() => editor.current, update));
   const [warning, warn] = useState("");
   const [adding, add] = useState<Adding>();
   const [side, setSide] = useState<"find" | "outline">();
@@ -61,7 +63,14 @@ function Compose(props: EditorProps & { start: Doc }) {
   const matches = useMemo(() => find(doc, query), [query, doc]);
   const serialize = useCallback(() => JSON.stringify(writerData(doc)), [doc]);
   useLayoutEffect(() => {
-    const view = editing({ doc: props.start, root: root.current!, changed: update, warn, link: () => add("link"), find: () => setSide("find") });
+    const view = editing({
+      doc: props.start,
+      root: root.current!,
+      changed: update,
+      warn,
+      link: () => add("link"),
+      find: () => setSide("find"),
+    });
     editor.current = view;
     update(view.state);
     return () => {
@@ -141,6 +150,7 @@ function Compose(props: EditorProps & { start: Doc }) {
   return (
     <NativeFrame
       {...props}
+      collaboration={collaboration}
       label="Document"
       extension=".docx"
       mime={WORD_TYPE}

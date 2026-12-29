@@ -45,11 +45,11 @@ describe("live text sessions", () => {
     const positions = ChangeDesc.fromJSON(late.positions);
     expect(positions.newLength).toBe(late.text.length);
     const retained: number[][] = [];
-    positions.iterGaps((a,b,n) => retained.push([a,b,n]));
-    expect(retained).toEqual([[0,6,8]]);
+    positions.iterGaps((a, b, n) => retained.push([a, b, n]));
+    expect(retained).toEqual([[0, 6, 8]]);
     expect(positions.invertedDesc.mapPos(9)).toBe(3);
-    expect(late.positions?.every(n => Number.isInteger(n))).toBe(true);
-    await expect(sync(first.ticket, 2, ['[23,[0,"bad"]]', '[1]'])).rejects.toThrow();
+    expect(late.positions?.every((n) => Number.isInteger(n))).toBe(true);
+    await expect(sync(first.ticket, 2, ['[23,[0,"bad"]]', "[1]"])).rejects.toThrow();
     expect((await join()).positions).toEqual(late.positions);
   });
 
@@ -120,6 +120,13 @@ describe("live text sessions", () => {
     await expect(publish(a.ticket, 2)).rejects.toThrow();
     expect(await sync(b.ticket, 2, [], member)).toMatchObject({ publishing: false });
     expect(usageRow()?.reserved_bytes).toBe(0);
+  });
+  it("rechecks workspace membership even with a valid ticket", async () => {
+    const { join, sync, publish, d } = await setup();
+    const { ticket } = await join();
+    d.filePrincipal = async () => null;
+    await expect(sync(ticket)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(publish(ticket, 0)).rejects.toMatchObject({ code: "forbidden" });
   });
   it("safely declines non-text, mixed line endings and disabled service bindings", async () => {
     for (const [name, body] of [

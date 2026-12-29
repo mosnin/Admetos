@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import type { Coeditor } from "@admetos/contracts";
+import { StructuredEditor } from "../coedit/structure";
+import { peerColor } from "../coedit/channel";
 import { Button } from "../../../components/ui";
 import { NativeFrame, InvalidSource, type EditorProps } from "../native-editor";
 import { columnLabel, delimitedText, readDelimited } from "../table";
@@ -6,6 +9,7 @@ import { SidePanel, Plot, type Panel } from "./analysis";
 import { LocalEngine } from "./engine";
 import { output } from "./xlsx";
 import {
+  parseBook,
   BOOK_MIME,
   MAX_TABS,
   MAX_COLS,
@@ -315,10 +319,36 @@ function WorkbookView(props: EditorProps & { start: Book }) {
       return !ps.length || (s.chart.kind === "pie" && (!ps.some((p) => p.n > 0) || ps.some((p) => p.n < 0)));
     })
   );
+  const [collaboration] = useState(() => new StructuredEditor(props.start, parseBook));
+  const [peers, paint] = useState<Coeditor[]>([]);
+  const [composing, compose] = useState(false);
+  const cursors = new Map<string, string>();
+  for (const p of peers) {
+    const at = p.place;
+    if (at?.kind === "workbook" && at.sheet === tab) cursors.set(address(at.row, at.column), peerColor(p.tab));
+  }
+  useLayoutEffect(() => {
+    collaboration.observe(
+      book,
+      { kind: "workbook", sheet: tab, row: r, column: c },
+      (value) => {
+        stack({ past: [], future: [] });
+        last.current.key = "";
+        const t = value.tabs[tab];
+        if (!t || t.name !== sheet.name || Math.max(end.r, r) >= t.rows || Math.max(end.c, c) >= t.columns) reset(0);
+        if (t && top >= t.rows) scroll(0);
+        if (t && left >= t.columns) slide(0);
+        set(value);
+      },
+      paint,
+      composing ? "Finish composing this value to sync it." : undefined,
+    );
+  });
   const build = async () => output(book, await engine.evaluate(book, true));
   return (
     <NativeFrame
       {...props}
+      collaboration={collaboration}
       label="Workbook"
       extension=".xlsx"
       mime={BOOK_MIME}
@@ -328,7 +358,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
       renderFile={build}
     >
       {() => (
-        <div className="book">
+        <div className="book" onCompositionStart={() => compose(true)} onCompositionEnd={() => compose(false)}>
           {props.draft.imported && (
             <p className="files-notice">
               Analysis copy · Uses displayed values from one sheet. Original formulas, charts and formatting stay in the source. Saves as a
@@ -357,11 +387,21 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             ))}
             <label className="book-color">
               Text
-              <input type="color" aria-label="Text color" value={selected.ink ?? "#243245"} onChange={(e) => patch({ ink: e.target.value })} />
+              <input
+                type="color"
+                aria-label="Text color"
+                value={selected.ink ?? "#243245"}
+                onChange={(e) => patch({ ink: e.target.value })}
+              />
             </label>
             <label className="book-color">
               Fill
-              <input type="color" aria-label="Cell fill" value={selected.fill ?? "#ffffff"} onChange={(e) => patch({ fill: e.target.value })} />
+              <input
+                type="color"
+                aria-label="Cell fill"
+                value={selected.fill ?? "#ffffff"}
+                onChange={(e) => patch({ fill: e.target.value })}
+              />
             </label>
             <select
               aria-label="Number format"
@@ -524,6 +564,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                           <td
                             key={x}
                             data-key={id}
+                            data-coedit={cursors.has(id) || undefined}
                             aria-label={cellName(y, x)}
                             aria-selected={inside}
                             aria-invalid={!!problem || !!value?.error}
@@ -531,6 +572,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                             data-active={active}
                             data-group={inside && multiple}
                             style={{
+                              boxShadow: cursors.has(id) ? "inset 0 0 0 2px " + cursors.get(id) : undefined,
                               fontWeight: v?.bold ? 650 : undefined,
                               fontStyle: v?.italic ? "italic" : undefined,
                               textDecoration: v?.underline ? "underline" : undefined,

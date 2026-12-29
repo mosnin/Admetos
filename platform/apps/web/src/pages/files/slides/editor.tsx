@@ -1,4 +1,7 @@
-import { useCallback, useRef, useState, type ReactNode } from "react";
+import type { Coeditor } from "@admetos/contracts";
+import { StructuredEditor } from "../coedit/structure";
+import { peerColor } from "../coedit/channel";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, Input, Modal } from "../../../components/ui";
 import { preparePicture } from "../native-picture";
 import { NativeFrame, InvalidSource, type EditorProps } from "../native-editor";
@@ -137,10 +140,41 @@ function Compose(props: EditorProps & { start: Deck }) {
       {children}
     </button>
   );
+  const [collaboration] = useState(() => new StructuredEditor(props.start, docData));
+  const [peers, paint] = useState<Coeditor[]>([]);
+  const [drag, dragging] = useState(false);
+  const [composing, compose] = useState(false);
+  const cursors = new Map<number, string>();
+  for (const p of peers) {
+    const at = p.place;
+    if (at?.kind === "presentation" && at.page === page && at.layer !== undefined) cursors.set(at.layer, peerColor(p.tab));
+  }
+  useLayoutEffect(() => {
+    collaboration.observe(
+      deck,
+      { kind: "presentation", page, ...(layer >= 0 ? { layer } : {}) },
+      (value) => {
+        last.current.key = "";
+        remember({ past: [], future: [] });
+        const index = Math.min(page, value.slides.length - 1);
+        const s = value.slides[index]!;
+        set({ deck: value, page: index, layer: index === page && s.layers[layer] ? layer : focusLayer(s) });
+      },
+      paint,
+      drag || composing
+        ? "Finish this edit to sync changes."
+        : show
+          ? "Sync paused while presenting."
+          : image || adding
+            ? "Finish inserting to sync changes."
+            : undefined,
+    );
+  });
   const full = slides.length >= slideLimit;
   return (
     <NativeFrame
       {...props}
+      collaboration={collaboration}
       label="Presentation"
       extension=".pptx"
       mime={PPT_TYPE}
@@ -151,6 +185,8 @@ function Compose(props: EditorProps & { start: Deck }) {
     >
       {() => (
         <div
+          onCompositionStart={() => compose(true)}
+          onCompositionEnd={() => compose(false)}
           className="deck-editor"
           onKeyDown={(e) => {
             if (
@@ -242,7 +278,7 @@ function Compose(props: EditorProps & { start: Deck }) {
             <Filmstrip deck={deck} index={page} go={go} hints />
             <div className="deck-main">
               <div className="deck-holder">
-                <Stage key={page} slide={slide} edit={{ selected: layer, select, update, editText }} />
+                <Stage key={page} slide={slide} edit={{ selected: layer, select, update, editText, dragging, cursors }} />
               </div>
               {notes && (
                 <label className="deck-speaker">
@@ -318,7 +354,11 @@ function Compose(props: EditorProps & { start: Deck }) {
                     {active.kind === "image" ? (
                       <label>
                         Image description
-                        <Input value={active.alt} maxLength={300} onChange={(e) => update(layer, { ...active, alt: e.target.value }, "alt")} />
+                        <Input
+                          value={active.alt}
+                          maxLength={300}
+                          onChange={(e) => update(layer, { ...active, alt: e.target.value }, "alt")}
+                        />
                       </label>
                     ) : (
                       <div className="deck-swatches" role="group" aria-label="Object color">
