@@ -612,11 +612,11 @@ dialog::backdrop{background:rgb(15 14 26 / .37);backdrop-filter:blur(2px)}
  #rail,.active .screen,.screen,.skip,dialog,.js,.active .js,#sections,.active .chapter.interactive,.chapter.interactive{display:none!important}
  .print,.chapter:not(.interactive),.active .chapter:not(.interactive),#workspace,#columns{display:block!important}
  body{font-size:10pt;line-height:1.48}
- #cover{padding:3mm 0;break-after:page}
- #cover h1{font-size:30pt;margin:5mm 0}
- #cover p{font-size:12pt;margin:4mm 0}
- #cover .abstract{max-width:135mm;margin:5mm 0;color:var(--muted)}
- #cover div{display:grid;grid-template-columns:1fr 1fr;gap:.3mm 9mm;counter-reset:chapter;margin:3mm 0;font-size:9.6pt}
+ #cover{padding:2mm 0;break-after:page;line-height:1.32}
+ #cover h1{font-size:30pt;margin:4mm 0}
+ #cover p{font-size:12pt;margin:3mm 0}
+ #cover .abstract{max-width:148mm;margin:4mm 0;color:var(--muted)}
+ #cover div{display:grid;grid-template-columns:1fr 1fr;gap:.3mm 8mm;counter-reset:chapter;margin:3mm 0;font-size:9.6pt;line-height:1.26}
  #cover div a{counter-increment:chapter;display:flex;align-items:center;border-bottom:1px solid var(--line);padding:.4mm 0}
  #cover div a::before{content:counter(chapter,decimal-leading-zero);font-size:9pt;color:var(--muted);margin-right:4mm}
  #cover div a span{font-size:9pt;color:var(--ink);margin-left:auto;padding-left:2mm}

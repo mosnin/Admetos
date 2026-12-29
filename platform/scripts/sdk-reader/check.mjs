@@ -64,6 +64,14 @@ try {
     }
     return problems;
   }), []);
+  for (const chapter of ["assurance", "versions"]) {
+    await go(chapter);
+    const id = "webhooks--verify-one-delivery";
+    await page.locator("#" + chapter + ' a[href="#' + id + '"]').click();
+    await page.waitForFunction(id => document.activeElement?.id === id, id);
+    assert.equal(await page.locator(".chapter.current").getAttribute("id"), "webhooks");
+    assert.equal(await text(id), "Verify one delivery");
+  }
   for (const width of [1440, 820, 390, 320]) {
     const dark = width === 390;
     await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
