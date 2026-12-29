@@ -362,6 +362,14 @@
 .files-gallery { justify-content: center; color: var(--file-muted); gap: 20px; padding: 6px; border-top: var(--file-hair); font-size: 12px; }
 .files-gallery button { width: 34px; height: 32px; font-size: 24px; line-height: 1; border-radius: 50%; color: hsl(var(--foreground)); }
 .files-gallery button:not(:disabled):hover { background: var(--section); }
+.files-gallery .files-start-show {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: auto; padding-inline: 10px; font-size: 13px; font-weight: 550; border-radius: 10px;
+}
+@media (max-width: 414px) {
+  .files-viewer .files-gallery { gap: 9px; }
+  .files-gallery .files-start-show { padding-inline: 6px; }
+}
 .files-reader-tools, .files-edit-strip, .files-edit-foot {
   min-width: 0;
   background: var(--file-paper); padding: 7px 14px; justify-content: center; flex-wrap: wrap;

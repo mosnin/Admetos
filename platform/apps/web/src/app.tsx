@@ -24,6 +24,10 @@ const WorkPage = chunk(() => import("./pages/work"), "WorkPage");
 const ChatListPage = chunk(() => import("./pages/chat"), "ChatListPage");
 const ChatThreadPage = chunk(() => import("./pages/chat"), "ChatThreadPage");
 const DrivePage = chunk(() => import("./pages/drive"), "DrivePage");
+// Keep the Files chunk wrapper stable when only the query changes. On a
+// cold load, rendering its resolved component in place of the lazy child
+// can remount the panel on the very first open and lose the folder order.
+const filesScreen = <DrivePage />;
 const ConnectionsPage = chunk(() => import("./pages/connections"), "ConnectionsPage");
 const GovernancePage = chunk(() => import("./pages/governance"), "GovernancePage");
 const BillingPage = chunk(() => import("./pages/billing"), "BillingPage");
@@ -144,8 +148,8 @@ function SignedIn() {
               <Route path="/work" element={<WorkPage />} />
               <Route path="/chat" element={<ChatListPage />} />
               <Route path="/chat/:id" element={<ChatThreadPage />} />
-              <Route path="/files" element={<DrivePage />} />
-              <Route path="/drive" element={<DrivePage />} />
+              <Route path="/files" element={filesScreen} />
+              <Route path="/drive" element={filesScreen} />
               <Route path="/connections" element={<ConnectionsPage />} />
               <Route path="/governance" element={<GovernancePage />} />
               <Route path="/governance/:section" element={<GovernancePage />} />

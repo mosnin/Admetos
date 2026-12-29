@@ -401,6 +401,7 @@ function Files() {
             choose={picker.choose}
             key={id+":"+readerGeneration}
             gallery={gallery}
+            thumbnails={!org.settings.appearance?.iconsOnly}
             id={id}
             tick={tick}
             personal={personal}

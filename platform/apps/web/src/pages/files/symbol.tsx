@@ -1,5 +1,15 @@
 /** Compact, theme-aware icons for the Files workspace. */
 const paths = {
+  left: "M15 5 8 12l7 7",
+  play: "M7 4.5v15L19.5 12Z",
+  pause: "M7 5h3v14H7ZM14 5h3v14h-3Z",
+  rotate: "M20 4v6h-6m6-.5A8.5 8.5 0 1 0 20 15",
+  expand: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
+  shrink: "M9 4v5H4m11-5v5h5M9 20v-5H4m11 5v-5h5",
+  loop: "m14 3 3 3-3 3M17 6H9a6 6 0 0 0-6 6m7 9-3-3 3-3m-3 3h8a6 6 0 0 0 6-6",
+  strip: "M2 6h20v12H2zM8.5 6v12m7-12v12",
+  zoomIn: "M5 12h14M12 5v14",
+  zoomOut: "M5 12h14",
   upload: "M12 16V3m-5 5 5-5 5 5M3 14v4a3 3 0 0 0 3 3h12a3 3 0 0 0 3-3v-4",
   copy: "M8 10a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2zM4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 1",
   cut: "M20 4 8 16m0-8 12 12M9 6a3 3 0 1 0-6 0 3 3 0 0 0 6 0Zm0 12a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z",

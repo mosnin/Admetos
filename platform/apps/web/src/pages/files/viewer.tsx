@@ -10,6 +10,7 @@ import { Load } from "../../components/load";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { useReaderSource } from "./reader-source";
+import { photos, type Reel } from "./photo-model";
 import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
 import { allowed } from "./team-rights";
@@ -40,7 +41,10 @@ import { compareLimit } from "./comparison";
 import { StorageAndRetention, ReleaseEstimate } from "./version-storage";
 
 const Encryption=lazy(()=>import("./encryption"));
+const PhotoShow = lazy(() => import("./photos"));
+
 interface Props {
+  thumbnails?: boolean;
   destination: ArchiveDestination;
   choose?: (item: DriveItem) => void;
   id: string;
@@ -68,6 +72,12 @@ export function Viewer(props: Props) {
   const controls = useRevisionControls(id, resource.data?.external ? undefined : resource.data?.item.versionId, tick);
   const visited = useRef<string | null>(null);
   const [details, setDetails] = useState(props.details);
+  const [show, present] = useState<Reel>();
+  const launch = useRef<HTMLButtonElement>(null);
+  const stop = () => {
+    present(undefined);
+    requestAnimationFrame(() => (launch.current ?? document.querySelector<HTMLElement>(".files-viewer .files-window-head button"))?.focus());
+  };
   const [pending, setPending] = useState(false);
   const [version, setVersion] = useState<string | undefined>(props.initialVersion);
   const [appAction, setAppAction] = useState<OpenedAction>();
@@ -77,6 +87,10 @@ export function Viewer(props: Props) {
   const historical = resource.data?.versions.find((v) => v.id === version && !v.current);
   const denied = resource.data?.delivery?.denied ?? [];
   const protectedFile = denied.includes("download");
+  const reel = useMemo(() => {
+    if (!resource.data || resource.error || missing || historical || protectedFile || resource.data.external) return;
+    return photos({ ...resource.data.item, mediaType: resource.data.mediaType }, gallery);
+  }, [resource.data, resource.error, missing, historical, protectedFile, gallery]);
   const index = gallery.findIndex((item) => item.id === id);
   const title = (!resource.error && (resource.data?.item.name || gallery[index]?.name)) || "File preview";
   const position = index >= 0 && gallery.length > 1 ? (index + 1) + " of " + gallery.length : "";
@@ -243,9 +257,9 @@ export function Viewer(props: Props) {
             )}
           </Load>
         )}
-        {position && (
+        {(position || reel) && (
           <div className="files-gallery">
-            <button disabled={!previous || pending} aria-label="Previous file" onClick={() => previous && onStep(previous)}>
+            {position && <><button disabled={!previous || pending} aria-label="Previous file" onClick={() => previous && onStep(previous)}>
               ‹
             </button>
             <span className="tabular">
@@ -253,10 +267,23 @@ export function Viewer(props: Props) {
             </span>
             <button disabled={!next || pending} aria-label="Next file" onClick={() => next && onStep(next)}>
               ›
-            </button>
+            </button></>}
+            {reel && (
+              <button type="button" ref={launch} className="files-start-show" disabled={pending}
+                aria-label={reel.images.length>1?"Start slideshow":"Expand photo"}
+                title={reel.images.length>1?"Play the photos in this view":"View photo"}
+                onClick={()=>present(reel)}>
+                <SymbolIcon name={reel.images.length>1?"play":"expand"} size={16}/>
+                {reel.images.length>1?"Slideshow":"Expand"}
+              </button>
+            )}
           </div>
         )}
       </div>
+      {show && <Suspense fallback={<p role="status">Opening photos…</p>}>
+        <PhotoShow reel={show} close={stop} tick={tick} thumbnails={props.thumbnails??true}
+          open={item=>{if(item.id===id)stop();else onStep(item)}}/>
+      </Suspense>}
     </FilesWindow>
   );
 }

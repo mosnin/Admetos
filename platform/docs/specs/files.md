@@ -91,6 +91,15 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 64 MiB, 10,000 entries and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 
+### Play photos
+
+Open a photo and choose **Slideshow** to play the photos in the current view, starting with this one. The show skips documents and uses just the photos already loaded. Open a photo by its link or by itself and choose **Expand** for the same zoom and rotation tools. The original stays unchanged.
+
+- Change the time per photo from two to fifteen seconds. The timer starts once the picture is visible. Choose **Loop slideshow** to repeat, or **Photo strip** to jump to a nearby photo.
+- Swipe or press Left or Right to move. Pinch, double-click or use + and − to zoom. Drag or use arrow keys to pan. When zoomed, Shift with Left or Right changes photos. Use 0 to fit and R to rotate. Manual navigation pauses playback.
+- **Open file** goes to the current photo’s preview. Escape returns to the original preview after leaving full screen.
+- Files checks access as it opens each photo and when you return to the tab. A changed version pauses the show for confirmation. If you lose access, skip the photo or return to preview.
+
 ### Editing and collaboration
 
 Documents, workbooks and presentations created in Files keep their editable source. An imported Office package may support a focused edit, a separate editable copy or preview only. External references and macros do not run. Check the proposed output before replacing a file with unfamiliar layout, formulas, protections or embedded features. Keep the original to preserve anything a different application needs. [Editing together](files-editors.md) covers joining a session, live cursors, conflicts and explicit publication.
