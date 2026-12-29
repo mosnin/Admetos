@@ -43,6 +43,7 @@ import { handleTrash } from "./trash.js";
 import { handleTeamMove } from "./team-move.js";
 import { handleReceipts } from "./receipts.js";
 import { handleCapacity } from "./capacity.js";
+import { handleCoedit } from "./coedit.js";
 import { handleLive } from "./live.js";
 import { handleHandoff } from "./handoff.js";
 import { handleAdmin } from "./admin.js";
@@ -63,6 +64,12 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
   if (p.kind !== "person" || !parsed.success) throw new DriveError("invalid", "Invalid Files action");
   const request = parsed.data;
   switch (request.op) {
+    case "coJoin":
+    case "coSync":
+    case "coFreeze":
+    case "coFinish":
+    case "coLeave":
+      return handleCoedit(d,p,request);
     case "capacityRequests":
     case "askCapacity":
     case "withdrawCapacity":

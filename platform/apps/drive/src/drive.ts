@@ -101,6 +101,7 @@ export interface Drive {
   filePrincipal?: import("@admetos/contracts").FilesAuthorityBinding["principal"] | undefined;
   storageLocation?:Omit<NonNullable<DriveUsage["storageLocation"]>,"current">|undefined;
   preservationOrgs?: readonly string[] | undefined;
+  coedit?:((key:string)=>import("./coedit-session.js").CoeditPort)|undefined;
   live?:import("./live-session.js").LiveSpace|undefined;
   fileTemplates?:((orgId:string)=>Promise<import("@admetos/contracts").FileTemplateOption[]>)|undefined;
   fileTarget?:((orgId:string,urn:string)=>Promise<import("@admetos/contracts").FileLinkTarget|null>)|undefined;

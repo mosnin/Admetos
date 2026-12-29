@@ -341,12 +341,12 @@ export async function driveApi(
 
   // Draft text can exceed a normal action envelope. Require a bounded,
   // known-length JSON body on this route and keep other actions small.
-  if((seg[0]==="drafts"||seg[0]==="captions"||seg[0]==="live")&&seg.length===1){
+  if((seg[0]==="drafts"||seg[0]==="captions"||seg[0]==="live"||seg[0]==="coedit")&&seg.length===1){
     const len=Number(req.headers.get("content-length"));
-    const max=seg[0]==="drafts"?16*1024*1024:seg[0]==="live"?1024*1024:320*1024;
+    const max=seg[0]==="coedit"?13*1024*1024:seg[0]==="drafts"?16*1024*1024:seg[0]==="live"?1024*1024:320*1024;
     if(!Number.isSafeInteger(len)||len<=0||len>max)return json({error:"too_large"},413);
     const action=FilesCommand.safeParse(await req.json().catch(()=>null));
-    if(!action.success||action.data.op!==(seg[0]==="drafts"?"saveDraft":seg[0]==="live"?"liveSync":"updateTrack"))return json({error:"invalid"},400);
+    if(!action.success||action.data.op!==(seg[0]==="coedit"?"coSync":seg[0]==="drafts"?"saveDraft":seg[0]==="live"?"liveSync":"updateTrack"))return json({error:"invalid"},400);
     return answer(await drive.command(c,action.data),v=>v);
   }
   const b = await body(req);

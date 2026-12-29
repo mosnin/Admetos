@@ -82,7 +82,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    files: (input, signal)=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input,undefined,signal),
+    files: (input, signal)=>post(input.op==="coSync"?"/api/drive/coedit":input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input,undefined,signal),
     drive: (at = {}) => {
       const query = q({
         folder:at.folder, collection:at.collection, highlights:at.highlights, browse:at.browse ? JSON.stringify(at.browse) : undefined,

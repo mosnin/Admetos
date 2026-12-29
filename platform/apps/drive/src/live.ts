@@ -50,7 +50,7 @@ export async function handleLive(d: Drive, p: Person, a: LiveCommand): Promise<L
   // A heartbeat must recheck the policy without recording a download
   // every second. Joining and publishing still record policy attempts.
   if (a.op === "liveSync") {
-    if ((await permissions(d, p, a.id)).denied.includes("copy")) throw denied();
+    if ((await permissions(d, p, a.id)).denied.some((k) => k === "copy" || k === "download")) throw denied();
   } else await enforce(d, p, p.orgId, a.id, ["download", "copy"]);
   switch (a.op) {
     case "liveJoin": {

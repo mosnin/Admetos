@@ -1,4 +1,5 @@
 import {locationFor,namespaceFor,type LocationEnv} from "./location.js";
+import {CoeditSession,type CoeditRequest,type CoeditResponse} from "./coedit-session.js";
 import {TextSession,type LiveRequest,type LiveResponse} from "./live-session.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesCommand, type FilesContext, type VersionAction, type FilesDirectory, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
@@ -38,6 +39,10 @@ const outbound = tracedFetch((i, init) => fetch(i, init));
 // This binding is only available to the authenticated Files service.
 export class FilesTextRoom extends DurableObject {
   private session = new TextSession();
+  private shared = new CoeditSession();
+  async office(input:CoeditRequest):Promise<CoeditResponse>{
+    return this.shared.handle(input,Date.now());
+  }
   async run(input: LiveRequest):Promise<LiveResponse>{
     return this.session.handle(input,Date.now());
   }
@@ -94,6 +99,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
     db: env.DB,
     storageLocation,
     visitor: visitorService(env),
+    coedit: live ? key=>live.get(live.idFromName(key)):undefined,
     live: live ? key=>live.get(live.idFromName(key)):undefined,
     filePrincipal:env.FILES_ACCOUNTS ? input=>env.FILES_ACCOUNTS!.principal(input):undefined,
     fileTemplates:env.FILES_ACCOUNTS ? org=>env.FILES_ACCOUNTS!.fileTemplates(org):undefined,
