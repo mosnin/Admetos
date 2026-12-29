@@ -84,6 +84,15 @@ async function harness(drive: DriveService, r: SessionRecord = record) {
   const vault = new Vault(memoryStorage(), async () => ({ accessToken: "at", expiresIn: 300, refreshToken: null }));
   await vault.create(r);
   const env = { APP_ORIGIN: ORIGIN, SESSION_KEY: KEY, VAULT: { idFromName: (s: string) => s, get: () => vault }, DRIVE: drive } as unknown as Env;
+  env.FILES_IDENTITY = {
+    async resolve(input) {
+      if (!r.org || input.session !== r.sid || input.person !== r.sub || input.workspace !== r.org.id || input.email !== r.email) return null;
+      const role = r.org.role;
+      if (role !== "admin" && role !== "member" && role !== "owner") return null;
+      const workspace = { ...r.org, role: role as "member" | "admin" | "owner" };
+      return { workspace, verified: true, workspaces: input.list ? [workspace] : [] };
+    },
+  };
   const cookie = `${SESSION_COOKIE}=${await seal(await sealKey(KEY), SESSION_COOKIE, { sid: r.sid, sub: r.sub }, 600)}`;
   const call = async (method: string, path: string, body?: BodyInit | object, origin = ORIGIN) => {
     const raw = body instanceof Uint8Array || typeof body === "string" ? body : body ? JSON.stringify(body) : undefined;
@@ -97,6 +106,37 @@ async function harness(drive: DriveService, r: SessionRecord = record) {
 const CALLER = { filesSession:expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
 
 describe("/api/drive", () => {
+  it("uses the current role and stops on a lost session or a missing identity binding", async () => {
+    const { calls, DRIVE } = setup();
+    const { call, env } = await harness(DRIVE);
+    const workspace = { ...record.org!, role: "member" as const, personal: false };
+    const resolve = vi.fn(async () => ({ workspace, verified: false, workspaces: [workspace] }));
+    env.FILES_IDENTITY = { resolve };
+    expect((await call("GET", "/api/drive/workspaces")).body).toEqual({ workspace, workspaces: [workspace] });
+    expect(resolve).toHaveBeenCalledWith({ session: record.sid, person: record.sub, workspace: workspace.id, email: record.email, list: true });
+    expect((await call("GET", "/api/drive")).status).toBe(200);
+    expect(calls.at(-1)?.args[0]).toEqual({ ...CALLER, role: "member" });
+    env.FILES_IDENTITY = { resolve: async () => null };
+    const ended = await call("POST", `/api/drive/items/${FILE}/rename`, { name: "forbidden" });
+    expect(ended.status).toBe(403);
+    expect(ended.headers.get("x-files-context")).toBe("ended");
+    env.FILES_IDENTITY = { resolve: async () => ({ workspace: { ...workspace, id: "org_2" }, verified: true, workspaces: [] }) };
+    expect((await call("GET", "/api/drive")).status).toBe(403);
+    delete env.FILES_IDENTITY;
+    expect((await call("GET", "/api/drive")).status).toBe(503);
+    expect(calls).toHaveLength(1);
+  });
+  it("rejects a stale tab before reading content or dispatching a change", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    const active = (await call("GET", "/api/session")).body!.filesContext;
+    expect((await call("GET", `/api/drive?ctx=${active}`)).status).toBe(200);
+    const stale = await call("GET", `/api/drive/files/${FILE}/content?ctx=${active}&ctx=stale`);
+    expect(stale.status).toBe(409);
+    expect(stale.headers.get("x-files-context")).toBe("changed");
+    expect((await call("POST", `/api/drive/items/${FILE}/rename?ctx=wrong`, { name: "forbidden" })).status).toBe(409);
+    expect(calls).toHaveLength(1);
+  });
   it("binds export approvals to the verified session and never sends that scope back to the page", async () => {
     const { calls, DRIVE } = setup();
     const scopes = [];
