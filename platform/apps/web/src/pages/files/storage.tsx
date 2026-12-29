@@ -33,9 +33,9 @@ function Meter({ usage }: { usage: DriveUsageView }) {
 
 export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
   return (
-    <button type="button" className="files-storage" onClick={open} aria-label="Storage">
+    <div className="files-storage">
       <span>
-        Storage
+        <button type="button" onClick={open} className="files-storage-link" aria-description={usage?displayBytes(usage.bytes)+" used of "+displayBytes(usage.quota):undefined}>Storage</button>
         {usage?.budgetAlerts ? (
           <span className="files-budget-badge" aria-hidden>
             {usage.budgetAlerts}
@@ -56,7 +56,7 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
           )}
         </>
       )}
-    </button>
+    </div>
   );
 }
 

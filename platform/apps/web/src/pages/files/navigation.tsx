@@ -132,7 +132,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         label,
         { view: "home", space: key },
         !inbox && !overview && view === "home" && key === space,
-        key === "workspace" ? "My files" : label,
+        label,
         <button
           aria-label={(branch === key ? "Collapse " : "Expand ") + label}
           aria-expanded={branch === key}
@@ -168,7 +168,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         {link("recent", "Recent", { view: "recent" }, view === "recent")}
         {link("star", "Starred", { view: "starred" }, view === "starred")}
         <OfflineButton close={()=>openDrawer(false)}/>
-        {link("grid", "App files", { view: "apps" }, view === "apps", "Apps")}
+        {link("grid", "App files", { view: "apps" }, view === "apps")}
         {link("bin", "Trash", { view: "trash", appTrash: view === "apps" }, view === "trash")}
       </div>
       <div className="files-nav-groups">
@@ -256,13 +256,12 @@ export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]
                     void client.drivePreference(f.id, "open").catch(() => {});
                     visit({ folder: f.id, space: f.space });
                   }}
-                  aria-label={"Open folder " + f.name}
                 >
                   <span>
                     <SymbolIcon name="folder" size={25} />
                   </span>
                   <span>
-                    <strong dir="auto">{f.name}</strong>
+                    <strong dir="auto">{f.name}</strong>{" "}
                     <small>
                       {rootName(f)}
                       {f.parentName ? " / " + f.parentName : ""}
@@ -306,18 +305,20 @@ export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]
                   stamp(seen ? d.openedAt! : d.updatedAt).replace(/^(Today|Yesterday)/, (day) => day.toLowerCase());
                 return (
                   <div className="files-continue-row" key={d.id}>
-                    <button type="button" className="files-resume" aria-label={"Continue with " + d.name} onClick={() => open(d, suggested)}>
+                    <div className="files-resume">
                       <Tile d={d} />
                       <span>
-                        <strong dir="auto">{d.name}</strong>
+                        <button data-resume={d.id} type="button" aria-label={"Continue with " + d.name} onClick={() => open(d, suggested)}>
+                          <strong dir="auto">{d.name}</strong>
+                        </button>
                         <small>{reason}</small>
                       </span>
-                    </button>
+                    </div>
                     <span className="files-reason">{reason}</span>
                     <Place d={d} />
                     <div className="files-resume-actions">
                       {d.readOnly ? (
-                        <button title="Details" aria-label={"Inspect suggestion " + d.name} onClick={() => inspect(d)}>
+                        <button title="Details" data-inspect={d.id} aria-label={"Inspect suggestion " + d.name} onClick={() => inspect(d, true)}>
                           <SymbolIcon name="info" size={16} />
                         </button>
                       ) : (

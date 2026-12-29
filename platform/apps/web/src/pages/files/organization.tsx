@@ -78,7 +78,12 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const [copySource,accountCopies]=useState<DriveItem|null>();
   const [syncRoot,syncFolder]=useState<{root:string;name:string;space:DriveSpaceChoice}>();
   const [selection, select] = useState<Selection>();
-  const [details, inspect] = useState<DriveItem>();
+  const [details, setDetails] = useState<DriveItem>();
+  const fromSuggestion = useRef(false);
+  const inspect = (item?: DriveItem, suggested = false) => {
+    fromSuggestion.current = suggested;
+    setDetails(item);
+  };
   const [drawer, openDrawer] = useState(false);
   const [group, editGroup] = useState<{ id: string; name: string }>();
   const last = useRef(Promise.resolve());
@@ -129,7 +134,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return ok;
   };
   const closeDetails = () => {
-    if (details) focusRow(details.id, 2);
+    if (details) focusRow(details.id, 2, fromSuggestion.current ? "inspect" : undefined);
     inspect(undefined);
   };
   useEffect(() => {
@@ -165,6 +170,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     hasTeams:!!members.data?.teams.length,
     personal,
     workspace,
+    workspaceId: viewer?.workspace.id,
     spaces,
     profile,
     ready: source.status !== "loading" && policy.status !== "loading",
@@ -201,7 +207,7 @@ export function useOrganizer() {
   return value;
 }
 
-export function Place({ d }: { d: DriveItem }) {
+export function Place({ d,inRow }: { d: DriveItem;inRow?:boolean }) {
   const { rootName, locate } = useOrganizer();
   const text = d.restrictedParent ? "Shared item" : (d.parentName ?? rootName(d));
   const label = d.parentName ? rootName(d) + " / " + d.parentName : text;
@@ -209,6 +215,7 @@ export function Place({ d }: { d: DriveItem }) {
     <button
       type="button"
       title={label}
+      tabIndex={inRow?-1:undefined}
       aria-label={"Show location of " + d.name + " in " + label}
       className="files-place"
       disabled={!!d.restrictedParent}
@@ -230,6 +237,8 @@ const shortcuts = [
   ["Type a name", "Jump to a match"],
   ["Enter", "Open selected item"],
   ["Space", "Toggle selection"],
+  ["Shift + arrows", "Select a range"],
+  ["Alt + Enter", "Inspect without opening"],
   ["Ctrl / ⌘ + A", "Select all results"],
   ["Ctrl / ⌘ + C / X", "Copy or cut files"],
   ["Ctrl / ⌘ + V", "Paste into this folder"],

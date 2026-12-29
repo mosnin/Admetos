@@ -19,6 +19,7 @@ if (roster.items[0].role !== "editor") await owner.post("/actions", { op: "setLi
 const tag = randomUUID().slice(0, 7);
 const name = "Studio plans " + tag + ".txt";
 const file = await upload(name, Buffer.from("Visit on Monday"), { space });
+const root = await owner.post("/folders",{name:"Studio plans "+tag,space});
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
 const errors = [];
 const context = async (extra) => {
@@ -64,7 +65,11 @@ try {
   await a.getByText("Lena is now a contributor.", { exact: true }).waitFor();
   const menu = await item(b);
   await menu.getByText("Preview", { exact: true }).waitFor();
-  for (const t of ["Share", "Move to trash", "Rename", "Move to…"]) assert.equal(await menu.getByText(t, { exact: true }).count(), 0);
+  for (const t of ["Share", "Move to trash", "Rename", "Move to…"]) assert.equal(await menu.getByRole("menuitem",{ name:t, exact: true }).count(), 0);
+  await b.goto(url+"&folder="+root.id);
+  await click(b,"Folder actions");
+  await b.getByRole("menuitem",{name:"View details"}).waitFor();
+  assert.equal(await b.getByRole("menuitem",{name:"Share",exact:true}).count(),0);
   await member.request("/items/" + file.id + "/trash", {}, 403);
   const edit = await upload(name, Buffer.from("Visit on Tuesday"), { space, replace: file.id, baseVersionId: file.versionId }, member);
   assert.equal(edit.id, file.id);
@@ -82,8 +87,11 @@ try {
   await member.request("/actions", { op: "setLibraryRole", team, ...current, role: "librarian" }, 403);
   await set("librarian");
   const elevated = await item(b);
-  await elevated.getByText("Share", { exact: true }).waitFor();
+  await elevated.getByRole("menuitem",{ name:"Share", exact:true }).waitFor();
   await elevated.getByText("Rename", { exact: true }).waitFor();
+  await b.goto(url+"&folder="+root.id);
+  await click(b,"Folder actions");
+  await b.getByRole("menuitem",{name:"Share",exact:true}).waitFor();
   await set("editor");
   assert.deepEqual(errors, []);
   console.log(

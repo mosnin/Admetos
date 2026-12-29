@@ -75,9 +75,10 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
         <p role="status">Loading details…</p>
       ) : tab === "details" ? (
         <>
-          <button className="files-inspect-tile" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
+          <div className="files-inspect-tile">
             <Tile d={d} large />
-          </button>
+            <button className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>Open <SymbolIcon name="external" size={13}/></button>
+          </div>
           <dl className="files-info-list">
             <div>
               <dt>Type</dt>

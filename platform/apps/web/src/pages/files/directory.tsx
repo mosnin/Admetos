@@ -1,4 +1,5 @@
-import {mayPurge} from "./team-rights";
+import {mayPurge,allowed} from "./team-rights";
+import {useRestrictions} from "./delivery";
 import {LibraryAllowance} from "./budgets";
 import {TeamRoles} from "./library-roles";
 import {lazy,Suspense, useEffect, useRef, useState } from "react";
@@ -58,7 +59,7 @@ interface Props {
   usage: Resource<DriveUsageView>;
   go: (to: Destination) => void;
   uploads: ReturnType<typeof useUploads>;
-  onOpen: (item: DriveItem, order: DriveItem[], details?: boolean) => void;
+  onOpen: (item: DriveItem, order: DriveItem[], details?: boolean, suggested?: boolean) => void;
   onCreate: (draft: Draft, place: DrivePlace) => void;
 }
 
@@ -129,6 +130,12 @@ export function Directory(props: Props) {
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
   const teamLabel = spaces.find((s) => s.value === home)?.label;
   const collection = org.profile.collections.find((c) => c.id === at.collection);
+  const folderItem = !props.choose && !props.chooseFolder && view === "home" ? folder?.current : undefined;
+  const flags = useRestrictions(folderItem ? [folderItem] : [], tick);
+  const denied = folderItem && flags[folderItem.id]?.denied;
+  const sources = resource.data?.items.filter(d => d.versionId && d.app === "drive").slice(0,10) ?? [];
+  const highlights = () => props.commands.ask({items: sources, highlights: true, group: true});
+  const here = {space:home, folder:at.folder ?? null};
   const title =
     folder?.name ??
     collection?.name ??
@@ -151,7 +158,9 @@ export function Directory(props: Props) {
               {outside ? (
                 <button onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</button>
               ) : (
-                <button onClick={() => go({ space: home })}>My files</button>
+                <button onClick={() => go({ space: home })}>
+                  {home === "workspace" && !personal ? workspace + " workspace" : org.spaceName(home)}
+                </button>
               )}
               {resource.data?.path.map((f) => (
                 <span key={f.id}>
@@ -164,9 +173,31 @@ export function Directory(props: Props) {
               ))}
             </nav>
           )}
-          <div className="files-title">
-            <h2 title={title}>{title}</h2>
-            {!outside && !personal && view === "home" && (
+          <div className="files-title" data-current-folder={folderItem?.id}>
+            <h2 title={title} dir="auto">{title}</h2>
+            {folderItem && (
+              <Options
+                buttonClass="files-glyph files-folder-actions"
+                label="Folder actions"
+                align="start"
+                items={[
+                  { label:"View details", onSelect:() => org.inspect(folderItem) },
+                  { label:"Search in folder", onSelect:() => go({...here,folder:folderItem.id,searchFolder:true}) },
+                  ...(allowed(folderItem,"share") ? [{ label:"Share", onSelect:() => props.commands.setSharing(folderItem) }] : []),
+                  { label:"Copy link", onSelect:() => props.commands.run("link",[folderItem],here) },
+                  ...(sources.length ? [{ label:"Highlights", onSelect:highlights }] : []),
+                  ...(!outside && !folderItem.limited && !denied?.includes("offline") ? [
+                    { label:"Sync folder", onSelect:() => org.syncFolder({root:folderItem.id,name:folderItem.name,space:home}) },
+                  ] : []),
+                  ...(!denied?.includes("download") ? [{ label:"Download as ZIP", onSelect:() => props.commands.run("download",[folderItem],here) }] : []),
+                  { label:"Add to collection", onSelect:() => org.select({action:"collect",items:[folderItem]}) },
+                  { label:"Folder color…", onSelect:() => props.commands.run("color",[folderItem],here) },
+                ]}
+              >
+                <SymbolIcon name="down" size={16} />
+              </Options>
+            )}
+            {!outside && !personal && !at.folder && view === "home" && (
               <Filter
                 label="Space"
                 value={home}
@@ -184,10 +215,9 @@ export function Directory(props: Props) {
             )}
           </div>
         </div>
-        {!props.choose&&!props.chooseFolder && resource.data && (folder || collection) && resource.data.items.some(d=>d.versionId&&d.app==="drive") && <Button onClick={()=>props.commands.ask({items:(resource.data?.items??[]).filter(d=>d.versionId&&d.app==="drive").slice(0,10),highlights:true,group:true})}>Highlights</Button>}
+        {!props.choose && !props.chooseFolder && collection && sources.length > 0 && <Button onClick={highlights}>Highlights</Button>}
         {!props.choose&&!props.chooseFolder&&!outside&&view==="home"&&home.startsWith("team:")&&!at.folder&&<Button onClick={()=>openRoles(true)}>Team roles</Button>}
         {roles&&<TeamRoles initial={home.slice(5)} close={()=>openRoles(false)} refresh={props.commands.refresh}/>}
-        {folder&&!outside&&!folder.limited&&!props.choose&&!props.chooseFolder&&view==="home"&&<Button onClick={()=>org.syncFolder({root:folder.id,name:folder.name,space:home})}><SymbolIcon name="refresh" size={15}/>Sync folder</Button>}
         {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
         {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && resource.data.items.every(mayPurge) && (
           <Button
@@ -246,7 +276,7 @@ export function Directory(props: Props) {
       )}
       {!props.choose&&!props.chooseFolder&&view==="search"&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
-      {overview && org.settings.suggestions && <Suggestions open={props.onOpen} />}
+      {overview && org.settings.suggestions && <Suggestions open={(d, all) => props.onOpen(d, all, false, true)} />}
       {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
       {view==="home"&&resource.data&&!props.choose&&!props.chooseFolder&&<LinkedItems key={at.folder??home} tick={tick} location={at.folder??home} changed={props.commands.refresh}/>}
       {view === "home" && resource.data && <Shortcuts key={at.folder ?? home} location={at.folder ?? home} open={props.onOpen} />}
@@ -371,6 +401,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
                 },
               ]
             : []),
+          { label: "Upload files", onSelect:()=>files.current?.click() },
           { label: "Upload folder", onSelect: () => directory.current?.click() },
           ...(!picker&&!chooseFolder?[{label:"Meeting folder",onSelect:()=>collect(true)},{label:"Add app shortcut",onSelect:()=>link(true)},{label:"Import from Drive",onSelect:()=>migrate(true)},{label:"Receive a file",onSelect:()=>accountCopies(null)}]:[]),
           { label: "Scan document", onSelect:()=>scan(true) },
@@ -511,7 +542,7 @@ function Contents(
   const [heading, body] = states[view];
   const empty = cursor ? (
     <div className="files-empty">
-      <h2>More files available</h2>
+      <h2 tabIndex={-1}>More files available</h2>
       <p>Load the next page to continue browsing.</p>
     </div>
   ) : (
@@ -519,7 +550,7 @@ function Contents(
       <div className="files-empty-art" aria-hidden>
         <Folder size={66} variant="solid" />
       </div>
-      <h2>{data.folder ? "This folder is empty" : heading}</h2>
+      <h2 tabIndex={-1}>{data.folder ? "This folder is empty" : heading}</h2>
       <p>{view === "home" && !canDrop ? "Files added to this folder will appear here." : body}</p>
       {canDrop && usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
       {view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}

@@ -288,7 +288,7 @@ export interface DriveFolderView {
   cursor?: string;
   writable?: boolean;
   /** The folder being listed; null at the top of a space and in the trash. */
-  folder: { id: string; name: string; meeting?:true; limited?:"root"|"child"; space?: DriveSpaceChoice; app?: string; sharedSpace?: true } | null;
+  folder: { id: string; name: string; current?:DriveItem; meeting?:true; limited?:"root"|"child"; space?: DriveSpaceChoice; app?: string; sharedSpace?: true } | null;
   items: DriveItem[];
   path: { id: string; name: string }[];
 }

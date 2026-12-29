@@ -72,11 +72,13 @@ export function matchPeople<T extends { label: string }>(people: T[], q: string)
 /** The row of a folder being named before it is made. */
 export const NEW_FOLDER = "new-folder";
 /** Put focus back on a row's name, once it is drawn (a new folder's row arrives with the next listing). */
-export function focusRow(id: string, frames = 60): void {
+export function focusRow(id: string, frames = 60, from?: "resume" | "inspect"): void {
   requestAnimationFrame(() => {
-    const el = document.querySelector<HTMLElement>(`[data-item="${CSS.escape(id)}"]`);
+    const escaped = CSS.escape(id);
+    const origin = from && document.querySelector<HTMLElement>(`[data-${from}="${escaped}"]`);
+    const el = origin ?? document.querySelector<HTMLElement>(`[data-item="${escaped}"],[data-current-folder="${escaped}"] .files-folder-actions`);
     if (el) el.focus();
-    else if (frames > 0) focusRow(id, frames - 1);
+    else if (frames > 0) focusRow(id, frames - 1, from);
   });
 }
 export const failed = (e: unknown, what: string) =>

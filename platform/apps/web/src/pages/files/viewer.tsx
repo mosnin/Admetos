@@ -274,6 +274,7 @@ function Versions({
   setBusy: (b: boolean) => void;
 }) {
   const client = useClient();
+  const { viewer } = useShell();
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -576,6 +577,7 @@ function Versions({
                               async () => {
                                 const url = new URL(fileLink(item), location.origin);
                                 url.searchParams.set("version", one.id);
+                                if (viewer) url.searchParams.set("workspace",viewer.workspace.id);
                                 await navigator.clipboard.writeText(url.toString());
                               },
                               "Link copied. Access is unchanged.",

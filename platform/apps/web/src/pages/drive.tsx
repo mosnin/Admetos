@@ -184,8 +184,12 @@ function Files() {
     if (panel.current) panel.current.scrollTop = 0;
   }, [key, overview]);
   const previousId = useRef(id);
+  const fromSuggestion = useRef(false);
   useEffect(() => {
-    if (!id && previousId.current) focusRow(previousId.current, 5);
+    if (!id && previousId.current) {
+      focusRow(previousId.current, 5, fromSuggestion.current ? "resume" : undefined);
+      fromSuggestion.current = false;
+    }
     previousId.current = id;
   }, [id]);
   const go = ({ view: next, folder, space: home = space, appTrash, searchFolder, overview: landing, collection, inbox }: Destination) => {
@@ -344,7 +348,8 @@ function Files() {
                 display={display}
                 uploads={uploads}
                 review={review}
-                onOpen={(d, order, details) => {
+                onOpen={(d, order, details, suggested) => {
+                  fromSuggestion.current = !!suggested;
                   setGallery(order);
                   preview(d, details);
                 }}

@@ -1,7 +1,7 @@
 import { it, expect, describe } from "vitest";
 import { FileLibraryRole, libraryCapabilities, type LibraryRoleCommand, type LibraryRoleReplies } from "@admetos/contracts";
 import { command } from "../src/commands.js";
-import { library } from "../src/library.js";
+import { directory, library } from "../src/library.js";
 import { world, ADA, BOB, CAROL, ORG, person, text } from "./harness.js";
 import {
   applyAccountsEvent,
@@ -66,6 +66,9 @@ describe("team library duties", () => {
     expect((await roomAccess(d, bob, file.id)).role).toBe(caps.manage ? "manager" : caps.add ? "editor" : caps.comment ? "commenter" : "viewer");
     const listing = await library(d, bob, { view: "search", query: "Library" });
     expect(listing.libraryRoles?.[file.id]).toBe(role);
+    const opened = await directory(d,bob,{ space,folderId:folder.id,browse:{ sort:"name",ascending:true } });
+    expect(opened.libraryRoles?.[folder.id]).toBe(role);
+    expect(opened.writable).toBe(caps.add);
     expect(listing.readOnly?.includes(file.id)).toBe(!caps.add);
     const added = writeFile(d, bob, { space, name: "Minutes", bytes: text("hello") });
     if (caps.add) await added;

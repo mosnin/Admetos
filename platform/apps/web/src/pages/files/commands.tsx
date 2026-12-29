@@ -8,6 +8,7 @@ import { failed, moveFrom, MoveSheet, withRecent } from "./actions";
 import { ClientError } from "../../client/port";
 import type { Action } from "./browser";
 import { fileLink } from "./formats";
+import { useShell } from "../../shell";
 import { ColorDialog } from "./display";
 import { ArchiveDownload, partUrl, type DownloadRequest } from "./download-parts";
 import { PlanActions } from "./assist";
@@ -21,6 +22,7 @@ type Purge = { items: DriveItem[]; lastCopy?: boolean };
 
 export function useCommands(refresh: () => void) {
   const client = useClient();
+  const { viewer } = useShell();
   const [editing, setEditing] = useState<string | null>(null);
   const session = useRef(0);
   const edit = (id: string | null) => {
@@ -207,7 +209,9 @@ export function useCommands(refresh: () => void) {
         void preference(action, items);
         break;
       case "link": {
-        const link = new URL(fileLink(d), window.location.origin).href;
+        const url = new URL(fileLink(d), window.location.origin);
+        if (viewer) url.searchParams.set("workspace", viewer.workspace.id);
+        const link = url.href;
         if (!navigator.clipboard) {
           setError("Clipboard unavailable. Use Share to create a link.");
           return;

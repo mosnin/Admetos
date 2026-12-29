@@ -160,7 +160,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
         )}
         <button
           type="button"
-          aria-label="Advanced search"
+          aria-label="Filters for advanced search"
           aria-haspopup="dialog"
           className="files-open-advanced"
           onClick={() => showAdvanced(true)}

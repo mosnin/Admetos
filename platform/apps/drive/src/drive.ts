@@ -1784,7 +1784,10 @@ export async function listFolder(d: Drive, p: Principal, at: { space?: DriveSpac
       page?.read ? page.read({ parent: folder.id }) : childrenOf(d, `PARENT = ? AND trashed_at ${trashed}`, [folder.id], page),
       pathTo(d, p, folder),
     ]);
-    return { folder: folderView(folder), writable: canWrite(p) && level >= CONTRIBUTE && folder.trashed_at === null, path, ...await visibleToTool(d,p,folder.org_id,children) };
+    const visible: Omit<DriveListing,"folder"> = await visibleToTool(d,p,folder.org_id,children);
+    const role = folder.space_kind === "team" ? libraryRoleOf(level) : undefined;
+    return { folder: folderView(folder), writable: canWrite(p) && level >= CONTRIBUTE && folder.trashed_at === null, path,
+      ...visible, ...(role ? {libraryRoles:{...visible.libraryRoles,[folder.id]:role}} : {}) };
   }
   const s = p.kind === "app" ? ({ kind: "app", appId: p.appId } as const) : (at.space ?? ({ kind: "workspace" } as const));
   const key = spaceKey(s);

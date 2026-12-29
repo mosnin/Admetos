@@ -75,7 +75,8 @@ try {
   await put("Match.txt", "Matching file");
   await put("Music.wav", "Excluded");
   await put(".env", "Secrets stay out");
-  await click("Sync folder");
+  await click("Folder actions");
+  await page.getByRole("menuitem",{name:"Sync folder",exact:true}).click();
   await page.getByLabel("Exclude names or file types").fill("*.wav");
   await click("Choose device folder");
   await sync.getByText("Local documents").waitFor();

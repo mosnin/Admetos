@@ -149,7 +149,7 @@ async function edit(page) {
   await btn(page, title).waitFor();
   await click("Clear search");
   await page.getByRole("heading", { name: "Recent", exact: true }).waitFor();
-  await click("Advanced search");
+  await click("Filters for advanced search");
   const find = page.getByRole("dialog", { name: "Advanced search" });
   await find.getByLabel("Words or file name").fill(run);
   await find.getByLabel("File type").selectOption("sheet");
@@ -178,7 +178,7 @@ async function edit(page) {
   await page.reload();
   await checkSearch();
   await click("Clear search");
-  await click("My files");
+  await click("Studio workspace");
   await click(folder);
   const select = async (name) => input(page, "Select " + name).check();
   await select(title);
@@ -305,7 +305,7 @@ async function storage(page) {
       await ctx.request.post(server + "/api/drive/quota", { headers: { Origin: server }, data: { bytes: before.quota } });
     }
   }
-  await btn(page, "My files").click();
+  await btn(page, "Studio workspace").click();
   const name = "Discard " + run;
   await btn(page,"New").click();
   await item(page,"New folder").click();
@@ -316,7 +316,7 @@ async function storage(page) {
   await btn(page, "Delete.txt").waitFor();
   await btn(page.getByRole("complementary", { name: "Uploads" }), "Dismiss").click();
   assert((await usage()).bytes > before.bytes);
-  await btn(page.getByRole("navigation", { name: "Folder path" }), "My files").click();
+  await btn(page.getByRole("navigation", { name: "Folder path" }), "Studio workspace").click();
   const select = () => input(page, "Select " + name).check();
   await select();
   await btn(page, "Move to trash").click();
@@ -376,7 +376,7 @@ async function appearance(page) {
   const dialog = page.getByRole("dialog", { name: "Folder color" });
   await btn(dialog, "Teal").click();
   const color = () =>
-    btn(page, folder)
+    page.locator(".files-entry").filter({has:btn(page,folder)})
       .locator(".files-type")
       .evaluate((n) => getComputedStyle(n).color);
   const save = async (action) => {
@@ -387,14 +387,14 @@ async function appearance(page) {
     assert.equal(saved.status(), 200);
   };
   await save(() => btn(page, "Grid").click());
-  await btn(page, "Sort files").click();
+  await page.getByRole("button",{name:/^Sort files/}).click();
   await save(() => page.getByRole("menuitemradio", { name: "File size", exact: true }).click());
   await page.reload();
   await page.locator('.files-browser[data-layout="grid"]').waitFor();
-  assert.match(await btn(page, "Sort files").textContent(), /File size ↓/);
+  assert.match(await page.getByRole("button",{name:/^Sort files/}).textContent(), /File size ↓/);
   assert.equal(await color(), "rgb(25, 150, 135)");
   await save(() => btn(page, "List").click());
-  await btn(page, "Sort files").click();
+  await page.getByRole("button",{name:/^Sort files/}).click();
   await save(() => page.getByRole("menuitemradio", { name: "Name", exact: true }).click());
   console.log("Personal folder color, layout and sort order survived reload");
 }
@@ -450,7 +450,7 @@ try {
   await input(web, "Select " + title).check();
   await btn(web, "Restore").click();
   await input(web, "Select " + title).waitFor({ state: "detached" });
-  await btn(web, "Apps").click();
+  await btn(web, "App files").click();
   await btn(web, title).waitFor();
   await copyAndDownload(web);
   await appearance(web);
