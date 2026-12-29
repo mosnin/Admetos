@@ -2,6 +2,8 @@
 
 Use `@admetos/sdk/files` in a product already installed in the current Admetos workspace. All browser interactions take place at the Files route in the signed-in Admetos shell. The product keeps its own access token on its server. This works with an exact registered HTTPS origin. Configure the Files worker’s `FILES_ACCOUNTS` service binding to the Accounts installation directory.
 
+Files checks the recipient's delivery policy before returning even a folder name or a reference that follows future edits. A workspace manager's own exemption cannot release metadata to a blocked app. A reference alone gives no permission to open the content. Publish storage before Web during an upgrade. A storage binding without the recipient check will reject picker selections in the new Web worker.
+
 ## Connect an installed product server
 
 An operator registers the product manifest with `drive:app`. The workspace administrator grants the scope through installation. A registration created before Files support needs a refresh through the same registration flow. Keep the existing app ID and secret. Registering an updated manifest with the same ID keeps the client unless an operator explicitly rotates it. Approve any new scope through the installation flow.

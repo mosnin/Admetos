@@ -866,7 +866,9 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
   display(caller: DriveCaller, settings?: FilesDisplay): Promise<DriveResult<FilesDisplay>>;
   preference(caller: DriveCaller, id: string, action: FilePreferenceAction): Promise<DriveResult<null>>;
   planBulk(caller: DriveCaller, input: { op: "move" | "trash" | "restore"; files: string[]; folderId?: string | null }): Promise<DriveResult<{ plan: string; digest: string; count: number; refused: number; unchanged: number }>>;
-  get(caller: DriveCaller, fileId: string): Promise<DriveResult<DriveFile & { libraryRole?:import("./files-library-roles.js").FileLibraryRole; delivery?:import("./files-delivery.js").DeliveryFlags; external?:import("./files-inbox.js").GuestAccess; writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
+  /** A picker result crosses into a connected app. Check the recipient’s restrictions,
+   * even when the person requesting it has a management exemption. */
+  get(caller: DriveCaller, fileId: string, purpose?: "picker"): Promise<DriveResult<DriveFile & { pickerAllowed?:true; libraryRole?:import("./files-library-roles.js").FileLibraryRole; delivery?:import("./files-delivery.js").DeliveryFlags; external?:import("./files-inbox.js").GuestAccess; writable: boolean; versions: FileVersionInfo[]; shares: DriveShare[] }>>;
   search(caller: DriveCaller, query: string): Promise<DriveResult<DriveFile[]>>;
   createFolder(caller: DriveCaller, input: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startIntent?: string; sync?:import("./files-sync.js").SyncUpload; product?: import("./files-products.js").FileCreationApproval }): Promise<DriveResult<DriveUploadTicket>>;
@@ -882,7 +884,7 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
   /** `status` is open, completing, completed or aborted; a completed upload names its file and version, and completing it again answers that file. */
   uploadStatus(uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }>>;
   /** One folder and, for an editor, its grants (the share sheet lists and ends them). */
-  getFolder(caller: DriveCaller, folderId: string): Promise<DriveResult<DriveFolder & { libraryRole?:import("./files-library-roles.js").FileLibraryRole; writable?:boolean;shares: DriveShare[] }>>;
+  getFolder(caller: DriveCaller, folderId: string, purpose?: "picker"): Promise<DriveResult<DriveFolder & { pickerAllowed?:true; libraryRole?:import("./files-library-roles.js").FileLibraryRole; writable?:boolean;shares: DriveShare[] }>>;
   completeUpload(uploadId: string, token: string): Promise<DriveResult<DriveFile>>;
   abortUpload(uploadId: string, token: string): Promise<DriveResult<null>>;
   rename(caller: DriveCaller, fileId: string, name: string): Promise<DriveResult<null>>;

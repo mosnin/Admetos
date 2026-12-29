@@ -1935,6 +1935,7 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
   const {file,level}=await fileFor(d,p,id,CONTRIBUTE);
   if (file.org_id!==p.orgId || file.trashed_at!==null || file.scan!=="clean") throw new DriveError("not_found","No such file");
   if (app && (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || action!=="keep")) throw new DriveError("invalid","Invalid recipient");
+  if (app) await enforce(d, p, file.org_id, id, ["apps"], true);
   const record=await d.db.prepare("SELECT retained_at,retained_by,created_by_type FROM file_version WHERE org_id=? AND file_id=? AND id=? AND scan='clean'")
     .bind(file.org_id,id,version).first<{retained_at:number|null;retained_by:string|null;created_by_type:string}>();
   if (!record) throw new DriveError("not_found","This version is no longer available");

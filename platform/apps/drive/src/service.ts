@@ -77,7 +77,7 @@ import {
   type Principal,
 } from "./drive.js";
 
-import {permissions} from "./delivery.js";
+import { enforce, permissions } from "./delivery.js";
 import {withGuest} from "./guest.js";
 
 const log = createLogger("drive");
@@ -128,14 +128,23 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       const { plan, digest, count, refused, unchanged } = await planBulk(d, person(c), input);
       return { plan, digest, count, refused: refused.length, unchanged: unchanged.length };
     }),
-    get: (c,id)=>result(()=>withGuest(d,person(c),id,async p=>{
+    get: (c,id,purpose)=>result(()=>withGuest(d,person(c),id,async p=>{
       const g=await getFile(d,p,id);
       const external=p.kind==="person"?p.guest:undefined;
-      return {...g.file,...libraryHint(g.file.space.kind,g.level),delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=CONTRIBUTE,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
+      if (purpose === "picker") {
+        if (external || g.file.orgId !== p.orgId) throw new DriveError("forbidden","Choose an item in this workspace");
+        await enforce(d, p, g.file.orgId, id, ["apps"], true);
+      }
+      return {...g.file,...(purpose === "picker" ? {pickerAllowed:true as const} : {}),...libraryHint(g.file.space.kind,g.level),delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=CONTRIBUTE,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
     })),
-    getFolder: (c, id) => result(async () => {
-      const g = await getFolder(d, person(c), id);
-      return { ...g.folder,...libraryHint(g.folder.space.kind,g.level),writable:g.level>=CONTRIBUTE, shares: g.shares };
+    getFolder: (c, id, purpose) => result(async () => {
+      const p = person(c);
+      const g = await getFolder(d, p, id);
+      if (purpose === "picker") await enforce(d, p, g.folder.orgId, id, ["apps"], true);
+      return {
+        ...g.folder, ...(purpose === "picker" ? { pickerAllowed: true as const } : {}),
+        ...libraryHint(g.folder.space.kind, g.level), writable: g.level >= CONTRIBUTE, shares: g.shares,
+      };
     }),
     search: (c, q) => result(() => search(d, person(c), q)),
     createFolder: (c, input) => result(() => createFolder(d, person(c), input)),

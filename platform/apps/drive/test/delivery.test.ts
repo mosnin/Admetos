@@ -56,6 +56,24 @@ async function setup() {
   return { ...w, d, owner, viewer, editor, space, folder, file, get, protect, rule, link, ref };
 }
 describe("file delivery restrictions", () => {
+  it("checks the app audience for folder metadata, latest references and pinned versions even for an owner", async () => {
+    const { service, owner, folder, file, protect, rule } = await setup();
+    const caller = { orgId: owner.orgId, userId: ADA, role: "owner" as const, personal: false };
+    expect(await service.get(caller, file.id, "picker")).toMatchObject({ ok: true, value: { pickerAllowed: true } });
+    expect(await service.getFolder(caller, folder.id, "picker")).toMatchObject({ ok: true, value: { pickerAllowed: true } });
+    await protect(["download"]);
+    expect(await service.get(caller, file.id)).toMatchObject({ ok: true, value: { name: file.name, delivery: { denied: [] } } });
+    expect(await service.getFolder(caller, folder.id)).toMatchObject({ ok: true, value: { name: folder.name } });
+    const denial = { ok: false, code: "forbidden" };
+    expect(await service.get(caller, file.id, "picker")).toMatchObject(denial);
+    expect(await service.getFolder(caller, folder.id, "picker")).toMatchObject(denial);
+    expect(await service.versionAction(caller, file.id, file.versionId, "keep", "notes")).toMatchObject(denial);
+    await protect([], "readers", 1);
+    expect(await service.get(caller, file.id, "picker")).toMatchObject({ ok: true, value: { pickerAllowed: true } });
+    await rule(["apps"], "block");
+    expect(await service.get(caller, file.id, "picker")).toMatchObject(denial);
+    expect(await service.getFolder(caller, folder.id, "picker")).toMatchObject(denial);
+  });
   it("serves bounded previews, denies originals, printing, copies, offline and attachments, and honors separate editor and manager settings", async () => {
     const { d, owner, viewer, editor, folder, file, get, protect, ref } = await setup();
     const into = { folderId: null };

@@ -239,11 +239,11 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   content(c: DriveCaller, id: string, opts: DriveReadOptions) {
     return this.service().content(c, id, opts);
   }
-  get(c: DriveCaller, id: string) {
-    return this.service().get(c, id);
+  get(c: DriveCaller, id: string, purpose?: "picker") {
+    return this.service().get(c, id, purpose);
   }
-  getFolder(c: DriveCaller, id: string) {
-    return this.service().getFolder(c, id);
+  getFolder(c: DriveCaller, id: string, purpose?: "picker") {
+    return this.service().getFolder(c, id, purpose);
   }
   search(c: DriveCaller, q: string) {
     return this.service().search(c, q);

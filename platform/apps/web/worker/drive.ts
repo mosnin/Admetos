@@ -451,10 +451,10 @@ export async function driveApi(
     if(!inputs.length)return json(target);
     if(inputs.length!==1||!!folder!==(mode==="folder"))return json({error:"invalid"},400);
     if(folder){
-      const r=await drive.getFolder(c,folder);
+      const r=await drive.getFolder(c,folder,"picker");
       if(!r.ok)return answer(r,()=>null);
       const f=r.value;
-      if(f.trashedAt||f.limited||f.orgId!==c.orgId||f.space.kind==="app"||rules.writable&&!f.writable)return json({error:"forbidden"},403);
+      if(f.pickerAllowed!==true||f.id!==folder||f.trashedAt||f.limited||f.orgId!==c.orgId||f.space.kind==="app"||rules.writable&&!f.writable)return json({error:"forbidden"},403);
       return json({...target,folder:{id:f.id,urn:f.urn,name:f.name,workspace:c.orgId,writable:!!f.writable}});
     }
     const selected=files??[file!];
@@ -471,13 +471,20 @@ export async function driveApi(
     let total=0;
     // Resolve every source before any copies, version pins or grants.
     for(const choice of selected){
-      const r=await drive.get(c,choice.id);
+      const r=await drive.get(c,choice.id,"picker");
       if(!r.ok){
         const denied=reject(choice.id,r.code);
         if(!files)return denied;
         continue;
       }
       const f=r.value;
+      // A previous deployment may not yet understand a picker-purpose read.
+      // Never return a reference or mutate a pin without a positive decision.
+      if(f.pickerAllowed!==true||f.delivery?.denied.includes("apps")){
+        const denied=reject(choice.id,"forbidden");
+        if(!files)return denied;
+        continue;
+      }
       if(f.external||f.orgId!==c.orgId||f.trashedAt||f.scan!=="clean"||f.versionId!==choice.versionId||f.id!==choice.id){
         const denied=reject(choice.id,"conflict");
         if(!files)return denied;

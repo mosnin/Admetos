@@ -818,7 +818,7 @@ describe("Files web routes", () => {
   it("verifies picker target twice and releases only minimal, pinned metadata", async () => {
     const { driveApi } = await import("../worker/drive");
     const source = file({ orgId: "org_1" });
-    const { DRIVE, calls } = setup({ get: () => ok(source), versionAction: () => ok(null), attach: () => ok({ ...source, name: "Attached copy" }) });
+    const { DRIVE, calls } = setup({ get: (_c,_id,purpose) => ok({...source,pickerAllowed:purpose==="picker"}), versionAction: () => ok(null), attach: () => ok({ ...source, name: "Attached copy" }) });
     const target = { app: "notes", origin: "https://notes.example.com", workspace: "org_1", mode: "reference" as const };
     const selected = { id: FILE, versionId: VER };
     const url = new URL(ORIGIN + "/api/drive/picker");
@@ -846,11 +846,43 @@ describe("Files web routes", () => {
 });
 
 describe("bounded Files selections",()=>{
+  it("requires a recipient decision before returning any metadata or issuing pins, grants or copies", async () => {
+    const { driveApi } = await import("../worker/drive");
+    let allowed = false;
+    const { DRIVE, calls } = setup({
+      get: () => ok(file({ orgId: "org_1" })),
+      getFolder: (_caller, _id, purpose) =>
+        ok({ ...folder({ orgId: "org_1" }), ...(allowed && purpose === "picker" ? { pickerAllowed: true } : {}) }),
+    });
+    const url = new URL(ORIGIN + "/api/drive/picker");
+    const ask = async (data: object) => {
+      const input = { app: "notes", origin: "https://notes.example.com", workspace: "org_1", ...data };
+      const request = new Request(url, { method: "POST", body: JSON.stringify(input) });
+      return (await driveApi(request, DRIVE, record, url, KEY, undefined, undefined, async (v) => ({ ...v, name: "Notes" })))!;
+    };
+    const selected = { id: FILE, versionId: VER };
+    for (const body of [
+      { mode: "reference", file: { ...selected, tracking: "latest" } },
+      { mode: "reference", file: { ...selected, tracking: "keep" } },
+      { mode: "copy", file: selected },
+      { mode: "grant", file: { ...selected, action: "read", tracking: "keep", days: 1 } },
+      { mode: "folder", folder: FOLDER },
+    ]) {
+      const response = await ask(body);
+      expect(response.status).toBe(403);
+      expect(await response.text()).not.toMatch(/Plan\.md|Reports/);
+    }
+    expect(calls.map((c) => c.method)).toEqual(["get", "get", "get", "get", "getFolder"]);
+    expect(calls.every((c) => c.args[2] === "picker")).toBe(true);
+    allowed = true;
+    const response = await ask({ mode: "folder", folder: FOLDER });
+    expect(await response.json()).toMatchObject({ folder: { id: FOLDER, name: "Reports" } });
+  });
  it("checks every source before copying, reports partial failures and binds grants to a verified target",async()=>{
     const { driveApi }=await import("../worker/drive");
     const second="fil_bbbbbbbbbbbbbbbb";
     const source=(id:string)=>file({id,orgId:"org_1",urn:("urn:admetos:drive:file:"+id) as DriveFile["urn"]});
-    const { DRIVE,calls }=setup({get:(_c,id)=>ok(source(id)), attach:(_c,id)=>ok(source(id)), command:()=>no("forbidden")});
+    const { DRIVE,calls }=setup({get:(_c,id,purpose)=>ok({...source(id),pickerAllowed:purpose==="picker"}), attach:(_c,id)=>ok(source(id)), command:()=>no("forbidden")});
     const target={app:"notes",origin:"https://notes.example.com",workspace:"org_1",mode:"copy"};
     const url=new URL(ORIGIN+"/api/drive/picker");
     const ask=async (data:object)=>(await driveApi(new Request(url,{method:"POST",body:JSON.stringify({...target,...data})}),DRIVE,record,url,KEY,undefined,undefined,async v=>({...v,name:"Notes"})))!;
