@@ -179,6 +179,26 @@ try {
   assert.ok(Math.abs(selected.width / bounds.width - 0.38) < 0.01);
   assert.ok(Math.abs(selected.height / bounds.height - 0.58) < 0.01);
   await snap("slides-region");
+  const checkFrame = async () => {
+    const layout = await page.evaluate(() =>
+      Object.fromEntries(
+        ["files-window", "files-window-frame", "files-viewer", "files-window-head", "files-view-body", "files-side", "files-stage"].map(
+          (c) => {
+            const el = document.querySelector("." + c),
+              r = el.getBoundingClientRect();
+            return [c, [Math.round(r.y), el.clientHeight, el.scrollHeight, el.scrollTop, el.scrollWidth - el.clientWidth]];
+          },
+        ),
+      ),
+    );
+    if (process.env.FILES_CAPTURE_DIR) console.log(layout);
+    assert.ok(layout["files-window-head"][0] >= layout["files-window"][0] - 1, JSON.stringify(layout));
+    assert.ok(
+      layout["files-side"][0] + layout["files-side"][1] <= layout["files-window"][0] + layout["files-window"][1] + 3,
+      JSON.stringify(layout),
+    );
+  };
+  await checkFrame();
   await page.evaluate(() => {
     window.print = () => {
       document.body.dataset.printed = "y";
@@ -220,6 +240,7 @@ try {
   await area.waitFor();
   assert.equal(await stage.getByText("86", { exact: true }).count(), 0);
   await snap("slides-region-older");
+  await checkFrame();
   if (process.env.FILES_OFFICE_DIR) await writeFile(process.env.FILES_OFFICE_DIR + "/Updated deck.pptx", await bytes(next.item.versionId));
   assert.deepEqual(errors, []);
   console.log(

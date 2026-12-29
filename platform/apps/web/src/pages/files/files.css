@@ -337,6 +337,9 @@
   box-shadow: 0 16px 72px #06051b38;
   font-size: 13px;
 }
+/* Anchor discussion labels and popovers to the scrolling panel. The
+   preview chrome itself must not scroll when a mark receives focus. */
+.files-window:not([data-editor=true]) { overflow: clip; }
 .files-window::backdrop { background: rgb(8 8 18 / .55); }
 .files-window-frame, .files-viewer, .files-stage, .files-edit-body, .files-reader {
   display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1;
@@ -351,7 +354,7 @@
 .files-stage,.files-edit-body { background: hsl(var(--muted)); }
 .files-stage .files-message { margin: auto; }
 .files-side {
-  flex: none; width: clamp(308px,28vw,420px); overflow: auto; overscroll-behavior: contain;
+  position: relative; flex: none; width: clamp(308px,28vw,420px); overflow: auto; overscroll-behavior: contain;
   padding: 18px; border-left: var(--file-hair);
   background: var(--file-paper); overflow-wrap: anywhere;
 }
