@@ -107,7 +107,7 @@ export interface AdmetosClient {
   audit(cursor?: string): Promise<Page<AuditEntry>>;
   members(): Promise<{ members: Member[]; teams: Team[] }>;
   /** One folder (the root when none) of the workspace's shared space or the viewer's private one, or the trash. */
-  files<T extends FilesCommand>(input:T):Promise<FilesReplies[T["op"]]>;
+  files<T extends FilesCommand>(input:T, signal?: AbortSignal):Promise<FilesReplies[T["op"]]>;
   drive(at?: DriveAt): Promise<DriveFolderView>;
   drivePicker(input: FilesPickerInput): Promise<FilesPickerAnswer>;
   drivePreference(id: string, action: PreferenceAction): Promise<void>;

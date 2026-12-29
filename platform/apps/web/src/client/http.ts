@@ -46,7 +46,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
   };
   const pending = (name: Surface) => () => Promise.reject(new ClientError("pending", SURFACES[name].source));
   const get = <T>(path: string) => api<T>(path, {}, fetcher);
-  const post = <T>(path: string, body: unknown, key?: string) => api<T>(path, { method: "POST", body: JSON.stringify(body), headers: key ? { "idempotency-key": key } : {} }, fetcher);
+  const post = <T>(path: string, body: unknown, key?: string, signal?: AbortSignal) => api<T>(path, { method: "POST", ...(signal ? { signal } : {}), body: JSON.stringify(body), headers: key ? { "idempotency-key": key } : {} }, fetcher);
   const q = (params: Record<string, string | undefined>) => {
     const s = new URLSearchParams(Object.entries(params).filter((e): e is [string, string] => e[1] !== undefined)).toString();
     return s ? `?${s}` : "";
@@ -82,7 +82,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    files: input=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
+    files: (input, signal)=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input,undefined,signal),
     drive: (at = {}) => {
       const query = q({
         folder:at.folder, collection:at.collection, highlights:at.highlights, browse:at.browse ? JSON.stringify(at.browse) : undefined,

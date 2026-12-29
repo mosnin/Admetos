@@ -16,14 +16,6 @@ page.on("pageerror", (e) => {
   console.error("Page error", page.url(), e.message, e.stack?.slice(0, 520));
   errors.push(e.message);
 });
-// Let action requests finish before disposing the browser page or
-// replacing the synthetic identity completely.
-const pending = new Set();
-page.on("request", (request) => {
-  if (request.url().includes("/api/drive/actions")) pending.add(request);
-});
-page.on("requestfinished", (request) => pending.delete(request));
-page.on("requestfailed", (request) => pending.delete(request));
 page.setDefaultTimeout(14000);
 const tag = randomUUID().slice(0, 7),
   owner = as("owner"),
@@ -43,7 +35,7 @@ const check = async (fn, text) => {
 };
 const source = async (name, who = owner) => who.post("/folders", { parent: null, name: name + " " + tag, space: "private" });
 const open = async (path = "") => {
-  await check(() => pending.size === 0, "Action requests did not settle");
+  if (page.url() !== "about:blank") await page.waitForLoadState("networkidle");
   await page.goto(origin + "/files" + path, { waitUntil: "domcontentloaded" });
 };
 const inside = (folder) => open("?space=private&folder=" + folder.id);
@@ -241,21 +233,30 @@ async function boundary() {
   await snap("limited-parent");
   const file = "Payouts " + tag + ".md";
   const detail = await upload(file, Buffer.from("# Review"), { folder: grant.id }, owner);
-  await check(() => pending.size === 0, "Action requests did not settle");
-  await page.setExtraHTTPHeaders({ "x-fixture-person": "member" });
-  await open("?view=inbox");
-  const notice = page.locator(".files-inbox-list li").filter({ hasText: "Review " + tag });
-  await click("Open", notice);
-  await btn(file).waitFor();
-  await snap("limited-member");
-  assert.equal((await member.get("?folder=" + grant.id)).items[0].id, detail.id);
-  await check(() => pending.size === 0, "Action requests did not settle");
-  await page.setExtraHTTPHeaders({ "x-fixture-person": "owner" });
-  await open("?folder=" + parent.id);
+  const other = await browser.newPage({
+    viewport: { width: 1370, height: 916 },
+    reducedMotion: "reduce",
+    extraHTTPHeaders: { "x-fixture-person": "member" },
+  });
+  other.setDefaultTimeout(15000);
+  other.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await other.goto(origin + "/files?view=inbox");
+    const notice = other.locator(".files-inbox-list li").filter({ hasText: "Review " + tag });
+    await click("Open", notice);
+    await btn(file, other).waitFor();
+    if (process.env.FILES_CAPTURE_DIR)
+      await other.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/filing-" + engine + "-limited-member.png", animations: "disabled" });
+    assert.equal((await member.get("?folder=" + grant.id)).items[0].id, detail.id);
+    await other.waitForLoadState("networkidle");
+  } finally {
+    await other.close();
+  }
   await click("Actions for " + folder);
   await menu("Share");
   await click("Remove", dialog);
   await btn("Remove", dialog).waitFor({ state: "hidden" });
+  await click("Done", dialog);
   await member.request("/files/" + detail.id, undefined, 404);
   assert.equal((await member.get(listing)).items.length, 0);
   console.log(engine, "Limited subfolder, share notice, recipient open, revocation and masked directory passed");
@@ -358,9 +359,9 @@ async function sharedShortcut() {
     const access = await grant(item.id);
     await other.reload();
     await box.getByText(alias).waitFor();
-    await other.getByRole("heading",{name:"No files stored here",exact:true}).waitFor();
-    assert.equal(await other.getByText(/Drag files or a folder/).count(),0);
-    assert.equal(await other.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await other.getByRole("heading", { name: "No files stored here", exact: true }).waitFor();
+    assert.equal(await other.getByText(/Drag files or a folder/).count(), 0);
+    assert.equal(await other.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.equal(await box.getByRole("button").count(), 1);
     if (process.env.FILES_CAPTURE_DIR)
       await other.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/filing-" + engine + "-folder-shortcut.png" });

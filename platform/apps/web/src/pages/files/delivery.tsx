@@ -6,6 +6,7 @@ import { useClient, useResource } from "../../lib/data";
 import { failed } from "./actions";
 import { useOrganizer } from "./organization";
 import { SymbolIcon } from "./symbol";
+import { visibleRead } from "./visible-read";
 import "./delivery.css";
 
 const names: Record<DeliveryAction, string> = {
@@ -167,18 +168,13 @@ export function useRestrictions(items: DriveItem[], tick: number, skip = false) 
   const key = tick + ":" + ids.join(".");
   useEffect(() => {
     if (!ids.length) return;
-    let live = true;
-    async function check() {
+    return visibleRead(async (signal) => {
       const rows: Record<string, DeliveryFlags> = {};
-      for (let i = 0; i < ids.length && live; i += 100) {
-        Object.assign(rows, await client.files({ op: "deliveryFlags", ids: ids.slice(i, i + 100) }));
-        if (live) set({ key, rows: { ...rows } });
+      for (let i = 0; i < ids.length && !signal.aborted; i += 100) {
+        Object.assign(rows, await client.files({ op: "deliveryFlags", ids: ids.slice(i, i + 100) }, signal));
+        if (!signal.aborted) set({ key, rows: { ...rows } });
       }
-    }
-    void check().catch(() => {});
-    return () => {
-      live = false;
-    };
+    });
   }, [key, client]);
   return data?.key === key ? data.rows : {};
 }

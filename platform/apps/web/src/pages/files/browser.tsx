@@ -1,3 +1,4 @@
+import {GridFormat,TextSample} from "./tiles";
 import {textLocationLabel} from "./citation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {useRowFocus,useTouchSelection} from "./row-controls";
@@ -74,18 +75,9 @@ function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
   );
 }
 
-function TextSample({ text, kind, label }: { text: string; kind: string; label: string }) {
-  return (
-    <span className="files-sample" data-kind={kind} aria-hidden="true">
-      <span dir="auto">{text.trim()}</span>
-      <b>{label}</b>
-    </span>
-  );
-}
-
 export function Tile({ d, large = false }: { d: DriveItem; large?: boolean }) {
   const client = useClient();
-  const { kind, label } = format(d);
+  const { kind, label, reader } = format(d);
   const [failed, setFailed] = useState(false);
   useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
   const Icon = icons[kind as keyof typeof icons];
@@ -113,7 +105,7 @@ export function Tile({ d, large = false }: { d: DriveItem; large?: boolean }) {
   if (large && !d.trashedAt) {
     if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
       return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;
-    if (d.sample?.trim() && ["code", "document", "sheet", "pdf"].includes(kind)) return <TextSample text={d.sample} kind={kind} label={label} />;
+    if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind)) return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
   }
   return (
     <span className="files-type" aria-hidden="true" data-kind={kind} data-large={large} style={{ color: folderColor(d) }}>
@@ -577,6 +569,7 @@ export function Browser(props: Props) {
             />
           )}
         </label>
+        {layout==="grid"&&!isFolder&&!writing&&<GridFormat {...format(d)}/>}
         {writing ? (
           <div className="files-renaming">
             <NameEdit d={d} icon={isFolder ? Folder : Book} onDone={(name) => onName(d, name)} />
@@ -641,7 +634,7 @@ export function Browser(props: Props) {
                 </em>
               )}
               <small>
-                {format(d).label} · {stamp(date)}
+                {layout==="grid"&&!isFolder ? stamp(date)+(d.sizeBytes==null?"":" · "+displayBytes(d.sizeBytes)) : format(d).label+" · "+stamp(date)}
                 {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}
               </small>
             </span>

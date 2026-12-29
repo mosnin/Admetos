@@ -8,6 +8,7 @@ import { failed } from "./actions";
 import { linkPath } from "./attachments";
 import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
+import { visibleRead } from "./visible-read";
 import "./security.css";
 
 const audience: Record<ExposureChannel, string> = {
@@ -25,19 +26,13 @@ export function useExposures(items: DriveItem[], tick: number, skip: boolean) {
   const key = tick + ":" + ids.join(".");
   useEffect(() => {
     if (!ids.length) return;
-    let live = true;
-    async function read() {
+    return visibleRead(async (signal) => {
       const map: AdminReplies["exposure"] = {};
-      for (let start = 0; start < ids.length && live; start += 100) {
-        Object.assign(map, await client.files({ op: "exposure", ids: ids.slice(start, start + 100) }));
-        if (live) set({ key, map: { ...map } });
+      for (let start = 0; start < ids.length && !signal.aborted; start += 100) {
+        Object.assign(map, await client.files({ op: "exposure", ids: ids.slice(start, start + 100) }, signal));
+        if (!signal.aborted) set({ key, map: { ...map } });
       }
-    }
-    const pending = setTimeout(() => void read().catch(() => {}), 130);
-    return () => {
-      live = false;
-      clearTimeout(pending);
-    };
+    }, 130);
   }, [client, key]);
   return data?.key === key ? data.map : {};
 }
