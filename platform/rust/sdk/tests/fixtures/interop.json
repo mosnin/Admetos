@@ -1,0 +1,1033 @@
+{
+  "fixtureVersion": 1,
+  "json": [
+    {
+      "name": "normalized meter hold",
+      "value": [
+        "admetos.meter.v1",
+        {
+          "meterVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "agentId": "agt_example01",
+          "action": {
+            "idempotencyKey": "report.2",
+            "kind": "hold",
+            "meter": "report.rows",
+            "ttlSeconds": 900,
+            "credits": 4
+          }
+        }
+      ],
+      "canonical": "[\"admetos.meter.v1\",{\"action\":{\"credits\":4,\"idempotencyKey\":\"report.2\",\"kind\":\"hold\",\"meter\":\"report.rows\",\"ttlSeconds\":900},\"agentId\":\"agt_example01\",\"appId\":\"demo\",\"meterVersion\":1,\"orgId\":\"org_example1\"}]",
+      "digest": "sha256:a7f32693dad45bc691684bfe8fa309b947017c69525f07b1d78eff7d9d560b5b"
+    },
+    {
+      "name": "normalized meter capture",
+      "value": [
+        "admetos.meter.v1",
+        {
+          "meterVersion": 1,
+          "appId": "demo",
+          "orgId": "org_example1",
+          "agentId": "agt_example01",
+          "action": {
+            "idempotencyKey": "report.3",
+            "kind": "capture",
+            "holdId": "hld_aaaaaaaaaaaaaaaaaaaaaaaa",
+            "final": false,
+            "micros": 1000
+          }
+        }
+      ],
+      "canonical": "[\"admetos.meter.v1\",{\"action\":{\"final\":false,\"holdId\":\"hld_aaaaaaaaaaaaaaaaaaaaaaaa\",\"idempotencyKey\":\"report.3\",\"kind\":\"capture\",\"micros\":1000},\"agentId\":\"agt_example01\",\"appId\":\"demo\",\"meterVersion\":1,\"orgId\":\"org_example1\"}]",
+      "digest": "sha256:54f9289450bce5c073f31d40158f130c8f109f9499b1947e49fdd177d745cb9f"
+    },
+    {
+      "name": "argument snapshot",
+      "value": {
+        "urn": "urn:admetos:demo:profile:1",
+        "title": "titletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitle"
+      },
+      "canonical": "{\"title\":\"titletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitletitle\",\"urn\":\"urn:admetos:demo:profile:1\"}",
+      "digest": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c"
+    },
+    {
+      "name": "record request",
+      "value": {
+        "protocol": "admetos.record.request.v1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "tool": "save",
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "idempotencyKey": "original",
+        "version": 1,
+        "ifMatch": null
+      },
+      "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"idempotencyKey\":\"original\",\"ifMatch\":null,\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.request.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\",\"version\":1}",
+      "digest": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d"
+    },
+    {
+      "name": "catalog page",
+      "value": {
+        "protocol": "admetos.mcp.catalog.v1",
+        "appId": "demo",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Read \u2022 \u6771\u4eac",
+            "inputSchema": {
+              "type": "object"
+            },
+            "_meta": {
+              "com.admetos/scopes": [
+                "context:read"
+              ]
+            }
+          },
+          {
+            "name": "save",
+            "inputSchema": {
+              "type": "object"
+            },
+            "annotations": {
+              "readOnlyHint": false
+            }
+          }
+        ]
+      },
+      "canonical": "{\"appId\":\"demo\",\"protocol\":\"admetos.mcp.catalog.v1\",\"tools\":[{\"_meta\":{\"com.admetos/scopes\":[\"context:read\"]},\"description\":\"Read \u2022 \u6771\u4eac\",\"inputSchema\":{\"type\":\"object\"},\"name\":\"read\"},{\"annotations\":{\"readOnlyHint\":false},\"inputSchema\":{\"type\":\"object\"},\"name\":\"save\"}]}",
+      "digest": "sha256:14888282e35a0c0f17dff42b6a115e1d9d3db82d9ed1cb65a454303c7977ea2b"
+    },
+    {
+      "name": "held record binding",
+      "value": {
+        "protocol": "admetos.record.hold.v1",
+        "id": "apr_aaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "expiresAt": "2026-12-27T21:00:00.000Z",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "tool": "save",
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "idempotencyKey": "original"
+      },
+      "canonical": "{\"argumentsHash\":\"sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c\",\"expiresAt\":\"2026-12-27T21:00:00.000Z\",\"id\":\"apr_aaaaaaaaaaaaaaaaaaaaaaaaaa\",\"idempotencyKey\":\"original\",\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.hold.v1\",\"subject\":\"urn:admetos:demo:profile:1\",\"tool\":\"save\"}",
+      "digest": "sha256:67059e6d7afa7777c59d95a67ec13d915441a8bedc359c885454c1e0cad5156f"
+    },
+    {
+      "name": "prepared position",
+      "value": {
+        "protocol": "admetos.record.position.v1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "expectedVersion": 42,
+        "nonce": "d8e90c9da01c429ebacfadd5910ab528"
+      },
+      "canonical": "{\"expectedVersion\":42,\"grant\":{\"installationId\":\"00000000-1111-4222-8333-444444444444\",\"revision\":7},\"nonce\":\"d8e90c9da01c429ebacfadd5910ab528\",\"orgId\":\"org_example1\",\"principal\":{\"id\":\"usr_0000000001\",\"kind\":\"person\"},\"protocol\":\"admetos.record.position.v1\",\"subject\":\"urn:admetos:demo:profile:1\"}",
+      "digest": "sha256:aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    },
+    {
+      "name": "fleet binding",
+      "value": {
+        "protocol": "admetos.fleet.window.v1",
+        "window": {
+          "fleetVersion": 1,
+          "appId": "demo",
+          "domain": "production",
+          "reference": "roll-09",
+          "budget": {
+            "layout": {
+              "geometryVersion": 1,
+              "revision": 9,
+              "depth": 1,
+              "splits": []
+            },
+            "limits": {
+              "total": 16,
+              "perWorkspace": 6,
+              "perCell": 12
+            }
+          },
+          "expected": {
+            "before": 2,
+            "after": 2
+          },
+          "groups": [
+            {
+              "name": "west",
+              "copies": 2,
+              "handoff": "exclusive",
+              "before": {
+                "layout": {
+                  "geometryVersion": 1,
+                  "revision": 8,
+                  "depth": 1,
+                  "splits": [
+                    "0",
+                    "01"
+                  ]
+                },
+                "limits": {
+                  "total": 8,
+                  "perWorkspace": 3,
+                  "perCell": 2
+                }
+              },
+              "after": {
+                "layout": {
+                  "geometryVersion": 1,
+                  "revision": 9,
+                  "depth": 1,
+                  "splits": []
+                },
+                "limits": {
+                  "total": 8,
+                  "perWorkspace": 3,
+                  "perCell": 2
+                }
+              }
+            }
+          ]
+        }
+      },
+      "canonical": "{\"protocol\":\"admetos.fleet.window.v1\",\"window\":{\"appId\":\"demo\",\"budget\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":9,\"splits\":[]},\"limits\":{\"perCell\":12,\"perWorkspace\":6,\"total\":16}},\"domain\":\"production\",\"expected\":{\"after\":2,\"before\":2},\"fleetVersion\":1,\"groups\":[{\"after\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":9,\"splits\":[]},\"limits\":{\"perCell\":2,\"perWorkspace\":3,\"total\":8}},\"before\":{\"layout\":{\"depth\":1,\"geometryVersion\":1,\"revision\":8,\"splits\":[\"0\",\"01\"]},\"limits\":{\"perCell\":2,\"perWorkspace\":3,\"total\":8}},\"copies\":2,\"handoff\":\"exclusive\",\"name\":\"west\"}],\"reference\":\"roll-09\"}}",
+      "digest": "sha256:3a0996b2c2b5cfd107b5e1a2bc6ade1a2f364bdf5814da34cddf220764e9451a"
+    },
+    {
+      "name": "private principal query",
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      },
+      "canonical": "{\"actor\":{\"id\":\"usr_00000001\",\"kind\":\"person\",\"membershipVersion\":5,\"role\":\"member\",\"teams\":[]},\"appId\":\"demo\",\"expiresAt\":1798243500,\"issuedAt\":1798243200,\"keyId\":\"test-issuer-key\",\"nonce\":\"067f8422-0f45-4414-a973-d215996c110e\",\"orgId\":\"org_example1\",\"queryVersion\":1}",
+      "digest": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3"
+    },
+    {
+      "name": "JSON scalar spelling",
+      "value": [
+        null,
+        true,
+        false,
+        1e-07,
+        1e-06,
+        1.2,
+        1e+21,
+        9007199254740991
+      ],
+      "canonical": "[null,true,false,1e-7,0.000001,1.2,1e+21,9007199254740991]",
+      "digest": "sha256:6701e004e937122ba99badf98e389fa450e7cd451fea80bf765c4d3a9a0b0e20"
+    },
+    {
+      "name": "UTF-16 property order",
+      "value": {
+        "\ue000": "BMP",
+        "\ud800\udc00": "supplementary",
+        "a": {
+          "z": 1,
+          "\u00e9": 2
+        }
+      },
+      "canonical": "{\"a\":{\"z\":1,\"\u00e9\":2},\"\ud800\udc00\":\"supplementary\",\"\ue000\":\"BMP\"}",
+      "digest": "sha256:6562e6f69af5126156d508928cf784fd1e80181917bba858d2474d13d68cf573"
+    },
+    {
+      "name": "escaping and distinct normalization",
+      "value": [
+        "\u00e9",
+        "e\u0301",
+        "\ud834\udd1e",
+        "\n\t\r",
+        "\"",
+        "\\",
+        "\u0000"
+      ],
+      "canonical": "[\"\u00e9\",\"e\u0301\",\"\ud834\udd1e\",\"\\n\\t\\r\",\"\\\"\",\"\\\\\",\"\\u0000\"]",
+      "digest": "sha256:3a4ebe138160e6d8f32dfdffa8f1ba6e1a064162d0745ca002f53bad5cde5779"
+    },
+    {
+      "name": "ordered values",
+      "value": {
+        "z": [
+          3,
+          2,
+          1
+        ],
+        "a": {
+          "b": false,
+          "a": "\u6771\u4eac"
+        }
+      },
+      "canonical": "{\"a\":{\"a\":\"\u6771\u4eac\",\"b\":false},\"z\":[3,2,1]}",
+      "digest": "sha256:2dcc92ba0e70ebe9b331d579da535cd899dd5b71e9474f616722a386e6edd657"
+    }
+  ],
+  "placement": [
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:0",
+      "home": 7557636,
+      "name": "v1/735204",
+      "cell": "011100110101"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:999999999",
+      "home": 6543108,
+      "name": "v1/63d704",
+      "cell": "011000111101"
+    },
+    {
+      "orgId": "org_example2",
+      "subject": "urn:admetos:demo:profile:0",
+      "home": 12520781,
+      "name": "v1/bf0d4d",
+      "cell": "101111110000"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:work:profile:0",
+      "home": 3011156,
+      "name": "v1/2df254",
+      "cell": "001011011111"
+    },
+    {
+      "orgId": "a\"b\\c",
+      "subject": "urn:admetos:ab:task:_.~-",
+      "home": 387061,
+      "name": "v1/05e7f5",
+      "cell": "000001011110"
+    },
+    {
+      "orgId": "caf\u00e9\ud801\udc37",
+      "subject": "urn:admetos:xx:note:21",
+      "home": 14137938,
+      "name": "v1/d7ba52",
+      "cell": "110101111011"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:3642",
+      "home": 2711759,
+      "name": "v1/2960cf",
+      "cell": "001010010110"
+    },
+    {
+      "orgId": "org_example1",
+      "subject": "urn:admetos:demo:profile:6899",
+      "home": 2711759,
+      "name": "v1/2960cf",
+      "cell": "001010010110"
+    }
+  ],
+  "contracts": [
+    {
+      "name": "nonuniform layout",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "0",
+          "01"
+        ]
+      }
+    },
+    {
+      "name": "past the last cell bit",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 25,
+        "splits": []
+      }
+    },
+    {
+      "name": "orphaned prefix",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "01"
+        ]
+      }
+    },
+    {
+      "name": "duplicate prefix",
+      "schema": "cell-layout.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "geometryVersion": 1,
+        "revision": 8,
+        "depth": 1,
+        "splits": [
+          "0",
+          "0"
+        ]
+      }
+    },
+    {
+      "name": "UTF-16 collision order",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_\ue000",
+            "subject": "urn:admetos:demo:profile:35"
+          }
+        ]
+      }
+    },
+    {
+      "name": "one writer without internal boundaries",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": []
+      }
+    },
+    {
+      "name": "incomplete range boundary",
+      "schema": "range-partition.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_example1"
+          }
+        ]
+      }
+    },
+    {
+      "name": "home out of bounds",
+      "schema": "range-partition.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16777216
+          }
+        ]
+      }
+    },
+    {
+      "name": "duplicate boundary",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:demo:profile:37400"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Unicode scalar order",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_\ue000",
+            "subject": "urn:admetos:demo:profile:35"
+          },
+          {
+            "home": 16282799,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "boundary outside prefix",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 14
+          }
+        ]
+      }
+    },
+    {
+      "name": "redundant prefix start",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 8388608
+          }
+        ]
+      }
+    },
+    {
+      "name": "incorrect range home",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282800,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:demo:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "different product subject",
+      "schema": "range-partition.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "rangeVersion": 1,
+        "appId": "demo",
+        "prefix": "1",
+        "boundaries": [
+          {
+            "home": 16282799,
+            "orgId": "org_\ud83d\udca1",
+            "subject": "urn:admetos:other:profile:37400"
+          }
+        ]
+      }
+    },
+    {
+      "name": "reviewed grouping",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "review-08",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "0",
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "invalid review reference",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "free text",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "0",
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "entry with a missing ancestor",
+      "schema": "layout-entry.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "entryVersion": 1,
+        "appId": "demo",
+        "domain": "production",
+        "reference": "review-08",
+        "recordedAt": "2026-12-26T00:00:00.000Z",
+        "layout": {
+          "geometryVersion": 1,
+          "revision": 8,
+          "depth": 1,
+          "splits": [
+            "01"
+          ]
+        }
+      }
+    },
+    {
+      "name": "person question",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      }
+    },
+    {
+      "name": "agent question",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "agent",
+          "id": "agt_test0001"
+        }
+      }
+    },
+    {
+      "name": "wrong agent identity type",
+      "schema": "principal-query.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243500,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "agent",
+          "id": "usr_00000001"
+        }
+      }
+    },
+    {
+      "name": "reversed token interval",
+      "schema": "principal-query.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "queryVersion": 1,
+        "nonce": "067f8422-0f45-4414-a973-d215996c110e",
+        "appId": "demo",
+        "orgId": "org_example1",
+        "issuedAt": 1798243200,
+        "expiresAt": 1798243199,
+        "keyId": "test-issuer-key",
+        "actor": {
+          "kind": "person",
+          "id": "usr_00000001",
+          "membershipVersion": 5,
+          "role": "member",
+          "teams": []
+        }
+      }
+    },
+    {
+      "name": "bound directory observation",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205000
+      }
+    },
+    {
+      "name": "invalid query reference",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "missing",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205000
+      }
+    },
+    {
+      "name": "five seconds plus one millisecond",
+      "schema": "principal-decision.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "decisionVersion": 1,
+        "queryHash": "sha256:a21958f09c70aca3f350ea8e0f8f4597183808657d400c04e26520f1826e41b3",
+        "grant": {
+          "installationId": "00000000-1111-4222-8333-444444444444",
+          "revision": 7
+        },
+        "checkedAt": 1798243200000,
+        "validUntil": 1798243205001
+      }
+    },
+    {
+      "name": "sixty second installation observation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "installation generation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200,
+          "accountsGeneration": 2
+        }
+      }
+    },
+    {
+      "name": "invalid installation generation",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200,
+          "accountsGeneration": 0
+        }
+      }
+    },
+    {
+      "name": "unknown installation version",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 2,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "expired at issue",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243200000,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "sixty seconds plus one millisecond",
+      "schema": "installation-snapshot.v1.schema.json",
+      "structural": true,
+      "runtime": false,
+      "value": {
+        "snapshotVersion": 1,
+        "appId": "demo",
+        "orgId": "org_example1",
+        "observedAt": 1798243200000,
+        "expiresAt": 1798243260001,
+        "installation": {
+          "accountsId": "ins_example",
+          "grant": {
+            "installationId": "00000000-1111-4222-8333-444444444444",
+            "revision": 7
+          },
+          "scopes": [
+            "context:read"
+          ],
+          "status": "active",
+          "validFrom": 1798243200
+        }
+      }
+    },
+    {
+      "name": "committed record after restart",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "requestHash": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d",
+        "version": 1,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "version zero is not a commit",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "requestHash": "sha256:ab18a14f3ca3e9d0c0bfb7162092997c69ff5fa5709c28f1d40c30b2d819ba1d",
+        "version": 0,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "legacy evidence without request binding",
+      "schema": "record-receipt.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": {
+        "receiptVersion": 1,
+        "id": "rec_01MAT5T7VE8QV15WQYPG4993E1",
+        "orgId": "org_example1",
+        "subject": "urn:admetos:demo:profile:1",
+        "tool": "save",
+        "principal": {
+          "kind": "person",
+          "id": "usr_0000000001"
+        },
+        "argumentsHash": "sha256:f9f15e439fce787381921b842d517a5f402af0361a082b887d0716e5695e3e8c",
+        "version": 1,
+        "committedAt": "2026-12-26T21:58:51.502Z",
+        "eventId": "01MAT5T7VEHT24QBJ3PMNSR7B5"
+      }
+    },
+    {
+      "name": "prepared record position",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": true,
+      "runtime": true,
+      "value": "adm.r1.d8e90c9da01c429ebacfadd5910ab528.aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    },
+    {
+      "name": "missing position digest",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "adm.r1.d8e90c9da01c429ebacfadd5910ab528."
+    },
+    {
+      "name": "ordinary operation key",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "one"
+    },
+    {
+      "name": "different key version",
+      "schema": "prepared-operation-key.v1.schema.json",
+      "structural": false,
+      "runtime": false,
+      "value": "adm.r2.d8e90c9da01c429ebacfadd5910ab528.aed069ead3dbfccf2ad6d313c542c06807f25cf8ebce8dd702682fca90d5c38b"
+    }
+  ]
+}
