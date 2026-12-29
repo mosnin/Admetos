@@ -132,6 +132,7 @@ export function useLiveDiscussion(item: DriveItem, buffer: RefObject<LiveBuffer 
       "&details=1&thread=" +
       encodeURIComponent(selected.thread);
   const review: ReviewTools = {
+    fileId: item.id,
     source,
     canComment: enabled,
     points: [],

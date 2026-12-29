@@ -1,0 +1,112 @@
+.files-attach-trigger {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 32px;
+  height: 36px;
+  border-radius: 10px;
+  color: hsl(var(--muted-foreground));
+}
+.files-attach-trigger:enabled {
+  cursor: pointer;
+}
+.files-attach-trigger:enabled:hover,
+.files-attach-trigger:focus-visible {
+  background: hsl(var(--muted));
+  color: hsl(var(--foreground));
+}
+.files-attach-trigger:disabled {
+  opacity: 0.55;
+}
+.files-comment-cards {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+  min-height: 44px;
+}
+.files-comment-cards .embed-card {
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+}
+.files-comment-cards .embed-card span {
+  flex: 1 1 62%;
+}
+.files-comment-cards .embed-card a {
+  margin-left: auto;
+}
+.files-comment-draft {
+  display: grid;
+  gap: 4px;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.files-comment-draft button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: hsl(var(--muted));
+  min-width: 0;
+  font-size: 12px;
+}
+.files-comment-draft span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1;
+}
+.files-comment-links {
+  display: grid;
+  gap: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.files-comment-links section {
+  display: grid;
+  gap: 7px;
+  background: hsl(var(--muted) / 0.55);
+  padding: 14px;
+  border-radius: 16px;
+  min-width: 0;
+}
+.files-comment-links section > div,
+.files-comment-links label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.files-comment-links strong {
+  font-weight: 550;
+  margin-right: auto;
+}
+.files-comment-links b {
+  font-weight: 500;
+}
+.files-comment-links label {
+  cursor: pointer;
+  gap: 4px;
+}
+.files-comment-links input {
+  accent-color: hsl(var(--primary));
+  margin-right: 4px;
+  width: 15px;
+  height: 15px;
+}
+.files-comment-links small {
+  display: block;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+}
+.files-comment-person {
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 9px;
+  justify-content: space-between;
+}
+.files-comment-links [role="alert"] {
+  color: hsl(var(--destructive));
+}

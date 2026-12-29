@@ -55,7 +55,11 @@ export function useReview(
     }
     if (point.versionId !== version) setVersion(point.versionId);
     select({ anchor, point, thread: thread.id });
-    if (!details || window.matchMedia("(max-width: 760px)").matches) toggle();
+    // On a phone the discussion covers the reader. A general thread is
+    // the destination itself. Only close it to show a specific location.
+    const location = point.timeMs !== undefined || point.page !== undefined || !!point.cell ||
+      point.paragraph !== undefined || !!point.region || !!point.source;
+    if (!details || (location && window.matchMedia("(max-width: 760px)").matches)) toggle();
   };
   const comment = (p: FilePosition) => {
     if (!version || !canComment) return;
@@ -71,17 +75,16 @@ export function useReview(
     else report("This comment is unavailable.");
   }, [threadId, source.threads]);
   useEffect(() => {
-    if (!selected || !details) return;
+    if (!selected || !details || selected.thread) return;
     const panel = document.querySelector(".files-side");
-    const node = selected.thread
-      ? Array.from(panel?.querySelectorAll<HTMLElement>("[data-file-thread]") ?? []).find((n) => n.dataset.fileThread === selected.thread)
-      : panel?.querySelector<HTMLElement>(".disc > .disc-compose textarea");
+    const node = panel?.querySelector<HTMLElement>(".disc > .disc-compose textarea");
     if (!node) return;
     node.scrollIntoView({ block: "nearest" });
-    if (!selected.thread) node.focus({ preventScroll: true });
-  }, [details, selected, source.threads]);
+    node.focus({ preventScroll: true });
+  }, [details, selected]);
   if (!enabled) return null;
   return {
+    fileId: id,
     source,
     canComment,
     assignment: work

@@ -1,6 +1,7 @@
 import type { FilePosition } from "@admetos/collab/files";
 import { splitMentions } from "@admetos/collab/mentions";
 import { columnLabel } from "./table";
+import { commentParts } from "./comment-links";
 
 export function duration(seconds: number) {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
@@ -22,9 +23,11 @@ export function positionLabel(p: FilePosition, slides: boolean) {
 }
 
 export function plainComment(body: string) {
-  return splitMentions(body)
+  const { text, links } = commentParts(body);
+  const note = splitMentions(text)
     .map((part) => ("text" in part ? part.text : "@" + part.name))
     .join("");
+  return links.length ? [note, links.length === 1 ? "1 linked file" : links.length + " linked files"].filter(Boolean).join(" · ") : note;
 }
 
 // The list exposes every individual comment. Fit nearby marks into a

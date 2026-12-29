@@ -17,11 +17,12 @@ type SaveInput =
   | { name: string; product: string; choose: (name: string, to: DrivePlace, destination: string) => void }
   | { name: string; text: string; mime?: string }
   | { file: DriveItem };
-type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; onChoose: (a: Attachment[]) => void; action?: string });
+type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; limit?: number; onChoose: (a: Attachment[]) => void; action?: string });
 type Location = DriveSpaceChoice | "recent" | "starred" | "shared" | `col_${string}`;
 type Selection = { space: Location; folder?: string; cursor?: string };
 
 function EmbeddedBrowser(props: Options) {
+  const limit = ("limit" in props && props.limit) || maxAttachments;
   const save = "save" in props ? props.save : undefined,
     client = useClient(),
     { viewer } = useShell();
@@ -114,7 +115,7 @@ function EmbeddedBrowser(props: Options) {
     select((list) =>
       list.some((f) => f.item.id === item.id)
         ? list.filter((f) => f.item.id !== item.id)
-        : list.length < maxAttachments
+        : list.length < limit
           ? [...list, { item, pin: false }]
           : list,
     );
@@ -326,7 +327,7 @@ function EmbeddedBrowser(props: Options) {
                 const dir = item.kind === "folder",
                   blocked = dir
                     ? !item.space
-                    : !!save || !!item.limited || item.app !== "drive" || (!picked && selected.length >= maxAttachments);
+                    : !!save || !!item.limited || item.app !== "drive" || (!picked && selected.length >= limit);
                 return (
                   <button
                     type="button"
@@ -378,6 +379,7 @@ function EmbeddedBrowser(props: Options) {
           </div>
           {selected.length > 0 && (
             <div className="embed-chips">
+              {limit < maxAttachments && <small>{selected.length} of {limit} files</small>}
               {selected.map((f) => (
                 <button type="button" key={f.item.id} onClick={() => toggle(f.item)} aria-label={"Remove " + f.item.name}>
                   <span>{f.item.name}</span>
@@ -408,7 +410,7 @@ function EmbeddedBrowser(props: Options) {
   );
 }
 
-export function ChooseFromFiles(props: { picked: Attachment[]; onClose: () => void; onChoose: (a: Attachment[]) => void; action?: string }) {
+export function ChooseFromFiles(props: { picked: Attachment[]; limit?:number; onClose: () => void; onChoose: (a: Attachment[]) => void; action?: string }) {
   return <EmbeddedBrowser {...props} />;
 }
 export function SaveToFiles({ input, onClose }: { input: SaveInput; onClose: () => void }) {

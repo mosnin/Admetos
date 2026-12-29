@@ -1,6 +1,6 @@
 // A record's discussion: threads, mentions, reactions, resolve. Its own chunk, loaded the first time a record
 // with a discussion opens (or while the browser is idle); components/collab.tsx draws it through a lazy wrapper.
-import { type FormEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { type FormEvent, Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from "react";
 import { splitMentions } from "@admetos/collab/mentions";
 import { type CollabThread, type Subject, type Who, withMentions } from "../client/collab";
 import { useCollab, useMentionable, useThreads } from "../lib/collab";
@@ -10,6 +10,12 @@ import { Face } from "./collab";
 import { Button, cx } from "./ui";
 
 import {useFileReview} from "../lib/file-review";
+import { commentParts, DiscussionError } from "../pages/files/comment-links";
+import type { Attachment } from "../pages/files/attachments";
+import { SymbolIcon } from "../pages/files/symbol";
+import "../pages/files/comment-attachments.css";
+const FileChooser = lazy(()=>import("../pages/files/comment-attachments"));
+const CommentCards = lazy(()=>import("../pages/files/comment-attachments").then(m=>({default:m.CommentCards})));
 const QUICK = ["👍", "👀", "✅", "❤️"];
 
 /** A record's discussion: open threads, then resolved ones folded, then the composer. */
@@ -53,7 +59,7 @@ export function Discussion({ subject }: { subject: Subject | null }) {
         <button type="button" onClick={review.clear}>Clear</button>
       </div>}
       {review&&!review.canComment?<p className="disc-note">You can read this discussion.</p>:
-      <Composer label="Comment" placeholder="Comment, or @ to mention" onSend={async(body) => {
+      <Composer key={review?.fileId} label="Comment" placeholder="Comment, or @ to mention" onSend={async(body) => {
         await port.start(review?.anchor?{...subject,anchor:review.anchor}:subject, body);
         review?.clear();
       }}/>}
@@ -80,8 +86,31 @@ function useArrivals(key: string | null, threads: CollabThread[] | null): Readon
 
 function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
   const port = useCollab()!;
-  const review=useFileReview();
-  const editable=!review||review.canComment;
+  const review = useFileReview();
+  const node = useRef<HTMLElement>(null);
+  const selected = review?.active === t.id;
+  // The lazy discussion, file cards and details can finish in either
+  // order. Keep an arriving thread in view, then respect manual scrolling.
+  useEffect(() => {
+    const article = node.current;
+    const panel = article?.closest<HTMLElement>(".files-side, .files-live-comments");
+    if (!selected || !article || !panel) return;
+    const reveal = () => article.scrollIntoView({ block: "start", behavior: "instant" });
+    reveal();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(article);
+    const stop = () => observer.disconnect();
+    const events = ["pointerdown", "wheel", "keydown", "touchstart"];
+    events.forEach((type) => panel.addEventListener(type, stop, true));
+    const timer = window.setTimeout(stop, 3000);
+    return () => {
+      clearTimeout(timer);
+      stop();
+      events.forEach((type) => panel.removeEventListener(type, stop, true));
+    };
+  }, [selected]);
+  const editable = !review || review.canComment;
   const online = useOnline();
   const [replying, setReplying] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -94,8 +123,17 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
     }
   };
   return (
-    <article className={cx("disc-t", t.resolved && "opacity-70")} data-file-thread={review?t.id:undefined} data-active={review?.active===t.id}>
-      {review&&t.anchor&&<button type="button" className="files-review-jump" onClick={()=>review.jump(t)}>{review.label(t.anchor)}</button>}
+    <article
+      ref={node}
+      className={cx("disc-t", t.resolved && "opacity-70")}
+      data-file-thread={review ? t.id : undefined}
+      data-active={selected}
+    >
+      {review && t.anchor && (
+        <button type="button" className="files-review-jump" onClick={() => review.jump(t)}>
+          {review.label(t.anchor)}
+        </button>
+      )}
       {t.comments.map((c) => (
         <div key={c.id} className={cx("disc-c", fresh.has(c.id) && "disc-c-new")}>
           <Face who={c.author} size={24} />
@@ -108,7 +146,14 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
               {c.deleted || !editable ? null : (
                 <span className="disc-quick">
                   {QUICK.filter((e) => !c.reactions.some((r) => r.emoji === e)).map((e) => (
-                    <button key={e} type="button" className="disc-rx disc-rx-add press" disabled={!online} onClick={() => void port.react(c.id, e, true)} aria-label={`React ${e}`}>
+                    <button
+                      key={e}
+                      type="button"
+                      className="disc-rx disc-rx-add press"
+                      disabled={!online}
+                      onClick={() => void port.react(c.id, e, true)}
+                      aria-label={`React ${e}`}
+                    >
                       {e}
                     </button>
                   ))}
@@ -119,7 +164,15 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
             {c.deleted || c.reactions.length === 0 || !editable ? null : (
               <div className="disc-r">
                 {c.reactions.map((r) => (
-                  <button key={r.emoji} type="button" className="disc-rx press tabular" aria-pressed={r.mine} disabled={!online} onClick={() => void port.react(c.id, r.emoji, !r.mine)} aria-label={`${r.emoji} ${r.count}${r.mine ? ", yours" : ""}`}>
+                  <button
+                    key={r.emoji}
+                    type="button"
+                    className="disc-rx press tabular"
+                    aria-pressed={r.mine}
+                    disabled={!online}
+                    onClick={() => void port.react(c.id, r.emoji, !r.mine)}
+                    aria-label={`${r.emoji} ${r.count}${r.mine ? ", yours" : ""}`}
+                  >
                     <span aria-hidden>{r.emoji}</span>
                     {r.count}
                   </button>
@@ -130,33 +183,69 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
         </div>
       ))}
       {review?.assignment?.(t)}
-      {editable&&<div className="disc-a">
-        {t.resolved ? null : (
-          <Button size="sm" variant="ghost" onClick={() => setReplying((r) => !r)} aria-expanded={replying}>
-            Reply
+      {editable && (
+        <div className="disc-a">
+          {t.resolved ? null : (
+            <Button size="sm" variant="ghost" onClick={() => setReplying((r) => !r)} aria-expanded={replying}>
+              Reply
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => void toggle()}>
+            {t.resolved ? "Reopen" : "Resolve"}
           </Button>
-        )}
-        <Button size="sm" variant="ghost" disabled={!online || busy} onClick={() => void toggle()}>
-          {t.resolved ? "Reopen" : "Resolve"}
-        </Button>
-      </div>}
-      {replying && !t.resolved && editable ? <Composer label="Reply" placeholder="Reply" autoFocus onSend={async (body) => (await port.reply(t.id, body), setReplying(false))} /> : null}
+        </div>
+      )}
+      {replying && !t.resolved && editable ? (
+        <Composer label="Reply" placeholder="Reply" autoFocus onSend={async (body) => (await port.reply(t.id, body), setReplying(false))} />
+      ) : null}
     </article>
   );
 }
 
 /** A comment's text with its mentions drawn as names. */
 function Body({ text }: { text: string }) {
+  const review = useFileReview();
+  const body = review ? commentParts(text) : { text, links: [] };
   return (
-    <p className="disc-body">
-      {splitMentions(text).map((part, i) => ("text" in part ? <span key={i}>{part.text}</span> : <span key={i} className="disc-m">@{part.name}</span>))}
-    </p>
+    <>
+      {body.text && (
+        <p className="disc-body">
+          {splitMentions(body.text).map((part, i) =>
+            "text" in part ? (
+              <span key={i}>{part.text}</span>
+            ) : (
+              <span key={i} className="disc-m">
+                @{part.name}
+              </span>
+            ),
+          )}
+        </p>
+      )}
+      {!!body.links.length && (
+        <Suspense fallback={<p role="status">Checking file links…</p>}>
+          <CommentCards links={body.links} />
+        </Suspense>
+      )}
+    </>
   );
 }
 
 /** A textarea that offers people and agents after `@`; picked names are sent as mention tokens. */
-function Composer({ label, placeholder, onSend, autoFocus }: { label: string; placeholder: string; onSend: (body: string) => Promise<unknown>; autoFocus?: boolean }) {
+function Composer({
+  label,
+  placeholder,
+  onSend,
+  autoFocus,
+}: {
+  label: string;
+  placeholder: string;
+  onSend: (body: string) => Promise<unknown>;
+  autoFocus?: boolean;
+}) {
   const everyone = useMentionable();
+  const review = useFileReview();
+  const [files, attach] = useState<Attachment[]>([]);
+  const [open, show] = useState<"picker" | { host: string; body: string; directory: Who[] }>();
   const online = useOnline();
   const id = useId();
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -166,7 +255,10 @@ function Composer({ label, placeholder, onSend, autoFocus }: { label: string; pl
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const matches = useMemo(() => (query === null ? [] : everyone.filter((w) => w.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)), [everyone, query]);
+  const matches = useMemo(
+    () => (query === null ? [] : everyone.filter((w) => w.name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)),
+    [everyone, query],
+  );
 
   const readQuery = (value: string, caret: number) => {
     const m = /(?:^|\s)@([^\s@]{0,40})$/.exec(value.slice(0, caret));
@@ -186,101 +278,164 @@ function Composer({ label, placeholder, onSend, autoFocus }: { label: string; pl
       el?.setSelectionRange(before.length, before.length);
     });
   };
-  const send = async (e?: FormEvent) => {
-    e?.preventDefault();
-    const text = draft.trim();
-    if (!text || busy) return;
+  const post = async (body: string) => {
     setBusy(true);
     setFailed(false);
     try {
-      await onSend(withMentions(text, picked));
+      await onSend(body);
       setDraft("");
       setPicked([]);
+      setQuery(null);
+      attach([]);
+      show(undefined);
     } catch {
+      if (files.length) throw new DiscussionError("Couldn’t post the comment. Check the discussion before retrying.");
       setFailed(true);
     } finally {
       setBusy(false);
     }
   };
+  const send = async (e?: FormEvent) => {
+    e?.preventDefault();
+    const body = withMentions(draft.trim(), picked);
+    if (busy || !online || open || (!body && !files.length)) return;
+    if (files.length && review) {
+      show({ host: review.fileId, body, directory: everyone });
+      return;
+    }
+    if (body) await post(body);
+  };
   const list = `${id}-people`;
   return (
-    <form onSubmit={send} className="disc-compose">
-      <label className="sr-only" htmlFor={id}>
-        {label}
-      </label>
-      <div className="relative min-w-0 flex-1">
-        <textarea
-          ref={ref}
-          id={id}
-          rows={1}
-          value={draft}
-          autoFocus={autoFocus}
-          placeholder={placeholder}
-          role="combobox"
-          aria-expanded={matches.length > 0}
-          aria-controls={list}
-          aria-autocomplete="list"
-          aria-activedescendant={matches.length ? `${list}-${active}` : undefined}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            readQuery(e.target.value, e.target.selectionStart);
-          }}
-          onKeyDown={(e) => {
-            if (matches.length) {
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                setActive((a) => (a + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
-                return;
-              }
-              if (e.key === "Enter" || e.key === "Tab") {
-                e.preventDefault();
-                pick(matches[active]!);
-                return;
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                setQuery(null);
-                return;
-              }
-            }
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              void send();
-            }
-          }}
-          className="disc-input field-sizing-content"
-        />
-        {matches.length ? (
-          <ul id={list} role="listbox" aria-label="Mention" className="disc-pick">
-            {matches.map((w, i) => (
-              <li
-                key={w.id}
-                id={`${list}-${i}`}
-                role="option"
-                aria-selected={i === active}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(w);
-                }}
-                onMouseEnter={() => setActive(i)}
-                className="disc-opt"
+    <>
+      <form onSubmit={send} className="disc-compose">
+        {review && !!files.length && (
+          <div className="files-comment-draft">
+            {files.map(({ item }) => (
+              <button
+                type="button"
+                key={item.id}
+                disabled={busy}
+                aria-label={"Remove " + item.name}
+                onClick={() => attach((list) => list.filter((f) => f.item.id !== item.id))}
               >
-                <Face who={w} size={20} />
-                <span className="truncate">{w.name}</span>
-                {w.kind === "agent" ? <span className="t-meta ml-auto shrink-0 text-faint">Agent</span> : null}
-              </li>
+                <SymbolIcon name="file" size={16} />
+                <span>{item.name}</span>
+                <SymbolIcon name="close" size={14} />
+              </button>
             ))}
-          </ul>
+          </div>
+        )}
+        <label className="sr-only" htmlFor={id}>
+          {label}
+        </label>
+        <div className="relative min-w-0 flex-1">
+          <textarea
+            ref={ref}
+            id={id}
+            rows={1}
+            value={draft}
+            readOnly={busy}
+            autoFocus={autoFocus}
+            placeholder={placeholder}
+            role="combobox"
+            aria-expanded={matches.length > 0}
+            aria-controls={list}
+            aria-autocomplete="list"
+            aria-activedescendant={matches.length ? `${list}-${active}` : undefined}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              readQuery(e.target.value, e.target.selectionStart);
+            }}
+            onKeyDown={(e) => {
+              if (matches.length) {
+                if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setActive((a) => (a + (e.key === "ArrowDown" ? 1 : matches.length - 1)) % matches.length);
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  pick(matches[active]!);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setQuery(null);
+                  return;
+                }
+              }
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                void send();
+              }
+            }}
+            className="disc-input field-sizing-content"
+          />
+          {matches.length ? (
+            <ul id={list} role="listbox" aria-label="Mention" className="disc-pick">
+              {matches.map((w, i) => (
+                <li
+                  key={w.id}
+                  id={`${list}-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    pick(w);
+                  }}
+                  onMouseEnter={() => setActive(i)}
+                  className="disc-opt"
+                >
+                  <Face who={w} size={20} />
+                  <span className="truncate">{w.name}</span>
+                  {w.kind === "agent" ? <span className="t-meta ml-auto shrink-0 text-faint">Agent</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+        {review && (
+          <button
+            className="files-attach-trigger"
+            type="button"
+            aria-label="Attach from Files"
+            title="Attach from Files"
+            disabled={!online || busy}
+            onClick={() => {
+              setQuery(null);
+              show("picker");
+            }}
+          >
+            <SymbolIcon name="attach" />
+          </button>
+        )}
+        <Button type="submit" size="md" variant="primary" disabled={!online || busy || (!draft.trim() && !files.length)}>
+          Send
+        </Button>
+        {failed ? (
+          <p role="alert" className="basis-full text-[0.8125rem] text-destructive">
+            That did not send. Try again.
+          </p>
         ) : null}
-      </div>
-      <Button type="submit" size="md" variant="primary" disabled={!online || busy || !draft.trim()}>
-        Send
-      </Button>
-      {failed ? (
-        <p role="alert" className="basis-full text-[0.8125rem] text-destructive">
-          That did not send. Try again.
-        </p>
-      ) : null}
-    </form>
+      </form>
+      {review && open && (
+        <Suspense
+          fallback={
+            <p className="disc-note" role="status">
+              Opening Files…
+            </p>
+          }
+        >
+          <FileChooser
+            files={files}
+            onChange={attach}
+            plan={open === "picker" ? undefined : open}
+            close={() => show(undefined)}
+            post={post}
+          />
+        </Suspense>
+      )}
+    </>
   );
 }

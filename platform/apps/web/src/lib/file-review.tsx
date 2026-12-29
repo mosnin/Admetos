@@ -6,6 +6,7 @@ import type { useThreads } from "./collab";
 /** The file viewer and Collab share one list of threads. A record outside
  * the viewer does not need a Files dependency or an extra room request. */
 export interface ReviewTools {
+  fileId: string;
   source: ReturnType<typeof useThreads>;
   canComment: boolean;
   assignment?: (thread:CollabThread)=>import("react").ReactNode;

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Subject, Notice } from "../../client/collab";
 import { useClient, useOnline, useResource } from "../../lib/data";
@@ -10,9 +10,25 @@ import { Sheet } from "../../components/sheet";
 import { Decision, type Job } from "./access-decision";
 import { SymbolIcon } from "./symbol";
 import { plainComment, positionLabel } from "./comment-position";
+import { commentParts } from "./comment-links";
 import { parseFileAnchor } from "@admetos/collab/files";
 import { toggleDigest } from "../../components/file-digest";
 import "./activity.css";
+
+const LinkedCards = lazy(() => import("./comment-attachments").then((m) => ({ default: m.CommentCards })));
+function Message({ body }: { body: string }) {
+  const { text, links } = commentParts(body);
+  return (
+    <>
+      {text && <p dir="auto">{plainComment(text)}</p>}
+      {!!links.length && (
+        <Suspense fallback={<p role="status">Checking files…</p>}>
+          <LinkedCards links={links} />
+        </Suspense>
+      )}
+    </>
+  );
+}
 
 type Alert = { notice: Notice; file: { id: string; name: string; role: string }; subject: Subject; thread: string };
 export function useCommentAlerts(enabled = true) {
@@ -134,7 +150,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
                 {m.author.id === viewer.person.id ? "You" : m.author.name} · {stamp(m.at)}
                 {m.edited ? " · edited" : ""}
               </small>
-              <p dir="auto">{plainComment(m.body)}</p>
+              <Message body={m.body} />
             </li>
           ))}
         </ol>

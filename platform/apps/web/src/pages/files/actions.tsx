@@ -717,6 +717,7 @@ export function EndEditLinksSheet({
 
 export function ShareSheet({
   item,
+  recipient,
   solo,
   workspace,
   editLinks,
@@ -726,6 +727,7 @@ export function ShareSheet({
   onClose,
 }: {
   item: DriveItem;
+  recipient?: { kind:"person" | "agent"; id:string };
   solo: boolean;
   workspace: string;
   editLinks: boolean;
@@ -756,8 +758,8 @@ export function ShareSheet({
   );
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
-  const [to, setTo] = useState<ShareTo>(solo ? (item.app === "drive" || isFile ? "link" : "agent") : "person");
-  const [who, setWho] = useState("");
+  const [to, setTo] = useState<ShareTo>(recipient?.kind ?? (solo ? (item.app === "drive" || isFile ? "link" : "agent") : "person"));
+  const [who, setWho] = useState(recipient?.id ?? "");
   const [role, setRole] = useState<"viewer" | "commenter" | "editor">("viewer");
   const [find, setFind] = useState("");
 
@@ -809,7 +811,8 @@ export function ShareSheet({
   const blocked = to === "link" && role === "editor" && !allow;
   const prevented = pauseGrants || (to==="agent"&&audience.includes("apps")) || ((to==="link"||to==="request")&&pauseInvites) || (to==="link"&&audience.includes("download"));
   const existing = (to==="person"||to==="agent"||to==="team")&&!!who&&detail.data?.some(x=>x.kind===to&&x.ref===who);
-  const ready = !invalidCaps && !expiry.error && !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
+  const verified = !recipient || !who || (to !== "person" && to !== "agent") || choices?.some((choice) => choice.value === who);
+  const ready = verified && !invalidCaps && !expiry.error && !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
