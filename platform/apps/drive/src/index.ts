@@ -144,21 +144,39 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "drive",
     async () => {
-      const drive = driveFor(env);
-      if (drive) {
-        const swept = await sweep(drive);
-        if (swept.aborted || swept.finished || swept.purged || swept.previews) log.info("swept", swept);
-      }
+      // Keep unrelated queues moving when one dependency fails. Finish any
+      // debit or publish in progress, then yield before the next cron tick.
       const issuer = env.ISSUER || ADMETOS_ISSUER;
-      if (env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.BILLING_URL) {
-        const billed = await billStorage(env.DB, httpStorageMeter({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, billingUrl: env.BILLING_URL, fetch: outbound }), Date.now());
-        if (billed.charged || billed.refused) log.info("billed storage", billed);
-      }
-      if (env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.EVENTS_URL) {
-        const sent = await drainOutbox(env.DB, httpBusPublisher({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound }), Date.now());
-        if (sent) log.info("published events", { events: sent });
-        await pruneOutbox(env.DB, Date.now());
-      }
+      const deadline = AbortSignal.timeout(4 * 60 * 1000);
+      const jobs = {
+        cleanup: async () => {
+          const drive = driveFor(env);
+          if (!drive) return;
+          const swept = await sweep(drive);
+          if (swept.aborted || swept.finished || swept.purged || swept.previews) log.info("swept", swept);
+        },
+        billing: async () => {
+          if (!(env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.BILLING_URL)) return;
+          const meter = httpStorageMeter({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, billingUrl: env.BILLING_URL, fetch: outbound });
+          const billed = await billStorage(env.DB, meter, Date.now(), 100, deadline);
+          if (billed.charged || billed.refused) log.info("billed storage", billed);
+        },
+        events: async () => {
+          if (!(env.DRIVE_CLIENT_ID && env.DRIVE_CLIENT_SECRET && env.EVENTS_URL)) return;
+          const publisher = httpBusPublisher({ issuer, clientId: env.DRIVE_CLIENT_ID, clientSecret: env.DRIVE_CLIENT_SECRET, eventsUrl: env.EVENTS_URL, fetch: outbound });
+          const sent = await drainOutbox(env.DB, publisher, Date.now(), 200, deadline);
+          if (sent) log.info("published events", { events: sent });
+          await pruneOutbox(env.DB, Date.now());
+        },
+      };
+      const results = await Promise.allSettled(Object.values(jobs).map((job) => job()));
+      const failed = results.flatMap((result, i) => {
+        if (result.status !== "rejected") return [];
+        const name = Object.keys(jobs)[i]!;
+        log.error("scheduled Files task failed", { name, ...errorFields(result.reason) });
+        return [name];
+      });
+      if (failed.length) throw new Error("Files maintenance failed for " + failed.join(", "));
     },
     undefined,
     { name: "drive.scheduled" },

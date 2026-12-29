@@ -196,7 +196,8 @@ export interface FilesReplies extends HoldReplies, AccountCopyReplies, FolderSyn
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
   inspectUpload: null;
   storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;
-    rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean}[];next?:string};
+    rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean;
+      receipt?:string;refusal?:"insufficient_funds"|"over_per_action_cap"|"budget_exceeded";attempts?:number}[];next?:string};
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };
   preflight: FileCollision[];
   access: FileAccess;

@@ -44,23 +44,48 @@ export interface BusPublisher {
   publish(orgId: string, events: EventEnvelope[]): Promise<void>;
 }
 
-/** Publish unsent rows, oldest first, one org at a time. A failing org is retried next run; the others still go. */
-export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number, limit = 200): Promise<number> {
-  const { results } = await db.prepare("SELECT id, org_id, type, subject, data, trace_id, created_at FROM outbox WHERE sent_at IS NULL ORDER BY created_at LIMIT ?").bind(limit).all<Row>();
+/** Publish older work first. Rotate a failed chunk behind other workspaces
+ * without sending newer events from that workspace ahead of the retry. */
+export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number, limit = 200, deadline?: AbortSignal): Promise<number> {
+  const { results } = await db
+    .prepare(
+      `SELECT id,org_id,type,subject,data,trace_id,created_at FROM outbox AS o
+   WHERE o.sent_at IS NULL AND NOT EXISTS(
+     SELECT 1 FROM outbox older WHERE older.org_id=o.org_id AND older.sent_at IS NULL
+      AND older.attempted_at IS NOT NULL AND older.attempted_at>coalesce(o.attempted_at,o.created_at)
+      AND (older.created_at,older.rowid)<(o.created_at,o.rowid))
+   ORDER BY coalesce(o.attempted_at,o.created_at),o.created_at,o.rowid LIMIT ?`,
+    )
+    .bind(limit)
+    .all<Row>();
   const byOrg = new Map<string, Row[]>();
   for (const r of results) byOrg.set(r.org_id, [...(byOrg.get(r.org_id) ?? []), r]);
   let sent = 0;
   for (const [orgId, rows] of byOrg) {
     for (let i = 0; i < rows.length; i += 100) {
+      if (deadline?.aborted) return sent;
       const chunk = rows.slice(i, i + 100);
-      const marks = chunk.map(() => "?").join(",");
+      // The timestamp plus a hundred ids would exceed D1's bind limit.
+      const ids = JSON.stringify(chunk.map((r) => r.id));
       try {
         await bus.publish(orgId, chunk.map(envelopeFor));
-        await db.prepare(`UPDATE outbox SET sent_at = ?, attempts = attempts + 1 WHERE id IN (${marks})`).bind(now, ...chunk.map((r) => r.id)).run();
-        sent += chunk.length;
+        const result = await db
+          .prepare(
+            `UPDATE outbox SET sent_at=?1,attempted_at=?1,attempts=attempts+1
+          WHERE sent_at IS NULL AND id IN (SELECT value FROM json_each(?2))`,
+          )
+          .bind(now, ids)
+          .run();
+        sent += result.meta.changes;
       } catch (err) {
         log.error("publishing events failed", { events: chunk.length, orgId, ...errorFields(err) });
-        await db.prepare(`UPDATE outbox SET attempts = attempts + 1 WHERE id IN (${marks})`).bind(...chunk.map((r) => r.id)).run();
+        await db
+          .prepare(
+            `UPDATE outbox SET attempted_at=max(coalesce(attempted_at,created_at),?1),attempts=attempts+1
+          WHERE sent_at IS NULL AND id IN (SELECT value FROM json_each(?2))`,
+          )
+          .bind(now, ids)
+          .run();
         break;
       }
     }
@@ -72,16 +97,34 @@ export async function drainOutbox(db: D1Database, bus: BusPublisher, now: number
 export const OUTBOX_RETENTION_MS = 7 * 24 * 3600 * 1000;
 
 export async function pruneOutbox(db: D1Database, now: number): Promise<void> {
-  await db.prepare("DELETE FROM outbox WHERE sent_at IS NOT NULL AND sent_at < ?").bind(now - OUTBOX_RETENTION_MS).run();
+  await db
+    .prepare("DELETE FROM outbox WHERE sent_at IS NOT NULL AND sent_at < ?")
+    .bind(now - OUTBOX_RETENTION_MS)
+    .run();
 }
 
 /** The bus over HTTP with Drive's own machine token per org, cached until shortly before it expires. */
-export function httpBusPublisher(opts: { issuer: string; clientId: string; clientSecret: string; eventsUrl: string; fetch: typeof fetch }): BusPublisher {
+export function httpBusPublisher(opts: {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  eventsUrl: string;
+  fetch: typeof fetch;
+}): BusPublisher {
   const tokens = new Map<string, { token: string; until: number }>();
   const tokenFor = async (orgId: string) => {
     const cached = tokens.get(orgId);
     if (cached && cached.until > Date.now()) return cached.token;
-    const t = await appToken({ issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret, org: orgId, resource: EVENTS_AUDIENCE, scopes: ["events:publish"], fetch: opts.fetch, signal: AbortSignal.timeout(10_000) });
+    const t = await appToken({
+      issuer: opts.issuer,
+      clientId: opts.clientId,
+      clientSecret: opts.clientSecret,
+      org: orgId,
+      resource: EVENTS_AUDIENCE,
+      scopes: ["events:publish"],
+      fetch: opts.fetch,
+      signal: AbortSignal.timeout(10_000),
+    });
     tokens.set(orgId, { token: t.access_token, until: Date.now() + Math.max(0, t.expires_in - 30) * 1000 });
     return t.access_token;
   };
@@ -95,6 +138,10 @@ export function httpBusPublisher(opts: { issuer: string; clientId: string; clien
         signal: AbortSignal.timeout(10_000),
       });
       if (!res.ok) throw new Error(`bus HTTP ${res.status}`);
+      const body = (await res.json().catch(() => null)) as { accepted?: unknown } | null;
+      const accepted = body?.accepted;
+      if (!Array.isArray(accepted) || accepted.length !== events.length || events.some((event, i) => accepted[i] !== event.id))
+        throw new Error("Incomplete Files event receipt");
     },
   };
 }

@@ -324,7 +324,7 @@ function utcDay(ms: number): string {
 /** Record today's peak as it stands after the statements before it in the same batch. */
 function peakStmt(d: Drive, orgId: string): D1PreparedStatement {
   return d.db
-    .prepare("INSERT INTO storage_day (org_id, day, peak_bytes) SELECT org_id, ?, used_bytes FROM org_usage WHERE org_id = ? ON CONFLICT (org_id, day) DO UPDATE SET peak_bytes = max(peak_bytes, excluded.peak_bytes)")
+    .prepare("INSERT INTO storage_day (org_id, day, peak_bytes, statement_version) SELECT org_id, ?, used_bytes, 1 FROM org_usage WHERE org_id = ? ON CONFLICT (org_id, day) DO UPDATE SET peak_bytes = max(peak_bytes, excluded.peak_bytes)")
     .bind(utcDay(d.now()), orgId);
 }
 
@@ -4316,8 +4316,8 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_rewind WHERE id IN (SELECT id FROM files_rewind WHERE expires_at<=? LIMIT 200)").bind(now),
     // Byte-days continue when no one uploads. Fill only today's record
     // from live usage, never infer a peak for a day missed in the past.
-    d.db.prepare(`INSERT OR IGNORE INTO storage_day(org_id,day,peak_bytes)
-     SELECT org_id,?1,used_bytes FROM org_usage u WHERE used_bytes>0 AND deleting=0
+    d.db.prepare(`INSERT OR IGNORE INTO storage_day(org_id,day,peak_bytes,statement_version)
+     SELECT org_id,?1,used_bytes,1 FROM org_usage u WHERE used_bytes>0 AND deleting=0
       AND NOT EXISTS(SELECT 1 FROM storage_day s WHERE s.org_id=u.org_id AND s.day=?1)
      LIMIT 1000`).bind(utcDay(now)),
     d.db.prepare("DELETE FROM files_draft WHERE id IN (SELECT id FROM files_draft WHERE expires_at<=? LIMIT 100)").bind(now),

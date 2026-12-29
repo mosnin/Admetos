@@ -1,6 +1,6 @@
 import type { FilesReplies } from "@admetos/contracts";
 import { DriveError, usage, type Drive, type Principal } from "./drive.js";
-import { dayMicros } from "./meter.js";
+import { dayMicros, type Declined } from "./meter.js";
 
 export async function storageHistory(d: Drive, p: Principal, before?: string): Promise<FilesReplies["storageHistory"]> {
   if (p.kind !== "person" || p.guest || !["admin", "owner"].includes(p.role))
@@ -9,9 +9,19 @@ export async function storageHistory(d: Drive, p: Principal, before?: string): P
   const today = new Date(d.now()).toISOString().slice(0, 10);
   const peak = current.peakToday ?? current.bytes;
   const rows = await d.db
-    .prepare("SELECT day,peak_bytes,billed,micros FROM storage_day WHERE org_id=? AND day<? ORDER BY day DESC LIMIT 31")
+    .prepare(
+      "SELECT day,peak_bytes,billed,micros,ledger_id,refusal,attempts FROM storage_day WHERE org_id=? AND day<? ORDER BY day DESC LIMIT 31",
+    )
     .bind(p.orgId, before && before < today ? before : today)
-    .all<{ day: string; peak_bytes: number; billed: "charged" | "free" | "refused" | null; micros: number | null }>();
+    .all<{
+      day: string;
+      peak_bytes: number;
+      billed: "charged" | "free" | "refused" | null;
+      micros: number | null;
+      ledger_id: string | null;
+      refusal: Declined | null;
+      attempts: number;
+    }>();
   const reservedDrafts = await d.db
     .prepare("SELECT COALESCE(SUM(bytes),0) AS bytes FROM files_draft WHERE org_id=?")
     .bind(p.orgId)
@@ -22,15 +32,16 @@ export async function storageHistory(d: Drive, p: Principal, before?: string): P
     peak,
     micros: dayMicros(peak),
     reservedDrafts: reservedDrafts?.bytes ?? 0,
-    rows: rows.results
-      .slice(0, 30)
-      .map((r) => ({
-        day: r.day,
-        peak: r.peak_bytes,
-        state: r.billed ?? "pending",
-        micros: r.micros ?? dayMicros(r.peak_bytes),
-        estimated: r.micros === null,
-      })),
+    rows: rows.results.slice(0, 30).map((r) => ({
+      day: r.day,
+      peak: r.peak_bytes,
+      state: r.billed ?? "pending",
+      micros: r.micros ?? dayMicros(r.peak_bytes),
+      estimated: r.micros === null,
+      ...(r.ledger_id ? { receipt: r.ledger_id } : {}),
+      ...(r.refusal ? { refusal: r.refusal } : {}),
+      ...(r.attempts ? { attempts: r.attempts } : {}),
+    })),
     ...(rows.results.length > 30 ? { next: rows.results[29]!.day } : {}),
   };
 }

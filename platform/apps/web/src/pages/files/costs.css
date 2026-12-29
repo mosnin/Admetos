@@ -63,14 +63,42 @@
 .files-charge-table :is(th, td) {
   padding: 8px 12px;
 }
-.files-charge-table th {
+.files-charge-table thead th {
   position: sticky;
   top: 0;
   background: var(--file-paper);
   font-weight: 520;
 }
-.files-charge-table td {
+.files-charge-table tbody th {
+  font-weight: 500;
+}
+.files-charge-table tbody span {
+  display: none;
+}
+.files-charge-table tbody :is(td, th) {
   border-top: var(--file-hair);
+  vertical-align: top;
+}
+.files-charge-table summary {
+  cursor: pointer;
+  min-height: 24px;
+}
+.files-charge-table details > div {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  min-width: 135px;
+  max-width: 236px;
+  font-size: 12px;
+}
+.files-charge-table code {
+  user-select: all;
+}
+.files-charge-table details p {
+  margin-block: 4px;
+}
+.files-charge-table details > summary:focus-visible {
+  outline: 2px solid var(--file-brand);
+  outline-offset: 2px;
 }
 .files-charge-table [data-state="refused"] {
   color: hsl(var(--destructive));
@@ -106,7 +134,61 @@
   .files-capacity small {
     display: none;
   }
-  .files-charge-table :is(th, td) {
-    padding: 7px;
+  .files-charge-table {
+    max-height: 44dvh;
+  }
+  .files-charge-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .files-charge-table :is(table, tbody) {
+    display: block;
+  }
+  .files-charge-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+    gap: 4px 8px;
+    padding: 10px 12px 4px;
+  }
+  .files-charge-table tr + tr {
+    border-top: var(--file-hair);
+  }
+  .files-charge-table tbody :is(th, td) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    border: 0;
+    padding: 0;
+  }
+  .files-charge-table tbody span {
+    font-size: 11px;
+    color: var(--file-muted);
+    display: block;
+  }
+  .files-charge-table td:last-child {
+    grid-column: 1/-1;
+  }
+  .files-charge-table summary {
+    padding-block: 8px;
+    min-height: 38px;
+  }
+  .files-charge-table details > div {
+    min-width: 0;
+    max-width: 100%;
+    padding-bottom: 6px;
+  }
+}
+@media (max-width: 359px) {
+  .files-charge-table tbody tr {
+    grid-template-columns: 1fr 1fr;
+  }
+  .files-charge-table tbody th {
+    grid-column: 1/-1;
+  }
+  .files-charge-table tbody th span {
+    display: inline-block;
+    margin-right: 6px;
   }
 }

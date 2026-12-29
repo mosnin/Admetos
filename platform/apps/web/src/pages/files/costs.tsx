@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { FilesReplies } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useResource } from "../../lib/data";
@@ -45,6 +46,64 @@ export function CostComparison({
   );
 }
 
+type Statement = FilesReplies["storageHistory"];
+const reason = {
+  insufficient_funds: "The wallet balance was too low.",
+  over_per_action_cap: "This charge exceeded the per-action limit.",
+  budget_exceeded: "This charge exceeded the workspace budget.",
+};
+function statementFile(data: Statement) {
+  const rows = data.rows.map((r) => [
+    r.day,
+    r.peak,
+    (r.micros / 1e6).toFixed(6),
+    r.estimated ? "yes" : "no",
+    r.state,
+    r.attempts ?? "",
+    r.refusal ?? "",
+    r.receipt ?? "",
+  ]);
+  const safe = (value: number | string) =>
+    '"' +
+    String(value)
+      .replace(/^[\s=+@-]/, "'$&")
+      .replaceAll('"', '""') +
+    '"';
+  const csv = ["UTC day,Peak bytes,Amount USD,Estimated,Status,Attempts,Reason,Ledger entry", ...rows.map((r) => r.map(safe).join(","))].join(
+    "\r\n",
+  );
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  link.download = `Files-storage-${data.rows.at(-1)?.day}-${data.rows[0]?.day}.csv`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function Outcome({ day }: { day: Statement["rows"][number] }) {
+  const title = { charged: "Charged", refused: "Refused", free: "Free", pending: "Pending" }[day.state];
+  return (
+    <details>
+      <summary aria-label={title + " on " + day.day}>{title}</summary>
+      <div>
+        {day.refusal && <p>{reason[day.refusal]}</p>}
+        {day.receipt && (
+          <p>
+            Ledger entry <code>{day.receipt}</code>
+          </p>
+        )}
+        {day.state === "pending" && <p>Waiting for Billing to confirm the amount.</p>}
+        {day.state === "free" && <p>No charge for this day.</p>}
+        {day.attempts !== undefined && (
+          <p>
+            {day.attempts} {day.attempts === 1 ? "attempt" : "attempts"}
+          </p>
+        )}
+        <p>{day.peak.toLocaleString()} bytes at peak</p>
+      </div>
+    </details>
+  );
+}
+
 export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () => void }) {
   const [pages, turn] = useState<string[]>([]);
   const before = pages.at(-1);
@@ -53,7 +112,18 @@ export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () =
   const spent = data?.rows.filter((r) => r.state === "charged" && !r.estimated).reduce((a, r) => a + r.micros, 0) ?? 0;
   const filled = usage.bytes + (usage.reservedBytes ?? 0);
   return (
-    <Modal open title="Storage costs" onClose={close} wide footer={<Button onClick={close}>Done</Button>}>
+    <Modal
+      open
+      title="Storage costs"
+      onClose={close}
+      wide
+      footer={
+        <>
+          {data && !info.error && <Button onClick={info.reload}>Refresh costs</Button>}
+          <Button onClick={close}>Done</Button>
+        </>
+      }
+    >
       {info.error ? (
         <div role="alert">
           Could not load charges.{" "}
@@ -97,29 +167,58 @@ export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () =
               {dollars(dailyMicros(usage, Math.max(filled, data.peak)))}.
             </p>
           )}
-          <h3>Daily history</h3>
+          {usage.writesHeld && (
+            <p role="status">
+              Uploads above the included amount are paused. Check your wallet balance and budget in Billing. You can still read or remove files.
+            </p>
+          )}
+          <div className="files-cost-pages">
+            <h3>Daily history</h3>
+            {data.rows.length > 0 && (
+              <Button size="sm" onClick={() => statementFile(data)}>
+                Export this page as CSV
+              </Button>
+            )}
+          </div>
           {data.rows.length ? (
             <>
               <div className="files-charge-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Day (UTC)</th>
-                      <th>Peak</th>
-                      <th>Amount</th>
-                      <th>Status</th>
+                <table role="table" aria-label="Daily storage charges">
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th scope="col" role="columnheader">
+                        Day (UTC)
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Peak
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Amount
+                      </th>
+                      <th scope="col" role="columnheader">
+                        Status
+                      </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody role="rowgroup">
                     {data.rows.map((day) => (
-                      <tr key={day.day}>
-                        <td>{day.day}</td>
-                        <td>{displayBytes(day.peak)}</td>
-                        <td>
+                      <tr key={day.day} role="row">
+                        <th role="rowheader" scope="row">
+                          <span aria-hidden="true">Day (UTC)</span>
+                          {day.day}
+                        </th>
+                        <td role="cell">
+                          <span aria-hidden="true">Peak</span>
+                          {displayBytes(day.peak)}
+                        </td>
+                        <td role="cell">
+                          <span aria-hidden="true">Amount</span>
                           {day.estimated ? "≈ " : ""}
                           {dollars(day.micros)}
                         </td>
-                        <td data-state={day.state}>{{ charged: "Charged", refused: "Refused", free: "Free", pending: "Pending" }[day.state]}</td>
+                        <td role="cell" data-state={day.state}>
+                          <Outcome day={day} />
+                        </td>
                       </tr>
                     ))}
                   </tbody>
