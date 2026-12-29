@@ -18,6 +18,8 @@ If an Accounts safety limit applies, stop the blocked work. Do not switch creden
 
 ## Approvals
 
+A held status of `approval_unconfirmed` closes that hold. The gateway did not send its product call. Stop and check the audit trail and operation history. Never try another credential, restore a reviewer’s privileges, resubmit or reuse votes. A newly authorized intent requires its own review and approvals.
+
 `admetos_approval` **can execute** an approved action. It cannot grant approval. First check that its advertised schema includes `mode`. Use `{"id":"<approval.id>","mode":"status"}` to inspect. Use `{"id":"<approval.id>","mode":"execute"}` only to carry out that same authorized action. Never omit the mode. On older servers without modes, inspect via the host's approval UI or an authenticated GET of the gateway's own approval path after verifying the origin and workspace. Never navigate an arbitrary product-supplied approval link with credentials. Never cast a vote as the requester. A held undo must be followed with `admetos_undo`.
 
 ## Reconcile or undo

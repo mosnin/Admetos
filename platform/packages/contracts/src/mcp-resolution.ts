@@ -2,6 +2,7 @@
  * discovery. Never accepted as a bearer. Each entry still needs its own
  * audience-bound, destination-bound, selected listing token. */
 import { z } from "zod";
+import { McpChangeApproval } from "./mcp-change-approval.js";
 import { Slug } from "./ids.js";
 import { MCP_STATELESS_VERSION, MCP_SCOPES, McpDestination, federatedToolName } from "./mcp.js";
 import { MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_BYTES, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
@@ -31,7 +32,7 @@ export type McpReadResolutionRequest = z.infer<typeof McpReadResolutionRequest>;
 const product = z.strictObject({
   id: app, name: z.string().min(1).max(60), mcp: McpDestination,
   protocolVersion: z.literal(MCP_STATELESS_VERSION), restricted: z.literal(true).optional(),
-  requireChangeReview: z.literal(true).optional(),
+  requireChangeReview: z.literal(true).optional(), changeApproval: McpChangeApproval.optional(),
   scopes: z.array(Scope.refine(s => MCP_SCOPES.includes(s))).min(1).max(MCP_SCOPES.length)
     .refine(scopes => new Set(scopes).size === scopes.length),
   tools: z.array(ToolPolicyDeclaration).min(1).max(500)

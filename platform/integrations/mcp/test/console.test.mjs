@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 827);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 851);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -135,6 +135,12 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.ok(data.measurements.some(x => x.name === "Key list, same verified key"));
   await assert.rejects(consoleData({ issuer: "https://user@example.org" }));
 });
+
+function pausedWithApproval(buffer) {
+  const json = buffer.toString().replace('"readGrantLimit":3', '"safety":"paused"').replace('"graph":false',
+    '"changeApproval":{"changes":{"admins":0,"people":2},"irreversible":{"admins":1,"people":3}},"graph":false');
+  return Buffer.from(json);
+}
 
 async function compareReceipts(page, view) {
   const receipt = revision => {
@@ -176,7 +182,7 @@ async function compareReceipts(page, view) {
   const pause = file => ({ ...file, buffer: Buffer.from(file.buffer.toString().replace(
     '"mode":"custom"', '"mode":"custom","safety":"paused"')) });
   const held = [pause(earlier), pause(later)];
-  held[0].buffer = Buffer.from(held[0].buffer.toString().replace('"safety":"paused"', '"requireChangeReview":true,"safety":"paused"'));
+  held[0].buffer = pausedWithApproval(held[0].buffer);
   for (const [i, id] of ["before", "after"].entries()) {
     await page.setInputFiles("#receipt-" + id, held[i]);
     await page.fill("#digest-" + id, "sha256:" + digest(held[i].buffer));
@@ -184,6 +190,7 @@ async function compareReceipts(page, view) {
   await check("verified");
   const limited = await page.textContent("#comparison-details");
   assert.match(limited, /Safety limit · paused → paused/);
+  assert.match(limited, /Irreversible actions · 3 people including 1 admin → no added minimum/);
   assert.match(limited, /Change preview · required → no extra requirement here/);
   assert.match(limited, /The later revision relaxes the safety limit/);
   assert.match(limited, /Saved choices beneath the safety limit differ/);
@@ -906,13 +913,13 @@ test("a single private receipt can be checked against the audit and a separate g
     await page.fill("#saved-digest", fingerprint);
     await submit("verified");
     assert.match(await page.textContent("#check-saved-status"), /supplied fingerprint/);
-    const paused = { ...input, buffer: Buffer.from(buffer.toString().replace(
-      '"readGrantLimit":3', '"requireChangeReview":true,"safety":"paused"')) };
+    const paused = { ...input, buffer: pausedWithApproval(buffer) };
     await page.setInputFiles("#saved-receipt", paused);
     await page.fill("#saved-digest", "sha256:" + digest(paused.buffer));
     await submit("verified");
     assert.match(await page.textContent("#check-saved-details"), /A pause blocks new product and graph access/);
     assert.match(await page.textContent("#check-saved-details"), /Changes require a matching preview/);
+    assert.match(await page.textContent("#check-saved-details"), /3 people including 1 admin/);
     await page.setInputFiles("#saved-receipt", input);
     await page.fill("#saved-digest", fingerprint);
     await page.selectOption("#check-kind", "key");

@@ -1,3 +1,4 @@
+import { auditApproval } from "./mcp-approval-labels.js";
 import { MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
@@ -1363,6 +1364,9 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
     parts.push("Safety limit · " + safety(d.previousSafety) + " → " + safety(d.safety));
   }
   if (d.requireSelection === 1) parts.push("Individual selections required");
+  if (d.changeApproval || d.previousChangeApproval) {
+    parts.push("Independent approvals · " + auditApproval(d.previousChangeApproval) + " → " + auditApproval(d.changeApproval));
+  }
   if (d.changeReview === 1) parts.push("Matching preview required");
   else if (d.previousChangeReview === 1) parts.push("Preview requirement removed at this level");
   if (typeof d.expiresAt === "number" && Number.isSafeInteger(d.expiresAt) && d.expiresAt > 0 && d.expiresAt <= 253402300799)

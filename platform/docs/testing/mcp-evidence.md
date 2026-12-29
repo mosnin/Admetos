@@ -1613,3 +1613,19 @@ Run `pnpm mcp:verify:votes`. The [vote model](../../apps/mcp/test/approval-evide
 | All original requirements met | 7,232 |
 
 The complete outcome digest was `sha256:78744df398e609d7eee10678dea399b0aa894590ffe5514d04f7c06da600dbd2` on Node 22 and 24. These are fixture counts. The checks assume an authenticated, complete service response. Additional [gateway tests](../../apps/mcp/test/change.test.ts) reject a mismatched opening and nine inconsistent replies before a second policy decision. A valid original approval remains required when the fresh decision allows. The existing gateway and undo suites exercise expiration, re-check, replay and claim contention.
+
+### Approval minimums
+
+[ADR 0185](../adr/0185-mcp-approval-minimums.md) and [rollout](../runbooks/mcp.md#independent-approval-rollout). Use the repository's locked pnpm version. The two finite checks were run on Node 22 and 24 on December 29, 2026.
+
+| Command | Domain | Local result |
+| --- | --- | --- |
+| `pnpm mcp:verify:approval-levels` | 196 canonical rules including absence, every ordered pair, both action classes and all 21 count pairs | 1,613,472 decisions, 499,590 satisfying both rules. Of 38,416 ordered edits, 27,220 could lower a requirement. All 7,529,536 ordered triples matched both association orders. |
+| `pnpm mcp:verify:approval-members` | The actual SQLite statement for all 20 positive minimums. Each selected slot can be a verified member, admin, owner, unknown role, unverified admin, missing member, another workspace's admin or a duplicated identity. Test normal, spent, expired and audit-suppressed cases. | 37,448 ordered rosters. Exactly 965 of 877,376 attempts committed. All other attempts returned no grant and added no row. |
+| `pnpm mcp:workerd` | A real Drive change on two local gateway instances using disposable credentials, D1 and Durable Objects. The test authenticates an in-process stand-in for the external policy and approval services. | A requester vote earned no credit. A demoted admin stopped execution. Role restoration left that hold closed. Fresh votes for a different reviewed intent and two execution requests produced one approval grant, one new folder and one executed report. |
+
+The pair table fingerprint is `sha256:25addf5f2108932fe9911759d01f034ead919f23f8d274cdc317e179df795ac0`. The ordered roster mask fingerprint is `sha256:b2b334660a1cf27bd008b2f6d20b454bc70cfe7649207c534df6e405c9db2ec3`. A separate model intersected accepted ballot sets and counted possible successful rosters with `sum(2^a × 3^(p−a))` over `1 ≤ p ≤ 5` and `0 ≤ a ≤ p`. All four counts can affect a decision. The claim concerns these finite models.
+
+The issuer test in `apps/accounts/test/mcp.test.ts` races four requests per subject for a person and an agent. Each yielded one signed token and three refusals. It checks public-path refusal, binding changes, revocation, role loss, the approval deadline, suppressed audit, the exact claim and absence of reviewer ids from the signed token and audit. Gateway tests race eight followers on the same approved hold. Three script-free Accounts browser scenarios include desktop and phone edits, required acknowledgments and audit checks. Receipt tests include a weaker minimum under a pause. These tests do not exercise hosted approvals, inbox delivery or real provider effects.
+
+The local D1 comparison through migration 0033 matched 11 databases, 94 migrations and 478 explicit objects. Its contract was `sha256:3e32529e5d3a102962b9d3d994ef2db96ebf8a7195da3cfec9050b279fc8e4e2`. Verify in the deployment environment before rollout.

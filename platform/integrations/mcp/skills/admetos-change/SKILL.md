@@ -9,6 +9,8 @@ Use this for a write, destructive action or external action that never issues a 
 
 When search or describe reports `requiresChangeReview: true`, the connection blocks direct changes and automatic undo. Use this workflow only. If a preview fails or a client cannot preserve its condition, stop and tell the user. Never ask for a weaker setting. A matching preview alone does not establish human approval.
 
+When `requiresApproval` is present, explain the minimum people and how many of them must be administrators. Owners can count as admins. A requester, a delegation hop or an agent cannot count toward this minimum. Do not add administrator counts to the total or promise that these votes will suffice. Other policy checks still apply. Never solicit a vote, change the limits or represent a preview as a vote.
+
 ## Prepare
 
 1. Verify the workspace, connection, actor and purpose. Use **admetos-discover** and inspect the canonical product `name` with `admetos_describe`. Stop for a read, credential output, uncertain destination or missing permission. Do not send secrets to a preview. Check that this server advertises both `previewChange` on `admetos_describe` and `admetos_change`.

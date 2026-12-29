@@ -538,6 +538,8 @@ Results are aggregates. Check account, workspace, target, reported deadline and 
 
 ## Compare private permission receipts
 
+With [independent approvals](../../docs/specs/mcp-permissions.md#independent-approvals), inspect `changeApproval.changes` for ordinary writes and `changeApproval.irreversible` for higher risk. Each pair counts people including the required admins. A missing pair adds no minimum. The CLI includes a reduction on any axis in `underlying.relaxesSafety`, even under a pause. `--no-expansion` fails in that case. A receipt cannot confirm that any vote occurred.
+
 With a [safety limit](../../docs/specs/mcp-permissions.md#pause-or-limit-access), inspect `safety`, `graphReads` and `savedGraphReads`. The first graph count includes the restriction. The saved count describes the selection underneath it. Inspect `requireChangeReview` for the separate matching preview requirement. The `underlying` comparison removes the safety limit and that requirement, preserving all other choices. Its `identical` field compares the full canonical settings, including hidden choices. The `--no-expansion` gate also rejects a weaker safety level, removal of a preview requirement or any possible expansion of those underlying choices, even while both revisions block access.
 
 Use a trusted local machine and [independently verified audit records](../../docs/specs/mcp-permissions.md#verify-a-saved-revision). Supply both fingerprints in the form `sha256:` followed by 64 lowercase hexadecimal digits. Keep filenames, files, command history and audit records private.

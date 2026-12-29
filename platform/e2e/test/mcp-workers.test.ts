@@ -10,7 +10,7 @@ import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-clien
 import { mintAgentToken } from "@admetos/sdk/auth";
 import { deleteGrantStatement, getConnection, insertConnection, putGrantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
 import { MCP_CORE_TOOL_NAMES, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_ORIGIN, MCP_SCOPES } from "@admetos/contracts";
-import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
+import { ISSUER, manifest, org, person, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import billing from "../../apps/billing/admetos.app.json";
 import candor from "../../apps/candor/admetos-app.json";
@@ -28,6 +28,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const acme = await org(env, "acme");
+  const reviewer = await person(env, "reviewer@acme.example");
+  await env.auth.api.addMember({ body: { userId: reviewer.id, organizationId: acme.id, role: "admin" } });
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
   await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: "govern" }, { headers: env.operator });
@@ -317,11 +319,15 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const action = { name: "drive_create_folder", arguments: { name: "Reviewed folder" }, idempotencyKey: "workerd-intent-3" };
     const auth = () => ({ token: key, signal: AbortSignal.timeout(15_000) });
     const hosts = [primary, replica];
-    const changeRequirement = async (required: boolean) => {
+    const changeRequirement = async (required: boolean, approvals = false) => {
       const number = await accounts.prepare("select coalesce(max(revision),0) r from mcpBoundary where organizationId=? and kind='workspace'")
         .bind(acme.id).first<number>("r");
       const proposed = await stack.submit(acme.owner.browser, "/mcp-safety", new URLSearchParams({
-        org: "acme", target: "workspace", revision: String(number), step: "review", changeReview: required ? "require" : "inherit",
+        org: "acme", target: "workspace", revision: String(number), step: "review",
+        ...(approvals ? {
+          changePeople: required ? "2" : "0", changeAdmins: required ? "1" : "0",
+          irreversiblePeople: required ? "3" : "0", irreversibleAdmins: required ? "2" : "0",
+        } : { changeReview: required ? "require" : "inherit" }),
       }));
       const form = new URLSearchParams([...proposed.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
         .map(m => [m[1]!, m[2]!]));
@@ -357,7 +363,65 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     }
     expect(await folders()).toBe(2);
     expect(await db.prepare("select count(*) as n from admetos_mcp_commands where completed_at is not null").first("n")).toBe(2);
+    // A local minimum independently escalates the remote allow. A
+    // demotion at Accounts must block the exchange even after approval.
+    await changeRequirement(true, true);
     await changeRequirement(false);
+    expect(await list()).not.toContain(action.name);
+    const heldAction = { ...action, idempotencyKey: "workerd-intent-4", arguments: { name: "Independent review" } };
+    const heldReview = await primary.reviewChange({ change: heldAction, ...auth() });
+    expect(heldReview.check.requiresApproval).toEqual({ people: 2, admins: 1 });
+    const pending = await primary.submitChange({ review: heldReview, ...auth() });
+    expect(pending.status).toBe("pending_approval");
+    if (pending.status !== "pending_approval") throw Error("No approval");
+    let handle = pending.approval.id;
+    expect(stack.approvals.opened).toHaveLength(1);
+    expect(JSON.stringify(stack.approvals.opened)).not.toContain("Independent review");
+    const follow = async (host: typeof primary, mode: "status" | "execute") => {
+      const response = await host.request({
+        ...auth(), id: ++seq, method: "tools/call", params: { name: "admetos_approval", arguments: { id: handle, mode } },
+      });
+      expect(response.status).toBe(200);
+      expect(response.error).toBeUndefined();
+      expect(response.result).toBeDefined();
+      return response.result as Result;
+    };
+    const vote = (id: string, role: string) => stack.approvals.vote(handle, { principal: { kind: "person", id, role },
+      decision: "approve", at: new Date().toISOString() });
+    expect(vote(acme.owner.id, "owner")).toBe("pending");
+    expect(vote(acme.member.id, "member")).toBe("pending");
+    expect((await follow(replica, "status")).structuredContent?.status).toBe("pending");
+    expect(await folders()).toBe(2);
+    expect(vote(reviewer.id, "admin")).toBe("approved");
+    expect((await follow(primary, "status")).structuredContent?.status).toBe("approved");
+    const role = (value: string) => accounts.prepare("update member set role=? where organizationId=? and userId=?")
+      .bind(value, acme.id, reviewer.id).run();
+    const granted = () => accounts.prepare(`select count(*) n from auditLog where action='token.exchanged' and target='drive'
+      and json_extract(detail,'$.approvalPeople')=2 and json_extract(detail,'$.approvalAdmins')=1`).first("n");
+    await role("member");
+    expect((await follow(replica, "execute")).structuredContent?.status).toBe("approval_unconfirmed");
+    expect(await granted()).toBe(0);
+    expect(await folders()).toBe(2);
+    expect(stack.approvals.reports).toMatchObject([{ handle, outcome: { outcome: "refused", reason: "approval_unconfirmed" } }]);
+    await role("admin");
+    expect((await follow(primary, "execute")).structuredContent?.status).toBe("approval_unconfirmed");
+    expect(await granted()).toBe(0);
+    // An explicitly reviewed different intent requires new votes.
+    const freshAction = { ...heldAction, idempotencyKey: "workerd-intent-5", arguments: { name: "Second independent review" } };
+    const fresh = await replica.reviewChange({ change: freshAction, ...auth() });
+    const next = await replica.submitChange({ review: fresh, ...auth() });
+    if (next.status !== "pending_approval" || next.approval.id === handle) throw Error("No new approval");
+    handle = next.approval.id;
+    expect(vote(acme.member.id, "member")).toBe("pending");
+    expect(vote(reviewer.id, "admin")).toBe("approved");
+    const approvedDeliveries = await Promise.all(hosts.map(host => follow(host, "execute")));
+    expect(approvedDeliveries.some(d => d.structuredContent?.name === freshAction.arguments.name)).toBe(true);
+    expect(await granted()).toBe(1);
+    expect(await folders()).toBe(3);
+    expect(stack.approvals.reports).toHaveLength(2);
+    expect(stack.approvals.reports.at(-1)).toMatchObject({ handle, outcome: { outcome: "executed" } });
+    expect((await follow(replica, "status")).structuredContent?.status).toBe("executed");
+    await changeRequirement(false, true);
     expect(await list()).toContain(action.name);
     const saved = await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
@@ -521,7 +585,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

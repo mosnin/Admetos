@@ -403,12 +403,16 @@ it("fails the release gate on hidden expansion or a weaker safety limit even for
   try {
     const empty = { version: 1, mode: "off" };
     const current = { ...boundary, safety: "paused" };
+    const changeApproval = { changes: { people: 2, admins: 0 }, irreversible: { people: 2, admins: 1 } };
     for (const [earlier, later, relaxed] of [
       [current, { ...current, graph: true }, false],
       [{ ...empty, safety: "paused" }, { ...empty, safety: "reads" }, true],
       [{ ...empty, safety: "basic" }, empty, true],
       [{ ...empty, requireChangeReview: true }, empty, true],
       [{ ...current, requireChangeReview: true }, current, true],
+      [{ ...empty, changeApproval }, empty, true],
+      [{ ...current, changeApproval }, { ...current, changeApproval: { irreversible: { people: 3, admins: 2 } } }, true],
+      [{ ...current, changeApproval }, { ...current, changeApproval: { ...changeApproval, irreversible: { people: 4, admins: 0 } } }, true],
     ] as const) {
       const a = file(receipt(1, { boundary: earlier })), b = file(receipt(2, { boundary: later }));
       await writeFile(left, a.bytes);

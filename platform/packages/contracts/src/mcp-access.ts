@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { McpChangeApproval, McpApprovalWitness, combineMcpApprovals, matchesMcpApproval, mcpApprovalFor } from "./mcp-change-approval.js";
 import { MCP_PILOT_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, formatMcpReadList, isMcpReadScope, mcpReadRow, type McpReadList } from "./mcp-read-list.js";
 import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-digest.js";
@@ -72,6 +73,7 @@ export function mcpSafetyRank(level?: McpSafety) {
 // than treating an individually restricted connection as unrestricted.
 const rule = {
   version: z.literal(1), safety: McpSafety.optional(), requireChangeReview: z.literal(true).optional(),
+  changeApproval: McpChangeApproval.optional(),
   requireSelection: z.literal(true).optional(), clients: McpClientRules.optional(),
 };
 // Exclusive Unix second. Only a deliberate edit can reinstate an
@@ -101,7 +103,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
-    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview &&
+    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
       b.apps.every(app => app.scopes.every(isMcpReadScope)))),
@@ -273,7 +275,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const boundaries = connection ? [...parents, connection] : parents;
   // Independent of graph permissions and the pause/read limit. Any one
   // applicable restriction removes the direct mutation paths.
-  const requireChangeReview = boundaries.some(b => b.requireChangeReview);
+  const changeApproval = combineMcpApprovals(boundaries);
+  const requireChangeReview = !!changeApproval || boundaries.some(b => b.requireChangeReview);
   let safety: McpSafety | undefined;
   for (const b of boundaries) {
     if (b.safety && mcpSafetyRank(b.safety) < mcpSafetyRank(safety)) safety = b.safety;
@@ -297,6 +300,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
   return {
     safety,
+    changeApproval,
     requireChangeReview,
     readGrantLimit,
     fixedInputs,
@@ -316,7 +320,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     /** Pass the full installed product and the intersection of installation,
      * agent and caller scopes. The result is a ceiling for both exchange and discovery. */
     async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string):
-      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true } | null> {
+      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true; changeApproval?: McpChangeApproval } | null> {
       if (off || expired() || !available.length) return null;
       if ((safety || requireChangeReview) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
       // Filtering an unscoped product down to its declared subset must
@@ -346,7 +350,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       // every action must carry a permit. Drop even unrelated read scopes.
       const needed = new Set(tools.flatMap(t => t.access!.scopes));
       return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const,
-        ...(requireChangeReview && { requireChangeReview: true as const }) };
+        ...(requireChangeReview && { requireChangeReview: true as const }), ...(changeApproval && { changeApproval }) };
     },
   };
 }
@@ -382,7 +386,11 @@ const NarrowList = ListPermit.extend({ onlyReads: orderedReads });
 const ChangeList = ListPermit.extend({ onlyChange: ToolName });
 // A product redemption is attached by the issuer only after a committed
 // debit. The private gateway cannot supply this marker in a request.
-export const McpExchangePermit = z.union([McpPermit, NarrowList, ChangeList]).refine(p => !("singleUse" in p));
+const ApprovedCall = z.strictObject({
+  ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect.exclude(["read"]),
+  request: Hash, definition: Hash, approval: McpApprovalWitness,
+});
+export const McpExchangePermit = z.union([McpPermit, NarrowList, ChangeList, ApprovedCall]).refine(p => !("singleUse" in p));
 export type McpExchangePermit = z.infer<typeof McpExchangePermit>;
 export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: z.union([ListPermit, NarrowList]) }))
   .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)))
@@ -418,6 +426,7 @@ export function mcpCallDigest(params: unknown, receipt?: string | null) {
 export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersion" | "scopes"> & {
   tools?: ToolPolicyDeclaration[];
   requireChangeReview?: true;
+  changeApproval?: McpChangeApproval;
 };
 
 function reviewEligible(t: ToolPolicyDeclaration) {
@@ -425,27 +434,28 @@ function reviewEligible(t: ToolPolicyDeclaration) {
     (t.effect !== "read" || isMcpRead(t));
 }
 
-export function validReviewGrant(app: Pick<McpDestinationGrant, "protocolVersion" | "tools" | "requireChangeReview">) {
-  if (app.requireChangeReview === undefined) return true;
+export function validReviewGrant(app: Pick<McpDestinationGrant, "protocolVersion" | "tools" | "requireChangeReview" | "changeApproval">) {
+  if (app.requireChangeReview === undefined) return app.changeApproval === undefined;
+  if (app.changeApproval !== undefined && !McpChangeApproval.safeParse(app.changeApproval).success) return false;
   return app.requireChangeReview === true && app.protocolVersion === MCP_STATELESS_VERSION &&
     !!app.tools?.length && app.tools.every(reviewEligible);
 }
 
 /** Accounts recomputes this from the active installation at exchange.
  * The gateway's earlier listing is never taken on trust. */
-async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?: readonly string[], onlyChange?: string) {
+async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?: readonly string[], onlyChange?: string, approval?: McpApprovalWitness) {
   const tools = app.tools ?? [];
   const [destination, authority] = await Promise.all([
     mcpDigest(new URL(app.mcp).href),
     mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads, onlyChange,
-      requireChangeReview: app.requireChangeReview,
+      requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval, approval,
       tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
   ]);
   return { v: 1 as const, destination, authority };
 }
 
-export function mcpAuthority(app: McpDestinationGrant, tool?: string) {
-  return authorityFor(app, tool);
+export function mcpAuthority(app: McpDestinationGrant, tool?: string, approval?: McpApprovalWitness) {
+  return authorityFor(app, tool, undefined, undefined, approval);
 }
 
 /** Bind the complete live grant and, separately, the ordered subset.
@@ -480,6 +490,10 @@ export function mcpIssuedPermit(request: McpExchangePermit, metered = false): Mc
     if (request.purpose !== "call" || request.effect !== "read") throw Error("Expected a metered read");
     return { ...request, singleUse: true };
   }
+  if ("approval" in request) {
+    const { approval: _, ...permit } = request;
+    return permit;
+  }
   if ("onlyChange" in request) {
     const { onlyChange: _, ...permit } = request;
     return permit;
@@ -495,9 +509,11 @@ export function mcpIssuedPermit(request: McpExchangePermit, metered = false): Mc
 export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangePermit) {
   const tools = app.tools ?? [];
   if (!validReviewGrant(app)) return;
+  if ("approval" in request && !app.changeApproval) return;
   if (app.requireChangeReview && request.purpose === "call") {
     const tool = tools.find(t => t.name === request.tool);
-    if (!tool || tool.effect !== request.effect || (tool.effect !== "read" && !request.definition)) return;
+    if (!tool || tool.effect !== request.effect || (tool.effect !== "read" && !request.definition) ||
+        !matchesMcpApproval(mcpApprovalFor(app.changeApproval, tool), "approval" in request ? request.approval : undefined)) return;
   }
   if (request.purpose === "call" && request.definition) {
     const tool = tools.find(t => t.name === request.tool);
@@ -516,15 +532,32 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
   return found;
 }
 
-export async function mcpPermit(app: McpDestinationGrant, call?: {
+type PermitCall = {
   params: { name: string; _meta?: unknown }; receipt?: string | null; fixedInput?: McpFixedReadProof; definition?: string;
-}): Promise<McpPermit> {
+};
+export async function mcpPermit(app: McpDestinationGrant, call?: PermitCall): Promise<McpPermit> {
   if (!call) return { ...await mcpAuthority(app), purpose: "list" };
-  const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name), mcpCallDigest(call.params, call.receipt)]);
+  return callGrant(app, call);
+}
+
+/** Only a gateway following a live, adjudicated hold may request this.
+ * The product sees the authority digest and no reviewer identities. */
+export async function mcpApprovedChangePermit(
+  app: McpDestinationGrant, call: PermitCall, approval: McpApprovalWitness,
+): Promise<McpExchangePermit> {
+  const witness = McpApprovalWitness.parse(approval);
+  return ApprovedCall.parse({ ...await callGrant(app, call, witness), approval: witness });
+}
+
+async function callGrant(app: McpDestinationGrant, call: PermitCall, approval?: McpApprovalWitness): Promise<McpPermit> {
+  const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name, approval), mcpCallDigest(call.params, call.receipt)]);
   const declared = app.tools?.find(t => t.name === call.params.name);
   const effect = declared?.effect ?? "destructive";
   if (!validReviewGrant(app) || (app.requireChangeReview && (!declared || (effect !== "read" && !call.definition)))) {
     throw new TypeError("Expected a reviewed change");
+  }
+  if (!matchesMcpApproval(declared && mcpApprovalFor(app.changeApproval, declared), approval)) {
+    throw new TypeError("Expected an approved change");
   }
   const meta = call.params._meta;
   const expected = meta && typeof meta === "object" ? (meta as Record<string, unknown>)[MCP_DEFINITION_META] : undefined;

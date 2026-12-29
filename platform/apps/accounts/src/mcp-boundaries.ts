@@ -64,7 +64,7 @@ export interface SavedBoundary { revision: number; boundary: McpBoundary; digest
 
 interface SafetyViewer { choice: string; sessionId: string }
 interface SafetyChange extends SafetyViewer {
-  control: "safety" | "changeReview"; until: number; witness: string; source: string | null;
+  control: "safety" | "changeReview" | "changeApproval"; until: number; witness: string; source: string | null;
 }
 
 // Compare the actor's live session, membership epoch and role again in
@@ -81,11 +81,11 @@ function safetyWitness(org: string, actor: string, target: BoundaryTarget, view:
   const extra = !client ? sql`` : specialist ? sql`,c.id,c."mcpRevision"` :
     sql`,c.id,c."mcpRevision",a.id,a."mcpRevision"`;
   return sql`(select json_array(m.id,m.role,v.version,o.slug ${extra})
-    from "mcpSafetyMember" m
+    from "mcpApprovalMember" m join "mcpSafetySession" s on s."userId"=m."userId"
     join "organization" o on o.id = m."organizationId"
     left join "membershipVersion" v on v."userId" = m."userId" and v."organizationId" = m."organizationId"
     ${registration}
-    where m."sessionId" = ${view.sessionId} and m."userId" = ${actor} and m."organizationId" = ${org}
+    where s.id = ${view.sessionId} and m.eligible=1 and m."userId" = ${actor} and m."organizationId" = ${org}
     group by m."organizationId" having count(*) = 1)`;
 }
 
@@ -299,10 +299,12 @@ export function fitsBoundary(target: BoundaryTarget, value: string) {
   return new TextEncoder().encode(value).length <= mcpBoundaryBytes(target.kind);
 }
 
-export function fitsEditableBoundary(target: BoundaryTarget, boundary: McpBoundary, reserveBoth = true) {
+export function fitsEditableBoundary(target: BoundaryTarget, boundary: McpBoundary, reserve: "all" | "review" | "pause" = "all") {
   // Editable documents retain space for even the longest restriction.
   // An off-page app must never be removed silently to make a pause fit.
-  const withRoom = JSON.stringify({ ...boundary, safety: "paused", ...(reserveBoth && { requireChangeReview: true }) });
+  const largest = { people: 5, admins: 5 };
+  const withRoom = JSON.stringify({ ...boundary, safety: "paused", ...(reserve !== "pause" && { requireChangeReview: true }),
+    ...(reserve === "all" && { changeApproval: { changes: largest, irreversible: largest } }) });
   return fitsBoundary(target, withRoom);
 }
 
@@ -409,21 +411,23 @@ export async function saveBoundary(
   const parsed = McpBoundary.parse(boundary);
   const value = JSON.stringify(parsed);
   // Retain the original pause reserve for documents saved before ADR 0183.
-  if (!fitsEditableBoundary(target, parsed, !change)) return false;
+  const reserve = !change || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
+  if (!fitsEditableBoundary(target, parsed, reserve)) return false;
   // Ordinary editors cannot create, clear or change a restriction.
   // A safety editor cannot change any other field, even off page.
   if (change) {
     if ((change.source === null) !== (revision === 0)) return false;
     const before = change.source === null ? MCP_INHERIT : McpBoundary.parse(JSON.parse(change.source));
-    const field = change.control === "changeReview" ? "requireChangeReview" : "safety";
-    if (before[field] === parsed[field] ||
+    const field = change.control === "changeReview" ? "requireChangeReview" : change.control;
+    if (canonicalJson(before) === canonicalJson(parsed) ||
         canonicalJson({ ...before, [field]: parsed[field] }) !== canonicalJson(parsed)) return false;
-  } else if (!revision && (parsed.safety || parsed.requireChangeReview)) return false;
+  } else if (!revision && (parsed.safety || parsed.requireChangeReview || parsed.changeApproval)) return false;
   const verified = change ? sql`${safetyWitness(orgId, actor, target, change)} = ${change.witness}
     and unixepoch() < ${change.until}` : sql`1`;
   const guard = change ? sql`"mcpBoundary".boundary = ${change.source}` :
     sql`json_extract("mcpBoundary".boundary,'$.safety') is ${parsed.safety ?? null}
-      and json_type("mcpBoundary".boundary,'$.requireChangeReview') is ${parsed.requireChangeReview ? "true" : null}`;
+      and json_type("mcpBoundary".boundary,'$.requireChangeReview') is ${parsed.requireChangeReview ? "true" : null}
+      and json_extract("mcpBoundary".boundary,'$.changeApproval') is ${parsed.changeApproval ? JSON.stringify(parsed.changeApproval) : null}`;
   const team = target.kind === "team" ? target.teamId : null;
   const key = target.kind === "key" ? target.keyId : null;
   const id = selector(target);

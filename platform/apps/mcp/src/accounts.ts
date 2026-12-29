@@ -57,6 +57,7 @@ export function httpAccounts(opts: {
     return decodeDirectory(body, !!opts.requireAccessVersion, page, targets);
   }
   async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpExchangePermit, product?: CatalogApp) {
+    if (permit && "approval" in permit && !opts.privateSubjects) throw invalidBinding();
     const issued = await exchangeToken({
       issuer: opts.issuer, clientId: opts.clientId, clientSecret: opts.clientSecret,
       subjectToken: callerToken, appId, permit, fetch: doFetch, signal,
@@ -87,6 +88,7 @@ export function httpAccounts(opts: {
         (caller.org.membershipVersion !== undefined && claims.org.membershipVersion !== caller.org.membershipVersion) ||
         !claims.iat || !claims.exp || !caller.exp || !Number.isSafeInteger(claims.exp) || !Number.isSafeInteger(claims.iat) ||
         claims.exp > caller.exp || claims.exp <= now || claims.iat > now + 5 ||
+        ("approval" in permit && claims.exp > permit.approval.expiresAt) ||
         claims.exp <= claims.iat || claims.exp - claims.iat > max || issued.expires_in !== claims.exp - claims.iat ||
         canonicalJson(claims.admetos_mcp) !== canonicalJson(mcpIssuedPermit(permit, metered))) throw invalidBinding();
     if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();

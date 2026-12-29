@@ -1,6 +1,12 @@
 import { MCP_SELECTION_REASONS } from "../../../packages/contracts/src/index.ts";
 import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
 
+function minimum(limit) {
+  if (!limit) return "no added minimum";
+  return (limit.people === 1 ? "1 person" : limit.people + " people") +
+    (limit.admins ? (limit.admins === 1 ? " including 1 admin" : " including " + limit.admins + " admins") : "");
+}
+
 const messages = {
   invalid_earlier: "Check the earlier file and its audit fingerprint. Use the unmodified receipt from Accounts.",
   invalid_later: "Check the later file and its audit fingerprint. Use the unmodified receipt from Accounts.",
@@ -91,7 +97,11 @@ function startSingle({ byId, element, fill }) {
     add("Setting", result.kind === "client" ? "OAuth" : result.kind);
     add("Revision", result.revision);
     add("Rule", result.mode);
-    if (result.requireChangeReview) add("Change preview", "Required");
+    if (result.requireChangeReview || result.changeApproval) add("Change preview", "Required");
+    if (result.changeApproval) {
+      add("Ordinary writes", minimum(result.changeApproval.changes));
+      add("Irreversible actions", minimum(result.changeApproval.irreversible));
+    }
     if (result.safety) {
       add("Safety limit", result.safety);
       add("Graph reads without this limit", result.savedGraphReads);
@@ -108,7 +118,9 @@ function startSingle({ byId, element, fill }) {
     if (result.requiresSelection) add("Individual selection", "Required");
     if (result.hasSelectionDeadline) add("Selection deadline", "Set");
     details.append(rows);
-    if (result.requireChangeReview) details.append(element("p",
+    if (result.changeApproval) details.append(element("p",
+      "Changes require a matching preview. Other settings and policy can raise the approval requirements. A saved setting cannot confirm who approved an action.", "warning"));
+    else if (result.requireChangeReview) details.append(element("p",
       "Changes require a matching preview. An agent can request its own preview. Check human approval policy separately.", "warning"));
     if (result.safety) details.append(element("p", result.safety === "paused" ?
       "A pause blocks new product and graph access. The counts describe saved choices." :
@@ -198,8 +210,13 @@ export function startReceiptReview({ byId, element, fill }) {
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
     if (underlying) {
       details.append(element("p", "Safety limit · " + (before.safety ?? "none") + " → " + (after.safety ?? "none")));
-      if (before.requireChangeReview || after.requireChangeReview) {
-        const route = record => record.requireChangeReview ? "required" : "no extra requirement here";
+      if (before.changeApproval || after.changeApproval) {
+        for (const [key, label] of [["changes", "Ordinary writes"], ["irreversible", "Irreversible actions"]]) {
+          details.append(element("p", label + " · " + minimum(before.changeApproval?.[key]) + " → " + minimum(after.changeApproval?.[key])));
+        }
+      }
+      if (before.requireChangeReview || after.requireChangeReview || before.changeApproval || after.changeApproval) {
+        const route = record => record.requireChangeReview || record.changeApproval ? "required" : "no extra requirement here";
         details.append(element("p", "Change preview · " + route(before) + " → " + route(after)));
       }
       if (underlying.relaxesSafety) details.append(element("p", "The later revision relaxes the safety limit.", "warning"));

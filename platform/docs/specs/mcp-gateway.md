@@ -413,6 +413,8 @@ The schemas apply to canonical `admetos_call` arguments. A native `/all` call us
 
 The [preview requirement](mcp-permissions.md#require-a-preview-for-changes) is visible as `requiresChangeReview: true` on individual action hits and descriptors. Such an action remains discoverable, with no native entry or alias. The gateway blocks direct submission, automatic reversal and execution of older unreviewed holds. Status inspection still requires the live grant. Use this review workflow for non-credential actions even when the extra setting is absent.
 
+An action with a local [independent minimum](mcp-permissions.md#independent-approvals) shows `requiresApproval` on the search hit, description and preview. For example, `{"people":3,"admins":2}` requires three distinct people including two owners or admins. This count can never establish that no other rules apply. The request carries no vote or override from the MCP client.
+
 Use the [agent instructions](../../integrations/mcp/skills/admetos-change/SKILL.md) and [decision record](../adr/0181-mcp-changes.md). Confirm the connection, target and authority independently. Require `previewChange` on `admetos_describe` and a separately advertised `admetos_change`. Keep confirmation enabled for consequential operations. Do not submit credentials through this route. Scope a review to one new intent. A lost or uncertain previous submission belongs in [recovery](#check-an-uncertain-write).
 
 **Inline preview.** For an authorized new Drive folder, inspect the exact product and workspace first. This example uses the `arguments` of `admetos_describe`. The example key is illustrative. Generate one new non-secret key for a new operation in the trusted host.
@@ -604,9 +606,22 @@ Status responses expose lifecycle information only, with fields such as `id`, `s
 | `approved`, `running` | approved and not run yet, or running now |
 | `denied`, `expired` | refused or lapsed; nothing ran (`isError`) |
 | `policy_denied`, `policy_changed`, `mismatch`, `app_unavailable`, `unknown` | not run: the policy now refuses it or asks for approvals not given, the arguments no longer match, the app is gone, or Govern has no record (`isError`) |
+| `approval_unconfirmed` | An independent approval could not be confirmed at delivery. The gateway closed this hold without sending its product call. A signed credential may have been issued. Do not retry. |
 | `interrupted` | Execution began and lost confirmation. Reconcile the product and operation record. Never resubmit on timeout alone. A pre-dispatch failure can release a waitpoint only when delivery is ruled out. |
 
 The three events carry ADR 0024 lineage: `correlationid` the requested event's id, `causationid` the event that led to each, `hopcount` 0, 1, 2, `idempotencykey`, and the call's trace in `traceparent`. Gateway log lines: `mcp.call_held`, `mcp.held_call_ran`, `mcp.held_call_ended`, and `mcp.hold_unavailable`, `mcp.waitpoint_unavailable`, `mcp.approvals_unavailable` for failures. The [enterprise operational stream](../runbooks/mcp-health.md) keeps trace context and reviewed categories. Look up organization, handle and receipt only in the protected decision and approval stores.
+
+### Independent approval checks
+
+[Accounts](mcp-permissions.md#independent-approvals) can require additional people. Every such rule also requires a preview. Within each class of change, it takes the maximum total and maximum administrator count independently across applicable rules. The gateway verifies the reviewed declaration and the issuer computes the applicable minimum independently from the current grant. Both must agree on the complete grant fingerprint.
+
+Suppose an action requires three people including two administrators. A fresh allow now requires approval. The gateway adds person-only obligations for three people and two admins, bound to the arguments hash. A qualifying administrator contributes to both. When the counts are equal the admin row suffices. Every remote obligation remains in force. Exact duplicates need no second row. The combined decision carries a reason tagged `admetos.mcp.changeApproval` and keeps the remote receipt. A denial, missing service or an unrepresentable combined decision stops the call. Govern must support the additional obligations. Confirm that behavior before rollout.
+
+At execution the gateway checks the live decision, original approval evidence, review, operation and current requester exclusions. It first selects the exact number of qualifying administrators, then the remaining people, in deterministic id order within each group. After claiming the hold it supplies a private witness in the bound call exchange. This includes a per-hold commitment, the exclusive deadline in Unix seconds, the required admin count and at most five selected voter ids. No agent or MCP client supplies this field. Accounts accepts it only over the named binding with the authenticated gateway client. The grant digest binds it. The signed product permit omits it.
+
+One primary Accounts statement checks current verified membership and the required administrator slots, rejects ambiguous identities and appends a single-use issuance record. Audit detail holds counts, the commitment and the authority fingerprint. The fixed audit id can succeed only once. Signing errors and lost responses can consume the opportunity. The action credential expires no later than the hold deadline. A claimed exchange or opening failure closes the witnessed hold, including when a reviewer loses access. A later role restoration cannot reopen it. Check for any other attempt under the same key at both gateway and product.
+
+Govern remains trusted for voter identities, roles at vote, teams and truthful state. Accounts checks the selected local minimum at issuance. A reviewer could have left and rejoined between these observations. A role can change after issuance. As with any change, work already admitted can finish. See [the deployment checks](../runbooks/mcp.md#independent-approval-rollout).
 
 ## Journal and undo
 

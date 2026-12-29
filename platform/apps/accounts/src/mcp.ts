@@ -20,7 +20,7 @@ import {
   AGENT_ROLE,
   AgentTokenClaims,
   EXCHANGED_TOKEN_TTL_SECONDS,
-  MCP_CALL_TTL_SECONDS,
+  MCP_CALL_TTL_SECONDS, HELD_CALL_TTL_SECONDS, type McpApprovalWitness,
   MCP_STATELESS_VERSION,
   MCP_ACCESS_KEY_CLIENT,
   MCP_AUDIENCE,
@@ -305,19 +305,24 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
   if (!scopes.length) throw invalidExchangeScope();
   if (!("admetos_mcp" in body)) {
     if (entry.restricted || entry.tools.some(t => t.access)) throw new Refused("invalid_request", "the gateway must bind this exchange");
-    return { scopes, permit: undefined, selection: undefined };
+    return { scopes, permit: undefined, selection: undefined, approval: undefined };
   }
   let request: McpExchangePermit;
   try {
     const raw = body.admetos_mcp;
-    if (typeof raw !== "string" || raw.length > 1024) throw new Error();
+    if (typeof raw !== "string" || raw.length > 2048) throw new Error();
     request = McpExchangePermit.parse(JSON.parse(raw));
+    if ("approval" in request) {
+      // A confidential OAuth client alone cannot attest to votes. Only
+      // the trusted gateway binding, in the unique issuer wire order.
+      if (!delegatedSubject() || raw !== JSON.stringify(request)) throw new Error();
+    } else if (raw.length > 1024) throw new Error();
   } catch {
     throw new Refused("invalid_request", "invalid MCP binding");
   }
   const tool = request.purpose === "list" ? undefined : request.tool;
   const expected = "onlyChange" in request ? await mcpChangeListRequest(entry, request.onlyChange)
-    : "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool);
+    : "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool, "approval" in request ? request.approval : undefined);
   if (request.authority !== expected.authority || request.destination !== expected.destination) {
     throw new Refused("invalid_target", "MCP authority changed, rediscover the tool");
   }
@@ -348,7 +353,23 @@ async function narrowExchange(entry: CatalogEntry, request: McpExchangePermit, s
   }
   const selection = permit.purpose === "list" && entry.protocolVersion === MCP_STATELESS_VERSION &&
     eligible.length && eligible.every(t => t.access) ? await issueListSelection(entry, eligible) : undefined;
-  return { scopes, permit, selection };
+  return { scopes, permit, selection, approval: "approval" in request ? request.approval : undefined };
+}
+
+/** A fresh subject, including its client and complete chain. The
+ * gateway also excludes the principal chain at the original hold. */
+function independentApproval(approval: McpApprovalWitness, subject: Subject, claims: JWTPayload) {
+  const principal = subject.kind === "agent" ? subject.agentId : subject.userId;
+  const exclude = new Set([principal, subject.clientId, claims.sub]);
+  let hop = claims.act;
+  for (let i = 0; hop !== undefined; i++) {
+    if (i >= 8 || !hop || typeof hop !== "object" || !("sub" in hop) || typeof hop.sub !== "string") return false;
+    exclude.add(hop.sub);
+    exclude.add(agentIdFromSubject(hop.sub) ?? hop.sub);
+    hop = "act" in hop ? hop.act : undefined;
+  }
+  const remaining = approval.expiresAt - Math.floor(Date.now() / 1000);
+  return remaining > 0 && remaining <= HELD_CALL_TTL_SECONDS + 5 && approval.people.every(id => !exclude.has(id));
 }
 
 const APP_AUDIENCE_PREFIX = appAudience("");
@@ -471,6 +492,9 @@ export function tokenExchangeGrant(
       const entry = resolved.products?.[0];
       if (!entry) throw new Refused("invalid_target", "this subject cannot reach that MCP app");
       reach = await bindExchange(entry, body);
+      if (reach.approval && !independentApproval(reach.approval, subject, claims)) {
+        throw new Refused("invalid_grant", "independent approval is unavailable");
+      }
       // Check the exact tool slot against current authority before debiting
       // a grant. The product must bind the signed proof to its actual body.
       const bound = reach.permit;
@@ -490,11 +514,24 @@ export function tokenExchangeGrant(
       }
       throw err;
     }
-    const { scopes, permit } = reach;
+    const { scopes, permit, approval } = reach;
     const iat = Math.floor(Date.now() / 1000);
-    const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, iat + (permit && permit.purpose !== "list" ? MCP_CALL_TTL_SECONDS : EXCHANGED_TOKEN_TTL_SECONDS));
+    const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, approval?.expiresAt ?? Infinity, iat + (permit && permit.purpose !== "list" ? MCP_CALL_TTL_SECONDS : EXCHANGED_TOKEN_TTL_SECONDS));
     if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
-    if (access.readGrantLimit !== undefined && permit?.purpose !== "list") {
+    if (approval) {
+      const admitted = permit?.purpose === "call" && permit.effect !== "read" && permit.definition &&
+        access.readGrantLimit === undefined && await audit.recordApprovedChange(exchangeEntry(claims, appId, "success", {
+          scopes: scopes.join(" "), purpose: "call", tool: permit.tool, authority: permit.authority,
+        }), approval, exp).catch(() => {
+          throw new APIError("SERVICE_UNAVAILABLE", {
+            error: "temporarily_unavailable", error_description: "The live approval check could not be completed.",
+          });
+        });
+      if (!admitted) {
+        await auditExchange(audit, claims, appId, "failure", { reason: "approval_unavailable" });
+        throw grantError("invalid_grant", "independent approval is unavailable");
+      }
+    } else if (access.readGrantLimit !== undefined && permit?.purpose !== "list") {
       // One debit per action credential, including each member of a group.
       // A signing error, lost response or product denial cannot refund it.
       if (subject.kind !== "person" || !subject.keyId || permit?.purpose !== "call" || permit.effect !== "read" ||

@@ -27,7 +27,7 @@ export function credentialMetadata(claims: Record<string, unknown>) {
  * grants. Include the complete current directory projection. */
 export function credentialListingKey(identity: string, app: CatalogApp) {
   return mcpDigest(["admetos.list-metadata/v1", identity, app.id, app.mcp, app.protocolVersion, app.scopes, app.tools,
-    !!app.requireChangeReview]);
+    !!app.requireChangeReview, app.changeApproval ?? null]);
 }
 
 export type Tool = Record<string, unknown> & { name: string };

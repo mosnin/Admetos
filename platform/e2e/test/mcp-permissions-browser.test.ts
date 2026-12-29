@@ -561,6 +561,18 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
     expect(await w.tools(access!)).toEqual([]);
     await submit(other, "Apply limit", 409);
     expect(await other.locator("body").innerText()).toContain("Nothing was saved");
+    const choose = async (v: string) => {
+      for (const [i, field] of ["changePeople", "changeAdmins", "irreversiblePeople", "irreversibleAdmins"].entries()) {
+        await tab.locator("#" + field).selectOption(v[i]!);
+      }
+      await submit(tab, "Review approval requirements", 200);
+      await fits(tab);
+      expect(await tab.locator("script").count()).toBe(0);
+    };
+    await choose("2132");
+    expect(await tab.locator("body").innerText()).toContain("2 people including 1 admin");
+    expect(await tab.locator('input[name="resume"]').count()).toBe(0);
+    await submit(tab, "Apply limit", 200);
     await submit(tab, "Review requiring a preview", 200);
     expect(await tab.locator("body").innerText()).toContain("Safety limit stays at Paused");
     expect(await tab.locator('input[name="resume"]').count()).toBe(0);
@@ -586,6 +598,19 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
     expect(await consent.getAttribute("required")).not.toBeNull();
     await consent.check();
     await submit(tab, "Apply limit", 200);
+    expect(await tab.locator("body").innerText()).toContain("Approval also requires a matching preview");
+    expect(await tab.locator("#changePeople").inputValue()).toBe("2");
+    expect(await tab.locator("#irreversibleAdmins").inputValue()).toBe("2");
+    await tab.setViewportSize({ width: 1280, height: 844 });
+    await choose("0042");
+    expect(await consent.isChecked()).toBe(false);
+    await consent.check();
+    await submit(tab, "Apply limit", 200);
+    await tab.setViewportSize({ width: 375, height: 844 });
+    await choose("0000");
+    expect(await consent.isChecked()).toBe(false);
+    await consent.check();
+    await submit(tab, "Apply limit", 200);
     expect(await tab.locator("body").innerText()).toContain("No extra requirement here");
     expect((await tab.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
     await fits(tab);
@@ -595,7 +620,9 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
     expect(audit).toContain("Preview requirement removed at this level");
     expect(audit).toContain("Matching preview required");
     expect(external).toEqual([]);
-    expect(origins).toEqual(Array(14).fill(ISSUER));
+    expect(audit).toContain("Independent approvals ·");
+    expect(audit).toContain("Irreversible actions · 4 people including 2 admins");
+    expect(origins).toEqual(Array(20).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally { await engine.close(); }
 });

@@ -1,4 +1,5 @@
 import { ProofStoreUnavailable, verifyPresentation, type Presentation, type ProofStore } from "./proofs.js";
+import { changeApprovalWitness, withChangeApproval } from "./change-approval.js";
 import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./approval-evidence.js";
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
 import { guideReply } from "./guidance.js";
@@ -29,7 +30,7 @@ import {
   type McpReadGroup, type McpReadGroupOutcome,
   ACCEPT_CREDENTIAL_META,
   RETURNS_CREDENTIAL_META,
-  type McpExchangePermit,
+  mcpApprovalFor, mcpApprovedChangePermit, type McpChangeApproval, type McpExchangePermit,
   nativeMcpName,
   resolveMcpName,
   MCP_CORS_EXPOSED_HEADERS,
@@ -180,6 +181,7 @@ export interface CatalogApp {
   /** With any custom boundary, tools is the exact set that may be served. */
   restricted?: true;
   requireChangeReview?: true;
+  changeApproval?: McpChangeApproval;
   [ONLY_READS]?: readonly string[];
   [CACHE_KEY]?: string;
 }
@@ -759,7 +761,7 @@ export function createGateway(deps: GatewayDeps) {
         // A fresh directory read is mandatory even on a metadata hit.
         // Full-token partitions are disjoint from the digest-only keys.
         const key = identity ? await credentialListingKey(digest, app)
-          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview]);
+          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview, app.changeApproval]);
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
@@ -948,7 +950,7 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         const declarations = new Map(app.tools?.map((t) => [t.name, t]));
-        const ref = { id: app.id, name: app.name, requireChangeReview: app.requireChangeReview };
+        const ref = { id: app.id, name: app.name, requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval };
         for (const tool of row) {
           const declaration = declarations.get(tool.name);
           // Always check the individual tool as well, including on a
@@ -1589,8 +1591,19 @@ export function createGateway(deps: GatewayDeps) {
       }
       if (!deps.enterprise) decisions.set(request, decision);
     }
+    const remote = decision.decision;
+    const minimum = mcpApprovalFor(app.changeApproval, request.action);
+    decision = withChangeApproval(decision, minimum, request.action.argumentsHash);
+    if (!decision) {
+      setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
+      log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: "unrepresentable approval requirements" });
+      if (metered) deps.meters!.decided(metered, "unavailable");
+      deps.decisions?.decided({ orgId: caller.org.id, principal: { kind: caller.kind, id: agentId ?? caller.sub }, action: request.action, decision: undefined, traceId });
+      return { error: { code: POLICY_UNAVAILABLE, message: "The full approval requirements could not be established. Nothing was run." } };
+    }
     setSpanAttributes({ "admetos.mcp.policy": decision.decision });
-    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached });
+    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, cached,
+      ...(minimum && { remote, minimum }) });
     if (decision.decision === "allow") {
       if (metered) deps.meters!.decided(metered, "allow");
       return { allowed: decision.receipt };
@@ -1830,10 +1843,14 @@ export function createGateway(deps: GatewayDeps) {
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
       return heldView(run, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
     }
-    const decision = await decideNow(request);
-    if (!decision) return heldView(run, held, "approved", "The policy check could not be made; nothing was run. Try again shortly.", state);
+    const remote = await decideNow(request);
+    if (!remote) return heldView(run, held, "approved", "The policy check could not be made. Nothing was run. Check again later.", state);
+    const minimum = mcpApprovalFor(app.changeApproval, request.action);
+    const decision = withChangeApproval(remote, minimum, request.action.argumentsHash);
+    if (!decision) return heldView(run, await refuse(held, "policy_changed", remote.receipt));
     setSpanAttributes({ "admetos.mcp.policy": decision.decision });
-    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true });
+    log({ event: "mcp.policy_decision", ...base, decision: decision.decision, reasons: decision.reasons.map((r) => r.code), receipt: decision.receipt.id, recheck: true,
+      ...(minimum && { remote: remote.decision, minimum }) });
     const receipt = decision.receipt;
     if (decision.decision === "deny") return heldView(run, await refuse(held, "policy_denied", receipt));
     if (decision.decision === "require_approval") {
@@ -1841,6 +1858,9 @@ export function createGateway(deps: GatewayDeps) {
       const covered = coversCurrentApproval(held, now_, state.votes, request.principal);
       if (!covered) return heldView(run, await refuse(held, "policy_changed", receipt));
     }
+
+    const witness = minimum && await changeApprovalWitness(minimum, held, state.votes, request.principal, now());
+    if (minimum && !witness) return heldView(run, await refuse(held, "policy_changed", receipt));
 
     // Exactly once: only the caller that moves it from held to running sends it.
     const claimed = await deps.waitpoints.claim(handle, now());
@@ -1865,11 +1885,22 @@ export function createGateway(deps: GatewayDeps) {
     const headers = receiptHeaders(receipt);
     try {
       const call = { params, receipt: headers?.[RECEIPT_ID_HEADER], ...(review ? { definition: review.definition } : {}) };
-      const permit = needsPermit(app) ? await mcpPermit(app, call) : undefined;
+      const permit = witness ? await mcpApprovedChangePermit(app, call, witness) : needsPermit(app) ? await mcpPermit(app, call) : undefined;
       const downstream = await deps.accounts.exchange(token, app.id, signal, permit, app);
       downstreamSecret = downstream.access_token;
       session = await openScrubbed(app, downstream.access_token, token, signal);
     } catch (err) {
+      if (witness) {
+        // Once claimed, never reacquire a credential for this approval.
+        // An uncertain exchange could already have committed its audit.
+        const done = await deps.waitpoints.finish(handle, { status: "running", runningSince: claimed.runningSince },
+          { status: "ended", reason: "approval_unconfirmed" });
+        if (done.finished) {
+          log({ event: "mcp.held_call_ended", ...base, reason: "approval_unconfirmed" });
+          await report(done.call ?? held, { outcome: "refused", reason: "approval_unconfirmed", receipt });
+        }
+        return heldView(run, done.call ?? claimed);
+      }
       // Nothing reached the tool: it may be tried again on the next poll.
       await deps.waitpoints.release(handle);
       log({ event: "mcp.app_unavailable", org: held.orgId, app: app.id, op: "tools/call", handle, reason: reason(err) });
@@ -2454,7 +2485,10 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   function routeFor(app: IndexedTool["app"], tool: string, declared?: ToolPolicyDeclaration) {
-    if (app.requireChangeReview && !isMcpRead(declared)) return { requiresChangeReview: true };
+    if (app.requireChangeReview && !isMcpRead(declared)) {
+      const minimum = declared && mcpApprovalFor(app.changeApproval, declared);
+      return { requiresChangeReview: true, ...(minimum && { requiresApproval: minimum }) };
+    }
     const nativeName = deps.enterprise && tool.includes(".") && nativeMcpName(app.id, tool);
     return nativeName ? { nativeName } : {};
   }
@@ -2519,6 +2553,7 @@ export function createGateway(deps: GatewayDeps) {
       ...await changeCondition(review, request, now() + MCP_CHANGE_TTL_MS),
       operation: { state: "absent", retentionDays: OPERATION_DAYS }, effect: approved.effect,
       irreversible: approved.effect !== "write" || !!approved.irreversible, compensation: review.compensation,
+      requiresApproval: mcpApprovalFor(app.changeApproval, approved),
       environment: approved.environment, target: approved.target, suppliesProductKey, description: tool.description,
       details: { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, ...toolRequirements(approved, true) },
     };
@@ -3335,6 +3370,7 @@ function rpcId(id: unknown): string | number | null {
 
 const HELD_SENTENCES: Record<string, string> = {
   pending: "Waiting for approval. Nothing has run.",
+  approval_unconfirmed: "The approval could not be confirmed at delivery. No product call was sent. This hold is closed. Check access before considering a new request.",
   approved: "Approved and not run yet.",
   running: "Running now. Ask again shortly for the result.",
   executed: "Ran once, as approved.",

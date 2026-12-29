@@ -89,7 +89,7 @@ export function privateReadResolution(opts: {
           if (!row || !names || names.length !== row.names.length || !row.names.every((n, i) => n === names[i]) ||
               app.mcp !== row.product.mcp || app.protocolVersion !== row.product.protocolVersion ||
               app.scopes !== row.product.scopes || app.tools !== row.product.tools ||
-              app.requireChangeReview !== row.product.requireChangeReview ||
+              app.requireChangeReview !== row.product.requireChangeReview || app.changeApproval !== row.product.changeApproval ||
               row.exp <= Math.floor(Date.now() / 1000)) throw invalid();
           return row.issued;
         },

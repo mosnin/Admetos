@@ -10,7 +10,7 @@ import {
   MCP_DISCOVERY_RESOURCE,
   MCP_DISCOVERY_TYPE,
   McpDiscoveryEnvelope,
-  mcpPermit,
+  mcpPermit, mcpApprovedChangePermit, mcpDigest,
   mcpIssuedPermit, mcpListRequest, mcpListCatalog, mcpChangeListRequest, mcpDefinitionDigest, MCP_DEFINITION_META, IDEMPOTENCY_META,
   type McpProduct,
   MCP_CLIENT_SCOPES,
@@ -24,7 +24,7 @@ import { agentState } from "../src/mcp-identity.js";
 import { setAgentStatus } from "../src/agents.js";
 import { installFirstPartyApp, type RegisteredApp } from "../src/clients.js";
 import { uninstall } from "../src/installations.js";
-import { ISSUER, appAudience, consent, follow, manifest, org, register, setup, tokenRequest, type Env } from "./helpers.js";
+import { ISSUER, appAudience, consent, follow, manifest, org, person as newPerson, register, setup, tokenRequest, type Env } from "./helpers.js";
 
 const GOVERN_SCOPES = ["openid", "profile", "email", "offline_access", "org:read", "events:publish", "agents:read", "agents:act"];
 const APP_SCOPES = ["openid", "profile", "email", "org:read", "context:read", "context:write", "events:publish"];
@@ -133,7 +133,7 @@ function privateCatalog(env: Env, token: string, params = "app=operate&access=1"
   return gatewayRequest(request, ISSUER, async () => env.app.request(request));
 }
 
-function privateExchange(env: Env, gateway: RegisteredApp, token: string, app = "operate") {
+function privateExchange(env: Env, gateway: RegisteredApp, token: string, app = "operate", binding?: string) {
   const request = new Request(ISSUER + "/oauth2/token", {
     method: "POST",
     headers: {
@@ -142,6 +142,7 @@ function privateExchange(env: Env, gateway: RegisteredApp, token: string, app = 
     },
     body: new URLSearchParams({
       grant_type: TOKEN_EXCHANGE_GRANT, subject_token: token, subject_token_type: ACCESS_TOKEN_TYPE, resource: appAudience(app),
+      ...(binding && { admetos_mcp: binding }),
     }),
   });
   return gatewayRequest(request, ISSUER, async () => env.app.request(request));
@@ -933,6 +934,110 @@ describe("workspace, person and connection MCP permissions", () => {
     }
     env.sqlite.close();
   });
+
+  it("requires live independent approvers on the private binding and withholds their identities from product tokens and audit", async () => {
+    const w = await world();
+    const { env, gateway, acme } = w;
+    const id = "signed";
+    const scopes = ["context:write"];
+    await register(env, {
+      ...manifest({ id, firstParty: true, scopes: APP_SCOPES, agentScopes: scopes }) as object,
+      mcp: { url: "https://signed.example.org/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
+        { name: "save", effect: "write", access: { scopes, principals: ["person", "agent"] } },
+      ] },
+    });
+    await w.seed(id);
+    const admin = await newPerson(env, "reviewer@acme.example");
+    await env.auth.api.addMember({ body: { userId: admin.id, organizationId: acme.id, role: "admin" } });
+    const users = [admin.id, acme.member.id];
+    const { browser } = acme.owner;
+    const response = await browser.post("/mcp-safety", {
+      org: "acme", target: "workspace", revision: "0", step: "review",
+      changePeople: "2", changeAdmins: "1", irreversiblePeople: "3", irreversibleAdmins: "2",
+    });
+    const form = Object.fromEntries([...(await response.text()).matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+      .map(m => [m[1]!, m[2]!]));
+    expect((await browser.post("/mcp-safety", form)).status).toBe(200);
+
+    const definition = await mcpDefinitionDigest({ name: "save", inputSchema: { type: "object" } });
+    const params = { name: "save", arguments: {}, _meta: { [MCP_DEFINITION_META]: definition, [IDEMPOTENCY_META]: "task-1" } };
+    const call = { params, definition, receipt: "test-1" };
+    const verify = await jwks(env);
+    const now = Math.floor(Date.now() / 1000);
+    const baseWitness = { reference: await mcpDigest("deleted"), expiresAt: now + 35, people: users, admins: 1 };
+    const successes = () => env.sqlite.prepare(`select detail from auditLog where target='signed' and action='token.exchanged'
+      and json_extract(detail,'$.purpose')='call' order by seq`).pluck().all().map(r => JSON.parse(r as string));
+    const identity = await personToken(w);
+    for (const token of [identity.token, await agentGatewayToken(w)]) {
+      const witness = { ...baseWitness, reference: await mcpDigest(token === identity.token ? "person" : "agent") };
+      const app = (await aware(w, token, id)).apps[0]!;
+      expect(app.changeApproval).toEqual({ changes: { people: 2, admins: 1 }, irreversible: { people: 3, admins: 2 } });
+      const req = await mcpApprovedChangePermit(app, call, witness);
+      const permit = mcpIssuedPermit(req);
+      const send = (value: unknown) => privateExchange(env, gateway, token, id, typeof value === "string" ? value : JSON.stringify(value));
+      const invalid = async (value: unknown) => {
+        const result = await send(value);
+        expect(result.status).toBe(400);
+        const body = await result.text();
+        expect(body).not.toContain('"access_token"');
+        expect(body).not.toContain(witness.reference);
+        for (const user of users) expect(body).not.toContain(user);
+      };
+      const previous = successes().length;
+      // Confidential client credentials at the public endpoint are insufficient.
+      expect((await exchange(env, gateway, token, id, { admetos_mcp: JSON.stringify(req) })).status).toBe(400);
+      await invalid(permit);
+      await invalid(await mcpPermit({ ...app, changeApproval: undefined }, call));
+      await invalid({ ...req, approval: { ...witness, expiresAt: witness.expiresAt + 1 } });
+      await invalid({ ...req, approval: { ...witness, admins: 0 } });
+      await invalid({ ...req, approval: { ...witness, people: [admin.id, admin.id] } });
+      await invalid(" " + JSON.stringify(req));
+      await invalid('{"approval":null,' + JSON.stringify(req).slice(1));
+      for (const change of [
+        { expiresAt: now }, { expiresAt: now + 90000 }, { people: [...users].reverse() },
+        { people: [admin.id, "usr_missing"] }, { people: [admin.id, "a".repeat(200)] },
+        ...(token === identity.token ? [{ people: [acme.owner.id, admin.id] }] : []),
+      ]) await invalid(await mcpApprovedChangePermit(app, call, { ...witness, ...change }));
+
+      const role = env.sqlite.prepare("update member set role=? where userId=? and organizationId=?");
+      role.run("member", admin.id, acme.id);
+      await invalid(req);
+      role.run("member,ad min", admin.id, acme.id);
+      await invalid(req);
+      role.run("member, admin", admin.id, acme.id);
+      const address = env.sqlite.prepare("update user set emailVerified=? where id=?");
+      address.run(0, acme.member.id);
+      await invalid(req);
+      address.run(1, acme.member.id);
+      env.sqlite.exec(`create temp trigger missing before insert on auditLog when new.action='token.exchanged' begin select raise(ignore); end`);
+      await invalid(req);
+      env.sqlite.exec("drop trigger missing");
+      expect(successes()).toHaveLength(previous);
+
+      const rush = await Promise.all(Array.from({ length: 4 }, () => send(req)));
+      expect(rush.map(r => r.status).sort()).toEqual([200, 400, 400, 400]);
+      await invalid(req);
+      const sent = rush.find(r => r.status === 200)!;
+      const body = await sent.json() as Record<string, unknown>;
+      expect(sent.status, String(body.error)).toBe(200);
+      const { payload } = await jwtVerify(String(body.access_token), verify, { issuer: ISSUER, audience: appAudience(id) });
+      expect(payload.exp).toBe(witness.expiresAt);
+      expect(payload.admetos_mcp).toEqual(permit);
+      expect(payload.scope).toBe("context:write");
+      expect(JSON.stringify(payload)).not.toContain(witness.reference);
+      expect(successes()).toHaveLength(previous + 1);
+      expect(successes().at(-1)).toMatchObject({ approvalPeople: 2, approvalAdmins: 1,
+        approvalReference: witness.reference, authority: req.authority });
+      for (const user of users) expect(JSON.stringify([payload, successes()])).not.toContain(user);
+      role.run("admin", admin.id, acme.id);
+    }
+    const app = (await aware(w, identity.token, id)).apps[0]!;
+    const req = await mcpApprovedChangePermit(app, call, baseWitness);
+    env.sqlite.prepare("delete from member where userId=? and organizationId=?").run(acme.member.id, acme.id);
+    expect((await privateExchange(env, gateway, identity.token, id, JSON.stringify(req))).status).toBe(400);
+    expect(successes()).toHaveLength(2);
+    env.sqlite.close();
+  }, 30_000);
 
   it("signs only the exact eligible read names for both single and grouped exchanges", async () => {
     const { w, env, ids, verify, privateBatch, send } = await batchFixture();

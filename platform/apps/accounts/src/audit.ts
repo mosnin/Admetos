@@ -1,3 +1,4 @@
+import type { McpApprovalWitness } from "@admetos/contracts";
 import { generateRandomString } from "better-auth/crypto";
 import { currentTrace } from "@admetos/sdk/trace";
 import { sql } from "kysely";
@@ -123,9 +124,9 @@ interface Row {
 /** Entries one page shows. */
 export const AUDIT_PAGE_SIZE = 100;
 
-const insertAudit = sql`insert into "auditLog"
-  ("id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")
-  values`;
+const appendAudit = sql`insert into "auditLog"
+  ("id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "ip", "traceId", "detail")`;
+const insertAudit = sql`${appendAudit} values`;
 
 function auditValues(e: AuditInput, at: number, trace: string | null) {
   const id = `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`;
@@ -140,6 +141,34 @@ export class AuditLog {
   /** Append one entry. A security action that cannot be recorded must fail. */
   async record(e: AuditInput): Promise<void> {
     await sql`${insertAudit} ${auditValues(e, Date.now(), currentTrace()?.traceId ?? null)}`.execute(this.db);
+  }
+
+  /** A live confirmation and success event share one D1 write snapshot.
+   * Only the private exchange sees the selected voter ids. Credit a role
+   * from an exact CSV token as in org.strongestRole. Reject multiple rows. */
+  async recordApprovedChange(e: AuditInput, witness: McpApprovalWitness, expiresAt: number): Promise<boolean> {
+    if (!e.organizationId || e.action !== "token.exchanged" || e.outcome !== "success" || !e.target ||
+        e.detail?.purpose !== "call" || expiresAt > witness.expiresAt) return false;
+    // One reference per held call. Reuse the audit's unique index and
+    // 365-day minimum retention, far longer than the maximum 24h hold.
+    const id = "aud_apr_" + witness.reference.slice(7);
+    const at = Date.now();
+    const detail = JSON.stringify({ ...e.detail, approvalReference: witness.reference,
+      approvalPeople: witness.people.length, approvalAdmins: witness.admins });
+    const { rows } = await sql<{ id: string }>`
+      ${appendAudit}
+      select ${id},${at},${e.organizationId},${e.userId ?? null},${e.actorType},${e.actorId},${e.action},
+             ${e.target},${e.outcome},null,${currentTrace()?.traceId ?? null},${detail}
+      where unixepoch()<${expiresAt} and ${at}<${expiresAt * 1000} and not exists (
+        select 1 from json_each(${JSON.stringify(witness.people)}) p where (
+          select count(*)=1 and min(m.eligible and (p.key>=${witness.admins} or m.privileged))
+          from "mcpApprovalMember" m
+          where m."organizationId"=${e.organizationId} and m."userId"=p.value
+        ) is not 1
+      ) on conflict(id) do nothing returning id`.execute(this.db);
+    if (!rows.length) return false;
+    if (rows.length !== 1 || rows[0]!.id !== id) throw Error("Unexpected approval audit result");
+    return true;
   }
 
   /** Migration 0029. One statement reserves a lifetime grant and

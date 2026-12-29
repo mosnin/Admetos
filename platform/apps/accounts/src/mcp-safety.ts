@@ -1,4 +1,4 @@
-import { canonicalJson, compareMcpBoundaries, McpBoundary, McpSafety, mcpSafetyRank } from "@admetos/contracts";
+import { canonicalJson, compareMcpBoundaries, McpBoundary, McpChangeApproval, McpSafety, mcpSafetyRank, relaxesMcpApproval } from "@admetos/contracts";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { fitsEditableBoundary, safetyBoundary, saveBoundary } from "./mcp-boundaries.js";
 import { permissionContext } from "./mcp-permissions.js";
@@ -16,24 +16,47 @@ export async function safetyEditor(db: Db, store: Sql, actor: string, sessionId:
   const selected = await safetyBoundary(store, org.id, actor, option.target, { sessionId, choice });
   if (!selected) return;
   return { actor, sessionId, org, option, selected,
-    room: fitsEditableBoundary(option.target, selected.boundary, false),
-    reviewRoom: fitsEditableBoundary(option.target, selected.boundary) };
+    room: fitsEditableBoundary(option.target, selected.boundary, "pause"),
+    reviewRoom: fitsEditableBoundary(option.target, selected.boundary, "review"),
+    approvalRoom: fitsEditableBoundary(option.target, selected.boundary) };
 }
 export type SafetyEditor = NonNullable<Awaited<ReturnType<typeof safetyEditor>>>;
 
 const reviewSeconds = 300;
+export const approvalFields = ["changePeople", "changeAdmins", "irreversiblePeople", "irreversibleAdmins"] as const;
+
+function approvalRule(value: string) {
+  if (!/^[0-5]{4}$/.test(value)) return;
+  if (value === "0000") return null;
+  const [p, a, q, b] = Array.from(value, Number);
+  const parsed = McpChangeApproval.safeParse({
+    ...(p || a ? { changes: { people: p, admins: a } } : {}),
+    irreversible: { people: q, admins: b },
+  });
+  return parsed.data;
+}
 
 export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secret: string) {
   const step = form.get("step");
-  const control = form.has("changeReview") ? "changeReview" as const : "safety" as const;
-  const value = form.get(control);
-  if (!(control === "changeReview" ? e.reviewRoom : e.room) || !value || (step !== "review" && step !== "apply") ||
+  const control = approvalFields.some(field => form.has(field)) ? "changeApproval" as const :
+    form.has("changeReview") ? "changeReview" as const : "safety" as const;
+  const names = control === "changeApproval" ? approvalFields : [control];
+  const entries = names.map(k => ({ key: k, value: form.get(k) ?? "" }));
+  if (control === "changeApproval" && entries.some(entry => entry.value.length !== 1)) return;
+  const value = entries.map(entry => entry.value).join("");
+  const room = control === "changeApproval" ? e.approvalRoom : control === "changeReview" ? e.reviewRoom : e.room;
+  if (!room || !value || (step !== "review" && step !== "apply") ||
       form.get("org") !== e.org.slug || form.get("target") !== e.option.value ||
       form.get("revision") !== String(e.selected.revision)) return;
-  const { safety: previous, requireChangeReview: prior, ...selection } = e.selected.boundary;
+  const { safety: previous, requireChangeReview: prior, changeApproval: oldApproval, ...selection } = e.selected.boundary;
   let safety = previous;
   let requireChangeReview = prior;
-  if (control === "changeReview") {
+  let changeApproval = oldApproval;
+  if (control === "changeApproval") {
+    const next = approvalRule(value);
+    if (next === undefined || canonicalJson(oldApproval ?? null) === canonicalJson(next)) return;
+    changeApproval = next ?? undefined;
+  } else if (control === "changeReview") {
     if (value !== (prior ? "inherit" : "require")) return;
     requireChangeReview = prior ? undefined : true;
   } else {
@@ -42,24 +65,26 @@ export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secre
     safety = proposed.data;
     if (safety === previous) return;
   }
-  const relax = mcpSafetyRank(safety) > mcpSafetyRank(previous) || (!!prior && !requireChangeReview);
-  const required = ["org", "target", "revision", control, "step"];
+  const relax = mcpSafetyRank(safety) > mcpSafetyRank(previous) || (!!prior && !requireChangeReview) ||
+    relaxesMcpApproval(oldApproval, changeApproval);
+  const required = ["org", "target", "revision", ...names, "step"];
   if (step === "apply") required.push("proof", "until", ...(relax ? ["resume"] : []));
   if (form.size !== required.length || !required.every(k => form.getAll(k).length === 1)) return;
   const now = Math.floor(Date.now() / 1000);
   const until = step === "review" ? now + reviewSeconds : Number(form.get("until"));
   if (!Number.isSafeInteger(until) || until <= now || until > now + reviewSeconds) return;
-  const boundary = McpBoundary.parse({ ...selection, ...(safety && { safety }), ...(requireChangeReview && { requireChangeReview }) });
+  const boundary = McpBoundary.parse({ ...selection, ...(safety && { safety }), ...(requireChangeReview && { requireChangeReview }),
+    ...(changeApproval && { changeApproval }) });
   // Do not publish a guessable digest of a small private selection. The
   // signature also binds the original bytes, identity and exact session.
   const proof = await makeSignature(canonicalJson([
-    "admetos.mcp.safety/v2", control, e.actor, e.sessionId, e.org, e.option.value, e.option.target,
+    "admetos.mcp.safety/v3", control, e.actor, e.sessionId, e.org, e.option.value, e.option.target,
     e.option.label, e.option.via, e.selected.witness, e.selected.revision, e.selected.source, value, until,
   ]), secret);
   if (step === "apply" && (String(until) !== form.get("until") || (relax && form.get("resume") !== "yes") ||
       form.get("proof")!.length !== proof.length || !constantTimeEqual(proof, form.get("proof")!))) return;
   return {
-    step, control, value, relax, boundary, proof, until,
+    step, control, entries, relax, boundary, proof, until,
     comparison: compareMcpBoundaries(e.option.target.kind, e.selected.boundary, boundary),
   };
 }

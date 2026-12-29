@@ -368,6 +368,8 @@ export async function proposeFolder(
 }
 ```
 
+When `review.check.requiresApproval` or a search hit's `requiresApproval` is present, show the people total and the subset who must be admins. For example, `{ people: 2, admins: 1 }` can mean one admin and one member. These are minimums. Missing counts do not waive confirmation or policy. Reject any preview that conflicts with the user's intended action.
+
 Persist the operation key securely before submission. Put `untrustedInput` and `mandate` alongside `arguments` when applicable. Keep credentials out of the proposal. The direct `createGatewayClient` API uses the same methods with an additional `token` on review and submission. Use the same token both times. A managed OAuth session can refresh in place. A copy, another connection, session closure, discard or expiry invalidates the review. Never pass the local object to an agent. A submitted review is spent even on failure.
 
 | Status | Next action |

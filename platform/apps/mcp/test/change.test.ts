@@ -544,3 +544,116 @@ it("requires recorded votes for original obligations even if current policy woul
   expect((await follow()).content[0]?.text).toBe("Saved");
   expect(w.calls).toHaveLength(1);
 });
+
+const two = { people: 2, admins: 1 };
+const higher = { people: 3, admins: 2 };
+const thresholds = () => ({ changes: { ...two }, irreversible: { ...higher } });
+
+async function withMinimum(approval = false) {
+  const w = await fixture({ approval });
+  enforce(w.app);
+  w.app.changeApproval = thresholds();
+  async function hold() {
+    const reply = await w.rpc(await w.prepare());
+    const pending = PendingApproval.parse(reply.structuredContent);
+    const id = pending.approval!.id;
+    const follow = (mode: "execute" | "status" = "execute") => w.rpc({ id, mode }, "admetos_approval");
+    function vote(voter: string, role: string, kind: "person" | "agent" = "person") {
+      return w.approvals.vote(id, { principal: { kind, id: voter, role }, decision: "approve",
+        at: new Date(w.live.now).toISOString() });
+    }
+    return { pending, id, follow, vote };
+  }
+  return { ...w, hold };
+}
+
+it("projects the minima on search, description and preview, including irreversible writes", async () => {
+  const w = await withMinimum();
+  const client = createGatewayClient({
+    url: origin + "/team/all", client: { name: "test", version: "1" },
+    fetch: (url, init) => w.gateway.fetch(new Request(url, init)),
+  });
+  for (const irreversible of [false, true]) {
+    w.declared.irreversible = irreversible;
+    const minimum = irreversible ? higher : two;
+    const route = { requiresChangeReview: true, requiresApproval: minimum };
+    expect((await w.rpc({ name }, "admetos_describe")).structuredContent).toMatchObject(route);
+    expect((await client.search({ query: "save", token: "fixture", signal: AbortSignal.timeout(5000) })).hits).toMatchObject([route]);
+    expect((await w.preview()).requiresApproval).toEqual(minimum);
+  }
+  expect(w.permits.every(p => p.purpose === "list" && !("approval" in p))).toBe(true);
+  expect(w.approvals.opened).toHaveLength(0);
+});
+
+it("escalates a remote allow, credits independent people and hands only one minimal attestation to the issuer", async () => {
+  const w = await withMinimum();
+  const { pending, follow, vote } = await w.hold();
+  expect(pending.reasons.at(-1)?.policy).toBe("admetos.mcp.changeApproval");
+  expect(pending.obligations).toMatchObject([{ count: 2, approvers: ["person"] }, { count: 1, role: "admin" }]);
+  expect(w.approvals.opened[0]?.obligations).toEqual(pending.obligations);
+  expect(vote(w.live.caller.sub, "owner")).toBe("pending");
+  expect(vote("client_reviewed", "admin")).toBe("pending");
+  expect(vote("agent_other", "admin", "agent")).toBe("pending");
+  expect(vote("usr_ordinary", "member")).toBe("pending");
+  expect(vote("usr_ordinary", "member")).toBe("pending");
+  const status = await follow();
+  expect(status.structuredContent?.status).toBe("pending");
+  expect(w.calls).toHaveLength(0);
+  expect(vote("usr_elevated", "owner")).toBe("approved");
+  const responses = await Promise.all(Array.from({ length: 8 }, () => follow()));
+  expect(responses.some(r => r.content[0]?.text === "Saved")).toBe(true);
+  expect(w.calls).toHaveLength(1);
+  const sent = w.permits.filter(p => p.purpose === "call");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ approval: { people: ["usr_elevated", "usr_ordinary"], admins: 1,
+    expiresAt: Date.parse(pending.approval!.expiresAt) / 1000 } });
+  const outward = JSON.stringify([w.calls, w.logs, status, pending, responses, w.requests]);
+  for (const id of ["agent_other", "usr_ordinary", "usr_elevated"]) expect(outward).not.toContain(id);
+});
+
+it("keeps the organization's requirements, declines a fresh denial or a stricter check, and adds no change route", async () => {
+  for (const variant of ["before", "after", "stricter", "same", "additional"] as const) {
+    const w = await withMinimum(variant === "same" || variant === "additional");
+    if (variant === "before") {
+      w.live.decision = "deny";
+      const reply = await w.rpc(await w.prepare());
+      expect(reply?.structuredContent?.status).not.toBe("pending_approval");
+      expect(w.approvals.opened).toHaveLength(0);
+    } else {
+      if (variant === "additional" || variant === "stricter") w.app.changeApproval!.changes = { people: 2, admins: 0 };
+      const { vote, follow, pending } = await w.hold();
+      expect(pending.obligations).toHaveLength(variant === "stricter" ? 1 : 2);
+      expect(vote("usr_ordinary", "member")).toBe("pending");
+      if (variant === "additional") expect(vote("usr_ordinary2", "member")).toBe("pending");
+      expect(vote("usr_last", variant === "stricter" ? "member" : "admin")).toBe("approved");
+      if (variant === "after") w.live.decision = "deny";
+      if (variant === "stricter") w.live.decision = "require_approval";
+      await follow();
+    }
+    const expected = variant === "same" || variant === "additional" ? 1 : 0;
+    expect(w.permits.filter(p => p.purpose === "call")).toHaveLength(expected);
+    expect(w.calls).toHaveLength(expected);
+  }
+});
+
+it("invalidates a preview or hold on either a stronger or a weaker local rule", async () => {
+  for (const transition of ["remove", "higher", "otherRisk"] as const) {
+    for (const stage of ["preview", "hold"] as const) {
+      const w = await withMinimum();
+      const review = await w.prepare();
+      const held = stage === "hold" ? await w.hold() : undefined;
+      if (held) {
+        held.vote("usr_member", "member");
+        expect(held.vote("usr_admin", "admin")).toBe("approved");
+      }
+      if (transition === "remove") delete w.app.changeApproval;
+      else if (transition === "higher") w.app.changeApproval!.changes = higher;
+      else w.app.changeApproval!.irreversible = two;
+      if (held) await held.follow();
+      else expect((await w.rpc(review)).isError).toBe(true);
+      expect(w.policy.requests).toHaveLength(held ? 1 : 0);
+      expect(w.permits.some(p => p.purpose === "call")).toBe(false);
+      expect(w.calls).toHaveLength(0);
+    }
+  }
+});

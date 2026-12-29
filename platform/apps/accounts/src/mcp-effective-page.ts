@@ -1,7 +1,8 @@
 import {
-  MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, federatedToolName, nativeMcpName, returnsCredential,
+  MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, mcpApprovalFor, federatedToolName, nativeMcpName, returnsCredential,
 } from "@admetos/contracts";
 import { graphNames, graphStatus } from "./mcp-graph-labels.js";
+import { approvalCount, approvalLabel } from "./mcp-approval-labels.js";
 import { safetyName } from "./mcp-safety-page.js";
 import type { ConnectionLimits } from "./mcp-effective.js";
 import { esc, page } from "./pages.js";
@@ -21,6 +22,7 @@ function gates(state: ConnectionLimits) {
   const warnings = [
     state.safety && "Active safety limit · " + safetyName(state.safety) + ". Workspace graph access is blocked.",
     state.requireChangeReview && "Changes need a matching preview. Direct actions, credential tools and automatic undo are blocked. Human approval depends on policy.",
+    state.changeApproval && "Minimum independent approvals · " + approvalLabel(state.changeApproval) + ". Other policies may require more.",
     clientBlocked && "Workspace client rules block this connection. A workspace administrator can review the client policy.",
     needsGovern && "This agent needs an active Govern installation with agents:act in this workspace.",
     expired && "A saved limit has expired. It continues to block access until the affected setting changes.",
@@ -43,7 +45,8 @@ function limits(state: ConnectionLimits) {
       const detail = [s.revision ? "Revision " + s.revision : "No saved restriction"];
       if (s.individual) detail.push("Requires individual selection");
       if (s.safety) detail.push("Safety limit · " + safetyName(s.safety));
-      if (s.requireChangeReview) detail.push("Matching preview required");
+      if (s.changeApproval) detail.push(approvalLabel(s.changeApproval));
+      if (s.requireChangeReview || s.changeApproval) detail.push("Matching preview required");
       if (!s.graphTools.length) detail.push("Graph off");
       else if (s.graphTools.length < MCP_GRAPH_TOOLS.length) detail.push("Graph · " + graphNames(s.graphTools));
       if (s.end) detail.push((expired ? "Ended " : "Ends ") + utc(s.end));
@@ -69,6 +72,8 @@ function products(state: ConnectionLimits) {
       if (t.effect === "read" && required.some(s => MCP_MIXED_READ_SCOPES.includes(s))) meta.push("Scope also covers actions");
       if (t.irreversible || t.effect === "external" || t.effect === "destructive") meta.push("Irreversible");
       if (t.areas?.length) meta.push(esc(t.areas.join(" · ")));
+      const minimum = mcpApprovalFor(state.changeApproval, t);
+      if (minimum) meta.push("At least " + approvalCount(minimum));
       if (state.requireChangeReview && t.effect !== "read") meta.push("Submit with admetos_change after a matching preview");
       else if (native && native !== title) meta.push("Native name · " + esc(native));
       return row({ title, metaHtml: meta, valueHtml: stateWord(t.effect, t.effect === "read" ? "neutral" : "warn") });

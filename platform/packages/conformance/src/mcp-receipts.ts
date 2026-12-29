@@ -53,6 +53,7 @@ function counts(b: McpBoundary) {
   const apps = b.mode === "custom" ? b.apps : [];
   return {
     mode: b.mode,
+    ...(b.changeApproval && { changeApproval: b.changeApproval }),
     ...(b.requireChangeReview && { requireChangeReview: true as const }),
     ...(b.safety ? { safety: b.safety, savedGraphReads: mcpGraphSelection({ ...b, safety: undefined }).length } : {}),
     selectedApps: apps.length,

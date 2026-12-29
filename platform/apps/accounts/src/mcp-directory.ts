@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import {
   MCP_CATALOG_PAGE_BYTES, MCP_CATALOG_PAGE_SIZE, MCP_SCOPES, Slug,
-  type McpAccess, type McpProduct,
+  type McpAccess, type McpChangeApproval, type McpProduct,
 } from "@admetos/contracts";
 import { INSTALLATION_STATUS, list, reviewedMcp } from "./installations.js";
 import { checkedRegistrations, registrationJoin, type ProductSlot } from "./mcp-product-slots.js";
@@ -22,6 +22,7 @@ export interface CatalogEntry extends McpProduct {
   /** Exact allowlist. Legacy clients without boundary support receive no restricted apps. */
   restricted?: true;
   requireChangeReview?: true;
+  changeApproval?: McpChangeApproval;
 }
 
 interface Registration {

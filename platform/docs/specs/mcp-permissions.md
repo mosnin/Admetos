@@ -35,11 +35,28 @@ For offline verification, [compare the receipts](#compare-two-saved-revisions). 
 
 ## Require a preview for changes
 
-In **Pause or limit access**, find **How changes are submitted**. Choose **Review requiring a preview**, inspect the target and consequences, then **Apply limit**. Keep client confirmation enabled. An agent can request its own preview. If someone must decide, require a separate approval in Govern.
+In **Pause or limit access**, find **How changes are submitted**. Choose **Review requiring a preview**, inspect the target and consequences, then **Apply limit**. Keep client confirmation enabled. An agent can request its own preview. If someone must decide, [set an independent approval minimum](#independent-approvals) and check the workspace policy in Govern.
 
 With this setting, an eligible change needs a [matching preview](mcp-gateway.md#review-one-change) from the same connection. The gateway blocks direct actions, automatic undo and execution of earlier unreviewed approval requests. Products without complete permissions and tools that issue credentials are excluded. Eligible reads stay available under the existing limits. Graph settings do not change. A credential already issued can finish during its remaining lifetime.
 
 Check **View current access** on a connection to see which levels require review. A workspace, team, personal rule or connection can impose the limit. Ordinary edits preserve it, including during a pause. Fixed read keys already exclude changes. When removing a requirement, inspect the underlying permissions on every page. Select **Review removing the requirement** and explicitly acknowledge the change. A requirement at any other level still applies. Compare saved revisions with independent audit fingerprints. See the [decision record](../adr/0183-mcp-review-limit.md).
+
+## Independent approvals
+
+In Accounts, open **MCP permissions**, choose a workspace, team, your own access or an editable connection, then choose **Pause or limit access**. The **Independent approvals** form sets four counts.
+
+| Example setting | People | Of whom admins | What a qualifying vote set can look like |
+| --- | ---: | ---: | --- |
+| Ordinary writes | 2 | 1 | A member and an admin, or two admins |
+| Irreversible actions | 3 | 2 | Two admins and a third person |
+
+The requester, anyone in the requester's delegation chain and agents cannot count toward these minimums. An owner qualifies as an admin. Each person counts once. Destructive actions, external actions and writes the product marks irreversible use the second row. Keep each number in that row at least as high as the one above it. Use zero in the first row to require independent approvals only for irreversible actions. Use four zeros to remove this extra restriction here.
+
+Choose **Review approval requirements**, check the target, counts and current access, then **Apply limit**. Reducing any count needs acknowledgment even during a pause. The review expires after five minutes. Verify the resulting activity event and save the receipt privately. **View current access** shows the effective minimum for each tool on an individual connection. Current workspace, team, personal and connection requirements combine by taking the largest count in each position. For example, three people with one admin plus two people with two admins requires three people including two admins. Another level may keep the same requirement in force after you lower yours.
+
+While any minimum applies, **all** product changes require a matching preview. This also removes credentials, direct actions, automatic undo and older products with incomplete tool permissions. Reads and workspace graph access retain their own rules. The separate preview setting survives a change to the approval counts. A tool with no extra minimum can still require approval or be refused by policy.
+
+Make sure enough other people can decide before enabling the setting. A personal workspace with a single member cannot satisfy a requirement for another person. A blocked identity, missing private connection, unavailable Govern service, insufficient approvals or changed role can stop the action. There is no emergency bypass. Approval does not fix the record's version or guarantee a provider outcome. See [how it runs](mcp-gateway.md#independent-approval-checks) and [how an operator verifies the deployment](../runbooks/mcp.md#independent-approval-rollout).
 
 ## Workspace roles
 

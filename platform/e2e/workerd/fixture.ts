@@ -1,8 +1,9 @@
 import { issueFixedReads } from "../test/mcp-fixed-read-fixture.js";
 import { createLocalJWKSet, jwtVerify, type JSONWebKeySet } from "jose";
-import { POLICY_AUDIENCE, POLICY_SCOPE } from "@admetos/contracts";
+import { ApprovalOpen, ApprovalOutcome, POLICY_AUDIENCE, POLICY_SCOPE } from "@admetos/contracts";
 import type { Browser, Env } from "@admetos/accounts/test/helpers.js";
 import type { RegisteredApp } from "@admetos/accounts/src/clients.js";
+import { memoryApprovals } from "@admetos/mcp/src/govern.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { start } from "./stack.mjs";
 
@@ -11,14 +12,28 @@ import { start } from "./stack.mjs";
 export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution", rehearsal?: string) {
   const ISSUER = env.config.ISSUER;
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
-  const policy = memoryPolicy();
+  const policy = memoryPolicy(), approvals = memoryApprovals();
+  async function authenticate(token: string) {
+    const { payload } = await jwtVerify(token, jwks, { issuer: ISSUER, audience: POLICY_AUDIENCE });
+    if (payload.scope !== POLICY_SCOPE || payload.client_id !== client.clientId) throw Error("Wrong local policy caller");
+  }
   let available = true;
   const stack = await start({
     bundles, compare, rehearsal, sqlite: env.sqlite, issuer: { BETTER_AUTH_SECRET: env.config.BETTER_AUTH_SECRET },
     gateway: { MCP_CLIENT_ID: client.clientId, MCP_CLIENT_SECRET: client.clientSecret! },
+    async approval(token, action) {
+      await authenticate(token);
+      if (!available) return new Response(null, { status: 503 });
+      if (action.type === "open") return Response.json(await approvals.open(ApprovalOpen.parse(action.request)), { status: 201 });
+      if (action.type === "report") {
+        await approvals.report(action.org, action.handle, ApprovalOutcome.parse(action.request));
+        return new Response(null, { status: 204 });
+      }
+      const state = await approvals.state(action.org, action.handle);
+      return state ? Response.json(state) : new Response(null, { status: 404 });
+    },
     async decide(token, request) {
-      const { payload } = await jwtVerify(token, jwks, { issuer: ISSUER, audience: POLICY_AUDIENCE });
-      if (payload.scope !== POLICY_SCOPE || payload.client_id !== client.clientId) throw Error("Wrong local policy caller");
+      await authenticate(token);
       return available ? policy.decide(request, AbortSignal.timeout(1000)) : undefined;
     },
   });
@@ -44,5 +59,5 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
   function fixedRead(browser: Browser, org: string, readList: string, readGrantLimit?: number, readInputs?: string) {
     return issueFixedReads(org, readList, (path, form) => submit(browser, path, form), readGrantLimit, readInputs);
   }
-  return { ...stack, policy, issue, fixedRead, submit, setPolicyAvailable(value: boolean) { available = value; } };
+  return { ...stack, policy, approvals, issue, fixedRead, submit, setPolicyAvailable(value: boolean) { available = value; } };
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { McpApprovalMinimum } from "./mcp-change-approval.js";
 import { MCP_IDEMPOTENCY_KEY, mcpDigest } from "./mcp-access.js";
 import { MCP_NATIVE_OPERATION_KEY, McpSearchDetails, splitFederatedToolName } from "./mcp.js";
 import { canonicalMcpProductName } from "./mcp-read-check.js";
@@ -79,6 +80,7 @@ export const McpChangeCheck = z.strictObject({
   operation: z.strictObject({ state: z.literal("absent"), retentionDays: z.number().int().positive() }),
   effect: PolicyEffect.exclude(["read"]),
   irreversible: z.boolean(),
+  requiresApproval: McpApprovalMinimum.optional(),
   compensation: z.enum(["manual", "none", "inverse"]),
   environment: ToolPolicyDeclaration.shape.environment,
   target: ToolPolicyDeclaration.shape.target,

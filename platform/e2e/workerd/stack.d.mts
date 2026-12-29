@@ -9,6 +9,8 @@ export declare function start(input: {
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };
   gateway: { MCP_CLIENT_ID: string; MCP_CLIENT_SECRET: string };
+  approval(token: string, action: { type: "open"; request: unknown } | { type: "state"; org: string; handle: string } |
+    { type: "report"; org: string; handle: string; request: unknown }): Promise<Response>;
   decide(token: string, request: PolicyRequest): Promise<PolicyDecision | undefined>;
 }): Promise<{
   db(name: string): Promise<D1Database>;

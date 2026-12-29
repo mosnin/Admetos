@@ -9,13 +9,13 @@
  * with them. No result set, query text or authority is cached.
  */
 
-import type { ToolPolicyDeclaration } from "@admetos/contracts";
+import type { McpChangeApproval, ToolPolicyDeclaration } from "@admetos/contracts";
 
 export interface IndexedTool {
   declaration?: ToolPolicyDeclaration;
   /** The federated name, `<app>_<tool>`. */
   name: string;
-  app: { id: string; name: string; requireChangeReview?: true };
+  app: { id: string; name: string; requireChangeReview?: true; changeApproval?: McpChangeApproval };
   tool: Record<string, unknown> & { name: string };
 }
 

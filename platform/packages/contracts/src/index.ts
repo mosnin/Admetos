@@ -6,6 +6,7 @@ export * from "./realtime.js";
 export * from "./manifest.js";
 export * from "./mcp.js";
 export * from "./mcp-access.js";
+export * from "./mcp-change-approval.js";
 export * from "./mcp-list-selection.js";
 export * from "./mcp-graph.js";
 export * from "./mcp-comparison.js";

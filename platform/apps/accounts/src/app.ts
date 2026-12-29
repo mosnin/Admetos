@@ -18,6 +18,7 @@ import {
   MessagingChannel,
   QuietHours,
   accountsUrn,
+  canonicalJson,
   catalogToolkit,
   isDirectToolkit,
   grantAllowed,
@@ -1902,8 +1903,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const current = await load();
     if (!current) return c.text("No editable setting", 404);
     if (!saved || current.selected.revision !== e.selected.revision + 1 ||
-        current.selected.boundary.safety !== review.boundary.safety ||
-        current.selected.boundary.requireChangeReview !== review.boundary.requireChangeReview) {
+        canonicalJson(current.selected.boundary) !== canonicalJson(review.boundary)) {
       return safetyPage(current, { status: 409, error: "The setting changed. Check the current limit before trying again." });
     }
     return safetyPage(current, { saved: true });
@@ -1930,7 +1930,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (form.getAll("after").length > 1 || form.getAll("app").length > 1) return c.text("Invalid filter", 400);
     const intent = get("intent");
     if (form.has("intent") && !["preview", "save", "read-list", "minimum"].includes(intent)) return c.text("Invalid form action", 400);
-    if (["safety", "requireChangeReview", "changeReview"].some(k => form.has(k))) {
+    if (["safety", "requireChangeReview", "changeReview", "changeApproval", "changePeople",
+         "changeAdmins", "irreversiblePeople", "irreversibleAdmins"].some(k => form.has(k))) {
       return c.text("Use the safety limit review to change this setting.", 400);
     }
     const plan = intent === "read-list";

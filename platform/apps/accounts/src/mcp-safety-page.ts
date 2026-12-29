@@ -1,8 +1,9 @@
-import { MCP_SAFETY, type McpSafety } from "@admetos/contracts";
+import { MCP_SAFETY, type McpApprovalMinimum, type McpSafety } from "@admetos/contracts";
+import { approvalLabel } from "./mcp-approval-labels.js";
 import { comparisonNote } from "./mcp-receipt-page.js";
-import type { SafetyEditor, SafetyReview } from "./mcp-safety.js";
+import { approvalFields, type SafetyEditor, type SafetyReview } from "./mcp-safety.js";
 import { esc, hidden, notice, page } from "./pages.js";
-import { button, callout, panel, view } from "./ui.js";
+import { button, callout, panel, select, view } from "./ui.js";
 
 const levels = {
   paused: ["Paused", "Block all new product and workspace graph access."],
@@ -14,8 +15,21 @@ const levels = {
 export const safetyName = (level?: McpSafety) => levels[level ?? "normal"][0];
 const reviewName = (required?: true) => required ? "Matching preview required" : "No extra requirement here";
 const reviewDetails = "Changes must match a recent preview on this connection. Direct actions, credential tools, automatic undo and older products without complete tool permissions are blocked. Existing read and graph limits stay in force.";
-const reviewWarning = "An agent can request a preview itself. Require a separate approval in Govern if a person must decide.";
+const reviewWarning = "An agent can request a preview itself. Set an approval minimum if a person must decide.";
 export const safetyUrl = (org: string, target: string) => "/mcp-safety?" + new URLSearchParams({ org, target }).toString();
+
+const approvalDetails = "Every change needs a matching preview while any minimum applies. Direct actions, credential tools and automatic undo are blocked. Govern must collect independent approvals before execution. Other policies can require more or deny the action.";
+const approvalCaution = "The requester, anyone they act through and agents cannot count. Owners count as admins. If too few other people qualify or the approval service is unavailable, the action cannot run.";
+
+function counts(title: string, names: readonly string[], minimum?: McpApprovalMinimum) {
+  const input = (id: string, label: string, value = 0) => select({
+    id, label, attrs: `name="${id}" required`,
+    optionsHtml: [0, 1, 2, 3, 4, 5].map(n => `<option value="${n}"${n === value ? " selected" : ""}>${n}</option>`).join(""),
+  });
+  return `<fieldset class="ui-sec"><legend class="ui-sec-h">${title}</legend><div class="ui-form-row ui-pad">
+    ${input(names[0]!, "People", minimum?.people)}${input(names[1]!, "Of whom admins", minimum?.admins)}
+  </div></fieldset>`;
+}
 
 export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; saved?: boolean; error?: string; status?: number } = {}) {
   const { review, saved, error, status } = options;
@@ -28,7 +42,8 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   const current = panel({
     id: "current", label: "Current limit", note: "Revision " + revision,
     bodyHtml: `<div class="ui-pad"><h2>${safetyName(boundary.safety)}</h2>
-    <p>Changes · ${reviewName(boundary.requireChangeReview)}</p>
+    <p>Changes · ${reviewName(boundary.changeApproval ? true : boundary.requireChangeReview)}</p>
+    <p>${approvalLabel(boundary.changeApproval)}${boundary.changeApproval ? ". Approval also requires a matching preview." : ""}</p>
     <p>${esc(configured)}</p><p>Keep all saved choices, including those on other pages. A change applies to new access checks until you change it again. Already signed requests can finish.</p>
     <p>Other limits, deadlines, grants and record permissions still apply. Neither read option permits paid scopes, credentials or older products without explicit tool permissions. Reads can disclose private information.</p></div>`,
   });
@@ -50,22 +65,39 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
     bodyHtml: !e.reviewRoom ? callout("To add a preview requirement, save a smaller selection first.", "warn") :
       `<form method="post" action="/mcp-safety" class="ui-pad">${fields}${hidden("step", "review")}
        ${hidden("changeReview", boundary.requireChangeReview ? "inherit" : "require")}
-       <h2>${reviewName(boundary.requireChangeReview)}</h2>
+       <h2>${boundary.changeApproval ? "Separate preview rule · " : ""}${reviewName(boundary.requireChangeReview)}</h2>
        <p>${reviewDetails}</p><p>${reviewWarning}</p>
+       ${boundary.changeApproval ? "<p>The approval minimum keeps the preview in force regardless of this separate choice.</p>" : ""}
        <p>This choice stays in effect during a pause. Removing it here preserves requirements at other levels.</p>
        ${button(boundary.requireChangeReview ? "Review removing the requirement" : "Review requiring a preview")}</form>`,
   });
+  const approvals = panel({
+    id: "approvals", label: "Independent approvals",
+    bodyHtml: !e.approvalRoom ? callout("Save a smaller selection to set an approval minimum.", "warn") :
+      `<form method="post" action="/mcp-safety">${fields}${hidden("step", "review")}
+        <div class="ui-pad"><h2>${approvalLabel(boundary.changeApproval)}</h2>
+        <p>Set the minimum number of people and how many of them must be admins. Use zero for no extra requirement. Each count for irreversible actions must be at least as high as the count for ordinary writes.</p>
+        <p>Irreversible actions include destructive operations, external actions and writes marked irreversible.</p></div>
+        ${counts("Ordinary writes", approvalFields.slice(0, 2), boundary.changeApproval?.changes)}
+        ${counts("Irreversible actions", approvalFields.slice(2), boundary.changeApproval?.irreversible)}
+        <div class="ui-pad"><p>${approvalDetails}</p><p>${approvalCaution}</p>
+          ${button("Review approval requirements")}</div></form>`,
+  });
   const route = review?.control === "changeReview";
-  const change = review && (route
+  const change = review && (review.control === "changeApproval"
+    ? `<h2>${approvalLabel(review.boundary.changeApproval)}</h2><p>Previously · ${approvalLabel(boundary.changeApproval)}</p>
+       <p>${review.boundary.changeApproval ? approvalDetails : "Other requirements still apply. Removing this minimum can also restore direct actions and automatic undo."}</p>
+       <p>${approvalCaution}</p><p>Safety limit stays at ${safetyName(boundary.safety)}.</p>`
+    : route
     ? `<h2>${reviewName(boundary.requireChangeReview)} → ${reviewName(review.boundary.requireChangeReview)}</h2>
        <p>${review.relax ? "Saved permissions could allow direct actions, credentials and automatic undo. Any other preview requirements still apply." : reviewDetails}</p>
        <p>${reviewWarning}</p><p>Safety limit stays at ${safetyName(boundary.safety)}.</p>`
     : `<h2>${safetyName(boundary.safety)} → ${safetyName(review.boundary.safety)}</h2>
-       <p>${levels[review.boundary.safety ?? "normal"][1]}</p><p>Changes · ${reviewName(boundary.requireChangeReview)}</p>`);
+       <p>${levels[review.boundary.safety ?? "normal"][1]}</p><p>Changes · ${reviewName(boundary.changeApproval ? true : boundary.requireChangeReview)}</p>`);
   const confirm = review && panel({
     id: "confirm", label: "Review change",
     bodyHtml: `<form method="post" class="ui-pad" action="/mcp-safety">${fields}${hidden("step", "apply")}
-      ${hidden("until", String(review.until))}${hidden("proof", review.proof)}${hidden(review.control, review.value)}
+      ${hidden("until", String(review.until))}${hidden("proof", review.proof)}${review.entries.map(field => hidden(field.key, field.value)).join("")}
       ${change}${comparisonNote(review.comparison)}
       ${review.relax ? callout("Saved settings may have changed during the restriction. Check the current choices before restoring access.", "warn") +
         '<label class="ui-choice ui-consent rounded-control"><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
@@ -75,6 +107,6 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   return page(title, view({
     title, answer: e.org.name + " · " + option.label, stack: true,
     back: { href: "/mcp-permissions?" + query, label: "Review saved permissions" },
-    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || choose + changes),
+    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || choose + changes + approvals),
   }), status, { layout: "console", localReview: true });
 }

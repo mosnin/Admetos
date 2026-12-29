@@ -45,7 +45,7 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, sqlite, issuer, gateway, decide, compare, rehearsal }) {
+export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal }) {
   // The optional tree is generated for an isolated target. Treat even
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
@@ -61,11 +61,22 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, compare,
     return new Response(null, { status: 503 });
   };
   const policy = async req => {
-    if (req.method !== "POST" || req.url !== govern + "/api/v2/enforce") return reject();
+    if (!req.url.startsWith(govern + "/api/v2/")) return reject();
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     if (!token) return new Response(null, { status: 401 });
-    const body = await decide(token, await req.json());
-    return body ? Response.json(body) : new Response(null, { status: 503 });
+    if (req.method === "POST" && req.url === govern + "/api/v2/enforce") {
+      const body = await decide(token, await req.json());
+      return body ? Response.json(body) : new Response(null, { status: 503 });
+    }
+    if (req.method === "POST" && req.url === govern + "/api/v2/approvals") {
+      return approval(token, { type: "open", request: await req.json() });
+    }
+    const url = new URL(req.url), org = url.searchParams.get("org");
+    const parts = /^\/api\/v2\/approvals\/(apr_[0-9a-z]{26})(\/outcome)?$/.exec(url.pathname);
+    if (!org || url.searchParams.size !== 1 || !parts) return reject();
+    if (req.method === "GET" && !parts[2]) return approval(token, { type: "state", org, handle: parts[1] });
+    if (req.method === "POST" && parts[2]) return approval(token, { type: "report", org, handle: parts[1], request: await req.json() });
+    return reject();
   };
   // Permit only the fixture issuer's public JWKS. A service binding keeps
   // verification inside workerd even when a product uses standard fetch.

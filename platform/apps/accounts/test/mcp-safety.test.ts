@@ -9,6 +9,26 @@ const path = "/mcp-safety";
 const form = (target: string, revision: number, safety: string) =>
   ({ org: "acme", target, revision: String(revision), step: "review", safety });
 
+const maximum = { changes: { people: 5, admins: 5 }, irreversible: { people: 5, admins: 5 } };
+const minimumForm = (target: string, revision: number, counts: string) => ({
+  org: "acme", target, revision: String(revision), step: "review",
+  changePeople: counts[0]!, changeAdmins: counts[1]!, irreversiblePeople: counts[2]!, irreversibleAdmins: counts[3]!,
+});
+
+async function minimum(browser: Browser, target: string, revision: number, counts: string, relax = false) {
+  const input = minimumForm(target, revision, counts);
+  const res = await browser.post(path, input);
+  const html = await res.text();
+  expect(res.status, html.slice(0, 140)).toBe(200);
+  expect(res.headers.get("cache-control")).toContain("no-store");
+  expect(html).not.toContain("<script");
+  expect(html).toContain("Owners count as admins");
+  const fields = Object.fromEntries([...html.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)].map(m => [m[1]!, m[2]!]));
+  expect(fields).toEqual({ ...input, step: "apply", proof: expect.any(String), until: expect.any(String) });
+  expect(html.includes('name="resume"')).toBe(relax);
+  return fields;
+}
+
 async function route(browser: Browser, target: string, revision: number, changeReview = "require") {
   const input = { org: "acme", target, revision: String(revision), step: "review", changeReview };
   const res = await browser.post(path, input);
@@ -334,7 +354,7 @@ it.each(["workspace", "team"] as const)("can pause an exactly full %s rule with 
     }));
     const boundary = { version: 1, mode: "custom", graph: true, apps } as const;
     const capacity = mcpBoundaryBytes(kind) + extra;
-    let left = capacity - Buffer.byteLength(JSON.stringify({ ...boundary, safety: "paused", requireChangeReview: true }));
+    let left = capacity - Buffer.byteLength(JSON.stringify({ ...boundary, safety: "paused", requireChangeReview: true, changeApproval: maximum }));
     for (const app of apps) app.tools = app.tools.map(name => {
       const used = Math.min(128 - name.length, left);
       left -= used;
@@ -351,23 +371,28 @@ it.each(["workspace", "team"] as const)("can pause an exactly full %s rule with 
   expect((await owner.browser.post(path, await route(owner.browser, choice, 1))).status).toBe(200);
   const { fields } = await preview(owner.browser, choice, 2, "paused");
   expect((await owner.browser.post(path, fields)).status).toBe(200);
+  expect((await owner.browser.post(path, await minimum(owner.browser, choice, 3, "5555"))).status).toBe(200);
   const saved = env.sqlite.prepare("select boundary from mcpBoundary where kind=?").pluck().get(kind) as string;
   expect(Buffer.byteLength(saved)).toBe(mcpBoundaryBytes(kind));
-  expect(JSON.parse(saved)).toEqual({ ...full, safety: "paused", requireChangeReview: true });
-  const release = await preview(owner.browser, choice, 3, "normal");
+  expect(JSON.parse(saved)).toEqual({ ...full, safety: "paused", requireChangeReview: true, changeApproval: maximum });
+  const release = await preview(owner.browser, choice, 4, "normal");
   expect((await owner.browser.post(path, { ...release.fields, resume: "yes" })).status).toBe(200);
   // An older selection that retained room for just the pause can still
   // be paused without silently dropping an app or another control.
-  const oldReserve = Buffer.byteLength(',"requireChangeReview":true');
+  const reserved = Buffer.byteLength(',"changeApproval":' + JSON.stringify(maximum));
+  const oldReserve = reserved + Buffer.byteLength(',"requireChangeReview":true');
   const seed = env.sqlite.prepare("update mcpBoundary set boundary=? where kind=?");
+  seed.run(JSON.stringify(build(reserved)), kind);
+  expect((await owner.browser.post(path, minimumForm(choice, 5, "0010"))).status).toBe(409);
+  expect((await owner.browser.post(path, await route(owner.browser, choice, 5))).status).toBe(200);
   seed.run(JSON.stringify(build(oldReserve)), kind);
-  expect((await owner.browser.post(path, { org: "acme", target: choice, revision: "4", step: "review", changeReview: "require" })).status).toBe(409);
-  expect((await owner.browser.post(path, (await preview(owner.browser, choice, 4, "paused")).fields)).status).toBe(200);
+  expect((await owner.browser.post(path, { org: "acme", target: choice, revision: "6", step: "review", changeReview: "require" })).status).toBe(409);
+  expect((await owner.browser.post(path, (await preview(owner.browser, choice, 6, "paused")).fields)).status).toBe(200);
   expect(Buffer.byteLength(env.sqlite.prepare("select boundary from mcpBoundary where kind=?").pluck().get(kind) as string)).toBe(mcpBoundaryBytes(kind));
   seed.run(JSON.stringify(build(oldReserve + 1)), kind);
   const screen = await owner.browser.fetch(path + "?org=acme&target=" + choice);
   expect(await screen.text()).toContain("This earlier selection uses all available space");
-  expect((await owner.browser.post(path, form(choice, 5, "paused"))).status).toBe(409);
+  expect((await owner.browser.post(path, form(choice, 7, "paused"))).status).toBe(409);
 }, 30_000);
 
 it("requires a separate session-bound change for the preview requirement and any later release", async () => {
@@ -422,4 +447,68 @@ it("requires a separate session-bound change for the preview requirement and any
   expect(audit()).toHaveLength(4);
   expect(audit().at(-1)).toMatchObject({ previousChangeReview: 1, revision: 4, safety: "paused", previousSafety: "paused" });
   expect(audit().at(-1)).not.toHaveProperty("changeReview");
+});
+
+it("commits one approval transition and receipts atomically, preserving choices while paused", async () => {
+  const env = await setup({ passwordHasher: cheapPasswordHasher });
+  const { id, owner: { browser, id: user }, member } = await org(env, "acme");
+  const target = { kind: "workspace" } as const;
+  const db = env.auth.security.db;
+  const saved = () => JSON.parse(env.sqlite.prepare("select boundary from mcpBoundary where kind='workspace'").pluck().get() as string);
+  const audit = () => env.sqlite.prepare("select detail from auditLog where action='mcp_permissions.changed' order by seq")
+    .pluck().all().map(row => JSON.parse(row as string));
+  const base = { version: 1, mode: "inherit" } as const;
+  const changeApproval = { changes: { people: 2, admins: 1 }, irreversible: { people: 3, admins: 2 } };
+  expect(await saveBoundary(db, id, user, target, 0, { ...base, changeApproval })).toBe(false);
+  const max = await minimum(browser, "workspace", 0, "5555");
+  const fields = await minimum(browser, "workspace", 0, "2132");
+  const pause = await preview(browser, "workspace", 0, "paused");
+  expect((await member.browser.post(path, fields)).status).toBe(404);
+  for (const variant of [
+    { ...fields, changeAdmins: "0" }, { ...fields, irreversiblePeople: "4" }, { ...fields, irreversibleAdmins: "1" },
+    { ...fields, proof: max.proof! }, { ...fields, safety: "paused" }, { ...fields, changeReview: "require" },
+    { ...fields, proof: pause.fields.proof! }, { ...fields, resume: "yes" },
+  ]) expect((await browser.post(path, variant)).status).toBe(409);
+  env.sqlite.exec(`create temp trigger missing before insert on auditLog
+    when new.action='mcp_permissions.changed' begin select raise(ignore); end`);
+  expect((await browser.post(path, fields)).status).toBe(503);
+  expect(audit()).toEqual([]);
+  env.sqlite.exec("drop trigger missing");
+  expect((await browser.post(path, fields)).status).toBe(200);
+  expect((await browser.post(path, max)).status).toBe(409);
+  expect(saved()).toEqual({ ...base, changeApproval });
+  expect(audit()).toMatchObject([{ revision: 1, changeApproval, receipt: expect.stringMatching(/^sha256:/) }]);
+  expect(await saveBoundary(db, id, user, target, 1, base)).toBe(false);
+  expect(await saveBoundary(db, id, user, target, 1, { ...base, changeApproval: maximum })).toBe(false);
+  const standard = { org: "acme", target: "workspace", revision: "1", intent: "save", preset: "inherit" };
+  for (const key of ["changeApproval", "changeAdmins", "changePeople", "irreversibleAdmins", "irreversiblePeople"]) {
+    expect((await browser.post("/mcp-permissions", { ...standard, [key]: "0" })).status).toBe(400);
+  }
+  expect((await browser.post("/mcp-permissions", standard)).status).toBe(200);
+  expect(saved()).toEqual({ ...base, changeApproval });
+  const later = await preview(browser, "workspace", 2, "paused");
+  expect((await browser.post(path, later.fields)).status).toBe(200);
+  const mixed = await minimum(browser, "workspace", 3, "0042", true);
+  expect((await browser.post(path, mixed)).status).toBe(409);
+  expect((await browser.post(path, { ...mixed, resume: "yes" })).status).toBe(200);
+  expect(saved()).toEqual({ ...base, safety: "paused", changeApproval: { irreversible: { people: 4, admins: 2 } } });
+  const remove = await minimum(browser, "workspace", 4, "0000", true);
+  expect((await browser.post(path, remove)).status).toBe(409);
+  expect((await browser.post(path, { ...remove, resume: "yes" })).status).toBe(200);
+  expect(saved()).toEqual({ ...base, safety: "paused" });
+  expect(audit()).toHaveLength(5);
+  expect(audit().at(-1)).toMatchObject({ revision: 5, previousChangeApproval: { irreversible: { people: 4, admins: 2 } }, safety: "paused" });
+  expect(audit().at(-1)).not.toHaveProperty("changeApproval");
+});
+
+it("validates all four counts separately and declines incomplete or weaker irreversible requirements", async () => {
+  const env = await setup({ passwordHasher: cheapPasswordHasher });
+  const { owner: { browser } } = await org(env, "acme");
+  const fields = minimumForm("workspace", 0, "2132");
+  for (const bad of [
+    ...["0000", "3311", "2231", "0100", "0001", "0023", "1100", "1.20", "a132", "1161"].map(s => minimumForm("workspace", 0, s)),
+    { ...fields, changePeople: "02", changeAdmins: "" }, { ...fields, changeAdmins: "01" },
+    { ...fields, irreversibleAdmins: "" }, { ...fields, irreversiblePeople: "3 " }, { ...fields, changeApproval: "2132" },
+  ]) expect((await browser.post(path, bad)).status).toBe(409);
+  expect(env.sqlite.prepare("select count(*) from mcpBoundary").pluck().get()).toBe(0);
 });

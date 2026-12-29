@@ -175,6 +175,12 @@
   "resourceTemplatesSupported": true,
   "resources": [
     {
+      "description": "Review and submit one authorized Admetos change, preserve its exact arguments and operation key, and stop safely if authority, input, approval or delivery is uncertain.",
+      "mimeType": "text/markdown",
+      "name": "admetos-change",
+      "uri": "admetos://skills/admetos-change/SKILL.md"
+    },
+    {
       "description": "Read Admetos workspace records, follow links across applications, prepare evidence-backed briefs, or check an agent's fitness history.",
       "mimeType": "text/markdown",
       "name": "admetos-context",
