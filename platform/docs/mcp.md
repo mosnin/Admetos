@@ -284,6 +284,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1670–D1689](adr/0235-mcp-private-directory.md) | When does a smaller private directory save bytes, and what does that cost on Workers? | [Directory protocol](specs/mcp-gateway.md#private-directory-transfer), [rollout](runbooks/mcp.md#private-directory-rollout) and [measurements](testing/mcp-evidence.md#directory-transfer) |
 | [D1690–D1709](adr/0236-mcp-scoped-metadata.md) | Which products can serve reusable descriptions while live tool sets still refresh? | [Gateway](specs/mcp-gateway.md#product-scoped-metadata-reuse), [rollout](runbooks/mcp.md#choose-products-for-metadata-reuse) and [results](testing/mcp-evidence.md#scoped-metadata-reuse) |
 | [D1710–D1724](adr/0237-mcp-signed-capacity.md) | What happens when one product has 500 tools or a workspace has thousands? | [Signed exercises](testing/mcp-evidence.md#signed-catalog-capacity), [limits](specs/mcp-gateway.md#private-catalog-window) and [procedure](specs/mcp-ecosystem.md#rehearse-the-size-of-a-catalog) |
+| [D1725–D1736](adr/0238-mcp-page-work.md) | Can Accounts stop decoding registrations once the page is settled? | [Page rules](specs/mcp-gateway.md#processing-a-directory-block) and [measured tradeoffs](testing/mcp-evidence.md#catalog-page-processing) |
 
 ## Limits that affect a rollout
 

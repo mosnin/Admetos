@@ -160,6 +160,7 @@ const adrs = [
   "docs/adr/0235-mcp-private-directory.md",
   "docs/adr/0236-mcp-scoped-metadata.md",
   "docs/adr/0237-mcp-signed-capacity.md",
+  "docs/adr/0238-mcp-page-work.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -193,7 +194,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1724);
+  assert.ok(decisions.length >= 1736);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -643,5 +644,30 @@ test("replays matched scoped metadata trials and rejects malformed, reordered or
   assert.deepEqual(collectReuseRun(line + done), dataset.runs[0]);
   for (const input of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectReuseRun(input));
+  }
+});
+
+test("replays ordered page work trials and rejects malformed projections, timing or completion", async () => {
+  const { collectPageRun, report } = await import("../../../apps/mcp/bench/page-work.mjs");
+  const raw = read("docs/testing/mcp-page-trials.json");
+  const data = JSON.parse(raw);
+  assert.deepEqual(report(data).map(x => [x.key, x.pairs]), [["full",60],["editor",60],["narrow",60],["small",60]]);
+  for (const mutate of [
+    runs => runs.shift(), runs => runs[0] = runs[2], runs => runs[2].reverse(),
+    runs => runs[1][1].batches[0]++, runs => runs[0][1].opened[1]--, runs => runs[2][3].returned = 0,
+    runs => runs[0][0].extra = "unknown", runs => runs[0][1].trials.pop(),
+    runs => runs[1][0].trials[0][0] = 0, runs => runs[1][0].trials[1][1] = 0,
+    runs => runs[1][0].trials[1][1] = 1.5, runs => runs[1][0].trials[1][2] = 30_000_001,
+  ]) {
+    const invalid = JSON.parse(raw);
+    mutate(invalid.runs);
+    assert.throws(() => report(invalid));
+  }
+  const source = data.runs[0].map(row => "MCP_PAGE_WORK " + JSON.stringify({ ...row,
+    trials: row.trials.map(([order, a, b]) => [order, a / 1000, b / 1000]) })).join("\n");
+  const done = "\n Test Files  1 passed (1)\n      Tests  4 passed (4)\n";
+  assert.deepEqual(collectPageRun(source + done), data.runs[0]);
+  for (const invalid of [source, source + done + done, done + source, source + "\n" + source + done, source + done.replace("4", "5")]) {
+    assert.throws(() => collectPageRun(invalid));
   }
 });

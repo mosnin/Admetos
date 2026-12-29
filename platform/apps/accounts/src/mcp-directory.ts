@@ -119,7 +119,7 @@ async function productBlock(
   store: Sql, org: string, limit: number, after?: string, ids?: readonly string[], reach = sql``,
 ) {
   if (!Number.isInteger(limit) || limit < 1 || limit > BLOCK_SIZE || (ids && ids.length > limit)) throw new Error("Invalid MCP directory block");
-  if (ids && !ids.length) return { products: [], next: undefined };
+  if (ids && !ids.length) return { rows: [], next: undefined };
   const { rows } = await sql<Registration>`
     select ${registrationFields}
     from "appInstallation" i
@@ -130,7 +130,7 @@ async function productBlock(
       ${reach}
     order by i."appId" limit ${limit}`.execute(store);
   return {
-    products: rows.map(row => product(row)).filter(p => p !== undefined),
+    rows,
     next: rows.length === limit ? rows.at(-1)!.appId : undefined,
   };
 }
@@ -140,7 +140,11 @@ export async function productsById(store: Sql, org: string, ids: readonly string
   const products: InstalledProduct[] = [];
   for (let i = 0; i < ids.length; i += BLOCK_SIZE) {
     const block = ids.slice(i, i + BLOCK_SIZE);
-    products.push(...(await productBlock(store, org, block.length, undefined, block)).products);
+    const { rows } = await productBlock(store, org, block.length, undefined, block);
+    for (const row of rows) {
+      const app = product(row);
+      if (app) products.push(app);
+    }
   }
   return products;
 }
@@ -152,7 +156,10 @@ export async function productsFor(store: Sql, org: string, only?: string) {
   let after: string | undefined;
   do {
     const block = await productBlock(store, org, BLOCK_SIZE, after);
-    products.push(...block.products);
+    for (const row of block.rows) {
+      const app = product(row);
+      if (app) products.push(app);
+    }
     after = block.next;
   } while (after !== undefined);
   return products;
@@ -231,12 +238,16 @@ export async function mcpCatalogPage(db: Sql, subject: Subject, access: McpAcces
 
 /** Shared SQL pagination for the gateway and the permission editor. The
  * projection performs live checks before a row or its cursor can be shown.
- * Neither a cursor nor an SQL prefilter can grant anything. */
+ * Neither a cursor nor an SQL prefilter can grant anything. The projection
+ * must act independently on each product and preserve its id. */
 export async function catalogWindow<T extends { id: string; tools: unknown[] }>(
   db: Sql, orgId: string, filter: string[] | undefined, after: string | undefined, size: number,
-  project: (products: InstalledProduct[]) => Promise<T[]>, options: { maxTools?: number; reach?: Reach } = {},
+  project: (products: InstalledProduct[]) => Promise<T[]>,
+  options: { maxTools?: number; reach?: Reach; prefetchTools?: number } = {},
 ) {
   const maxTools = options.maxTools ?? Infinity;
+  // Scheduling hint only. Infinity reproduces whole-block processing.
+  const prefetch = options.prefetchTools ?? maxTools;
   const reach = options.reach ? reachFilter(options.reach) : sql``;
   const apps: T[] = [];
   if (!reach) return { apps, next: undefined };
@@ -250,16 +261,31 @@ export async function catalogWindow<T extends { id: string; tools: unknown[] }>(
     // Chunk the candidate ids as well. A custom boundary can have 256.
     const selected = candidates?.slice(0, limit);
     const block = await productBlock(db, orgId, limit, candidates ? undefined : start, selected, reach);
-    const entries = await project(block.products);
-    for (const app of entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
-      const cost = encoder.encode(JSON.stringify(app)).length + 1;
-      if (cost > MCP_CATALOG_PAGE_BYTES) throw new Error("Oversized MCP registration");
-      if (apps.length >= size || bytes + cost > MCP_CATALOG_PAGE_BYTES || (apps.length > 0 && tools + app.tools.length > maxTools)) {
-        return { apps, next: apps.at(-1)!.id };
+    for (let i = 0; i < block.rows.length;) {
+      // Decode through one possible overflow in this ordered SQL block.
+      // Pins can narrow and checks can remove entire products. Only the
+      // authorized entries below establish a boundary or continuation.
+      const batch: InstalledProduct[] = [];
+      let pending = tools;
+      while (i < block.rows.length) {
+        const app = product(block.rows[i++]!);
+        if (!app) continue;
+        batch.push(app);
+        pending += app.tools.length;
+        if (pending > prefetch) break;
       }
-      apps.push(app);
-      bytes += cost;
-      tools += app.tools.length;
+      if (!batch.length) continue;
+      const entries = await project(batch);
+      for (const app of entries.sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)) {
+        const cost = encoder.encode(JSON.stringify(app)).length + 1;
+        if (cost > MCP_CATALOG_PAGE_BYTES) throw new Error("Oversized MCP registration");
+        if (apps.length >= size || bytes + cost > MCP_CATALOG_PAGE_BYTES || (apps.length > 0 && tools + app.tools.length > maxTools)) {
+          return { apps, next: apps.at(-1)!.id };
+        }
+        apps.push(app);
+        bytes += cost;
+        tools += app.tools.length;
+      }
     }
     if (candidates) {
       candidates = candidates.slice(limit);

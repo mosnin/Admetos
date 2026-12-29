@@ -2597,3 +2597,29 @@ All results are local. This experiment measured real signed listing traffic unde
 - Before the [declaration bound](../specs/mcp-gateway.md#private-catalog-window), the dense shape used two windows, with 8,613 declarations in the first. Six windows now divide it into 1,613, four × 2,000 and 500. A complete cold search rose from 1,226,806 to 1,227,346 JSON bytes and 199,787 to 200,343 compact bytes. The two native pages fell from 2,249,203 to 444,991 JSON bytes and 356,833 to 79,711 compact bytes.
 - A separate dynamic program enumerating valid first cuts found 1, 2, 3 and 6 pages optimal for these ordered shapes, with 1, 18, 3 and 59 optimal partitions respectively. It matched longest-prefix packing on all 87,380 sequences of length one through eight with sizes drawn from 1, 49, 499 and 500. The byte ceiling was nonbinding in this comparison.
 - An early run under concurrent local work reported six unavailable products. Isolated repeats completed. The cause of the first failure was unresolved. This is a functional and transfer exercise. It establishes no production latency, availability or sustained concurrency target.
+
+## Catalog page processing
+
+29 December 2026, Node 24.22.3. Each process used real local Accounts SQL, installed products and a person with `context:read`. The test alternated whole-block and staged projection, discarding four warmup pairs per case and retaining 20 pairs per case in each of three fresh processes. Each comparison required identical response bytes after JSON serialization and equal final cursors. That comparison was outside the timed section. The first three cases used valid metadata with a trailing space so neither treatment could reuse compiled declarations. The small case allowed reuse. The editor case models its 12-product, 1,000-tool limits with the same permission projection as discovery. The test times a first directory page only.
+
+| Products × tools | Opened, whole / staged | Staged faster | Whole p50 / p95 ms | Staged p50 / p95 ms | Median paired saving ms |
+| --- | --- | --- | --- | --- | ---: |
+| 20 × 500 | 20 / 5 | 59 of 60 | 103.914 / 220.433 | 28.168 / 55.959 | 72.758 |
+| 13 × 500, editor limits | 13 / 3 | 59 of 60 | 65.389 / 91.524 | 16.720 / 30.931 | 46.343 |
+| 20 × 500, every fourth visible | 20 / 17 | 37 of 60 | 94.554 / 162.527 | 87.127 / 151.904 | 8.125 |
+| 24 × 32 | 24 / 24 | 26 of 60 | 1.883 / 5.122 | 2.126 / 5.241 | −0.211 |
+
+The sparse case used eight projection batches and its maximum rose from 173.206 to 195.635 ms. With process and order kept separate, the staged p50 won 20 of 24 cells and its p95 won 17. Ten samples per cell make the nearest-rank p95 in those cells equal to the maximum. The pooled table uses all 60 measurements per treatment and shape. Timing variation remains meaningful, particularly on small pages. These observations support [limiting excess work](../adr/0238-mcp-page-work.md) without claiming a general latency bound.
+
+The separate correctness check walks all 128 subsets of seven products with irregular sizes and reduced per-product visibility. It checks both candidate and SQL continuation paths, comparing three processing schedules against a direct page oracle for 768 complete walks.
+
+```sh
+pnpm mcp:bench:pages:report
+for i in 1 2 3
+do
+  pnpm mcp:bench:pages > "pages-$i.log" || exit 1
+done
+pnpm --silent mcp:bench:pages:report pages-1.log pages-2.log pages-3.log > local-pages.json
+```
+
+The no-argument command reports [the recorded observations](mcp-page-trials.json), in integer microseconds. The collector requires all four rows in order, successful test totals, three distinct runs, exact work counters and complete alternating pairs. Rerun on the target storage and workload before choosing performance budgets.

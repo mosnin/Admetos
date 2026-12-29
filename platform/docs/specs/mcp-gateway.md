@@ -256,6 +256,14 @@ For fixed grants each cost vector is nonnegative. Every single grant fits or dis
 
 Each continuation resumes strictly after the last admitted ID. The row itself need no longer exist. Older issuers may return wider pages. Consume the actual continuation and start a new walk on policy changes, rollout or rollback. Moving data has no snapshot guarantee across requests.
 
+### Processing a directory block
+
+Accounts reads a sorted block of candidate installations and current registrations. A directory projection acts on one product at a time and preserves its ID. For pages bounded by tool count, let `L` be that limit and `U` the number of tools confirmed on this page so far. Decode through the first product for which the pending count exceeds `L − U`, or through the end of the block. Project the decoded batch using the current subject and rules. Add admitted rows in order until the first actual overflow, accounting for products, bytes and tools. If necessary, continue with the next unopened row in the block.
+
+This schedule avoids opening later registrations when the answer is already known. Product pin checks and access checks remain necessary on every row that contributes to either the result or the continuation. Raw counts cannot establish a continuation. An expired rule still invalidates the page. For a fixed ordered sequence and independent projections, processing any finite sequence of consecutive batches concatenates to the same ordered authorized sequence. Applying the same prefix rule to that sequence gives identical contents and positions. Under live edits a later request can observe new authority.
+
+The private full and effect views use 2,048 as the count limit. The permission editor, read choices and effective views use their own 1,000-tool limit. The internal `prefetchTools` argument exists for scheduling comparisons. Its value never changes an authorization limit. There is no corresponding host parameter.
+
 ### Directory views
 
 An enterprise gateway with a reviewed route table may send `view=browse` or an exact effect (`read`, `write`, `destructive`, `external`) with `access=1&page=1`. Each view uses the same authority. Browse can cover more products per page. Unknown or repeated view values are rejected on this endpoint.

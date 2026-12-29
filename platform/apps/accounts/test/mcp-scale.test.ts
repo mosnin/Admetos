@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
-import { MCP_CATALOG_PAGE_SIZE, MCP_STATELESS_VERSION, mcpAccess, mcpBinding } from "@admetos/contracts";
+import { MCP_CATALOG_PAGE_SIZE, mcpAccess, mcpBinding } from "@admetos/contracts";
 import { catalogWindow, mcpCatalog, mcpCatalogPage, permitted, productsFor } from "../src/mcp-directory.js";
+import { registerDirectory } from "./mcp-page-fixture.js";
 import type { Subject } from "../src/mcp.js";
 import { installedAppNames, listInstallations } from "../src/installations.js";
 import { ISSUER, org, setup } from "./helpers.js";
@@ -344,27 +345,7 @@ it("bounds private discovery by whole authorized grants before effect projection
       scopes: ["context:read"], clientId: "fixture", exp: 2_000_000_000,
     };
     const counts = [500, 500, 500, 500, 48, 1, 500];
-    const install = env.sqlite.prepare(`insert into "appInstallation"
-      ("id","organizationId","appId","scopes","status","installedBy","createdAt","updatedAt","tools","mcpGrant")
-      values (?,?,?,?,'active',?,?,?,?,?)`);
-    const register = env.sqlite.prepare(`insert into "oauthClient"
-      ("id","clientId","softwareId","applicationType","redirectUris","name","metadata","scopes","disabled")
-      values (?,?,?,'web','[]',?,?,?,0)`);
-    const scopes = JSON.stringify(["context:read"]);
-    for (const [i, count] of counts.entries()) {
-      const id = "notes-" + i;
-      const url = "https://" + id + ".example.org/mcp";
-      const at = Date.now();
-      const tools = Array.from({ length: count }, (_, pos) => ({
-        name: "get_" + pos, effect: "read", output: "untrusted",
-        access: { scopes: ["context:read"], principals: ["person"] },
-      }));
-      const meta = { admetos: { appId: id, firstParty: true, mcpUrl: url,
-        mcpProtocolVersion: MCP_STATELESS_VERSION, mcpTools: tools } };
-      register.run("cl-row-" + i, "cl-" + i, id, "Notes " + i, JSON.stringify(meta), scopes);
-      install.run("ins-" + i, acme.id, id, scopes, acme.owner.id, at, at, JSON.stringify(tools),
-        JSON.stringify({ agents: [], protocolVersion: MCP_STATELESS_VERSION, url, v: 1 }));
-    }
+    registerDirectory(env, acme, counts);
     const full = mcpAccess([]);
     const sizes = (page: Awaited<ReturnType<typeof mcpCatalogPage>>) => page.apps.map(app => app.tools.length);
     const first = await mcpCatalogPage(db, subject, full, undefined, "private");
@@ -388,3 +369,47 @@ it("bounds private discovery by whole authorized grants before effect projection
     expect(sizes(await mcpCatalogPage(db, subject, denied, first.next, "private"))).toEqual([]);
   } finally { env.sqlite.close(); }
 }, 30_000);
+
+it("preserves sparse ordering across SQL, projection and cursor boundaries", async () => {
+  const env = await setup();
+  try {
+    const acme = await org(env, "acme");
+    const counts = [9, 11, 4, 8, 12, 6, 10];
+    registerDirectory(env, acme, counts);
+    const all = counts.map((n, i) => ({ id: "notes-" + i, count: i % 2 ? n : 2 }));
+    const db = env.auth.security.db;
+    const who: Subject = {
+      kind: "person", org: { id: acme.id, name: "Acme", slug: "acme", role: "owner" }, userId: acme.owner.id,
+      scopes: ["context:read"], clientId: "fixture", exp: 2_000_000_000,
+    };
+    const access = mcpAccess([]);
+    let walks = 0;
+    for (let mask = 0; mask < 1 << all.length; mask++) {
+      const visible = all.filter((_, i) => mask & (1 << i));
+      const grant = new Map(visible.map(({ id, count }) => [id, count]));
+      for (const filter of [undefined, all.map(app => app.id)]) {
+        for (const prefetchTools of [0, undefined, Infinity]) {
+          let pos = 0;
+          let after: string | undefined;
+          do {
+            const page = await catalogWindow(db, acme.id, filter, after, 3, async products => {
+              const entries = await permitted(products, who, access);
+              return entries.filter(a => grant.has(a.id)).map(a => ({ id: a.id, tools: a.tools.slice(0, grant.get(a.id)) }));
+            }, { maxTools: 13, prefetchTools });
+            const start = pos;
+            let used = 0;
+            while (pos < visible.length && pos - start < 3 && used + visible[pos]!.count <= 13) {
+              used += visible[pos++]!.count;
+            }
+            expect(page.apps.map(a => [a.id, a.tools.length])).toEqual(visible.slice(start, pos).map(a => [a.id, a.count]));
+            expect(page.next).toBe(pos === visible.length ? undefined : visible[pos - 1]!.id);
+            after = page.next;
+          } while (after);
+          expect(pos).toBe(visible.length);
+          walks++;
+        }
+      }
+    }
+    expect(walks).toBe(768);
+  } finally { env.sqlite.close(); }
+}, 60_000);

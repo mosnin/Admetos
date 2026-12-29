@@ -361,6 +361,7 @@ const areas = new Map([
   ["0235", "Private directory transfer"],
   ["0236", "Product-scoped metadata reuse"],
   ["0237", "Signed catalog capacity"],
+  ["0238", "Catalog page processing"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

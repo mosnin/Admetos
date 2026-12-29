@@ -81,6 +81,8 @@
     "mcp:verify:pool-authority": "MCP_POOL_AUTHORITY=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts -t 'rechecks pooled authority' --reporter=verbose --silent=false",
     "mcp:bench:services": "MCP_COMPOSITION_LOAD=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-services.test.ts -t 'times independent' --reporter=verbose --silent=false",
     "mcp:verify:services": "MCP_SERVICE_MATRIX=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-services.test.ts --reporter=verbose --silent=false",
+    "mcp:bench:pages:report": "node apps/mcp/bench/page-work.mjs",
+    "mcp:bench:pages": "MCP_PAGE_WORK=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-page-work.test.ts --reporter=verbose --silent=false -t 'bounds projection work'",
     "mcp:verify:capacity": "MCP_CAPACITY_CHECK=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-catalog-capacity.test.ts --reporter=verbose --silent=false",
     "mcp:verify:workspace": "MCP_WORKSPACE_CHECK=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-adapters.test.ts -t 'single workspace' --reporter=verbose --silent=false",
     "mcp:verify:worker-starter": "MCP_WORKER_STARTER=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-worker-starter.test.ts --silent=false --reporter=verbose",
