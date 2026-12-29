@@ -1,3 +1,4 @@
+import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/contracts";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { isValidName, MiB } from "../formats";
@@ -23,21 +24,12 @@ export const folders = (p: string) => p.split("/").slice(0, -1);
 export const leaf = (p: string) => p.split("/").at(-1)!;
 export const canonical = (p: string) => p.normalize("NFC").toLowerCase();
 export const pathKey = (p: string) => bytesToHex(sha256(new TextEncoder().encode(canonical(p))));
-const system =
-  /^(?:node_modules|__macosx|thumbs\.db|desktop\.ini|__pycache__|\$recycle\.bin|system volume information|lost\+found|autorun\.inf)$/i;
-const secret = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:\..*)?|credentials(?:\.json)?|secrets?\.env|.*\.(?:pfx|p12|key|pem|kdbx|keystore))$/i;
-const reserved = /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i;
-const launcher =
-  /\.(?:lnk|url|webloc|desktop|app|application|scf|pif|exe|cmd|bat|com|msi|vbs|vbe|ps1|wsf|jar|reg|scr|dll|hta|wsh|crx|dmg|pkg)$/i;
 export const encryptedName = (p: string) =>
   /\.(?:encrypted|locked|enciphered|crypt|lockbit|ryk|wncry|wncryt|pay\d+|ransom)$/i.test(p) ||
   /^(?:how_to_(?:decrypt|recover)|decrypt(?:ion)?_instructions|restore_my_files)(?:\..*)?$/i.test(leaf(p));
 export function excluded(part: string, rules: string[]) {
   return (
-    part.startsWith(".") ||
-    part.startsWith("~$") ||
-    system.test(part) ||
-    secret.test(part) ||
+    privateDeviceName(part) ||
     rules.some((rule) => (rule.startsWith("*.") ? canonical(part).endsWith(rule.slice(1)) : canonical(part) === rule))
   );
 }
@@ -61,16 +53,8 @@ export function pathError(path: string) {
   const parts = path.split("/");
   if (path.length > 1500 || parts.length > limit.depth) return "Path exceeds sync limits";
   for (const part of parts) {
-    if (
-      !isValidName(part) ||
-      part !== part.trim() ||
-      part.endsWith(".") ||
-      new TextEncoder().encode(part).length > 255 ||
-      reserved.test(part) ||
-      /[?*:|"<>\\\u202a-\u202e\u2066-\u2069\u200b\ufeff]/u.test(part)
-    )
-      return "Rename for this computer";
-    if (excluded(part, []) || launcher.test(part)) return "System, private or executable item";
+    if (!isValidName(part) || !portableDeviceName(part)) return "Rename for this computer";
+    if (excluded(part, []) || launcherName(part)) return "System, private or executable item";
   }
   return "";
 }

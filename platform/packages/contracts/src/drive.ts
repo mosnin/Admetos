@@ -830,7 +830,7 @@ export interface FileVersionInfo {
   removable?:boolean;
 }
 
-export interface DriveService {
+export interface DriveService extends Partial<import("./files-desktop.js").DesktopAuthority> {
   /** Private Web binding. Resolve this page against Events as the person before calling command. */
   referenceIndex?(caller:DriveCaller,input:import("./files-linked.js").LinkedCommand):Promise<DriveResult<string[]>>;
   searchablePdf(caller:DriveCaller,bytes:Uint8Array):Promise<DriveResult<Uint8Array>>;

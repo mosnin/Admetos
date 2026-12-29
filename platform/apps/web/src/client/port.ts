@@ -116,6 +116,7 @@ export interface AdmetosClient {
   driveContentUrl(id: string, options?: ContentOptions): string;
   /** A bounded buffer for document readers. Media uses a streaming URL instead. */
   filePush(action?:FilePushAction):Promise<FilePushDevice>;
+  fileDesktop(action?:import("@admetos/contracts").DesktopAction):Promise<import("@admetos/contracts").DesktopStatus>;
   driveScan(actor:FilesActor,bytes:Blob,signal:AbortSignal):Promise<Blob>;
   driveRead(id: string, options: ReadOptions): Promise<ArrayBuffer>;
   /** A user-selected local folder consumes a single pinned version, checked
@@ -242,6 +243,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drivePlanBulk: { status: "live", source: "DriveStore.planBulk" },
   driveContentUrl: { status: "live", source: "DriveStore.content" },
   filePush:{status:"live",source:"Optional Web Push subscription in the signed-in session vault"},
+  fileDesktop:{status:"live",source:"Files desktop connections within the active Admetos session"},
   driveScan: { status:"live",source:"DriveStore.searchablePdf, optional private recognition" },
   driveRead: { status: "live", source: "DriveStore.content" },
   driveStream: { status: "live", source: "DriveStore.content" },

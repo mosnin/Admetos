@@ -72,6 +72,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     },
     driveContentUrl,
     filePush:input=>input?post("/api/drive/file-alerts",input):get("/api/drive/file-alerts"),
+    fileDesktop:input=>input?post("/api/drive/desktop",input):get("/api/drive/desktop"),
     driveScan:async(actor,bytes,signal)=>{
       const response=await fetcher("/api/drive/scans",{method:"POST",credentials:"same-origin",redirect:"manual",headers:{"content-type":"application/pdf","x-files-person":actor.person,"x-files-workspace":actor.workspace},body:bytes,signal});
       if(!response.ok)throw new ClientError(STATUS[response.status]??"unavailable");

@@ -4,6 +4,8 @@
 // the platform with per-audience tokens. The browser holds one sealed, httpOnly cookie naming its vault.
 import { DurableObject } from "cloudflare:workers";
 import { FilePush, type FilePushEnv } from "./file-push";
+import { desktopManage, desktopRequest } from "./file-desktop";
+import { driveCallerOf } from "./shapes";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
@@ -16,6 +18,8 @@ import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, to
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env extends FilePushEnv {
+  /** Emergency switch for new and existing read-only desktop connections. */
+  FILES_DESKTOP?: string;
   ASSETS: Fetcher;
   VAULT: DurableObjectNamespace<SessionVault>;
   ISSUER: string;
@@ -62,6 +66,11 @@ export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const url = new URL(req.url);
     const p = url.pathname;
+    if (p.startsWith("/api/files-desktop/")) {
+      // No path or credential logging, even when a binding is unavailable.
+      return desktopRequest(req,url,env,sid=>vaultFor(env,sid).desktopSession(),readCapped)
+        .catch(()=>new Response(null,{status:503,headers:{"cache-control":"no-store"}}));
+    }
     try {
       if (p === "/auth/login" && req.method === "GET") return await login(req, env, url);
       if (p === "/auth/callback" && req.method === "GET") return await callback(req, env, url);
@@ -187,6 +196,10 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const record = await vault.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
   const p = url.pathname;
+  if (p === "/api/drive/desktop") {
+    return desktopManage(req,url,env,record,()=>vault.desktopSession(),readCapped)
+      .catch(()=>json({error:"unavailable"},503,{"cache-control":"no-store"}));
+  }
   if (p === "/api/drive/file-alerts") {
     if (req.method !== "GET" && req.method !== "POST") return json({error:"not_found"},404);
     if (req.method === "POST" && req.headers.get("origin") !== env.APP_ORIGIN) return json({error:"forbidden"},403);
@@ -540,7 +553,7 @@ async function realtime(env: Env, vault: VaultStub, orgId: string | undefined): 
   return json({ url: typeof body.token === "string" ? ablyBrowserFeed().url(body.token, [channel]) : null });
 }
 
-type VaultStub = Pick<Vault, "session" | "token" | "end" | "create"> & Pick<SessionVault,"fileDevice"|"fileAlertTarget">;
+type VaultStub = Pick<Vault, "session" | "token" | "end" | "create"> & Pick<SessionVault,"fileDevice"|"fileAlertTarget"|"desktopSession">;
 
 function vaultFor(env: Env, sid: string): VaultStub {
   return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as VaultStub;
@@ -576,6 +589,21 @@ export class SessionVault extends DurableObject<Env> {
   }
   session() {
     return this.vault.session();
+  }
+  async desktopSession(): Promise<import("@admetos/contracts").DriveCaller|null> {
+    const session = await this.vault.session();
+    if (!session?.org) return null;
+    const current = driveCallerOf(session);
+    if (!current) return null;
+    const roster = await workspaceMembers(this.env,this,session.org.id);
+    if (roster instanceof Response) {
+      if ([401,403,404].includes(roster.status)) return null;
+      throw new Error("Accounts unavailable");
+    }
+    const member = roster.members.find(row=>row.userId===session.sub);
+    const after = await this.vault.session();
+    if (!member || after?.sid!==session.sid || after.sub!==session.sub || after.org?.id!==session.org.id) return null;
+    return {...current, role: member.role};
   }
   token(resource: string) {
     return this.vault.token(resource);

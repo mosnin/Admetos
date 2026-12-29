@@ -5,6 +5,7 @@ import {localDevice} from "./local-device";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
 import { driveApi } from "../../apps/web/worker/drive";
+import { driveCallerOf } from "../../apps/web/worker/shapes";
 import { seal, sealKey } from "../../apps/web/worker/seal";
 import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/vault";
 
@@ -79,7 +80,7 @@ export default {
         })),
       });
     if (path === "/api/agents") return Response.json([]);
-    if (!path.startsWith("/r/") && path!=="/api/test-only/alerts" && !/^\/api\/(session|drive|requests|collab)(\/|$)/.test(path))
+    if (!path.startsWith("/r/") && path!=="/api/test-only/alerts" && !/^\/api\/(session|drive|requests|collab|files-desktop)(\/|$)/.test(path))
       return Response.json({ error: "pending", waitingOn: "Unrelated test surface" }, { status: 501 });
     if(path.endsWith("/open-with")&&request.headers.get("x-test-viewer")==="notes"&&request.method==="GET"&&person!=="guest"){
       return (await driveApi(request,env.DRIVE,record,url,key,undefined,async(_,type)=>[viewerTool,excerptTool,clipTool].filter(t=>t.types.includes(type)).map(t=>({app:"notes",label:t.label,action:t.id,url:t.url}))))??new Response(null,{status:404});
@@ -105,15 +106,24 @@ export default {
     await vault.create(record);
     const push=request.headers.get("x-files-device")==="local"&&person!=="guest"?localDevice(env,record,vault):undefined;
     if(path==="/api/test-only/alerts")return push?push.check():new Response(null,{status:404});
+    const desktopSession = async (sid:string) => {
+      if (request.headers.get("x-fixture-desktop")==="ended") return null;
+      const user=[record,...["owner","member","other","personal"].map(identity)].find(r=>r.sid===sid||r.sid+"_second"===sid);
+      if(!user) return null;
+      const c=driveCallerOf(user);
+      if(c&&request.headers.get("x-fixture-desktop")==="demoted")c.role="member";
+      return c;
+    };
     const fixture = {
       ...env,...push?.keys,
       APP_ORIGIN: url.origin,
       SESSION_KEY: key,
-      VAULT: { idFromName: (s: string) => s, get: () => push?.vault??vault },
+      VAULT: { idFromName: (s: string) => s, get: (s:string) => Object.assign(push?.vault??vault,{desktopSession:()=>desktopSession(s)}) },
     } as unknown as Env;
     const headers = new Headers(request.headers);
-    headers.delete("cookie");
-    if (person !== "guest")
+    const native = path.startsWith("/api/files-desktop/");
+    if (!native) headers.delete("cookie");
+    if (person !== "guest" && !native)
       headers.set("cookie", SESSION_COOKIE + "=" + (await seal(await sealKey(key), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600)));
     return web.fetch(new Request(request, { headers }), fixture);
   },

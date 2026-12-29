@@ -15,7 +15,7 @@ const choices = Object.entries(scope).map(([v, label]) => (
 ));
 type Duration = 1 | 8 | 24;
 type Change = Exclude<DeviceCommand, { op: "deviceStatus" | "encryptionCheck" }>;
-export default function Devices({ close, refresh }: { close: () => void; refresh: () => void }) {
+export default function Devices({ close, refresh, desktop }: { close: () => void; desktop: () => void; refresh: () => void }) {
   const { viewer } = useShell(),
     client = useClient(),
     { manager } = useOfflineFiles();
@@ -107,6 +107,7 @@ export default function Devices({ close, refresh }: { close: () => void; refresh
         <strong>
           {viewer?.workspace.name} · {viewer?.person.email}
         </strong>
+        <div className="files-devices-row"><p>Read a folder from a computer with WebDAV.</p><Button disabled={busy} onClick={desktop}>Desktop connections</Button></div>
         {error && <p role="alert">{error}</p>}
         {notice && <p role="status">{notice}</p>}
         {busy && !info && <p role="status">Checking access…</p>}

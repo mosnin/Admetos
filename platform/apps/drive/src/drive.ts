@@ -4327,6 +4327,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_account_copy WHERE id IN (SELECT id FROM files_account_copy WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),
+    d.db.prepare("DELETE FROM files_desktop WHERE id IN (SELECT id FROM files_desktop WHERE expires<=? ORDER BY expires LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_position WHERE rowid IN (SELECT rowid FROM files_position WHERE updated_at<=? LIMIT 1000)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_record WHERE id IN (SELECT id FROM files_record WHERE due_at<=? AND (kind='read' OR state<>'completed') LIMIT 100)").bind(now-180*86400000),
   ]);

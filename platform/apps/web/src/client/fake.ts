@@ -542,6 +542,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       return blobUrls.get(key)!;
     },
     filePush:async()=>({available:false}),
+    fileDesktop:async()=>({available:false,allowed:false,enabled:false,manager:false,revision:0,connections:[]}),
     driveScan: async ():Promise<never>=>{throw new ClientError("unavailable")},
     driveStream:async(fid:string,version:string)=>contentOf(fid,version).stream(),
     driveRead: async (fid: string, opts: ReadOptions) => {

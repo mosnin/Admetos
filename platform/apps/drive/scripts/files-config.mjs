@@ -167,6 +167,7 @@ function writeFiles(entries,review) {
       const web = read("web", undefined, true);
       checkService(accounts);
       checkService(web);
+      if (process.env.FILES_DESKTOP === "off") check(web.vars.FILES_DESKTOP === "off","Failed to disable WebDAV in Web");
       check(idPattern.test(one(accounts.d1_databases, "DB")[0]?.database_id), "Failed to resolve the Accounts database");
       check(web.vars.CLIENT_ID !== "REPLACE_WITH_CLIENT_ID" && publicClient.test(web.vars.CLIENT_ID), "Failed to resolve the Web client");
     }
@@ -227,6 +228,7 @@ async function run() {
   if (!preview && client)
     check(publicClient.test(client) && client !== "REPLACE_WITH_CLIENT_ID", "Provide the registered Web client id, never its secret");
   const missing = [];
+  if(!preview&&process.env.FILES_DESKTOP)check(process.env.FILES_DESKTOP==="off","Set FILES_DESKTOP=off to block WebDAV or leave it unset.");
   if(preservationScope())console.log("Preservation scope configured. Verify fixed-term retention and closure terms for the selected organizations.");
   const bindings = inspectors();
   const limit = inspectionLimit(bindings);
@@ -249,7 +251,9 @@ async function run() {
   const entries = [["drive", withLocation(withInspection(substituteDatabase(template("drive"), store, filesId), bindings),store,preview,review)]];
   if (!preview) {
     entries.push(["accounts", substituteDatabase(template("accounts"), "admetos-accounts", accountsId)]);
-    entries.push(["web", template("web").replace(/^CLIENT_ID\s*=\s*"[^"]*"/m, "CLIENT_ID = " + JSON.stringify(client))]);
+    let content = template("web").replace(/^CLIENT_ID\s*=\s*"[^"]*"/m, "CLIENT_ID = " + JSON.stringify(client));
+    if(process.env.FILES_DESKTOP==="off")content=content.replace("[vars]",'[vars]\nFILES_DESKTOP = "off"');
+    entries.push(["web", content]);
   }
   writeFiles(entries,review);
   console.log("Prepared local " + filename + " in " + entries.map(([app]) => "apps/" + app).join(", ") + ". No remote changes.");

@@ -205,6 +205,8 @@ try {
   if(process.env.FILES_TEST_SELECTION==="large")await run(process.execPath,"e2e/files/selection-scale.mjs");
   await run(process.execPath, "e2e/files/navigation.mjs");
   await run(process.execPath, "e2e/files/accessibility.mjs");
+  await run(process.execPath, "e2e/files/desktop.mjs");
+  await run(process.execPath, "e2e/files/desktop-ui.mjs");
   if (env.FILES_TEST_LOAD === "1") await run(process.execPath, "e2e/files/load.mjs");
   if (env.FILES_TEST_SCREEN_READER === "1") await run(process.execPath, "e2e/files/screen-reader.mjs");
   env.FILES_HOST_BUILD = join(state, "files-host");

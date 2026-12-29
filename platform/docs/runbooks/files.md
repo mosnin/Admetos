@@ -32,6 +32,12 @@ Review the [data location inventory and optional EU storage setup](files-locatio
 
 For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_SCANNER_SERVICE` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
 
+## Desktop access
+
+See [computer folders](../specs/files-sync.md) for read-only WebDAV and the separate reviewed sync workflow. Keep native requests on the exact HTTPS app origin. Forward Basic authorization, OPTIONS, PROPFIND, HEAD, GET, Depth, range and conditional headers to Web without caching or rewriting paths. Exclude the entire `/api/files-desktop/*` path, authorization, request bodies and setup responses from request logs, analytics, tracing and error reports. Paths can contain private filenames.
+
+Set `FILES_DESKTOP=off` before preparing a production configuration to disable this route in Web. Leave it unset to permit personal connections and workspace opt-in. Blocking the route suspends reads. Existing credentials may work again until expiry if the route is re-enabled. For permanent revocation, turn desktop access off in the workspace before restoring the route. In staging, test an independent client, scope restrictions, a partial read, workspace revocation and sign-out. Check native client cache and credential removal separately.
+
 ## Private inspection services
 
 Use the name of a private Worker with no public routes for `FILES_SCANNER_SERVICE`. The service receives `POST /scan` with the raw object and `x-files-length`. Return JSON `{"verdict":"clean","bytes":123}` only after reading and scanning all 123 bytes, or `{"verdict":"blocked"}` for a positive result. Incomplete reads, timeouts, scan limits and engine errors must fail closed. The production Worker holds unverified upload-link submissions in quarantine. The requester can retry or discard from Storage. Local test-signature and executable checks alone do not provide production malware detection.

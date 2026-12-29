@@ -4,6 +4,7 @@ import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesCommand, type FilesContext, type VersionAction, type FilesDirectory, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
 import { admetosVerifier, verifyAgentToken } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
+import type { DesktopRequest, DesktopIdentity, DesktopAction, DesktopSetup } from "@admetos/contracts";
 import { flushSpans, tracingFromEnv, type TracingEnv } from "@admetos/sdk/spans";
 import { createLogger, errorFields, inTrace, tracedFetch, withTrace } from "@admetos/sdk/trace";
 import { createApp } from "./app.js";
@@ -176,6 +177,15 @@ export class DriveStore extends WorkerEntrypoint<Env> {
     return driveService(drive, { limiter: limiterFor(this.env) });
   }
   searchablePdf(c:DriveCaller,bytes:Uint8Array){return this.service().searchablePdf(c,bytes);}
+  desktopManage(c: DriveCaller, action: DesktopAction, setup?: DesktopSetup) {
+    return this.service().desktopManage(c,action,setup);
+  }
+  desktopLookup(identity: DesktopIdentity, source: string) {
+    return this.service().desktopLookup(identity,source);
+  }
+  desktopRead(c: DriveCaller, request: DesktopRequest) {
+    return this.service().desktopRead(c,request);
+  }
   referenceIndex(c: DriveCaller,input:import("@admetos/contracts").LinkedCommand){return this.service().referenceIndex!(c,input);}
   command(c:DriveCaller,input:FilesCommand,context?:FilesContext) {return this.service().command(c,input,context);}
   list(c: DriveCaller, at: FilesDirectory) {

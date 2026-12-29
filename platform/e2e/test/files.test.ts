@@ -2,12 +2,18 @@ import { afterEach, expect, it, vi } from "vitest";
 import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup } from "@admetos/accounts/test/helpers.js";
 import { install } from "@admetos/accounts/src/installations.js";
 import webManifest from "../../apps/web/admetos-app.json";
-import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
-import { memoryStorage, Vault } from "../../apps/web/worker/vault";
-import { refresher } from "../../apps/web/worker/oidc";
+import web, { type Env, SessionVault, SESSION_COOKIE } from "../../apps/web/worker/index";
+import { memoryStorage } from "../../apps/web/worker/vault";
 import { world } from "../../apps/drive/test/harness.js";
 
-vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
+vi.mock("cloudflare:workers", () => ({
+  DurableObject: class {
+    constructor(
+      public ctx: unknown,
+      public env: unknown,
+    ) {}
+  },
+}));
 afterEach(() => vi.unstubAllGlobals());
 
 /** Complement the loopback R2 tests with a real Accounts sign-in, app manifest,
@@ -18,8 +24,7 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   const app = await register(accounts, webManifest);
   const product = await register(accounts, manifest({ id: "papers", scopes: ["openid", "org:read", "drive:read", "drive:app"] }));
   const studio = await org(accounts, "studio");
-  const client = { issuer: ISSUER, clientId: app.clientId, clientSecret: app.clientSecret! };
-  const sessions = new Map<string, Vault>();
+  const sessions = new Map<string, SessionVault>();
   const store = world();
   const home = webManifest.homepage;
   const env = {
@@ -32,7 +37,10 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     VAULT: {
       idFromName: (sid: string) => sid,
       get: (sid: string) => {
-        if (!sessions.has(sid)) sessions.set(sid, new Vault(memoryStorage(), refresher(client)));
+        if (!sessions.has(sid)) {
+          const storage = { ...memoryStorage(), deleteAlarm: async () => undefined };
+          sessions.set(sid, new SessionVault({ storage } as unknown as ConstructorParameters<typeof SessionVault>[0], env));
+        }
         return sessions.get(sid);
       },
     },
@@ -121,6 +129,28 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   expect((await store.service.usage({ orgId: studio.id, userId: studio.owner.id, role: "owner", personal: false })).bytes).toBe(6);
   accounts.sqlite.prepare('UPDATE "appInstallation" SET status=? WHERE appId=?').run("removed", product.appId);
   expect((await call(pick, owner, confirm)).status).toBe(403);
+  // Confirm desktop access through the actual session vault and the Accounts
+  // members endpoint. A signed-out browser must end native reads as well.
+  const actor = { workspace: studio.id, person: studio.owner.id };
+  const desktop = "/api/drive/desktop";
+  const root = ((await (await call("/api/drive/folders", owner, { space: "private", name: "Meetings" })).json()) as { id: string }).id;
+  expect((await call("/api/drive/items/" + file.id + "/move", owner, { folder: root })).ok).toBe(true);
+  expect((await call(desktop, owner, { op: "policy", enabled: true, revision: 0, actor })).status).toBe(200);
+  const issued = await call(desktop, owner, { op: "connect", hours: 1, actor, root, label: "Workstation", confirmed: true });
+  expect(issued.status).toBe(200);
+  const { setup: connection } = (await issued.json()) as { setup: { url: string; username: string; password: string } };
+  const native = () =>
+    web.fetch(
+      new Request(connection.url + "minutes.txt", {
+        headers: { authorization: "Basic " + btoa(connection.username + ":" + connection.password) },
+      }),
+      env,
+    );
+  expect(await (await native()).text()).toBe("secret");
+  env.FILES_DESKTOP = "off";
+  expect((await native()).status).toBe(404);
+  delete env.FILES_DESKTOP;
   expect((await call("/auth/logout", owner, {})).status).toBe(303);
   expect((await call(bytes, owner)).status).toBe(401);
+  expect((await native()).status).toBe(401);
 }, 30000);

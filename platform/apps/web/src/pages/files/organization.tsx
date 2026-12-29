@@ -17,6 +17,7 @@ import { appName } from "../../lib/format";
 
 const Preservation=lazy(()=>import("./preservation"));
 const AccountCopies=lazy(()=>import("./account-copies"));
+const Desktop=lazy(()=>import("./desktop"));
 const FolderSync=lazy(()=>import("./sync"));
 const defaultProfile: FilesProfile = {
   settings: { start: "overview", density: "comfortable", rail: true, suggestions: true },
@@ -76,6 +77,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
   const [copySource,accountCopies]=useState<DriveItem|null>();
+  const [desktop,showDesktop]=useState<{root:string;name:string}|null>();
   const [syncRoot,syncFolder]=useState<{root:string;name:string;space:DriveSpaceChoice}>();
   const [selection, select] = useState<Selection>();
   const [details, setDetails] = useState<DriveItem>();
@@ -181,7 +183,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     selection,
     show,
     panel,
-    syncRoot,syncFolder,accountCopies,copySource,
+    desktop,showDesktop,syncRoot,syncFolder,accountCopies,copySource,
     inspect,
     details,
     drawer,
@@ -251,7 +253,7 @@ const shortcuts = [
   ["?", "Keyboard shortcuts"],
 ];
 export function OrganizationDialogs({ current }: { current?: string }) {
-  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands,syncRoot,syncFolder,accountCopies,copySource } = useOrganizer();
+  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands,desktop,showDesktop,syncRoot,syncFolder,accountCopies,copySource } = useOrganizer();
   const close = () => {
     show(undefined);
     editGroup(undefined);
@@ -335,7 +337,8 @@ export function OrganizationDialogs({ current }: { current?: string }) {
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
       {panel==="preservation"&&manager&&!personal&&<Suspense fallback={<p role="status">Loading preservation…</p>}><Preservation close={close} refresh={commands.refresh}/></Suspense>}
-      {panel==="devices"&&<Devices close={close} refresh={commands.refresh}/>}
+      {panel==="devices"&&<Devices close={close} desktop={()=>{close();showDesktop(null)}} refresh={commands.refresh}/>}
+      {desktop!==undefined&&<Suspense fallback={<p role="status">Opening desktop connections…</p>}><Desktop folder={desktop} close={()=>showDesktop(undefined)}/></Suspense>}
       {copySource!==undefined&&<Suspense fallback={<p role="status">Opening account copies…</p>}><AccountCopies file={copySource} close={()=>accountCopies(undefined)} refresh={commands.refresh} devices={()=>{accountCopies(undefined);show("devices")}}/></Suspense>}
       {syncRoot&&<Suspense fallback={<p role="status">Opening folder sync…</p>}><FolderSync {...syncRoot} close={()=>syncFolder(undefined)} refresh={commands.refresh} recover={commands.showRestore}/></Suspense>}
       {panel === "teamRoles"&&!personal&&<TeamRoles close={close} refresh={commands.refresh}/>}

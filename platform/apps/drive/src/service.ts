@@ -1,5 +1,8 @@
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveRequestAt, type DriveResult, type DriveRoomAuthority, type DriveService } from "@admetos/contracts";
 import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
+import type { DesktopAuthority } from "@admetos/contracts";
+import { desktopLookup, manageDesktop } from "./desktop-store.js";
+import { readDesktop } from "./desktop.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import {searchable} from "./capture.js";
@@ -83,7 +86,7 @@ const log = createLogger("drive");
  * the workspace; Drive checks every node against them again. A refusal comes
  * back as a result the page shows, never a throw.
  */
-export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLimits?: RequestLimits } = {}): DriveService & Required<DriveRoomAuthority> {
+export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLimits?: RequestLimits } = {}): DriveService & Required<DriveRoomAuthority> & DesktopAuthority {
   const limiter = opts.limiter ?? memoryLimiter({ now: d.now });
   const requestLimits = opts.requestLimits ?? DEFAULT_REQUEST_LIMITS;
   async function result<T>(work: () => Promise<T>): Promise<DriveResult<T>> {
@@ -106,6 +109,9 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     });
   return {
     searchablePdf:(c,bytes)=>result(()=>searchable(d,person(c),bytes)),
+    desktopManage: (c,action,setup) => result(() => manageDesktop(d,person(c),action,setup)),
+    desktopLookup: (identity,source) => result(() => desktopLookup(d,limiter,identity,source)),
+    desktopRead: (c,request) => result(() => readDesktop(d,person(c),request)),
     referenceIndex:(c,input)=>result(()=>referenceIndex(d,person(c),input)),
     command:(c,input,context)=>result(()=>command(d,person(c),input,context)),
     list: (c, at) => result(async () => {

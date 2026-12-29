@@ -185,6 +185,7 @@ export function Directory(props: Props) {
                   ...(sources.length ? [{ label:"Highlights", onSelect:highlights }] : []),
                   ...(!outside && !folderItem.limited && !denied?.includes("offline") ? [
                     { label:"Sync folder", onSelect:() => org.syncFolder({root:folderItem.id,name:folderItem.name,space:home}) },
+                    ...(!denied?.includes("external")&&!props.choose&&!props.chooseFolder?[{label:"Connect to computer",onSelect:()=>org.showDesktop({root:folderItem.id,name:folderItem.name})}]:[]),
                   ] : []),
                   ...(!denied?.includes("download") ? [{ label:"Download as ZIP", onSelect:() => props.commands.run("download",[folderItem],here) }] : []),
                   { label:"Add to collection", onSelect:() => org.select({action:"collect",items:[folderItem]}) },
