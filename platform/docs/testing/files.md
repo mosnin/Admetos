@@ -1,5 +1,7 @@
 # Testing Files
 
+For the joined Accounts, Web, Files and Collab browser flow, see [Signing in to Files](files-session.md).
+
 For browser, keyboard and accessibility checks, see [Navigating Files](files-navigation.md).
 For concurrency, latency and operation counts see [Files performance](files-performance.md).
 
@@ -24,6 +26,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 
 | Check | Coverage |
 | --- | --- |
+| `e2e/files/signed-session.mjs` | Actual Accounts email-code and password sign-in, Workspace switch, independent browser sessions, private uploads, scanner errors, D1/R2 digests, role changes, Collab, product grants, cold restart and sign-out on the local Worker stack. |
 | `e2e/test/files.test.ts` | In-process Accounts, OAuth, Web session vault, Files, product SDK and Collab on local test stores. Exercises personal and two team contexts, role changes, removal, signed app access, individual revocation, comments, native reads, uninstall and logout. |
 | `e2e/test/files-candor.ts` | Signed app delivery to Candor. With `FILES_APP_BROWSER=1` the built Web UI opens a loopback-only TLS receiver. Chromium sends real cookies and same-origin headers. Checks cancellation, review, submission, original privacy and removal. |
 | `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |
@@ -45,7 +48,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 
 Large-transfer tests extend a short generated WebM recording with an EBML Void element containing random bytes. The client streams the file with a bounded number of parts in flight. The local R2 emulator can read ahead on large objects, so allow additional memory and measure production latency separately.
 
-The local Worker fixture replaces identity, the directory and unrelated products. It accepts test identities only on loopback and is separate from all deployable configs. Virtual HTTPS origins in the browser exercise the opener and picker without sending requests to external products. The Accounts test covers real sign-in and app installation logic separately. These checks do not exercise the live R2 bucket, external event delivery, production metering, licensed shell assets, Cloudflare Images or third-party clients.
+The larger set of feature scenarios runs separately. Its local Worker fixture replaces identity, the directory and unrelated products. It accepts test identities only on loopback and is separate from all deployable configs. Virtual HTTPS origins in the browser exercise the opener and picker without sending requests to external products. The signed-session and Accounts tests cover sign-in and app installation logic. These checks do not exercise the live R2 bucket, external event delivery, production metering, licensed shell assets, Cloudflare Images or third-party clients.
 
 ## Focused and regression tests
 
