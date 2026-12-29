@@ -1,10 +1,10 @@
 import { FilesSettings, type FilesCommand, type FilesLabel, type FilesProfile, type FilesReply } from "@admetos/contracts";
-import { DriveError, actorOf, auditStmt, canRead, placeFor, visibleItem, visiblePage, type Principal, type Drive } from "./drive.js";
+import { DriveError, actorOf, auditStmt, canRead, shortcutDestination, visibleItem, visiblePage, type Principal, type Drive } from "./drive.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
 type Organize = Extract<
   FilesCommand,
-  { op: "profile" | "dismiss" | "collection" | "bookmark" | "shortcuts" | "unlink" | "metadata" | "defineLabel" | "deleteLabel" | "label" }
+  { op: "profile" | "dismiss" | "collection" | "bookmark" | "unlink" | "metadata" | "defineLabel" | "deleteLabel" | "label" }
 >;
 const unavailable = () => new DriveError("not_found", "Item unavailable");
 const id = (prefix: string) => prefix + "_" + crypto.randomUUID().replaceAll("-", "");
@@ -21,12 +21,7 @@ export async function checkCollection(d: Drive, p: Person, where: string) {
 }
 export async function checkLocation(d: Drive, p: Person, where: string) {
   if (where.startsWith("col_")) return checkCollection(d, p, where);
-  if (where.startsWith("fld_")) {
-    if (!(await visibleItem(d, p, where))?.folder) throw unavailable();
-    return;
-  }
-  if (p.personal && where !== "workspace") throw unavailable();
-  if (where.startsWith("team:")) await placeFor(d, p, { kind: "team", teamId: where.slice(5) }, null);
+  await shortcutDestination(d,p,where);
 }
 async function profile(d: Drive, p: Person, value?: FilesSettings): Promise<FilesProfile> {
   const own = [p.orgId, p.userId];
@@ -141,24 +136,6 @@ export async function organize(d: Drive, p: Person, a: Organize): Promise<FilesR
         if (existing?.n !== ids.length) throw new DriveError("too_large", "This location has reached its reference limit");
       }
       return { changed: result.meta.changes };
-    }
-    case "shortcuts": {
-      await checkLocation(d, p, a.location);
-      const rows = await statement(
-        "SELECT id,target_id FROM file_reference WHERE org_id=? AND user_id=? AND location=? ORDER BY created_at DESC,id LIMIT 100",
-      )
-        .bind(...own, a.location)
-        .all<{ id: string; target_id: string }>();
-      const items = await visiblePage(
-        d,
-        p,
-        rows.results.map((r) => r.target_id),
-      );
-      return rows.results.map((r) => {
-        const node = items.get(r.target_id),
-          original = node?.file ?? node?.folder;
-        return { id: r.id, ...(original ? { target: { id: original.id, name: original.name, folder: !!node?.folder } } : {}) };
-      });
     }
     case "unlink": {
       await statement("DELETE FROM file_reference WHERE org_id=? AND user_id=? AND id=?")

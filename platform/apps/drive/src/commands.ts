@@ -1,3 +1,4 @@
+import { handleShortcut } from "./shortcuts.js";
 import { groupStars } from "./selection.js";
 import { recognitionSettings, requestRecognition, recognizedText } from "./recognition.js";
 import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contracts";
@@ -275,6 +276,11 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       const visible=await visiblePage(d,p,[...new Set(recent.results.map(r=>r.target_id))]);
       return {users:[...new Set(recent.results.filter(r=>visible.has(r.target_id)).map(r=>r.grantee_id))].slice(0,8)};
     }
+    case "shortcuts":
+    case "publishShortcut":
+    case "openShortcut":
+    case "changeShortcut":
+      return handleShortcut(d,p,request);
     case "setStars":
       return groupStars(d,p,request.ids,request.starred);
     case "access":

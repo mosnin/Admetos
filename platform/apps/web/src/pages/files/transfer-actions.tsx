@@ -89,6 +89,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
     !sharing || personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
   );
   const people = directory.data?.members.filter((m) => m.id.startsWith("usr_") && !m.invited && m.id !== viewer?.person.id) ?? [];
+  const [folderWide, publish]=useState(false);
   const [member, person] = useState(sharing ? (request.member ?? "") : "");
   const [role, level] = useState<Role>(sharing ? (request.role ?? "viewer") : "viewer");
   const [rows, setRows] = useState<Review[]>();
@@ -117,7 +118,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         if (item.folder === request.to.folder) return { item, reason: "Already here" };
         return { item };
       }
-      if (request.kind === "shortcut") return { item, note: "Personal shortcut" };
+      if (request.kind === "shortcut") return { item, note: folderWide ? "Folder shortcut" : "Personal shortcut" };
       if (item.kind === "folder") {
         const plan = await client.drivePlanCopy(item.id, request.to);
         return {
@@ -145,7 +146,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
     return () => {
       stopped = true;
     };
-  }, [member, role, request]);
+  }, [member, role, request, folderWide]);
   const selected = rows?.filter((r) => !r.reason && !excluded.has(r.item.id)) ?? [];
   const undo: (() => Promise<unknown>)[] = [];
   const close = () => {
@@ -176,7 +177,14 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
           undo.unshift(() => client.driveUnshare(share.id));
           update(true, "Shared · " + roles[role]);
         } else if (request.kind === "shortcut") {
-          const result = await client.files({ op: "bookmark", location: request.to.folder ?? request.to.space, ids: [item.id] });
+          const location = request.to.folder ?? request.to.space;
+          if (folderWide) {
+            const {id} = await client.files({op:"publishShortcut",location,target:item.id,confirm:true});
+            if(id) undo.unshift(()=>client.files({op:"changeShortcut",id,location,revision:0,change:"remove",label:null}));
+            update(!!id,id ? "Added to this folder" : "Already linked");
+            continue;
+          }
+          const result = await client.files({ op: "bookmark", location, ids: [item.id] });
           if (result.changed)
             undo.unshift(() => client.files({ op: "bookmark", location: request.to.folder ?? request.to.space, ids: [item.id], remove: true }));
           update(!!result.changed, result.changed ? "Shortcut added" : "Already linked");
@@ -290,9 +298,12 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         ) : (
           <div>
             <b>Destination · {request.name}</b>
+            {request.kind==="shortcut"&&!personal&&(to?.folder||to?.space!=="private")&&(
+              <label className="files-shortcut-choice"><input type="checkbox" disabled={busy||done} checked={folderWide} onChange={e=>publish(e.currentTarget.checked)}/> Show shortcuts to others in this location</label>
+            )}
             <p>
               {request.kind === "shortcut"
-                ? "Only you see these shortcuts. Access to originals stays unchanged."
+                ? folderWide ? "People can use a shortcut if they already have access to both this location and the original. This does not share the original." : "Only you see these shortcuts. Access to originals stays unchanged."
                 : audience +
                   " " +
                   (request.kind === "copy"

@@ -64,6 +64,10 @@ export interface FilesLabel {
 }
 export interface FileShortcut {
   id: string;
+  label?:string;
+  revision?:number;
+  shared?:true;
+  manage?:boolean;
   target?: { id: string; name: string; folder: boolean };
 }
 export interface FilesProfile {
@@ -128,6 +132,10 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("collection"), id: col.optional(), name: title.nullable() }),
   z.strictObject({ op: z.literal("bookmark"), location: z.union([col, root]), ids: selection, remove: z.boolean().optional() }),
   z.strictObject({ op: z.literal("shortcuts"), location: root }),
+  z.strictObject({ op: z.literal("publishShortcut"),location:root,target:item,confirm:z.literal(true) }),
+  z.strictObject({ op: z.literal("openShortcut"),location:root,id:ref }),
+  z.strictObject({ op: z.literal("changeShortcut"),location:root,id:ref,revision:z.number().int().nonnegative(),
+    change:z.enum(["rename","remove"]),label:title.nullable() }),
   z.strictObject({ op: z.literal("unlink"), id: ref }),
   z.strictObject({ op: z.literal("metadata"), id: item, description: z.string().trim().max(2000).optional() }),
   z.strictObject({ op: z.literal("defineLabel"), name: title.max(60), choices: z.array(title).min(1).max(30) }),
@@ -199,6 +207,9 @@ export interface FilesReplies extends TeamMoveReplies, TrashReplies, DropReplies
   collection: { id: string };
   bookmark: { changed: number };
   shortcuts: FileShortcut[];
+  publishShortcut:{changed:number;id?:string};
+  openShortcut: NonNullable<FileShortcut["target"]>;
+  changeShortcut:null;
   unlink: null;
   metadata: ItemMetadata;
   defineLabel: FilesLabel;

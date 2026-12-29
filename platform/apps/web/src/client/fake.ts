@@ -476,7 +476,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   const tracks=new Map<string,import("@admetos/contracts").CaptionTrack[]>();
   const drafts=new Map<string,import("@admetos/contracts").DraftReplies["readDraft"]>();
   const personalFiles:import("@admetos/contracts").FilesProfile={settings:{start:"overview",density:"comfortable",suggestions:true,rail:true},collections:[],labels:[]};
-  const refs=new Map<string,{id:string;target:string;location:string}>();
+  const refs=new Map<string,{id:string;target:string;location:string;shared?:true;revision?:number;label?:string}>();
   const hiddenHome=new Set<string>();
   const descriptions=new Map<string,string>();
   let filesDisplay: import("@admetos/contracts").FilesDisplay = { layout: "list", sort: "name", ascending: true };
@@ -651,9 +651,29 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         if(c)c.count=[...refs.values()].filter(r=>r.location===c.id).length;
         return {changed:input.ids.length} as never;
       }
+      if(input.op==="publishShortcut"){
+        need(input.target);
+        if([...refs.values()].some(r=>r.shared&&r.location===input.location&&r.target===input.target))return {changed:0} as never;
+        const id="ref_"+crypto.randomUUID().replaceAll("-","");
+        refs.set(id,{id,location:input.location,target:input.target,shared:true});
+        return {id,changed:1} as never;
+      }
+      if(input.op==="changeShortcut"||input.op==="openShortcut"){
+        const r=refs.get(input.id);
+        if(!r||r.location!==input.location)throw new ClientError("not_found");
+        if(input.op==="openShortcut"){
+          const node=need(r.target);
+          if(hidden(node))throw new ClientError("not_found");
+          return {id:node.item.id,name:node.item.name,folder:node.item.kind==="folder"} as never;
+        }
+        if(input.revision!==(r.revision??0))throw new ClientError("conflict");
+        if(input.change==="remove")refs.delete(input.id);
+        else {r.label=input.label??undefined;r.revision=input.revision+1}
+        return null as never;
+      }
       if(input.op==="shortcuts")return [...refs.values()].filter(r=>r.location===input.location).map(r=>{
         const node=nodes.get(r.target);
-        return {id:r.id,target:node&&!hidden(node)?{id:node.item.id,name:node.item.name,folder:node.item.kind==="folder"}:undefined};
+        return {id:r.id,revision:r.revision,shared:r.shared,manage:true,label:node&&!hidden(node)?r.label:undefined,target:node&&!hidden(node)?{id:node.item.id,name:node.item.name,folder:node.item.kind==="folder"}:undefined};
       }) as never;
       if(input.op==="unlink"){refs.delete(input.id);return null as never;}
       if(input.op==="metadata"){

@@ -29,7 +29,8 @@ import { ClipboardBar } from "./transfer-actions";
 import { Quarantine } from "./inspection";
 import { useOrganizer } from "./organization";
 import {LinkedItems,LinkRecord} from "./linked";
-import { Suggestions, Shortcuts } from "./navigation";
+import { Suggestions } from "./navigation";
+import { Shortcuts } from "./shortcuts";
 import { SymbolIcon } from "./symbol";
 import { StorageSummary } from "./storage";
 import {CollectionCheck} from "./source-check";
@@ -273,7 +274,7 @@ export function Directory(props: Props) {
         <LinkedItems key={"linked:" + (at.folder ?? home)} tick={tick} location={at.folder ?? home} changed={props.commands.refresh} />
       )}
       {view === "home" && resource.data && (
-        <Shortcuts key={"shortcuts:" + (at.folder ?? home)} location={at.folder ?? home} open={props.onOpen} />
+        <Shortcuts picker={!!(props.choose||props.chooseFolder)} key={"shortcuts:" + (at.folder ?? home)} location={at.folder ?? home} open={props.onOpen} />
       )}
       {overview && (
         <div className="files-suggest-title files-home-heading">
@@ -556,11 +557,14 @@ function Contents(
       <p>Load the next page to continue browsing.</p>
     </div>
   ) : (
-    <div className="files-empty">
+    <div className="files-empty" data-directory={view==="home"}>
       <div className="files-empty-art" aria-hidden>
         <Folder size={66} variant="solid" />
       </div>
-      <h2 tabIndex={-1}>{data.folder ? "This folder is empty" : heading}</h2>
+      <h2 tabIndex={-1}>
+        {view==="home" && <span className="files-only-links">No files stored here</span>}
+        <span className="files-no-links">{data.folder ? "This folder is empty" : heading}</span>
+      </h2>
       <p>{view === "home" && !canDrop ? "Files added to this folder will appear here." : body}</p>
       {canDrop && usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
       {view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
