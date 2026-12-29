@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "typecheck": "tsc -p .",
+    "pretest": "node ../web/scripts/build-feedback.mjs",
     "test": "vitest run"
   },
   "dependencies": {
