@@ -184,6 +184,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/trash.mjs");
   await run(process.execPath, "e2e/files/format-guide.mjs");
   await run(process.execPath, "e2e/files/offline.mjs");
+  await run(process.execPath, "e2e/files/offline-office.mjs");
   await run(process.execPath, "e2e/files/capture.mjs");
   await run(process.execPath, "e2e/files/approvals.mjs");
   await run(process.execPath, "e2e/files/local-edit.mjs");

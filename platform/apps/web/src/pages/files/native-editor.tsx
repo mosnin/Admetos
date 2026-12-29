@@ -15,6 +15,7 @@ import { useWorkingDraft, DraftStatus } from "./working-drafts";
 
 export type EditorProps = {
   draft: Draft;
+  offline?: import("./offline-edit").OfflineEditing;
   target: UploadTarget;
   review?: Review | undefined;
   onClose: () => void;
@@ -37,7 +38,108 @@ type Props = EditorProps & {
   renderFile: () => Promise<ArrayBuffer>;
   children: (busy: boolean) => ReactNode;
 };
-export function NativeFrame({
+export function NativeFrame(props: Props) {
+  return props.offline ? <OfflineFrame {...props} offline={props.offline} /> : <OnlineFrame {...props} />;
+}
+
+// Keep the private draft and live collaboration hooks out of offline
+// editors. These bytes only leave the tab through a separate review.
+function OfflineFrame({
+  draft,
+  onClose,
+  label,
+  offline,
+  dirty,
+  ready,
+  renderFile,
+  children,
+}: Props & {
+  offline: import("./offline-edit").OfflineEditing;
+}) {
+  const [busy, hold] = useState(false);
+  const [confirm, ask] = useState(false);
+  const [error, fail] = useState("");
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const cancel = () => {
+    if (!busy) dirty ? ask(true) : onClose();
+  };
+  const save = async () => {
+    if (!ready || !dirty || busy) return;
+    hold(true);
+    fail("");
+    try {
+      await offline.queue(await renderFile());
+    } catch (e) {
+      fail(e instanceof Error ? e.message : "Couldn’t queue this draft. Your changes are still open.");
+    } finally {
+      hold(false);
+    }
+  };
+  return (
+    <FilesWindow title={label + " offline · " + draft.name} onClose={cancel} editor>
+      <div className="files-window-head">
+        <Button size="sm" variant="ghost" disabled={busy} onClick={cancel}>
+          Cancel
+        </Button>
+        <h2>{draft.name}</h2>
+        <div className="files-head-actions">
+          <Button size="sm" variant="primary" loading={busy} disabled={!ready || !dirty} onClick={() => void save()}>
+            Queue changes
+          </Button>
+        </div>
+      </div>
+      <div className="files-offline-strip">
+        <span>Offline editor · Only in this tab</span>
+        <span>Review and save to Files after reconnecting.</span>
+      </div>
+      {error && (
+        <p role="alert" className="files-warning">
+          {error}
+        </p>
+      )}
+      <div
+        className="files-edit-body"
+        aria-busy={busy}
+        inert={busy}
+        onKeyDown={(e) => {
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+            e.preventDefault();
+            void save();
+          }
+        }}
+      >
+        {children(busy)}
+      </div>
+      {confirm && (
+        <Modal
+          open
+          title="Leave without queuing changes?"
+          onClose={() => ask(false)}
+          footer={
+            <>
+              <Button onClick={() => ask(false)}>Keep editing</Button>
+              <Button variant="danger" onClick={() => onClose()}>
+                Discard changes
+              </Button>
+            </>
+          }
+        >
+          <p>Any previously queued edits will stay in this tab. These new changes will be lost.</p>
+        </Modal>
+      )}
+    </FilesWindow>
+  );
+}
+
+function OnlineFrame({
   draft,
   target,
   onSaved,

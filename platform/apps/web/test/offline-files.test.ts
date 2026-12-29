@@ -34,10 +34,10 @@ function make() {
   return { manager, client, viewer, acl, detail, advance: (ms: number) => (clock += ms) };
 }
 describe("session offline files", () => {
-  it("expires offline files at the earlier session approval deadline, even while disconnected",async()=>{
-    const {manager,detail,advance}=make();
-    Object.assign(detail,{delivery:{denied:[],approvedUntil:"2026-01-01T00:05:00.000Z"}});
-    await manager.keep(item,nothing);
+  it("expires offline files at the earlier session approval deadline, even while disconnected", async () => {
+    const { manager, detail, advance } = make();
+    Object.assign(detail, { delivery: { denied: [], approvedUntil: "2026-01-01T00:05:00.000Z" } });
+    await manager.keep(item, nothing);
     manager.offline();
     advance(300000);
     await expect(manager.open(item.id)).rejects.toThrow();
@@ -66,6 +66,59 @@ describe("session offline files", () => {
     advance(offlineLimits.expiry);
     manager.expire();
     expect(manager.snapshot().entries).toHaveLength(0);
+  });
+  it("queues structured bytes atomically and protects the original, a newer draft and the storage meter", async () => {
+    const { manager, detail, client, advance } = make();
+    Object.assign(detail.item, { name: "Worksheet.xlsx", mediaType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+    let prepared = false;
+    await manager.keep(detail.item, async (allowed) => {
+      prepared = allowed;
+    });
+    expect(prepared).toBe(true);
+    manager.offline();
+    const rev = () => manager.snapshot().entries[0]!.revision;
+    const first = rev(),
+      edited = Uint8Array.of(0, 128, 250, 255, 4);
+    await manager.draft(item.id, edited.buffer, first);
+    expect(manager.snapshot().bytes).toBe(original.length + edited.length + 2 * 28);
+    expect(await manager.open(item.id)).toEqual(edited.buffer);
+    expect(text(await manager.open(item.id, true))).toBe(original);
+    const expected = rev();
+    expect(expected).not.toBe(first);
+    await expect(manager.draft(item.id, new ArrayBuffer(offlineLimits.office + 1), expected)).rejects.toThrow("limit");
+    await expect(manager.draft(item.id, new ArrayBuffer(1), first)).rejects.toThrow("changed");
+    expect(() => manager.discard(item.id, first)).toThrow();
+    expect(await manager.open(item.id)).toEqual(edited.buffer);
+    expect(client.driveStartUpload).not.toHaveBeenCalled();
+    const responses = await Promise.allSettled([
+      manager.draft(item.id, bytes("one"), expected),
+      manager.draft(item.id, bytes("two"), expected),
+    ]);
+    expect(responses.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    await manager.verify();
+    await expect(manager.publish(item.id, false, 1024, expected)).rejects.toThrow("changed");
+    expect(client.driveStartUpload).not.toHaveBeenCalled();
+    manager.discard(item.id, rev());
+    expect(manager.snapshot().bytes).toBe(original.length + 28);
+    expect(text(await manager.open(item.id))).toBe(original);
+    advance(3600001);
+    await expect(manager.open(item.id)).rejects.toThrow();
+    expect(manager.snapshot().bytes).toBe(0);
+  });
+  it("removes a queued form if policy or retention no longer permits the pinned revision", async () => {
+    for (const denied of ["download", "copy", "offline", "removed"]) {
+      const { manager, client, detail } = make();
+      detail.item.name = "Registration.pdf";
+      await manager.keep(detail.item, nothing);
+      await manager.draft(item.id, Uint8Array.of(1, 0, 2, 255).buffer);
+      if (denied === "removed") {
+        detail.item.versionId = "v2";
+        detail.versions = [{ id: "v2" }];
+      } else Object.assign(detail, { delivery: { denied: [denied] } });
+      await expect(manager.publish(item.id, true, 1024)).rejects.toThrow();
+      expect(manager.snapshot().entries).toHaveLength(0);
+      expect(client.driveStartUpload).not.toHaveBeenCalled();
+    }
   });
   it("drops a revoked copy and locks a transient failure until a successful recheck", async () => {
     const { manager, client } = make();

@@ -12,12 +12,12 @@ import "./structured.css";
 
 type Props = {
   item: DriveItem;
-  personal: boolean;
-  review: Review;
   close: () => void;
-  saved: (item: DriveItem) => void;
   resume: (draft: import("./draft").Draft) => void;
-};
+} & (
+  | { offline?: undefined; personal: boolean; review: Review; saved: (item: DriveItem) => void }
+  | { offline: import("./offline-edit").OfflineEditing; personal?: never; review?: never; saved?: never }
+);
 
 function Control({ field, value, edit, disabled }: { field: PartField; value: string; edit: (s: string) => void; disabled: boolean }) {
   const attrs = { disabled, "aria-label": field.label, "aria-invalid": !validField(field, value), value };
@@ -49,7 +49,8 @@ function Control({ field, value, edit, disabled }: { field: PartField; value: st
         onChange={(e) => edit(e.target.checked ? "1" : "0")}
       />
     );
-  if (field.kind === "number") return <input {...attrs} inputMode="decimal" type="text" maxLength={64} onChange={(e) => edit(e.target.value)} />;
+  if (field.kind === "number")
+    return <input {...attrs} inputMode="decimal" type="text" maxLength={64} onChange={(e) => edit(e.target.value)} />;
   return (
     <textarea
       {...attrs}
@@ -64,7 +65,7 @@ function Control({ field, value, edit, disabled }: { field: PartField; value: st
   );
 }
 
-export default function StructuredEditor({ item, personal, review, close, saved, resume }: Props) {
+export default function StructuredEditor({ item, personal, review, close, saved, resume, offline }: Props) {
   const client = useClient();
   const ext = extension(item.name),
     pdf = ext === "pdf";
@@ -88,11 +89,18 @@ export default function StructuredEditor({ item, personal, review, close, saved,
     life.current = controller;
     const signal = controller.signal;
     let active: FieldModel | undefined;
+    let local: ArrayBuffer | undefined;
     async function initialize() {
-      const bytes = await client.driveRead(item.id, { version: item.versionId, limit: (pdf ? 48 : 24) * MiB, signal });
+      const bytes = offline
+        ? await offline.manager.open(item.id)
+        : await client.driveRead(item.id, { version: item.versionId, limit: (pdf ? 48 : 24) * MiB, signal });
+      if (offline) {
+        if (signal.aborted) new Uint8Array(bytes).fill(0);
+        else local = bytes;
+      }
       signal.throwIfAborted();
       const editor = pdf
-        ? await (await import("./pdf-fields")).pdfFields(bytes, signal)
+        ? await (await import("./pdf-fields")).pdfFields(bytes, signal, offline?.manager)
         : await (await import("./office-edit")).officeFields(bytes, ext, signal);
       if ("native" in editor) {
         if (!signal.aborted) resume({ ...editor.native, item, text: "", name: item.name });
@@ -116,8 +124,9 @@ export default function StructuredEditor({ item, personal, review, close, saved,
     return () => {
       controller.abort();
       active?.close();
+      if (local) new Uint8Array(local).fill(0);
     };
-  }, [client, item.id, item.versionId, ext, pdf]);
+  }, [client, item.id, item.versionId, ext, pdf, offline?.manager, offline?.revision]);
   const term = query.trim().toLocaleLowerCase();
   const filtered = useMemo(
     () =>
@@ -162,6 +171,12 @@ export default function StructuredEditor({ item, personal, review, close, saved,
     fail("");
     let handle: string | undefined;
     try {
+      if (offline) {
+        const bytes = await model.build(changes, signal);
+        signal.throwIfAborted();
+        await offline.queue(bytes);
+        return;
+      }
       const now = await client.driveFile(item.id);
       if (
         now.external ||
@@ -179,7 +194,8 @@ export default function StructuredEditor({ item, personal, review, close, saved,
         : { folder: item.folder ?? null, replace: item.id, baseVersionId: item.versionId };
       const checked = await review(file, target);
       if (!checked) return;
-      if (!copy && (checked.target.replace !== item.id || checked.target.baseVersionId !== item.versionId)) throw new ClientError("conflict");
+      if (!copy && (checked.target.replace !== item.id || checked.target.baseVersionId !== item.versionId))
+        throw new ClientError("conflict");
       signal.throwIfAborted();
       const changed = await uploadFile(client, checked.file, checked.target, {
         onHandle: (h) => {
@@ -189,7 +205,8 @@ export default function StructuredEditor({ item, personal, review, close, saved,
       if (!signal.aborted) saved(changed);
     } catch (e) {
       if (handle) void client.driveAbortUpload(handle).catch(() => undefined);
-      if (e instanceof ClientError && e.code === "conflict" && !copy) {
+      if (offline) fail(e instanceof Error && e.message ? e.message : "Couldn’t queue this draft. Check the fields and try again.");
+      else if (e instanceof ClientError && e.code === "conflict" && !copy) {
         stale(true);
         choose(true);
       } else
@@ -210,14 +227,19 @@ export default function StructuredEditor({ item, personal, review, close, saved,
         </Button>
         <h2>{item.name}</h2>
         <div className="files-head-actions">
-          <Button size="sm" aria-pressed={copy} disabled={busy || conflict} onClick={() => choose(!copy)}>
-            {copy ? "Save as version" : "Make a copy"}
-          </Button>
+          {!offline && (
+            <Button size="sm" aria-pressed={copy} disabled={busy || conflict} onClick={() => choose(!copy)}>
+              {copy ? "Save as version" : "Make a copy"}
+            </Button>
+          )}
           <Button size="sm" variant="primary" disabled={!saveable || busy} onClick={() => void save()}>
-            {busy ? "Saving…" : copy ? "Save copy" : "Save version"}
+            {busy ? "Saving…" : offline ? "Queue changes" : copy ? "Save copy" : "Save version"}
           </Button>
         </div>
       </div>
+      {offline && (
+        <div className="files-offline-strip">Offline editor · Only in this tab. Review and save to Files after reconnecting.</div>
+      )}
       {error && (
         <div role="alert" className="files-warning">
           {error}
@@ -301,14 +323,21 @@ export default function StructuredEditor({ item, personal, review, close, saved,
                       {changes.has(field.id) && (
                         <div className="files-previous">
                           <span>Original · {field.value || "Empty"}</span>
-                          <button type="button" onClick={() => change(field, field.value)} disabled={busy} aria-label={"Undo " + field.label}>
+                          <button
+                            type="button"
+                            onClick={() => change(field, field.value)}
+                            disabled={busy}
+                            aria-label={"Undo " + field.label}
+                          >
                             Undo
                           </button>
                         </div>
                       )}
                       {changes.has(field.id) && !validField(field, value) && (
                         <small role="alert">
-                          {field.kind === "number" ? "Enter a number with at most 15 significant digits." : "Check the text and line breaks."}
+                          {field.kind === "number"
+                            ? "Enter a number with at most 15 significant digits."
+                            : "Check the text and line breaks."}
                         </small>
                       )}
                     </div>

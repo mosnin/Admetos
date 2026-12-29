@@ -7,6 +7,7 @@ import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { format, limits, displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
+import { prepareOffline } from "./offline-edit";
 import OfflineWindow from "./offline-window";
 import "./offline.css";
 
@@ -91,13 +92,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
   const keep = async (item: DriveItem) => {
     fail("");
     try {
-      await manager.keep(item, async () => {
-        const { reader } = format(item);
-        if (reader === "pdf") await (await import("./pdf")).warmPdf(manager);
-        else if (reader === "office") await Promise.all([import("./office"), import("./grid")]);
-        else if (reader === "table") await Promise.all([import("./grid"), import("./table")]);
-        else if (reader === "zip") await Promise.all([import("./archive"), import("./archive-view")]);
-      });
+      await manager.keep(item, (writable) => prepareOffline(manager, item, writable));
       open({});
     } catch (e) {
       fail(
@@ -203,7 +198,8 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
                     <SymbolIcon name="offline" size={28} />
                     <h3>No offline copies</h3>
                     <p>
-                      Open a file’s actions and choose “Make available offline”. Each file can be up to {displayBytes(offlineLimits.single)}.
+                      Open a file’s actions and choose “Make available offline”. Each file can be up to {displayBytes(offlineLimits.single)}
+                      .
                     </p>
                   </div>
                 )}

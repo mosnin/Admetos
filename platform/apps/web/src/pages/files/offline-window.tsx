@@ -4,7 +4,8 @@ import { ClientError } from "../../client/port";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { FilesWindow } from "./window";
-import { displayBytes, format } from "./formats";
+import { OfflineEditor } from "./offline-edit";
+import { displayBytes, format, extension, protectedOffice } from "./formats";
 import { Preview } from "./preview";
 import { incrementalCost, dollars } from "./pricing";
 
@@ -24,6 +25,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
   const { reader } = format(item);
   const [source, ready] = useState<Source>();
   const [edit, change] = useState<string>();
+  const [revision, enter] = useState<number>();
   const [error, fail] = useState("");
   const [discard, ask] = useState(false);
   const [busy, set] = useState(false);
@@ -34,8 +36,8 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
   useEffect(() => {
     let live = true,
       stored: Source | undefined;
-    if (state.locked) return;
     ready(undefined);
+    if (state.locked || revision !== undefined) return;
     void manager
       .open(item.id, original)
       .then((data) => {
@@ -61,7 +63,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
         new Uint8Array(stored.data).fill(0);
       }
     };
-  }, [manager, item.id, reader, item.mediaType, row.hasDraft, original, state.locked]);
+  }, [manager, item.id, reader, item.mediaType, row.revision, revision, original, state.locked]);
   useEffect(() => {
     if (edit === undefined) return;
     const warn = (e: BeforeUnloadEvent) => {
@@ -83,7 +85,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
     fail("");
     try {
       const normalized = source?.text?.includes("\r\n") ? edit.replace(/\r?\n/g, "\r\n") : edit;
-      await manager.draft(item.id, normalized);
+      await manager.draft(item.id, normalized, row.revision);
       change(undefined);
       compare(false);
       close();
@@ -118,7 +120,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
     set(true);
     fail("");
     try {
-      await manager.publish(item.id, confirm.copy, confirm.budget);
+      await manager.publish(item.id, confirm.copy, confirm.budget, row.revision);
       refresh();
       close();
     } catch (e) {
@@ -146,6 +148,19 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
   };
   const editable = row.writable && source?.text !== undefined && source.data.byteLength <= offlineLimits.edit && !original && !state.locked;
   const replaced = row.newer || !row.writable;
+  const ext = extension(item.name);
+  const office =
+    row.writable &&
+    !original &&
+    source &&
+    !state.locked &&
+    reader === "office" &&
+    ["docx", "xlsx", "pptx"].includes(ext) &&
+    source.data.byteLength <= offlineLimits.office &&
+    !protectedOffice(item.name, source.data);
+  const fields = row.writable && !original && !state.locked && reader === "pdf" && ext === "pdf";
+  if (revision !== undefined)
+    return <OfflineEditor manager={manager} state={state} row={row} revision={revision} cancel={() => enter(undefined)} queued={close} />;
   return (
     <FilesWindow title={item.name + " offline"} onClose={exit}>
       <header className="files-window-head">
@@ -162,6 +177,11 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
                 </Button>
               ) : (
                 <>
+                  {office && (
+                    <Button size="sm" onClick={() => enter(row.revision)}>
+                      Edit offline
+                    </Button>
+                  )}
                   {editable && (
                     <Button size="sm" onClick={start}>
                       Edit offline
@@ -246,14 +266,18 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
             ) : reader !== "table" && source.text !== undefined ? (
               <pre className="files-offline-source">{source.text || "Empty file"}</pre>
             ) : ["zip", "pdf", "office", "table"].includes(reader) ? (
-              <Preview item={{ ...item, sizeBytes: source.data.byteLength }} local={{ data: source.data, manager }} />
+              <Preview
+                item={{ ...item, sizeBytes: source.data.byteLength }}
+                local={{ data: source.data, manager }}
+                {...(fields ? { onFill: () => enter(row.revision) } : {})}
+              />
             ) : (
               <p className="files-message">Download the saved bytes to open this format on your device.</p>
             )}
           </div>
         </>
       )}
-      {discard && (
+      {discard && !state.locked && (
         <Modal
           open
           title={changed ? "Leave without queuing changes?" : "Discard queued edits?"}
@@ -264,8 +288,13 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
               <Button
                 variant="primary"
                 onClick={() => {
-                  if (!changed) manager.discard(item.id);
-                  close();
+                  try {
+                    if (!changed) manager.discard(item.id, row.revision);
+                    close();
+                  } catch {
+                    fail("Check the current draft before discarding.");
+                    ask(false);
+                  }
                 }}
               >
                 Discard
@@ -300,7 +329,9 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
             </p>
             <p>
               Up to {displayBytes(confirm.budget)} of {displayBytes(confirm.quota)} used after saving.{" "}
-              {confirm.monthly > 0 ? "Estimated storage cost of " + dollars(confirm.monthly) + " over 30 days." : "Within included storage."}
+              {confirm.monthly > 0
+                ? "Estimated storage cost of " + dollars(confirm.monthly) + " over 30 days."
+                : "Within included storage."}
             </p>
           </div>
         </Modal>

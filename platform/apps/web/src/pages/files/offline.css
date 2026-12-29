@@ -150,3 +150,6 @@
   color: var(--file-brand);
   flex: none;
 }
+
+.files-offline-edit[hidden],
+.files-offline-edit[hidden] dialog[open] { display: none !important; }

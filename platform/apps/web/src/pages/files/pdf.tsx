@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { getDocument, PDFWorker, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
+import { getDocument, GlobalWorkerOptions, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
@@ -9,24 +9,12 @@ import { SymbolIcon } from "./symbol";
 import { PageText, useRecognizedPages } from "./recognized";
 import type { FileRegion } from "@admetos/collab/files";
 import { Zoom } from "./zoom";
-import { canAnnotate, pageAnnotations, readFields } from "./pdf-fields";
+import { canAnnotate, pageAnnotations, readFields, offlinePdfWorker } from "./pdf-fields";
 import { usePosition } from "./position";
 import "./pdf.css";
 
 GlobalWorkerOptions.workerSrc = worker;
-// Prepare the normal same-origin worker while the network is available.
-const offlineWorkers = new WeakMap<import("../../lib/offline-files").OfflineFiles, PDFWorker>();
-export async function warmPdf(manager: import("../../lib/offline-files").OfflineFiles) {
-  const worker = offlineWorkers.get(manager) ?? new PDFWorker();
-  if (!offlineWorkers.has(manager)) {
-    offlineWorkers.set(manager, worker);
-    manager.onClear(() => {
-      worker.destroy();
-      offlineWorkers.delete(manager);
-    });
-  }
-  await worker.promise;
-}
+export { warmPdf } from "./pdf-fields";
 type Doc = PDFDocumentProxy;
 type Mode = "pages" | "outline" | "find";
 const words = async (p: PDFPageProxy) => {
@@ -368,7 +356,7 @@ export default function Pdf({
     let alive = true;
     const task = getDocument({
       data: bytes.slice(0),
-      ...(offline ? { worker: offlineWorkers.get(offline) } : {}),
+      ...(offline ? { worker: offlinePdfWorker(offline) } : {}),
       useWorkerFetch: false,
       useWasm: false,
       maxImageSize: 16000000,

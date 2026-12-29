@@ -1,9 +1,37 @@
-import { AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
+import {
+  PDFWorker,
+  AnnotationMode,
+  getDocument,
+  GlobalWorkerOptions,
+  PermissionFlag,
+  type PDFDocumentProxy,
+  type PDFPageProxy,
+} from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { FieldModel, PartField } from "./structured";
 import { validField } from "./structured";
 
 GlobalWorkerOptions.workerSrc = worker;
+// Prepare the normal same-origin worker while the network is available.
+const offlineWorkers = new WeakMap<import("../../lib/offline-files").OfflineFiles, PDFWorker>();
+export async function warmPdf(manager: import("../../lib/offline-files").OfflineFiles) {
+  const worker = offlineWorkers.get(manager) ?? new PDFWorker();
+  if (!offlineWorkers.has(manager)) {
+    offlineWorkers.set(manager, worker);
+    manager.onClear(() => {
+      worker.destroy();
+      offlineWorkers.delete(manager);
+    });
+  }
+  await worker.promise;
+}
+
+export function offlinePdfWorker(manager: import("../../lib/offline-files").OfflineFiles) {
+  const prepared = offlineWorkers.get(manager);
+  if (!prepared || prepared.destroyed) throw new Error("Prepare the PDF again while connected.");
+  return prepared;
+}
+
 // A PDF can store a field value without drawing it into an appearance
 // stream. Ask PDF.js to paint visible plain text widgets in that case.
 // These display documents are separate from every save transaction.
@@ -35,9 +63,10 @@ export async function pageAnnotations(pdf: PDFDocumentProxy, page: PDFPageProxy)
   }
   return AnnotationMode.ENABLE;
 }
-export function openPdf(input: ArrayBuffer) {
+export function openPdf(input: ArrayBuffer, offline?: import("../../lib/offline-files").OfflineFiles) {
   return getDocument({
     data: input.slice(0),
+    ...(offline ? { worker: offlinePdfWorker(offline) } : {}),
     useWorkerFetch: false,
     useWasm: false,
     maxImageSize: 16000000,
@@ -113,8 +142,12 @@ export async function readFields(pdf: PDFDocumentProxy): Promise<PartField[]> {
 }
 /** Only fill standard PDF.js fields. Check the saved copy can be read back
  * before handing any bytes to the ordinary Files upload workflow. */
-export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promise<FieldModel> {
-  const task = openPdf(bytes);
+export async function pdfFields(
+  bytes: ArrayBuffer,
+  signal: AbortSignal,
+  offline?: import("../../lib/offline-files").OfflineFiles,
+): Promise<FieldModel> {
+  const task = openPdf(bytes, offline);
   const close = () => {
     void task.destroy().catch(() => undefined);
   };
@@ -134,7 +167,7 @@ export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promis
       "Fill simple text fields, checkboxes and single choices. Some fields may be unavailable. Files does not run form scripts or submit your answers. Check the result in the saved PDF.",
     async build(changes, stop) {
       stop.throwIfAborted();
-      const target = openPdf(bytes);
+      const target = openPdf(bytes, offline);
       try {
         const doc = await target.promise;
         for (const [id, value] of changes) {
@@ -144,7 +177,7 @@ export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promis
         }
         const output = await doc.saveDocument();
         stop.throwIfAborted();
-        const check = openPdf(output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength));
+        const check = openPdf(output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength), offline);
         try {
           const saved = await readFields(await check.promise);
           for (const [id, value] of changes) if (saved.find((f) => f.id === id)?.value !== value) throw new Error();

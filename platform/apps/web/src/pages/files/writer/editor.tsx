@@ -229,7 +229,7 @@ function Compose(props: EditorProps & { start: Doc }) {
             {bar("Numbered list", "1.", () => run(list("ordered_list")))}
             <i />
             {bar("Insert link", <SymbolIcon name="link" size={17} />, () => add("link"), textStyle("link"))}
-            {bar(
+            {!props.offline && bar(
               "Link to a file",
               <>
                 <SymbolIcon name="folder" size={15} />

@@ -6,7 +6,7 @@ import { Button } from "../../../components/ui";
 import { NativeFrame, InvalidSource, type EditorProps } from "../native-editor";
 import { columnLabel, delimitedText, readDelimited } from "../table";
 import { SidePanel, Plot, type Panel } from "./analysis";
-import { LocalEngine } from "./engine";
+import { LocalEngine, offlineEngine } from "./engine";
 import { output } from "./xlsx";
 import {
   parseBook,
@@ -67,7 +67,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
     [retry, tick] = useState(0);
   const [filter, query] = useState(""),
     [find, search] = useState(false);
-  const [engine] = useState(() => new LocalEngine());
+  const [engine] = useState(() => props.offline ? offlineEngine(props.offline.manager) : new LocalEngine());
   const [answer, show] = useState<{ book: Book; view: View }>();
   const [history, stack] = useState<{ past: Book[]; future: Book[] }>({ past: [], future: [] });
   const last = useRef({ key: "", time: 0 });
@@ -84,7 +84,10 @@ function WorkbookView(props: EditorProps & { start: Book }) {
   const dirty = props.start !== book || !!props.draft.imported;
   const ready = current && !failure && !bad.length;
   const serialize = useCallback(() => JSON.stringify(book), [book]);
-  useEffect(() => () => engine.stop(), [engine]);
+  const offline = !!props.offline;
+  useEffect(() => () => {
+    if (!offline) engine.stop();
+  }, [engine, offline]);
   useEffect(() => {
     let live = true;
     fail("");
