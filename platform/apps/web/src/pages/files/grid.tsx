@@ -137,7 +137,7 @@ export function SheetGrid({
           </select>
         )}
         <span className="tabular">
-          {rows.length.toLocaleString()} rows × {columns.toLocaleString()} columns
+          {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"} × {columns.toLocaleString()} {columns === 1 ? "column" : "columns"}
         </span>
         <Button size="sm" variant="ghost" aria-pressed={finding} title="Find in workbook (Ctrl/⌘ + F)" onClick={openFind}>
           Find

@@ -28,6 +28,8 @@ import { linkPath } from "./attachments";
 import { SymbolIcon } from "./symbol";
 import { DocumentRecords } from "./records";
 import { RevisionPanel, useRevisionControls } from "./approvals";
+import { useDesktopCheckout, type CheckIn } from "./checkout";
+import { DesktopIssue } from "./checkout-disk";
 import { ClientError } from "../../client/port";
 import { ChangeNote, CompareVersions, Suggestions } from "./file-changes";
 import { compareLimit } from "./comparison";
@@ -285,7 +287,7 @@ function Versions({
   const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
   const [conflict, setConflict] = useState<File>();
-  const [checkIn,reviewLocal]=useState<{local:File;token:string;base:string;number:number;at:string}>();
+  const [checkIn,reviewLocal]=useState<CheckIn>();
   const [compare, showCompare] = useState(false);
   const [note, annotate] = useState<DriveFileDetail["versions"][number]>();
   const [usage, showUsage] = useState<DriveFileDetail["versions"][number]>();
@@ -305,6 +307,10 @@ function Versions({
   const canSeal=canOpen&&canCopy&&!file.delivery?.denied.includes("offline")&&!choose&&!file.external&&!item.trashedAt&&item.app==="drive"&&!!item.versionId;
   const editable = writable && !controls.blocked && canOpen;
   const checkout = controls.lock?.mode === "checkout" && controls.lock.mine;
+  const desktop=useDesktopCheckout({
+    id:item.id, name:item.name, version:v, token:controls.lock?.token, busy, review:reviewLocal,
+    enabled:!!checkout&&current&&editable&&canSeal,
+  });
   const action = async (what: string, work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     setMessage("");
@@ -314,12 +320,12 @@ function Versions({
       if (done) setMessage(done);
       onChange();
     } catch (e) {
-      setError(failed(e, what));
+      setError(e instanceof DesktopIssue?e.message:failed(e, what));
     } finally {
       setBusy(false);
     }
   };
-  const save = async (source: File, replacing: boolean, checkedOut?:{token:string;base:string}) => {
+  const save = async (source: File, replacing: boolean, checkedOut?:CheckIn) => {
     // An extracted copy goes only to the viewer's own space, including for shared ZIPs.
     const target: UploadTarget = replacing
       ? { folder: item.folder ?? null, replace: item.id, baseVersionId: checkedOut?.base??file.item.versionId,
@@ -344,6 +350,12 @@ function Versions({
             if(latest.version!==checkedOut.base||latest.lock?.token!==checkedOut.token||!latest.lock.mine||!latest.writable){
               setConflict(source);
               throw new Error("Check-out changed");
+            }
+            if(checkedOut.handle){
+              const updated=await checkedOut.handle.getFile();
+              if(updated.size!==source.size||updated.lastModified!==source.lastModified||updated.name!==source.name){
+                throw new DesktopIssue("The local file changed after review. Review local changes again to check in the latest edits.");
+              }
             }
           }
           await uploadFile(client, upload.file, upload.target, {
@@ -486,6 +498,7 @@ function Versions({
                 personal={personal}
                 modified={file.item.updatedAt}
                 canDownload={canOpen}
+                desktop={desktop}
                 refresh={onChange}
                 open={(id) => {
                   if (file.versions.some((one) => one.id === id)) setVersion(id);

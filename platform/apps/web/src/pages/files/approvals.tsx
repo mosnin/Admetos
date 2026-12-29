@@ -151,11 +151,12 @@ type Props = {
   personal: boolean;
   modified: string;
   canDownload: boolean;
+  desktop?: import("react").ReactNode;
   controls: ReturnType<typeof useRevisionControls>;
   refresh: () => void;
   open: (id: string) => void;
 };
-export function RevisionPanel({ id, active, version, personal, modified, controls, refresh, open, canDownload }: Props) {
+export function RevisionPanel({ id, active, version, personal, modified, controls, refresh, open, canDownload, desktop }: Props) {
   const client = useClient(),
     { viewer } = useShell();
   const { data, error, stale, lock, reload } = controls;
@@ -279,6 +280,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
                 <a className="files-link" download href={client.driveContentUrl(id, { download: true, version: data.version })}>
                   Download checked-out version
                 </a>
+                {desktop}
               </>
             )}
             {lock.canRelease && mode !== "release" && (

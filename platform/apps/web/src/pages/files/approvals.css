@@ -179,3 +179,20 @@
     max-width: 100%;
   }
 }
+
+.files-desktop-edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding-block: 10px;
+  margin: 3px 0;
+  border-block: 1px solid hsl(var(--border));
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.files-desktop-edit :is(p, span[role=status]) {
+  line-height: 1.5;
+}
+.files-desktop-edit [role=alert] {
+  color: light-dark(#a34c00, #ffc279);
+}
