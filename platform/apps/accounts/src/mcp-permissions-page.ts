@@ -187,7 +187,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const registry = e.admin ? `<p><a href="/mcp-clients?org=${esc(e.org.slug)}">Manage workspace clients</a></p>` : "";
   const profile = !e.clientRules ? "" : `<p>Workspace clients · ${e.clientRules.oauth === "all" ? "All OAuth registrations" : "Reviewed OAuth registrations only"}
     · DPoP ${e.clientRules.requireDpop ? "required" : "optional"} · Keys ${e.clientRules.keys ? "on" : "off"} · Specialists ${e.clientRules.specialists ? "on" : "off"}
-    · Agents ${e.clientRules.agents ? "on" : "off"}</p>`;
+    · Agents ${!e.clientRules.agents ? "off" : e.clientRules.agentReads === "fixed" ? "require exact read inputs"
+      : e.clientRules.agentReads === "selected" ? "require selected reads" : "on"}</p>`;
   const identity = pin ? `<details><summary>Registration for workspace review</summary>
     <p>${e.option.via?.kind === "oauth" && e.option.via.dpop ? "DPoP required" : "Bearer tokens allowed"}</p>
     <p>Compare this fingerprint with the registration your administrator is reviewing.</p>
@@ -222,7 +223,9 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         </div><p>Set per-call maximums or allowed values for supported fields, including research costs.</p>`}
       ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
         e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
-      ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
+      ${e.option.via?.kind === "agent" && e.clientRules?.agentReads
+        ? callout("General agent tokens are blocked. Only eligible reads selected by Govern can run. Broader choices saved here can take effect if the workspace relaxes this rule. Use View current access to check the eligible reads.", "warn")
+        : e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
     </div>`,
   });
   if (e.option.fixedRead) {

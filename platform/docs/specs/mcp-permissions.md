@@ -252,9 +252,29 @@ A workspace owner or admin can use **Manage workspace clients** from MCP permiss
 
 Every dynamic registration needs its own approval, including another installation of the same client. A stable shared registration can serve more than one member. Pages show up to 12 entries. You can retain up to 256 reviewed registrations within the workspace's 512 KiB policy. The client and tool editors share a revision. If another edit wins, reload both pages and check your change again.
 
-**Keys, specialists and agents** have separate switches. An access key can be used in any client that holds it. Block keys when the workspace requires identified OAuth registrations. The specialist switch covers the first-party dock acting for a member. The agent switch covers independent agent principals. Blocking a type leaves its saved tool limits intact. Re-enabling it can restore those limits immediately.
+**Keys, specialists and agents** have separate controls. An access key can be used in any client that holds it. Block keys when the workspace requires identified OAuth registrations. The specialist switch covers the first-party dock acting for a member. The agent setting covers independent agent principals. Blocking a type leaves its saved tool limits intact. Re-enabling it can restore those limits immediately.
 
 The default allows all eligible OAuth registrations and all three other connection types. A block applies to new product and graph grants for existing sessions too. It does not cancel an operation in progress, disconnect a host, erase previous results or prevent an account from signing in. The host might still see the gateway's general tools. See [client admission](../adr/0100-mcp-client-admission.md) for the exact rules.
+
+### Choose which agent runs to allow
+
+In **Manage workspace clients**, set **Agents** for independent agent principals. A first-party specialist acting for a member has a separate control.
+
+| Setting | Eligible MCP agent credentials | Graph access |
+| --- | --- | --- |
+| Block agents | None | Off |
+| Require exact read inputs | A short-lived Govern read list with every argument fixed | Off |
+| Require selected reads | A short-lived Govern read list with fixed or variable arguments | Off |
+| Allow general agent access | Ordinary agent tokens and both kinds of read list | Only eligible ordinary tokens |
+
+For a check that must read one known Drive file, choose **Require exact read inputs**. The team running Govern supplies the file identifier in the approved `drive_read_file` input object. For a search agent whose next query depends on a previous result, **Require selected reads** allows the query to change within `drive_search_files` and any other input limits. A fixed run may repeat its approved reads through expiry. It does not reserve a result or enforce one-time use.
+
+1. Check **View current access** for each relevant agent. When a list is required the page shows the reads a future run could request. The actual list can be smaller. A required saved selection, expiry, pause or narrower tool choice still applies.
+2. Choose **Preview client rules**. The estimate includes all active identities in this workspace, even those already blocked. Above 256 the page reports only that there are more. Check Govern jobs separately.
+3. Save from this same signed-in session within five minutes. A changed count, session or workspace setting can require a new review. Older forms cannot clear a requirement for selected or exact reads.
+4. Confirm an allowed read and a denied request in staging. Restricting access stops new MCP product and graph grants, including for active tokens. Previously released tickets may still finish. Restoring general access can immediately readmit unexpired tokens. Revoke any unwanted identities before relaxing this rule.
+
+The same review deadline applies to changing OAuth sender proof, access keys, specialists and registration reviews. You can remove a saved review after a client goes away. See [the rollout and rollback procedure](../runbooks/mcp.md#workspace-agent-rules) and [the decision record](../adr/0196-mcp-agent-policy.md).
 
 ### Require OAuth sender proofs
 
@@ -263,7 +283,7 @@ In **Manage workspace clients**, set **OAuth sender proof → Require DPoP**. An
 1. Confirm host support for the [proof profile](mcp-gateway.md#oauth-sender-proofs) with a separate test connection. Check **DPoP required** on both the registration and consent review. A plugin installation alone cannot enable this.
 2. Choose **Preview client rules**. The count shows how many connected public registrations allow bearer tokens, including registrations already blocked for other reasons. It covers at most the first 256 eligible registrations. If the screen reports more, review the remaining pages. A changed count during review requires a fresh preview.
 3. Save and test a narrow read through each required host. Existing bearer registrations lose new tool and graph grants. To admit a client that changes its proof requirement, recheck its callback origins and registration fingerprint and review it again if using the reviewed list.
-4. For a proof-only workspace, also block **Access keys**, **Admetos specialists** and **Agents**. Those three switches are independent. Never switch to a key to work around a proof requirement.
+4. For a proof-only workspace, also block **Access keys**, **Admetos specialists** and **Agents**. Those three controls are independent. Never switch to a key to work around a proof requirement.
 
 Switching to **Allow bearer tokens** can restore eligibility for existing connections. Other limits still apply. Revoke unwanted consents before relaxing the requirement. This is a workspace rule. Personal and team settings can only narrow the resulting access.
 

@@ -1,6 +1,7 @@
 import {
   AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE,
   MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection, mcpInputFieldLookup,
+  mcpAccess, mcpReadRow,
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agents.js";
 import { accessKeyCheck } from "./access-keys.js";
@@ -87,7 +88,15 @@ export async function connectionLimits(
   const needsSelection = keySelection || layers.slice(0, -1).some(r => r.boundary.requireSelection);
   const missingSelection = needsSelection && connection.mode !== "custom";
   const clients = layers[0]!.boundary.clients;
-  const clientBlocked = !!clients && !mcpClientAllowed(clients, via);
+  const agentReads = via.kind === "agent" && clients?.agents ? clients.agentReads : undefined;
+  const clientBlocked = !agentReads && !!clients && !mcpClientAllowed(clients, via);
+  // Display only. No running token exists on this page. For a workspace
+  // requiring exact reads, show the union of eligible singleton selections.
+  // Keep enrollment, expiry, safety and saved tool ceilings. No synthetic
+  // run or candidate data ever flows to the issuer.
+  const candidates = agentReads
+    ? mcpAccess(layers.slice(0, -1).map(({ boundary }) => ({ ...boundary, clients: undefined })), connection, via)
+    : access;
   const personTeams = identity.kind === "person" && identity.org.teams?.length
     ? await permissionTeams(store, identity.org.id, viewer) : [];
   const teamNames = new Map(personTeams.map(t => [t.id, t.name]));
@@ -103,8 +112,15 @@ export async function connectionLimits(
     };
   });
   const productWindow = needsGovern ? { apps: [], next: undefined } : await catalogWindow(
-    store, identity.org.id, access.candidates, after, MCP_READ_LIST_APPS,
-    async products => (await permitted(products, { kind: identity.kind, scopes, ...(identity.kind === "person" ? { org: identity.org } : {}) }, access)).filter(currentMcpProduct),
+    store, identity.org.id, candidates.candidates, after, MCP_READ_LIST_APPS,
+    async products => {
+      const apps = (await permitted(agentReads ? products.filter(currentMcpProduct) : products,
+        { kind: identity.kind, scopes, ...(identity.kind === "person" ? { org: identity.org } : {}) },
+        candidates)).filter(currentMcpProduct);
+      if (!agentReads) return apps;
+      return apps.map(app => ({ ...app, tools: app.tools.filter(t => mcpReadRow(app.id, t, "agent")) }))
+        .filter(app => app.tools.length);
+    },
     { maxTools: 1_000, reach: { scopes, agent: identity.kind === "agent" } },
   );
   const now = Math.floor(Date.now() / 1000);
@@ -118,7 +134,7 @@ export async function connectionLimits(
     fixedRead: context.directory.option.fixedRead === true,
     grantUsage: context.directory.option.grantUsage,
     firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
-    keyEnd, keySelection, missingSelection, clientBlocked, needsGovern, expired, now, safety: access.safety,
+    keyEnd, keySelection, missingSelection, clientBlocked, agentReads, needsGovern, expired, now, safety: access.safety,
     requireChangeReview: access.requireChangeReview,
     changeApproval: access.changeApproval,
     graphScope, graph: graphTools.length > 0, graphTools,

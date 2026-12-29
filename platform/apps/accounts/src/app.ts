@@ -62,7 +62,7 @@ import { fitsEditableBoundary, saveBoundary, selectionReceipt } from "./mcp-boun
 import { readListPreview } from "./mcp-read-list.js";
 import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
-import { clientEditor, commitClientChange, one as clientField, proposeClientChange } from "./mcp-clients.js";
+import { clientEditor, commitClientChange, one as clientField, matchesClientReview, proposeClientChange } from "./mcp-clients.js";
 import { clientRulesPage } from "./mcp-clients-page.js";
 import { permissionsPage } from "./mcp-permissions-page.js";
 import { applySafety, reviewSafety, safetyEditor } from "./mcp-safety.js";
@@ -2055,17 +2055,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // The same workspace revision serializes changes to both access pages.
   // All registration data comes from Accounts. No callback is contacted.
   app.get("/mcp-clients", async (c) => {
-    const user = await verifiedUser(c, "/mcp-permissions");
-    if (user instanceof Response) return user;
-    const editor = await clientEditor((await auth.$context).adapter, auth.security.db, user.id, c.req.query("org"),
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    const { user } = session;
+    const editor = await clientEditor((await auth.$context).adapter, auth.security.db, user.id, session.session.id, c.req.query("org"),
       c.req.query("list"), c.req.query("after"));
     return editor ? clientRulesPage(editor) : c.text("No such workspace", 404);
   });
 
   app.post("/mcp-clients", bodyLimit({ maxSize: 8192 }), async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
-    const user = await verifiedUser(c, "/mcp-permissions");
-    if (user instanceof Response) return user;
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    const { user } = session;
     if (!(await allow("mcp-permissions:" + user.id, 30, 60))) return tooManyPage();
     if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
     const form = new URLSearchParams(await c.req.text());
@@ -2073,18 +2075,18 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const intent = field("intent");
     if ((intent !== "preview" && intent !== "save") || !field("org") || !field("list") || form.getAll("after").length > 1 ||
         !/^(?:0|[1-9][0-9]{0,12})$/.test(field("revision") ?? "")) return c.text("Invalid form", 400);
-    const load = async () => clientEditor((await auth.$context).adapter, auth.security.db, user.id,
+    const load = async () => clientEditor((await auth.$context).adapter, auth.security.db, user.id, session.session.id,
       field("org"), field("list"), field("after"));
     const editor = await load();
     if (!editor) return c.text("No such workspace", 404);
-    const conflict = { status: 409, problem: "A registration or permission changed. Review the latest version before saving." };
+    const conflict = { status: 409, problem: "This review expired or the session, registration or permissions changed. Review the latest version before saving." };
     if (editor.saved.revision !== Number(field("revision"))) return clientRulesPage(editor, conflict);
-    const change = await proposeClientChange(editor, form);
+    const change = await proposeClientChange(editor, form, (await auth.$context).secret);
     if (!change) return clientRulesPage(editor, {
       status: 400, problem: "Nothing was saved. Review the current registrations and settings. You can save up to 256 registrations.",
     });
     if (intent === "preview") return clientRulesPage(editor, { change });
-    if (field("confirmation") !== change.confirmation) return clientRulesPage(editor, conflict);
+    if (!matchesClientReview(change, field("confirmation"))) return clientRulesPage(editor, conflict);
     const result = await commitClientChange(auth.security.db, editor, change);
     const current = await load();
     if (!current) return c.text("No such workspace", 404);

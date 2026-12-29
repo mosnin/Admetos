@@ -1,12 +1,22 @@
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
 import { compareMcpBoundaries, type McpClientRules } from "@admetos/contracts";
-import { clientSelection, type ClientAction, type ClientCard, type ClientChange, type ClientEditor } from "./mcp-clients.js";
+import { agentMode, clientSelection, type ClientAction, type ClientCard, type ClientChange, type ClientEditor } from "./mcp-clients.js";
 import type { ClientPin } from "./mcp-registration.js";
 import { esc, hidden, notice, page } from "./pages.js";
 import { button, callout, emptyState, panel, select, stateWord, view } from "./ui.js";
 
 const oauth = { all: "All registrations", approved: "Reviewed registrations only" };
-const toggles = { keys: "Access keys", specialists: "Admetos specialists", agents: "Agents" };
+const toggles = { keys: "Access keys", specialists: "Admetos specialists" };
+const modes = {
+  on: "Allow general agent access", selected: "Require selected reads",
+  fixed: "Require exact read inputs", off: "Block agents",
+};
+const effects = {
+  on: "General agent tokens can qualify for product and graph access again. Review each agent’s saved permissions.",
+  selected: "Agents need a short-lived read list from Govern. General agent tokens lose product and graph access. Input values may vary unless Govern fixes them.",
+  fixed: "Govern must specify every read and its exact arguments. General and list-only tokens lose access. Agents cannot use the graph.",
+  off: "All MCP agent tokens lose product and graph access, including active read grants.",
+};
 const kinds = Object.keys(toggles) as (keyof typeof toggles)[];
 const on = (b: boolean) => b ? "on" : "off";
 const options = (entries: Record<string, string>, value: string) => Object.entries(entries)
@@ -46,11 +56,15 @@ function cardView(e: ClientEditor, card: ClientCard) {
 
 function summary(r: McpClientRules) {
   return `<p>OAuth · ${oauth[r.oauth]} · ${r.approved.length} saved · DPoP ${r.requireDpop ? "required" : "optional"}</p><p>` +
-    kinds.map(k => toggles[k] + " " + on(r[k])).join(" · ") + "</p>";
+    kinds.map(k => toggles[k] + " " + on(r[k])).join(" · ") + "</p><p>Agents · " + modes[agentMode(r)] + "</p>";
 }
 
 function preview(e: ClientEditor, change: ClientChange) {
   const { action, pin, card, rules, impact } = change;
+  const agents = change.agents;
+  const reach = agents ? `<p><strong>Active agent identities · ${agents.more ? "more than " : ""}${agents.total}</strong></p>
+    <p>${effects[agentMode(rules)]} The count includes agents that may already be blocked. It does not measure sessions or outstanding tickets.</p>
+    <p>Direct app tokens and specialists acting through a member’s session have separate controls.</p>` : "";
   const impactNote = impact ? `<p><strong>${impact.bearer} of ${impact.more ? "the first " : ""}${impact.total} connected public OAuth registrations</strong>
     allow bearer tokens. ${rules.requireDpop ? "The proof requirement blocks these registrations, including existing sessions." :
       "Removing this requirement allows them to qualify again."}
@@ -65,6 +79,7 @@ function preview(e: ClientEditor, change: ClientChange) {
     : action === "approve" ? "This admits the registration for every consenting workspace member. Other limits still apply."
     : "This stops new product and graph grants through this registration for everyone in this workspace.";
   const values = action === "settings" ? hidden("oauth", rules.oauth) + hidden("dpop", on(!!rules.requireDpop)) +
+    hidden("agents", agentMode(rules)) + hidden("agentPolicy", "1") +
     kinds.map(k => hidden(k, on(rules[k]))).join("") : "";
   return panel({
     id: "confirmation", label, note: "Not saved",
@@ -73,7 +88,8 @@ function preview(e: ClientEditor, change: ClientChange) {
       <p class="ui-label">Current</p>${summary(e.rules)}
       <p class="ui-label">Proposed</p>${summary(rules)}
       ${comparisonNote(compareMcpBoundaries("workspace", e.saved.boundary, clientSelection(e, change)))}
-      ${impactNote}${callout(warning, "warn")}
+      ${impactNote}${reach}${callout(warning, "warn")}
+      <p>This review expires in five minutes and applies only to this session.</p>
       <p>Already issued permits can still finish. Keep the current permissions and installation reviews in place.</p>
       <form method="post" action="/mcp-clients" class="ui-form-row">
         ${fields(e, action, pin)}${values}${hidden("confirmation", change.confirmation)}
@@ -92,13 +108,17 @@ function settings(e: ClientEditor) {
     }, on(!!e.rules.requireDpop)),
   }) + kinds.map(k => select({
     id: k, attrs: `name="${k}"`, label: toggles[k], optionsHtml: options({ on: "Allow", off: "Block" }, on(e.rules[k])),
-  })).join("");
+  })).join("") + hidden("agentPolicy", "1") + select({
+    id: "agents", attrs: 'name="agents"', label: "Agents", optionsHtml: options(modes, agentMode(e.rules)),
+  });
   return panel({
     id: "workspace-clients", label: "How clients connect", note: "Revision " + e.saved.revision,
     bodyHtml: `<form method="post" action="/mcp-clients" class="ui-pad">
       ${fields(e, "settings")}
       <p>These rules cover all members of this workspace. They limit new product and graph grants. Tool permissions, consent and product checks still apply.</p>
       <div class="ui-form-row">${controls}</div>
+      <p>Selected reads require an approved list from Govern for each task. Exact read inputs also lock the arguments.
+        Both choices exclude changes and graph access. An approved read can run more than once during the grant.</p>
       <p>DPoP requires a client to register for sender proofs and sign each request with its private key. Check host support before requiring it.</p>
       <p>Only the reviewed option enforces the OAuth list. Keys are separate. Anyone who holds a valid key can use it within its limits.</p>
       ${button("Preview client rules", 'name="intent" value="preview"')}</form>`,

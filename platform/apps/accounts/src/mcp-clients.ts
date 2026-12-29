@@ -1,9 +1,11 @@
+import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { sql } from "kysely";
-import { MCP_AUDIENCE, McpClientRules, Slug, mcpDigest, type McpBoundary } from "@admetos/contracts";
+import { AGENT_STATUS } from "./agent-authority.js";
+import { MCP_AUDIENCE, McpClientRules, Slug, canonicalJson, type McpBoundary } from "@admetos/contracts";
 import { findOrg } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { findOrgClaim, type Db } from "./org.js";
-import { canManage, readBoundaries, saveBoundary, fitsEditableBoundary } from "./mcp-boundaries.js";
+import { canManage, safetyBoundary, saveBoundary, fitsEditableBoundary } from "./mcp-boundaries.js";
 import { clientFields, publicRegistration, registration, recordId, type ClientRecord, type ClientPin } from "./mcp-registration.js";
 
 const PAGE = 12;
@@ -16,6 +18,7 @@ export interface ClientCard {
 }
 
 const ALL: McpClientRules = { oauth: "all", approved: [], keys: true, agents: true, specialists: true };
+export const agentMode = (rules: McpClientRules) => rules.agents ? rules.agentReads ?? "on" : "off";
 
 /** Loose index scan over (referenceId, clientId). One seek per distinct
  * registration, even if a whole company consented to the same host.
@@ -104,8 +107,22 @@ async function proofImpact(store: Sql, org: string, actor: string) {
   return { total: sample.length, bearer: sample.filter(r => r.dpop !== 1).length, more: rows.length > IMPACT_LIMIT };
 }
 
+/** An indexed bounded count in the administrator's workspace. This is a
+ * rollout estimate. Neither an agent list nor activity enters the form. */
+function activeAgents(org: string) {
+  return sql`(select count(*) from (select 1 from "agentPrincipal"
+    where "organizationId" = ${org} and status = ${AGENT_STATUS.active} limit ${IMPACT_LIMIT + 1}))`;
+}
+async function agentImpact(store: Sql, org: string, actor: string) {
+  const { rows } = await sql<{ count: number }>`select ${activeAgents(org)} as count
+    where ${canManage(org, actor, true)}`.execute(store);
+  const n = rows[0]?.count;
+  if (n === undefined || !Number.isSafeInteger(n) || n < 0 || n > IMPACT_LIMIT + 1) return;
+  return { total: Math.min(n, IMPACT_LIMIT), more: n > IMPACT_LIMIT };
+}
+
 export async function clientEditor(
-  db: Db, store: Sql, actor: string, slug?: string, list = "connected", after?: string,
+  db: Db, store: Sql, actor: string, sessionId: string, slug?: string, list = "connected", after?: string,
 ) {
   if (!slug || !Slug.safeParse(slug).success || !["connected", "approved"].includes(list) ||
       (after !== undefined && !recordId.test(after))) return;
@@ -113,10 +130,12 @@ export async function clientEditor(
   if (!workspace || workspace.slug !== slug) return;
   const org = await findOrgClaim(db, workspace.id, actor);
   if (!org || (org.role !== "owner" && org.role !== "admin")) return;
-  const [saved] = await readBoundaries(store, org.id, [{ kind: "workspace" }]);
-  const rules = saved!.boundary.clients ?? ALL;
+  const saved = await safetyBoundary(store, org.id, actor, { kind: "workspace" }, { sessionId, choice: "workspace" });
+  if (!saved) return;
+  const rules = saved.boundary.clients ?? ALL;
   const directory = await clients(store, org.id, actor, rules.approved, list === "approved", after);
-  return { actor, org, saved: saved!, rules, ...directory, list, after,
+  return { actor, sessionId, org, saved, rules, ...directory, list, after,
+    agentImpact: () => agentImpact(store, org.id, actor),
     proofImpact: () => proofImpact(store, org.id, actor) };
 }
 export type ClientEditor = NonNullable<Awaited<ReturnType<typeof clientEditor>>>;
@@ -128,7 +147,9 @@ export interface ClientChange {
   card?: ClientCard;
   pin?: ClientPin;
   confirmation: string;
+  until: number;
   impact?: Awaited<ReturnType<typeof proofImpact>>;
+  agents?: Awaited<ReturnType<typeof agentImpact>>;
 }
 
 export function one(form: URLSearchParams, key: string) {
@@ -138,7 +159,7 @@ export function one(form: URLSearchParams, key: string) {
 
 /** Rebuild the proposal at preview and submit time. An approval may
  * name only a current registration returned on the selected page. */
-export async function proposeClientChange(editor: ClientEditor, form: URLSearchParams): Promise<ClientChange | undefined> {
+export async function proposeClientChange(editor: ClientEditor, form: URLSearchParams, secret: string): Promise<ClientChange | undefined> {
   const action = one(form, "action");
   let rules: McpClientRules;
   let card: ClientCard | undefined;
@@ -151,9 +172,14 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
     // Older forms omit dpop. Never accept omission to remove a rule.
     const requireDpop = flag("dpop");
     if (requireDpop === undefined && (form.has("dpop") || editor.rules.requireDpop)) return;
+    const agents = one(form, "agents");
+    const agentReads = agents === "selected" || agents === "fixed" ? agents : undefined;
+    // Older binary controls cannot edit or clear a more specific rule.
+    if ((editor.rules.agentReads || agentReads || form.has("agentPolicy")) && one(form, "agentPolicy") !== "1") return;
     const parsed = McpClientRules.safeParse({
       ...(requireDpop && { requireDpop: true }),
-      oauth: one(form, "oauth"), keys: flag("keys"), specialists: flag("specialists"), agents: flag("agents"),
+      ...(agentReads && { agentReads }),
+      oauth: one(form, "oauth"), keys: flag("keys"), specialists: flag("specialists"), agents: agentReads ? true : flag("agents"),
       approved: editor.rules.approved,
     });
     if (!parsed.success) return;
@@ -172,23 +198,68 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
   } else return;
   // This is a change detector, never a credential. The session, exact
   // Origin, current admin role, current registrations and CAS still apply.
-  const impact = action === "settings" && rules.requireDpop !== editor.rules.requireDpop
-    ? await editor.proofImpact() : undefined;
-  const confirmation = await mcpDigest(["admetos.client-preview/v2", editor.org.id, editor.actor, editor.saved.revision,
-    action, pin ?? null, rules, impact ?? null]);
-  return { action, rules, card, pin, confirmation, impact };
+  const changeAgents = action === "settings" && agentMode(rules) !== agentMode(editor.rules);
+  const [impact, agents] = await Promise.all([
+    action === "settings" && rules.requireDpop !== editor.rules.requireDpop ? editor.proofImpact() : undefined,
+    changeAgents ? editor.agentImpact() : undefined,
+  ]);
+  if (changeAgents && !agents) return;
+  const now = Math.floor(Date.now() / 1000);
+  const value = one(form, "confirmation") ?? "";
+  const expires = Number(/^v3\.([1-9][0-9]{0,11})\./.exec(value)?.[1]);
+  // An invalid or expired submission gets a fresh, non-matching proof.
+  const until = one(form, "intent") === "save" && expires > now && expires <= now + 300 ? expires : now + 300;
+  const signature = await makeSignature(canonicalJson([
+    "admetos.client-preview/v3", editor.org.id, editor.actor, editor.sessionId,
+    editor.saved.witness, editor.saved.source, editor.saved.revision, action, pin ?? null, rules,
+    impact ?? null, agents ?? null, until,
+  ]), secret);
+  return { action, rules, card, pin, confirmation: `v3.${until}.${signature}`, until, impact, agents };
+}
+
+export function matchesClientReview(change: ClientChange, proof?: string) {
+  return proof !== undefined && proof.length === change.confirmation.length && /^[\x21-\x7e]+$/.test(proof) &&
+    change.until > Math.floor(Date.now() / 1000) && constantTimeEqual(change.confirmation, proof);
 }
 
 export function clientSelection(editor: ClientEditor, change: ClientChange): McpBoundary {
   const { clients: _previous, ...prior } = editor.saved.boundary;
   const { oauth, approved, keys, specialists, agents } = change.rules;
-  const unrestricted = !change.rules.requireDpop && oauth === "all" && !approved.length && keys && specialists && agents;
+  const unrestricted = !change.rules.requireDpop && !change.rules.agentReads &&
+    oauth === "all" && !approved.length && keys && specialists && agents;
   return unrestricted ? prior : { ...prior, clients: change.rules };
+}
+
+// Close the gap between rebuilding a review and committing it. Removal
+// must still work for an inactive or deleted registration. Preserve the
+// same bounded counts displayed on the review, never a list of members.
+function clientCheck(e: ClientEditor, { action, pin, card, agents, impact }: ClientChange) {
+  const org = e.org.id;
+  if (action === "approve") {
+    if (!pin || !card?.current) return sql`0`;
+    return sql`exists (select 1 from "oauthClient" c where c.id = ${pin.id}
+      and c."mcpRevision" = ${card.current.revision} and ${publicRegistration}
+      and exists (select 1 from "oauthConsent" a where a."referenceId" = ${org} and a."clientId" = c."clientId")
+      and exists (select 1 from "oauthClientResource" r where r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}))`;
+  }
+  const checks = [];
+  if (agents) checks.push(sql`${activeAgents(org)} = ${agents.total + Number(agents.more)}`);
+  if (impact) checks.push(sql`(
+    ${registrationIds(org, e.actor, IMPACT_LIMIT + 1, true)}
+    select count(*) = ${impact.total + Number(impact.more)}
+      and count(*) filter (where n <= ${IMPACT_LIMIT} and dpop <> 1) = ${impact.bearer}
+    from (select row_number() over (order by page.id) as n, coalesce(c."dpopBoundAccessTokens", 0) as dpop
+      from page join "oauthClient" c on c."clientId" = page.id)
+  )`);
+  return checks.length ? sql.join(checks, sql` and `) : undefined;
 }
 
 export async function commitClientChange(store: Sql, editor: ClientEditor, change: ClientChange) {
   const next = clientSelection(editor, change);
   if (!fitsEditableBoundary({ kind: "workspace" }, next)) return "size";
-  const ok = await saveBoundary(store, editor.org.id, editor.actor, { kind: "workspace" }, editor.saved.revision, next);
+  const ok = await saveBoundary(store, editor.org.id, editor.actor, { kind: "workspace" }, editor.saved.revision, next, {
+    control: "clients", choice: "workspace", sessionId: editor.sessionId, until: change.until,
+    source: editor.saved.source, witness: editor.saved.witness, clientCheck: clientCheck(editor, change),
+  });
   return ok ? "saved" : "conflict";
 }

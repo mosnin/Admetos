@@ -42,16 +42,20 @@ export const McpClientRules = z.strictObject({
   keys: z.boolean(),
   specialists: z.boolean(),
   agents: z.boolean(),
-});
+  /** An extra restriction on MCP agents. Neither option applies to
+   * specialists acting through a person's connection. */
+  agentReads: z.enum(["selected", "fixed"]).optional(),
+}).refine(r => r.agents || !r.agentReads);
 export type McpClientRules = z.infer<typeof McpClientRules>;
 export type McpConnection =
   | { kind: "oauth"; dpop?: boolean; registration?: z.infer<typeof ClientPin> }
   | { kind: "key"; requiresSelection?: boolean }
   | { kind: "specialist" | "agent" };
 
-export function mcpClientAllowed(rules: McpClientRules, connection?: McpConnection) {
+export function mcpClientAllowed(rules: McpClientRules, connection?: McpConnection, run?: McpAgentReadIndex) {
   switch (connection?.kind) {
-    case "agent": return rules.agents;
+    case "agent": return rules.agents && (!rules.agentReads ||
+      (!!run && (rules.agentReads === "selected" || (rules.agentReads === "fixed" && !!run.inputs))));
     case "specialist": return rules.specialists;
     case "key": return rules.keys;
     case "oauth": {
@@ -298,7 +302,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
   const off = safety === "paused" || invalidLimit || (!!run && (!connection || via?.kind !== "agent")) ||
     boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
-    (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via))) ||
+    (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via, run))) ||
     (required && connection?.mode !== "custom");
   const ends = boundaries.flatMap(b => b.mode !== "off" && b.expiresAt !== undefined ? [b.expiresAt] : []);
   const expiresAt = ends.length ? Math.min(...ends) : undefined;

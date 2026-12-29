@@ -4,6 +4,7 @@ import {
   bindMcpAgentReads, formatMcpReadList, mcpAccess, mcpAgentReadClaims, mcpAgentReadDigest, mcpAgentReadIndex,
   mcpAgentReadPlan, mcpBinding, mcpDigest, mcpFixedReadInputs, mcpFixedReadProof, type McpBoundary,
   type McpProduct, type Scope, type ToolPolicyDeclaration, packMcpAgentReads, unpackMcpAgentReads,
+  McpClientRules, compareMcpBoundaries, mcpClientAllowed,
   AGENT_TOKEN_GRANT, MCP_PILOT_READ_SCOPES, MCP_MIXED_READ_SCOPES, isMcpReadScope,
 } from "../src/index.js";
 
@@ -230,3 +231,51 @@ it("fits every reviewed scope, maximum names and a 200-character identity in the
     valid.replace("context:read", "drive:app"), valid.replace("context:read", "cards:pay"), "x".repeat(12289),
   ]) expect(unpackMcpAgentReads(bad)).toBeUndefined();
 });
+
+it("reports and enforces the nested agent profiles while preserving each independent permission", async () => {
+  const all = { keys: true, agents: true, specialists: true, oauth: "all" as const, approved: [] };
+  const choices = [{ ...all, agents: false }, { ...all, agentReads: "fixed" }, { ...all, agentReads: "selected" }, all]
+    .map(r => McpClientRules.parse(r));
+  for (const patch of [{ agents: false, agentReads: "fixed" }, { agentReads: "unknown" }, { agentReads: false }]) {
+    expect(McpClientRules.safeParse({ ...all, ...patch }).success).toBe(false);
+  }
+  const plain = (await bindMcpAgentReads(text, apps))!;
+  const runs = [mcpAgentReadIndex(grant), mcpAgentReadIndex(plain), undefined];
+  const results: number[] = [], changes = [];
+  for (const [n, rule] of choices.entries()) {
+    for (const [k, alternative] of choices.entries()) {
+      const delta = compareMcpBoundaries("workspace", { ...MCP_INHERIT, clients: rule },
+        { ...MCP_INHERIT, clients: alternative });
+      expect(delta).toMatchObject({
+        mayExpand: k > n ? ["agents"] : [], mayReduce: k < n ? ["agents"] : [],
+      });
+      changes.push(delta.relation);
+    }
+    for (const otherKind of ["key", "oauth", "specialist"] as const) {
+      expect(mcpClientAllowed(rule, { kind: otherKind })).toBe(true);
+    }
+    for (const [j, run] of runs.entries()) {
+      expect(mcpClientAllowed(rule, agent, run)).toBe(n > j);
+      for (let flags = 0; flags < 256; flags++) {
+        const bit = (i: number) => !!(flags & 2 ** i);
+        const parent: McpBoundary = {
+          version: 1, mode: "inherit", clients: rule, ...(bit(0) && { requireSelection: true }),
+          ...(bit(1) && { expiresAt: 1 }), ...(bit(2) && { safety: "paused" }),
+        };
+        const saved = bit(3) ? custom(bit(4) ? ["z"] : ["b"], bit(5) ? grant.digest : bind) : MCP_INHERIT;
+        const connection = bit(6) ? { version: 1, mode: "off" } as const : saved;
+        const current = mcpAccess([parent], connection, agent, run);
+        const effective = await current.apply(report, bit(7) ? [] : [read], "agent");
+        const common = n > j && (!bit(0) || bit(3)) && !bit(1) && !bit(2) && !bit(6);
+        const readOK = common && !bit(7) && (!bit(3) || (!bit(4) && !bit(5)));
+        const graphOK = common && j === 2;
+        const value = Number(effective?.tools.some(t => t.name === "b") ?? false) + Number(current.graph) * 2;
+        if (value !== +readOK + Number(graphOK) * 2) throw Error("Incorrect profile at " + [n, j, flags].join("/"));
+        results.push(value);
+      }
+    }
+  }
+  if (process.env.MCP_AGENT_READ_GRID === "1") {
+    console.log("MCP_AGENT_MODES " + JSON.stringify({ results: results.join(""), changes }));
+  }
+}, 15_000);

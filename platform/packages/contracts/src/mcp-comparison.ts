@@ -56,7 +56,10 @@ const empty = (b: McpBoundary) => b.mode === "off" || b.safety === "paused" ||
 function compareClients(a: McpClientRules | undefined, b: McpClientRules | undefined, more: Set<McpSelectionReason>) {
   if (!a) return;
   if (!b) more.add("unknown");
-  for (const key of ["keys", "agents", "specialists"] as const) {
+  // Agent access is nested. Blocked ⊂ inputs fixed ⊂ selected ⊂ general.
+  const agents = (c?: McpClientRules) => !c ? 3 : !c.agents ? 0 : c.agentReads === "fixed" ? 1 : c.agentReads ? 2 : 3;
+  if (agents(b) > agents(a)) more.add("agents");
+  for (const key of ["keys", "specialists"] as const) {
     if (!a[key] && (!b || b[key])) more.add(key);
   }
   if (a.requireDpop && !b?.requireDpop && (b?.oauth !== "approved" || b.approved.length)) more.add("oauth");

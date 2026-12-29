@@ -1414,7 +1414,7 @@ describe("workspace, person and connection MCP permissions", () => {
     expect(res.status).toBe(200);
     const preview = await res.text();
     expect(preview).toContain("Not saved");
-    const confirmation = /name="confirmation" value="(sha256:[a-f0-9]{64})"/.exec(preview)?.[1];
+    const confirmation = /name="confirmation" value="(v3\.[0-9]+\.[^"]+)"/.exec(preview)?.[1];
     expect(confirmation).toBeTruthy();
     return { ...values, intent: "save", confirmation: confirmation! };
   };

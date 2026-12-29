@@ -98,7 +98,10 @@ export function currentAccessPage(state: ConnectionLimits) {
   const edit = "/mcp-permissions?" + new URLSearchParams({ org: state.org.slug, target: state.target });
   const tools = state.apps.flatMap(a => a.tools);
   const reads = tools.filter(t => t.effect === "read").length;
-  const explain = state.kind === "agent"
+  const explain = state.agentReads
+    ? "General agent tokens are blocked. These reads may be selected for a future Govern task. Each task has its own list and expiry. " +
+      (state.agentReads === "fixed" ? "Govern must fix the exact arguments for every read." : "The workspace allows variable inputs.")
+    : state.kind === "agent"
     ? "This is the most an active agent could use. Its issued token and each app’s agent scopes also apply."
     : state.kind === "specialist" ? "Specialists also need a live dock session and a current refresh grant."
     : state.firstReads ? "Your first read limit also applies. Its original tools and deadline cannot be extended by editing settings. First read deadline · " + utc(state.firstReads)

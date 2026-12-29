@@ -1794,3 +1794,21 @@ pnpm mcp:workerd
 | Issuer and SDK | Disabled registration, wrong client, expired or malformed request, public replay, changed installation, required selection and suppressed audit. | No broad fallback. Only hashes for approved inputs enter the mint. An old guard cannot authorize another run. |
 | Product path | Three input-pinned reads, two Drive and one Connections. Two private exchanges and five product requests with both optimizations enabled. | Two list operations and three product calls. Each read has its own decision and product credential. Cold local fixture counts do not predict service time. |
 | Compiled stack | One gateway prepared two Drive reads. Another submitted them, then repeated after revocation. | Eleven bundled Workers with local D1 and synthetic data accepted the first group and refused the second. Eight personal and two agent group requests were counted before the later quota cases. No live Govern or vendor account was exercised. |
+
+## Agent client policy
+
+Run `pnpm mcp:verify:agent-reads`, `pnpm mcp:verify:client-writes` and the [account policy](../../apps/accounts/test/mcp-agent-reads.test.ts) and [script-free browser](../../e2e/test/mcp-permissions-browser.test.ts) cases. See [ADR 0196](../adr/0196-mcp-agent-policy.md) and the [administrator steps](../specs/mcp-permissions.md#choose-which-agent-runs-to-allow).
+
+The [contract grid](../../packages/contracts/test/mcp-agent-reads.test.ts) covers all 16 ordered mode transitions and 4 modes × 3 credentials × 256 combinations of enrollment, expiry, pause, custom selection, different tool, stale registration, disabled access and missing scope. Of 3,072 attempts, 36 admitted the selected product read and 24 admitted graph access. Only ordinary agents qualified for graph access. A separate Python set model reproduced the outcomes and checked that omitting any of the eight inputs can leave two cases with different answers indistinguishable.
+
+The [client writer](../../apps/accounts/test/mcp-clients.test.ts) replays each real SQL statement across 16,384 combinations. Nine shared changes cover role, verified state, session, membership epoch, slug, revision, exact source bytes and two omitted audit records. Four operation-specific changes cover agent and registration counts for settings, or registration state, sender proof, resource and consent for approvals and removals. The last bit expires the review. The test records the revision delta, both audit counts and the returning row. The independent count and set model predicted the full result digest for each action.
+
+| Action | Successful writes | Denied with no partial change | Explanation |
+| --- | ---: | ---: | --- |
+| Settings | 2 | 16,382 | A balanced replacement of two agent statuses preserves the count shown in the preview. |
+| Approve registration | 1 | 16,383 | Only an unchanged valid registration qualifies. |
+| Remove review | 16 | 16,368 | All sixteen registration states allow retiring a stale approval. |
+
+Separate tests cover the 256 to 257 identity transition, reuse by a different session of the same administrator, proof tampering, expiry at the exact second, older forms and older writers, session deletion before save, and removal of a requirement while an old token remains valid. The mobile flow edits the policy alongside OAuth and sender proof with scripts disabled. These finite checks cannot establish behavior of a live deployment or of arbitrary SQL writers with database administration privileges.
+
+The compiled Worker rehearsal kept an ordinary token, a variable list and an exact list live across selected, fixed, off and general modes. Discovery returned the test read for two, one, zero and three credentials respectively. A group prepared on a separate replica still worked under the exact rule, failed under the block and failed again after revoking the principal. All four client audit records matched the saved setting. The isolated local D1 migration comparison through 0035 matched 11 databases, 96 migrations and 478 explicit objects.

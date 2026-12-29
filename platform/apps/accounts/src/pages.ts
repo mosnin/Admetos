@@ -1353,6 +1353,10 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   if (e.action === "mcp_clients.changed") {
     if (d.dpop === 1) parts.push("DPoP required for OAuth");
     if (d.dpop === 0) parts.push("DPoP optional for OAuth");
+    if (d.agentReads === "fixed") parts.push("Agents require exact read inputs");
+    if (d.agentReads === "selected") parts.push("Agents require selected reads");
+    if (d.agentReads === "off") parts.push("Agents blocked");
+    if (d.agentReads === "general") parts.push("General agent access allowed");
     if (d.oauth === "all") parts.push("All OAuth registrations");
     if (d.oauth === "approved" && Number.isSafeInteger(d.approved)) parts.push(d.approved + " reviewed registrations");
     return parts;

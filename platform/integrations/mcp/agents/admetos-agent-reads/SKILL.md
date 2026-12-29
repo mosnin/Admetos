@@ -5,7 +5,7 @@ description: Carry out a short approved set of product reads as a Govern agent. 
 
 # Read the approved records
 
-Use this skill when the authenticated server reports an agent read grant. The host owns the credential and any sensitive inputs. Never ask the user to paste a token. Do not switch identity, workspace, app or provider to get around a denial.
+Use this skill when the authenticated server reports an agent read grant. The host owns the credential and any sensitive inputs. A workspace can require exact arguments for every read. The administrator’s access screen shows possible reads. Use only the smaller set confirmed for this run. Never ask the user to paste a token. Do not switch identity, workspace, app or provider to get around a denial.
 
 1. Confirm the workspace, purpose, named reads, audience for the answer and any limit on disclosure. Use only the approved subset needed for this question. Stop if a required value is missing. The token may expire during the task.
 2. Use `admetos_search` with `reads` and `includeReadGuards: true` for the exact canonical names in the current step. Use the advertised size limit. Check the version, order and outcome for every requested name. Discovery grants no authority to open a record.

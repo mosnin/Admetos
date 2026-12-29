@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet } from "jose";
 import {
   ACCESS_TOKEN_TYPE, AGENT_TOKEN_GRANT, MCP_AGENT_READ_AUDIENCE, MCP_AGENT_READ_TOKEN_BYTES, MCP_AUDIENCE,
@@ -11,7 +11,7 @@ import { saveBoundary } from "../src/mcp-boundaries.js";
 import { installFirstPartyApp } from "../src/clients.js";
 import { gatewayRequest } from "../src/mcp-gateway-binding.js";
 import type { CatalogEntry } from "../src/mcp-directory.js";
-import { ISSUER, appAudience, manifest, org, register, setup, tokenRequest } from "./helpers.js";
+import { Browser, ISSUER, appAudience, manifest, org, register, setup, tokenRequest } from "./helpers.js";
 
 const agent = { id: "agt_live_mcp12345", name: "Ledger bot" };
 const list = "admetos.read-list/v1 agent\nnotes_summary context:read\n";
@@ -279,4 +279,81 @@ it("lets Govern verify a returned run against its exact intent without sending a
     { orgId: "other" }, { clientId: "other" }, { ttlSeconds: 1 }, { agent: { ...agent, id: "agt_live_else1234" } },
     { readList: list.replace("_summary", "_detail") }, { readInputs: opts.readInputs },
   ]) await expect(mintAgentReadToken({ ...request, fetch: send(sample), ...override })).rejects.toThrow();
+});
+
+it("enforces a reviewed workspace client policy on active agents and protects previews across edits", async () => {
+  const { env, acme, form, govern, mint, catalog } = await world();
+  const { admetos_reads: _, ...general } = form;
+  const broad = (await tokenRequest(env, govern, new URLSearchParams({ ...general, resource: MCP_AUDIENCE }))).json.access_token as string;
+  const listed = (await mint()).json.access_token as string;
+  const exact = { admetos_inputs: JSON.stringify(await mcpFixedReadInputs('{"notes_summary":{}}', ["notes_summary"], crypto.randomUUID())) };
+  const fixed = (await mint(exact)).json.access_token as string;
+  const visible = async (token: string) => {
+    const response = await catalog(token);
+    expect(response.status).toBe(200);
+    const { apps } = await response.json() as { apps: CatalogEntry[] };
+    return apps.flatMap(p => p.tools.map(t => t.name)).sort();
+  };
+  const post = (values: Record<string, string>, editor = acme.owner.browser) =>
+    editor.fetch("/mcp-clients", {
+      method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ org: "acme", list: "connected", intent: "preview", action: "settings", oauth: "all",
+        dpop: "off", keys: "on", specialists: "on", ...values }).toString(),
+    });
+  const propose = async (revision: number, agents: string) => {
+    const fields = { agents, revision: String(revision), agentPolicy: "1" };
+    const response = await post(fields);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain("Active agent identities · 1");
+    expect(html).not.toContain(agent.id);
+    const confirmation = /name="confirmation" value="(v3\.[0-9]+\.[^"]+)"/.exec(html)?.[1]!;
+    expect(confirmation).toBeTruthy();
+    return { ...fields, intent: "save", confirmation };
+  };
+  expect(await visible(broad)).toEqual(["detail", "save", "summary"]);
+  expect((await post({ revision: "0", agents: "selected" })).status).toBe(400);
+  const selected = await propose(0, "selected");
+  expect((await post(selected, acme.member.browser)).status).toBe(404);
+  const second = new Browser(env);
+  expect((await second.post("/login/password", { email: acme.owner.email, password: "correct horse battery" })).status).toBe(303);
+  expect((await post(selected, second)).status).toBe(409);
+  const [version, until, proof] = selected.confirmation.split(".");
+  expect((await post({ ...selected, confirmation: [version, Number(until) - 1, proof].join(".") })).status).toBe(409);
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Number(until) * 1_000);
+  try { expect((await post(selected)).status).toBe(409); } finally { clock.mockRestore(); }
+  expect((await post({ ...selected, agents: "off" })).status).toBe(409);
+  expect((await post(selected)).status).toBe(200);
+  expect((await post(selected)).status).toBe(409);
+  expect((await post({ revision: "1", agents: "on" })).status).toBe(400);
+  expect(await visible(broad)).toEqual([]);
+  expect(await visible(listed)).toEqual(["summary"]);
+  expect(await visible(fixed)).toEqual(["summary"]);
+  const page = () => acme.owner.browser.fetch("/mcp-permissions/current?org=acme&target=agent:" + agent.id);
+  const view = await (await page()).text();
+  expect(view).toContain("General agent tokens are blocked");
+  expect(view).toContain("notes_summary");
+  expect(view).toContain("notes_detail");
+  expect(view).not.toContain("notes_save");
+  const locked = await propose(1, "fixed");
+  const store = env.sqlite;
+  // A changed impact count between the two views needs a fresh preview.
+  store.prepare("update agentPrincipal set status='revoked' where agentId=?").run(agent.id);
+  expect((await post(locked)).status).toBe(409);
+  store.prepare("update agentPrincipal set status='active' where agentId=?").run(agent.id);
+  expect((await post(locked)).status).toBe(200);
+  expect(await visible(broad)).toEqual([]);
+  expect(await visible(listed)).toEqual([]);
+  expect(await visible(fixed)).toEqual(["summary"]);
+  expect((await mint()).status).toBe(400);
+  expect((await mint(exact)).status).toBe(200);
+  expect(await (await page()).text()).toContain("Govern must fix the exact arguments");
+  expect((await post(await propose(2, "off"))).status).toBe(200);
+  expect(await visible(fixed)).toEqual([]);
+  expect((await mint(exact)).status).toBe(400);
+  expect((await post(await propose(3, "on"))).status).toBe(200);
+  expect(await visible(broad)).toEqual(["detail", "save", "summary"]);
+  const changes = store.prepare("select detail from auditLog where action='mcp_clients.changed' order by seq").all() as { detail: string }[];
+  expect(changes.map(r => JSON.parse(r.detail).agentReads)).toEqual(["selected", "fixed", "off", "general"]);
+  expect(JSON.stringify(changes)).not.toMatch(/notes|sha256|agt_live|nonce/);
 });

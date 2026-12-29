@@ -292,6 +292,41 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const runMenu = await list(run);
     expect(runMenu.sort()).toEqual(["admetos_describe", "admetos_read", "admetos_read_group", "admetos_search",
       "drive_list_files", "drive_search_files"]);
+    const variable = (await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: acme.id, agent: job,
+      readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
+      fetch: (url, options) => stack.send("accounts", String(url), options),
+    })).access_token;
+    let policyRevision = 0;
+    const agentPolicy = async (agents: string) => {
+      const fields = new URLSearchParams({
+        org: "acme", list: "connected", action: "settings", revision: String(policyRevision++), intent: "preview",
+        oauth: "all", dpop: "off", keys: "on", agents, agentPolicy: "1", specialists: "on",
+      });
+      const preview = await stack.submit(acme.owner.browser, "/mcp-clients", fields);
+      expect(preview).toContain("Active agent identities · 2");
+      const proof = /name="confirmation" value="(v3\.[0-9]+\.[^"]+)"/.exec(preview)?.[1];
+      expect(proof).toBeDefined();
+      fields.set("intent", "save");
+      fields.set("confirmation", proof!);
+      expect(await stack.submit(acme.owner.browser, "/mcp-clients", fields)).toContain("Workspace client rules saved.");
+    };
+    const offered = async (token: string) => (await list(token)).includes("drive_list_files");
+    // Keep the three already-issued credentials across every transition.
+    const qualify = () => Promise.all([offered(machine), offered(variable), offered(run)]);
+    await agentPolicy("selected");
+    expect(await qualify()).toEqual([false, true, true]);
+    await agentPolicy("fixed");
+    expect(await qualify()).toEqual([false, false, true]);
+    expect(await runPair()).toMatchObject({ status: "returned", complete: true });
+    await agentPolicy("off");
+    expect(await qualify()).toEqual([false, false, false]);
+    expect((await runPair()).complete).toBe(false);
+    await agentPolicy("on");
+    expect(await qualify()).toEqual([true, true, true]);
+    const policyEvents = await accounts.prepare(`select json_extract(detail,'$.agentReads') as mode
+      from auditLog where action='mcp_clients.changed' and organizationId=? order by seq`).bind(acme.id).all();
+    expect(policyEvents.results.map(row => row.mode)).toEqual(["selected", "fixed", "off", "general"]);
     await accounts.prepare("update agentPrincipal set status='revoked' where agentId=?").bind(job.id).run();
     await expect(runPair()).rejects.toThrow();
     const readTogether = () => primary.readGroup({
@@ -584,9 +619,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    // Eight personal requests plus the selected agent run and its revoked attempt.
+    // Eight personal requests plus four agent calls. Two succeeded, one
+    // was blocked by workspace policy and the last followed revocation.
     expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({
-      requests: 10, toolErrors: 5, principals: { person: 8, agent: 2 },
+      requests: 12, toolErrors: 6, principals: { person: 8, agent: 4 },
     });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
@@ -689,7 +725,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();
