@@ -5,6 +5,11 @@ export {
 export { verifyMcpCommandOrder, type McpCommandSample } from "./mcp-command-order.js";
 export { verifyMcpCommands, type McpCommandFixture } from "./mcp-commands.js";
 export { verifyMcpReadRedemptions, type McpRedemptionFixture } from "./mcp-redemptions.js";
+export { verifyMcpPolicyService } from "./mcp-policy-service.js";
+export {
+  MCP_POLICY_SERVICE_FORMAT, type McpPolicyActor, type McpPolicyGrant, type McpPolicyProfile,
+  type McpPolicySandbox, type McpPolicyServices,
+} from "./mcp-policy-profile.js";
 export { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptFile, type McpReceiptExpectation } from "./mcp-receipts.js";
 export {
   verifyMcpPilotReads, type McpPilotReadFixture, type McpPilotReadCase, type McpPilotSubject,

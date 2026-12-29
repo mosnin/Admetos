@@ -1703,6 +1703,8 @@ A separate `/pro` analysis reconstructed order and positions from array indices.
 
 ## Independent policy check
 
+For separate testing of the decision, grant and ballot services, use the [isolated service profile](mcp-policy-service.md).
+
 Run both suites from `platform`.
 
 ```sh

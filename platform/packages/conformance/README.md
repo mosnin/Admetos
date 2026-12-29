@@ -568,3 +568,9 @@ if (!report.ok) throw Error("Redemption check failed at " + report.stage);
 ```
 
 Run only against migrated, disposable databases. The check races 32 callers, rejects expired and overlong lifetimes, verifies 34 unique commitments and denies 65 repeated attempts including a fresh handle. A successful result keeps `approved: false`. Review durable transactions, clocks, operator privileges, failover and the actual product's handling of an uncertain commit independently.
+
+## Verify the policy and approval services
+
+Use `verifyMcpPolicyService(sandbox)` with an owner-provided `McpPolicySandbox`. The [service procedure](../../docs/testing/mcp-policy-service.md) gives setup, API bindings, expected observations and cleanup. The runner generates two disposable workspaces, exercises the real client interfaces, checks independent ledger readings and verifies complete vote histories. It spends fixture grants, asks for sandbox ballots and advances a test clock. Never point it at a production system. No product action or deployment is part of this test.
+
+Check `ok`. A failure provides a stage for private investigation. Every report has `approved: false`. Keep service keys and test identities out of evidence files.

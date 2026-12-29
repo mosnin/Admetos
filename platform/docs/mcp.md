@@ -10,6 +10,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
+| Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
@@ -218,6 +219,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D868–D886](adr/0187-mcp-group-grants.md) | How can two or three approved reads share an issuer request and keep independent authority, accounting and replay limits? | [Protocol](specs/mcp-gateway.md#private-grouped-read-grants), [measurements](testing/mcp-evidence.md#private-grouped-read-grants) and [rollout](runbooks/mcp.md#rolling-out-private-grouped-read-grants) |
 | [D887–D905](adr/0188-mcp-policy-floor.md) | How does the gateway independently reject inconsistent decisions and preserve everyone’s veto? | [Minimum rules](specs/mcp-gateway.md#independent-policy-check), [proof and tests](testing/mcp-evidence.md#independent-policy-check) and [operator checks](runbooks/mcp.md#verify-the-policy-service) |
 | [D906–D919](adr/0189-mcp-mandate-evidence.md) | When can a mandate lift an approval requirement? | [gateway rules](specs/mcp-gateway.md#taint-labels-and-mandates) and [verification](testing/mcp-evidence.md#independent-policy-check) |
+| [D920–D934](adr/0190-mcp-policy-service.md) | How do service owners test decisions, actual spending and approval lifecycles? | [disposable service profile](testing/mcp-policy-service.md) and [rollout](runbooks/mcp.md#verify-the-policy-service) |
 
 ## Limits that affect a rollout
 

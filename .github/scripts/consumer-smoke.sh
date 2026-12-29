@@ -35,8 +35,17 @@ import {
   mockIssuer, runConformance, planMcpAdoption, prepareMcpAdoption, prepareMcpPilot, buildMcpPilotListing, verifyMcpPilotReads, prepareMcpGuide, verifyMcpGuide,
   stageMcpProduct, recordMcpRelease, upgradeMcpProduct, compareMcpReceipts,
   TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpPilotIsolation,
-  verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder,
+  verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder, verifyMcpPolicyService,
+  type McpPolicySandbox, MCP_POLICY_SERVICE_FORMAT,
 } from "@admetos/conformance";
+let cleaned = false;
+const policyStop: McpPolicySandbox = {
+  mode: "disposable", async provision() { throw Error("No service configured"); },
+  async dispose() { cleaned = true; },
+};
+const check = await verifyMcpPolicyService(policyStop);
+if (check.ok || check.approved || check.format !== MCP_POLICY_SERVICE_FORMAT ||
+    check.stage !== "provision" || !cleaned) throw Error("Packed policy conformance failed");
 if (typeof verifyMcpProposal !== "function" || typeof scaffoldMcpStore !== "function" || typeof verifyMcpCommandOrder !== "function" ||
     typeof d1McpCommands !== "function" || typeof prunePostgresMcpCommands !== "function" ||
     !MCP_POSTGRES_COMMANDS_SQL.includes("admetos_mcp.commands") ||

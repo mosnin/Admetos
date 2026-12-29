@@ -281,6 +281,7 @@ const areas = new Map([
   ["0187", "Private read grants"],
   ["0188", "Minimum policy and vetoes"],
   ["0189", "Mandate evidence"],
+  ["0190", "Policy service acceptance"],
 ]);
 options("area", areas);
 function decisions() {
