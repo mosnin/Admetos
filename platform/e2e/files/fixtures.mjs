@@ -39,7 +39,7 @@ export function pdf(second = "Workshop schedule", options = {}) {
     document + table + "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + document.length + "\n%%EOF\n",
   );
 }
-function silence(seconds) {
+export function silence(seconds) {
   const samples = 8000 * seconds;
   const wav = Buffer.alloc(44 + samples);
   wav.write("RIFF", 0);

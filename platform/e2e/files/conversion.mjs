@@ -70,25 +70,74 @@ try {
   await click("Worksheets");
   await page.getByText("April", { exact: true }).waitFor();
   await click("Close preview");
+  const sourceVideo = data["Reference.mp4"];
+  const videoPath = "/api/drive/files/" + sourceVideo.id + "/content";
+  const requests = [];
+  let interrupt = "mobile";
+  await page.route(
+    (url) => url.pathname === videoPath,
+    (r) => {
+      const u = new URL(r.request().url());
+      const stream = u.searchParams.get("rendition") ?? "original";
+      requests.push({ stream, version: u.searchParams.get("v") });
+      return interrupt === stream ? r.abort("connectionreset") : r.continue();
+    },
+  );
   await click("Reference.mp4");
   const video = page.locator(".files-stage video");
   await page.waitForFunction(() => document.querySelector(".files-stage video")?.videoWidth === 1280);
   await video.evaluate((el) => {
+    el.muted = true;
+    el.playbackRate = 1.25;
     el.currentTime = 2;
   });
   await page.waitForFunction(() => Math.abs(document.querySelector(".files-stage video")?.currentTime - 2) < 0.1);
   await click("Data saver");
   await btn("480p · Use original").waitFor();
+  const broken = page.locator(".files-stream").getByRole("button", { name: "Retry stream" });
+  await broken.waitFor();
+  assert.equal(requests.at(-1).stream, "mobile");
+  assert(await video.evaluate((v) => !!v.error));
+  await snap("mobile-video-retry");
+  interrupt = "";
+  await broken.click();
   await page.waitForFunction(() => document.querySelector(".files-stage video")?.videoHeight === 480);
   assert(Math.abs((await video.evaluate((v) => v.currentTime)) - 2) < 0.3);
+  assert.deepEqual(await video.evaluate((v) => [v.paused, v.playbackRate, v.muted]), [true, 1.25, true]);
   await click("Scenes");
   await page.locator(".files-scenes canvas[data-ready=true]").nth(3).waitFor();
   await snap("mobile-video");
   await page.locator(".files-scenes button").nth(3).click();
   await page.waitForFunction(() => document.querySelector(".files-stage video")?.currentTime > 3);
+  await click("Scenes");
+  interrupt = "original";
+  await video.evaluate(async (el) => {
+    el.currentTime = 1;
+    el.playbackRate = 0.75;
+    await el.play();
+  });
+  await page.waitForFunction(() => document.querySelector(".files-stage video").currentTime > 1.6);
   await click("480p · Use original");
+  await broken.waitFor();
+  assert.equal(requests.at(-1).stream, "original");
+  interrupt = "";
+  await broken.click();
   await page.waitForFunction(() => document.querySelector(".files-stage video")?.videoHeight === 720);
-  assert((await video.evaluate((v) => v.currentTime)) > 3);
+  await page.waitForFunction(() => {
+    const v = document.querySelector(".files-stage video");
+    return v && !v.paused && v.currentTime > 1.6;
+  });
+  await video.evaluate((v) => v.pause());
+  assert.deepEqual(await video.evaluate((v) => [v.playbackRate, v.muted]), [0.75, true]);
+  assert(requests.every((r) => r.version === sourceVideo.versionId));
+  const original = "/files/" + sourceVideo.id + "/content?v=" + sourceVideo.versionId;
+  await as("member").request(original + "&rendition=mobile", undefined, 404, { range: "bytes=0-999" });
+  const portion = await owner.request(original + "&rendition=mobile", undefined, 206, { range: "bytes=0-999" });
+  assert.equal((await portion.arrayBuffer()).byteLength, 1000);
+  assert.deepEqual(
+    Buffer.from(await (await owner.request(original + "&download=1")).arrayBuffer()),
+    await readFile(join(src, "Reference.mp4")),
+  );
   await click("Close preview");
   const receipt = data["Station receipt.png"];
   const status = await owner.post("/actions", { op: "index", id: receipt.id });
@@ -102,7 +151,7 @@ try {
   assert(found.items.some((r) => r.id === data["Station receipt.png"].id));
   assert.deepEqual(errors, []);
   console.log(
-    "Private DOCX and PPTX page layout, slideshow, original fidelity, Excel layout, formulas and chart, receipt OCR, 480p, scene seeking and access passed",
+    "Private DOCX and PPTX page layout, slideshow, original fidelity, Excel layout, formulas and chart, receipt OCR, 480p switching, network failure, playback speed, scene seeking and access passed",
   );
 } catch (err) {
   console.error((await page.locator("body").innerText()).slice(-800), errors);

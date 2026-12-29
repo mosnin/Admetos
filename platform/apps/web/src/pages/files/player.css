@@ -58,3 +58,7 @@
 .files-plays table{font-size:13px;width:100%;text-align:left;font-variant-numeric:tabular-nums}
 .files-plays :is(th,td){padding:6px;border-bottom:1px solid hsl(var(--border))}
 .files-plays tr :last-child{text-align:right}
+
+.files-stream {display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 14px;background:var(--file-tint);font-size:13px;border-bottom:var(--file-hair)}
+.files-stream p {flex:1 1 180px;line-height:1.45;max-width:fit-content}
+.files-stream button {flex:none}

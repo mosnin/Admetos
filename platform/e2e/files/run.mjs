@@ -228,6 +228,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/rooms.mjs");
   await run(process.execPath, "e2e/files/annotations.mjs");
   await run(process.execPath, "e2e/files/media-review.mjs");
+  await run(process.execPath, "e2e/files/stream-recovery.mjs");
   if (env.FILES_FFMPEG) await run(process.execPath, "e2e/files/video-comments.mjs");
   await run(process.execPath, "e2e/files/structured.mjs");
   await run(process.execPath, "e2e/files/pdf-markup.mjs");

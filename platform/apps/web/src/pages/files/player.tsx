@@ -1,4 +1,4 @@
-import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sourcePosition } from "./citation";
 import { SourceFrame } from "./source-region";
 import { useSearchParams } from "react-router";
@@ -14,7 +14,8 @@ import { usePosition } from "./position";
 import { duration } from "./comment-position";
 import { CommentMoments } from "./moments";
 import "./player.css";
-import {PlayCounts} from "./play-counts";
+import { PlayCounts } from "./play-counts";
+import { useStream } from "./stream";
 import { useRendition } from "./rendition";
 
 /** Sample at most eight frames on demand, through the regular checked range
@@ -81,7 +82,11 @@ function Scenes({ src, total, seek }: { src: string; total: number; seek: (ms: n
   return (
     <div className="files-scenes" ref={strip}>
       {Array.from({ length: count }, (_, i) => (
-        <button key={i} onClick={() => seek(Math.round((1000 * total * i) / count))} aria-label={"Seek to " + duration((total * i) / count)}>
+        <button
+          key={i}
+          onClick={() => seek(Math.round((1000 * total * i) / count))}
+          aria-label={"Seek to " + duration((total * i) / count)}
+        >
           <canvas width="224" height="126" aria-hidden="true" data-ready={i < ready} />
           <time>{duration((total * i) / count)}</time>
         </button>
@@ -140,10 +145,8 @@ export default function Player({
   const [el, bind] = useState<HTMLMediaElement | null>(null);
   const [total, length] = useState(0),
     [now, clock] = useState(0);
-  const [played,markPlayed]=useState(false);
-  const [rate, speed] = useState(1);
-  const [failed, fail] = useState(false),
-    [scenes, sample] = useState(false);
+  const [played, markPlayed] = useState(false);
+  const [scenes, sample] = useState(false);
   const [tracks, set] = useState<CaptionTrack[]>();
   const [trackError, problem] = useState(false),
     [attempt, retry] = useState(0);
@@ -155,21 +158,19 @@ export default function Player({
   const [show, transcript] = useState(fromSearch !== undefined && !cited?.area);
   const [lowData, reduce] = useState(false);
   const proxy = useRendition(video && personal ? item : undefined, "mobile", lowData);
-  const backup = useRef<{ time: number; playing: boolean; rate: number } | undefined>(undefined);
   const selected = lowData && proxy.state === "ready" && proxy.source?.url ? proxy.source.url : src;
+  const stream = useStream(el, selected);
+  const retryable = stream.problem === "error" || stream.problem === "format" || stream.problem === "slow";
   const changeQuality = () => {
-    if (proxy.state === "failed") {
-      proxy.retry();
-      return;
-    }
-    fail(false);
-    reduce(!lowData);
+    if (proxy.state === "failed") proxy.retry();
+    else reduce(!lowData);
   };
   const quality =
     proxy.state === "disabled" || (proxy.state === "checking" && !lowData) ? null : (
       <Button
         size="sm"
         onClick={changeQuality}
+        disabled={stream.offline && (!lowData || proxy.state === "ready" || proxy.state === "failed")}
         aria-pressed={lowData}
         title="Generate a smaller playback copy of eligible videos up to 4 minutes"
       >
@@ -188,7 +189,7 @@ export default function Player({
     moved = useRef(false),
     requested = useRef(false);
   const position = (media: HTMLMediaElement, force = false) => {
-    if (!personal || media.currentTime === 0 || !Number.isFinite(media.currentTime)) return;
+    if (!personal || !stream.keep(media) || media.currentTime === 0 || !Number.isFinite(media.currentTime)) return;
     const value = Math.round(media.currentTime * 1000);
     if (media.ended) {
       write(null);
@@ -224,7 +225,7 @@ export default function Player({
     refresh?.();
   };
   const seek = (value: number) => {
-    if (!el || !Number.isFinite(value)) return;
+    if (!el || !stream.ready || !Number.isFinite(value)) return;
     moved.current = true;
     el.currentTime = Math.max(0, Math.min(value / 1000, Number.isFinite(el.duration) ? el.duration : Infinity));
     clock(Math.round(el.currentTime * 1000));
@@ -236,12 +237,12 @@ export default function Player({
     seek(review.target.timeMs);
   }, [el, review?.target, total]);
   useEffect(() => {
-    if (!el || !total || requested.current || moved.current) return;
+    if (!el || !stream.ready || !total || requested.current || moved.current) return;
     const t = fromSearch ?? saved;
     if (t === undefined || !Number.isFinite(t) || t < 0 || t >= total * 1000) return;
     requested.current = true;
     seek(t);
-  }, [el, total, fromSearch, saved]);
+  }, [el, total, fromSearch, saved, stream.ready]);
   useEffect(() => {
     if (!el) return;
     const persist = () => {
@@ -253,34 +254,17 @@ export default function Player({
       persist();
     };
   }, [el, write]);
-  const currentUrl = useRef(src);
-  // Snapshot the time immediately before the browser swaps streams. The
-  // reader, transcript and original revision remain mounted throughout.
-  useLayoutEffect(() => {
-    if (!el || selected === currentUrl.current) return;
-    backup.current = { time: now / 1000, playing: !el.paused, rate };
-    currentUrl.current = selected;
-  }, [el, selected]);
   const common = {
-    src: selected,
     controls: true,
     preload: "metadata",
     ref: bind,
     "aria-label": item.name,
-    onError: () => fail(true),
-    onDurationChange: (e: React.SyntheticEvent<HTMLMediaElement>) => length(e.currentTarget.duration || 0),
-    onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => {
-      const current = e.currentTarget;
-      length(current.duration || 0);
-      const last = backup.current;
-      if (last) {
-        backup.current = undefined;
-        current.currentTime = last.time;
-        current.playbackRate = last.rate;
-        if (last.playing) void current.play().catch(() => {});
-      }
+    onDurationChange: (e: React.SyntheticEvent<HTMLMediaElement>) => {
+      const value = e.currentTarget.duration;
+      if (value > 0) length(value);
     },
-    onPlaying:()=>markPlayed(true),
+    onLoadedMetadata: (e: React.SyntheticEvent<HTMLMediaElement>) => length(e.currentTarget.duration || 0),
+    onPlaying: () => markPlayed(true),
     onPlay: () => {
       moved.current = true;
     },
@@ -291,28 +275,35 @@ export default function Player({
     },
     onTimeUpdate: (e: React.SyntheticEvent<HTMLMediaElement>) => {
       const media = e.currentTarget;
+      if (!stream.keep(media)) return;
       clock(Math.round(media.currentTime * 1000));
       if (moved.current) position(media);
     },
-    onRateChange: (e: React.SyntheticEvent<HTMLMediaElement>) => speed(e.currentTarget.playbackRate),
   };
   const clockText = duration(now / 1000);
   const active = track?.cues.find((c) => c.start <= now && c.end > now);
   const captioned = !!tracks?.length;
-  useUnsupported(item,failed);
-  if (failed)
-    return (
-      <p className="files-message" role="alert">
-        This browser can’t play this stream. Download the original to open it on your device.
-        {quality}
-      </p>
-    );
+  useUnsupported(item, stream.problem === "format" && !stream.offline);
+  const notice = stream.offline
+    ? retryable
+      ? "You’re offline. Reconnect to retry."
+      : "You’re offline. Playback can continue while buffered."
+    : stream.problem === "slow"
+      ? "Waiting for more data. You can retry from this position."
+      : stream.problem === "paused"
+        ? "Your place is saved. Press play to continue."
+        : stream.problem === "format"
+          ? "This stream couldn’t open. Check your access or use a compatible player."
+          : stream.problem === "error"
+            ? "Playback was interrupted. Check your connection and retry."
+            : "";
   return (
     <div
       className="files-reader files-player"
       onKeyDown={(e) => {
         if (
           !el ||
+          !stream.ready ||
           e.metaKey ||
           e.altKey ||
           e.ctrlKey ||
@@ -334,21 +325,35 @@ export default function Player({
       }}
     >
       <div className="files-reader-tools">
-        <Button size="sm" variant="ghost" title="Back 10 seconds (J)" aria-label="Back 10 seconds" onClick={() => seek(now - 10000)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Back 10 seconds (J)"
+          disabled={!stream.ready}
+          aria-label="Back 10 seconds"
+          onClick={() => seek(now - 10000)}
+        >
           −10 s
         </Button>
         <time className="tabular">
           {clockText}
           {Number.isFinite(total) && total > 0 ? " / " + duration(total) : ""}
         </time>
-        <Button size="sm" variant="ghost" title="Forward 10 seconds (L)" aria-label="Forward 10 seconds" onClick={() => seek(now + 10000)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          title="Forward 10 seconds (L)"
+          disabled={!stream.ready}
+          aria-label="Forward 10 seconds"
+          onClick={() => seek(now + 10000)}
+        >
           +10 s
         </Button>
         <select
           aria-label="Playback speed"
-          value={rate}
+          value={stream.rate}
           onChange={(e) => {
-            if (el) el.playbackRate = Number(e.target.value);
+            stream.setRate(Number(e.target.value));
           }}
         >
           {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => (
@@ -358,7 +363,14 @@ export default function Player({
           ))}
         </select>
         {quality}
-        {proxy.state === "failed" && <span role="status">Data saver is unavailable for this file. Using the original.</span>}
+        {proxy.state === "failed" && (
+          <>
+            <span role="status">Data saver couldn’t prepare a copy. The original is selected.</span>
+            <Button size="sm" variant="ghost" onClick={() => reduce(false)}>
+              Dismiss
+            </Button>
+          </>
+        )}
         {video && Number.isFinite(total) && total > 0.01 && (
           <Button size="sm" aria-pressed={scenes} onClick={() => sample(!scenes)}>
             Scenes
@@ -379,13 +391,13 @@ export default function Player({
             Retry captions
           </Button>
         )}
-        {video&&personal&&version&&<PlayCounts key={version} id={id} version={version} played={played}/>}
+        {video && personal && version && <PlayCounts key={version} id={id} version={version} played={played} />}
         {personal && tracks && (editable || captioned) && (
           <Button size="sm" variant={show ? "primary" : "secondary"} aria-pressed={show} onClick={() => transcript(!show)}>
             {captioned ? "Transcript" : "Captions"}
           </Button>
         )}
-        {review?.canComment && now <= 604800000 && (
+        {review?.canComment && stream.ready && now <= 604800000 && (
           <Button
             size="sm"
             onClick={() => {
@@ -398,14 +410,27 @@ export default function Player({
           </Button>
         )}
       </div>
-      {cited?.trackRevision && tracks && tracks.find(t=>t.language===cited.language)?.revision !== cited.trackRevision && (
-        <p className="files-warning" role="status">The cited captions were changed or removed. Check the recording at the marked time.</p>
+      {notice && (
+        <div className="files-stream">
+          <p role="status">{notice}</p>
+          {retryable && (
+            <Button size="sm" disabled={stream.offline} onClick={stream.reload}>
+              Retry stream
+            </Button>
+          )}
+        </div>
+      )}
+      {cited?.trackRevision && tracks && tracks.find((t) => t.language === cited.language)?.revision !== cited.trackRevision && (
+        <p className="files-warning" role="status">
+          The cited captions were changed or removed. Check the recording at the marked time.
+        </p>
       )}
       <div className="files-playback">
         <div className="files-reader">
           <div className="files-media files-reader-body" data-video={video}>
-            {video && cited?.area && fromSearch !== undefined && el instanceof HTMLVideoElement &&
-              <SourceFrame area={cited.area} el={el} show={Math.abs(fromSearch-now)<120} />}
+            {video && cited?.area && fromSearch !== undefined && el instanceof HTMLVideoElement && (
+              <SourceFrame area={cited.area} el={el} show={Math.abs(fromSearch - now) < 120} />
+            )}
             {video ? (
               <video {...common} playsInline />
             ) : (
@@ -421,11 +446,11 @@ export default function Player({
             </div>
           )}
           {review && <CommentMoments review={review} media={el} seconds={total} clockMs={now} />}
-          {scenes && Number.isFinite(total) && total > 0.01 && <Scenes src={selected} total={total} seek={seek} />}
+          {scenes && Number.isFinite(total) && total > 0.01 && <Scenes key={selected} src={selected} total={total} seek={seek} />}
         </div>
         {personal && show && tracks && (
           <Transcript
-            recording={editable&&version?{id,version}:undefined}
+            recording={editable && version ? { id, version } : undefined}
             tracks={tracks}
             choice={track}
             select={select}
