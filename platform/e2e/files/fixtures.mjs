@@ -6,28 +6,38 @@ export async function zip(parts) {
   const entries = Object.entries(parts).map(([path, value]) => ({ path, open: async () => new Blob([value]).stream() }));
   return new Uint8Array(await new Response(zipStream(entries, Date.now())).arrayBuffer());
 }
-export function pdf(second = "Workshop schedule") {
-  const page = (n) => "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 595 842] /Contents " + n + " 0 R >>";
+export function pdf(second = "Workshop schedule", options = {}) {
+  const page = (n, extra = "") =>
+    "<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 3 0 R >> >> /MediaBox [0 0 595 842] /Contents " + n + " 0 R " + extra + " >>";
+  const form = options.field ? "/AcroForm << /Fields [8 0 R] /DR << /Font << /F1 3 0 R >> >> /DA (/F1 13 Tf 0 g) >>" : "";
   const text = (s) => {
     const body = "BT /F1 30 Tf 56 740 Td (" + s + ") Tj ET\n";
     return "<< /Length " + body.length + " >>\nstream\n" + body + "endstream";
   };
   const objects = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Catalog /Pages 2 0 R " + form + " >>",
     "<< /Type /Pages /Kids [4 0 R 5 0 R] /Count 2 >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    page(6),
-    page(7),
+    page(6, form ? "/Annots [8 0 R]" : ""),
+    page(7, options.rotate ? "/Rotate 90 /CropBox [20 60 570 800]" : ""),
     text("Field research"),
     text(second),
   ];
+  if (form)
+    objects.push(
+      "<< /Type /Annot /Subtype /Widget /Rect [56 630 270 660] /T (Researcher) /P 4 0 R /F 4 " +
+        (options.field === "signature" ? "/FT /Sig" : "/FT /Tx /V (A. Rivera) /DA (/F1 13 Tf 0 g)") +
+        " >>",
+    );
   let document = "%PDF-1.4\n";
   let table = "xref\n0 " + (objects.length + 1) + "\n0000000000 65535 f \n";
   objects.forEach((object, i) => {
     table += String(document.length).padStart(10, "0") + " 00000 n \n";
     document += i + 1 + " 0 obj\n" + object + "\nendobj\n";
   });
-  return bytes(document + table + "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + document.length + "\n%%EOF\n");
+  return bytes(
+    document + table + "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + document.length + "\n%%EOF\n",
+  );
 }
 function silence(seconds) {
   const samples = 8000 * seconds;
@@ -96,7 +106,11 @@ export async function media(page, audioSeconds = 1) {
     });
     return { image, video };
   });
-  return { "Sunset.png": Buffer.from(result.image, "base64"), "Motion.webm": Buffer.from(result.video, "base64"), "Sound check.wav": silence(audioSeconds) };
+  return {
+    "Sunset.png": Buffer.from(result.image, "base64"),
+    "Motion.webm": Buffer.from(result.video, "base64"),
+    "Sound check.wav": silence(audioSeconds),
+  };
 }
 
 export async function documents() {
@@ -111,9 +125,12 @@ export async function documents() {
     "Offline.binary": new Uint8Array([0, 255, 16, 0]),
     "Archive.zip": await zip({ "Research/Overview.txt": "Archive copy", "Notes.md": "# Fieldwork" }),
     "Brief.docx": await zip({
-      "word/document.xml": '<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>Workshop proposal</w:t></w:r></w:p></w:body></w:document>',
+      "word/document.xml":
+        '<w:document xmlns:w="urn:word"><w:body><w:p><w:r><w:t>Workshop proposal</w:t></w:r></w:p></w:body></w:document>',
     }),
-    "Slides.pptx": await zip({ "ppt/slides/slide1.xml": '<a:sld xmlns:a="urn:slides"><a:p><a:r><a:t>Study locations</a:t></a:r></a:p></a:sld>' }),
+    "Slides.pptx": await zip({
+      "ppt/slides/slide1.xml": '<a:sld xmlns:a="urn:slides"><a:p><a:r><a:t>Study locations</a:t></a:r></a:p></a:sld>',
+    }),
     "Open document.odt": await zip({
       "content.xml":
         '<office:document-content xmlns:office="urn:office" xmlns:text="urn:text"><office:body><office:text><text:p>Meeting notes</text:p></office:text></office:body></office:document-content>',
@@ -123,7 +140,8 @@ export async function documents() {
         '<workbook xmlns:r="urn:relations"><sheets><sheet name="Review" r:id="first"/><sheet name="Costs" r:id="second"/></sheets></workbook>',
       "xl/_rels/workbook.xml.rels":
         '<Relationships><Relationship Id="first" Target="worksheets/sheet2.xml"/><Relationship Id="second" Target="worksheets/sheet1.xml"/></Relationships>',
-      "xl/worksheets/sheet2.xml": '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Team</t></is></c></row></sheetData></worksheet>',
+      "xl/worksheets/sheet2.xml":
+        '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Team</t></is></c></row></sheetData></worksheet>',
       "xl/worksheets/sheet1.xml":
         '<worksheet><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Travel</t></is></c><c r="B1"><f>12+15</f><v>27</v></c></row></sheetData></worksheet>',
     }),

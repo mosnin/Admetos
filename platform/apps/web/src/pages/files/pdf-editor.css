@@ -1,0 +1,303 @@
+.files-draw {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  container: pdfdraw / inline-size;
+}
+.files-draw .files-window-head h2 {
+  flex: 1;
+  min-width: 2ch;
+}
+.files-draw-bar,
+.files-draw-options,
+.files-draw [role="group"],
+.files-draw-navigate,
+.files-draw-bottom {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.files-draw-bar,
+.files-draw-navigate,
+.files-draw-bottom {
+  justify-content: space-between;
+  padding: 7px 16px;
+  flex-wrap: wrap;
+  border-bottom: var(--file-hair);
+  flex: none;
+  font-size: 12px;
+  background: var(--file-paper);
+}
+.files-draw-bar {
+  padding-block: 9px;
+  gap: 6px 12px;
+}
+.files-draw-bar button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  min-width: 39px;
+  min-height: 36px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  color: hsl(var(--foreground));
+}
+.files-draw-bar button:hover:enabled {
+  background: var(--file-shade);
+}
+.files-draw-bar button[aria-pressed="true"] {
+  background: var(--file-tint);
+  color: var(--file-brand);
+  border-color: hsl(var(--primary) / 0.2);
+}
+.files-draw-bar button:focus-visible {
+  outline-color: hsl(var(--foreground));
+}
+.files-draw-options button {
+  padding: 4px;
+  min-height: 30px;
+  min-width: 29px;
+  border-radius: 50%;
+}
+.files-draw-options button[aria-pressed="true"] {
+  border-color: var(--file-brand);
+}
+.files-draw-options i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  forced-color-adjust: none;
+  box-shadow: 0 0 0 1px hsl(var(--foreground) / 0.17);
+}
+.files-draw-bar [role="group"]:last-child button {
+  padding-inline: 6px;
+  min-width: 34px;
+}
+.files-draw select,
+.files-draw-navigate input {
+  background: var(--file-paper);
+  border: var(--file-hair);
+  border-radius: 9px;
+  min-width: 0;
+  padding: 6px;
+  color: hsl(var(--foreground));
+}
+.files-draw-options {
+  gap: 10px;
+}
+.files-draw-options select {
+  max-width: 90px;
+}
+.files-draw-navigate {
+  padding-block: 4px;
+  color: var(--file-muted);
+  font-variant-numeric: tabular-nums;
+}
+.files-draw-navigate input {
+  width: 56px;
+  text-align: center;
+  padding-block: 5px;
+}
+.files-draw-navigate [aria-label="Page navigation"] button {
+  font-size: 19px;
+}
+.files-draw-scroll {
+  background: hsl(var(--foreground) / 0.065);
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.files-draw-paper {
+  background: white;
+  box-shadow:
+    0 0 0 1px #0001,
+    0 6px 24px #09112a15;
+  position: relative;
+  margin: 0 auto;
+}
+.files-draw-paper > canvas,
+.files-draw-surface,
+.files-draw-surface > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.files-draw-paper > canvas {
+  pointer-events: none;
+}
+.files-draw-surface {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+  -webkit-touch-callout: none;
+}
+.files-draw-surface[data-tool="Pan"] {
+  touch-action: auto;
+  cursor: grab;
+}
+.files-draw-surface[data-tool="Pan"]:active {
+  cursor: grabbing;
+}
+.files-draw-surface[data-tool="Eraser"] {
+  cursor: cell;
+}
+.files-draw-surface:focus-visible {
+  outline: 2px solid var(--file-brand);
+  outline-offset: 3px;
+}
+.files-draw-surface > svg {
+  pointer-events: none;
+  forced-color-adjust: none;
+  overflow: hidden;
+}
+.files-draw-hint {
+  pointer-events: none;
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  font-size: 12px;
+  border-radius: 8px;
+  background: #17213c;
+  color: #fff;
+  padding: 5px 10px;
+}
+.files-draw-bottom {
+  padding-block: 9px;
+  border-top: var(--file-hair);
+  border-bottom: none;
+  color: var(--file-muted);
+  min-height: 48px;
+  gap: 6px;
+}
+.files-draw-bottom [role="status"] {
+  color: hsl(var(--foreground));
+}
+.files-draw-choice {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.files-draw-choice input {
+  accent-color: var(--file-brand);
+}
+@container pdfdraw (max-width:900px) {
+  .files-draw-bar button {
+    padding-inline: 5px;
+  }
+  .files-draw-bar button span {
+    display: none;
+  }
+  .files-draw-bar {
+    padding-inline: 10px;
+  }
+}
+@container pdfdraw (max-width:730px) {
+  .files-draw .files-window-head {
+    flex-wrap: nowrap;
+    gap: 3px;
+  }
+  .files-draw .files-window-head h2 {
+    font-size: 13px;
+  }
+  .files-draw .files-window-head button {
+    padding-inline: 7px;
+  }
+  .files-draw-bar {
+    gap: 4px;
+    padding-block: 5px;
+  }
+  .files-draw-bar > [aria-label="Tools"] {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .files-draw-bar > [aria-label="Tools"] button {
+    min-width: 0;
+    min-height: 39px;
+    flex: 1;
+  }
+  .files-draw-options {
+    gap: 6px;
+    flex: 1;
+  }
+  .files-draw-options button {
+    min-width: 28px;
+  }
+  .files-draw-navigate {
+    padding-inline: 6px;
+  }
+  .files-draw-navigate > span,
+  .files-draw-bottom > span:last-child {
+    display: none;
+  }
+  .files-draw-navigate button {
+    padding-inline: 8px;
+  }
+  .files-draw-navigate input {
+    width: 43px;
+  }
+  .files-draw-bottom {
+    min-height: 42px;
+    padding: 5px 10px max(5px, env(safe-area-inset-bottom));
+  }
+}
+@container pdfdraw (max-width:370px) {
+  .files-draw .files-window-head {
+    padding-inline: 5px;
+  }
+  .files-draw-bar {
+    padding-inline: 6px;
+  }
+  .files-draw-options,
+  .files-draw-options [role="group"] {
+    gap: 1px;
+  }
+  .files-draw-options button {
+    padding: 2px;
+    min-width: 25px;
+  }
+  .files-draw-options select {
+    max-width: 70px;
+    padding-inline: 2px;
+  }
+  .files-draw-navigate button {
+    padding-inline: 6px;
+  }
+}
+@media (max-height: 510px) {
+  .files-draw .files-window-head {
+    padding-block: 3px;
+    min-height: 39px;
+  }
+  .files-draw-bar {
+    padding-block: 2px;
+  }
+  .files-draw-bar button span {
+    display: none;
+  }
+  .files-draw-bottom {
+    min-height: 25px;
+    padding-block: 2px;
+  }
+}

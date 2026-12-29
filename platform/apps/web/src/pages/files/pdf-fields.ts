@@ -1,9 +1,73 @@
-import { getDocument, GlobalWorkerOptions, PermissionFlag, type PDFDocumentProxy } from "pdfjs-dist";
+import { AnnotationMode, getDocument, GlobalWorkerOptions, PermissionFlag, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { FieldModel, PartField } from "./structured";
 import { validField } from "./structured";
 
 GlobalWorkerOptions.workerSrc = worker;
+// A PDF can store a field value without drawing it into an appearance
+// stream. Ask PDF.js to paint visible plain text widgets in that case.
+// These display documents are separate from every save transaction.
+export async function pageAnnotations(pdf: PDFDocumentProxy, page: PDFPageProxy) {
+  try {
+    const { info } = await pdf.getMetadata();
+    if (!(info as { IsAcroFormPresent?: boolean }).IsAcroFormPresent) return AnnotationMode.ENABLE;
+    let supplied = false;
+    for (const a of await page.getAnnotations({ intent: "display" })) {
+      if (
+        a.subtype !== "Widget" ||
+        a.hasAppearance ||
+        a.fieldType !== "Tx" ||
+        a.password ||
+        a.hidden ||
+        a.noView ||
+        !/^\d+R\d*$/.test(a.id) ||
+        typeof a.fieldValue !== "string" ||
+        !a.fieldValue ||
+        a.fieldValue.length > 8000
+      )
+        continue;
+      pdf.annotationStorage.setValue(a.id, { value: a.fieldValue });
+      supplied = true;
+    }
+    if (supplied) return AnnotationMode.ENABLE_STORAGE;
+  } catch {
+    /* The page may still have a usable default appearance. */
+  }
+  return AnnotationMode.ENABLE;
+}
+export function openPdf(input: ArrayBuffer) {
+  return getDocument({
+    data: input.slice(0),
+    useWorkerFetch: false,
+    useWasm: false,
+    maxImageSize: 16000000,
+    isOffscreenCanvasSupported: false,
+    useSystemFonts: true,
+  });
+}
+
+/** Check both the catalog flags and the field tree. A signature widget
+ * can exist without a signature flag or even with no visible contents. */
+export async function canAnnotate(pdf: PDFDocumentProxy) {
+  if (pdf.isPureXfa) return false;
+  const [{ info }, flags, actions] = await Promise.all([pdf.getMetadata(), pdf.getPermissions(), pdf.hasJSActions()]);
+  const details = info as Record<string, unknown>;
+  if (
+    details.EncryptFilterName ||
+    details.IsSignaturesPresent ||
+    details.IsXFAPresent ||
+    actions ||
+    (flags && !flags.has(PermissionFlag.MODIFY_ANNOTATIONS))
+  )
+    return false;
+  const fields = await pdf.getFieldObjects();
+  if (details.IsAcroFormPresent && !fields) return false;
+  if (fields)
+    for (const group of fields.values()) {
+      if ((group as Widget[]).some((w) => w.type === "signature" || w.password)) return false;
+    }
+  return true;
+}
 interface Widget {
   id: string;
   name: string;
@@ -50,16 +114,7 @@ export async function readFields(pdf: PDFDocumentProxy): Promise<PartField[]> {
 /** Only fill standard PDF.js fields. Check the saved copy can be read back
  * before handing any bytes to the ordinary Files upload workflow. */
 export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promise<FieldModel> {
-  const open = (input: ArrayBuffer) =>
-    getDocument({
-      data: input.slice(0),
-      useWorkerFetch: false,
-      useWasm: false,
-      maxImageSize: 16000000,
-      isOffscreenCanvasSupported: false,
-      useSystemFonts: true,
-    });
-  const task = open(bytes);
+  const task = openPdf(bytes);
   const close = () => {
     void task.destroy().catch(() => undefined);
   };
@@ -79,7 +134,7 @@ export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promis
       "Fill simple text fields, checkboxes and single choices. Some fields may be unavailable. Files does not run form scripts or submit your answers. Check the result in the saved PDF.",
     async build(changes, stop) {
       stop.throwIfAborted();
-      const target = open(bytes);
+      const target = openPdf(bytes);
       try {
         const doc = await target.promise;
         for (const [id, value] of changes) {
@@ -89,7 +144,7 @@ export async function pdfFields(bytes: ArrayBuffer, signal: AbortSignal): Promis
         }
         const output = await doc.saveDocument();
         stop.throwIfAborted();
-        const check = open(output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength));
+        const check = openPdf(output.buffer.slice(output.byteOffset, output.byteOffset + output.byteLength));
         try {
           const saved = await readFields(await check.promise);
           for (const [id, value] of changes) if (saved.find((f) => f.id === id)?.value !== value) throw new Error();

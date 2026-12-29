@@ -57,6 +57,7 @@ export {
 import { OfflineHost, OfflineBanner } from "./files/offline";
 import { PreviewSession } from "./files/guide";
 const StructuredEditor=lazy(()=>import("./files/structured-editor"));
+const MarkupEditor=lazy(()=>import("./files/pdf-editor"));
 const Editor = lazy(() => import("./files/editor").then((m) => ({ default: m.Editor })));
 const tabs = [
   ["home", "My files"],
@@ -169,6 +170,7 @@ function Files() {
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
   const [structured,editStructured]=useState<DriveItem>();
+  const [markup,annotate]=useState<import("./files/pdf-editor").MarkupRequest>();
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
   const drafts=useDrafts(setEditor,tick);
   const panel = useRef<HTMLDivElement>(null);
@@ -413,9 +415,20 @@ function Files() {
             onChange={refresh}
             onShare={commands.setSharing}
             onStructured={editStructured}
+            onMarkup={annotate}
             onEdit={(draft) => setEditor({ draft, target: { folder: null, space: personal ? "workspace" : "private" } })}
           />
         )}
+        {markup&&<Suspense fallback={<p role="status">Opening PDF editor…</p>}>
+          <MarkupEditor {...markup} personal={personal} review={review}
+            close={()=>annotate(undefined)}
+            saved={item=>{
+              annotate(undefined);
+              refresh();
+              if(item.id!==markup.item.id)setGallery([]);
+              preview(item,false,!!id);
+            }}/>
+        </Suspense>}
         {structured&&<Suspense fallback={null}>
           <StructuredEditor item={structured} personal={personal} review={review}
            resume={draft=>{editStructured(undefined);setEditor({draft,target:{folder:null,space:personal?"workspace":"private"}});}}

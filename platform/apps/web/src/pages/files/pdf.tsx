@@ -9,7 +9,7 @@ import { SymbolIcon } from "./symbol";
 import { PageText, useRecognizedPages } from "./recognized";
 import type { FileRegion } from "@admetos/collab/files";
 import { Zoom } from "./zoom";
-import { readFields } from "./pdf-fields";
+import { canAnnotate, pageAnnotations, readFields } from "./pdf-fields";
 import { usePosition } from "./position";
 import "./pdf.css";
 
@@ -54,7 +54,9 @@ function Thumb({ doc, n }: { doc: Doc; n: number }) {
             const viewport = page.getViewport({ scale: Math.min(232 / raw.width, 290 / raw.height) });
             canvas.width = Math.ceil(viewport.width);
             canvas.height = Math.ceil(viewport.height);
-            const task = page.render({ canvas, viewport });
+            const annotationMode = await pageAnnotations(doc, page);
+            if (!live) return;
+            const task = page.render({ canvas, viewport, annotationMode });
             cancel = () => task.cancel();
             await task.promise;
           })
@@ -275,12 +277,14 @@ export default function Pdf({
   offline,
   slides = false,
   fill,
+  annotate,
 }: {
   bytes: ArrayBuffer;
   item?: DriveItem;
   offline?: import("../../lib/offline-files").OfflineFiles;
   slides?: boolean;
   fill?: () => void;
+  annotate?: (page: number, turn: number) => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [fit, measure] = useState(0);
@@ -290,6 +294,7 @@ export default function Pdf({
     layer = useRef<HTMLDivElement>(null),
     paper = useRef<HTMLDivElement>(null);
   const [form, fields] = useState(false);
+  const [drawing, allowDrawing] = useState(false);
   const protectedDoc = useRef(false);
   const [doc, setDoc] = useState<Doc>(),
     [page, setPage] = useState(1),
@@ -311,6 +316,22 @@ export default function Pdf({
   const [selection, pick] = useState<FileRegion>();
   const [turns, turn] = useState<Record<number, FileRegion["rotation"]>>({});
   const rotation = turns[page] ?? 0;
+  const editable = !!annotate && !offline && !slides;
+  useEffect(() => {
+    let active = true;
+    allowDrawing(false);
+    if (doc && editable && !protectedDoc.current) {
+      void canAnnotate(doc).then(
+        (ok) => {
+          if (active) allowDrawing(ok);
+        },
+        () => undefined,
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [doc, editable]);
   const scans = useRecognizedPages(
     !offline && !slides && item?.mediaType === "application/pdf" ? item : undefined,
     plain || mode === "find",
@@ -482,7 +503,9 @@ export default function Pdf({
         el.height = Math.ceil(viewport.height);
         surface.style.width = raw.width * cssScale + "px";
         surface.style.height = raw.height * cssScale + "px";
-        const render = p.render({ canvas: el, viewport });
+        const annotationMode = await pageAnnotations(doc, p);
+        if (!live) return;
+        const render = p.render({ canvas: el, viewport, annotationMode });
         cancel = () => render.cancel();
         await render.promise;
         if (!live) return;
@@ -620,6 +643,11 @@ export default function Pdf({
           <Button size="sm" onClick={() => showText(!plain)}>
             {plain ? "Page" : "Text"}
           </Button>
+          {drawing && annotate && !plain && (
+            <Button size="sm" onClick={() => annotate(page, rotation)} title="Draw and highlight on a new PDF version or a private copy">
+              <SymbolIcon name="edit" size={15} /> Annotate
+            </Button>
+          )}
           {form && fill && (
             <Button size="sm" variant="primary" onClick={fill}>
               Fill form

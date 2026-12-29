@@ -54,6 +54,7 @@ interface Props {
   onShare: (item: DriveItem) => void;
   onEdit: (draft: Draft) => void;
   onStructured: (item: DriveItem) => void;
+  onMarkup?: (request: import("./pdf-editor").MarkupRequest) => void;
   onChange: () => void;
 }
 
@@ -261,6 +262,7 @@ function Versions({
   onChange,
   onEdit,
   onStructured,
+  onMarkup,
   busy,
   setBusy,
   version,
@@ -434,6 +436,11 @@ function Versions({
                 item={item}
                 personal={!file.external}
                 refresh={onChange}
+                onMarkup={
+                  onMarkup && !choose && !file.external && editable && current && item.versionId && !item.trashedAt && !busy && item.app === "drive"
+                    ? (page, turn) => onMarkup({item, page, turn, canCopy})
+                    : undefined
+                }
                 onFill={
                   !file.external && editable && current && item.versionId && !busy && item.app === "drive" ? () => onStructured(item) : undefined
                 }
