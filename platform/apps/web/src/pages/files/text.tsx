@@ -1,5 +1,6 @@
 import { SectionFind, useTextFind, type MatchLink } from "./section-toolbar";
 import { sourceOffsets } from "./text-section";
+import NotebookView from "./notebook";
 import StaticFrame from "./static-frame";
 import VectorImage from "./vector-image";
 import { sourcePosition } from "./citation";
@@ -15,10 +16,10 @@ import { useFileReview } from "../../lib/file-review";
 import { normalizedSource, sourceSelection, validSource, type SourceRange } from "./source-selection";
 
 /** Deliberately ignore markup and remote images. Never use innerHTML for a file. */
-function prose(tokens: Token[], depth = 0): ReactNode {
+function prose(tokens: Token[], depth = 0, links = true): ReactNode {
   if (depth > 24) return null;
   return tokens.map((token, i) => {
-    const nested = (child: Token[] = ("tokens" in token && token.tokens) || []) => prose(child, depth + 1);
+    const nested = (child: Token[] = ("tokens" in token && token.tokens) || []) => prose(child, depth + 1, links);
     switch (token.type) {
       case "heading": {
         const heading = token as Tokens.Heading;
@@ -86,7 +87,7 @@ function prose(tokens: Token[], depth = 0): ReactNode {
         );
       }
       case "link":
-        return /^https?:\/\//i.test(token.href) ? (
+        return links && /^https?:\/\//i.test(token.href) ? (
           <a key={i} href={token.href} target="_blank" rel="noopener noreferrer">
             {nested()}
           </a>
@@ -175,7 +176,9 @@ export function TextView({
   const small = code && text.length <= 1024 ** 2 && text.length > 0;
   const html = small && (ext === "html" || ext === "htm");
   const svg = small && ext === "svg";
-  const frame = (html || svg) && previewOpen && !find.finding;
+  const notebook = code && ext === "ipynb" && !!text;
+  const bookOpen = notebook && !source && !find.finding;
+  const frame = bookOpen || ((html || svg) && previewOpen && !find.finding);
   useEffect(() => {
     if (target?.source || target?.paragraph) find.dismiss();
     if (target?.source) {
@@ -190,7 +193,7 @@ export function TextView({
   const [wrap, setWrap] = useState(!code);
   const [copy, setCopy] = useState("Copy text");
   const [parsed, setParsed] = useState<{ input: string; tokens: Token[] | Piece[] } | null>(null);
-  const readable = (markdown || code) && !!text && text.length <= 180000;
+  const readable = (markdown || code) && !bookOpen && !!text && text.length <= 180000;
   useEffect(() => {
     if (!readable) return;
     const controller = new AbortController();
@@ -271,7 +274,7 @@ export function TextView({
           {/* Keep the Edit button still while the Markdown worker fills the toolbar. */}
           {action}
           {find.button}
-          {code && (
+          {code && !bookOpen && (
             <span>
               {ext.toUpperCase()} · {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
             </span>
@@ -292,6 +295,11 @@ export function TextView({
           {markdown && (pending || !!tokens?.length) && (
             <Button variant="ghost" size="sm" onClick={() => setSource(!source)}>
               {source ? "Preview" : "Source"}
+            </Button>
+          )}
+          {notebook && (
+            <Button size="sm" aria-pressed={bookOpen} onClick={() => setSource(!source)}>
+              {bookOpen ? "View JSON source" : "View notebook"}
             </Button>
           )}
           {(html || svg) && (
@@ -317,7 +325,7 @@ export function TextView({
           )}
           {prompt && canSelect && <span role="status">{prompt}</span>}
           {passage && !validSource(saved, passage) && <span role="status">This location is unavailable in the original text.</span>}
-          {allowCopy && (
+          {allowCopy && !bookOpen && (
             <Button
               size="sm"
               onClick={async () => {
@@ -336,7 +344,9 @@ export function TextView({
         </div>
       )}
       <div className="files-reader-body">
-        {html && frame ? (
+        {bookOpen ? (
+          <NotebookView raw={text} offline={offline} allowCopy={allowCopy} prose={(tokens) => prose(tokens, 0, false)} />
+        ) : html && frame ? (
           <StaticFrame html={text} offline={offline} />
         ) : svg && frame ? (
           <VectorImage svg={text} offline={offline} />

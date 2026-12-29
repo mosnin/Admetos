@@ -99,6 +99,8 @@ The member sharing check in `e2e/files/share-people.mjs` uses three local accoun
 
 `e2e/files/offline-media.mjs` disconnects the tab and tests a generated PNG, an Apple document thumbnail, three seconds of silence and a two-color silent video. It verifies the decoded frame after a seek, controls for rotation, zoom, speed and scene selection, navigation and downloads inside and outside an archive. The browser may use an in-memory data URL for media if it cannot read a local Blob. The web policy allows this for media while keeping the existing connection and script restrictions.
 
+`e2e/files/notebook.mjs` opens a generated Jupyter notebook with 27 cells, a saved plot and an error. It checks paging, filtering, output visibility, source access, copy permissions, a narrow screen, a ZIP member and a cold disconnected preview. Scripts, widgets and external requests must stay inactive.
+
 ## Focused and regression tests
 
 ```sh

@@ -38,10 +38,17 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     code: legend(
       "Code and data",
-      "JS, TS, PY, SQL, YAML, JSON, XML, IPYNB, CSS and more",
+      "JS, TS, PY, SQL, YAML, JSON, XML, CSS and more",
       "Source with language highlighting · Paged text above 4 MiB",
       text,
       "Edit with line numbers, indentation, wrap, find and replace. Select text to comment in preview. Code stays inert.",
+    ),
+    notebook: legend(
+      "Jupyter notebooks",
+      "IPYNB",
+      "Cells and saved outputs · Version 4, up to 4 MiB and 500 cells. Larger files open as paged source.",
+      "Filter cells by text or type · Find in JSON source",
+      "Edit JSON source only. No code runs. Interactive outputs and external resources stay off.",
     ),
     html: legend(
       "Web pages",
@@ -199,6 +206,7 @@ export function family(file: Input): FamilyKey {
   if (reader === "zip" && streamType(file.name)) return "tar";
   if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
   if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
+  if (reader === "code" && ext === "ipynb") return "notebook";
   if (reader === "code" && ext === "svg") return "vector";
   if (reader === "code" && /^html?$/.test(ext)) return "html";
   return reader;

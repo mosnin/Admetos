@@ -16,6 +16,7 @@ import "prismjs/components/prism-sql";
 import "prismjs/components/prism-json";
 import "prismjs/components/prism-yaml";
 import { marked } from "marked";
+import { readNotebook } from "./notebook-data";
 
 const languages: Record<string, string> = {
   ts: "typescript",
@@ -32,9 +33,10 @@ const languages: Record<string, string> = {
   html: "markup",
   xml: "markup",
   svg: "markup",
+  ipynb: "json",
 };
 export type Fragment = { token: string; text: string };
-export type TextRequest = { text: string; ext: string; markdown: boolean };
+export type TextRequest = { text: string; ext: string; markdown: boolean; notebook?: boolean };
 function parse({ text, ext, markdown }: TextRequest) {
   if (markdown) {
     return marked.lexer(text);
@@ -53,6 +55,10 @@ function parse({ text, ext, markdown }: TextRequest) {
 self.onmessage = ({ data: { id, bytes } }: MessageEvent<{ id: number; bytes?: TextRequest }>) => {
   if (!bytes) return void self.postMessage({ id, ready: true });
   try {
+    if (bytes.notebook) {
+      const notebook = readNotebook(bytes.text, parse);
+      return void self.postMessage({ id, value: { tokens: [], notebook } });
+    }
     if (bytes.text.length > 180000) throw new Error("Text too long");
     self.postMessage({ id, value: { tokens: parse(bytes) } });
   } catch {

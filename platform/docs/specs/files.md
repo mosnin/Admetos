@@ -93,6 +93,7 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
 | CSV and TSV | Grid, search, editing, paste, row and column operations, sorting and personal analysis. | 8 MiB, 10,000 rows, 256 columns and 150,000 cells for the grid. Larger text files open in sections. |
+| Jupyter notebooks | Browse code and notes, search cells and inspect saved results and errors. The original JSON stays available. | Version 4, up to 4 MiB and 500 cells. No code execution. |
 | SVG | Switch between source and drawing, zoom and change the background. | Drawing up to 1,048,576 characters. Some effects, fonts or complex details may be omitted. |
 | EPUB | Text view with chapter navigation, Find and private resume. | 24 MiB file, up to 500 sections, 2 MiB per chapter, 12 MiB expanded text and metadata. |
 | Pages, Numbers and Keynote | Saved Quick Look PDF or one preview image, when included. | PDF up to 16 MiB or JPEG or PNG up to 8 MiB and 32 megapixels. |
@@ -140,6 +141,12 @@ Choose **New → Code snippet**. Name the file and choose a language or type the
 - Ctrl or Command with S saves your changes. To put them aside, choose **Cancel → Keep draft**. A saved edit retains the original UTF-8 byte-order mark and line ending convention. For mixed line endings the editor shows which convention will apply.
 
 The editor offers 30 syntax modes. It turns off highlighting above 262,144 UTF-16 units or 4,000 units per line. Editing stays available up to 4 MiB of UTF-8. Larger files open as read-only sections.
+
+### Read a notebook
+
+Open an `.ipynb` file to see its saved record. **Filter cells** looks for text in code, notes, saved text results, errors and plot descriptions. Choose **With errors** to inspect saved exceptions and standard error output. The run number reflects the last saved execution, which may predate a change to the code. You can collapse individual results, copy a code cell when allowed, or use **View JSON source** to inspect the original. Editing changes the JSON. Files never starts a kernel.
+
+The reader shows 15 cells per page. Each cell source and saved text output supports up to 262,144 UTF-16 code units. A code cell may have 100 outputs and the notebook may have 1,000. Up to eight saved PNG or JPEG plots appear, each with a maximum of four megapixels and 2 MiB of encoded data. Where possible, the reader uses a supplied plain text alternative. Widgets, scripts and remote media stay disabled. If the notebook format or size is unsupported, switch to the source.
 
 ### Read a large PDF
 
