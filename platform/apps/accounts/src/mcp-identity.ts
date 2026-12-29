@@ -50,6 +50,8 @@ export interface CredentialRow extends MemberRow {
   requiresSelection: number;
   readGrantLimit: number | null;
   grantAvailable: number;
+  readGrantsUsed?: number;
+  readGrantMask?: number | null;
   perToolKey: number;
   fixedKey: number;
   inputReview: string | null;
@@ -59,7 +61,7 @@ export interface CredentialRow extends MemberRow {
 }
 type Lookup = { hash: string; ordinary?: boolean } | { keyId: string; userId: string; orgId: string };
 
-function credentialQuery(lookup: Lookup) {
+function credentialQuery(lookup: Lookup, usage = false) {
   // Only key redemption needs the private fingerprint table. For a live
   // exchange readPrincipalState already selects the immutable boundary.
   // The ordinary path is guarded in SQL, including on cache collisions.
@@ -76,6 +78,7 @@ function credentialQuery(lookup: Lookup) {
     select k.id, k."userId", k."organizationId", k."membershipVersion", k.scopes, k."requiresSelection", k."readGrantLimit",
       (k."readGrantLimit" is null or k."readGrantsUsed"<k."readGrantLimit") as "grantAvailable",
       (k."readGrantMask" is not null) as "perToolKey",
+      ${usage ? sql`k."readGrantsUsed", k."readGrantMask",` : sql``}
       (k."fixedReadDigest" is not null) as "fixedKey", ${reviewed} as "inputReview",
       k."expiresAt", k."revokedAt", ${memberFields}
     from "mcpAccessKey" k
@@ -90,8 +93,8 @@ export async function credentialState(store: Sql, lookup: { hash: string }) {
   return rows.length === 1 ? rows[0] : undefined;
 }
 
-export function keyPrincipalState(store: Sql, keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck) {
-  return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }), orgId, { kind: "key", keyId, userId }, apps, signingKey);
+export function keyPrincipalState(store: Sql, keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, usage = false) {
+  return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }, usage), orgId, { kind: "key", keyId, userId }, apps, signingKey);
 }
 
 export function prospectiveMemberQuery(userId: string, orgId: string) {
@@ -152,7 +155,7 @@ export interface ConsentRow extends MemberRow, ClientRecord {
   refreshEnd?: string | null;
 }
 export async function consentState(
-  store: Sql, org: string, user: string, client: string, apps?: readonly string[], sid?: string, grantId?: string, signingKey?: SigningKeyCheck,
+  store: Sql, org: string, user: string, client: string, apps?: readonly string[], sid?: string, grantId?: string, signingKey?: SigningKeyCheck, budget = false,
 ) {
   // Specialists have no ordinary consent. Match the live session and
   // longest still-unrevoked gateway refresh grant for that same connection.
@@ -176,7 +179,7 @@ export async function consentState(
   const kind = grantId ? mcpGrantKind(grantId) : undefined;
   const pinned = kind === "firstReads" || kind === "tickets";
   const withApproval = pinned || (!grantId && !sid);
-  const usage = !grantId && !sid ? sql`,case when f.tickets is not null then (
+  const usage = ((!grantId && !sid) || (budget && kind === "tickets")) ? sql`,case when f.tickets is not null then (
     select json_group_array(slot) from "mcpOAuthTicketUse" h where h."consentId"=a.id) end as "usedSlots"` : sql``;
   const record = withApproval ? sql`, f."at" as "initialAt", f.boundary as "initialBoundary",
     f.receipt as "initialReceipt", f.tickets as "initialTickets", a.id as "consentId",
@@ -229,7 +232,7 @@ export function agentReadClient(clientId: string) {
 }
 
 export async function agentState(store: Sql, org: string, agent: string, request: {
-  apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck; readClient?: string;
+  apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck; readClient?: string; usage?: { ref: string; exp: number };
 } | { viewer: string }) {
   // Only an agent's authenticated exchange may preload a product. A human
   // review must prove current administrator membership in the same read.
@@ -243,8 +246,11 @@ export async function agentState(store: Sql, org: string, agent: string, request
   // fresh statement. Never carry a positive decision across snapshots.
   let after: string | undefined;
   for (let attempt = 0; attempt < 8; attempt++) {
-    const query = sql<GraphSource & { status: string; name: string; slug: string; orgName: string; scopes: string | null }>`
-      select p.status, p.name, o.slug, o.name as "orgName", i.scopes ${graph ? sql`, g.*` : sql``}
+    const usage = !review && run && request.usage;
+    const counter = usage ? sql`, coalesce((select case when u."expiresAt"=${usage.exp} then u.spent else -1 end
+      from "mcpAgentReadUse" u where u."runRef"=${usage.ref}),0) as "spent"` : sql``;
+    const query = sql<GraphSource & { spent?: number; status: string; name: string; slug: string; orgName: string; scopes: string | null }>`
+      select p.status, p.name, o.slug, o.name as "orgName", i.scopes ${counter} ${graph ? sql`, g.*` : sql``}
       from "agentPrincipal" p
       join organization o on o.id = p."organizationId"
       ${run ? agentReadClient(request.readClient!) : sql``}
@@ -259,7 +265,7 @@ export async function agentState(store: Sql, org: string, agent: string, request
     const { status, name, slug, orgName, scopes, graphApp } = state.identity;
     const graphScope = !!graph && grantsGraph(state.identity);
     if (!graph || !graphApp || graphScope || attempt === 7) {
-      return { identity: { status, name, slug, orgName, scopes }, limits: state.limits, graphScope };
+      return { identity: { status, name, slug, orgName, scopes, ...(usage && { spent: state.identity.spent }) }, limits: state.limits, graphScope };
     }
     after = graphApp;
   }

@@ -141,6 +141,9 @@ it("separates issuer, mount, reviewed route, metadata, connection, workspace and
 it("refuses malformed choices, unknown extensions and aliases before discovery", async () => {
   const w = await fixture();
   for (const args of [
+    { includeReadBudget: true }, { reads: [name], includeReadBudget: false }, { reads: [name], includeReadBudget: 1 },
+    { reads: [name], includeReadBudget: true, includeReadGuards: false }, { reads: [name], includeReadBudget: true, query: "" },
+    { reads: [name], includeReadBudget: true }, // issuer without private budget support
     { includeReadGuards: true }, { reads: [name], includeReadGuards: false }, { reads: [name], includeReadGuards: {} },
     { reads: [name], includeReadGuards: true, app: "notes" }, { reads: [name], includeReadGuards: true, cursor: "" },
   ]) expect((await w.rpc(args, "admetos_search")).result?.isError).toBe(true);

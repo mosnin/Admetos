@@ -5,6 +5,8 @@ description: Handle an Admetos approval, policy refusal, uncertain result, parti
 
 # Recover a call safely
 
+After a lost read, stop the group. A fresh `admetos_search` check with `reads` and `includeReadBudget: true` can tell the owner which visible tickets Accounts debited. A spent ticket can mean the product never received a call. An apparently unused ticket cannot rule out an in-flight request. Never retry based on `fits`. Reconcile issuer and product evidence first.
+
 If an Accounts safety limit applies, stop the blocked work. Do not switch credentials, ask to lift the limit or try to regain access through the graph. A pause can leave completed or already signed work in progress. Preserve the operation reference for the authorized reviewer. For a compromised credential, recommend issuer revocation as well.
 
 | Evidence | Action |

@@ -2009,3 +2009,15 @@ With `MCP_BROWSER_TEST=1` run `mcp-permissions-browser` using the local Chromium
 - `pnpm mcp:workerd` tests the new write with D1 and the two compiled gateway replicas. A live search with the current subject and a direct product call with the earlier subject both received HTTP 401. The static control schema remained available until token expiry. The other read approval remained intact and there was exactly one disconnect event.
 
 These are disposable local fixtures. Check [each issuer and the actual host](../runbooks/mcp.md#oauth-disconnection-rollout) before rollout.
+
+## Read ticket availability
+
+29 December 2026. [ADR 0207](../adr/0207-mcp-read-budget.md) covers one non-spending check with at most six names against up to twelve fixed inputs. These counts describe deterministic local fixtures.
+
+- `pnpm mcp:verify:read-budget` runs [the projection grid](../../apps/accounts/test/mcp-read-budget.test.ts). All 4,096 spent masks were crossed with all 2,510 visible subsets of size zero through six, in reverse request order. The key, OAuth and agent paths produced 30,842,880 matching projections, including 1,476,096 fitting nonempty sets. Original approval order, app order and tool order differ in the fixture.
+- Independently, for twelve positions with `s` spent, `k` visible and `j` visible spent, the number of observations per ledger is `C(12,s) × C(s,j) × C(12−s,k−j)`. Impossible intersections have count zero. The separate Pro replay checks all buckets and the required information for six reads. Schema completeness and the six visible ticket states suffice. Withholding any one of them leaves conflicting outcomes. An unrelated hidden ticket has no effect.
+- There were 46,656 nested projections across six names. Every projection agreed with direct intersection, including an empty result. Shared counters from zero through 10,000 were checked at all 28 pairs of outer and inner widths for 280,028 observations. Of those, 209,965 nonempty projections fit. No observation exposed more than the listed width.
+- [End-to-end tests](../../e2e/test/mcp-read-budget.test.ts) cover the private binding, malformed requests, stale or contradictory replies, live narrowing and warm descriptions. [Grouped tests](../../e2e/test/mcp-group-grants.test.ts) and [agent tests](../../e2e/test/mcp-agent-reads.test.ts) cover two contenders and lost replies. [SDK tests](../../packages/sdk/test/mcp-prepared.test.ts) reject mixed versions, missing guards, reordered rows and inconsistent status.
+- `pnpm mcp:workerd` exercises eight budget checks over local D1 with two compiled gateway replicas and eight product Workers. It includes a pooled key, competing callers on one per-tool key, a Govern run, rotated proof-bound tokens and HTTP 401 after owner disconnection. The [console tests](../../integrations/mcp/test/console.test.mjs) cover the offline argument choices.
+
+The finite result covers ticket projection. Another caller may spend a ticket after observation. Production issuance, end-user consent, provider state and regional consistency require the [rollout checks](../runbooks/mcp.md#read-budget-rollout).

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1198);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1218);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -243,11 +243,15 @@ async function readList(page, view) {
   const args = await page.locator("#workflow-check").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
   assert.equal(args, '{"reads":["connections_linear_list_linear_issues","collab_list_threads"],"includeReadGuards":true}');
   assert.match(await page.textContent("#workflow-mode"), /Require readCheck 2/);
-  await page.uncheck("#workflow-guards");
+  await page.selectOption("#workflow-kind", "budget");
+  assert.deepEqual(JSON.parse(await page.inputValue("#workflow-check")),
+    { reads: JSON.parse(args).reads, includeReadBudget: true });
+  assert.match(await page.textContent("#workflow-mode"), /readCheck 3 and fits true/);
+  await page.selectOption("#workflow-kind", "inspect");
   assert.equal(await page.inputValue("#workflow-check"), '{"reads":["connections_linear_list_linear_issues","collab_list_threads"]}');
   assert.match(await page.textContent("#workflow-mode"), /Inspection only/);
   assert.equal(await page.inputValue("#read-output"), "");
-  await page.check("#workflow-guards");
+  await page.selectOption("#workflow-kind", "guards");
   assert.equal(await page.inputValue("#workflow-check"), args);
   await page.locator("#workflow-picker").evaluate(el => el.scrollIntoView({ block: "start" }));
   await view("workflows");
@@ -360,9 +364,13 @@ async function readList(page, view) {
   await page.click("#read-check-select");
   const copied = await page.locator("#read-check-args").evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd));
   assert.deepEqual(JSON.parse(copied), { reads: drive, includeReadGuards: true });
+  await page.selectOption("#read-check-kind", "budget");
+  assert.deepEqual(JSON.parse(await page.inputValue("#read-check-args")), { reads: drive, includeReadBudget: true });
+  assert.match(await page.textContent("#read-check-mode"), /Never add shared counts/);
   assert.ok(await page.locator("#read-check-args").evaluate(el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight + 1));
   await page.locator("#read-checks").evaluate(el => el.scrollIntoView({ block: "start" }));
   await view("read-checks");
+  await page.selectOption("#read-check-kind", "guards");
   await page.selectOption("#read-check-group", "0");
   assert.equal(await page.textContent("#read-check-apps"), "Collab");
   assert.ok(await page.isEnabled("#read-check-next"));

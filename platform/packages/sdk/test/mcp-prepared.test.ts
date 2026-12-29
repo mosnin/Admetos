@@ -123,3 +123,47 @@ it("stops admission after a conditional failure without retrying or cancelling a
     expect(JSON.stringify(result)).not.toContain("private transport details");
   }
 });
+
+it("checks ticket capacity strictly and only prepares a complete fitting set, without sending record inputs", async () => {
+  const full = { ...verified(), readCheck: 3, fits: true, budget: { mode: "per_tool", spent: [] } };
+  let value: unknown = full;
+  let calls = 0;
+  const api = client(async (_, init) => {
+    calls++;
+    const { id, params } = JSON.parse(String(init?.body));
+    expect(params.name).toBe("admetos_search");
+    expect(params.arguments).toEqual({ reads: names, includeReadBudget: true });
+    expect(params._meta[ACCEPT_CREDENTIAL_META]).toBe(false);
+    return response(id, { structuredContent: value });
+  });
+  const run = () => api.checkReadBudget({ ...base(), names });
+  const result = await run();
+  expect(result.prepared).toEqual(verified());
+  result.reads.pop();
+  expect(result.prepared).toEqual(verified());
+  const low = { ...full, fits: false, budget: { mode: "shared", available: 2 } };
+  value = low;
+  expect(await run()).toEqual(low);
+  const depleted = { ...full, fits: false, budget: { mode: "per_tool", spent: [names[0], names[2]] } };
+  value = depleted;
+  expect(await run()).toEqual(depleted);
+  const missing = { ...full, fits: false, complete: false,
+    reads: [full.reads[0], { name: names[1], state: "unavailable" }, full.reads[2]] };
+  value = missing;
+  expect(await run()).toEqual(missing);
+  const invalid: unknown[] = [
+    verified(), { ...full, readCheck: 4 }, { ...low, fits: true }, { ...full, fits: false }, { ...full, budget: undefined },
+    { ...depleted, fits: true }, { ...missing, fits: true }, { ...missing, complete: true },
+    { ...missing, budget: { mode: "per_tool", spent: [names[1]] } },
+    { ...missing, budget: { mode: "shared", available: 3 } },
+    { ...full, reads: [...full.reads].reverse() }, { ...full, reads: full.reads.slice(1) },
+    { ...full, reads: full.reads.map(r => ({ ...r, ifReadMatches: mark(1) })) },
+    { ...full, budget: { mode: "no_ticket_limit", extra: true } },
+    { ...full, budget: { mode: "unlimited" } }, { ...full, prepared: verified() },
+    ...[[names[0], names[0]], [names[1], names[0]], ["drive_not_requested"]]
+      .map(spent => ({ ...depleted, budget: { mode: "per_tool", spent } })),
+    ...[-1, "2", 1.5, 4, null].map(available => ({ ...low, budget: { mode: "shared", available } })),
+  ];
+  for (value of invalid) await expect(run()).rejects.toThrow("Unconfirmed");
+  expect(calls).toBe(invalid.length + 4);
+});

@@ -489,8 +489,16 @@ it.each([true, false])("issues only the remaining per-tool key tickets, grouped 
     expect(checked.complete).toBe(true);
     const prepared = selectPreparedReads(checked, drive);
     const first = [drive[0]!];
+    const start = await b.checkReadBudget({ ...auth(token), names: drive });
+    expect(start).toMatchObject({ fits: true, prepared, budget: { mode: "per_tool", spent: [] } });
     const earlier = await a.readPrepared({ ...auth(token), prepared: selectPreparedReads(checked, first), reads: reads(first) });
     expect(earlier.complete).toBe(true);
+    const later = await b.checkReadBudget({ ...auth(token), names: [...drive].reverse() });
+    expect(later).toMatchObject({ complete: true, fits: false, budget: { mode: "per_tool", spent: first } });
+    expect(later.prepared).toBeUndefined();
+    expect(await a.checkReadBudget({ ...auth(token), names: [drive[1]!] })).toMatchObject({
+      fits: true, budget: { mode: "per_tool", spent: [] },
+    });
     const remaining = await b.readGroup({ ...auth(token), prepared, reads: reads(drive) });
     expect(remaining).toMatchObject({
       complete: false, status: "returned",
@@ -502,6 +510,7 @@ it.each([true, false])("issues only the remaining per-tool key tickets, grouped 
       from auditLog where action='token.exchanged' and json_extract(detail,'$.oncePerTool')=1 order by seq`).all();
     expect(debits).toEqual([{ n: 1, ticket: 1, tool: "list_files" }, { n: 2, ticket: 2, tool: "search_files" }]);
     await expect(a.prepareReads({ ...auth(token), names: drive })).rejects.toThrow(/HTTP 401/);
+    await expect(b.checkReadBudget({ ...auth(token), names: drive })).rejects.toThrow(/HTTP 401/);
   } finally { w.sqlite.close(); }
 }, 30_000);
 
@@ -576,6 +585,9 @@ it.each([[true, true], [true, false], [false, true], [false, false]] as const)(
     expect(checked.complete).toBe(true);
     const initial = [drive[0]!];
     const available = await b.prepareReads({ ...auth(host.original!), names: initial });
+    expect(await a.checkReadBudget({ ...auth(host.current), names: initial })).toMatchObject({
+      fits: true, prepared: available, budget: { mode: "per_tool", spent: [] },
+    });
     const debit = () => w.sqlite.prepare("select slot from mcpOAuthTicketUse order by slot").pluck().all();
     expect(debit()).toEqual([]);
     reset(w);
@@ -585,6 +597,12 @@ it.each([[true, true], [true, false], [false, true], [false, false]] as const)(
     ]);
     expect(attempts.filter(v => v.complete)).toHaveLength(1);
     expect(debit()).toEqual([0]);
+    const partial = await b.checkReadBudget({ ...auth(host.current), names: [...drive].reverse() });
+    expect(partial).toMatchObject({ complete: true, fits: false, budget: { mode: "per_tool", spent: initial } });
+    expect(partial.prepared).toBeUndefined();
+    expect(await a.checkReadBudget({ ...auth(host.original!), names: [drive[1]!] })).toMatchObject({
+      fits: true, budget: { mode: "per_tool", spent: [] },
+    });
     const request = (query: string) => b.readGroup({ ...auth(host.current), prepared: selectPreparedReads(checked, drive),
       reads: [{ name: drive[0]! }, { name: drive[1]!, arguments: { query } }] });
     expect((await request("unapproved")).complete).toBe(false);
@@ -627,6 +645,10 @@ it("preserves OAuth ticket debits after losing the exchange response and never r
       outcomes: drive.map(name => ({ name, state: "unconfirmed" })) });
     expect(attempts).toBe(1);
     expect(still()).toEqual([{ slot: 1 }, { slot: 2 }]);
+    const status = await api.checkReadBudget({ ...auth(host.original!), names: [...drive].reverse() });
+    expect(status).toMatchObject({ fits: false, complete: true, budget: { mode: "per_tool", spent: [...drive].reverse() } });
+    expect(status.prepared).toBeUndefined();
+    expect(attempts).toBe(1);
     // A separate forced replay under the old token cannot recover either ticket.
     expect((await read(host.original!)).complete).toBe(false);
     expect(attempts).toBe(2);

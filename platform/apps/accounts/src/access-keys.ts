@@ -258,14 +258,20 @@ function usable(row: KeyState, now: number): LiveKey | string {
 
 /** An already traded token must still have a live key for exactly this
  * member and workspace. Every call hits Accounts' database. */
-export type AccessKeyCheck = (keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck) => Promise<(LiveKey & { limits: LimitSnapshot }) | string>;
+export type AccessKeyCheck = (
+  keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, budget?: boolean,
+) => Promise<(LiveKey & { limits: LimitSnapshot; usage?: import("./mcp-read-budget.js").KeyUsage }) | string>;
 
 export function accessKeyCheck(db: Sql, now: () => number = Date.now): AccessKeyCheck {
-  return async (keyId, userId, orgId, apps, signingKey) => {
-    const state = await keyPrincipalState(db, keyId, userId, orgId, apps, signingKey);
+  return async (keyId, userId, orgId, apps, signingKey, budget) => {
+    const state = await keyPrincipalState(db, keyId, userId, orgId, apps, signingKey, budget);
     if (!state) return "unknown access key";
     const live = usable(state.identity, now());
-    return typeof live === "string" ? live : { ...live, limits: state.limits };
+    if (typeof live === "string") return live;
+    const { readGrantsUsed, readGrantMask } = state.identity;
+    const usage = budget && live.readGrantLimit !== undefined && readGrantsUsed !== undefined && readGrantMask !== undefined
+      ? { used: readGrantsUsed, mask: readGrantMask } : undefined;
+    return { ...live, limits: state.limits, ...(usage && { usage }) };
   };
 }
 

@@ -105,10 +105,11 @@
           <details>
             <summary>Check live availability</summary>
             <p>Confirm the workspace and identity. If the gateway advertises <code>reads</code>, use these arguments with <code>admetos_search</code> to check current metadata. Stop if any step is missing or changed.</p>
-            <label class="check">
-              <input id="workflow-guards" type="checkbox" checked>
-              <span><strong>Check again before each read</strong><span>Use when the gateway offers both <code>includeReadGuards</code> and <code>ifReadMatches</code>.</span></span>
-            </label>
+            <label>How to check<select class="rounded-control" id="workflow-kind" aria-describedby="workflow-mode">
+              <option value="guards">Compare before reading</option>
+              <option value="budget">Check tickets and compare</option>
+              <option value="inspect">Inspect names only</option>
+            </select></label>
             <label>Arguments to copy<textarea id="workflow-check" class="rounded-control" rows="3" readonly spellcheck="false"></textarea></label>
             <div class="actions">
               <button type="button" class="secondary rounded-control" id="workflow-select">Select arguments</button>
@@ -152,6 +153,11 @@
             <summary>Check this list after setup</summary>
             <p id="read-check-summary"></p>
             <p>Confirm the workspace and caller. In a client that supports conditional reads, use each group with <code>admetos_search</code> to inspect current access. This page stays offline.</p>
+            <label>How to check<select class="rounded-control" id="read-check-kind" aria-describedby="read-check-mode">
+              <option value="guards">Compare before reading</option>
+              <option value="budget">Check tickets and compare</option>
+            </select></label>
+            <p id="read-check-mode" role="status" class="small"></p>
             <label id="read-check-picker">Request group<select class="rounded-control" id="read-check-group"></select></label>
             <p class="small" id="read-check-apps" role="status"></p>
             <label>Arguments to copy<textarea id="read-check-args" class="rounded-control" rows="4" readonly spellcheck="false"></textarea></label>
@@ -159,7 +165,7 @@
               <button type="button" class="secondary rounded-control" id="read-check-select">Select arguments</button>
               <button type="button" class="secondary rounded-control" id="read-check-next">Next group</button>
             </div>
-            <p>Require a complete version 2 check for every group. Compare the names, scopes and inputs. Stop at the first gap or change. Keep comparison values private. Review each actual read separately.</p>
+            <p>Require a complete check for every group. Compare the names, scopes and inputs. Stop at the first gap or change. Keep comparison values private. Review each actual read separately.</p>
           </details>
           <details id="read-delivery" hidden>
             <summary>Compare grouped reads</summary>

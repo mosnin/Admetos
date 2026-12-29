@@ -26,6 +26,7 @@ import {
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  MCP_BUDGET_CHECK_VERSION, McpReadBudget, declaredMcpBudgetReads, projectMcpReadBudget, mcpReadBudgetFits,
   MCP_READ_CHECK_VERSION, MCP_PREPARED_READ_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, McpReadGuard, mcpReadTargets,
   MCP_RECEIPT_META, MCP_READ_GROUP_LIMIT, MCP_READ_GROUP_VERSION, MCP_READ_GROUP_SUMMARY_META, McpReadGroupRequest, mcpReadGroupDigest, mcpReadGroupLabel,
   type McpReadGroup, type McpReadGroupOutcome,
@@ -196,7 +197,7 @@ export interface CatalogApp {
 export type ProductToken = { access_token: string; scope: string; expires_in?: number };
 type GroupGrant = { app: CatalogApp; permit: McpExchangePermit; signal: AbortSignal; issued: ProductToken };
 type DiscoveryIssuer = (app: CatalogApp) => Promise<ProductToken>;
-type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIssuer };
+type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIssuer; budget?: McpReadBudget };
 
 /** From the verified gateway principal. Only the bearer selects an Accounts workspace. */
 export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
@@ -212,6 +213,8 @@ export interface Accounts {
     targets: readonly { app: CatalogApp; permit: McpExchangePermit }[]): Promise<(ProductToken | null)[] | undefined>;
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
+  catalogBudget?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
+    reads: readonly string[]): Promise<{ apps: CatalogApp[]; budget: McpReadBudget }>;
   catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogPage?(callerToken: string, signal: AbortSignal, after: string | undefined, effect: PolicyEffect | undefined, workspace: CatalogWorkspace): Promise<{ apps: CatalogApp[]; next?: string }>;
   browsePage?(callerToken: string, signal: AbortSignal, after: string | undefined, workspace: CatalogWorkspace): Promise<{ apps: McpBrowseApp[]; next?: string }>;
@@ -730,12 +733,31 @@ export function createGateway(deps: GatewayDeps) {
 
   type ReadTargets = ReturnType<typeof mcpReadTargets>;
   async function directory(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
-    view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>, resolve = false): Promise<DirectoryPage> {
+    view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>, resolve = false,
+    budgetNames?: readonly string[]): Promise<DirectoryPage> {
     if (typeof only === "string" && !Slug.safeParse(only).success) return { apps: [] };
     const read = async (signal: AbortSignal): Promise<DirectoryPage> => {
       if (typeof only === "object") {
         if (!deps.accounts.catalogSet) throw new Error("Unsupported directory selection");
         const ids = [...only.keys()].sort();
+        // A budget observation has its own private authority lookup. It
+        // cannot be cached, merged with another caller or inferred from
+        // a prior list credential. A cold listing can still batch normally.
+        if (budgetNames) {
+          if (!deps.enterprise || !deps.accounts.catalogBudget || view !== "read") throw Error("Missing budget support");
+          const { apps, budget: raw } = await deps.accounts.catalogBudget(token, signal, caller.org, budgetNames);
+          if (apps.length > ids.length || apps.some(app => !only.has(app.id) || !currentMcpProduct(app))) {
+            throw Error("Unexpected budget selection");
+          }
+          const budget = McpReadBudget.parse(raw);
+          const entry = readInstructions(caller);
+          const mode = entry?.oncePerTool ? "per_tool" : entry && "key" in entry ? "shared" : "no_ticket_limit";
+          const declared = declaredMcpBudgetReads(budgetNames, apps);
+          if (budget.mode !== mode || canonicalJson(projectMcpReadBudget(budget, declared)) !== canonicalJson(budget)) {
+            throw Error("Unconfirmed ticket selection");
+          }
+          return { apps, budget };
+        }
         const combined = resolve && deps.enterprise && view === "read" && deps.routes?.readService
           ? await deps.accounts.resolveReads?.(token, signal, caller.org, only) : undefined;
         const apps = combined ? combined.apps : await deps.accounts.catalogSet(token, signal, ids, caller.org);
@@ -759,7 +781,7 @@ export function createGateway(deps: GatewayDeps) {
       const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
       const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
       const identity = verified && credentialMetadata(verified);
-      const [{ apps: entries, next, listing }, digest] = await Promise.all([
+      const [{ apps: entries, next, listing, budget }, digest] = await Promise.all([
         withDeadline(read(signal), signal),
         view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()),
       ]);
@@ -833,7 +855,7 @@ export function createGateway(deps: GatewayDeps) {
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
-      return { apps, next, listing };
+      return { apps, next, listing, budget };
     } catch (err) { catalogFailure(err); }
   }
 
@@ -950,12 +972,13 @@ export function createGateway(deps: GatewayDeps) {
   /** Six workers share one absolute deadline. Each result retains its
    * catalog position, including partial outages and out-of-order replies. */
   async function federated(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
-    view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>, confirm = false) {
+    view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>, confirm = false,
+    budgetNames?: readonly string[]) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
     // Only pre-issue listing credentials when a fresh check is required.
     // A warm metadata lookup should never cause speculative signing.
-    const directoryPage = await directory(caller, token, only, after, effect, run, confirm || listCacheMs === 0);
+    const directoryPage = await directory(caller, token, only, after, effect, run, confirm || listCacheMs === 0, budgetNames);
     const anchor = page?.anchor;
     const apps = anchor ? directoryPage.apps.filter(a => a.id >= anchor) : directoryPage.apps;
     let next = directoryPage.next;
@@ -1043,7 +1066,7 @@ export function createGateway(deps: GatewayDeps) {
       "admetos.catalog.bytes": counts.received ?? 0, "admetos.catalog.pressure": counts.pressure ?? 0,
       "admetos.catalog.waves": totals.waves, "admetos.catalog.windows": totals.windows,
     });
-    return { tools, unavailable, next, cursor, exact: typeof only === "object" ? apps : undefined };
+    return { tools, unavailable, next, cursor, budget: directoryPage.budget, exact: typeof only === "object" ? apps : undefined };
   }
 
   async function listAll(caller: Caller, token: string, position: ListPosition, display: boolean) {
@@ -2512,15 +2535,20 @@ export function createGateway(deps: GatewayDeps) {
    * empty slot covers absence, denial, non-reads and discovery failure. */
   async function checkReads(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean) {
     if (!deps.enterprise || !deps.accounts.catalogSet) return fail("This gateway does not support exact read checks.");
-    const guarded = args.includeReadGuards === true;
-    if (leaders || (args.includeReadGuards !== undefined && !guarded) || Object.keys(args).length !== (guarded ? 2 : 1) ||
+    const withBudget = args.includeReadBudget === true;
+    const guards = args.includeReadGuards === true;
+    const guarded = guards || withBudget;
+    if (leaders || (args.includeReadGuards !== undefined && !guards) ||
+        (args.includeReadBudget !== undefined && !withBudget) || Object.keys(args).length !== 1 + Number(guards) + Number(withBudget) ||
         !Array.isArray(args.reads) || args.reads.length > MCP_READ_CHECK_LIMIT) {
-      return fail("Use reads with one to six distinct canonical product names and optionally includeReadGuards set to true.");
+      return fail("Use reads with one to six distinct canonical product names. Optional includeReadGuards and includeReadBudget must be true.");
     }
     const input = McpReadNames.safeParse(args.reads);
     if (!input.success) return fail("Supply one to six distinct canonical product read names.");
+    if (withBudget && !deps.accounts.catalogBudget) return fail("This gateway does not support read budget checks.");
     const run = discoveryRun(t.list);
-    const { tools, exact } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run);
+    const { tools, exact, budget } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run,
+      false, withBudget ? input.data : undefined);
     const byName = new Map(tools.map(t => [t.name, t]));
     const reads = await Promise.all(input.data.map(async name => {
       const tool = byName.get(name);
@@ -2538,11 +2566,18 @@ export function createGateway(deps: GatewayDeps) {
       "admetos.search.matches": reads.filter(row => row.state !== "unavailable").length,
       "admetos.search.returned": listed,
     });
+    if (withBudget) {
+      if (!budget) return fail("Read budget unconfirmed.");
+      const current = projectMcpReadBudget(budget, reads.filter(r => r.state === "listed").map(r => r.name));
+      const complete = listed === reads.length;
+      return ok({ readCheck: MCP_BUDGET_CHECK_VERSION, complete, budget: current,
+        fits: complete && mcpReadBudgetFits(current, listed), reads });
+    }
     return ok({ readCheck: guarded ? MCP_PREPARED_READ_VERSION : MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
   }
 
   async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
-    if (args.reads !== undefined || args.includeReadGuards !== undefined) return checkReads(caller, token, args, leaders);
+    if (args.reads !== undefined || args.includeReadGuards !== undefined || args.includeReadBudget !== undefined) return checkReads(caller, token, args, leaders);
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
     if (args.app !== undefined && typeof args.app !== "string") return fail("Use an app id from admetos_search.");
@@ -3348,7 +3383,8 @@ export const CORE_TOOLS = [
       properties: {
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         reads: { type: "array", items: { type: "string", maxLength: 192 }, minItems: 1, maxItems: MCP_READ_CHECK_LIMIT,
-          uniqueItems: true, description: "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
+          uniqueItems: true, description: "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards or includeReadBudget. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
+        includeReadBudget: { type: "boolean", enum: [true], description: "With reads, request readCheck 3 with guards and ticket availability. Check fits before grouping. No record is opened or ticket reserved. Status cannot confirm delivery. Never retry from this alone." },
         includeReadGuards: { type: "boolean", enum: [true], description: "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
         effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },
@@ -3526,7 +3562,7 @@ const RUN_TOOLS: readonly Tool[] = CORE_TOOLS.filter(t => RUN_NAMES.has(t.name))
     inputSchema: { ...t.inputSchema, properties: { name: t.inputSchema.properties.name } },
   };
   if (t.name === "admetos_search") return {
-    ...t, description: "Find selected reads. Use reads with includeReadGuards to check exact names in this agent run.",
+    ...t, description: "Find selected reads. Use reads with includeReadBudget to check exact names and tickets in this agent run.",
     inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties,
       effect: { type: "string", enum: ["read"], description: "Only reads are available." } } },
   };

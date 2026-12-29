@@ -1,6 +1,6 @@
 import {
   currentMcpApproval, McpApprovalMinimum, McpInputFields, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
-  McpReadCheck, McpPreparedReads, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
+  McpReadCheck, McpPreparedReads, McpReadBudgetCheck, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -30,7 +30,10 @@ import { sendGroup, type GatewayReadGroup } from "./mcp-read-group.js";
 export type { GatewayReadGroup } from "./mcp-read-group.js";
 import { runReads, snapshotReadNames, MCP_READ_REPLY_BYTES, type GatewayReadBatch, type GatewayPreparedBatch } from "./mcp-reads.js";
 export type { GatewayRead, GatewayReadBatch, GatewayPreparedBatch, GatewayReadOutcome, GatewayReadReport } from "./mcp-reads.js";
-export type { McpReadCheck, McpPreparedReads, McpReadGroup, McpReadGroupOutcome } from "@admetos/contracts";
+/** Only a complete check that fits offers a separate prepared group.
+ * The caller must still validate each input and decide whether to act. */
+export type GatewayReadBudget = McpReadBudgetCheck & { prepared?: McpPreparedReads };
+export type { McpReadCheck, McpPreparedReads, McpReadBudgetCheck, McpReadBudget, McpReadGroup, McpReadGroupOutcome } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, portableSchema, readJson, record, statelessParams } from "./mcp-wire.js";
 
 /** A narrow, stateless Admetos gateway client. No token cache, retries,
@@ -192,20 +195,20 @@ export function createGatewayClient(options: GatewayClientOptions) {
   /** Check exact names without opening records. Treat every returned
    * schema as untrusted metadata. A listing never grants execution. */
   type Inspect = { token: string; signal: AbortSignal; names: readonly string[] };
-  async function inspectReads(input: Inspect, guarded: boolean) {
+  async function inspectReads(input: Inspect, guarded: boolean | "budget") {
     const { token, signal, names } = input;
     signal.throwIfAborted();
     const selected = snapshotReadNames(names);
     const { result, status } = await exchange({
       id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: {
-        reads: selected, ...(guarded ? { includeReadGuards: true } : {}),
+        reads: selected, ...(guarded === "budget" ? { includeReadBudget: true } : guarded ? { includeReadGuards: true } : {}),
       } },
     }, true);
     const invalid = () => new Error(`Unconfirmed read check (HTTP ${status})`);
     const data = result?.structuredContent;
     if (status !== 200 || !result || (result.isError !== undefined && result.isError !== false) ||
         !record(data) || !Array.isArray(data.reads) || data.reads.length !== selected.length) throw invalid();
-    const parsed = (guarded ? McpPreparedReads : McpReadCheck).safeParse(data);
+    const parsed = (guarded === "budget" ? McpReadBudgetCheck : guarded ? McpPreparedReads : McpReadCheck).safeParse(data);
     if (!parsed.success) throw invalid();
     for (const [i, row] of parsed.data.reads.entries()) {
       if (row.name !== selected[i]) throw invalid();
@@ -228,6 +231,13 @@ export function createGatewayClient(options: GatewayClientOptions) {
     const result = await inspectReads(input, true);
     if (result.readCheck !== 2) throw new Error("Unexpected conditional read check");
     return result;
+  }
+
+  async function checkReadBudget(input: Inspect): Promise<GatewayReadBudget> {
+    const result = await inspectReads(input, "budget");
+    if (result.readCheck !== 3) throw new Error("Unexpected read budget check");
+    if (!result.fits) return result;
+    return { ...result, prepared: { readCheck: 2, complete: true, reads: structuredClone(result.reads) } };
   }
 
   async function prepareReadList(input: GatewayReadList): Promise<GatewayReadListReport> {
@@ -430,7 +440,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
+  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
     readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard,
     inspectApproval, resumeChange, discardApproval: changes.discardApproval, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

@@ -264,7 +264,7 @@ A client follows the same OAuth flow with PKCE, resource indicators, registratio
 - A delegated human action carries `admetos_oauth_ticket: true`, `singleUse: true` and the exact fixed proof in the signed product permit. The marker is a top-level claim. The latter two fields belong to `admetos_mcp`. Only the named product receives this credential. No public grant id or table goes to the product. The gateway checks the signed response and permit before forwarding. The SDK verifies the original input and current call. The handler enforces its ACL and durable single redemption, including after a restart.
 - The approval is immutable and cannot be released to current settings. A later scope screen can narrow the task. Disconnect the client to withdraw consent and retire the associated authorizations. A previously issued product credential can outlive this action until redemption or its own short deadline. Protect and audit the redemption store separately.
 
-Use `prepareReads` or `prepareReadList` to check the live surface. Supply the approved inputs through the normal read methods. Pass no grant ids or proofs as tool arguments. Avoid automatic retries, including on partial or missing replies. If an eligible article or file changes after approval, the read may return current contents. The exact input commitment does not pin a record version.
+Use `prepareReads` or `prepareReadList` to check the live surface. For a credential with a read limit, check [ticket availability](#check-tickets-before-a-read) immediately before each group. Supply the approved inputs through the normal read methods. Pass no grant ids or proofs as tool arguments. Avoid automatic retries, including on partial or missing replies. If an eligible article or file changes after approval, the read may return current contents. The exact input commitment does not pin a record version.
 
 ## Personal ticket policy
 
@@ -480,11 +480,42 @@ The [version 2 response](../../packages/contracts/src/mcp-read-check.ts) retains
 
 This is an equality test for the observed interface and identity. It gives no new authority. It does not bind the actual arguments, provider account, records, price, hidden implementation or future state. The product can cache provider input descriptions. A condition has no independent expiry or single-use guarantee. It can match again after a temporary change. Treat it as private and potentially linkable. Never copy it into another client, logs, skills, tickets, URLs or messages. See [ADR 0156](../adr/0156-mcp-conditional-reads.md).
 
+### Check tickets before a read
+
+A listed tool can have a spent ticket. Use version 3 for a key with a shared lifetime limit, a one-time key, a ticketed OAuth approval or a one-time agent run. Look for `includeReadBudget` on `admetos_search`. Send only the intended names. The gateway includes comparison values automatically.
+
+```json
+{"reads":["drive_list_files","drive_search_files"],"includeReadBudget":true}
+```
+
+Require `readCheck: 3`, the same names in order, `complete: true` and `fits: true`. Check each schema against the task. Preserve `ifReadMatches` exactly as in [version 2](#condition-a-read-on-an-earlier-check). Other than an optional `includeReadGuards: true`, additional search options are refused. Never send record identifiers, hashes, arguments or ticket positions in the check.
+
+| Observed budget | What the host can conclude |
+| --- | --- |
+| `{"mode":"per_tool","spent":["drive_list_files"]}` | Accounts already debited the ticket for that visible read. Stop the group. Review issuer and product evidence before making a new plan. |
+| `{"mode":"shared","available":1}` | One grant could be used from this pool at the observation time. Counts saturate at the number of listed names. A group of two does not fit. |
+| `{"mode":"no_ticket_limit"}` | This credential has no lifetime or per-tool ticket limit. Rate limits, policy, billing and record access still apply. |
+
+A missing or hidden name makes the whole set incomplete and `fits` false. Unavailable entries have no ticket history. For shared keys never add values from separate observations. Check one independent group immediately before acting. Multiple users or hosts can observe the same allowance. A check spends no read ticket but does use normal authentication, discovery and rate capacity. A fully exhausted key can return HTTP 401 before any check.
+
+```ts
+// api is a createGatewayClient instance. The OAuth host binds its own token.
+const reads = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: { query } }]
+const check = await api.checkReadBudget({ token, signal, names: reads.map(r => r.name) })
+if (!check.fits || !check.prepared) throw Error("Stop and review missing or spent reads")
+// Confirm these inputs and schemas with the owner before deciding to proceed.
+const report = await api.readGroup({ token, signal, reads, prepared: check.prepared })
+```
+
+`checkReadBudget` returns a separate version 2 `prepared` value only for a fitting version 3 result. It never runs the group. Stop on an unsupported version, a missing ticket or an uncertain reply. A guard compares the connection and declaration. It cannot lock a balance or establish input approval. Even a fitting group can finish partially. Never retry, split or switch credentials based on a status check.
+
+The private issuer receives a [bounded request](../../packages/contracts/src/mcp-read-check.ts) over its gateway binding. It validates the current workspace and projects counters from the same authority read. A [second projection](../../apps/mcp/src/gateway.ts) after product discovery suppresses unlisted or oversized entries. No counter is stored in the gateway listing cache or product credentials. See [ADR 0207](../adr/0207-mcp-read-budget.md).
+
 ### Run a guarded read group
 
 Use `admetos_read_group` for two or three small, independent product reads that the user has already authorized. Do not group steps that depend on another answer, have different input provenance, carry a file or may need a credential. A read can incur cost or send a query to a provider. Review each destination, query and cost before dispatch. The [SDK](../../packages/sdk/README.md#guarded-read-groups) exposes this operation as `readGroup`. Existing `readPrepared` calls still schedule separate requests.
 
-1. Confirm the host offers `admetos_read_group`. Inspect exactly the intended names with `admetos_search` and `includeReadGuards: true`. Keep the complete `readCheck: 2` in memory. A trusted host checks all names and conditions, destination, credential and disclosure. Keep conditions private. They provide no authorization or replay protection.
+1. Confirm the host offers `admetos_read_group`. Inspect exactly the intended names with `admetos_search` and `includeReadGuards: true`. For ticketed or limited connections use [version 3](#check-tickets-before-a-read) and require `fits: true`. Keep the complete guarded result in memory. A trusted host checks all names and conditions, destination, credential and disclosure. Keep conditions private. They provide no authorization or replay protection.
 2. Supply one ordinary `tools/call`. Put an ordered array in `params.arguments.reads`. Each entry contains canonical `name`, its matching `ifReadMatches` and optional object `arguments`. Put shared provenance in `params.arguments.untrustedInput` or `params._meta["com.admetos/untrusted-input"]`, once. No mandates, operation keys, aliases, credential opt-in, other core tools or JSON-RPC batches. Never put a group inside `admetos_call`.
 3. The gateway charges the full width once against both [limits](#rate-limits). It uses one fresh directory snapshot and one wave of selected listings, with no retained listing hits. All entries must be currently declared, independently permitted reads. The service checks names, required fields, conditions and known provenance before policy. The product still validates argument values and record access.
 4. The gateway requires every policy decision to allow its own action with a distinct receipt. A deny, missing decision, bad receipt or approval requirement stops every action. The gateway opens no approval and never switches tools. Each admitted member needs an independent live grant and product check. A private deployment may [issue these grants together](#private-grouped-read-grants). These calls can finish in any order. One can fail while another succeeds.

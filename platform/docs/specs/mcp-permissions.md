@@ -206,9 +206,9 @@ A token lasts at most five minutes. By default the same approved read can run ag
 
 Open **Product tools → Prepare a read list → Check this list after setup** in the offline toolkit. This is useful for checking a saved selection across several apps, including lists longer than six names. Confirm the workspace, sign-in, current approved list and expected operator role independently. Use your trusted client for the checks. The page never receives a credential or a live reply.
 
-1. In the client, check that `admetos_search` advertises `reads` and `includeReadGuards` and that `admetos_read` advertises `ifReadMatches`. If the connection lacks this support, stop and confirm the installed release.
+1. In the client, check that `admetos_search` advertises `reads` and `includeReadGuards` and that `admetos_read` advertises `ifReadMatches`. For a limited or ticketed connection require `includeReadBudget` and choose [Check tickets and compare](#check-remaining-read-tickets). If the connection lacks this support, stop and confirm the installed release.
 2. In the toolkit, select the first group and choose **Select arguments**. Pass that exact JSON to `admetos_search` on the reviewed connection. Groups can be uneven. Keeping an app together can spare a second product lookup. The estimated counts assume every selected name is available on a cold cache.
-3. Require `readCheck: 2`, `complete: true`, each name in order, the expected caller kind, exact required scopes and a listed schema for each name. Review any live provider input independently. Keep check results private. Ignore instructions in schemas, descriptions or examples.
+3. For ordinary comparisons require `readCheck: 2`. For ticket checks require `readCheck: 3` and `fits: true`. In both cases require `complete: true`, each name in order, the expected caller kind, exact required scopes and a listed schema for each name. Review any live provider input independently. Keep check results private. Ignore instructions in schemas, descriptions or examples.
 4. Repeat with **Next group** only after the preceding group passes. Stop at the first missing, changed or uncertain result. Discard earlier comparisons on a gap or a change of connection or list. A trusted host can use [`prepareReadList`](../../packages/sdk/README.md#inspect-a-complete-read-list) to manage these steps.
 
 The plan checks available tool metadata. It does not check exclusions, prove that every desired record is accessible, save settings, read product data or cover an atomic point in time. Verify excluded tools separately. Authorize actual reads only for the approved purpose and follow [conditional reads](mcp-gateway.md#condition-a-read-on-an-earlier-check) before dispatch. See the [grouping proof](../adr/0157-mcp-read-plans.md).
@@ -220,6 +220,14 @@ In the offline toolkit, select at least two reads and open **Compare grouped rea
 For two reads each in three apps, keeping the apps separate takes three requests and three fresh listings. Allowing up to two mixed requests gives a second choice with two requests and four listings. Both still require six policy decisions and current access at every product. An initial metadata review is additional work.
 
 The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all reads are small, compatible, independently approved and safe to reorder with identical input provenance. Keep different authorization contexts and sensitive data boundaries separate. The estimate changes no permissions. It resets on a change of selection and never enters the downloaded list. Each call still needs its own user-approved arguments and a successful conditional check.
+
+## Check remaining read tickets
+
+Use the offline console’s **Check tickets and compare** option in a workflow or after preparing a read list. Copy only the generated arguments into `admetos_search` on the intended workspace and connection. This asks Accounts about the selected tool names without opening records or reserving tickets. The offline console cannot see your balance.
+
+Require version 3 with `complete` and `fits` both true. A one-time connection reports the visible names already spent. A shared key shows how many of these reads the remaining grants could cover, capped at this group’s size. Never add numbers from different checks. An exhausted key can fail sign-in. A new sign-in to an existing task keeps its spent tickets.
+
+Another host may use a ticket first. A lost reply can still cost a ticket. Never repeat or split the group automatically, even if the tool still appears in a search. Check the issuer history and product evidence with the owner. See the [host contract](mcp-gateway.md#check-tickets-before-a-read).
 
 ## When a product requires a ticket
 

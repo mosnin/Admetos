@@ -64,15 +64,22 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     updateDraft();
   }
 
-  function showArguments() {
-    const guarded = byId("workflow-guards").checked;
-    byId("workflow-check").value = JSON.stringify({ reads: selected().steps.map(t => t.name),
-      ...(guarded ? { includeReadGuards: true } : {}) });
-    fill("workflow-mode", guarded
-      ? "Require readCheck 2. Keep every private ifReadMatches with its name. Use admetos_read or, if approved, admetos_read_group for two or three independent reads. Stop on a mismatch or partial result."
-      : "Inspection only. Expect readCheck 1 with no comparison values. Never use this mode to retry a failed comparison.");
+  function checkArguments(kind, mode, reads) {
+    const choice = byId(kind).value;
+    const status = {
+      budget: "Require readCheck 3 and fits true. Check each group immediately before reading. Never add shared counts across groups. This reserves no tickets. Stop on a gap or a partial result.",
+      guards: "Require readCheck 2. Keep each private ifReadMatches with its name. For a limited key or a one-time approval, choose Check tickets and compare.",
+      inspect: "Inspection only. Expect readCheck 1 with no comparison values. Never use this mode to retry a failed comparison.",
+    };
+    if (!Object.hasOwn(status, choice)) return "";
+    fill(mode, status[choice]);
+    return reads ? JSON.stringify({ reads, ...(choice === "budget" ? { includeReadBudget: true } :
+      choice === "guards" ? { includeReadGuards: true } : {}) }) : "";
   }
-  byId("workflow-guards").addEventListener("change", showArguments);
+  function showArguments() {
+    byId("workflow-check").value = checkArguments("workflow-kind", "workflow-mode", selected().steps.map(t => t.name));
+  }
+  byId("workflow-kind").addEventListener("change", showArguments);
   workflow.addEventListener("change", showWorkflow);
   byId("workflow-select").addEventListener("click", () => {
     byId("workflow-check").focus();
@@ -111,10 +118,11 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   const count = (n, label) => n + " " + label + (n === 1 ? "" : "s");
   function showGroup() {
     const group = requests[picker.selectedIndex];
-    args.value = group ? JSON.stringify(group) : "";
+    args.value = checkArguments("read-check-kind", "read-check-mode", group?.reads);
     fill("read-check-apps", group ? [...new Set(group.reads.map(name => labels.get(name)))].join(" · ") : "");
     next.disabled = !group || picker.selectedIndex === requests.length - 1;
   }
+  byId("read-check-kind").addEventListener("change", showGroup);
   picker.addEventListener("change", showGroup);
   next.addEventListener("click", () => {
     if (next.disabled) return;

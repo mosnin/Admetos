@@ -419,6 +419,9 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async checkReads(input: Input<"checkReads">) {
       return api.checkReads(await bind({ signal: input.signal, names: snapshotReadNames(input.names) }));
     },
+    async checkReadBudget(input: Input<"checkReadBudget">) {
+      return api.checkReadBudget(await bind({ signal: input.signal, names: snapshotReadNames(input.names) }));
+    },
     async prepareReads(input: Input<"prepareReads">) {
       return api.prepareReads(await bind({ signal: input.signal, names: snapshotReadNames(input.names) }));
     },

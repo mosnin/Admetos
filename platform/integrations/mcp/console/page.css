@@ -288,6 +288,7 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #read-group-members li {padding:.625rem .25rem; border-top:1px solid var(--line)}
 #read-group-members code {display:block; margin-top:.25rem; line-height:1.5}
 #read-check-summary {font-weight:550}
+#read-checks #read-check-mode {margin:.5rem 0 1rem}
 #read-checks #read-check-apps {margin:.875rem 0; color:var(--second)}
 #comparison-plan h2 {font-size:1.125rem; line-height:1.35; margin:1.25rem 0 .5rem}
 #comparison-plan>details {border-top:1px solid var(--line)}

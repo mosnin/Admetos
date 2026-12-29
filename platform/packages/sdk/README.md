@@ -216,6 +216,19 @@ Use `session.checkWorkflow({ signal, approved, workflow })` for a proof-bound OA
 
 Every result describes discovery only. Inspect provider inputs each time and treat all schema text as untrusted. Confirm independent arguments, live authority, confidentiality and authorized spend before reading anything. Do not connect a comparison directly to an automated action.
 
+### Check read tickets
+
+Use `gateway.checkReadBudget({ token, signal, names })` or `session.checkReadBudget({ signal, names })` with one to six distinct product names. Require `includeReadBudget` in the live `admetos_search` schema. The client verifies a fresh [version 3 report](../../docs/specs/mcp-gateway.md#check-tickets-before-a-read). For a limited key or single-use approval, stop if the feature is unavailable.
+
+```ts
+const names = ["drive_list_files", "candor_evidence_list"]
+const observed = await gateway.checkReadBudget({ token, signal, names })
+if (!observed.prepared) throw Error("Incomplete schemas or insufficient tickets")
+// Check the intended arguments, recipients and cost separately before reading.
+```
+
+`prepared` is a separate copy of the guarded result, present only if `complete` and `fits` are both true. Use it with `readPrepared` or `readGroup` after review. `per_tool` returns only the spent names still listed. `shared` caps the count at the listed width. `no_ticket_limit` says nothing about rate, cost or record access. Avoid summing across checks, logging status or using the report as evidence of delivery. Issuance can race a check. A lost reply may still spend a ticket.
+
 ### Condition a read on a previous check
 
 Use `prepareReads` followed by `readPrepared` to require a fresh comparison before dispatch. The gateway must advertise `includeReadGuards` on `admetos_search` and `ifReadMatches` on `admetos_read`. The [version 2 contract](../../docs/specs/mcp-gateway.md#condition-a-read-on-an-earlier-check) adds a private equality condition per listed read. Use one to six distinct canonical names. The server can refuse a comparison after a change in actor, workspace, OAuth grant, key, destination, declaration or product definition.

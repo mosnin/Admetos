@@ -41,7 +41,7 @@ it("keeps the authenticated menu, guidance and native projection within one run"
     expect(entries).toHaveLength(1);
     expect(entries[0]!.uri).toBe("admetos://skills/admetos-agent-reads/SKILL.md");
     const text = await api.request({ ...common, method: "resources/read", params: { uri: entries[0]!.uri } });
-    expect(text.result).toMatchObject({ contents: [{ text: expect.stringContaining("includeReadGuards") }] });
+    expect(text.result).toMatchObject({ contents: [{ text: expect.stringContaining("includeReadBudget") }] });
     for (const uri of ["admetos://skills/admetos-change/SKILL.md", "admetos://products/admetos-app-cards/SKILL.md"]) {
       expect(await api.request({ ...common, method: "resources/read", params: { uri } })).toEqual({ status: 400 });
     }
@@ -142,6 +142,10 @@ it("issues one ticket per input across private and individual exchanges and reje
     expect(modern.result).toMatchObject({ instructions: expect.stringContaining("One ticket per selected tool") });
     const prepared = await fast.prepareReads({ ...auth(run), names });
     expect(prepared.complete).toBe(true);
+    expect(await slow.checkReadBudget({ ...auth(run), names })).toMatchObject({
+      fits: true, budget: { mode: "per_tool", spent: [] }, prepared,
+    });
+    expect(w.sqlite.prepare("select count(*) from mcpAgentReadUse").pluck().get()).toBe(0);
     const reads = [{ name: drive }, { name: search, arguments: { query: "fixture" } }, { name: issues }];
     const submit = (api: typeof fast) => api.readGroup({ ...auth(run), prepared, reads });
     const pair = await Promise.all([submit(fast), submit(slow)]);
@@ -155,6 +159,12 @@ it("issues one ticket per input across private and individual exchanges and reje
     for (const again of w.deliveries) expect(again).toMatchObject({
       result: { isError: true, content: [{ text: expect.stringContaining("Read grant unavailable") }] },
     });
+    const reversed = [...names].reverse();
+    const observed = await fast.checkReadBudget({ ...auth(run), names: reversed });
+    expect(observed).toMatchObject({ complete: true, fits: false, budget: { mode: "per_tool", spent: reversed } });
+    expect(observed.prepared).toBeUndefined();
+    const next = await w.mintRead(list, inputs, 120, true);
+    expect(await slow.checkReadBudget({ ...auth(next), names })).toMatchObject({ fits: true, budget: { spent: [] } });
     const after = await submit(fast);
     expect(after.complete).toBe(false);
     if (!("outcomes" in after)) throw Error("Expected a refusal per read");

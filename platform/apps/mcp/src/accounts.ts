@@ -3,6 +3,7 @@ import {
   ACCESS_TOKEN_TYPE, AccessTokenClaims, MCP_GRAPH_AUDIENCE, mcpGraphAuthority, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_KEY_GRANT, MCP_ACCESS_VERSION,
   MCP_CALL_TTL_SECONDS, MCP_ACCESS_KEY_CLIENT, MCP_AGENT_READ_AUDIENCE, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
   MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection, mcpGrantTicketNonce,
+  MCP_BUDGET_REQUEST_BYTES, McpReadBudgetRequest, McpReadBudgetReply, mcpDigest, mcpReadTargets,
   McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpListRequest,
   currentMcpProduct, mcpExchangeTools, mcpIssuedPermit, mcpListSelectionSize, type McpExchangePermit, type PolicyEffect,
 } from "@admetos/contracts";
@@ -59,8 +60,31 @@ export function httpAccounts(opts: {
         body.org.id !== workspace.id || body.org.slug !== workspace.slug)) {
       throw new TokenRequestError("invalid_catalog", "Invalid directory workspace");
     }
+    if (record(body) && body.check !== undefined) throw invalidBinding();
     return decodeDirectory(body, !!opts.requireAccessVersion, page, targets);
   }
+  /** Keep approved names and ticket state out of URLs and ordinary
+   * catalog responses. No fallback on missing support or stale replies. */
+  const catalogBudget: NonNullable<Accounts["catalogBudget"]> = async (token, signal, workspace, reads) => {
+    const request = McpReadBudgetRequest.parse({
+      v: 1, nonce: crypto.randomUUID(), accessVersion: MCP_ACCESS_VERSION, reads,
+      org: { id: workspace.id, slug: workspace.slug },
+    });
+    const targets = [...mcpReadTargets(request.reads).keys()].sort();
+    const message = canonicalJson(request);
+    if (new TextEncoder().encode(message).length > MCP_BUDGET_REQUEST_BYTES) throw invalidBinding();
+    const [digest, res] = await Promise.all([mcpDigest(request), doFetch(`${opts.issuer}/mcp/apps`, {
+      method: "POST", redirect: "manual", signal, body: message,
+      headers: { authorization: `${scheme} ${token}`, "cache-control": "no-store", "content-type": "application/json", accept: "application/json" },
+    })]);
+    if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the read budget");
+    const body = await readJson(res, MCP_CATALOG_PAGE_BYTES, signal);
+    if (!record(body) || !record(body.org) || body.org.id !== request.org.id || body.org.slug !== request.org.slug) throw invalidBinding();
+    const check = McpReadBudgetReply.safeParse(body.check);
+    if (!check.success || check.data.request !== digest) throw invalidBinding();
+    const { apps } = decodeDirectory(body, true, undefined, targets);
+    return { apps, budget: check.data.budget };
+  };
   async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpExchangePermit, product?: CatalogApp) {
     if (!opts.privateSubjects && (product?.inputLimits || (permit && ("approval" in permit || "selection" in permit)))) throw invalidBinding();
     const issued = await exchangeToken({
@@ -181,7 +205,7 @@ export function httpAccounts(opts: {
   }
 
   return {
-    ...(opts.privateSubjects && opts.requireAccessVersion ? { privateAgentReads: true as const } : {}),
+    ...(opts.privateSubjects && opts.requireAccessVersion ? { privateAgentReads: true as const, catalogBudget } : {}),
     ...(opts.groupService ? { exchangeGroup: privateGroupGrants({
       issuer: opts.issuer, send: doFetch, basic, service: opts.groupService, verify: verifyBinding,
     }) } : {}),

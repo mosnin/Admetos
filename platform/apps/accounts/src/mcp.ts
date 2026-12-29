@@ -35,7 +35,7 @@ import {
   MCP_READ_RESOLUTION_TYPE,
   MCP_READ_RESOLUTION_RESOURCE,
   MCP_READ_RESOLUTION_REQUEST_BYTES,
-  McpReadResolutionRequest,
+  McpReadResolutionRequest, McpReadBudgetRequest, declaredMcpBudgetReads, mcpReadTargets,
   currentMcpProduct,
   resolvedReadNames,
   canonicalJson,
@@ -65,7 +65,8 @@ import type { AuditInput, AuditLog } from "./audit.js";
 import type { ClientPin } from "./mcp-registration.js";
 import { resolveLimits, resolveOAuthLimits, type LimitSnapshot } from "./mcp-boundaries.js";
 import type { Sql } from "./limits.js";
-import { agentReadSpend } from "./mcp-agent-spend.js";
+import { readBudget, type KeyUsage, type ReadLedger } from "./mcp-read-budget.js";
+import { agentReadReference, agentReadSpend } from "./mcp-agent-spend.js";
 import type { ReadSlotSpend } from "./mcp-read-slots.js";
 import { keyReadSpend } from "./mcp-key-spend.js";
 import { oauthReadSpend } from "./mcp-oauth-spend.js";
@@ -121,7 +122,7 @@ async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, issuer: 
   }
 }
 
-type Targets = readonly string[] | "graph";
+type Targets = readonly string[] | "graph" | { budget: McpReadBudgetRequest };
 
 /** A refusal after current signature verification is auditable in the
  * claimed workspace. A provisional result must never reach that audit or
@@ -181,9 +182,15 @@ export async function resolveAuthority(
   if (hasMcpProductClaims(payload)) throw new Refused("invalid_grant", "unexpected product credential");
   // Copy the exact bounded target set before yielding. Never resolve a
   // different selection from the one named in the database statement.
-  const apps = targets && targets !== "graph" ? [...targets] : undefined;
+  const budgetRequest = typeof targets === "object" && "budget" in targets
+    ? McpReadBudgetRequest.parse(targets.budget) : undefined;
+  if (budgetRequest && !delegatedSubject()) throw new Refused("invalid_grant", "expected private directory");
+  const apps = budgetRequest ? [...mcpReadTargets(budgetRequest.reads).keys()].sort()
+    : Array.isArray(targets) ? [...targets] as string[] : undefined;
   const resolve = async (actor: Subject, limits: LimitSnapshot,
-    { limit, client, perToolKey }: { limit?: number; client?: ConsentRow; perToolKey?: { role: string; teams: string } } = {},
+    { limit, client, perToolKey, usage, agentMask }: {
+      limit?: number; client?: ConsentRow; perToolKey?: { role: string; teams: string }; usage?: KeyUsage; agentMask?: number;
+    } = {},
   ) => {
     const { subject, access } = client
       ? await resolveOAuthLimits(actor, limits, client)
@@ -223,6 +230,18 @@ export async function resolveAuthority(
       }
       spend = keyReadSpend(rules, actor, actor.keyId, perToolKey, access.fixedInputs, limits);
     }
+    if (budgetRequest) {
+      if (budgetRequest.org.id !== actor.org.id || budgetRequest.org.slug !== actor.org.slug ||
+          actor.exp <= Math.floor(Date.now() / 1000) || !products) {
+        throw new Refused("invalid_grant", "invalid budget subject");
+      }
+      let ledger: ReadLedger | undefined;
+      if (ticketed) ledger = { kind: "oauth", slots: client?.usedSlots };
+      else if (actor.kind === "agent" && actor.reads?.oncePerTool) ledger = { kind: "agent", mask: agentMask };
+      else if (limit !== undefined) ledger = { kind: "key", usage };
+      const visible = declaredMcpBudgetReads(budgetRequest.reads, products.filter(currentMcpProduct));
+      return { subject, access, products, budget: readBudget(access, visible, ledger) };
+    }
     return { subject, access, products, spend };
   };
   const claimed = OrgClaim.safeParse(payload.org);
@@ -244,7 +263,8 @@ export async function resolveAuthority(
     const org = agent.data.org;
     const graph = targets === "graph" && scopes.includes(GATEWAY_GRAPH_SCOPE);
     const state = await agentState(rules, org.id, agent.data.agent.id, { apps, graph, signingKey,
-      ...(reads && { readClient: clientId }) });
+      ...(reads && { readClient: clientId }),
+      ...(budgetRequest && reads?.oncePerTool && { usage: { ref: await agentReadReference(payload.iss, payload.jti), exp } }) });
     if (!state || state.identity.status !== AGENT_STATUS.active) {
       throw new Refused("invalid_grant", "the agent is not active in that organization");
     }
@@ -264,7 +284,7 @@ export async function resolveAuthority(
       clientId,
       app: agent.data.app,
       exp,
-    }, state.limits);
+    }, state.limits, { agentMask: principal.spent });
   }
 
   // A person, positively: a machine token (role `app`) never reaches the gateway.
@@ -283,13 +303,13 @@ export async function resolveAuthority(
   };
   if (clientId === MCP_ACCESS_KEY_CLIENT) {
     const keyId = typeof payload.key === "string" ? payload.key : "";
-    const live = accessKeys && keyId ? await accessKeys(keyId, userId, expected.id, apps, signingKey) : "access keys are not accepted here";
+    const live = accessKeys && keyId ? await accessKeys(keyId, userId, expected.id, apps, signingKey, !!budgetRequest) : "access keys are not accepted here";
     if (typeof live === "string") throw new Refused("invalid_grant", live);
     checkMembership(live.org);
     return resolve({
       kind: "person", userId, keyId, ...(live.requiresSelection ? { keyRequiresSelection: true } : {}), org: live.org, clientId, scopes: scopes.filter(s => live.scopes.includes(s)),
       exp: Math.min(exp, Math.floor(live.expiresAt / 1000)),
-    }, live.limits, { limit: live.readGrantLimit, perToolKey: live.perToolKey });
+    }, live.limits, { limit: live.readGrantLimit, perToolKey: live.perToolKey, usage: live.usage });
   }
 
   const sid = payload.app === AGENT_LAYER_APP && typeof payload.sid === "string" ? payload.sid : undefined;
@@ -297,7 +317,7 @@ export async function resolveAuthority(
   if (grant !== undefined && (typeof grant !== "string" || !mcpGrantKind(grant))) {
     throw new Refused("invalid_grant", "invalid MCP authorization");
   }
-  const state = await consentState(rules, expected.id, userId, clientId, apps, sid, grant, signingKey);
+  const state = await consentState(rules, expected.id, userId, clientId, apps, sid, grant, signingKey, !!budgetRequest);
   const org = state && liveMembership(expected.id, state.identity);
   if (!state || !org) throw new Refused("invalid_grant", "no unique verified membership and client consent");
   checkMembership(org);

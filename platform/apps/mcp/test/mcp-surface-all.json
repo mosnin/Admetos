@@ -691,6 +691,13 @@
             ],
             "type": "string"
           },
+          "includeReadBudget": {
+            "description": "With reads, request readCheck 3 with guards and ticket availability. Check fits before grouping. No record is opened or ticket reserved. Status cannot confirm delivery. Never retry from this alone.",
+            "enum": [
+              true
+            ],
+            "type": "boolean"
+          },
           "includeReadGuards": {
             "description": "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call.",
             "enum": [
@@ -720,7 +727,7 @@
             "type": "integer"
           },
           "reads": {
-            "description": "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access.",
+            "description": "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards or includeReadBudget. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access.",
             "items": {
               "maxLength": 192,
               "type": "string"
@@ -866,7 +873,7 @@
     },
     "admetos_search": {
       "ui": {
-        "resourceUri": "ui://admetos/search-8a7e6a6035b82cfa62d865c7d357c1c2.html",
+        "resourceUri": "ui://admetos/search-5629fa0006f3f0f2b60029f825a8c59d.html",
         "visibility": [
           "model"
         ]

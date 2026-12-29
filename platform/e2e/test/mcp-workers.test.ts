@@ -659,6 +659,9 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const reads = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: { query: "fixture" } }];
     const ready = await replica.prepareReads({ ...provision(), names: reads.map(r => r.name) });
     expect(ready.complete).toBe(true);
+    expect(await primary.checkReadBudget({ ...provision(), names: reads.map(r => r.name) })).toMatchObject({
+      fits: true, budget: { mode: "shared", available: 2 }, prepared: ready,
+    });
     const deliveries = await Promise.all([primary, replica].map(api => api.readGroup({ ...provision(), prepared: ready, reads })));
     const states = deliveries.flatMap(r => r.status === "returned" ? r.outcomes.map(o => o.state) : []);
     expect(states).toHaveLength(4);
@@ -738,10 +741,15 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const spendAuth = () => ({ token: onePass.access_token, signal: AbortSignal.timeout(15_000) });
     const checked = await primary.prepareReads({ ...spendAuth(), names: agentPair.map(r => r.name) });
     expect(checked.complete).toBe(true);
+    const agentBudget = () => replica.checkReadBudget({ ...spendAuth(), names: agentPair.map(r => r.name) });
+    expect(await agentBudget()).toMatchObject({ fits: true, budget: { mode: "per_tool", spent: [] }, prepared: checked });
     const runOnce = (api: typeof primary) => api.readGroup({ ...spendAuth(), prepared: checked, reads: agentPair });
     const races = await Promise.all([runOnce(primary), runOnce(replica)]);
     const agentDeliveries = races.flatMap(r => r.status === "returned" ? r.outcomes.filter(o => o.state === "success").map(o => o.name) : []);
     expect(agentDeliveries.sort()).toEqual(agentPair.map(r => r.name));
+    expect(await agentBudget()).toMatchObject({
+      fits: false, complete: true, budget: { mode: "per_tool", spent: agentPair.map(r => r.name) },
+    });
     const lateRead = await runOnce(primary);
     expect(lateRead.status === "returned" && lateRead.outcomes.every(o => o.state !== "success")).toBe(true);
     expect((await accounts.prepare("select spent from mcpAgentReadUse").all()).results).toEqual([{ spent: 3 }]);
@@ -782,6 +790,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       ...personal(), id: 900 + i, method: "tools/call", params: selected[0]!,
     })));
     expect(claims.filter(r => (r.result?.structuredContent as Record<string, unknown> | undefined)?.urn === file)).toHaveLength(1);
+    const perKey = await replica.checkReadBudget({ ...personal(), names: selected.map(r => r.name) });
+    expect(perKey).toMatchObject({ fits: false, complete: true, budget: { mode: "per_tool", spent: ["drive_get_file"] } });
+    expect(perKey.prepared).toBeUndefined();
+    expect(JSON.stringify(perKey)).not.toContain(file);
     expect((await row()).results).toEqual([{ n: 1, mask: 1 }]);
     const remaining = await replica.readGroup({ ...personal(), prepared: allowed, reads: selected });
     expect(remaining).toMatchObject({ status: "returned", complete: false, outcomes: [
@@ -807,6 +819,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const reserved = async () => (await accounts.prepare("select slot from mcpOAuthTicketUse order by slot").all()).results;
     const reviewedTask = await taskPeer.prepareReads({ ...asClient(), names: selected.map(r => r.name) });
     expect(reviewedTask.complete).toBe(true);
+    const taskBudget = () => signed.checkReadBudget({ ...asClient(task.original), names: selected.map(r => r.name) });
+    expect(await taskBudget()).toMatchObject({ fits: true, budget: { mode: "per_tool", spent: [] }, prepared: reviewedTask });
     const wrongFile = await taskPeer.request({ ...asClient(), id: 904, method: "tools/call",
       params: { name: "drive_get_file", arguments: { file: other } } });
     expect(wrongFile.result?.isError).toBe(true);
@@ -817,12 +831,14 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     })));
     expect(contenders.filter(r => (r.result?.structuredContent as Record<string, unknown> | undefined)?.urn === file)).toHaveLength(1);
     expect(await reserved()).toEqual([{ slot: 0 }]);
+    expect(await taskBudget()).toMatchObject({ fits: false, complete: true, budget: perKey.budget });
     const repeatTask = () => signed.readGroup({ ...asClient(), prepared: reviewedTask, reads: selected });
     expect(await repeatTask()).toMatchObject({ status: "returned", complete: false, outcomes: [
       { name: "drive_get_file", state: "unconfirmed" },
       { name: "drive_read_file", state: "success", structuredContent: { content: "Example 1", truncated: true } },
     ] });
     expect(await reserved()).toEqual([{ slot: 0 }, { slot: 1 }]);
+    expect(await taskBudget()).toMatchObject({ fits: false, budget: { mode: "per_tool", spent: selected.map(r => r.name) } });
     expect((await repeatTask()).complete).toBe(false);
     expect(await spent()).toBe(47);
     const commitments = await accounts.prepare("select tickets from mcpReadApproval where tickets is not null").all();
@@ -843,6 +859,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(await accounts.prepare("select count(*) as n from auditLog where action='mcp_consent.disconnected'").first("n")).toBe(1);
     // The short-lived signed JWT can still load the static control
     // schema. A workspace lookup must recheck the now-deleted consent.
+    await expect(taskBudget()).rejects.toThrow(/401/);
     const afterDisconnect = await taskPeer.request({ ...asClient(), id: 910, method: "tools/list" });
     expect(afterDisconnect.status).toBe(200);
     expect(JSON.stringify(afterDisconnect.result)).not.toContain(file);
@@ -860,7 +877,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, personalTicketRules: 2, taskDisconnected: true, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, budgetChecks: 8, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, personalTicketRules: 2, taskDisconnected: true, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

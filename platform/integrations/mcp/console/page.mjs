@@ -304,6 +304,7 @@ const areas = new Map([
   ["0204", "One-time OAuth reads"],
   ["0205", "Workspace ticket rules"],
   ["0206", "OAuth disconnection"],
+  ["0207", "Read ticket availability"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

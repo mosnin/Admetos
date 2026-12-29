@@ -376,6 +376,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   // name. It must never move a surviving name to another ticket.
   const fixedNames = approval ? mcpReadInputNames(approval.boundary.apps)
     : !run && fixedInputs && connection?.mode === "custom" ? mcpReadInputNames(connection.apps) : undefined;
+  const fixedReadPosition = (name: string) => fixedInputs
+    ? (run ? run.proofPosition(name) : fixedNames?.indexOf(name) ?? -1) : -1;
   const fixedReads = connection !== undefined && mcpFixedReadBoundary(connection);
   const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
   const off = safety === "paused" || invalidLimit || (!!approval && !connection) || (!!run && (!connection || via?.kind !== "agent")) ||
@@ -446,13 +448,15 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     requireChangeReview,
     readGrantLimit,
     consentTickets: !!approval,
+    perToolRun: run?.oncePerTool,
     perToolKey: connection?.mode === "custom" ? connection.oncePerTool : undefined,
     fixedInputs,
+    fixedReadPosition,
     matchesInput(app: string, tool: string, proof: McpFixedReadProof | undefined) {
       if (!fixedInputs) return proof === undefined;
       if (!proof || proof.app !== app || proof.nonce !== fixedInputs.nonce) return false;
       const name = federatedToolName(app, tool);
-      const index = run ? run.proofPosition(name) : fixedNames!.indexOf(name);
+      const index = fixedReadPosition(name);
       return index >= 0 && fixedInputs.hashes[index] === proof.digest;
     },
     restricted: off || !!run || !!safety || requireChangeReview || !!conditions || managed || grants !== undefined || expiresAt !== undefined,

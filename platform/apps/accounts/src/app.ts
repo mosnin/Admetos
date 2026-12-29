@@ -9,6 +9,7 @@ import {
   CONNECTIONS_CATALOG,
   MCP_ACCESS_VERSION, McpCatalogView, projectMcpDirectory, currentMcpProduct,
   MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
+  MCP_BUDGET_REQUEST_BYTES, McpReadBudgetRequest, mcpReadTargets, mcpDigest,
   Slug,
   MCP_AUDIENCE,
   MCP_ORIGIN,
@@ -39,6 +40,7 @@ import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/rateli
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
+import { parseJson, utf8Chunks } from "@admetos/sdk/mcp-wire";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
 import { approvedMcpScopes, mcpConsent, withConsentReview } from "./mcp-consent.js";
 import { mcpConsentPage } from "./mcp-consent-page.js";
@@ -1296,7 +1298,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // The installed apps the gateway may reach for the bearer of a gateway token, with
   // the scopes an exchange would give there. Only ever presented to its own issuer.
-  app.get("/mcp/apps", async (c) => {
+  app.on(["GET", "POST"], "/mcp/apps", async (c) => {
+    const checkBudget = c.req.method === "POST";
+    if (checkBudget && !delegatedSubject()) return c.body(null, 404, { "cache-control": "no-store" });
     const scheme = delegatedSubject() ? /^Admetos-Subject (\S+)$/ : /^Bearer (\S+)$/;
     const bearer = scheme.exec(c.req.header("authorization") ?? "")?.[1];
     const unauthorized = (description: string) =>
@@ -1307,7 +1311,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const aware = c.req.query("access") === String(MCP_ACCESS_VERSION);
       const selected = c.req.query("selection") !== undefined;
       let targets = only !== undefined && Slug.safeParse(only).success ? [only] : undefined;
-      if (selected) {
+      let snapshot: McpReadBudgetRequest | undefined;
+      if (checkBudget) {
+        try {
+          let raw = "", bytes = 0;
+          for await (const chunk of utf8Chunks(c.req.raw, MCP_BUDGET_REQUEST_BYTES, c.req.raw.signal, n => bytes += n)) raw += chunk;
+          snapshot = McpReadBudgetRequest.parse(parseJson(raw));
+          if (new URL(c.req.url).search || c.req.header("content-type") !== "application/json" ||
+              raw !== canonicalJson(snapshot) || new TextEncoder().encode(raw).length !== bytes) throw Error();
+        } catch {
+          return c.json({ error: "invalid_request" }, 400, { "cache-control": "no-store" });
+        }
+        targets = [...mcpReadTargets(snapshot.reads).keys()].sort();
+      } else if (selected) {
         const query = new URL(c.req.url).searchParams;
         const ids = McpDirectorySelection.safeParse(query.getAll("app"));
         if (!ids.success || !aware || query.get("selection") !== String(MCP_DIRECTORY_SELECTION_VERSION) ||
@@ -1316,7 +1332,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         }
         targets = ids.data;
       }
-      const proof = await auth.presentMcp(bearer, targets);
+      const proof = await auth.presentMcp(bearer, snapshot ? { budget: snapshot } : targets);
       if (proof.error) throw proof.error;
       const { subject, access, products } = proof.value;
       const { id, slug, name } = subject.org;
@@ -1329,12 +1345,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       // A selection is bounded by the signed discovery wave width. The
       // issuer reads these exact products alongside the live principal
       // and every applicable limit. Preserve whole grants and target order.
-      if (selected) {
-        if (!products || !targets) throw new Error("Missing MCP directory selection");
+      if (selected || snapshot) {
+        if (!products || !targets || (snapshot && !proof.value.budget)) throw new Error("Missing MCP directory selection");
         const visible = new Map(products.filter(visibleInputs).filter(currentMcpProduct).map(a => [a.id, a]));
         const apps = targets.flatMap(t => visible.get(t) ?? []);
         const reply = new TextEncoder().encode(JSON.stringify({
           org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION, selection: MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
+          ...(snapshot && { check: { request: await mcpDigest(snapshot), budget: proof.value.budget } }),
         }));
         if (reply.byteLength > MCP_CATALOG_PAGE_BYTES) {
           return c.json({ error: "selection_too_large" }, 413, { "cache-control": "no-store" });

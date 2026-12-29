@@ -119,7 +119,7 @@ export async function world(benchmark = false, privateSubjects = false, mode: "s
   expect((await grant("PUT")).status).toBe(200);
 
   const accountsFetch: typeof fetch = async (input, init) => {
-    if (String(input).includes("/mcp/apps?")) counts.directory++;
+    if (new URL(String(input)).pathname === "/mcp/apps") counts.directory++;
     else counts.exchanges++;
     if (privateSubjects) {
       const req = new Request(input, init);

@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
-import { MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
+import { MCP_ACCESS_VERSION, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
 import { McpSearchDetails, splitFederatedToolName } from "./mcp.js";
-import { ToolName } from "./policy.js";
+import { isMcpRead, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { hasCredentialPrefix } from "./tokens.js";
 
 /** One directory snapshot and at most one wave of signed list grants.
@@ -11,6 +11,7 @@ import { hasCredentialPrefix } from "./tokens.js";
 export const MCP_READ_CHECK_LIMIT = MCP_DISCOVERY_WIDTH;
 export const MCP_READ_CHECK_VERSION = 1;
 export const MCP_PREPARED_READ_VERSION = 2;
+export const MCP_BUDGET_CHECK_VERSION = 3;
 /** Opaque comparison value for one connection's observed read.
  * Never a permission, operation identifier, receipt or signature. */
 export const McpReadGuard = z.string().length(71).regex(/^sha256:[0-9a-f]{64}$/);
@@ -67,3 +68,82 @@ export const McpPreparedReads = z.strictObject({
   return guards.length === new Set(guards).size;
 });
 export type McpPreparedReads = z.infer<typeof McpPreparedReads>;
+
+/** Private, delegated directory request. The nonce binds this response to
+ * one fresh check across a trusted service binding. Keep names out of URLs.
+ * No record arguments, approval digests or ticket positions on this wire. */
+export const MCP_BUDGET_REQUEST_BYTES = 4096;
+export const McpReadBudgetRequest = z.strictObject({
+  v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), nonce: z.uuidv4(),
+  org: z.strictObject({ id: z.string().min(1).max(256), slug: Slug }), reads: McpReadNames,
+});
+export type McpReadBudgetRequest = z.infer<typeof McpReadBudgetRequest>;
+
+/** Only called with current, authority-filtered products. The product
+ * listing can still remove these names before the public projection. */
+export function declaredMcpBudgetReads(reads: readonly string[], apps: readonly {
+  id: string; tools?: readonly ToolPolicyDeclaration[];
+}[]) {
+  return reads.filter(n => {
+    const parts = canonicalMcpReadName(n);
+    if (!parts) return false;
+    const entry = apps.find(a => a.id === parts.appId)?.tools?.find(t => t.name === parts.tool);
+    return !!entry?.access && isMcpRead(entry);
+  });
+}
+
+/** The budget only describes the requested and still visible names.
+ * Shared counts saturate at that width. Neither placement in this array
+ * nor the name of any unlisted read can disclose a ticket index. */
+export const McpReadBudget = z.discriminatedUnion("mode", [
+  z.strictObject({ mode: z.literal("no_ticket_limit") }),
+  z.strictObject({ mode: z.literal("shared"), available: z.number().int().min(0).max(MCP_READ_CHECK_LIMIT) }),
+  z.strictObject({ mode: z.literal("per_tool"), spent: z.array(name).max(MCP_READ_CHECK_LIMIT)
+    .refine(names => names.length === new Set(names).size) }),
+]);
+export type McpReadBudget = z.infer<typeof McpReadBudget>;
+export const McpReadBudgetReply = z.strictObject({ request: McpReadGuard, budget: McpReadBudget });
+
+/** Restrict an issuer snapshot to a smaller (possibly empty) listing.
+ * Use request order throughout. Applying two restrictions is equivalent
+ * to restricting directly to their intersection for nested listings. */
+export function projectMcpReadBudget(budget: McpReadBudget, listed: readonly string[]): McpReadBudget {
+  switch (budget.mode) {
+    case "shared": return { mode: "shared", available: Math.min(budget.available, listed.length) };
+    case "per_tool": return { mode: "per_tool", spent: listed.filter(n => budget.spent.includes(n)) };
+    case "no_ticket_limit": return { mode: "no_ticket_limit" };
+  }
+}
+
+export function mcpReadBudgetFits(budget: McpReadBudget, width: number) {
+  if (!Number.isSafeInteger(width) || width < 1 || width > MCP_READ_CHECK_LIMIT) return false;
+  switch (budget.mode) {
+    case "shared": return budget.available === width;
+    case "per_tool": return !budget.spent.length;
+    case "no_ticket_limit": return true;
+  }
+}
+
+/** 'complete' still describes the schema check. 'fits' additionally
+ * requires sufficient unspent issuer tickets at that instant. No claim
+ * of input match, future issuance, authorization, delivery or retry safety. */
+export const McpReadBudgetCheck = z.strictObject({
+  readCheck: z.literal(MCP_BUDGET_CHECK_VERSION), complete: z.boolean(), fits: z.boolean(),
+  budget: McpReadBudget, reads: z.array(prepared).min(1).max(MCP_READ_CHECK_LIMIT),
+}).refine(consistent).refine(result => {
+  const listed = result.reads.filter(r => r.state === "listed");
+  if (listed.length !== new Set(listed.map(r => r.ifReadMatches)).size) return false;
+  const budget = result.budget;
+  if (budget.mode === "shared" && budget.available > listed.length) return false;
+  if (budget.mode === "per_tool") {
+    const visible = listed.map(r => r.name);
+    let last = -1;
+    for (const name of budget.spent) {
+      const index = visible.indexOf(name);
+      if (index <= last) return false;
+      last = index;
+    }
+  }
+  return result.fits === (result.complete && mcpReadBudgetFits(budget, result.reads.length));
+});
+export type McpReadBudgetCheck = z.infer<typeof McpReadBudgetCheck>;

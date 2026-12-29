@@ -239,6 +239,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1137–D1160](adr/0204-mcp-oauth-tickets.md) | Can a person give an OAuth host one exact opportunity per tool across all sign-ins and refreshes? | [Review steps](specs/mcp-permissions.md#choose-one-time-oauth-reads) and [checks](testing/mcp-evidence.md#one-time-oauth-tickets) |
 | [D1161–D1180](adr/0205-mcp-personal-tickets.md) | Can an owner require separate tickets for personal OAuth clients and keys, including existing sessions? | [User steps](specs/mcp-permissions.md#require-one-ticket-per-personal-tool) and [checks](testing/mcp-evidence.md#personal-ticket-rules) |
 | [D1181–D1198](adr/0206-mcp-disconnect.md) | How can one member terminate an MCP authorization without changing any sibling grants? | [Disconnect](specs/mcp-permissions.md#disconnect-an-oauth-client) and [checks](testing/mcp-evidence.md#oauth-disconnection) |
+| [D1199–D1218](adr/0207-mcp-read-budget.md) | Can the current credential cover this exact group of reads without first spending a ticket? | [Host contract](specs/mcp-gateway.md#check-tickets-before-a-read) and [finite checks](testing/mcp-evidence.md#read-ticket-availability) |
 
 ## Limits that affect a rollout
 

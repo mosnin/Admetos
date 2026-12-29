@@ -20,7 +20,8 @@ export function gatewayRequest(
   const path = url.pathname;
   if (url.origin === new URL(issuer).origin && !url.username && !url.password) {
     if (req.method === "GET" && path === "/.well-known/jwks.json") return handle();
-    if (req.method === "GET" && path === "/mcp/apps" &&
+    if ((req.method === "GET" || (req.method === "POST" && !url.search &&
+        req.headers.get("content-type") === "application/json")) && path === "/mcp/apps" &&
         req.headers.get("authorization")?.startsWith("Admetos-Subject ")) {
       return gateway.run(true, handle);
     }
