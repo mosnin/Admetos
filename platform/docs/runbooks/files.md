@@ -70,8 +70,18 @@ Configure secrets in the target environment through the normal secret manager or
 | Files storage | A stable, independent `DRIVE_URL_SECRET` of at least 32 random bytes encoded as base64. Without this secret or R2 the Worker refuses storage operations. Never enable `DRIVE_ALLOW_MEMORY` in a deployment. |
 | Metering and events | Configure `DRIVE_CLIENT_ID`, `DRIVE_CLIENT_SECRET`, `BILLING_URL` and `EVENTS_URL` with the existing authorized service client. Verify storage metering and event publication before enabling paid use. |
 | Admetos Web | Existing `SESSION_KEY` and `CLIENT_SECRET`, plus the registered client ID, Accounts issuer and Web app origin. Keep session and upload handle keys stable through rollouts. |
+| Optional Web Push | Set `FILES_PUSH_PUBLIC_KEY`, `FILES_PUSH_PRIVATE_KEY` and `FILES_PUSH_SUBJECT` together on Web. See [device alerts](#device-alerts). |
 | Accounts | The current Accounts deployment's signing, authentication, event and database configuration. Files needs no new Accounts secret. |
 | Optional services | Cloudflare Images for generated thumbnails. The installed vector search bindings and model for semantic search. Neither is required for basic uploads, metadata, full-text lookup or local readers. |
+
+## Device alerts
+
+Provide a Web Push VAPID P-256 key pair suitable for the production app origin. Use unpadded base64url for the 65-byte uncompressed public point and the 32-byte private value. The subject is a monitored `mailto:` contact. Use the existing secret manager for all three. Set `FILES_VERIFY_PUSH=1` in the operator shell to require all three bindings during the production health check. Partial configuration is always rejected by the check.
+
+1. On an approved test account open **Files → Notifications → Device alerts** in a supported secure browser. On an iPhone or iPad, add Admetos to the Home Screen and open it there. Choose topics, allow notifications and confirm the expiry. For key rotation or cleared browser state, reconnect from this panel.
+2. Select **Send test now**. The service sends only an encrypted opaque ticket and a test flag to the saved browser subscription. A successful provider response confirms acceptance. The panel separately checks this browser’s visible notification for the matching ticket for up to 12 seconds where supported. That receipt stays on the device. If it is unavailable, check device settings and the notification center. Test actions can bypass quiet hours and are limited to one per 15 minutes and three per day for the session.
+3. Open the test notification. It should lead to the enrolled workspace inbox in the current signed-in session. Then create a real request in the test workspace and verify its generic lock-screen alert, destination and access. Confirm opt-out, expiration and sign-out. Standard alerts check every 15 minutes and can combine activity. Tests have a separate notification tag and rate limit.
+4. The local suite uses a simulated provider. It checks encrypted requests and actual Chromium service-worker delivery separately. Check real push services, platform permissions and app installation on approved devices before announcing delivery support.
 
 ## Optional guest access by email code
 

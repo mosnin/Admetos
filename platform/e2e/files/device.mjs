@@ -87,6 +87,18 @@ try {
   for (let i = 0; i < 100 && !reg; i++) await page.waitForTimeout(50);
   assert(reg, "Expected the Files service worker to be active.");
   const push = (data) => devtools.send("ServiceWorker.deliverPushMessage", { origin, registrationId: reg, data: JSON.stringify(data) });
+  const request = page.waitForResponse((r) => r.url() === origin + "/api/drive/file-alerts" && r.request().method() === "POST");
+  await click("Send test now");
+  const { test } = await (await request).json();
+  assert.equal(test.status, "sent");
+  assert.notEqual(ticket, test.ticket);
+  const openTest = origin + "/api/drive/file-alerts/open?ticket=" + test.ticket;
+  assert.equal(await link(new URL(openTest).pathname + new URL(openTest).search), "/files?workspace=org_studio&view=inbox");
+  await push({ ticket: test.ticket, test: true });
+  await page.getByText("Test alert reached this browser.", { exact: true }).waitFor();
+  await snap("device-check");
+  await click("Send test now");
+  await page.getByText(/You can send another test after/).waitFor();
   await push({ ticket });
   await page.waitForFunction(async () => {
     const reg = await navigator.serviceWorker.getRegistration("/files-notifications/");
@@ -95,6 +107,9 @@ try {
   const result = await sw.evaluate(async () => {
     let target, promise;
     const [notice] = await self.registration.getNotifications({ tag: "admetos-files" });
+    const [test] = await self.registration.getNotifications({ tag: "admetos-files-test" });
+    const sample = test.body;
+    test.close();
     const posted = { title: notice.title, options: { body: notice.body, data: notice.data, actions: notice.actions } };
     // Simulate just the physical click so no native notification interaction is needed.
     Object.defineProperty(self.clients, "openWindow", {
@@ -111,9 +126,10 @@ try {
     });
     self.dispatchEvent(e);
     await promise;
-    return { posted, target };
+    return { posted, target, sample };
   });
   await devtools.detach();
+  assert.equal(result.sample, "This is a test alert from Files.");
   assert.equal(result.posted.title, "Admetos");
   assert.equal(result.posted.options.body, "You have new activity in Files.");
   assert.deepEqual(result.posted.options.data, { ticket });
@@ -124,6 +140,12 @@ try {
   await page.goto(origin + path);
   await page.getByText("Please share " + tag).waitFor();
   await panel();
+  // Simulate loss of the browser subscription between visits.
+  await page.getByText(/This browser is disconnected/).waitFor();
+  await click("Reconnect alerts");
+  await page.getByText(/Device alerts saved/).waitFor();
+  await click("Send test now");
+  await page.getByText(/You can send another test after/).waitFor();
   await click("Turn off alerts");
   await page.getByText(/Alerts are off/).waitFor();
   assert.equal((await status()).settings, undefined);
@@ -132,7 +154,7 @@ try {
   await owner.post("/actions", { op: "decideAccess", id: req.id, role: null });
   assert.deepEqual(errors, []);
   console.log(
-    "Device registration, private notification, service worker click, authenticated workspace target, revocation and opt-out passed",
+    "Device enrollment, Chromium receipt, independent test notification, click target, rate limit, reconnection and opt-out passed",
   );
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-700), errors);

@@ -7,6 +7,7 @@ import {
   pushProvider,
   DEVICE_POLL,
   type DeviceState,
+  type PushCheck,
   type PushStorage,
   type Membership,
 } from "../worker/file-push";
@@ -22,13 +23,15 @@ const actor = { workspace: "org_studio", person: "usr_test" };
 const subscription = { endpoint, expirationTime: null, keys: { p256dh: publicKey, auth: randomToken(16) } };
 const enable = { action: "enable", settings, actor, subscription };
 function setup() {
+  let check: PushCheck | undefined;
   let state: DeviceState | undefined,
     scheduled: number | null = null;
   let now = Date.parse("2026-01-05T10:00Z");
   const store: PushStorage = {
-    get: async <T>() => structuredClone(state) as T | undefined,
+    get: async <T>(key: string) => structuredClone(key === "files:device" ? state : check) as T | undefined,
     put: async (_, value) => {
-      state = structuredClone(value);
+      if ("attempts" in value) check = structuredClone(value);
+      else state = structuredClone(value);
     },
     delete: async () => {
       state = undefined;
@@ -53,8 +56,14 @@ function setup() {
   const requests: { id: string; name: string }[] = [];
   const items: { review: { id: string; mayVote: boolean; due: string; name?: string } }[] = [];
   const records: { id: string; due: string; mine: boolean }[] = [];
-  const notifications: { id: string; roomId: string; threadId: string; updatedAt: number; readAt?: number; activity: { reason: string }[] }[] =
-    [];
+  const notifications: {
+    id: string;
+    roomId: string;
+    threadId: string;
+    updatedAt: number;
+    readAt?: number;
+    activity: { reason: string }[];
+  }[] = [];
   const roles: string[] = [];
   const env = {
     FILES_PUSH_PUBLIC_KEY: publicKey,
@@ -130,6 +139,78 @@ describe("Device alerts for Files", () => {
     expect(await push.device()).toEqual({ available: false });
     leave();
     expect(await push.device()).toBeNull();
+  });
+  it("tests only the enrolled device, never replaying or consuming a pending activity", async () => {
+    const w = setup();
+    const check = { action: "test", actor };
+    expect((await w.push.device(check))?.test?.status).toBe("expired");
+    expect(w.send).not.toHaveBeenCalled();
+    await w.push.device(enable);
+    expect(await w.push.device({ ...check, subscription })).toBeNull();
+    expect(await w.push.device({ ...check, actor: { ...actor, person: "other" } })).toBeNull();
+    expect(w.send).not.toHaveBeenCalled();
+    w.add();
+    const result = await w.push.device(check);
+    if (result?.test?.status !== "sent") throw Error("Expected a delivery check");
+    const test = result.test.ticket;
+    expect(test).toMatch(/^[a-zA-Z0-9_-]{24}$/);
+    expect(await w.push.target(test)).toBe("/files?workspace=org_studio&view=inbox");
+    expect(w.send).toHaveBeenCalledWith(subscription, expect.any(Object), test, expect.any(Function), true);
+    expect(JSON.stringify(await w.push.device())).not.toContain(test);
+    expect(w.state()?.seen).toEqual([]);
+    expect(w.roles).toEqual([]);
+    expect(w.state()?.tickets).toEqual([]);
+    expect(w.state()?.sent).toEqual([]);
+    await w.push.alarm();
+    expect(w.send).toHaveBeenCalledTimes(2);
+    expect(w.state()?.seen).toEqual(["ask_01"]);
+    const activity = w.send.mock.calls[1]![2];
+    expect(await w.push.target(activity)).toContain("activity=attention");
+    w.tick(DEVICE_POLL);
+    expect(await w.push.target(test)).toBeNull();
+    expect(await w.push.target(activity)).toContain("activity=attention");
+  });
+  it("limits concurrent checks and preserves the rate budget across re-enrollment", async () => {
+    const w = setup();
+    const check = { action: "test", actor };
+    await w.push.device(enable);
+    const batch = await Promise.all([w.push.device(check), w.push.device(check)]);
+    expect(batch.map((x) => x?.test?.status).sort()).toEqual(["retry", "sent"]);
+    const start = w.time();
+    await w.push.device({ action: "disable", actor });
+    await w.push.device(enable);
+    expect((await w.push.device(check))?.test).toEqual({ status: "limited", retryAt: start + DEVICE_POLL });
+    for (const status of ["retry", "sent"]) {
+      w.tick(DEVICE_POLL);
+      if (status === "retry") w.send.mockResolvedValueOnce(503);
+      expect((await w.push.device(check))?.test?.status).toBe(status);
+    }
+    w.tick(DEVICE_POLL);
+    expect((await w.push.device(check))?.test).toEqual({ status: "limited", retryAt: start + 24 * hour });
+    expect(w.send).toHaveBeenCalledTimes(3);
+    w.tick(24 * hour);
+    w.send.mockResolvedValueOnce(410);
+    expect((await w.push.device(check))?.test?.status).toBe("expired");
+    expect(w.state()).toBeUndefined();
+  });
+  it("rechecks membership, settings and logout when a request is in flight", async () => {
+    for (const op of ["retry", "gone", "logout", "disable", "replace", "offline"]) {
+      const w = setup();
+      await w.push.device(enable);
+      if (op === "retry" || op === "gone") w.role(op);
+      else if (op === "offline") w.send.mockRejectedValueOnce(Error("offline"));
+      else
+        w.authorize.mockImplementationOnce(async () => {
+          if (op === "logout") w.leave();
+          else if (op === "disable") await w.push.clear();
+          else await w.push.device(enable);
+          return "owner";
+        });
+      const reply = await w.push.device({ action: "test", actor });
+      expect(reply?.test?.status).not.toBe("sent");
+      if (op !== "offline") expect(w.send).not.toHaveBeenCalled();
+      if (op === "gone") expect(w.state()).toBeUndefined();
+    }
   });
   it("allows only supported HTTPS providers with fixed delivery paths", () => {
     for (const uri of [
@@ -266,7 +347,11 @@ describe("Device alerts for Files", () => {
       .replace(/\+/g, "-")
       .replace(/\//g, "_")
       .replace(/=+$/, "");
-    const vapid = credentials({ FILES_PUSH_PUBLIC_KEY: key, FILES_PUSH_PRIVATE_KEY: jwk.d!, FILES_PUSH_SUBJECT: "mailto:files@example.test" })!;
+    const vapid = credentials({
+      FILES_PUSH_PUBLIC_KEY: key,
+      FILES_PUSH_PRIVATE_KEY: jwk.d!,
+      FILES_PUSH_SUBJECT: "mailto:files@example.test",
+    })!;
     const target = { ...subscription, keys: { auth: randomToken(16), p256dh } };
     const ticket = randomToken(18);
     let calls = 0;
@@ -284,5 +369,19 @@ describe("Device alerts for Files", () => {
     expect(await dispatch(target, vapid, ticket, async () => false, receiver)).toBe(409);
     expect(await dispatch(target, vapid, ticket, async () => true, receiver)).toBe(201);
     expect(calls).toBe(1);
+    expect(
+      await dispatch(
+        target,
+        vapid,
+        ticket,
+        async () => true,
+        async (url, init) => {
+          const h = new Headers(init?.headers);
+          expect(h.get("topic")).toBe("files-test");
+          return receiver(url, init);
+        },
+        true,
+      ),
+    ).toBe(201);
   });
 });

@@ -1,18 +1,19 @@
 // Imported only by the loopback fixture. Exercise the session controller
 // without provisioning a provider key or sending anything over the network.
-import { FilePush, type DeviceState, type PushStorage } from "../../apps/web/worker/file-push";
+import { FilePush, type DeviceState, type PushCheck, type PushStorage } from "../../apps/web/worker/file-push";
 import type { SessionRecord, Vault } from "../../apps/web/worker/vault";
 import type { Env } from "../../apps/web/worker/index";
-const simulated = new Map<string, { device?: DeviceState; ticket?: string }>();
+const simulated = new Map<string, { device?: DeviceState; ticket?: string; check?: PushCheck }>();
 export function localDevice(env: Env, record: SessionRecord, vault: Vault) {
   const entry = simulated.get(record.sid) ?? {};
   simulated.set(record.sid, entry);
   const storage: PushStorage = {
-    async get<T>() {
-      return structuredClone(entry.device) as T | undefined;
+    async get<T>(key: string) {
+      return structuredClone(key === "files:device" ? entry.device : entry.check) as T | undefined;
     },
     async put(_, value) {
-      entry.device = structuredClone(value);
+      if ("attempts" in value) entry.check = structuredClone(value);
+      else entry.device = structuredClone(value);
     },
     async delete() {
       delete entry.device;
@@ -31,8 +32,8 @@ export function localDevice(env: Env, record: SessionRecord, vault: Vault) {
     { ...env, ...keys },
     () => vault.session(),
     async () => record.org!.role as "owner" | "member",
-    async (_s, _k, ticket) => {
-      entry.ticket = ticket;
+    async (_s, _k, ticket, _valid, test) => {
+      if (!test) entry.ticket = ticket;
       return 201;
     },
   );

@@ -200,6 +200,9 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
     plain(web, "APP_ORIGIN", "https://app.admetos.org");
     secret(web, "CLIENT_SECRET");
     secret(web, "SESSION_KEY");
+    if (env.FILES_VERIFY_PUSH === "1" || web.bindings.some((b) => b.name.startsWith("FILES_PUSH_"))) {
+      for (const part of ["PUBLIC_KEY", "PRIVATE_KEY", "SUBJECT"]) secret(web, "FILES_PUSH_" + part);
+    }
   }
   for (const key of ["SCANNER", "OCR", "RENDERER", "SPEECH"]) {
     const configured = env[prefixKey + key + "_SERVICE"];

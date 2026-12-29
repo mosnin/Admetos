@@ -62,6 +62,11 @@ async function check(fault = "", stage = "production") {
       plain("CLIENT_ID", env.FILES_WEB_CLIENT_ID),
       secret("CLIENT_SECRET"),
       secret("SESSION_KEY"),
+      ...(fault === "push-off" || fault === "push-required" ? [] : [
+        secret("FILES_PUSH_PUBLIC_KEY"),
+        ...(fault === "push-missing" ? [] : [secret("FILES_PUSH_SUBJECT")]),
+        fault === "push-plain" ? plain("FILES_PUSH_PRIVATE_KEY", "invalid") : secret("FILES_PUSH_PRIVATE_KEY")
+      ]),
     ],
     "admetos-accounts": [fault === "routing" ? service("DRIVE", "admetos-drive-preview", "DriveStore") : home, database(env.ACCOUNTS_D1_ID)],
   };
@@ -90,10 +95,11 @@ async function check(fault = "", stage = "production") {
     if (fault === "access") return new Response("test-only", { status: 403 });
     return Response.json({ success: true, result: await read(url.slice(prefix.length), options) });
   };
-  return verifyTarget({ stage, env, deep: true, transport });
+  return verifyTarget({ stage, env: fault==="push-required" ? {...env,FILES_VERIFY_PUSH:"1"} : env, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
-for (const fault of ["id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
+assert.deepEqual((await check("push-off")).issues, []);
+for (const fault of ["push-missing","push-required","push-plain","id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);

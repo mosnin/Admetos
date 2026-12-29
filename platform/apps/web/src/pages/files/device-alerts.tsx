@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import type { FilePushDevice, FilePushTopics } from "../../client/port";
 import { useClient, useOnline, useResource } from "../../lib/data";
@@ -13,6 +13,20 @@ function supported() {
     "PushManager" in window &&
     "Notification" in window
   );
+}
+
+const decode = (key: string) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
+function stale(sub: PushSubscription | null, key: string) {
+  if (!sub || (sub.expirationTime !== null && sub.expirationTime <= Date.now())) return true;
+  const saved = sub.options?.applicationServerKey;
+  if (!saved) return false;
+  const expected = decode(key),
+    actual = new Uint8Array(saved);
+  return actual.length !== expected.length || actual.some((v, i) => expected[i] !== v);
+}
+async function registration() {
+  const reg = await navigator.serviceWorker.getRegistration(scope);
+  return reg?.scope === new URL(scope, location.origin).href ? reg : undefined;
 }
 
 async function activated(registration: ServiceWorkerRegistration) {
@@ -63,13 +77,88 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
         quiet: true,
       },
   );
+  const [reconnect, repair] = useState(false);
+  const attempt = useRef(0);
+  useEffect(() => {
+    let disposed = false;
+    const refresh = async () => {
+      if (!device.settings || !device.publicKey || !supported()) return;
+      try {
+        const sub = await (await registration())?.pushManager.getSubscription();
+        if (!disposed) repair(Notification.permission !== "granted" || stale(sub ?? null, device.publicKey));
+      } catch {
+        if (!disposed) repair(true);
+      }
+    };
+    void refresh();
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [device.settings, device.publicKey]);
+  useEffect(
+    () => () => {
+      attempt.current++;
+    },
+    [],
+  );
   if (!viewer) return null;
   const actor = { workspace: viewer.workspace.id, person: viewer.person.id };
+  const test = async () => {
+    if (!online || busy || !supported() || !device.publicKey) return;
+    const id = ++attempt.current;
+    report("");
+    status("");
+    setBusy(true);
+    try {
+      const reg = await registration();
+      if (!reg || Notification.permission !== "granted" || stale(await reg.pushManager.getSubscription(), device.publicKey)) {
+        repair(true);
+        return;
+      }
+      const { test: result, ...next } = await client.filePush({ action: "test", actor });
+      if (attempt.current !== id) return;
+      update(next);
+      if (result?.status === "expired") {
+        report("This connection has expired. Turn device alerts on again.");
+        return;
+      }
+      if (result?.status === "limited") {
+        report("You can send another test after " + new Date(result.retryAt).toLocaleString() + ".");
+        return;
+      }
+      if (result?.status !== "sent") throw new Error("unavailable");
+      status("The notification service accepted the test. Look for a Files test alert on this device.");
+      // The user can opt out immediately during this local check.
+      setBusy(false);
+      if (typeof reg.getNotifications !== "function") return;
+      // Confirm receipt on this device, without sending read receipts
+      // or details of its other notifications back to the server.
+      for (let i = 0; i < 20 && attempt.current === id; i++) {
+        const messages = await reg.getNotifications({ tag: "admetos-files-test" }).catch(() => []);
+        if (attempt.current !== id) return;
+        if (messages.some((n) => n.data?.ticket === result.ticket)) {
+          status("Test alert reached this browser.");
+          break;
+        }
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 600));
+      }
+    } catch {
+      if (attempt.current === id) report("Couldn’t send the test. Check your connection and try later.");
+    } finally {
+      if (attempt.current === id) setBusy(false);
+    }
+  };
   const change = async (enable: boolean) => {
     if (!online || busy) return;
     report("");
     status("");
     setBusy(true);
+    ++attempt.current;
     let added: PushSubscription | undefined;
     try {
       if (!enable) {
@@ -95,8 +184,12 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
       }
       const reg = await navigator.serviceWorker.register(scope + "alerts.js", { scope, updateViaCache: "none" });
       await activated(reg);
-      const key = Uint8Array.from(atob(device.publicKey.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
-      const existing = await reg.pushManager.getSubscription();
+      const key = decode(device.publicKey);
+      let existing = await reg.pushManager.getSubscription();
+      if (existing && stale(existing, device.publicKey)) {
+        await existing.unsubscribe();
+        existing = null;
+      }
       const sub = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
       if (!existing) added = sub;
       const { endpoint, keys } = sub.toJSON();
@@ -109,6 +202,7 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
       });
       if (!next.settings) throw new Error("unavailable");
       update(next);
+      repair(false);
       status("Device alerts saved for this sign-in.");
     } catch {
       if (added) await added.unsubscribe().catch(() => undefined);
@@ -141,7 +235,16 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
       ) : (
         <p>Use a supported browser over HTTPS. On iPhone or iPad, add Admetos to your Home Screen and open it there.</p>
       )}
-      {device.settings && device.until && <p>Enabled until {new Date(device.until).toLocaleDateString()} or sign-out, whichever comes first.</p>}
+      {device.settings && device.until && (
+        <p>Enabled until {new Date(device.until).toLocaleDateString()} or sign-out, whichever comes first.</p>
+      )}
+      {device.settings &&
+        available &&
+        (reconnect ? (
+          <p role="status">This browser is disconnected. Check notification permission and reconnect to get alerts.</p>
+        ) : (
+          <p>Send a test now, even during quiet hours. Up to three tests a day, at least 15 minutes apart.</p>
+        ))}
       <div className="flex flex-wrap gap-2">
         {device.settings && (
           <Button size="sm" disabled={!online || busy} onClick={() => void change(false)}>
@@ -154,7 +257,12 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
             disabled={!online || busy || (!settings.requests && !settings.mentions && !settings.deadlines)}
             onClick={() => void change(true)}
           >
-            {device.settings ? "Update device alerts" : "Turn on device alerts"}
+            {device.settings ? (reconnect ? "Reconnect alerts" : "Update device alerts") : "Turn on device alerts"}
+          </Button>
+        )}
+        {device.settings && available && !reconnect && (
+          <Button size="sm" disabled={!online || busy} onClick={() => void test()}>
+            Send test now
           </Button>
         )}
       </div>

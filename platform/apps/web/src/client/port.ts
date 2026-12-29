@@ -47,9 +47,10 @@ export type FilesActor = { workspace: string; person: string };
 export type FilePushTopics = { mentions:boolean; requests:boolean; deadlines:boolean; zone:string; quiet:boolean };
 export type FilePushDevice = {
   available:boolean; publicKey?:string; settings?:FilePushTopics; until?:number;
+  test?: {status:"sent"; ticket:string} | {status:"limited"; retryAt:number} | {status:"retry"|"expired"};
 };
 export type FilePushAction = {actor:FilesActor} & (
-  | {action:"disable"}
+  | {action:"disable"|"test"}
   | {action:"enable";settings:FilePushTopics; subscription:{endpoint:string;expirationTime:number|null;keys:{auth:string;p256dh:string}}}
 );
 export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";

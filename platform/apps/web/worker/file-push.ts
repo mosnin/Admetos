@@ -12,6 +12,13 @@ const hour = 3600000,
   day = 24 * hour;
 export const DEVICE_POLL = 15 * 60 * 1000;
 const key = "files:device";
+const testKey = "files:device-check";
+export interface PushCheck {
+  attempts: number[];
+  generation: string;
+  ticket?: string;
+}
+type TestResult = NonNullable<FilePushDevice["test"]>;
 export interface FilePushEnv {
   FILES_PUSH_PUBLIC_KEY?: string;
   FILES_PUSH_PRIVATE_KEY?: string;
@@ -34,7 +41,7 @@ export interface DeviceState {
 }
 export interface PushStorage {
   get<T>(key: string): Promise<T | undefined>;
-  put(key: string, value: DeviceState): Promise<void>;
+  put(key: string, value: DeviceState | PushCheck): Promise<void>;
   delete(key: string): Promise<unknown>;
   deleteAlarm(): Promise<void>;
   setAlarm(at: number): Promise<void>;
@@ -59,6 +66,7 @@ const parseSubscription = z.strictObject({
 const deviceRequest = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("enable"), actor, settings: topics, subscription: parseSubscription }),
   z.strictObject({ action: z.literal("disable"), actor }),
+  z.strictObject({ action: z.literal("test"), actor }),
 ]);
 export function credentials(env: FilePushEnv): VapidKeys | null {
   const { FILES_PUSH_PUBLIC_KEY: publicKey, FILES_PUSH_PRIVATE_KEY: privateKey, FILES_PUSH_SUBJECT: subject } = env;
@@ -155,16 +163,31 @@ export async function signals(env: WorkerEnv, s: SessionRecord, opts: FilePushTo
     const parsed = mentions.safeParse(r.body);
     if (r.status !== 200 || !parsed.success) throw new Error("Unavailable");
     for (const n of parsed.data.notifications) {
-      if (n.readAt != null || !n.roomId || !fileIdOfRoom(n.roomId) || !n.threadId || !n.activity.some((a) => a.reason === "mention")) continue;
+      if (n.readAt != null || !n.roomId || !fileIdOfRoom(n.roomId) || !n.threadId || !n.activity.some((a) => a.reason === "mention"))
+        continue;
       items.set(n.id + "/" + n.updatedAt, "comments");
     }
   }
   return items;
 }
-type Sender = (s: PushSubscription, k: VapidKeys, ticket: string, valid: () => Promise<boolean>) => Promise<number>;
-export async function dispatch(s: PushSubscription, k: VapidKeys, ticket: string, valid: () => Promise<boolean>, send: typeof fetch = fetch) {
+type Sender = (s: PushSubscription, k: VapidKeys, ticket: string, valid: () => Promise<boolean>, test?: boolean) => Promise<number>;
+export async function dispatch(
+  s: PushSubscription,
+  k: VapidKeys,
+  ticket: string,
+  valid: () => Promise<boolean>,
+  send: typeof fetch = fetch,
+  test = false,
+) {
   if (!pushProvider(s.endpoint)) return 410;
-  const payload = await buildPushPayload({ data: { ticket }, options: { ttl: 300, urgency: "normal", topic: "admetos-files" } }, s, k);
+  const payload = await buildPushPayload(
+    {
+      data: { ticket, ...(test ? { test: true } : {}) },
+      options: { ttl: 300, urgency: "normal", topic: test ? "files-test" : "admetos-files" },
+    },
+    s,
+    k,
+  );
   if (!(await valid())) return 409;
   const res = await send(s.endpoint, { ...payload, redirect: "error", signal: AbortSignal.timeout(8000) });
   await res.body?.cancel().catch(() => undefined);
@@ -177,7 +200,7 @@ export class FilePush {
     private env: WorkerEnv,
     private session: () => Promise<SessionRecord | undefined>,
     private authorize: Authorize,
-    private send: Sender = dispatch,
+    private send: Sender = (s, k, ticket, valid, test) => dispatch(s, k, ticket, valid, fetch, test),
     private clock: () => number = Date.now,
   ) {}
   private async current() {
@@ -190,6 +213,46 @@ export class FilePush {
   async clear() {
     await Promise.all([this.store.delete(key), this.store.deleteAlarm()]);
   }
+  private checking = false;
+  // A voluntary delivery check never changes the scheduled alerts or
+  // supplies a destination. Keep its rate budget across opt-out and
+  // re-enrollment, until the session is cleared by the vault.
+  private async testDevice(keys: VapidKeys): Promise<TestResult> {
+    if (this.checking) return { status: "retry" };
+    this.checking = true;
+    try {
+      const state = await this.current();
+      if (!state) return { status: "expired" };
+      const { d, r } = state;
+      const valid = () => this.valid(d.generation);
+      const previous = await this.store.get<PushCheck>(testKey);
+      const now = this.clock();
+      const attempts = (previous?.attempts ?? []).filter((at) => at > now - day);
+      const retryAt = Math.max(attempts.length >= 3 ? attempts[0]! + day : 0, attempts.length ? attempts.at(-1)! + DEVICE_POLL : 0);
+      if (retryAt > now) return { status: "limited", retryAt };
+      const authorized = await this.authorize(r);
+      if (!(await valid()) || authorized === "retry") return { status: "retry" };
+      if (authorized === "gone") {
+        await this.clear();
+        return { status: "expired" };
+      }
+      const ticket = randomToken(18);
+      const proof = { generation: d.generation, attempts: [...attempts, now], ticket };
+      await this.store.put(testKey, proof);
+      if (!(await valid())) return { status: "expired" };
+      const code = await this.send(d.subscription, keys, ticket, valid, true);
+      if (!(await valid())) return { status: "expired" };
+      if (code === 404 || code === 410) {
+        await this.clear();
+        return { status: "expired" };
+      }
+      return code >= 200 && code < 300 ? { status: "sent", ticket } : { status: "retry" };
+    } catch {
+      return { status: "retry" };
+    } finally {
+      this.checking = false;
+    }
+  }
   async device(input?: unknown): Promise<FilePushDevice | null> {
     const s = await this.session(),
       now = this.clock();
@@ -197,10 +260,14 @@ export class FilePush {
     const k = credentials(this.env);
     const available = !!k && !!this.env.DRIVE;
     const req = input === undefined ? undefined : deviceRequest.safeParse(input);
+    let test: TestResult | undefined;
     if (req) {
       if (!req.success || req.data.actor.person !== s.sub || req.data.actor.workspace !== s.org.id) return null;
       if (req.data.action === "disable") await this.clear();
-      else {
+      else if (req.data.action === "test") {
+        if (!available || !k) return null;
+        test = await this.testDevice(k);
+      } else {
         const a = req.data;
         if (!available || !subscriptionValid(a, now)) return null;
         const current = await this.current();
@@ -223,12 +290,18 @@ export class FilePush {
     const current = await this.current();
     return {
       available,
+      ...(test ? { test } : {}),
       ...(available ? { publicKey: k!.publicKey! } : {}),
       ...(current ? { settings: current.d.settings, until: current.d.until } : {}),
     };
   }
   async target(ticket: string) {
     const state = await this.current();
+    if (state && /^[A-Za-z0-9_-]{24}$/.test(ticket)) {
+      const proof = await this.store.get<PushCheck>(testKey);
+      if (proof?.generation === state.d.generation && proof.ticket === ticket && (proof.attempts.at(-1) ?? 0) > this.clock() - DEVICE_POLL)
+        return "/files?" + new URLSearchParams({ workspace: state.d.org, view: "inbox" });
+    }
     const match = state?.d.tickets.find((t) => t.ticket === ticket && t.at > this.clock() - day);
     return state && match ? "/files?" + new URLSearchParams({ workspace: state.d.org, view: "inbox", activity: match.focus }) : null;
   }
