@@ -243,6 +243,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/recovery.mjs");
   await run(process.execPath, "e2e/files/upload-network.mjs");
   await run(process.execPath, "e2e/files/drafts.mjs");
+  await run(process.execPath, "e2e/files/draft-space.mjs");
   await run(process.execPath, "e2e/files/selection.mjs");
   if(process.env.FILES_TEST_SELECTION==="large")await run(process.execPath,"e2e/files/selection-scale.mjs");
   await run(process.execPath, "e2e/files/navigation.mjs");

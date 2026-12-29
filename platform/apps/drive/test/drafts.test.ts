@@ -11,7 +11,8 @@ function init() {
     q = person(BOB, "owner");
   const draft: FilesDraft = { id: "drf_" + "a".repeat(32), revision: 0, mode: "markdown", name: "Work.md", space: "private", folder: null };
   const actor = { workspace: ORG, person: ADA };
-  const save = (value: string, meta = draft) => command(d, p, { op: "saveDraft", actor, draft: meta, text: value }) as Promise<DraftSummary>;
+  const save = (value: string, meta = draft) =>
+    command(d, p, { op: "saveDraft", actor, draft: meta, text: value }) as Promise<DraftSummary>;
   const read = { op: "readDraft" as const, id: draft.id, revision: 1 };
   return { ...w, d, p, q, draft, save, read, actor };
 }
@@ -55,8 +56,27 @@ describe("personal working drafts", () => {
     expect(await command(d, p, { op: "drafts" })).toEqual([]);
     await expect(command(d, p, read)).rejects.toThrow();
     await expect(save("late", { ...meta, revision: 1 })).rejects.toThrow();
+    const summary = await command(d, p, { op: "draftStorage" });
+    expect(summary).toMatchObject({ available: [], maxItems: 12, unavailable: [{ id: draft.id, revision: 1, bytes: 4 }] });
+    expect(JSON.stringify(summary)).not.toContain("Work.md");
+    expect(JSON.stringify(summary)).not.toContain(f.id);
+    expect(await command(d, q, { op: "draftStorage" })).toMatchObject({ available: [], unavailable: [] });
+    await expect(command(d, q, { ...read, op: "discardDraft" })).rejects.toThrow();
+    await command(d, p, { ...read, op: "discardDraft" });
+    expect(await command(d, p, { op: "draftStorage" })).toMatchObject({ available: [], unavailable: [] });
     await trash(d, q, f.id);
     await expect(command(d, p, read)).rejects.toThrow();
+  });
+  it("can save immediately after a full set of drafts expires, ahead of object cleanup", async () => {
+    const { d, p, save, draft, clock, usageRow } = init();
+    const add = (i: number) => save("test", { ...draft, id: "drf_" + i.toString(16).padStart(32, "0") });
+    for (let i = 1; i <= 12; i++) await add(i);
+    await expect(add(13)).rejects.toMatchObject({ code: "quota_exceeded" });
+    expect(usageRow()?.reserved_bytes).toBe(48);
+    clock.t += 7 * 86400000 + 1;
+    await add(13);
+    expect(usageRow()?.reserved_bytes).toBe(4);
+    expect(await command(d, p, { op: "draftStorage" })).toMatchObject({ available: [{ name: "Work.md" }], unavailable: [] });
   });
   it("accepts one racing revision and cleans stranded writes, departed users and expired drafts", async () => {
     const { d, p, clock, blobs, save, read, draft, usageRow } = init();

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DraftSummary, FilesDraft } from "@admetos/contracts";
+import type { DraftSummary, FilesDraft, UnavailableDraft } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DrivePlace } from "../../client/types";
@@ -12,7 +12,7 @@ import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 
 const newKey = () => "drf_" + crypto.randomUUID().replaceAll("-", "");
-type State = "waiting" | "writing" | "ready" | "error" | "conflict" | "offline";
+type State = "waiting" | "writing" | "ready" | "error" | "conflict" | "offline" | "full";
 export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string, serialize: () => string, dirty: boolean, busy: boolean) {
   const client = useClient(),
     online = useOnline(),
@@ -60,7 +60,7 @@ export function useWorkingDraft(draft: Draft, target: UploadTarget, name: string
           if (n === generation.current) show("ready");
           return true;
         } catch (e) {
-          if (n === generation.current) show(e instanceof ClientError && e.code === "conflict" ? "conflict" : "error");
+          if (n === generation.current) show(e instanceof ClientError && (e.code === "full" || e.code === "conflict") ? e.code : "error");
           return false;
         }
       }
@@ -119,6 +119,7 @@ export function DraftStatus({ store, shared = false }: { store: ReturnType<typeo
     offline: "Offline · changes in this tab",
     conflict: "Draft changed in another tab",
     error: "Draft could not be saved",
+    full: "Draft storage full · Check Private drafts in Files settings",
   };
   return (
     <div className="files-draft-state" role="status">
@@ -133,15 +134,32 @@ export function DraftStatus({ store, shared = false }: { store: ReturnType<typeo
 }
 
 type Recovered = { draft: Draft; target: DrivePlace };
-export function useDrafts(resume: (state: Recovered) => void, tick: number) {
+export function useDrafts(resume: (state: Recovered) => void, tick: number, storageChanged: () => void) {
   const client = useClient(),
     { viewer } = useShell();
-  const store = useResource("files:drafts:" + viewer?.workspace.id + ":" + viewer?.person.id, (c) => c.files({ op: "drafts" }));
   const [open, display] = useState(false),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
     [deleting, confirm] = useState("");
-  const list = store.error ? [] : (store.data ?? []);
+  // Recheck the inventory on every open. A draft whose source was
+  // withdrawn can still be discarded without returning its old name.
+  const store = useResource(
+    "files:draft-storage:" + viewer?.workspace.id + ":" + viewer?.person.id + ":" + open,
+    (c) => c.files({ op: "draftStorage" }),
+    "fresh",
+  );
+  const stats = store.error ? undefined : store.data;
+  const list = stats?.available ?? [];
+  const unseen = stats?.unavailable ?? [];
+  const slots = list.length + unseen.length;
+  const used = [...list, ...unseen].reduce((n, r) => n + r.bytes, 0);
+  useEffect(() => {
+    function visible() {
+      if (!document.hidden) store.reload();
+    }
+    document.addEventListener("visibilitychange", visible);
+    return () => document.removeEventListener("visibilitychange", visible);
+  }, [store.reload]);
   const last = useRef(tick);
   useEffect(() => {
     if (tick !== last.current) {
@@ -151,7 +169,6 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
   }, [tick, store.reload]);
   function show() {
     display(true);
-    store.reload();
     confirm("");
     fail("");
   }
@@ -194,7 +211,7 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
       wait(false);
     }
   }
-  async function remove(row: DraftSummary) {
+  async function remove(row: UnavailableDraft) {
     if (deleting !== row.id) {
       confirm(row.id);
       return;
@@ -203,9 +220,10 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
     fail("");
     try {
       await client.files({ op: "discardDraft", id: row.id, revision: row.revision });
-      store.set(list.filter((item) => item.id !== row.id));
+      store.reload();
+      storageChanged();
       confirm("");
-      if (list.length === 1) display(false);
+      if (slots === 1) display(false);
     } catch {
       fail("This draft could not be discarded. Refresh to check its latest version.");
       store.reload();
@@ -213,6 +231,18 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
       wait(false);
     }
   }
+  const discardButtons = (row: UnavailableDraft) => (
+    <>
+      <Button size="sm" variant={deleting === row.id ? "danger" : "ghost"} disabled={busy} onClick={() => void remove(row)}>
+        {deleting === row.id ? "Discard permanently" : "Discard"}
+      </Button>
+      {deleting === row.id && (
+        <Button size="sm" disabled={busy} onClick={() => confirm("")}>
+          Cancel
+        </Button>
+      )}
+    </>
+  );
   const count = list.length;
   const notice = count ? (
     <div className="files-working">
@@ -249,21 +279,40 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
     >
       <div className="files-working-list">
         <p>
-          Only you can see these drafts. They reserve space for seven days after your last edit. Anyone with access to the destination can see
-          the file once you publish it.
+          Only you can see these drafts. They reserve space for seven days after your last edit. Anyone with access to the destination can
+          see the file once you publish it.
         </p>
+        {stats && (
+          <div className="files-draft-usage">
+            <strong>
+              {slots} of {stats.maxItems} drafts
+            </strong>
+            <span>
+              {displayBytes(used)} of {displayBytes(stats.maxBytes)} reserved
+            </span>
+            <meter min={0} max={stats.maxBytes} value={used} aria-label="Private draft storage" />
+            <small>Up to {displayBytes(stats.limit)} per draft. The workspace storage limit also applies.</small>
+          </div>
+        )}
         {store.error ? (
           <p role="alert">Could not check drafts.</p>
         ) : store.status === "loading" ? (
           <p>Checking drafts…</p>
-        ) : !list.length ? (
+        ) : !slots ? (
           <p>No unfinished edits.</p>
         ) : (
           list.map((row) => (
             <section key={row.id}>
               <strong>{row.name || defaults[row.mode][1]}</strong>
               <small>
-                {defaults[row.mode][0]} · {displayBytes(row.bytes)} · Updated {stamp(row.updated)}
+                {row.editor === "writer"
+                  ? "Document"
+                  : row.editor === "workbook"
+                    ? "Workbook"
+                    : row.editor === "slides"
+                      ? "Presentation"
+                      : defaults[row.mode][0]}{" "}
+                · {displayBytes(row.bytes)} · Updated {stamp(row.updated)}
               </small>
               <small>Expires {stamp(row.expires)}</small>
               {row.changed && <p>A newer version exists. Your draft will open as a separate copy.</p>}
@@ -271,18 +320,26 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number) {
                 <Button size="sm" variant="primary" disabled={busy} onClick={() => void recover(row)}>
                   Resume editing
                 </Button>
-                <Button size="sm" variant={deleting === row.id ? "danger" : "ghost"} disabled={busy} onClick={() => void remove(row)}>
-                  {deleting === row.id ? "Discard permanently" : "Discard"}
-                </Button>
-                {deleting === row.id && (
-                  <Button size="sm" disabled={busy} onClick={() => confirm("")}>
-                    Cancel
-                  </Button>
-                )}
+                {discardButtons(row)}
               </div>
             </section>
           ))
         )}
+        {unseen.length > 0 && (
+          <p>
+            Some drafts are unavailable because the source or your access changed. You can wait for access to return or discard your own
+            copy to free space.
+          </p>
+        )}
+        {unseen.map((row, index) => (
+          <section key={row.id}>
+            <strong>Unavailable draft {index + 1}</strong>
+            <small>
+              {displayBytes(row.bytes)} · Updated {stamp(row.updated)} · Expires {stamp(row.expires)}
+            </small>
+            <div>{discardButtons(row)}</div>
+          </section>
+        ))}
         {error && <p role="alert">{error}</p>}
       </div>
     </Modal>

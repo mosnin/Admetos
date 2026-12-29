@@ -234,6 +234,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "updateTrack":
     case "position":
       return handleReader(d,p,request);
+    case "draftStorage":
     case "drafts":
     case "readDraft":
     case "discardDraft":

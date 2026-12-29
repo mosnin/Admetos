@@ -175,7 +175,7 @@ function Files() {
   // still refreshing must not expose its old Edit action for another frame.
   const [readerGeneration,reopen]=useState(0);
   const [editor, setEditor] = useState<{ draft: Draft; target: { folder: string | null; space: DriveSpaceChoice } }>();
-  const drafts=useDrafts(setEditor,tick);
+  const drafts=useDrafts(setEditor,tick,usage.reload);
   const panel = useRef<HTMLDivElement>(null);
   const key = inInbox ? "files:inbox" : (overview ? "overview:" : "") + driveKey(at);
   useEffect(() => {

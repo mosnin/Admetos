@@ -22,7 +22,16 @@ export const FilesDraft = z.strictObject({
 });
 export type FilesDraft = z.infer<typeof FilesDraft>;
 export type DraftSummary = FilesDraft & { bytes: number; updated: string; expires: string; changed: boolean };
+export type UnavailableDraft = Pick<DraftSummary, "id" | "revision" | "bytes" | "updated" | "expires">;
+export type DraftStorage = {
+  available: DraftSummary[];
+  unavailable: UnavailableDraft[];
+  limit: number;
+  maxBytes: number;
+  maxItems: number;
+};
 export const DraftActions = [
+  z.strictObject({ op: z.literal("draftStorage") }),
   z.strictObject({ op: z.literal("drafts") }),
   z.strictObject({ op: z.literal("readDraft"), id, revision }),
   z.strictObject({ op: z.literal("discardDraft"), id, revision }),
@@ -35,6 +44,7 @@ export const DraftActions = [
 ] as const;
 export interface DraftReplies {
   drafts: DraftSummary[];
+  draftStorage: DraftStorage;
   readDraft: DraftSummary & { text: string };
   discardDraft: null;
   saveDraft: DraftSummary;

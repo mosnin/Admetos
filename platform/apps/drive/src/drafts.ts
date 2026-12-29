@@ -1,16 +1,19 @@
-import { DRIVE_FREE_BYTES, type FilesDraft, type FilesCommand, type DraftSummary } from "@admetos/contracts";
+import { DRIVE_FREE_BYTES, type FilesDraft, type FilesCommand, type DraftSummary, type UnavailableDraft } from "@admetos/contracts";
 import { DriveError, canWrite, ensureOrg, placeFor, visibleItem, type Drive, type Principal } from "./drive.js";
+import { currentActor } from "./current.js";
 import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
-type Action = Extract<FilesCommand, { op: "drafts" | "saveDraft" | "discardDraft" | "readDraft" }>;
+type Action = Extract<FilesCommand, { op: "drafts" | "draftStorage" | "saveDraft" | "discardDraft" | "readDraft" }>;
 type Row = { id: string; metadata: string; bytes: number; updated_at: number; expires_at: number; object_key: string; revision: number };
 const missing = () => new DriveError("not_found", "No such draft");
 const conflict = () => new DriveError("conflict", "The draft changed in another window");
 const quota = () => new DriveError("quota_exceeded", "Discard another draft or free storage");
 const ttl = 7 * 86400000;
 const limit = 9 * 1024 * 1024;
+const maxItems = 12,
+  maxBytes = 40 * 1024 * 1024;
 const draft = (r: Row) => JSON.parse(r.metadata) as FilesDraft;
 function summary(row: Row, changed: boolean): DraftSummary {
   return {
@@ -63,6 +66,10 @@ async function save(d: Drive, p: Person, { actor, draft: meta, text }: Extract<A
   const bytes = new TextEncoder().encode(text);
   if (bytes.byteLength > limit) throw new DriveError("too_large", "Draft exceeded the limit");
   await throttle(d, p, "draft", 1200);
+  // Free the reservation even if the next scheduled sweep hasn't yet
+  // collected these expired objects. The delete trigger queues R2 cleanup.
+  if (!meta.revision)
+    await d.db.prepare("DELETE FROM files_draft WHERE org_id=? AND user_id=? AND expires_at<=?").bind(p.orgId, p.userId, d.now()).run();
   const prior = await existing(d, p, meta.id);
   if ((prior?.revision ?? 0) !== meta.revision) throw conflict();
   if (prior) {
@@ -94,8 +101,8 @@ async function save(d: Drive, p: Person, { actor, draft: meta, text }: Extract<A
   const room = `EXISTS(SELECT 1 FROM org_usage WHERE org_id=?1 AND deleting=0
    AND used_bytes+reserved_bytes+?3<=quota_bytes AND (writes_held=0 OR used_bytes+reserved_bytes+?3<=?4))
    AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=?1 AND user_id=?2)
-   AND (SELECT COUNT(*) FROM files_draft WHERE org_id=?1 AND user_id=?2 AND id<>?5)<12
-   AND (SELECT COALESCE(SUM(bytes),0) FROM files_draft WHERE org_id=?1 AND user_id=?2)+?3<=41943040`;
+   AND (SELECT COUNT(*) FROM files_draft WHERE org_id=?1 AND user_id=?2 AND id<>?5)<${maxItems}
+   AND (SELECT COALESCE(SUM(bytes),0) FROM files_draft WHERE org_id=?1 AND user_id=?2)+?3<=${maxBytes}`;
   const bind = [p.orgId, p.userId, bytesDue, DRIVE_FREE_BYTES, meta.id];
   const stage = await d.db
     .prepare(
@@ -138,22 +145,35 @@ async function save(d: Drive, p: Person, { actor, draft: meta, text }: Extract<A
 }
 
 export async function handleDrafts(d: Drive, p: Person, a: Action) {
-  if (p.guest || !canWrite(p)) throw missing();
+  if (p.guest || p.consent || !canWrite(p)) throw missing();
+  const current = await currentActor(d, p);
+  if (current?.kind !== "person") throw missing();
+  p = current;
   if (a.op === "saveDraft") return save(d, p, a);
-  if (a.op === "drafts") {
+  if (a.op === "drafts" || a.op === "draftStorage") {
     const rows = await d.db
-      .prepare("SELECT * FROM files_draft WHERE org_id=? AND user_id=? AND expires_at>? ORDER BY updated_at DESC LIMIT 12")
-      .bind(p.orgId, p.userId, d.now())
+      .prepare("SELECT * FROM files_draft WHERE org_id=? AND user_id=? AND expires_at>? ORDER BY updated_at DESC LIMIT ?")
+      .bind(p.orgId, p.userId, d.now(), maxItems)
       .all<Row>();
     const list: DraftSummary[] = [];
+    const unavailable: UnavailableDraft[] = [];
     for (const row of rows.results) {
       try {
         list.push(summary(row, await authorize(d, p, draft(row))));
       } catch (error) {
         if (!(error instanceof DriveError && ["not_found", "forbidden", "conflict"].includes(error.code))) throw error;
+        // The owner's storage receipt is enough to identify and discard
+        // this revision. Never include the source, name, mode or preview.
+        unavailable.push({
+          id: row.id,
+          revision: row.revision,
+          bytes: row.bytes,
+          updated: new Date(row.updated_at).toISOString(),
+          expires: new Date(row.expires_at).toISOString(),
+        });
       }
     }
-    return list;
+    return a.op === "drafts" ? list : { available: list, unavailable, maxItems, maxBytes, limit };
   }
   const row = await existing(d, p, a.id);
   if (!row) throw missing();
