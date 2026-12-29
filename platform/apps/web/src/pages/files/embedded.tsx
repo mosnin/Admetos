@@ -12,6 +12,8 @@ import { useShell } from "../../shell";
 import { displayBytes, format, isValidName } from "./formats";
 import { linkPath, maxAttachments, type Attachment, type FileLink, type Resolution, type Review } from "./attachments";
 import { CollectionCheck } from "./source-check";
+import { PickUpload } from "./pick-upload";
+import { fitsFilter, type FileFilter, personalRoot } from "./picker-plan";
 import { SymbolIcon } from "./symbol";
 import "./embedded.css";
 
@@ -24,7 +26,7 @@ type PickOptions = {
   limit?: number;
   onChoose: (a: Attachment[]) => void;
   action?: string;
-  accept?: { extension: string; maximumBytes: number; name: string };
+  accept?: FileFilter;
 };
 type Options = { onClose: () => void } & ({ save: SaveInput } | PickOptions);
 type Location = DriveSpaceChoice | "matching" | "recent" | "starred" | "shared" | `col_${string}`;
@@ -50,12 +52,12 @@ function EmbeddedBrowser(props: Options) {
     { value: "starred", name: "Starred" },
     { value: "shared", name: "Shared with me" },
     ...(save ? [] : (profile.data?.collections ?? []).map((c) => ({ value: c.id as Location, name: "Collection · " + c.name }))),
-    { value: "private", name: "Only me" },
+    ...(personal ? [] : [{ value: "private" as const, name: "Only me" }]),
     { value: "workspace", name: personal ? "My files" : "Workspace" },
     ...(directory.data?.teams.filter((t) => mine.has(t.id)).map((t) => ({ value: ("team:" + t.id) as DriveSpaceChoice, name: t.name })) ??
       []),
   ];
-  const [location, go] = useState<Selection>({ space: save ? "private" : accept ? "matching" : "recent" });
+  const [location, go] = useState<Selection>({ space: save ? personalRoot(personal) : accept ? "matching" : "recent" });
   const [query, type] = useState(""),
     [filter, search] = useState("");
   const [selected, select] = useState<Attachment[]>("picked" in props ? props.picked : []);
@@ -295,6 +297,23 @@ function EmbeddedBrowser(props: Options) {
         </p>
       ) : (
         <fieldset className="embed-browser" disabled={busy}>
+          {!save && (
+            <PickUpload
+              slots={Math.max(0, limit - selected.length)}
+              accept={accept}
+              onUse={(items, skipped) => {
+                visit({ space: personalRoot(personal) });
+                refresh((n) => n + 1);
+                select((list) =>
+                  [
+                    ...list,
+                    ...items.filter((item) => !list.some((f) => f.item.id === item.id)).map((item) => ({ item, pin: false })),
+                  ].slice(0, limit),
+                );
+                if (skipped) fail("Some uploads changed or couldn’t be verified. Check the selected files.");
+              }}
+            />
+          )}
           {accept && (
             <p>
               Choose one .{accept.extension} file up to {displayBytes(accept.maximumBytes)}.
@@ -386,12 +405,7 @@ function EmbeddedBrowser(props: Options) {
             ) : data.items.length ? (
               data.items.map((item) => {
                 const picked = selected.some((f) => f.item.id === item.id);
-                const incompatible =
-                  !!accept &&
-                  (!item.versionId ||
-                    !item.name.toLowerCase().endsWith("." + accept.extension) ||
-                    item.sizeBytes == null ||
-                    item.sizeBytes > accept.maximumBytes);
+                const incompatible = !!accept && (!item.versionId || !fitsFilter(item.name, item.sizeBytes, accept));
                 const dir = item.kind === "folder",
                   blocked = dir
                     ? !item.space
@@ -418,7 +432,9 @@ function EmbeddedBrowser(props: Options) {
                           (item.space === "private"
                             ? "Only me"
                             : item.space === "workspace"
-                              ? "Workspace"
+                              ? personal
+                                ? "My files"
+                                : "Workspace"
                               : item.sharedSpace
                                 ? "Shared"
                                 : item.app !== "drive"

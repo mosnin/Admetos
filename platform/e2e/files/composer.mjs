@@ -58,6 +58,53 @@ try {
   const grants = async (id = doc.id) => (await person.get("/files/" + id)).shares.filter((s) => s.ref === host);
   await page.goto(origin + "/chat/" + host);
   await btn("Choose from Files").click();
+  const device = "Sketch " + token + ".txt";
+  const stored = page.waitForResponse((r) => r.url().endsWith("/complete") && r.request().method() === "POST");
+  await page
+    .locator('input[aria-label="Choose files on device"]')
+    .setInputFiles({ name: device, mimeType: "text/plain", buffer: Buffer.from("Initial sketch.") });
+  await btn("Upload privately").click();
+  const staged = await (await stored).json();
+  await btn("Select 1 upload").click();
+  assert.equal(messages.length, 1);
+  assert.equal((await grants(staged.id)).length, 0);
+  await btn("Attach 1 file").click();
+  const tray = page.getByRole("complementary", { name: "Uploads" });
+  assert.equal(await tray.count(), 0);
+  // An unrelated upload is still visible after dismissing its picker.
+  await btn("Choose from Files").click();
+  await page
+    .locator('input[aria-label="Choose files on device"]')
+    .setInputFiles({ name: "Background " + device, mimeType: "text/plain", buffer: Buffer.from("More.") });
+  await btn("Upload privately").click();
+  await btn("Select 1 upload").waitFor();
+  await btn("Back").click();
+  await page.getByRole("dialog", { name: "Choose from Files" }).getByRole("button", { name: "Cancel", exact: true }).click();
+  await tray.getByText("Background " + device, { exact: true }).waitFor();
+  await page.getByLabel("Message", { exact: true }).fill("Review this sketch.");
+  const withinPage = () =>
+    tray.evaluate((el) => {
+      const t = el.getBoundingClientRect(),
+        m = document.querySelector(".chat-composer").getBoundingClientRect();
+      const prev = document.querySelector(".chat-msgs").getBoundingClientRect();
+      return t.bottom <= m.top + 1 && t.top >= prev.bottom - 1 && t.left >= 0 && t.right <= innerWidth + 1;
+    });
+  assert(await withinPage());
+  await snap("composer-background");
+  await btn("Send").click();
+  const plan = page.getByRole("dialog", { name: "Check access" });
+  await plan.getByLabel("Access for " + device).waitFor();
+  await plan.getByRole("button", { name: "Cancel", exact: true }).click();
+  await btn("Remove " + device).click();
+  await page.setViewportSize({ width: 365, height: 755 });
+  await btn("Send").click({ trial: true });
+  assert(await withinPage());
+  await snap("composer-background-phone");
+  await tray.getByRole("button", { name: "Clear", exact: true }).click();
+  await page.setViewportSize({ width: 1366, height: 910 });
+  assert.equal((await grants(staged.id)).length, 0);
+  assert.equal(messages.length, 1);
+  await btn("Choose from Files").click();
   await page.getByLabel("Find in Files").fill(token);
   await btn("Select " + name).click();
   await snap("composer-picker");
@@ -120,7 +167,12 @@ try {
   assert.deepEqual(issues, []);
   console.log("Composer, rollback, audience, pinned link, independent copy, output collision and reopen passed");
 } catch (e) {
-  console.error(e.message.slice(0, 550), e.stack?.split("\n").at(-1), (await page.locator("body").innerText()).slice(-650), issues.slice(-2));
+  console.error(
+    e.message.slice(0, 550),
+    e.stack?.split("\n").at(-1),
+    (await page.locator("body").innerText()).slice(-650),
+    issues.slice(-2),
+  );
   await snap("composer-failure");
   process.exitCode = 1;
 } finally {

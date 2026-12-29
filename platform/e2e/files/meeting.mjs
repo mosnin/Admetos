@@ -74,6 +74,14 @@ try {
   await click("Share with meeting attendees");
   await click("From Files");
   assert.equal(await page.getByLabel("Look in").inputValue(), "matching");
+  const input = page.locator('input[aria-label="Choose files on device"]');
+  assert.equal(await input.getAttribute("accept"), ".ics");
+  assert.equal(await input.getAttribute("multiple"), null);
+  await input.setInputFiles({ name: "Notes.txt", buffer: calendar, mimeType: "text/calendar" });
+  const reviewDevice = page.getByRole("dialog", { name: "Upload to Files", exact: true });
+  await reviewDevice.getByRole("alert").filter({ hasText: ".ics" }).waitFor();
+  assert(await reviewDevice.getByRole("button", { name: "Upload privately" }).isDisabled());
+  await reviewDevice.getByRole("button", { name: "Cancel", exact: true }).click();
   await page.getByLabel("Find in Files").fill(tag);
   await page.getByText("Search results", { exact: true }).waitFor();
   const select = page.getByRole("button", { name: "Select " + invitation.name, exact: true });

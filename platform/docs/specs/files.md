@@ -8,13 +8,24 @@ See also the [service contract](drive.md), [design decisions](../adr/0053-admeto
 
 **Home** shows recent folders, suggestions with reasons and the current library. Hide any suggestion or the section, or change where Files opens in **Files settings**. A direct file link and a linked product’s picker take precedence over the default page.
 
-1. Choose your destination. **My files** is the personal root on a personal account. In a workspace, the library with the workspace name is shared. **Only me** is private until you share. Team libraries have their own membership. Check the audience before confirming an upload, replacement, copy or move.
+1. Choose your destination. **My files** is the personal root on a personal account. You and agents with Files access in that account can open these files. In a workspace, the library with the workspace name is shared. **Only me** is private until you share. Team libraries have their own membership. Check the audience before confirming an upload, replacement, copy or move.
 2. Choose **Upload**, select **New → Upload folder**, or drag files or folders onto a writable location. Folder uploads keep relative paths. Dragging can preserve empty subfolders if the browser provides the entries. The file chooser only returns folders with files.
 3. **New** also creates folders, Word documents, Markdown, Excel workbooks, PowerPoint presentations, CSV sheets, snippets and text files. You can start a scan, receive a copy, use an approved template or choose **Supported formats** to see the capabilities of this installation.
 4. Click a file to open it. **View details** shows metadata, the author, current private manager where applicable, access and recent activity. Use **Preview beside list** to move through files while keeping the directory in view. Switch between List and Grid and customize your folder colors.
 5. **Recent** follows deliberate opens. **Starred**, preferences and personal collections belong to the current person and workspace. **Shared with me** lists grants. **App files** contains accessible attachments saved by installed products. A shortcut or collection can never grant access by itself.
 
 For an existing library, see [import a Drive export](files-import.md), [copy between accounts](files-transfers.md), [sync a computer folder](files-sync.md) and [plan a large library](../testing/files-scale.md).
+
+### Use a file in another Admetos panel
+
+Open **Choose from Files** in a discussion, document or supported composer. Browse, search, remove a selection or choose **Upload from device**. You can also drop individual files into this picker. Use the main Files panel for folders.
+
+1. Review the names, destination and storage estimate. A workspace upload goes to **Only me**. On a personal account it goes to **My files**. An existing file with the same name stays unchanged. The proposed name appears in the review.
+2. Upload, pause, resume or continue in the background. The transfer tray follows you around the shell. Closing the picker does not delete an upload.
+3. Choose the finished uploads and review your selection. A changed, moved or unavailable upload is left out. Select **Attach**, **Use**, **Link** or the appropriate action for the panel. You can cancel the selection and keep your files.
+4. Check who can open the files before posting. Uploading and selecting a file does not send it to another person, grant an app access or post a message.
+
+An installed product can use the [Files picker and SDK](files-products.md). Each product decides which file types, actions and size limits it supports.
 
 ### Find, select and organize
 

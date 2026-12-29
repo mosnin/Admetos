@@ -15,6 +15,7 @@ import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
+import { InlineTransfers } from "../components/file-transfers";
 import { FileActivity } from "./files/activity";
 import { AskFiles } from "./files/sources";
 import { ChooseFromFiles, FileCard, ReviewAudience, SaveToFiles } from "./files/embedded";
@@ -254,6 +255,7 @@ function Conversation({ id }: { id: string }) {
             </div>
             {choosing && <ChooseFromFiles picked={picked} onClose={()=>choose(false)} onChoose={items=>{attach(items);choose(false);setError(null)}}/>}
             {review && a && <ReviewAudience name={a.name} rows={review} error={error} busy={sending} confirm={choices=>void send(choices)} cancel={()=>{check(null);setError(null)}}/>}
+            <InlineTransfers />
             <form onSubmit={(e:FormEvent)=>{ e.preventDefault(); void send() }} className="chat-composer chrome-glass">
               {picked.map(f=><div className="embed-draft" key={f.item.id}>
                 <SymbolIcon name="file" size={16}/><span>{f.item.name}</span>

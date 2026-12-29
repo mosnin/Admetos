@@ -29,8 +29,9 @@ function audienceText(r: Review, workspace: string) {
       return "Team members have access according to their library roles.";
     case "shared":
       return "The folder owner and people with access to this folder can open new files.";
-    case "self":
     case "account":
+      return "You and agents with Files access in this account can open new files.";
+    case "self":
       return r.access.some((a) => a.kind !== "shareLock" && a.kind !== "memory")
         ? "New files inherit access from this folder and its parents."
         : "Only you can open new files unless you share them.";

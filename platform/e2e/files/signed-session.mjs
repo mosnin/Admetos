@@ -96,6 +96,51 @@ async function share(person, owner, file, name) {
   await btn(dialog, "Done").click();
   return share;
 }
+async function personalPicker(page, member, state, actor, solo, otherBytes) {
+  await page.goto(WEB + "/chat");
+  await btn(page, "Ask Files").click();
+  const ask = page.getByRole("dialog", { name: "Ask Files in Chat" });
+  await btn(ask, "Choose sources").click();
+  const name = "Canvas delivery.txt",
+    content = "Canvas delivery is on Friday.";
+  await page
+    .locator('input[aria-label="Choose files on device"]')
+    .setInputFiles({ name, mimeType: "text/plain", buffer: Buffer.from(content) });
+  const review = page.getByRole("dialog", { name: "Upload to Files", exact: true });
+  await review.getByText(/agents with Files access/).waitFor();
+  await capture(page, "upload");
+  const pending = page.waitForResponse((r) => r.url().startsWith(WEB + "/api/drive/uploads/") && r.url().endsWith("/complete"));
+  await btn(review, "Upload to My files").click();
+  const picked = await (await pending).json();
+  assert.equal(picked.space, "workspace");
+  await btn(page, "Select 1 upload").click();
+  await btn(page, "Use 1 file").click();
+  await btn(ask, "Remove source " + name).waitFor();
+  await checkObject(state, actor, solo, picked, content, otherBytes);
+  assert.equal((await api(member, "drive/files/" + picked.id + "/content", { raw: true })).status, 404);
+  await ask.getByLabel("Question for Files").fill("When is canvas delivery?");
+  await btn(ask, "Ask Files").click();
+  await ask.locator("blockquote").filter({ hasText: content }).waitFor();
+  await btn(ask, "Save excerpts").click();
+  const picker = page.getByRole("dialog", { name: "Save to Files", exact: true });
+  await picker.getByText(/agents with Files access/).waitFor();
+  assert.equal(await picker.getByLabel("Look in").inputValue(), "workspace");
+  assert.equal(await picker.locator('option[value="private"]').count(), 0);
+  await picker.getByLabel("File name").fill("Delivery schedule.md");
+  await btn(picker, "Save here").click();
+  const success = page.getByRole("dialog", { name: "Saved to Files", exact: true });
+  const uri = new URL(await success.getByRole("link", { name: "Open in Files" }).getAttribute("href"), WEB);
+  const saved = (await data(page, "drive/files/" + uri.searchParams.get("item").split(":").at(-1))).item;
+  assert.equal(saved.space, "workspace");
+  const body = await data(page, "drive/files/" + saved.id + "/content", { raw: true });
+  assert(body.includes(content) && body.includes(picked.versionId));
+  await checkObject(state, actor, solo, saved, body, otherBytes + Buffer.byteLength(content));
+  await page.goto(WEB + "/files");
+  await btn(page, "My files").click();
+  await btn(page, name).waitFor();
+  await btn(page, saved.name).waitFor();
+  console.log("Personal picker, account scope, saved result, scanned objects, private R2 bytes and total usage passed.");
+}
 async function switchTo(page, from, to) {
   await btn(page, "Switch workspace, " + from.name).click();
   const list = page.getByRole("list", { name: "Your workspaces" });
@@ -347,6 +392,7 @@ async function verify(state, local) {
   await owner.locator(".files-viewer").getByText(note, { exact: true }).waitFor();
   await capture(owner, "personal");
   await btn(owner, "Close preview").click();
+  await personalPicker(owner, member, state, actor, solo, Buffer.byteLength(note));
   await switchTo(owner, solo, archive);
   assert.equal((await api(owner, bytes, { raw: true })).status, 404);
   assert.equal((await api(owner, "drive/files/" + personalFile.id + "/content", { raw: true })).status, 404);

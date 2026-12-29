@@ -100,6 +100,18 @@ async function scenario(theme, width, forcedColors = "none") {
   const saving = 'dialog[open][aria-label="Save to Files"]';
   await verify(page, key + "-save", saving);
   await page.locator(saving).getByRole("button", { name: "Cancel", exact: true }).click();
+  await btn("Choose sources").click();
+  const picker = 'dialog[open][aria-label="Choose from Files"]';
+  await page.locator(picker + " .embed-results").waitFor();
+  await verify(page, key + "-picker", picker);
+  await page
+    .locator(picker + " input[type=file]")
+    .setInputFiles({ name: "Review comments.txt", mimeType: "text/plain", buffer: Buffer.from("Review by Friday") });
+  const upload = 'dialog[open][aria-label="Upload to Files"]';
+  await page.locator(upload + " .embed-access").waitFor();
+  await verify(page, key + "-upload", upload);
+  await page.locator(upload).getByRole("button", { name: "Cancel", exact: true }).click();
+  await page.locator(picker).getByRole("button", { name: "Cancel", exact: true }).click();
   await btn("Done").click();
   if (await btn("Clear selection").isVisible()) await btn("Clear selection").click();
   await btn("Grid").click();

@@ -300,3 +300,60 @@ dialog.t-modal[open] > div > .embed-browser {
 dialog.t-modal[open] > div > .embed-browser + div button {
   transition-property: background-color, border-color, transform;
 }
+
+.embed-device,
+.embed-device p,
+.embed-private,
+.embed-job-controls,
+.embed-upload li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.embed-device,
+.embed-upload li {
+  justify-content: space-between;
+}
+.embed-device p {
+  margin: 0;
+}
+.embed-browser:has(> .embed-device[data-drag="true"]) {
+  border-radius: 10px;
+  outline: 2px dashed hsl(var(--primary));
+  background: hsl(var(--primary) / 0.055);
+}
+.embed-upload {
+  overflow-wrap: anywhere;
+}
+.embed-upload li {
+  padding-block: 11px;
+  border-block-start: 1px solid hsl(var(--border));
+}
+.embed-upload li:last-child {
+  border-block-end: 1px solid hsl(var(--border));
+}
+.embed-upload li > div:first-child {
+  flex: 1 1 132px;
+  min-width: 0;
+}
+.embed-upload progress {
+  width: 100%;
+  height: 6px;
+  accent-color: hsl(var(--primary));
+}
+.embed-upload li > .embed-job-controls {
+  margin-inline-start: auto;
+}
+@media (max-width: 460px) {
+  .embed-device {
+    gap: 5px;
+  }
+  .embed-browser .embed-device p {
+    font-size: 12px;
+  }
+  dialog.t-modal[open] > div > .embed-browser + div button {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+}

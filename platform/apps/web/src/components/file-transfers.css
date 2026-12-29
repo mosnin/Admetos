@@ -21,3 +21,27 @@
 }
 
 .files-transfers .files-transfer-left, .files-transfers .files-transfer-left time {display:block;line-height:1.5}
+
+.files-transfer-slot {
+  min-width: 0;
+}
+.files-transfer-slot:empty {
+  display: none;
+}
+.files-transfer-slot .files-transfers {
+  display: block;
+  position: static;
+  box-shadow: none;
+  width: 100%;
+  border-radius: 15px;
+}
+.files-transfer-slot .files-transfers ul {
+  max-height: min(26dvh, 240px);
+}
+.files-transfer-slot .files-transfers li,
+.files-transfer-slot .files-transfer-heading {
+  flex-wrap: wrap;
+}
+.files-transfer-slot .files-transfers li > div {
+  flex-basis: 98px;
+}

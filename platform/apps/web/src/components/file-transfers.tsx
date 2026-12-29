@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { type AdmetosClient, ClientError, type FilesActor } from "../client/port";
 import { Button, ERROR_COPY } from "./ui";
 import { useClient } from "../lib/data";
@@ -19,6 +20,8 @@ type Progress = {
   error?: string;
   expiresAt?: string;
   retry?: boolean;
+  /** Only the completed reference is retained. Resolve it again before attaching. */
+  saved?: { id: string; version: string };
 };
 type Transfer = {
   file?: File;
@@ -60,8 +63,8 @@ export function destinations(client: AdmetosClient, target: UploadTarget) {
   return resolve;
 }
 
-/** A single shell session owns this queue. Only the tray subscribes to part
- * progress. The Files page reloads its current directory on batched changes.
+/** A single shell session owns this queue. Only the tray and an active
+ * device picker subscribe to part progress. The Files page reloads its current directory on batched changes.
  * Dropping completed File objects promptly also releases local file handles. */
 export class TransferQueue {
   private readonly rows = new Map<string, Progress>();
@@ -101,11 +104,13 @@ export class TransferQueue {
   toggle() {
     this.publish(!this.value.open);
   }
-  add(sources: SourceEntry[], target: UploadTarget) {
-    if (this.closed) return;
+  add(sources: SourceEntry[], target: UploadTarget): string[] {
+    if (this.closed) return [];
+    const keys: string[] = [];
     const dirs = destinations(this.client, { ...target, actor: this.actor });
     for (const { file, path } of sources) {
       const key = crypto.randomUUID();
+      keys.push(key);
       this.rows.set(key, {
         key,
         state: "queued",
@@ -117,6 +122,7 @@ export class TransferQueue {
       this.jobs.set(key, { file, destination: () => dirs(path), reviewed: !!target.drop });
     }
     this.pump(true);
+    return keys;
   }
   resume(file: File, handle: string) {
     if (this.closed) return false;
@@ -204,7 +210,8 @@ export class TransferQueue {
             },
           });
         })
-        .then(() => {
+        .then((result) => {
+          if (result?.versionId) row.saved = { id: result.id, version: result.versionId };
           row.state = "done";
           row.sent = row.size;
           this.jobs.delete(row.key);
@@ -262,8 +269,8 @@ export class TransferQueue {
     this.changed();
     this.pump();
   }
-  clear() {
-    for (const row of this.rows.values()) if (row.state === "done") this.rows.delete(row.key);
+  clear(keys?: ReadonlySet<string>) {
+    for (const row of this.rows.values()) if (row.state === "done" && (!keys || keys.has(row.key))) this.rows.delete(row.key);
     this.publish();
   }
   cancelAll() {
@@ -285,12 +292,22 @@ export class TransferQueue {
 }
 
 const TransferContext = createContext<TransferQueue | null>(null);
+export const useTransferQueue = () => useContext(TransferContext);
+
+// A host with sticky controls can reserve space for this same queue.
+// Unmounting the host puts the transfer controls back in the shell.
+const SlotContext = createContext<((node: HTMLDivElement | null) => void) | null>(null);
+export function InlineTransfers() {
+  const mount = useContext(SlotContext);
+  return mount ? <div className="files-transfer-slot" ref={mount} /> : null;
+}
 
 export function FileTransferProvider({ children }: { children: ReactNode }) {
   const client = useClient();
   const { viewer } = useShell();
   const person = viewer?.person.id,
     workspace = viewer?.workspace.id;
+  const [slot, mount] = useState<HTMLDivElement | null>(null);
   const queue = useMemo(() => (person && workspace ? new TransferQueue(client, { person, workspace }) : null), [client, person, workspace]);
   useEffect(() => {
     if (!queue) return;
@@ -315,8 +332,8 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   }, [queue]);
   return (
     <TransferContext.Provider value={queue}>
-      {children}
-      {queue && <Uploads queue={queue} />}
+      <SlotContext.Provider value={mount}>{children}</SlotContext.Provider>
+      {queue && (slot ? createPortal(<Uploads queue={queue} />, slot) : <Uploads queue={queue} />)}
     </TransferContext.Provider>
   );
 }
@@ -374,7 +391,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
   return (
     <aside className="files-transfers" aria-label="Uploads">
       <div className="files-transfer-heading">
-        <button onClick={() => queue.toggle()} aria-expanded={u.open}>
+        <button type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
           <span role="status">
             {done === u.rows.length
               ? done + (folders ? (done === 1 ? " item added" : " items added") : done === 1 ? " file uploaded" : " files uploaded")
