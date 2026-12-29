@@ -1,9 +1,7 @@
 .files-dropzone > .files-browser {
   flex: 1;
-}
-/* Give the edge of a dense list the same usable gap as the grid. Keep
-   the rows aligned with the sort controls and preserve the column widths. */
-.files-browser .files-entries {
+  /* The browser owns the drag gutters. Its children stay inside its
+     content box, aligned with the header, even when the list is dense. */
   margin-inline: -12px;
   padding-inline: 12px;
 }

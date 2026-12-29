@@ -24,6 +24,14 @@ const { appearance, ...standard } = settings;
 const button = (name) => page.getByRole("button", { name, exact: true });
 const panel = page.locator(".files-panel");
 const entries = page.locator(".files-entry");
+const checkGutters = async () => {
+  const sizes = await page.locator(".files-browser").evaluate((el) => {
+    const item = el.querySelector(".files-entry").getBoundingClientRect();
+    const parent = el.getBoundingClientRect();
+    return { overflow: el.scrollWidth - el.clientWidth, left: item.left - parent.left, right: parent.right - item.right };
+  });
+  assert(sizes.overflow <= 1 && sizes.left >= 7 && sizes.right >= 7, JSON.stringify(sizes));
+};
 const rect = async (i) => {
   const r = await entries.nth(i).boundingBox();
   assert(r);
@@ -90,6 +98,7 @@ try {
   await finish();
   await picks([0, 3, 4, 5]);
   const margin = await rect(2);
+  await checkGutters();
   await page.mouse.click(margin.x - 7, margin.y + 11);
   await picks([]);
   step = "auto-scroll";
@@ -108,6 +117,7 @@ try {
   step = "grid";
   await button("Grid").click();
   await page.locator('.files-browser[data-layout="grid"] .files-folders').waitFor();
+  await checkGutters();
   const a = await rect(0),
     b = await rect(1);
   const columns = await entries.evaluateAll((rows) =>

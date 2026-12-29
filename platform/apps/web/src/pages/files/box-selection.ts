@@ -96,8 +96,8 @@ export function useBoxSelection(
     const draw = () => {
       const delta = panel.scrollTop - base;
       const endY = y + delta;
-      const left = Math.max(limits.left, area.left - 12, Math.min(startX, x));
-      const right = Math.min(limits.right, area.right + 12, Math.max(startX, x));
+      const left = Math.max(limits.left, area.left, Math.min(startX, x));
+      const right = Math.min(limits.right, area.right, Math.max(startX, x));
       const top = Math.min(startY, endY);
       const bottom = Math.max(startY, endY);
       const shownTop = Math.max(limits.top, top - delta);
