@@ -1231,6 +1231,13 @@ describe("the Govern adapter", () => {
     await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    const obligation = { type: "approval", count: 1, reason: "policy.requires_approval", distinctRoles: false,
+      approvers: ["person"], excludeRequester: true, argumentsHash: request.action.argumentsHash };
+    const review = { ...answer, decision: "require_approval", obligations: [obligation] };
+    expect(await reply(Response.json(review))).toEqual(review);
+    for (const patch of [{ otherControl: true }, { argumentsHash: "sha256:" + "7".repeat(64) }]) {
+      await expect(reply(Response.json({ ...review, obligations: [{ ...obligation, ...patch }] }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    }
     await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
   });

@@ -64,9 +64,14 @@ export function httpPolicy(opts: { url: string; credential: ServiceCredential; f
         await res.body?.cancel().catch(() => undefined);
         throw new PolicyUnavailable(`answered ${res.status}`);
       }
-      const parsed = PolicyDecision.safeParse(await readJson(res, 256 * 1024, signal).catch(() => null));
+      const raw = await readJson(res, 256 * 1024, signal).catch(() => null);
+      const parsed = PolicyDecision.safeParse(raw);
       if (!parsed.success) throw new PolicyUnavailable("answered something that is not a decision");
       if (parsed.data.traceId !== request.context.traceId) throw new PolicyUnavailable("answered for another request");
+      if (parsed.data.obligations.length && (canonicalJson(parsed.data.obligations) !== canonicalJson((raw as PolicyDecision).obligations) ||
+          parsed.data.obligations.some(o => o.argumentsHash !== request.action.argumentsHash))) {
+        throw new PolicyUnavailable("approval requirements do not match");
+      }
       return parsed.data;
     },
   };

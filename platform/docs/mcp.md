@@ -212,6 +212,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D768–D788](adr/0181-mcp-changes.md) | How can a client review one change and stop on drift, including after approval? | [Wire protocol](specs/mcp-gateway.md#review-one-change), [skill](../integrations/mcp/skills/admetos-change/SKILL.md) and [admission tests](testing/mcp-evidence.md#reviewed-change-admission) |
 | [D789–D800](adr/0182-mcp-client-changes.md) | How does a trusted host withhold private fields, spend a review once and handle uncertain replies? | [Client workflow](../packages/sdk/README.md#review-one-private-change) and [reply checks](testing/mcp-evidence.md#private-change-replies) |
 | [D801–D818](adr/0183-mcp-review-limit.md) | How can users and administrators require reviewed changes without losing eligible reads? | [Setting](specs/mcp-permissions.md#require-a-preview-for-changes) and [evidence](testing/mcp-evidence.md#preview-requirement) |
+| [D819–D827](adr/0184-mcp-vote-evidence.md) | Which votes count when an approval is opened, polled and used? | [Protocol](specs/mcp-gateway.md#approvals) and [finite tests](testing/mcp-evidence.md#approval-evidence) |
 
 ## Limits that affect a rollout
 

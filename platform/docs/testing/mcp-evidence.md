@@ -1600,3 +1600,16 @@ The [installed catalog](../../e2e/test/mcp-safety.test.ts) covers 125 declaratio
 The [issuer](../../apps/accounts/test/mcp.test.ts) rejects old authority, a removed requirement, a missing definition and an unsupported action on person and agent grants. The [gateway](../../apps/mcp/test/change.test.ts) verifies both discovery surfaces, aliases, cached listings, prior previews, unreviewed holds and execution of an approved review. The [settings tests](../../apps/accounts/test/mcp-safety.test.ts) cover the two independent controls, exact capacity for team and workspace rules, older rows, replays and missing audit commits. A [browser fixture](../../e2e/test/mcp-permissions-browser.test.ts) applies and releases the requirement during a pause and after resumption with JavaScript disabled. The compiled local Workers confirm a previously issued key loses the direct route, search still finds the action, three reads remain eligible, the credential tool disappears from the agent listing and two fresh proposals create one product command. See [private change replies](#private-change-replies).
 
 The local schema comparison with migration 0032 matched all 11 databases, 93 migrations and 477 explicit objects. Its contract was `sha256:7c8381de921114d93156ac0d8db961ca88e3e3e15b2c6a9d3be51924be4cfc50`. Match the current deployment separately. No production schema or client was changed.
+
+### Approval evidence
+
+Run `pnpm mcp:verify:votes`. The [vote model](../../apps/mcp/test/approval-evidence.test.ts) checks all 65,536 subsets of 16 recorded ballots in forward and reverse order. The three concurrent requirements are two people, an administrator or owner on one named team, and four principals with distinct roles among agents. The fixture includes two people in the requester chain and a delegated agent, repeated roles, role changes, conflicting memberships and earlier denials.
+
+| First decisive check | Subsets |
+| --- | ---: |
+| Conflicting answers for one principal and instant | 16,384 |
+| Eligible denial | 36,864 |
+| Insufficient positive credit | 5,056 |
+| All original requirements met | 7,232 |
+
+The complete outcome digest was `sha256:78744df398e609d7eee10678dea399b0aa894590ffe5514d04f7c06da600dbd2` on Node 22 and 24. These are fixture counts. The checks assume an authenticated, complete service response. Additional [gateway tests](../../apps/mcp/test/change.test.ts) reject a mismatched opening and nine inconsistent replies before a second policy decision. A valid original approval remains required when the fresh decision allows. The existing gateway and undo suites exercise expiration, re-check, replay and claim contention.

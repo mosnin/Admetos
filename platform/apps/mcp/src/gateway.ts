@@ -1,4 +1,5 @@
 import { ProofStoreUnavailable, verifyPresentation, type Presentation, type ProofStore } from "./proofs.js";
+import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./approval-evidence.js";
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
 import { guideReply } from "./guidance.js";
 import { gatewayDiscovery, guideCapabilities, INSTRUCTIONS, SERVER_INFO } from "./handshake.js";
@@ -63,9 +64,7 @@ import {
   PolicyEffect,
   MAX_HELD_ARGUMENTS_BYTES,
   MAX_HELD_RESULT_BYTES,
-  approvalSatisfied,
   canonicalJson,
-  requesterIds,
   type ApprovalObligation,
   type ApprovalState,
   MCP_AUDIENCE,
@@ -1659,6 +1658,9 @@ export function createGateway(deps: GatewayDeps) {
     if (new TextEncoder().encode(canonical).length > MAX_HELD_ARGUMENTS_BYTES) return { why: `its arguments are over ${MAX_HELD_ARGUMENTS_BYTES} bytes, too large to hold` };
     const handle = newHandle();
     const obligations = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
+    if (!obligations.length || obligations.some(o => o.argumentsHash !== request.action.argumentsHash)) {
+      return { refused: { error: { code: POLICY_UNAVAILABLE, message: "The approval requirements do not match this action. Nothing was run." } } };
+    }
     const expiresAt = new Date(now() + heldTtlMs).toISOString();
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const call: HeldCall = {
@@ -1704,7 +1706,9 @@ export function createGateway(deps: GatewayDeps) {
       return unavailableNow(`waitpoint: ${reason(err)}`);
     }
     try {
-      await deps.approvals.open({ handle, request, obligations, receipt: decision.receipt, expiresAt }, AbortSignal.timeout(t.approvals));
+      const result = await deps.approvals.open({ handle, request, obligations, receipt: decision.receipt, expiresAt }, AbortSignal.timeout(t.approvals));
+      const opened = approvalEvidence(call, result, now());
+      if (!opened || (opened.status !== "pending" && opened.status !== "approved")) throw Error("Unconfirmed approval");
     } catch (err) {
       await deps.waitpoints.finish(handle, { status: "held" }, { status: "ended", reason: "unavailable" }).catch(() => undefined);
       return unavailableNow(`govern: ${reason(err)}`);
@@ -1736,7 +1740,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     // Someone else's handle reads exactly like one that does not exist.
     const missing = () => fail(`No held call is named ${handle}.`);
-    if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub || held.principal.kind !== caller.kind ||
+    if (!held || held.handle !== handle || held.orgId !== caller.org.id || held.principal.sub !== caller.sub || held.principal.kind !== caller.kind ||
         !held.authority || held.authority.connection !== await connectionId(caller, held.authority.review)) return missing();
     const review = held.authority.review;
     // Check live authority even for a completed call, a status GET or an
@@ -1783,7 +1787,9 @@ export function createGateway(deps: GatewayDeps) {
       return heldView(run, held, "pending", "Govern could not be reached; nothing was run. Try again shortly.");
     }
     if (!state) return heldView(run, await end(held, "unknown"));
-    if (state.argumentsHash !== held.argumentsHash) return heldView(run, await end(held, "mismatch"));
+    const checked = approvalEvidence(held, state, now());
+    if (!checked) return heldView(run, await end(held, "mismatch"));
+    state = checked;
     if (state.status === "pending") return heldView(run, held, "pending", undefined, state);
     if (state.status !== "approved") {
       const r = await endHeld(held, state.status === "denied" ? "denied" : state.status === "expired" ? "expired" : "ended");
@@ -1832,7 +1838,7 @@ export function createGateway(deps: GatewayDeps) {
     if (decision.decision === "deny") return heldView(run, await refuse(held, "policy_denied", receipt));
     if (decision.decision === "require_approval") {
       const now_ = decision.obligations.filter((o): o is ApprovalObligation => o.type === "approval");
-      const covered = now_.every((o) => o.argumentsHash === held!.argumentsHash) && approvalSatisfied(now_, state.votes, requesterIds(request.principal));
+      const covered = coversCurrentApproval(held, now_, state.votes, request.principal);
       if (!covered) return heldView(run, await refuse(held, "policy_changed", receipt));
     }
 
@@ -1964,7 +1970,7 @@ export function createGateway(deps: GatewayDeps) {
       argumentsHash: held.argumentsHash,
       expiresAt: held.expiresAt,
       traceId: held.traceId,
-      ...(state ? { approvals: { needed: state.obligations.map((o) => ({ count: o.count, approvers: o.approvers, ...(o.role ? { role: o.role } : {}) })), given: state.votes.filter((v) => v.decision === "approve").length } } : {}),
+      ...(state ? { approvals: approvalProgress(state, held) } : {}),
       ...(held.resultHash ? { resultHash: held.resultHash, resultKept: held.resultKept ?? false } : {}),
       ...(note ? { note } : {}),
     };

@@ -275,6 +275,7 @@ const areas = new Map([
   ["0181", "Reviewed changes"],
   ["0182", "Private action reviews"],
   ["0183", "Required change previews"],
+  ["0184", "Approval evidence"],
 ]);
 options("area", areas);
 function decisions() {

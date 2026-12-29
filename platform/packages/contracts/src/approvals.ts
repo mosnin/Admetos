@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ApprovalObligation, PolicyRequest, Sha256Ref, TraceId, type PolicyPrincipal } from "./policy.js";
+import { ApprovalObligation, PolicyRequest, Sha256Ref, TraceId, canonicalJson, type PolicyPrincipal } from "./policy.js";
 import { TeamIds, inTeam } from "./teams.js";
 
 /**
@@ -148,27 +148,58 @@ export function latestVotes(votes: readonly ApprovalVote[]): ApprovalVote[] {
  * latest vote (`latestVotes`), so the verdict does not depend on vote order.
  */
 export function obligationSatisfied(o: ApprovalObligation, votes: readonly ApprovalVote[], requester: Set<string>): boolean {
-  const seen = new Set<string>();
+  return credited(o, latestVotes(votes), requester) >= o.count;
+}
+
+function credited(o: ApprovalObligation, latest: readonly ApprovalVote[], requester: Set<string>, given?: Set<string>) {
   const agentRoles = new Set<string>();
-  for (const v of latestVotes(votes)) {
-    if (v.decision !== "approve" || seen.has(v.principal.id) || !eligible(o, v, requester)) continue;
+  let count = 0;
+  for (const v of latest) {
+    if (v.decision !== "approve" || !eligible(o, v, requester)) continue;
+    given?.add(v.principal.id);
     if (o.distinctRoles && v.principal.kind === "agent") {
       if (agentRoles.has(v.principal.role)) continue;
       agentRoles.add(v.principal.role);
     }
-    seen.add(v.principal.id);
+    count++;
   }
-  return seen.size >= o.count;
+  return count;
 }
 
 /** Every obligation is satisfied. An approval with none is never satisfied: there is nothing to approve. */
 export function approvalSatisfied(obligations: readonly ApprovalObligation[], votes: readonly ApprovalVote[], requester: Set<string>): boolean {
-  return obligations.length > 0 && obligations.every((o) => obligationSatisfied(o, votes, requester));
+  const latest = latestVotes(votes);
+  return obligations.length > 0 && obligations.every((o) => credited(o, latest, requester) >= o.count);
 }
 
 /** A refusal by any principal who could have approved it ends the approval. */
 export function approvalRefused(obligations: readonly ApprovalObligation[], votes: readonly ApprovalVote[], requester: Set<string>): boolean {
   return votes.some((v) => v.decision === "deny" && obligations.some((o) => eligible(o, v, requester)));
+}
+
+/** One latest answer per principal for positive credit. A denial by
+ * anyone eligible at the time of that vote remains a veto. Report each
+ * obligation separately, without revealing voter identities. */
+export function approvalCoverage(obligations: readonly ApprovalObligation[], votes: readonly ApprovalVote[], requester: Set<string>) {
+  const refused = approvalRefused(obligations, votes, requester);
+  // Two different answers in the same millisecond for one voter do
+  // not establish an order. Suppress positive credit on ambiguity.
+  const observed = new Map<string, ApprovalVote>();
+  for (const vote of votes) {
+    const key = Date.parse(vote.at) + "/" + vote.principal.id;
+    const earlier = observed.get(key);
+    if (earlier && (earlier.decision !== vote.decision || canonicalJson(earlier.principal) !== canonicalJson(vote.principal))) {
+      return { given: 0, counts: obligations.map(() => 0), refused, ambiguous: true, satisfied: false };
+    }
+    observed.set(key, vote);
+  }
+  const latest = latestVotes(votes);
+  const given = new Set<string>();
+  const counts = obligations.map(o => credited(o, latest, requester, given));
+  return {
+    given: given.size, counts, refused, ambiguous: false,
+    satisfied: !refused && obligations.length > 0 && obligations.every((o, i) => counts[i]! >= o.count),
+  };
 }
 
 /** The bus events Govern publishes about an approval (`com.admetos.govern.call_approval.*`), subject `callApprovalUrn(handle)`. */

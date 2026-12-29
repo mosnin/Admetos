@@ -584,6 +584,10 @@ The service token (ADR 0026; `specs/tokens.md`, "Policy service token") is a cli
 
 ## Approvals
 
+The gateway [checks approval evidence](../adr/0184-mcp-vote-evidence.md) before accepting an opening or reporting approval. A reply must identify the exact hold and retain the original obligations. The gateway verifies the recorded votes against those obligations even when policy has since relaxed. An eligible denial vetoes a later approval. Conflicting answers in the same millisecond cannot supply positive credit. A missing or inconsistent result requires investigation. Keep the original operation key and check business state before considering any further action.
+
+`approvals.given` counts distinct eligible principals with a current positive vote. Each row in `approvals.needed` reports `count` and `credited`. Role, team and principal restrictions apply to each row. One voter may contribute to several rows. Counts alone never authorize a run.
+
 The following is the integration contract with Govern and Operate. Those services have independent release and verification requirements. ADRs 0026 and [0081](../adr/0081-mcp-execution.md) describe the state machine.
 
 1. **Hold.** The gateway stores the call (caller, app, tool, the exact arguments, `argumentsHash`, obligations, receipt, trace id) in the `HELD_CALLS` Durable Object under a new handle, `apr_` and 26 characters, and opens the approval at Govern: `POST <POLICY_URL>/api/v2/approvals` `{handle, request, obligations, receipt, expiresAt}`, with the service token. The hold lapses after 24 hours. Arguments over 64 KiB, or Govern not taking it within 3 s, end the call with `-32031` and `approval.unavailable`. The client gets the `PendingApproval` above, with `approval.url` = `<origin>/<slug>/approvals/<handle>`.

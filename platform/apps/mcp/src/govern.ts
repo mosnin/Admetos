@@ -5,6 +5,7 @@ import {
   POLICY_SCOPE,
   approvalRefused,
   approvalSatisfied,
+  canonicalJson,
   requesterIds,
   type ApprovalOpen,
   type ApprovalOutcome,
@@ -105,8 +106,9 @@ export function httpApprovals(opts: { url: string; credential: ServiceCredential
     return res;
   }
   const parsed = async (res: Response, signal: AbortSignal): Promise<ApprovalState> => {
-    const p = ApprovalState.safeParse(await readJson(res, 1024 * 1024, signal).catch(() => null));
-    if (!p.success) throw new ApprovalsUnavailable("answered something that is not an approval");
+    const value = await readJson(res, 1024 * 1024, signal).catch(() => null);
+    const p = ApprovalState.safeParse(value);
+    if (!p.success || canonicalJson(value) !== canonicalJson(p.data)) throw new ApprovalsUnavailable("invalid approval");
     return p.data;
   };
   return {

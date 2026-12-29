@@ -496,3 +496,51 @@ it("gives a typed host the exact held handle and receipt, including injected pro
     expect(w.calls).toHaveLength(0);
   }
 });
+
+it("refuses a mismatched opening without exposing a live approval handle or touching the product", async () => {
+  const w = await fixture({ approval: true });
+  const original = w.approvals.open;
+  w.approvals.open = async (...args) => ({ ...await original(...args), argumentsHash: "sha256:" + "0".repeat(64) });
+  const response = await w.rpc(await w.prepare());
+  expect(response.isError).toBe(true);
+  expect(JSON.stringify(response)).not.toContain("apr_");
+  const handle = w.approvals.opened[0]!.handle;
+  expect(await w.waitpoints.get(handle)).toMatchObject({ status: "ended", reason: "unavailable" });
+  expect(w.calls).toHaveLength(0);
+  expect(w.policy.requests).toHaveLength(1);
+});
+
+it("requires recorded votes for original obligations even if current policy would now allow", async () => {
+  for (const defect of ["missing", "requester", "role", "changed", "deny", "workspace", "expiry", "time", "handle"]) {
+    const { w, id, follow } = await approved();
+    w.live.decision = "allow";
+    const read = w.approvals.state;
+    w.approvals.state = async (...args) => {
+      const state = (await read(...args))!;
+      const original = state.votes[0]!;
+      switch (defect) {
+        case "missing": state.votes = []; break;
+        case "requester": original.principal.id = w.live.caller.sub; break;
+        case "role": original.principal.role = "member"; break;
+        case "changed": delete state.obligations[0]!.role; break;
+        case "deny": state.votes.push({ ...original, decision: "deny", principal: { ...original.principal, id: "another" } }); break;
+        case "workspace": state.orgId = "other"; break;
+        case "expiry": state.expiresAt = new Date(w.live.now + 3600000).toISOString(); break;
+        case "time": original.at = new Date(w.live.now - 3600000).toISOString(); break;
+        case "handle": state.handle = "apr_" + "a".repeat(26); break;
+      }
+      return state;
+    };
+    for (const mode of ["status", "execute"] as const) {
+      expect((await follow(mode)).structuredContent, defect).toMatchObject({ id, status: "mismatch" });
+    }
+    expect(w.live.discovery).toBe(2);
+    expect(w.policy.requests).toHaveLength(1);
+    expect(w.calls).toHaveLength(0);
+  }
+  const { w, follow } = await approved();
+  w.live.decision = "allow";
+  expect((await follow("status")).structuredContent?.approvals).toMatchObject({ given: 1, needed: [{ count: 1, credited: 1 }] });
+  expect((await follow()).content[0]?.text).toBe("Saved");
+  expect(w.calls).toHaveLength(1);
+});
