@@ -107,7 +107,7 @@ export function Viewer(props: Props) {
           if (pending || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || e.defaultPrevented) return;
           if (
             (e.target as Element).closest(
-              "textarea,input,select,audio,video,[contenteditable=true],[role=menu],.files-side,.files-sheet,.files-reader-body,.t-modal",
+              "textarea,input,select,audio,video,[contenteditable=true],[role=menu],.files-side,.files-sheet,.files-zip,.files-reader-body,.t-modal",
             )
           )
             return;

@@ -18,7 +18,7 @@ import { SourceRegion } from "./source-region";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
 import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
-import { FileMatchLocation, useFileReview } from "../../lib/file-review";
+import { FileMatchLocation, FileReview, useFileReview } from "../../lib/file-review";
 
 const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
@@ -129,6 +129,29 @@ type Opened =
   | { kind: "protected"; bytes: ArrayBuffer }
   | { kind: "zip"; archive: Archive }
   | { kind: "error"; message: string };
+
+/** The same bounded decoders serve both revisions and archive members.
+ * This function accepts bytes only and has no network or editing port. */
+async function decodeDocument(
+  bytes: ArrayBuffer,
+  reader: import("./formats").Reader,
+  ext: string,
+  signal: AbortSignal,
+  mediaType?: string,
+): Promise<Opened> {
+  if (reader === "pdf") return { kind: "pdf", bytes };
+  if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
+  const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  if (text.includes("\0")) throw new Error("Binary data");
+  if (reader === "table")
+    return {
+      kind: "table",
+      text,
+      table: (await import("./table")).readDelimited(text, ext === "tsv" || mediaType === "text/tab-separated-values"),
+    };
+  if (reader === "text" || reader === "code" || reader === "markdown") return { kind: reader, text };
+  return { kind: "error", message: unable };
+}
 
 export function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: Pick<DriveItem,"name"|"kind"|"mediaType">; onEdit?: Props["onEdit"] }) {
   const name = item.name;
@@ -311,24 +334,18 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
     async function read(): Promise<Opened> {
       const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
       signal.throwIfAborted();
-      if (reader === "pdf") return { kind: "pdf", bytes };
       if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
-      if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
       if (reader === "zip") {
-        archive = await (await import("./archive")).openArchive(bytes, signal);
+        const zip=await import("./archive");
+        try{
+          archive=await zip.openArchive(bytes,signal,{browse:true});
+        }catch(error){
+          return {kind:"error",message:zip.archiveNotice(error)??unable};
+        }
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
       }
-      const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      if (text.includes("\0")) throw new Error("Binary data");
-      if (reader === "table")
-        return {
-          kind: "table",
-          text,
-          table: (await import("./table")).readDelimited(text, ext === "tsv" || item.mediaType === "text/tab-separated-values"),
-        };
-      if (reader === "text" || reader === "code" || reader === "markdown") return { kind: reader, text };
-      return { kind: "error", message: unable };
+      return decodeDocument(bytes,reader,ext,signal,item.mediaType);
     }
     void read().then(
       (data) => {
@@ -389,10 +406,36 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
       </div>
     );
   if (opened.kind === "pdf")
-    return <Pdf bytes={opened.bytes} offline={local?.manager} fill={ext === "pdf" ? onFill : undefined}
-      annotate={!local && ext === "pdf" ? onMarkup : undefined} item={personal ? item : undefined} />;
+    return (
+      <Pdf
+        bytes={opened.bytes}
+        offline={local?.manager}
+        fill={ext === "pdf" ? onFill : undefined}
+        annotate={!local && ext === "pdf" ? onMarkup : undefined}
+        item={personal ? item : undefined}
+      />
+    );
   if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} />;
-  if (opened.kind === "zip") return <ArchiveView archive={opened.archive} save={onExtract} name={item.name} destination={destination} />;
+  if (opened.kind === "zip")
+    return (
+      <ArchiveView
+        archive={opened.archive}
+        save={onExtract}
+        name={item.name}
+        destination={destination}
+        preview={(name, bytes) => (
+          <FileReview.Provider value={null}>
+            <FileMatchLocation.Provider value={undefined}>
+              <ReaderBoundary key={name}>
+                <Suspense fallback={loading}>
+                  <ArchiveContent name={name} bytes={bytes} allowCopy={allowCopy} offline={local?.manager} />
+                </Suspense>
+              </ReaderBoundary>
+            </FileMatchLocation.Provider>
+          </FileReview.Provider>
+        )}
+      />
+    );
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));
   const action = editable ? (
     <Button size="sm" onClick={() => onEdit({ item, mode: opened.kind, name: item.name, text: opened.text, contentType: item.mediaType })}>
@@ -526,5 +569,115 @@ export function Preview(props: Props) {
       </Suspense>
       </FileMatchLocation.Provider>
     </ReaderBoundary>
+  );
+}
+
+// An entry has no file ID, version, edit session or comment audience of
+// its own. Never use the enclosing ZIP's identity for these operations.
+function ArchiveContent({
+  name,
+  bytes,
+  allowCopy,
+  offline,
+}: {
+  name: string;
+  bytes: ArrayBuffer;
+  allowCopy: boolean;
+  offline?: import("../../lib/offline-files").OfflineFiles;
+}) {
+  const item = { kind: "other" as const, name };
+  const { reader } = format(item);
+  const ext = extension(name);
+  const [opened, show] = useState<Opened | { kind: "media"; url: string }>();
+  const [zoom, scale] = useState(1);
+  const fail = () => show({ kind: "error", message: "This entry can’t be previewed here. Download it to open on your device." });
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    if (reader === "image" || reader === "audio" || reader === "video") {
+      // Only raster image and media MIME types are suitable for a blob URL.
+      // SVG, HTML and scripts use the inert text readers.
+      const media: Record<string, string> = {
+        png: "image/png",
+        jpeg: "image/jpeg",
+        jpg: "image/jpeg",
+        webp: "image/webp",
+        gif: "image/gif",
+        avif: "image/avif",
+        bmp: "image/bmp",
+        ico: "image/x-icon",
+        heic: "image/heic",
+        tif: "image/tiff",
+        tiff: "image/tiff",
+        mp3: "audio/mpeg",
+        wav: "audio/wav",
+        m4a: "audio/mp4",
+        aac: "audio/aac",
+        opus: "audio/ogg",
+        ogg: "audio/ogg",
+        flac: "audio/flac",
+        weba: "audio/webm",
+        mp4: "video/mp4",
+        webm: "video/webm",
+        mov: "video/quicktime",
+        avi: "video/x-msvideo",
+        m4v: "video/mp4",
+        mkv: "video/x-matroska",
+        ogv: "video/ogg",
+      };
+      if (!Object.hasOwn(media, ext)) {
+        fail();
+        return;
+      }
+      const url = URL.createObjectURL(new Blob([bytes], { type: media[ext] }));
+      show({ kind: "media", url });
+      return () => URL.revokeObjectURL(url);
+    }
+    const max = limits[reader];
+    if (!max || bytes.byteLength > max || reader === "zip") {
+      fail();
+      return;
+    }
+    void decodeDocument(bytes, reader, ext, signal).then(
+      (value) => {
+        if (!signal.aborted) show(value);
+      },
+      () => {
+        if (!signal.aborted) fail();
+      },
+    );
+    return () => controller.abort();
+  }, [reader, ext, bytes]);
+  if (!opened) return loading;
+  if (opened.kind === "media") {
+    const attrs = { src: opened.url, onError: fail, "aria-label": name };
+    if (reader === "image")
+      return (
+        <div className="files-reader">
+          <div className="files-reader-tools">
+            <Zoom value={zoom} onChange={scale} />
+          </div>
+          <div className="files-zip-image files-reader-body">
+            <img {...attrs} alt={name} style={{ width: zoom * 100 + "%" }} draggable={false} />
+          </div>
+        </div>
+      );
+    return (
+      <div className="files-zip-media">
+        {reader === "audio" ? <audio {...attrs} controls /> : <video {...attrs} controls playsInline />}
+      </div>
+    );
+  }
+  if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} />;
+  if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} offline={offline} />;
+  if (opened.kind === "table") return <SheetGrid sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
+  if (opened.kind === "code" || opened.kind === "text" || opened.kind === "markdown")
+    return (
+      <TextView allowCopy={allowCopy} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+    );
+  return (
+    <p className="files-message" role="status">
+      {opened.kind === "error" ? opened.message : unable}
+    </p>
   );
 }

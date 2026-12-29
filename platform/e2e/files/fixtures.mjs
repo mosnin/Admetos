@@ -3,7 +3,7 @@ import { zipStream } from "../../apps/drive/src/zip.ts";
 
 export const bytes = (text) => new TextEncoder().encode(text);
 export async function zip(parts) {
-  const entries = Object.entries(parts).map(([path, value]) => ({ path, open: async () => new Blob([value]).stream() }));
+  const entries = (Array.isArray(parts) ? parts : Object.entries(parts)).map(([path, value]) => ({ path, open: async () => new Blob([value]).stream() }));
   return new Uint8Array(await new Response(zipStream(entries, Date.now())).arrayBuffer());
 }
 export function pdf(second = "Workshop schedule", options = {}) {

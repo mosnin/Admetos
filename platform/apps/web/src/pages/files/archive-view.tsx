@@ -1,108 +1,263 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useClient } from "../../lib/data";
 import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./unpack";
 import { Button, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
-import { memberLimit, safePath, type Archive } from "./archive";
+import { archiveNotice, openArchive, type Archive } from "./archive";
+import { archiveDirectory, top, pageSize, type Place, type Sort, type EntryRow } from "./archive-directory";
+import { SymbolIcon } from "./symbol";
+import { GridFormat } from "./tiles";
+import "./archive-view.css";
 
+type Level = { archive: Archive; name: string; back: Place; restore: string; selection: ReadonlySet<string> };
+type Member = { entry: EntryRow; bytes: ArrayBuffer };
+type Action = "preview" | "download" | "save";
+const download = (file: File) => {
+  const a = document.createElement("a");
+  const url = URL.createObjectURL(file);
+  a.href = url;
+  a.download = file.name;
+  a.rel = "noopener";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+};
 export function ArchiveView({
-  archive,
+  archive: root,
   save,
-  name,
+  name: original,
   destination,
+  preview,
 }: {
   archive: Archive;
   save?: (file: File) => void;
   name: string;
   destination?: ArchiveDestination;
+  preview: (name: string, data: ArrayBuffer) => ReactNode;
 }) {
   const client = useClient();
   const [plan, setPlan] = useState<UnpackPlan>();
   const [count, setCount] = useState(0);
-  const active = useRef(false);
+  const [stack, update] = useState<Level[]>([]);
+  const readers = useRef(new Set<Archive>());
+  const life = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
-    active.current = true;
+    const task = new AbortController();
+    life.current = task;
     return () => {
-      active.current = false;
+      task.abort();
+      for (const reader of readers.current) void reader.close().catch(() => undefined);
+      readers.current.clear();
     };
   }, []);
-  const [at, setAt] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [page, setPage] = useState(0);
-  const entries = [...archive.entries.values()];
-  const children = new Set<string>();
-  for (const entry of entries) {
-    if (!entry.filename.startsWith(at) || entry.filename === at) continue;
-    const name = entry.filename.slice(at.length);
-    const slash = name.indexOf("/");
-    children.add(slash < 0 ? name : name.slice(0, slash + 1));
-  }
-  const names = [...children].sort((a, b) => Number(b.endsWith("/")) - Number(a.endsWith("/")) || a.localeCompare(b));
-  const go = (path: string) => {
-    setPage(0);
-    setAt(path);
-    setError("");
+  const level = stack.at(-1),
+    archive = level?.archive ?? root,
+    name = level?.name ?? original;
+  const [place, browse] = useState(top);
+  const { at, query, sort, page } = place;
+  const [selected, pick] = useState<ReadonlySet<string>>(new Set());
+  const [member, open] = useState<Member>();
+  const [busy, hold] = useState(false);
+  const [error, warn] = useState("");
+  const [restore, focus] = useState<string>();
+  const list = useRef<HTMLDivElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const directory = useMemo(() => archiveDirectory(archive, place, stack.length), [archive, at, query, sort, stack.length]);
+  const readable = directory.filter((row) => row.canPreview && !row.nested);
+  const within = member ? readable.findIndex((row) => row.path === member.entry.path) : -1;
+  const prev = within > 0 ? readable[within - 1] : undefined;
+  const next = within >= 0 ? readable[within + 1] : undefined;
+  const start = page * pageSize;
+  const visible = directory.slice(start, start + pageSize);
+  const go = (where: Partial<Place>) => {
+    browse({ ...place, page: 0, ...where });
+    list.current?.scrollTo(0, 0);
+    warn("");
   };
-  const read = async (name: string, keep: boolean) => {
+  useEffect(() => {
+    // Next or Previous may become disabled when landing on an end item.
+    // Keep focus in the archive so Escape backs out of the member first.
+    if (member || (level && !restore && !at)) backButton.current?.focus({ preventScroll: true });
+  }, [member, level]);
+  useEffect(() => {
+    if (!restore || !list.current || member) return;
+    const opener = Array.from(list.current.querySelectorAll<HTMLButtonElement>("button[data-archive-path]")).find(
+      (el) => el.dataset.archivePath === restore,
+    );
+    opener?.focus();
+    opener?.scrollIntoView({ block: "nearest" });
+    focus(undefined);
+  }, [restore, member, place]);
+  const back = () => {
     if (busy) return;
-    setBusy(true);
-    setError("");
+    warn("");
+    if (member) {
+      const path = member.entry.path;
+      const index = directory.findIndex((row) => row.path === path);
+      if (index >= 0) browse({ ...place, page: Math.floor(index / pageSize) });
+      open(undefined);
+      focus(path);
+      return;
+    }
+    if (at) {
+      const parent = at.slice(0, at.lastIndexOf("/", at.length - 2) + 1);
+      const where = { ...place, at: parent, query: "", page: 0 };
+      const index = archiveDirectory(archive, where, stack.length).findIndex((row) => row.path === at);
+      go({ ...where, page: Math.max(0, Math.floor(index / pageSize)) });
+      focus(at);
+      return;
+    }
+    if (!level) return;
+    readers.current.delete(archive);
+    void archive.close().catch(() => undefined);
+    update(stack.slice(0, -1));
+    pick(level.selection);
+    browse(level.back);
+    focus(level.restore);
+  };
+  const select = (path: string) => {
+    const changed = new Set(selected);
+    if (changed.has(path)) changed.delete(path);
+    else changed.add(path);
+    pick(changed);
+    warn("");
+  };
+  const read = async (row: EntryRow, action: Action) => {
+    const signal = life.current?.signal;
+    if (busy || row.issue || row.folder || !signal || signal.aborted || (action === "preview" && !row.canPreview)) return;
+    hold(true);
+    warn("");
     try {
-      const data = await archive.read(at + name);
-      const file = new File([data], name, { type: "application/octet-stream" });
-      if (keep && save) save(file);
-      else {
-        const anchor = document.createElement("a");
-        const url = URL.createObjectURL(file);
-        anchor.href = url;
-        anchor.download = name;
-        anchor.click();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const bytes = member?.entry.path === row.path ? member.bytes : (await archive.read(row.path)).buffer;
+      signal.throwIfAborted();
+      if (action === "preview") {
+        if (row.nested) {
+          const child = await openArchive(bytes, signal, { browse: true });
+          if (signal.aborted) {
+            await child.close();
+            return;
+          }
+          readers.current.add(child);
+          update([...stack, { archive: child, name: row.name, back: place, restore: row.path, selection: selected }]);
+          pick(new Set());
+          browse(top);
+          list.current?.scrollTo(0, 0);
+          return;
+        }
+        open({ entry: row, bytes });
+        return;
       }
-    } catch {
-      setError("Could not extract this file. Download the original archive to continue.");
+      const file = new File([bytes], row.name, { type: "application/octet-stream" });
+      if (action === "save") save?.(file);
+      else download(file);
+    } catch(error) {
+      if (!signal.aborted) warn(archiveNotice(error)??"This entry could not be read or verified. Download the original archive to continue.");
     } finally {
-      setBusy(false);
+      if (!signal.aborted) hold(false);
     }
   };
   const inspect = () => {
-    setError("");
+    warn("");
     setCount(0);
     try {
-      setPlan(planUnpack(archive, name));
+      setPlan(planUnpack(archive, name, selected.size ? selected : undefined));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Cannot extract this ZIP.");
+      warn(e instanceof Error ? e.message : "Cannot extract this ZIP.");
     }
   };
-  const extractAll = async () => {
-    if (!destination || !plan || busy) return;
-    setBusy(true);
+  const extract = async () => {
+    const signal = life.current?.signal;
+    if (!destination || !plan || busy || !signal || signal.aborted) return;
+    hold(true);
     try {
       const usage = await client.driveUsage();
-      if (!active.current) return;
-      if (usage.writesHeld && usage.bytes+(usage.reservedBytes??0)+plan.bytes>(usage.freeBytes??0)) {
-        setError("Uploads are paused. Check workspace billing before extracting files.");
+      signal.throwIfAborted();
+      const used = usage.bytes + (usage.reservedBytes ?? 0);
+      if (usage.writesHeld && used + plan.bytes > (usage.freeBytes ?? 0)) {
+        warn("Uploads are paused. Check workspace billing before extracting files.");
         return;
       }
-      if (usage.quota - usage.bytes - (usage.reservedBytes ?? 0) < plan.bytes) {
-        setError("There isn’t enough storage to extract this ZIP. Free up space or save individual files.");
+      if (usage.quota - used < plan.bytes) {
+        warn("There isn’t enough storage to extract this ZIP. Free up space or save individual files.");
         return;
       }
-      const selected = await unpack(archive, plan, setCount);
-      if (active.current) destination.save(selected);
+      const entries = await unpack(archive, plan, setCount);
+      if (!signal.aborted) destination.save(entries);
     } catch {
-      setError("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
+      if (!signal.aborted) warn("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
     } finally {
-      setPlan(undefined);
-      setBusy(false);
+      if (!signal.aborted) {
+        setPlan(undefined);
+        hold(false);
+      }
     }
   };
+  const message = error && (
+    <p role="alert" className="files-warning">
+      {error}
+    </p>
+  );
+  if (member) {
+    const { entry } = member;
+    return (
+      <div
+        className="files-reader files-zip"
+        onKeyDown={(e) => {
+          if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+          if (
+            e.key === "Escape" &&
+            !busy &&
+            !(e.target as Element).closest("input,textarea,select,audio,video,[contenteditable=true]") &&
+            !document.fullscreenElement
+          ) {
+            e.preventDefault();
+            e.stopPropagation();
+            back();
+          }
+        }}
+      >
+        <div className="files-zip-bar">
+          <Button ref={backButton} size="sm" variant="ghost" onClick={back} disabled={busy}>
+            ‹ Back to ZIP
+          </Button>
+          <strong dir="auto" title={entry.path}>
+            {entry.name}
+          </strong>
+          {readable.length > 1 && (
+            <div className="files-zip-actions">
+              <Button size="sm" aria-label="Previous entry" disabled={busy || !prev} onClick={() => prev && void read(prev, "preview")}>
+                ‹
+              </Button>
+              <span className="tabular">
+                {within + 1} / {readable.length}
+              </span>
+              <Button size="sm" aria-label="Next entry" disabled={busy || !next} onClick={() => next && void read(next, "preview")}>
+                ›
+              </Button>
+            </div>
+          )}
+          <div className="files-zip-actions">
+            <Button size="sm" disabled={busy} onClick={() => void read(entry, "download")}>
+              Download
+            </Button>
+            {save && (
+              <Button size="sm" disabled={busy} onClick={() => void read(entry, "save")}>
+                Save to Files
+              </Button>
+            )}
+          </div>
+        </div>
+        {message}
+        <div key={entry.path} className="files-zip-content" aria-label={"Preview of " + entry.name} role="region" aria-busy={busy}>
+          {preview(entry.name, member.bytes)}
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="files-reader">
+    <div className="files-reader files-zip">
       {plan && (
         <Modal
-          title="Extract all files?"
+          title={selected.size ? "Extract selected items?" : "Extract all files?"}
           open
           onClose={() => {
             if (!busy) setPlan(undefined);
@@ -112,92 +267,163 @@ export function ArchiveView({
               <Button disabled={busy} onClick={() => setPlan(undefined)}>
                 Cancel
               </Button>
-              <Button variant="primary" loading={busy} onClick={() => void extractAll()}>
+              <Button variant="primary" loading={busy} onClick={() => void extract()}>
                 Extract files
               </Button>
             </>
           }
         >
           <p>
-            Create <strong className="break-words">{plan.folder}</strong> in {destination?.label} and upload its contents. The original ZIP stays in
-            place.
+            Create <strong className="break-words">{plan.folder}</strong> in {destination?.label} and upload its contents. The original ZIP
+            stays in place.
           </p>
           <p className="mt-3 text-muted-foreground" role="status">
             {busy
               ? "Preparing " + count + " of " + plan.files.length
-              : plan.files.length + (plan.files.length === 1 ? " file" : " files") + " · " + displayBytes(plan.bytes)}
+              : plan.files.length +
+                (plan.files.length === 1 ? " file" : " files") +
+                " · " +
+                plan.empty.length +
+                (plan.empty.length === 1 ? " empty folder" : " empty folders") +
+                " · " +
+                displayBytes(plan.bytes)}
           </p>
+          <p className="mt-2 text-muted-foreground">Folder paths are preserved. Inner ZIPs stay compressed.</p>
         </Modal>
       )}
-      <div className="files-reader-tools">
-        {!at && destination && entries.length > 0 && (
-          <Button size="sm" disabled={busy} onClick={inspect}>
-            Extract all
-          </Button>
-        )}
-        {at && (
-          <Button size="sm" onClick={() => go(at.slice(0, at.lastIndexOf("/", at.length - 2) + 1))}>
+      <div className="files-zip-bar">
+        {!!(level || at) && (
+          <Button ref={backButton} size="sm" variant="ghost" disabled={busy} onClick={back}>
             ‹ Back
           </Button>
         )}
-        <span className="max-w-full truncate">
-          {at || "Archive"} · {names.length.toLocaleString()} {names.length === 1 ? "item" : "items"}
+        <strong dir="auto" title={[original, ...stack.map((s) => s.name), at].filter(Boolean).join(" / ")}>
+          {name}
+          {at && " / " + at.slice(0, -1)}
+        </strong>
+        <label className="files-zip-search">
+          <SymbolIcon name="search" size={15} />
+          <input
+            type="search"
+            aria-label="Search in ZIP"
+            placeholder="Search in ZIP"
+            value={query}
+            maxLength={200}
+            disabled={busy}
+            onChange={(e) => go({ query: e.target.value })}
+          />
+        </label>
+        <select aria-label="Sort archive" value={sort} disabled={busy} onChange={(e) => go({ sort: e.target.value as Sort })}>
+          <option value="name">Name A–Z</option>
+          <option value="reverse">Name Z–A</option>
+          <option value="largest">Largest first</option>
+          <option value="smallest">Smallest first</option>
+        </select>
+        {destination && archive.entries.size > 0 && (!!selected.size || (!at && !query.trim())) && (
+          <div className="files-zip-actions">
+            {!!selected.size && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  pick(new Set());
+                  warn("");
+                }}
+              >
+                Clear selection
+              </Button>
+            )}
+            <Button size="sm" disabled={busy} onClick={inspect}>
+              {selected.size ? "Extract selected (" + selected.size + ")" : "Extract all"}
+            </Button>
+          </div>
+        )}
+      </div>
+      {message}
+      <div className="files-zip-info">
+        <span role="status">
+          {busy
+            ? "Reading archive…"
+            : directory.length.toLocaleString() +
+              (query.trim()
+                ? directory.length === 1
+                  ? " matching item"
+                  : " matching items"
+                : directory.length === 1
+                  ? " item"
+                  : " items")}
         </span>
-        {names.length > 100 && (
-          <>
-            <Button size="sm" disabled={!page} onClick={() => setPage(page - 1)}>
+        {archive.duplicates.size > 0 && <span>This ZIP contains duplicate paths. Only unique items can be opened.</span>}
+        {directory.length > pageSize && (
+          <div className="files-zip-actions">
+            <Button size="sm" disabled={busy || page === 0} onClick={() => go({ page: page - 1 })}>
               Previous
             </Button>
             <span>
-              {page + 1} of {Math.ceil(names.length / 100)}
+              {page + 1} of {Math.ceil(directory.length / pageSize)}
             </span>
-            <Button size="sm" disabled={(page + 1) * 100 >= names.length} onClick={() => setPage(page + 1)}>
+            <Button size="sm" disabled={busy || start + pageSize >= directory.length} onClick={() => go({ page: page + 1 })}>
               Next
             </Button>
-          </>
+          </div>
         )}
       </div>
-      {error && (
-        <p role="alert" className="files-warning">
-          {error}
-        </p>
-      )}
-      <div className="files-reader-body">
+      <div className="files-reader-body" ref={list}>
         <ul className="files-archive">
-          {names.slice(page * 100, (page + 1) * 100).map((name) => {
-            const entry = archive.entries.get(at + name);
-            const folder = name.endsWith("/");
-            const issue = !safePath(at + name)
-              ? "Unsupported path"
-              : entry?.encrypted
-                ? "Encrypted"
-                : entry && entry.uncompressedSize > memberLimit
-                  ? "Download the ZIP to extract"
-                  : null;
+          {visible.map((row) => {
+            const { path, relative, type, issue, folder, canPreview, why, size } = row;
+            const label = folder ? relative.slice(0, -1) || "/" : relative;
+            const info = (
+              <>
+                {folder ? <SymbolIcon name="folder" /> : <GridFormat {...type} />}
+                <bdi dir="auto">{label}</bdi>
+                {folder && <span aria-hidden>›</span>}
+              </>
+            );
             return (
-              <li key={name}>
-                {folder ? (
-                  <button disabled={!!issue} onClick={() => go(at + name)}>
-                    {name.slice(0, -1) || "/"} ›
-                  </button>
-                ) : (
-                  <span>{name}</span>
-                )}
+              <li key={path}>
+                <div className="files-zip-name">
+                  {destination && (
+                    <input
+                      type="checkbox"
+                      aria-label={"Select " + label}
+                      disabled={busy || !!issue}
+                      checked={selected.has(path)}
+                      onChange={() => select(path)}
+                    />
+                  )}
+                  {!issue && (canPreview || folder) ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      data-archive-path={path}
+                      title={folder ? "Open " + label : "Preview " + label}
+                      onClick={() => (folder ? go({ at: path, query: "" }) : void read(row, "preview"))}
+                    >
+                      {info}
+                    </button>
+                  ) : (
+                    <span>{info}</span>
+                  )}
+                </div>
                 {issue ? (
                   <small>{issue}</small>
                 ) : (
-                  !folder &&
-                  entry && (
+                  !folder && (
                     <>
-                      <small>{displayBytes(entry.uncompressedSize)}</small>
-                      <Button size="sm" disabled={busy} onClick={() => void read(name, false)}>
-                        Download
-                      </Button>
-                      {save && (
-                        <Button size="sm" disabled={busy} onClick={() => void read(name, true)}>
-                          Save to Files
+                      {why && <small>{why}</small>}
+                      <small className="tabular">{displayBytes(size)}</small>
+                      <div className="files-zip-actions">
+                        <Button size="sm" disabled={busy} onClick={() => void read(row, "download")}>
+                          Download
                         </Button>
-                      )}
+                        {save && (
+                          <Button size="sm" disabled={busy} onClick={() => void read(row, "save")}>
+                            Save to Files
+                          </Button>
+                        )}
+                      </div>
                     </>
                   )
                 )}
@@ -205,7 +431,9 @@ export function ArchiveView({
             );
           })}
         </ul>
-        {!names.length && <p className="files-message">This archive folder is empty.</p>}
+        {!directory.length && (
+          <p className="files-message">{query.trim() ? "No matching files or folders in this ZIP." : "This archive folder is empty."}</p>
+        )}
       </div>
     </div>
   );

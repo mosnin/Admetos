@@ -1,5 +1,5 @@
 import { type SourceEntry, checkSources } from "../../lib/file-drop";
-import { memberLimit, safePath, type Archive } from "./archive";
+import { memberLimit, safePath, supportedEntry, type Archive } from "./archive";
 import { isValidName, MiB } from "./formats";
 
 export interface ArchiveDestination {
@@ -18,7 +18,11 @@ const tooLarge =
 /** Validate the whole directory before inflating any bytes or making folders.
  * An archive cannot silently skip entries, flatten paths or combine names
  * that resolve to the same destination after the server trims them. */
-export function planUnpack(archive: Pick<Archive, "entries">, name: string): UnpackPlan {
+export function planUnpack(
+  archive: Pick<Archive, "entries"> & Partial<Pick<Archive, "duplicates">>,
+  name: string,
+  selected?: ReadonlySet<string>,
+): UnpackPlan {
   const base = name.replace(/\.zip$/i, "").trim();
   const folder = isValidName(base) ? base : "Extracted files";
   const files = new Set<string>();
@@ -27,6 +31,20 @@ export function planUnpack(archive: Pick<Archive, "entries">, name: string): Unp
   let bytes = 0;
   for (const entry of archive.entries.values()) {
     const path = entry.filename;
+    if (selected && !selected.has(path)) {
+      let match = false;
+      for (let index = path.indexOf("/"), depth = 0; index >= 0 && depth < 31; index = path.indexOf("/", index + 1), depth++) {
+        if (selected.has(path.slice(0, index + 1))) {
+          match = true;
+          break;
+        }
+      }
+      if (!match) continue;
+    }
+    if (archive.duplicates?.has(path)) throw new Error("Multiple entries use the same path. Select unambiguous items to extract.");
+    if (entry.symlink) throw new Error("This selection contains a symbolic link. Select regular files and folders instead.");
+    if (!entry.directory && !supportedEntry(entry))
+      throw new Error("This selection uses unsupported compression. Select other items or download the original ZIP.");
     const parts = path.replace(/\/$/, "").split("/");
     if (!safePath(path) || parts.some((part) => part !== part.trim()) || (entry.directory && parts.length >= 31))
       throw new Error("This ZIP contains an unsupported file path. Save individual items instead.");
@@ -46,6 +64,7 @@ export function planUnpack(archive: Pick<Archive, "entries">, name: string): Unp
     if (files.size > 100 || folders.size > 200 || bytes > 64 * MiB) throw new Error(tooLarge);
   }
   for (const path of files) if (folders.has(path)) throw new Error("A file and a folder use the same path. Save individual items instead.");
+  if (!files.size && !folders.size) throw new Error("Select at least one file or folder.");
   return { folder, files: [...files], empty: [...folders].filter((path) => !filled.has(path)), bytes };
 }
 
