@@ -275,6 +275,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/drafts.mjs");
   await run(process.execPath, "e2e/files/code.mjs");
   await run(process.execPath, "e2e/files/sheet-view.mjs");
+  await run(process.execPath, "e2e/files/sheet-edit.mjs");
   await run(process.execPath, "e2e/files/draft-space.mjs");
   await run(process.execPath, "e2e/files/selection.mjs");
   if(process.env.FILES_TEST_SELECTION==="large")await run(process.execPath,"e2e/files/selection-scale.mjs");

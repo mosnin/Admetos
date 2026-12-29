@@ -1,7 +1,9 @@
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui";
 import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
-import { viewRows, type SheetView } from "./sheet-view";
+import { viewRows, type SheetView, type Point } from "./sheet-view";
+import { emptyHistory, record, travel, noRoom, validateInput } from "./sheet-edit";
+import { EditCells, EditTools } from "./edit-cells";
 import { FilterRows, SelectCells } from "./sheet-dialogs";
 import { useSheetSelection } from "./sheet-selection";
 import "./sheet-view.css";
@@ -36,7 +38,8 @@ export function SheetGrid({
   const [finding, find] = useState(false);
   const [found, mark] = useState<CellPosition>();
   const [sorting, sort] = useState(false);
-  const [undo, setUndo] = useState<{ before: string[][]; after: string[][] }>();
+  const [history, remember] = useState(emptyHistory);
+  const [bulk, edit] = useState(false);
   const sheet = sheets[tab]!;
   const source = sheet.rows;
   const [view, changeView] = useState<SheetView>();
@@ -135,11 +138,49 @@ export function SheetGrid({
     document.addEventListener("keydown", shortcut);
     return () => document.removeEventListener("keydown", shortcut);
   }, []);
-  const write = (y: number, x: number, values: string[][]) => {
+  const undo = history.past.at(-1);
+  const redo = history.future.at(-1);
+  const restore = (direction: "undo" | "redo") => {
+    const step = travel(history, rows, direction);
+    if (!onChange || !step) return;
+    remember(step.history);
+    setError("");
+    find(false);
+    mark(undefined);
+    onChange(step.rows);
+    focus(...step.target);
+  };
+  const commit = (next: string[][], label: string, target: Point, move = true) => {
+    if (!onChange) return;
+    const to: Point = [
+      bound(target[0], next.length),
+      bound(
+        target[1],
+        next.reduce((n, r) => Math.max(n, r.length), 1),
+      ),
+    ];
+    remember(record(history, { before: rows, after: next, from: [row, col], to, label, time: performance.now() }));
+    setError("");
+    mark(undefined);
+    find(false);
+    onChange(next);
+    if (move) focus(...to);
+  };
+  const write = (y: number, x: number, values: string[][], label = "edit") => {
     const height = Math.max(rows.length, y + values.length);
     const width = values.reduce((n, r) => Math.max(n, x + r.length), columns);
-    if (width > columnLimit || height > rowLimit || height * width > cellLimit) {
-      setError("This edit would exceed the sheet size limit.");
+    if (width > columnLimit || height > rowLimit) {
+      setError(noRoom);
+      return;
+    }
+    // Preserve ragged CSV rows. Count only fields actually present,
+    // including blanks created by a paste beyond a short row.
+    let cells = rows.reduce((n, r) => n + r.length, 0) + (height - rows.length) * width;
+    for (const [i, valuesRow] of values.entries()) {
+      if (y + i < rows.length) cells += Math.max(0, x + valuesRow.length - rows[y + i]!.length);
+    }
+    if (cells > cellLimit) {
+      setError(noRoom);
       return;
     }
     const next = rows.slice();
@@ -150,10 +191,12 @@ export function SheetGrid({
       for (const [j, value] of valuesRow.entries()) target[x + j] = value;
       next[y + i] = target;
     }
-    setError("");
-    setUndo(undefined);
-    onChange?.(next);
-    return true;
+    const invalid = validateInput(next);
+    if (invalid) {
+      setError(invalid);
+      return;
+    }
+    commit(next, label, [y, x], label === "insertion");
   };
   const navigate = (y: number, x: number) => {
     if (!rows.length) return;
@@ -185,10 +228,15 @@ export function SheetGrid({
             ))}
           </select>
         )}
-        <span className="tabular">
+        <span className={onChange ? "tabular files-grid-wide" : "tabular"}>
           {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"} × {columns.toLocaleString()}{" "}
           {columns === 1 ? "column" : "columns"}
         </span>
+        {onChange && (
+          <span className="files-grid-dimensions tabular" title={rows.length + " rows by " + columns + " columns"}>
+            {rows.length} × {columns}
+          </span>
+        )}
         <Button size="sm" variant="ghost" aria-pressed={finding} title="Find in workbook (Ctrl/⌘ + F)" onClick={openFind}>
           Find
         </Button>
@@ -207,62 +255,49 @@ export function SheetGrid({
             <Button size="sm" disabled={rows.length < 2} onClick={() => sort(true)}>
               Sort rows…
             </Button>
-            {undo?.after === rows && (
-              <Button
-                size="sm"
-                onClick={() => {
-                  onChange(undo.before);
-                  setUndo(undefined);
-                }}
-              >
-                Undo sort
-              </Button>
-            )}
-            <Button
-              size="sm"
-              onClick={() => {
-                if (write(rows.length, 0, [empty(columns)])) focus(rows.length, 0);
-              }}
-            >
-              + Row
+            <Button size="sm" onClick={() => edit(true)}>
+              Edit range
             </Button>
-            <Button
-              size="sm"
-              onClick={() => {
-                if (
-                  write(
-                    0,
-                    columns,
-                    rows.map(() => [""]),
-                  )
-                )
-                  focus(0, columns);
-              }}
-            >
-              + Column
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={rows.length < 2}
-              onClick={() => {
-                onChange(rows.filter((_, i) => i !== row));
-                focus(Math.min(rows.length - 2, row), col);
-              }}
-            >
-              Remove row {row + 1}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={columns < 2}
-              onClick={() => {
-                onChange(rows.map((r) => r.filter((_, i) => i !== col)));
-                focus(row, Math.min(columns - 2, col));
-              }}
-            >
-              Remove {columnLabel(col)}
-            </Button>
+            <EditTools
+              undo={undo?.after === rows ? undo.label : undefined}
+              redo={redo?.before === rows ? redo.label : undefined}
+              restore={restore}
+              actions={[
+                { label: "+ Row", mobile: "Add row at end", run: () => write(rows.length, 0, [empty(columns)], "insertion") },
+                {
+                  label: "+ Column",
+                  mobile: "Add column at end",
+                  run: () =>
+                    write(
+                      0,
+                      columns,
+                      rows.map(() => [""]),
+                      "insertion",
+                    ),
+                },
+                {
+                  label: "Remove row " + (row + 1),
+                  disabled: rows.length < 2,
+                  run: () =>
+                    commit(
+                      rows.filter((_, i) => i !== row),
+                      "deletion",
+                      [row, col],
+                    ),
+                },
+                {
+                  label: "Remove " + columnLabel(col),
+                  mobile: "Remove column " + columnLabel(col),
+                  disabled: columns < 2,
+                  run: () =>
+                    commit(
+                      rows.map((r) => r.filter((_, i) => i !== col)),
+                      "deletion",
+                      [row, col],
+                    ),
+                },
+              ]}
+            />
           </>
         )}
         {pages > 1 && (
@@ -273,7 +308,7 @@ export function SheetGrid({
               aria-label="Previous rows"
               onClick={() => {
                 clear();
-                if (!onChange) setCurrent([start - rowsPerPage, col]);
+                setCurrent([start - rowsPerPage, col]);
                 setPage(page - 1);
                 area.current?.scrollTo(0, 0);
               }}
@@ -289,7 +324,7 @@ export function SheetGrid({
               aria-label="Next rows"
               onClick={() => {
                 clear();
-                if (!onChange) setCurrent([start + rowsPerPage, col]);
+                setCurrent([start + rowsPerPage, col]);
                 setPage(page + 1);
                 area.current?.scrollTo(0, 0);
               }}
@@ -304,7 +339,7 @@ export function SheetGrid({
             value={block}
             onChange={(e) => {
               clear();
-              if (!onChange) setCurrent([row, Number(e.target.value) * columnsPerPage]);
+              setCurrent([row, Number(e.target.value) * columnsPerPage]);
               setBlock(Number(e.target.value));
               area.current?.scrollTo(0, 0);
             }}
@@ -341,6 +376,19 @@ export function SheetGrid({
           close={() => pick(false)}
         />
       )}
+      {bulk && onChange && (
+        <EditCells
+          rows={rows}
+          columns={columns}
+          order={order}
+          initial={columnLabel(col) + (row + 1)}
+          close={() => edit(false)}
+          apply={(next, label, target) => {
+            edit(false);
+            commit(next, label, target);
+          }}
+        />
+      )}
       {view && (
         <div className="files-sheet-view">
           <span role="status">
@@ -373,8 +421,7 @@ export function SheetGrid({
           initial={col}
           close={() => sort(false)}
           apply={(after) => {
-            setUndo({ before: rows, after });
-            onChange(after);
+            commit(after, "sort", [row, col]);
             sort(false);
           }}
         />
@@ -399,7 +446,13 @@ export function SheetGrid({
         data-range={selection.active}
         onKeyDown={
           onChange
-            ? undefined
+            ? (e) => {
+                if (e.altKey || e.nativeEvent.isComposing || !(e.metaKey || e.ctrlKey)) return;
+                const key = e.key.toLowerCase();
+                if (key !== "z" && key !== "y") return;
+                e.preventDefault();
+                restore(e.shiftKey || key === "y" ? "redo" : "undo");
+              }
             : (e) => {
                 if (e.key === "Escape" && selection.active) {
                   e.preventDefault();
@@ -491,16 +544,28 @@ export function SheetGrid({
                             aria-label={name}
                             data-cell={y + "-" + x}
                             value={value}
-                            onChange={(e) => write(y, x, [[e.target.value]])}
+                            onChange={(e) =>
+                              write(
+                                y,
+                                x,
+                                [[e.target.value]],
+                                (e.nativeEvent as InputEvent).inputType === "insertFromPaste" ? "paste" : "edit",
+                              )
+                            }
                             onFocus={() => setCurrent([y, x])}
                             onPaste={(e) => {
                               const text = e.clipboardData.getData("text/plain");
+                              if (text.length > 8 * 1024 ** 2) {
+                                e.preventDefault();
+                                setError("Paste a smaller range. The sheet limit is 8 MiB.");
+                                return;
+                              }
                               if (!text.includes("\t") && !text.includes("\n")) return;
                               e.preventDefault();
                               const pasted = readDelimited(text.replace(/\r?\n$/, ""), true);
                               if (pasted.truncated || pasted.malformed)
                                 setError("This range is too large or has broken quotes. Paste a smaller range.");
-                              else write(y, x, pasted.rows);
+                              else write(y, x, pasted.rows, "paste");
                             }}
                             onKeyDown={(e) => {
                               if (e.altKey || e.nativeEvent.isComposing) return;

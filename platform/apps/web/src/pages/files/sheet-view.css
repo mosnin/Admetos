@@ -48,10 +48,22 @@
   grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
 }
 .files-filter-order label,
+.files-range-editor > label:not(:has(input[type="checkbox"])),
 .files-select-cells label {
   min-width: 0;
   display: grid;
   gap: 6px;
+}
+.files-range-editor > label {
+  min-width: 0;
+}
+.files-range-editor button {
+  justify-self: start;
+  align-self: end;
+  min-height: 38px;
+}
+.files-range-editor [role="status"] {
+  line-height: 1.5;
 }
 .files-filter-rule {
   grid-template-columns: minmax(90px, 1.2fr) minmax(138px, 1fr) minmax(90px, 1fr) auto;
@@ -74,6 +86,7 @@
   outline-offset: 2px;
 }
 .files-filter-rule input,
+.files-range-editor input:not([type="checkbox"]),
 .files-select-cells input {
   min-width: 0;
   width: 100%;
@@ -183,6 +196,7 @@
     justify-self: end;
   }
   .files-filter-rule input,
+  .files-range-editor input,
   .files-filter-rows select,
   .files-select-cells input {
     font-size: 16px;
@@ -232,5 +246,27 @@
   .files-sheet td[data-selected="true"] {
     outline: 1px solid Highlight;
     outline-offset: -1px;
+  }
+}
+
+.files-reader-tools select.files-grid-compact,
+.files-grid-dimensions {
+  display: none;
+}
+@media (max-width: 720px) {
+  .files-reader-tools .files-grid-dimensions {
+    display: inline;
+    white-space: nowrap;
+  }
+  .files-reader-tools .files-grid-wide {
+    display: none;
+  }
+  .files-reader-tools select.files-grid-compact {
+    display: inline-block;
+    max-width: min(100%, 153px);
+    min-height: 34px;
+    border-radius: 18px;
+    padding-inline: 9px;
+    color: hsl(var(--foreground));
   }
 }

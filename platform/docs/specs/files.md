@@ -155,6 +155,14 @@ Choose **Select cells** and enter an address or a range such as `B2:D14`. You ca
 
 The summary counts filled cells and shows the sum, average and extremes of plain decimal numbers. It skips formatted currencies, percentages and formulas displayed as text. **Copy values** copies a tab-separated rectangle when allowed. The clipboard limit is 150,000 cells and 4 MiB. Formula-like text is prefixed with an apostrophe to protect the receiving sheet.
 
+### Edit a CSV or TSV
+
+Use **Edit sheet** to change values in the original order. Paste a tab-separated block starting at a cell. **Edit range** accepts an address like `C2:C40` and shows how many cells would change. Fill down from the first row, fill right from the first column, set or clear several values, or replace exact text. Select **Match entire cell** to avoid changing partial matches. Inserting or deleting rows or columns affects the full width or height, even outside the range.
+
+Use **Undo** or Ctrl or Command with Z in the grid. Add Shift to redo. Files groups continuous typing within a cell and keeps up to 30 recent changes while the editor is open. Large changes shorten this history. A new edit clears redo. On a phone **Rows & columns** contains the commands to add or remove a single row or column.
+
+Changes become a saved version when you choose **Save version**. Use **Versions** to return to a previous publication. For calculations and charts, start from **Analyze a copy** in the preview.
+
 ### Find inside a file
 
 In a text or code preview, choose **Find** or press Ctrl or Command with F. Enter a phrase from one line and press Enter. Files searches the UTF-8 source, including punctuation. **Aa** matches case. Enter moves forward, Shift with Enter moves back and Escape closes Find. In signed-in previews that permit copying, **Copy link** points to the exact match in that version. A link does not grant access.

@@ -293,6 +293,8 @@ function PlainEditor({
       )}
       <div
         className="files-edit-body"
+        inert={!!sheet && busy}
+        aria-busy={sheet ? busy : undefined}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
             e.preventDefault();
@@ -304,14 +306,11 @@ function PlainEditor({
         {sheet ? (
           <SheetGrid
             sheets={[{ name: "Sheet 1", rows }]}
-            onChange={
-              busy
-                ? undefined
-                : (next) => {
-                    setRows(next);
-                    setDirty(true);
-                  }
-            }
+            onChange={(next) => {
+              if (busy) return;
+              setRows(next);
+              setDirty(true);
+            }}
           />
         ) : source ? (
           <Suspense fallback={<p role="status">Opening code editor…</p>}>
