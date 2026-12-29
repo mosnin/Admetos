@@ -22,7 +22,7 @@ interface Cell {
   app: string; tool: string; scopes: string; proof?: McpFixedReadProof;
 }
 
-export type ReadSlotSpend = (deadline: number, cells: readonly (Cell | null)[]) => Promise<ReadonlySet<number>>;
+export type ReadSlotSpend = (deadline: number, cells: readonly (Cell | null)[], requireAll?: true) => Promise<ReadonlySet<number>>;
 
 /** The caller supplies a materialized principal from prospectiveMemberQuery
  * as p. A missing row at review time must still be absent at debit. */
@@ -42,7 +42,7 @@ export function unchangedMember(org: OrgClaim, member: { role: string; teams: st
  * Never save a slot allocation across calls or holders. */
 export function readSlots(
   org: string, exp: number, inputs: McpFixedReadInputs, current: LimitSnapshot,
-  deadline: number, cells: readonly (Cell | null)[],
+  deadline: number, cells: readonly (Cell | null)[], requireAll?: true,
 ) {
   if (!Number.isSafeInteger(deadline) || deadline > exp || cells.length < 1 || cells.length > MCP_READ_GROUP_LIMIT) {
     throw Error("Invalid read reservation");
@@ -60,6 +60,10 @@ export function readSlots(
     return [{ id: "aud_" + generateRandomString(24, "a-z", "A-Z", "0-9"), slot, position, app,
       detail: { via: MCP_GATEWAY_APP, purpose: "call", tool, scopes } }];
   });
+  // Refusing even one cell must never turn a whole-group request into
+  // an ordinary reservation of a smaller set.
+  if (requireAll && reads.length !== cells.length) reads.length = 0;
+  const mask = requireAll ? reads.reduce((n, r) => n | (1 << r.slot), 0) : 0;
   const checks = [...new Set(reads.map(r => r.app))].map(app => {
     const r = current.products?.find(p => p.requestedApp === app);
     if (!r || r.installedOrg !== org || r.installedApp !== app || !r.installedReview || !r.productClient) {
@@ -73,7 +77,7 @@ export function readSlots(
         and c."clientId" is ${r.productClient} and c.name is ${r.productName}
         and c.scopes is ${r.productScopes} and c.metadata is ${r.productMetadata})`;
   });
-  return { reads, checks, accepted(rows: readonly { id: string; slot: number }[]) {
+  return { reads, mask, checks, accepted(rows: readonly { id: string; slot: number }[]) {
     const accepted = new Set<number>();
     // RETURNING order is unspecified. A previously used slot can leave
     // a hole anywhere in the group. Do not assume a prefix was accepted.
@@ -82,6 +86,7 @@ export function readSlots(
       if (!read || accepted.has(read.position)) throw Error("Unexpected read result");
       accepted.add(read.position);
     }
+    if (requireAll && accepted.size && accepted.size !== cells.length) throw Error("Incomplete ticket result");
     return accepted;
   } };
 }

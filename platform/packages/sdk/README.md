@@ -229,6 +229,26 @@ if (!observed.prepared) throw Error("Incomplete schemas or insufficient tickets"
 
 `prepared` is a separate copy of the guarded result, present only if `complete` and `fits` are both true. Use it with `readPrepared` or `readGroup` after review. `per_tool` returns only the spent names still listed. `shared` caps the count at the listed width. `no_ticket_limit` says nothing about rate, cost or record access. Avoid summing across checks, logging status or using the report as evidence of delivery. Issuance can race a check. A lost reply may still spend a ticket.
 
+### Require every ticket at issuance
+
+A live check leaves time for another host to spend a ticket. If one comparison requires every grant in the group, inspect the current `admetos_read_group` schema for `requireAllTickets`, confirm the exact inputs and set the condition on `readGroup`. The OAuth method `session.readGroup` uses the same option without a token.
+
+```ts
+const reads = [{ name: "drive_list_files" }, { name: "candor_evidence_list" }]
+const review = await gateway.checkReadBudget({ token, signal, names: reads.map(r => r.name) })
+if (!review.prepared || review.budget.mode === "no_ticket_limit") {
+  throw Error("A fitting ticketed approval is required")
+}
+// Inspect the returned definitions and obtain approval before sending.
+const group = await gateway.readGroup({
+  token, signal, prepared: review.prepared, reads, requireAllTickets: true,
+})
+if (group.status === "refused") throw Error("Stopped before dispatch")
+if (!group.complete) throw Error("Stop and reconcile each outcome and issuer debit")
+```
+
+This covers the issuer debit of one group. Product delivery can still be partial. A lost response can follow consumption of every ticket. Stop on an unsupported host, a refusal, any unconfirmed status or exception. Never drop the option and resubmit. Separate reads and multi-group plans cannot offer this guarantee across requests. See [the wire contract](../../docs/specs/mcp-gateway.md#request-a-whole-group-debit).
+
 ### Condition a read on a previous check
 
 Use `prepareReads` followed by `readPrepared` to require a fresh comparison before dispatch. The gateway must advertise `includeReadGuards` on `admetos_search` and `ifReadMatches` on `admetos_read`. The [version 2 contract](../../docs/specs/mcp-gateway.md#condition-a-read-on-an-earlier-check) adds a private equality condition per listed read. Use one to six distinct canonical names. The server can refuse a comparison after a change in actor, workspace, OAuth grant, key, destination, declaration or product definition.

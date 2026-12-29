@@ -11,6 +11,8 @@ export const groupTool = {
   inputSchema: {
     type: "object",
     properties: {
+      requireAllTickets: { type: "boolean", enum: [true],
+        description: "Require enough tickets for the entire group at grant issuance. No partial debit or individual fallback. Product results can still be partial." },
       reads: { type: "array", minItems: 2, maxItems: MCP_READ_GROUP_LIMIT, items: {
         type: "object", properties: {
           name: { type: "string", maxLength: 192 },
@@ -26,6 +28,14 @@ export const groupTool = {
     required: ["reads"], additionalProperties: false,
   },
   annotations: { title: "Read independent products together", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+} as const;
+
+// Keep the unconfigured deployment's public schema stable. The
+// gateway can still return an explicit refusal to a stricter client.
+const { reads, untrustedInput } = groupTool.inputSchema.properties;
+export const ordinaryGroupTool = {
+  ...groupTool,
+  inputSchema: { ...groupTool.inputSchema, properties: { reads, untrustedInput } },
 } as const;
 
 /** This direct call is the only route. Malformed widths cost the

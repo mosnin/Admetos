@@ -41,6 +41,8 @@ const args = object.refine(v =>
   fits(v, MCP_READ_GROUP_ARGUMENT_BYTES));
 const member = z.strictObject({ name, ifReadMatches: McpReadGuard, arguments: args.optional() });
 export const McpReadGroupRequest = z.strictObject({
+  // An all-or-none debit at the issuer. Record delivery remains independent.
+  requireAllTickets: z.literal(true).optional(),
   reads: z.array(member).min(2).max(MCP_READ_GROUP_LIMIT),
   untrustedInput: label.optional(),
 }).refine(({ reads }) => new Set(reads.map(r => r.name)).size === reads.length &&
@@ -73,7 +75,7 @@ const envelope = { readGroup: z.literal(MCP_READ_GROUP_VERSION), request: McpRea
 export const McpReadGroup = z.discriminatedUnion("status", [
   z.strictObject({
     ...envelope, status: z.literal("refused"), complete: z.literal(false),
-    reason: z.enum(["confirmation", "provenance", "policy"]),
+    reason: z.enum(["confirmation", "provenance", "policy", "tickets"]),
   }),
   z.strictObject({
     ...envelope, status: z.literal("returned"), complete: z.boolean(),

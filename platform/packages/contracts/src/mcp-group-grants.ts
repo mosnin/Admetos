@@ -17,7 +17,7 @@ export const MCP_GROUP_GRANTS_RESPONSE_BYTES = 64 * 1024;
 
 const hash = Sha256Ref.length(71);
 const org = z.strictObject({ id: z.string().min(1).max(256), slug: Slug });
-const common = { v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), org };
+const common = { v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), org, requireAllTickets: z.literal(true).optional() };
 const row = z.strictObject({
   app: Slug.refine(app => app !== "admetos"),
   permit: z.strictObject({
@@ -41,8 +41,8 @@ const issued = z.strictObject({
 });
 export const McpGroupGrantsEnvelope = z.strictObject({
   ...common, request: hash, entries: z.array(issued.nullable()).min(2).max(MCP_READ_GROUP_LIMIT),
-}).refine(({ entries }) => {
+}).refine(({ entries, requireAllTickets }) => {
   const tokens = entries.flatMap(e => e ? [e.access_token] : []);
-  return new Set(tokens).size === tokens.length;
+  return new Set(tokens).size === tokens.length && (!requireAllTickets || tokens.length === 0 || tokens.length === entries.length);
 });
 export type McpGroupGrantsEnvelope = z.infer<typeof McpGroupGrantsEnvelope>;

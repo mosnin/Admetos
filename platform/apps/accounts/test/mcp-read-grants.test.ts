@@ -242,3 +242,37 @@ it("compares every mixed group and single debit prefix to its ordered receipt hi
   expect(stats.cases).toBe(limits.length * (10 ** (depth + 1) - 10) / 9);
   if (groupAudit) console.log("MCP_GROUP_BUDGET", JSON.stringify({ ...stats, digest: transcript.digest("hex") }));
 }, 180_000);
+
+it("reserves the whole group or preserves the pooled counter and every existing ordinal", async () => {
+  const full = process.env.MCP_TICKET_GROUP_GRID === "1";
+  const limit = full ? MCP_READ_GRANT_MAX : 7;
+  const { sqlite, input, group, reserve } = await fixture(limit);
+  const state = sqlite.prepare(`select readGrantsUsed as used, (select max(seq) from auditLog) as seq
+    from mcpAccessKey where id='k'`);
+  const read = () => state.get() as { used: number; seq: number };
+  const entries = sqlite.prepare(`select json_extract(detail,'$.readGrantNumber') as n
+    from auditLog where seq>? and action='token.exchanged' and outcome='success' order by seq`);
+  let attempts = 0, issued = 0;
+  const transcript = createHash("sha256");
+  try {
+    for (let prior = 0; prior <= limit; prior++) {
+      const before = read();
+      if (before.used !== prior) throw Error("Wrong prior key counter");
+      for (const width of [2, 3]) {
+        sqlite.exec("savepoint batch");
+        const reads = Array.from({ length: width }, (_, i) => ({ app: "notes", detail: { ...input.detail, tool: "read_" + i } }));
+        const n = await group({ ...input, reads, requireAllTickets: true });
+        const rows = entries.all(before.seq) as { n: number }[];
+        if (n !== (prior + width <= limit ? width : 0) || read().used !== prior + n || rows.length !== n ||
+            rows.some((r, i) => r.n !== prior + i + 1)) throw Error("Partial batch at " + [prior, width]);
+        attempts++;
+        issued += n;
+        transcript.update([prior, width, n].join("/") + "\n");
+        sqlite.exec("rollback to batch; release batch");
+      }
+      if (prior < limit && !await reserve(input)) throw Error("Unreachable prior use");
+    }
+    expect(entries.all(0)).toHaveLength(limit);
+    if (full) console.log("MCP_TICKET_POOL " + JSON.stringify({ limit, attempts, issued, digest: transcript.digest("hex") }));
+  } finally { sqlite.close(); }
+}, 300_000);

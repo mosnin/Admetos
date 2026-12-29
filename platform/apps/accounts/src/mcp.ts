@@ -772,26 +772,31 @@ async function readGrantSet(
 
   const limit = access.readGrantLimit;
   const reads = decisions.flatMap(d => d.detail ? [{ app: d.app, detail: d.detail }] : []);
-  let count = reads.length;
+  const { requireAllTickets } = input;
+  // Never silently downgrade an unmetered credential, a stale product
+  // or a failed approval to a partial reservation.
+  const blocked = requireAllTickets && ((!spend && limit === undefined) || reads.length !== decisions.length);
+  let count = blocked ? 0 : reads.length;
   let slots: ReadonlySet<number> | undefined;
   if (spend && count) {
     slots = await spend(exp, decisions.map(({ app, detail, reach }) => {
       const permit = reach?.permit;
       return detail && permit?.purpose === "call" && permit.effect === "read"
         ? { app, tool: permit.tool, scopes: detail.scopes, proof: permit.fixedInput } : null;
-    })).catch(unknownSlotSpend);
+    }), requireAllTickets).catch(unknownSlotSpend);
     count = slots.size;
   } else if (limit !== undefined && count) {
     if (subject.kind !== "person" || !subject.keyId) throw grantError("invalid_grant", "expected a fixed key");
     count = await audit.reserveFixedReads({
       userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId,
-      limit, expiresAt: exp, reads,
+      limit, expiresAt: exp, reads, requireAllTickets,
     }).catch(() => {
       throw new APIError("SERVICE_UNAVAILABLE", {
         error: "temporarily_unavailable", error_description: "Read grant status unknown. Check the key before another request.",
       });
     });
   }
+  if (requireAllTickets && count && count !== decisions.length) throw Error("Unconfirmed group reservation");
   let position = 0;
   const records: AuditInput[] = [];
   const selected = decisions.map(({ app, reach, detail, reason }, index) => {
@@ -813,6 +818,7 @@ async function readGrantSet(
   })));
   const wire = encodeMcpGroupGrants({
     v: 1, accessVersion: MCP_ACCESS_VERSION, org: input.org, request: await mcpDigest(input), entries,
+    ...(requireAllTickets && { requireAllTickets }),
   });
   fresh();
   return {

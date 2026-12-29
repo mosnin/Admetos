@@ -21,8 +21,8 @@ export function oauthReadSpend(
       !Number.isSafeInteger(consentRevision) || row.clientId !== clientId || !row.registrationId ||
       row.readMode !== 1 || current.org !== org.id || !approval ||
       mcpGrantTicketNonce(grantId) !== approval.tickets.inputs.nonce) throw Error("Missing ticket authority");
-  return async (deadline, cells) => {
-    const { reads, checks, accepted } = readSlots(org.id, exp, approval.tickets.inputs, current, deadline, cells);
+  return async (deadline, cells, requireAll) => {
+    const { reads, mask, checks, accepted } = readSlots(org.id, exp, approval.tickets.inputs, current, deadline, cells, requireAll);
     if (!reads.length) return new Set();
     const at = Date.now();
     const { rows } = await sql<{ id: string; slot: number }>`
@@ -44,6 +44,8 @@ export function oauthReadSpend(
           and unixepoch()<${deadline} and ${at}<${deadline * 1000}
           and ${unchangedMember(org, { role, teams }, current)}
           and ${sql.join(checks, sql` and `)}
+          ${mask ? sql`and not exists (select 1 from "mcpOAuthTicketUse" h
+            where h."consentId"=a.id and ((1 << h.slot) & ${mask})<>0)` : sql``}
       )
       insert into "mcpReserveOAuthTicket" (id,"at","organizationId","userId","consentId",target,
         "traceId",detail,slot,deadline)

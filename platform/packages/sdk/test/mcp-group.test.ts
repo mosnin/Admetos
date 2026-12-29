@@ -106,3 +106,34 @@ it("accepts explicit no-dispatch and partial reports and rejects mismatched or a
   }
   expect(count).toBe(invalid.length + 2);
 });
+
+it("binds the complete ticket rule before any send and rejects a response to the ordinary request", async () => {
+  const ordinary = await mcpReadGroupDigest(args());
+  const strict = await mcpReadGroupDigest({ ...args(), requireAllTickets: true });
+  expect(ordinary).not.toBe(strict);
+  let count = 0;
+  const api = client(async (address, init) => {
+    const { params } = await new Request(address, init).json() as { params: { arguments: McpReadGroupRequest } };
+    count++;
+    const sent = params.arguments;
+    if (count <= 2) expect(sent).toEqual({ ...args(), requireAllTickets: true });
+    const refusal = { status: "refused", readGroup: 1, request: count === 1 ? strict : ordinary, complete: false, reason: "tickets" };
+    return reply(refusal, { isError: true, _meta: { [MCP_READ_GROUP_SUMMARY_META]: 1 } });
+  });
+  const original: GatewayReadGroup = { ...request(), requireAllTickets: true };
+  const first = api.readGroup(original);
+  delete original.requireAllTickets;
+  expect(await first).toMatchObject({ status: "refused", reason: "tickets", request: strict });
+  await expect(api.readGroup({ ...request(), requireAllTickets: true })).rejects.toThrow(/Unconfirmed/);
+  await expect(api.readGroup(request())).rejects.toThrow(/Unconfirmed/);
+  expect(count).toBe(3);
+  for (const requireAllTickets of [undefined, false, 1, null, "true"]) {
+    const input = { ...request(), requireAllTickets } as GatewayReadGroup;
+    await expect(api.readGroup(input)).rejects.toThrow(TypeError);
+  }
+  const input = { ...request(), requireAllTickets: true as const };
+  await expect(api.readPrepared(input)).rejects.toThrow(TypeError);
+  const { prepared, ...batch } = input;
+  await expect(api.readMany(batch)).rejects.toThrow(TypeError);
+  expect(count).toBe(3);
+});

@@ -20,13 +20,14 @@ export function privateGroupGrants(opts: {
   verify: (issued: ProductToken, id: string, permit: McpExchangePermit, caller: JWTPayload, product: CatalogApp) =>
     Promise<{ exp: number; claims: JWTPayload }>;
 }): NonNullable<Accounts["exchangeGroup"]> {
-  return async (token, signal, workspace, targets) => {
+  return async (token, signal, workspace, targets, requireAllTickets) => {
     signal.throwIfAborted();
     // The only ordinary fallback is a route ineligible before any I/O.
     if (targets.some(({ app }) => opts.service(app.id) !== app.mcp)) return;
     const request = McpGroupGrantsRequest.parse({
       v: 1, accessVersion: MCP_ACCESS_VERSION, nonce: crypto.randomUUID(),
       org: { id: workspace.id, slug: workspace.slug },
+      ...(requireAllTickets && { requireAllTickets }),
       calls: targets.map(({ app, permit }) => ({ app: app.id, permit })),
     });
     if (targets.some(({ app }, i) => !currentMcpProduct(app) ||
@@ -52,7 +53,8 @@ export function privateGroupGrants(opts: {
           typeof body.expires_in !== "number" || !Number.isSafeInteger(body.expires_in) ||
           body.expires_in < 1 || body.expires_in > MCP_CALL_TTL_SECONDS) throw invalid();
       const envelope = decodeMcpGroupGrants(body.access_token);
-      if (envelope.request !== digest || envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug ||
+      if (envelope.request !== digest || envelope.requireAllTickets !== requireAllTickets ||
+          envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug ||
           envelope.entries.length !== request.calls.length) throw invalid();
       const caller = decodeJwt(token);
       const lifetime = body.expires_in;

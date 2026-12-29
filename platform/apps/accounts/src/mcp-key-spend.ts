@@ -19,8 +19,8 @@ export function keyReadSpend(
   if (current.org !== org.id || !current.selections.some(r => r.target === selector && r.ruleRevision === 1)) {
     throw Error("Missing fixed read selection");
   }
-  return async (deadline, cells) => {
-    const { reads, checks, accepted } = readSlots(org.id, exp, inputs, current, deadline, cells);
+  return async (deadline, cells, requireAll) => {
+    const { reads, mask, checks, accepted } = readSlots(org.id, exp, inputs, current, deadline, cells, requireAll);
     if (!reads.length) return new Set();
     const at = Date.now();
     const { rows } = await sql<{ id: string; slot: number }>`
@@ -41,7 +41,7 @@ export function keyReadSpend(
           ${currentTrace()?.traceId ?? null},json_extract(r.value,'$.detail'),json_extract(r.value,'$.slot'),
           cast(${deadline} as integer)
         from available cross join json_each(${JSON.stringify(reads)}) r
-        where (spent & (1 << json_extract(r.value,'$.slot')))=0 order by r.key
+        where ${mask ? sql`(spent & ${mask})=0 and` : sql``} (spent & (1 << json_extract(r.value,'$.slot')))=0 order by r.key
       returning id,slot`.execute(db);
     return accepted(rows);
   };

@@ -64,21 +64,24 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     const agent = (await mint(i)).access_token;
     return { marker, fixed, capped, agent, slug: w.slug };
   }
-  async function budgetActors(i: number) {
+  async function budgetActors(i: number, three = false) {
     const w = workspaces[i]!;
-    const rows = ["candor_evidence_list drive:app", "drive_list_files drive:read", ""].join("\n");
+    const rows = ["candor_evidence_list drive:app", ...(three ? ["collab_recent_notifications collab:inbox"] : []),
+      "drive_list_files drive:read", ""].join("\n");
     const list = "admetos.read-list/v1 person\n" + rows;
-    const readInputs = JSON.stringify({ candor_evidence_list: {}, drive_list_files: {} });
+    const readInputs = JSON.stringify({ candor_evidence_list: {}, ...(three && { collab_recent_notifications: {} }), drive_list_files: {} });
     const key = await stack.fixedRead(w.member.browser, w.slug, list, undefined, readInputs, true);
     const url = MCP_ORIGIN + "/" + w.slug;
     const proofs = await createGatewayProofs({ issuer: ISSUER, url });
-    const oauth = (await oauthHost(stack, w.owner.browser, w.slug, proofs, list, readInputs)).current;
+    const oauth = (await oauthHost(stack, w.owner.browser, w.slug, proofs, list, readInputs,
+      three ? "drive:read drive:app collab:inbox" : undefined)).current;
     const agent = (await mintAgentReadToken({
       issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: w.id,
       agent: { id: "agt_budget_mcp12345_" + i, name: "Read observer" }, readInputs, oncePerTool: true,
       readList: "admetos.read-list/v1 agent\n" + rows, fetch: (address, init) => stack.send("accounts", String(address), init),
     })).access_token;
-    return { url, proofs, key, oauth, agent };
+    const pool = three ? await stack.fixedRead(w.member.browser, w.slug, list, 3, readInputs) : undefined;
+    return { url, proofs, key, oauth, agent, pool };
   }
   return { stack, actors, budgetActors, async close() {
     try { await stack.dispose(); }

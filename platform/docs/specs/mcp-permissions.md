@@ -229,6 +229,14 @@ Require version 3 with `complete` and `fits` both true. A one-time connection re
 
 Another host may use a ticket first. A lost reply can still cost a ticket. Never repeat or split the group automatically, even if the tool still appears in a search. Check the issuer history and product evidence with the owner. See the [host contract](mcp-gateway.md#check-tickets-before-a-read).
 
+## Require every ticket in a group
+
+Suppose a reviewer needs both a Drive listing and a Candor report. Another client can spend the Candor ticket after the reviewer checks the balance. To keep the Drive ticket in that case, tell the host to **require all tickets in one group**. Verify that the current tool schema offers `requireAllTickets` and the request sets it to `true`. Without the setting, a group can still spend an available ticket.
+
+The setting applies to one request for two or three independent reads on a limited key, one-time OAuth approval or one-time agent run. It does not change your saved permissions. If the host cannot satisfy this condition, stop. A successful debit pays for all the grants. Each product still checks its own records. A partial answer or a lost reply can therefore cost the entire group. Check the audit with the owner before authorizing another operation.
+
+[Host steps](mcp-gateway.md#request-a-whole-group-debit) · [Operator checks](../runbooks/mcp.md#whole-group-debit-rollout)
+
 ## When a product requires a ticket
 
 For a host using OAuth, choose [one-time reads](#choose-one-time-oauth-reads) to satisfy either ticket requirement. An ordinary OAuth connection cannot use those reads. For a key, choose a sufficiently narrow **Fixed read key**. A pasted list is subject to the same checks. On the key page look for the following labels.

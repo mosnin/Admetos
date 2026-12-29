@@ -112,7 +112,7 @@ import {
   changeCondition, changePrincipal, changeReview, changeTool, conditionCurrent, controlConflict,
   eligibleChange, hasChangeControls, previewField, suppliesKey, type ChangeReview,
 } from "./change.js";
-import { groupCharge, groupDelivery, groupMemberResult, groupTool } from "./read-group.js";
+import { groupCharge, groupDelivery, groupMemberResult, groupTool, ordinaryGroupTool } from "./read-group.js";
 import { tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { toolRequirements, searchDetails } from "./tool-details.js";
@@ -212,7 +212,7 @@ export interface Accounts {
       Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer; budget?: McpReadBudget } | undefined>;
   /** Private, one exact ordered slot per call. Undefined before I/O only. */
   exchangeGroup?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
-    targets: readonly { app: CatalogApp; permit: McpExchangePermit }[]): Promise<(ProductToken | null)[] | undefined>;
+    targets: readonly { app: CatalogApp; permit: McpExchangePermit }[], requireAllTickets?: true): Promise<(ProductToken | null)[] | undefined>;
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogBudget?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
@@ -535,7 +535,12 @@ export function createGateway(deps: GatewayDeps) {
   const mount = mcpMount(deps.origin);
   const origin = mount.base;
   const view = deps.searchView ?? "supported";
-  const displayTools = view === "off" ? CORE_TOOLS : CORE_TOOLS.map(t => modelOnly(t, t.name === "admetos_search"));
+  const wholeGroup = !!(deps.enterprise && deps.accounts.exchangeGroup && deps.accounts.catalogBudget && deps.routes?.readService);
+  const availableTools = (tools: readonly Tool[]) => wholeGroup ? tools
+    : tools.map(t => t.name === groupTool.name ? ordinaryGroupTool : t);
+  const coreTools = availableTools(CORE_TOOLS);
+  const runTools = availableTools(RUN_TOOLS);
+  const displayTools = view === "off" ? coreTools : coreTools.map(t => modelOnly(t, t.name === "admetos_search"));
   const now = deps.now ?? Date.now;
   const rawLog = deps.log ?? ((entry) => console.log(JSON.stringify(entry)));
   // Enterprise operators get a fixed vocabulary. Detailed evidence stays
@@ -1088,7 +1093,7 @@ export function createGateway(deps: GatewayDeps) {
     // starting another six-product exchange. A key redeemed to a different
     // token on every page can reuse only its verified credential partition.
     const reuseBatch = listCacheMs > 0 && deps.accounts.exchangeDiscovery && (perCredential || !redeemedKeys.has(caller));
-    const page = nativePage(position, agentRuns.has(caller) ? RUN_TOOLS : display ? displayTools : CORE_TOOLS, TOOLS_PAGE_SIZE, !!deps.enterprise,
+    const page = nativePage(position, agentRuns.has(caller) ? runTools : display ? displayTools : coreTools, TOOLS_PAGE_SIZE, !!deps.enterprise,
       reuseBatch ? app => lists.fresh(app[CACHE_KEY]!) : undefined, display);
     const { unavailable, cursor } = await federated(caller, token, undefined, position.after, page);
     if (page.omitted) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, count: page.omitted });
@@ -2464,7 +2469,7 @@ export function createGateway(deps: GatewayDeps) {
         [MANDATE_META, IDEMPOTENCY_META, IF_MATCH_META, "ifReadMatches"].some(k => Object.hasOwn(meta, k))) return invalid();
     const input = McpReadGroupRequest.safeParse(provenance === undefined ? args : { ...args, untrustedInput: provenance });
     if (!input.success) return invalid();
-    const { reads, untrustedInput } = input.data;
+    const { reads, untrustedInput, requireAllTickets } = input.data;
     const request = await mcpReadGroupDigest(input.data);
     const header = { readGroup: MCP_READ_GROUP_VERSION, request } as const;
     const report = (data: McpReadGroup): ToolResult => {
@@ -2479,10 +2484,13 @@ export function createGateway(deps: GatewayDeps) {
         ...(data.complete ? {} : { isError: true }),
         ...(label || compact ? { _meta: responseMeta } : {}) };
     };
-    const refused = (reason: "confirmation" | "provenance" | "policy") =>
+    const refused = (reason: "confirmation" | "provenance" | "policy" | "tickets") =>
       report({ ...header, status: "refused", complete: false, reason });
-    const targets = mcpReadTargets(reads.map(r => r.name));
-    const { tools, exact } = await federated(caller, token, targets, undefined, "read", discoveryRun(t.list), true);
+    const names = reads.map(r => r.name);
+    const targets = mcpReadTargets(names);
+    if (requireAllTickets && (!wholeGroup || [...targets.keys()].some(id => !deps.routes?.readService?.(id)))) return refused("tickets");
+    const { tools, exact, budget } = await federated(caller, token, targets, undefined, "read", discoveryRun(t.list),
+      true, requireAllTickets ? names : undefined);
     const verified = await Promise.all(reads.map(async row => {
       const t = tools.find(item => item.name === row.name);
       if (!t || !isMcpRead(t.declaration) || !t.declaration?.access || !searchDetails(t, true).details) return;
@@ -2497,6 +2505,11 @@ export function createGateway(deps: GatewayDeps) {
     }));
     const ready = verified.filter(member => member !== undefined);
     if (ready.length !== reads.length) return refused("confirmation");
+    // Suppress policy traffic when an exact, visible set is already
+    // known to be too large. Only the issuer can serialize with a race.
+    if (requireAllTickets && (!budget || budget.mode === "no_ticket_limit" ||
+        !mcpReadBudgetFits(budget, names.length) ||
+        ready.some(({ app }) => deps.routes?.readService?.(app.id) !== app.mcp))) return refused("tickets");
     if (untrustedInput && await markInput(caller, untrustedInput)) return refused("provenance");
     const allowed = await Promise.all(ready.map(async ({ app, tool, values }) => {
       const gate = await checkPolicy(caller, app, tool, values, name => name === tool,
@@ -2517,15 +2530,23 @@ export function createGateway(deps: GatewayDeps) {
           const params = statelessParams({ name: tool, arguments: values });
           return { app, permit: await mcpPermit(app, { params, receipt: allowed[i]!, fixedInput }) };
         }));
-        const issued = await deps.accounts.exchangeGroup(token, signal, caller.org, targets);
+        const issued = await deps.accounts.exchangeGroup(token, signal, caller.org, targets, requireAllTickets);
         if (issued !== undefined) {
           if (issued.length !== targets.length) throw Error("Missing read grants");
+          if (requireAllTickets) {
+            const entries = Array.from(issued);
+            if (entries.every(entry => entry === null)) return refused("tickets");
+            if (entries.some(entry => !entry)) throw Error("Unconfirmed group");
+          }
           group = targets.map((target, i) => issued[i] ? { ...target, issued: issued[i]!, signal } : null);
         }
       } catch {
         group = ready.map(() => null);
       }
     }
+    // Undefined denotes ineligibility before exchange. A thrown error
+    // might follow a debit. In that case every outcome is unconfirmed.
+    if (requireAllTickets && !group) return refused("tickets");
     const outcomes = await Promise.all(ready.map(async (member, i): Promise<McpReadGroupOutcome> => {
       const { app, name, tool, values, output } = member;
       const receipt = allowed[i]!;
@@ -2794,7 +2815,7 @@ export function createGateway(deps: GatewayDeps) {
 
   async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
-    const core = (agentRuns.has(caller) ? RUN_TOOLS : CORE_TOOLS).find((c) => c.name === name);
+    const core = (agentRuns.has(caller) ? runTools : coreTools).find((c) => c.name === name);
     if (args.checkProduct !== undefined && (typeof args.checkProduct !== "boolean" ||
         (args.checkProduct && (core || !args.idempotencyKey)))) return fail("To compare a product record, supply a write name and original key.");
     if (core) return ok({ ...core, app: "admetos" });
@@ -3143,7 +3164,7 @@ export function createGateway(deps: GatewayDeps) {
         return reply({ result: {} });
       case "tools/list": {
         const display = !agentRuns.has(caller) && offersView(view, modern, params._meta);
-        if (mode === "core") return reply({ result: { tools: agentRuns.has(caller) ? RUN_TOOLS : display ? displayTools : CORE_TOOLS } });
+        if (mode === "core") return reply({ result: { tools: agentRuns.has(caller) ? runTools : display ? displayTools : coreTools } });
         const position = params.cursor === undefined ? {} : decodePosition(params.cursor);
         if (position === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
         return reply({ result: await listAll(caller, token, position, display) });

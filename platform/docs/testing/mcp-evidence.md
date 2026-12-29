@@ -2042,3 +2042,24 @@ Compare [combined and separate lookup](../specs/mcp-gateway.md#combine-a-cold-bu
 | Agent | 2 | 107 | 5,360 | 18 | 42963 / 84121 / 342368 / 383426 | 37210 / 65048 / 95772 / 360031 |
 
 Combined won 610 of 864 pairs and 90 of 108 clusters. The six pooled p95 values fell. Single-process tails sometimes rose. A separate review using `/pro` reconstructed 36 cells (three callers × two widths × three processes × two dispatch orders), 24 pairs per cell. Combined had the lower p50 in 32 cells, p95 in 24 and maximum in 23. The largest excess over the faster choice for p95 was 77,768 µs for combined and 163,863 µs for separate. Neither choice met a zero excess requirement in every cell. Repeating the review with each cell omitted at each of the three statistics identified the missing cell in all 108 cases. The [opt-in rollout](../runbooks/mcp.md#optional-combined-budget-discovery) allows local verification of the cost tradeoff, including warm caches, concurrent load and network latency.
+
+## Whole-group ticket tests
+
+[ADR 0209](../adr/0209-mcp-group-tickets.md) makes a stronger condition available on one approved pair or triple. Use `pnpm mcp:verify:ticket-groups` for the long replay. The ordinary suite samples eight prior slot balances on every ledger and seven shared grants. Results on 29 December 2026 follow.
+
+| Issuer state | Prior balances | Test choices per balance | Transitions | Debited pairs | Debited triples |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Key slots | 4,096 | 286 | 1,171,456 | 67,584 | 112,640 |
+| OAuth consent slots | 4,096 | 286 | 1,171,456 | 67,584 | 112,640 |
+| Agent run slots | 4,096 | 286 | 1,171,456 | 67,584 | 112,640 |
+| Shared key with 10,000 grants | 10,001 | 2 | 20,002 | 9,999 | 9,998 |
+
+The [slot replay](../../apps/accounts/test/mcp-group-tickets.test.ts) takes real approvals and captures the production SQL for four different triples. It checks the mask parameter against the issued rows, fixes the test clock and replays that statement against each reachable prior balance. Test one reverse ordering for each subset of size two or three. Compare precise accepted positions, row ids, persisted use and audit. The 3,514,368 transitions cover these subsets and histories. Other argument values, permutations and deployments require separate checks. The [shared replay](../../apps/accounts/test/mcp-read-grants.test.ts) traverses the full counter, checking every new ordinal on each transition. All 49,992 issued grants across these isolated attempts matched.
+
+An independent set model in `/pro` reconstructs every result. A group of width `k` has `2^(12-k)` admissible histories, since every position outside that set is unconstrained. There are 66 possible pairs and 220 triples. Removing the current state of any requested member made the decision ambiguous in all 792 checks. The model counts 9,135,104 ordered pairs of intersecting groups jointly eligible on the same starting balance, including identical requests. The first debit must stop the second. The count describes eligible pairs in the model. Separate network tests exercise representative races.
+
+- [Client tests](../../packages/sdk/test/mcp-group.test.ts) check option validation, copying, response correlation and separate-method refusal.
+- [Gateway and issuer tests](../../e2e/test/mcp-ticket-groups.test.ts) check deployment discovery, a competitor winning after policy, overlapping pairs released together, insufficient headroom, unmetered holders and lost, incomplete or altered issuer replies. Each of the four ledger kinds retains its unmatched ticket after overlapping requests.
+- `pnpm mcp:workerd` additionally runs [compiled contention tests](../../e2e/test/mcp-ticket-workers.test.ts). A separate-issuance replica refuses the request. On the private replica two clients race for Drive, Candor and Collab under each credential. Expect one fully successful group per credential and 12 success events total on disposable D1. Three-product eligibility and actual product delivery are checked independently.
+
+For a real deployment follow the [rollout and rollback checks](../runbooks/mcp.md#whole-group-debit-rollout). Never infer record delivery from the issuer ledger.

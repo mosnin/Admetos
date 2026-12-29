@@ -242,6 +242,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1181–D1198](adr/0206-mcp-disconnect.md) | How can one member terminate an MCP authorization without changing any sibling grants? | [Disconnect](specs/mcp-permissions.md#disconnect-an-oauth-client) and [checks](testing/mcp-evidence.md#oauth-disconnection) |
 | [D1199–D1218](adr/0207-mcp-read-budget.md) | Can the current credential cover this exact group of reads without first spending a ticket? | [Host contract](specs/mcp-gateway.md#check-tickets-before-a-read) and [finite checks](testing/mcp-evidence.md#read-ticket-availability) |
 | [D1219–D1234](adr/0208-mcp-budget-resolution.md) | When can an exact ticket check and private schema discovery share one issuer request? | [Selection rules](specs/mcp-gateway.md#combine-a-cold-budget-check) and [paired local trials](testing/mcp-evidence.md#budget-discovery-cost) |
+| [D1235–D1254](adr/0209-mcp-group-tickets.md) | How can a host prevent a competing request from leaving a partial debit? | [Member guide](specs/mcp-permissions.md#require-every-ticket-in-a-group) and [tests](testing/mcp-evidence.md#whole-group-ticket-tests) |
 
 ## Limits that affect a rollout
 

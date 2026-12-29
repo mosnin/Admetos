@@ -87,7 +87,7 @@ export function snapshotReads(input: Input, requireGuards: boolean): Input | Pre
 export function snapshotReads(input: Input, requireGuards: boolean): Input | Prepared {
   const { reads, signal, concurrency = 3, untrustedInput } = input;
   signal.throwIfAborted();
-  if ("ifReadMatches" in input || !Array.isArray(reads) || reads.length < 1 || reads.length > (requireGuards ? MCP_READ_CHECK_LIMIT : 8) ||
+  if ("requireAllTickets" in input || "ifReadMatches" in input || !Array.isArray(reads) || reads.length < 1 || reads.length > (requireGuards ? MCP_READ_CHECK_LIMIT : 8) ||
       !Number.isInteger(concurrency) || concurrency < 1 || concurrency > 3) throw invalid();
   const label = provenance.safeParse(untrustedInput);
   if (!label.success) throw invalid();

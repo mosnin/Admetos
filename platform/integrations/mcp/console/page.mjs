@@ -306,6 +306,7 @@ const areas = new Map([
   ["0206", "OAuth disconnection"],
   ["0207", "Read ticket availability"],
   ["0208", "Combining ticket and schema checks"],
+  ["0209", "Reserve every group ticket"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

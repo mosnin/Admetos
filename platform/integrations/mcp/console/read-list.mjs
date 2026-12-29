@@ -67,7 +67,7 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   function checkArguments(kind, mode, reads) {
     const choice = byId(kind).value;
     const status = {
-      budget: "Require readCheck 3 and fits true. Check each group immediately before reading. Never add shared counts across groups. This reserves no tickets. Stop on a gap or a partial result.",
+      budget: "Require readCheck 3 and fits true. Check each group immediately before reading. Never add shared counts across groups. This reserves no tickets. If all tickets must be issued together, set requireAllTickets to true on the group. Stop if unsupported or incomplete.",
       guards: "Require readCheck 2. Keep each private ifReadMatches with its name. For a limited key or a one-time approval, choose Check tickets and compare.",
       inspect: "Inspection only. Expect readCheck 1 with no comparison values. Never use this mode to retry a failed comparison.",
     };

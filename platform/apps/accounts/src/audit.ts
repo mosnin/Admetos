@@ -204,6 +204,7 @@ export class AuditLog {
    * An interrupted trigger rolls back every debit in this statement. */
   async reserveFixedReads(input: {
     organizationId: string; userId: string; keyId: string; limit: number; expiresAt: number;
+    requireAllTickets?: true;
     reads: readonly { app: string; detail: { via: string; scopes: string; purpose: "call"; tool: string } }[];
   }): Promise<number> {
     if (!input.reads.length || input.reads.length > 3) throw Error("Invalid read group");
@@ -217,6 +218,7 @@ export class AuditLog {
         from "mcpAccessKey"
         where id=${input.keyId} and "userId"=${input.userId} and "organizationId"=${input.organizationId}
           and "readGrantLimit"=${input.limit} and "readGrantsUsed"<"readGrantLimit"
+          ${input.requireAllTickets ? sql`and "readGrantsUsed"+${reads.length}<="readGrantLimit"` : sql``}
           and "revokedAt" is null and "expiresAt">${at} and "fixedReadDigest" is not null
           and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
       )
@@ -232,7 +234,8 @@ export class AuditLog {
     // RETURNING order is unspecified. Validate the whole expected set
     // before signing anything. Never retry a committed statement.
     const accepted = new Set(rows.map(r => r.id));
-    if (rows.length > reads.length || accepted.size !== rows.length ||
+    if ((input.requireAllTickets && rows.length && rows.length !== reads.length) ||
+        rows.length > reads.length || accepted.size !== rows.length ||
         reads.some((r, i) => accepted.has(r.id) !== (i < rows.length))) throw Error("Unexpected read group result");
     return rows.length;
   }

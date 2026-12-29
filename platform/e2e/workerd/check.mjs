@@ -54,6 +54,7 @@ try {
   else if (mode === "--groups") files.push("test/mcp-group-load.test.ts");
   else if (mode === "--waves") files.push("test/mcp-wave-load.test.ts");
   else if (mode) files.push("test/mcp-load.test.ts");
+  else files.push("test/mcp-ticket-workers.test.ts");
   run(root, vitest, ["run", ...files, "--no-file-parallelism", "--reporter=verbose", "--silent=false"], {
     MCP_LOCAL_BUNDLES: bundles, MCP_LOCAL_LOAD_PLAN: mode === "--capacity" ? "steps" : "layout",
   });

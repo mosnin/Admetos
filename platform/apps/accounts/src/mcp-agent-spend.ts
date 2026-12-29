@@ -39,8 +39,8 @@ export function agentReadSpend(
     return sql`(select b.revision from "mcpBoundary" b where b."organizationId" = ${org} and b.selector = ${target})
       is ${row.ruleRevision}`;
   });
-  return async (deadline, cells) => {
-    const { reads, checks, accepted } = readSlots(org, exp, inputs, current, deadline, cells);
+  return async (deadline, cells, requireAll) => {
+    const { reads, mask, checks, accepted } = readSlots(org, exp, inputs, current, deadline, cells, requireAll);
     if (!reads.length) return new Set();
     const ref = await agentReadReference(issuer, jti);
     const at = Date.now();
@@ -64,7 +64,7 @@ export function agentReadSpend(
           ${currentTrace()?.traceId ?? null},json_extract(r.value,'$.detail'),${ref},json_extract(r.value,'$.slot'),
           cast(${exp} as integer),cast(${deadline} as integer)
         from available cross join json_each(${JSON.stringify(reads)}) r
-        where (spent & (1 << json_extract(r.value,'$.slot'))) = 0 order by r.key
+        where ${mask ? sql`(spent & ${mask})=0 and` : sql``} (spent & (1 << json_extract(r.value,'$.slot'))) = 0 order by r.key
       returning id,slot`.execute(db);
     return accepted(rows);
   };
