@@ -802,6 +802,9 @@ function effectiveAccess(a?: ToolAccess, b?: ToolAccess): ToolAccess | undefined
   };
 }
 
+export const McpReadTicket = z.enum(["single-use", "fixed-single-use"]);
+export type McpReadTicket = z.infer<typeof McpReadTicket>;
+
 /**
  * The policy facts an app declares for one of its MCP tools, in its manifest
  * (`mcp.tools`). Reviewed when an admin installs the app; the gateway reads
@@ -820,6 +823,9 @@ function effectiveAccess(a?: ToolAccess, b?: ToolAccess): ToolAccess | undefined
 export const ToolPolicyDeclaration = z.object({
   name: ToolName,
   access: ToolAccess.optional(),
+  /** Product minimum for gateway-issued reads. A separate control
+   * determines how many distinct tickets the issuer may mint. */
+  readTicket: McpReadTicket.optional(),
   effect: PolicyEffect,
   /** Mark a write that cannot be taken back (a merge to a protected branch, say). Destructive and external are always irreversible. */
   irreversible: z.boolean().optional(),
@@ -850,6 +856,17 @@ export const ToolPolicyDeclaration = z.object({
   credential: z.literal(true).optional(),
 });
 export type ToolPolicyDeclaration = z.infer<typeof ToolPolicyDeclaration>;
+
+/** Use only with verified issuer state or a fully checked signed call.
+ * A fixed proof alone says nothing about product replay protection. */
+export function admitsReadTicket(required: ToolPolicyDeclaration["readTicket"], singleUse: boolean, fixed: boolean) {
+  return required === undefined || (singleUse === true &&
+    (required === "single-use" || (required === "fixed-single-use" && fixed === true)));
+}
+
+function stricterTicket(a: ToolPolicyDeclaration["readTicket"], b: ToolPolicyDeclaration["readTicket"]) {
+  return a === "fixed-single-use" || b === "fixed-single-use" ? "fixed-single-use" as const : a ?? b;
+}
 
 /** Whether a tool's answer passes the gateway unscrubbed: only when its declaration says it returns a credential (ADR 0075). */
 export function returnsCredential(d: Pick<ToolPolicyDeclaration, "credential"> | undefined): boolean {
@@ -959,6 +976,9 @@ export function toolDeclarationProblems(tools: readonly ToolPolicyDeclaration[])
   const byName = new Map(tools.map((t) => [t.name, t]));
   for (const d of tools) {
     const at = `mcp.tools.${d.name}`;
+    if (d.readTicket && (!isMcpRead(d) || !d.access?.principals.length)) {
+      problems.push(`${at}.readTicket: requires a read with explicit access`);
+    }
     const names = (d.facts ?? []).map((f) => f.name);
     if (new Set(names).size !== names.length) problems.push(`${at}.facts: each name once`);
     if (d.effect === "read") {
@@ -1046,6 +1066,7 @@ const outputOf = toolOutput;
  * never starts returning a credential the gateway leaves unscrubbed.
  */
 export function declarationTightens(pinned: ToolPolicyDeclaration, next: ToolPolicyDeclaration): boolean {
+  if (pinned.readTicket && (next.effect !== "read" || stricterTicket(next.readTicket, pinned.readTicket) !== next.readTicket)) return false;
   if (pinned.access && (!next.access ||
     !pinned.access.scopes.every(s => next.access!.scopes.includes(s)) ||
     !next.access.principals.every(p => pinned.access!.principals.includes(p)))) return false;
@@ -1091,10 +1112,15 @@ export function effectiveDeclaration(pinned: ToolPolicyDeclaration, current: Too
   const agreed = (k: "cardinality" | "compensation" | "observe") => (current && pinned[k] !== undefined && sameJson(pinned[k], current[k]) ? { [k]: pinned[k] } : {});
   const trusted = outputOf(pinned) === "trusted" && outputOf(current) === "trusted";
   const credential = returnsCredential(pinned) && returnsCredential(current);
-  const access = effectiveAccess(pinned.access, current?.access);
+  const ticket = stricterTicket(pinned.readTicket, current?.readTicket);
+  const combined = effectiveAccess(pinned.access, current?.access);
+  // An update that changes the effect cannot convert an installed
+  // guarded read to an action, or an installed action to a guarded read.
+  const access = ticket && effect !== "read" && combined ? { scopes: combined.scopes, principals: [] } : combined;
   return {
     name: pinned.name,
     ...(access ? { access } : {}),
+    ...(ticket && effect === "read" ? { readTicket: ticket } : {}),
     effect,
     ...(irreversible && !isIrreversibleEffect(effect) ? { irreversible: true } : {}),
     ...(areas.length ? { areas } : {}),

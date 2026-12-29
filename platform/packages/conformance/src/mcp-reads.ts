@@ -3,7 +3,7 @@ import { z } from "zod";
 import {
   AGENT_ROLE, AppManifest, ETAG_META, MCP_CALL_TTL_SECONDS, MCP_STATELESS_VERSION,
   MemberRole, ToolName, admitsTool, agentSubject, canonicalJson, isMcpPilotRead, mcpPermit,
-  strongEtag, type ToolPolicyDeclaration,
+  MCP_ACCESS_KEY_CLIENT, RECEIPT_ID_HEADER, mcpFixedReadProof, strongEtag, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
 import {
@@ -69,6 +69,8 @@ export interface McpPilotIsolationFixture extends Omit<McpPilotReadFixture, "cas
   cases: readonly McpPilotIsolationCase[];
 }
 
+type TrialGrant = "ordinary" | "fixed" | "metered" | "both";
+
 // A private, in-process issuer with no caller-supplied signing key, bearer,
 // URL or transport. Sign only the exact local read for the reviewed pilot.
 async function localIssuer() {
@@ -78,29 +80,36 @@ async function localIssuer() {
   const jwks = createLocalJWKSet({ keys: [{ ...await exportJWK(publicKey), kid: header.kid, alg: header.alg, use: "sig" }] });
   return {
     issuer, jwks,
-    async read(catalog: McpCatalog, tool: ToolPolicyDeclaration, test: McpPilotReadCase, args: object, peer: boolean) {
+    async read(catalog: McpCatalog, tool: ToolPolicyDeclaration, test: McpPilotReadCase, args: object, peer: boolean, mode: TrialGrant) {
       if (!isMcpPilotRead(tool) || !tool.access || !admitsTool(tool, tool.access.scopes, test.principal, test.principal === "person" ? test.role : undefined)) throw Error();
       const scopes = tool.access.scopes;
       const params = statelessParams({ name: tool.name, arguments: args });
+      const limited = mode === "both" || mode === "metered";
+      const fixed = mode === "both" || mode === "fixed";
+      const receipt = tool.readTicket ? crypto.randomUUID() : undefined;
+      const fixedInput = fixed ? await mcpFixedReadProof(crypto.randomUUID(), catalog.appId, tool.name, args) : undefined;
+      if (fixed && !fixedInput) throw Error();
       const permit = await mcpPermit({
         id: catalog.appId, mcp: catalog.mcp.url, protocolVersion: MCP_STATELESS_VERSION, scopes, tools: [tool],
-      }, { params });
+      }, { params, receipt, fixedInput });
       const role = test.principal === "agent" ? AGENT_ROLE : test.role;
       const org = peer ? orgClaim(TEST_MCP_OTHER_ORG_ID, role) : { ...TEST_ORG, role };
       const identity = test.principal === "agent"
-        ? { client_id: "govern", app: "govern", agent: TEST_AGENT, org }
-        : { client_id: "local-conformance", org };
-      const id = crypto.randomUUID();
-      const token = await new SignJWT({ ...identity, scope: scopes.join(" "), admetos_mcp: permit })
+        ? { client_id: "govern", app: "govern", agent: TEST_AGENT, org,
+          ...(fixed && { admetos_agent_input: limited ? "once" : true }) }
+        : { client_id: tool.readTicket ? MCP_ACCESS_KEY_CLIENT : "local-conformance", org };
+      const id = crypto.randomUUID().replaceAll("-", "");
+      const token = await new SignJWT({ ...identity, scope: scopes.join(" "),
+        admetos_mcp: limited ? { ...permit, singleUse: true } : permit })
         .setProtectedHeader(header).setIssuer(issuer).setSubject(test.principal === "agent" ? agentSubject(TEST_AGENT.id) : "usr_test0001")
         .setAudience(appAudience(catalog.appId)).setJti(id).setIssuedAt()
         .setExpirationTime(`${MCP_CALL_TTL_SECONDS}s`).sign(privateKey);
-      return { params, token, id };
+      return { params, token, id, receipt };
     },
   };
 }
 
-type Reason = "review" | "ineligible" | "cases" | "coverage" | "catalog" | "fixture" | "deadline" |
+type Reason = "review" | "ineligible" | "cases" | "coverage" | "catalog" | "fixture" | "deadline" | "ticket" |
   "result" | "object" | "revocation" | "workspace" | "overlap" | "neighbor";
 const failed = (reason: Reason, index?: number) => ({
   ok: false as const, reason, ...(index === undefined ? {} : { index }),
@@ -138,7 +147,15 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
     },
   }));
   const checked = defineMcpCatalog(catalog.appId, mcp.url, tools);
+  // Per synthetic subject only. Shared storage has a separate,
+  // provider-specific conformance test and must be verified independently.
+  const spent = new Set<string>();
   const server = createMcpProduct({
+    redemptions: { async redeem(ticket) {
+      if (spent.has(ticket)) return false;
+      spent.add(ticket);
+      return true;
+    } },
     catalog: checked, issuer: auth.issuer, jwks: auth.jwks, version: "1",
     ...(authorize ? { authorize } : {
       loadAuthorization: loadAuthorization!,
@@ -146,20 +163,29 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
     }),
   });
   const declaration = mcp.tools.find(t => t.name === test.tool)!;
-  const prepare = async (args: object, peer: boolean, value: { expected: object; etag?: string } | null) => {
+  const ticket = declaration.readTicket;
+  const grant: TrialGrant = !ticket ? "ordinary" :
+    ticket === "single-use" && test.principal === "person" ? "metered" : "both";
+  const prepare = async (args: object, peer: boolean, value: { expected: object; etag?: string } | null, weak?: TrialGrant) => {
     signal.throwIfAborted();
-    const { token, params, id } = await auth.read(checked, declaration, test, args, peer);
+    const { token, params, id, receipt } = await auth.read(checked, declaration, test, args, peer, weak ?? grant);
     signal.throwIfAborted();
     const session = await openSession(async (url, init) => {
       signal.throwIfAborted();
       if (url !== mcp.url || new Headers(init.headers).get("mcp-method") !== "tools/call") throw Error();
       return server.fetch(new Request(url, init));
     }, mcp.url, token, signal, MCP_STATELESS_VERSION);
-    return async () => {
+    return async (replay = false) => {
       signal.throwIfAborted();
-      const actual = await session.request("tools/call", params);
+      const actual = await session.request("tools/call", params, receipt ? { [RECEIPT_ID_HEADER]: receipt } : undefined);
       signal.throwIfAborted();
       const entries = executions.get(id);
+      if (weak || replay) {
+        const text = replay ? "Read grant unavailable. Do not repeat this request." :
+          "This read requires a stronger grant. Nothing ran.";
+        return (entries?.length ?? 0) === Number(replay) &&
+          canonicalJson(actual) === canonicalJson({ isError: true, content: [{ type: "text", text }] });
+      }
       if (!value) return !entries && canonicalJson(actual) === denial;
       return entries?.length === 1 && entries[0] === (peer ? TEST_MCP_OTHER_ORG_ID : TEST_ORG.id) &&
         record(actual) && canonicalJson(actual) === canonicalJson({
@@ -173,7 +199,14 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
     const send = await prepare(...args);
     return send();
   };
-  if (!await call(test.arguments, false, test)) return "result";
+  if (ticket) {
+    for (const weak of weaker(ticket, test.principal)) {
+      if (!await call(test.arguments, false, null, weak) || spent.size) return "ticket";
+    }
+  }
+  const first = await prepare(test.arguments, false, test);
+  if (!await first()) return "result";
+  if (ticket && (!await first(true) || spent.size !== 1)) return "ticket";
   if (test.deniedArguments && !await call(test.deniedArguments, false, null)) return "object";
   if (hasPeer(test)) {
     const peer = test.other.access === "allow" ? test.other : null;
@@ -193,6 +226,15 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
   await subject.revoke();
   if (!await call(test.arguments, false, null)) return "revocation";
 }
+
+function weaker(ticket: ToolPolicyDeclaration["readTicket"], principal: Trial["principal"]): TrialGrant[] {
+  if (!ticket) return [];
+  const grants: TrialGrant[] = ["ordinary"];
+  if (principal === "agent" || ticket === "fixed-single-use") grants.push("fixed");
+  if (principal === "person" && ticket === "fixed-single-use") grants.push("metered");
+  return grants;
+}
+
 /** Verify only reviewed, entirely read-only SDK pilots. Every tool and
  * principal must have a positive case followed by live revocation. Cases
  * and results are bounded local fixtures and never part of the report. */
@@ -263,7 +305,11 @@ async function verify(fixture: McpPilotReadFixture, isolation: boolean) {
       const peerVisible = hasPeer(test) && test.other.access === "allow";
       executions += isolation ? (peerVisible ? 5 : 2) : 1;
       denials += 1 + Number(!!test.deniedArguments) + (isolation && !peerVisible ? 3 : 0);
+      const ticket = tools.find(t => t.name === test.tool)?.readTicket;
+      const weakerRejected = weaker(ticket, test.principal).length;
+      if (ticket) denials += weakerRejected + 1;
       observations.push({ tool: test.tool, principal: test.principal,
+        ...(ticket && { readTicket: ticket, weakerRejected, replayRejected: true as const }),
         ...(test.principal === "person" ? { role: test.role } : {}),
         ...(hasPeer(test) ? { otherAccess: test.other.access } : {}),
         objectDenial: !!test.deniedArguments, revoked: true as const });

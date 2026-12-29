@@ -34,7 +34,7 @@ export function compileDefinitions(policy: unknown) {
     if (!product || product.url !== url) throw new DefinitionMismatch();
     let catalog = catalogs.get(app);
     if (!catalog) {
-      catalog = mcpListCatalog(app, [...product.tools.keys()]);
+      catalog = mcpListCatalog(app, [...product.tools.values()]);
       catalogs.set(app, catalog);
     }
     const view = McpListSelection.parse(claim);

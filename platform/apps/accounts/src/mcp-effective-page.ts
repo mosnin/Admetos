@@ -1,6 +1,7 @@
 import {
   MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, mcpApprovalFor, federatedToolName, nativeMcpName, returnsCredential,
 } from "@admetos/contracts";
+import { ticketNote } from "./mcp-read-fields.js";
 import { graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { approvalCount, approvalLabel } from "./mcp-approval-labels.js";
 import { safetyName } from "./mcp-safety-page.js";
@@ -68,6 +69,7 @@ function products(state: ConnectionLimits) {
       const native = nativeMcpName(app.id, t.name);
       const required = t.scopes;
       const meta = ["Requires " + esc(required.join(" + "))];
+      if (t.readTicket) meta.push(state.kind === "agent" ? "Requires one ticket per selected tool and exact arguments" : ticketNote(t.readTicket));
       if (returnsCredential(t)) meta.push("Returns a credential");
       if (required.some(s => MCP_SPEND_SCOPES.includes(s))) meta.push("Scope can permit spending");
       if (t.effect === "read" && required.some(s => MCP_MIXED_READ_SCOPES.includes(s))) meta.push("Scope also covers actions");

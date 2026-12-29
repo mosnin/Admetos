@@ -181,6 +181,17 @@ For two reads each in three apps, keeping the apps separate takes three requests
 
 The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all reads are small, compatible, independently approved and safe to reorder with identical input provenance. Keep different authorization contexts and sensitive data boundaries separate. The estimate changes no permissions. It resets on a change of selection and never enters the downloaded list. Each call still needs its own user-approved arguments and a successful conditional check.
 
+## When a product requires a ticket
+
+Some reads appear on the **Fixed read key** page only for people who can get a sufficiently narrow key. An ordinary OAuth connection cannot use those reads. A pasted list is subject to the same checks. On the key page look for the following labels.
+
+- **Requires a grant limit** means the service accepts one delivery per issued ticket. Choose a lifetime grant count. A count of one allows at most one opportunity for the entire key.
+- **Requires a grant limit and exact arguments** also means the key must be restricted to one reviewed argument object for each selected name. Include `{}` for tools with no arguments. Keep the input file private.
+
+An agent needs a Govern read grant with exact inputs and one ticket per selected tool for either class. A general agent credential cannot substitute. If your workspace or product disallows that class, leave the read unavailable.
+
+A grant can be consumed even when a reply is lost or access changes before the result returns. Never automatically request another key, retry an uncertain delivery or substitute a wider credential. Check the recorded usage and product activity with the owner. See [the product rules](mcp-product-guide.md#require-read-tickets).
+
 ## Create a fixed read key
 
 Use this for a short read task when the host can only send a key and your workspace allows keys. A host with OAuth should use sign-in. For a temporary key, consider a [lifetime grant limit](#limit-read-grants) as well as an expiry. Never switch to a key to get around a requirement for sender proofs. The key is a bearer secret. Anyone who obtains it can attempt the selected reads until it stops working.

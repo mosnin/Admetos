@@ -14,7 +14,7 @@ const basic = ["openid", "profile", "email", "org:read"];
 export const value = "context:read";
 export const read = { scopes: [value], principals: ["person", "agent"] };
 
-export async function world() {
+export async function world(ticketed = false) {
   const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: [...basic, "agents:read", "agents:act"] }));
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -22,7 +22,8 @@ export async function world() {
   const seed = (appId: string) => installFirstPartyApp(env.auth, env.config, { org: acme.id, appId }, { headers: env.operator });
   await seed("govern");
   async function add(id: string, tools: object[] = [
-    { name: "summary", effect: "read", access: read }, { name: "detail", effect: "read", access: read },
+    { name: "summary", effect: "read", access: read, ...(ticketed && { readTicket: "fixed-single-use" }) },
+    { name: "detail", effect: "read", access: read, ...(ticketed && { readTicket: "single-use" }) },
     { name: "personal", effect: "read", access: { ...read, principals: ["person"] } },
     { name: "save", effect: "write", access: { ...read, scopes: ["context:write"] } },
   ]) {

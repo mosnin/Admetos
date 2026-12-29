@@ -1,3 +1,4 @@
+import { ticketNote } from "./mcp-read-fields.js";
 import { agentChoice } from "./mcp-agent-labels.js";
 import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { limitsUrl } from "./mcp-effective-page.js";
@@ -109,7 +110,7 @@ function previewPanel(preview: PermissionPreview): string {
   const details = changes.map(c => {
     const line = (label: string, items: string[]) => items.length
       ? `<p>${label} <code>${items.map(esc).join(", ")}</code></p>` : "";
-    const tools = (list: typeof added) => list.map(t => c.id + "_" + t.name + " (" + t.effect + (t.credential ? ", credential" : "") + ")");
+    const tools = (list: typeof added) => list.map(t => c.id + "_" + t.name + " (" + t.effect + (t.readTicket ? ", " + ticketNote(t.readTicket) : "") + (t.credential ? ", credential" : "") + ")");
     const diff = line("Allow", tools(c.added)) + line("Remove", tools(c.removed)) +
       line("Add scopes", c.scopesAdded) + line("Remove scopes", c.scopesRemoved);
     return diff ? `<details class="ui-sec" open><summary class="ui-pad">${esc(c.id)} · ${c.count} eligible</summary><div class="ui-pad">${diff}</div></details>` : "";
@@ -278,7 +279,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     const old = grant.get(app.id);
     const active = old?.binding === app.binding ? old : undefined;
     const tools = app.tools.map((t) => {
-      const detail = [t.effect, ...(t.areas ?? []), ...(t.access ? ["Requires " + t.access.scopes.join(" + "), t.access.principals.map(p => p === "person" && t.access?.personRoles ? t.access.personRoles.join(" or ") : p).join(" or ")] : []), t.credential ? "Returns a credential" : ""].filter(Boolean).join(" · ");
+      const detail = [t.effect, ticketNote(t.readTicket), ...(t.areas ?? []), ...(t.access ? ["Requires " + t.access.scopes.join(" + "), t.access.principals.map(p => p === "person" && t.access?.personRoles ? t.access.personRoles.join(" or ") : p).join(" or ")] : []), t.credential ? "Returns a credential" : ""].filter(Boolean).join(" · ");
       const irreversible = t.irreversible || t.effect === "destructive" || t.effect === "external";
       return choice("tool", app.id + "_" + t.name, t.name, detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
     });

@@ -55,6 +55,7 @@
     "mcp:verify:agent-requirements": "MCP_AGENT_REQUIREMENT_WRITE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-agent-requirements.test.ts --silent=false --reporter=verbose",
     "mcp:verify:agent-spend": "MCP_AGENT_SPEND=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-agent-spend-grid.test.ts --silent=false --reporter=verbose",
     "mcp:verify:agent-reads": "MCP_AGENT_READ_GRID=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-agent-reads.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:read-tickets": "MCP_READ_TICKETS=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-tickets.test.ts --silent=false --reporter=verbose",
     "mcp:verify:client-writes": "MCP_CLIENT_WRITE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-clients.test.ts --silent=false --reporter=verbose",
     "mcp:verify:input-writes": "MCP_INPUT_WRITE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-inputs.test.ts --silent=false --reporter=verbose",
     "mcp:verify:policy-service": "MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-policy-service.test.ts --silent=false --reporter=verbose",

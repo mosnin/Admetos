@@ -182,6 +182,7 @@ export function startReview({ byId, fill, element }) {
     const t = plan.tools[i];
     fill("review-name", t.tool);
     fill("review-consequence", [t.effect[0].toUpperCase() + t.effect.slice(1),
+      t.readTicket && (t.readTicket === "single-use" ? "Single-use tickets" : "Single-use tickets with exact arguments"),
       t.needsOperationKey && "Operation key required", t.issuesCredential && "Issues credentials"].filter(Boolean).join(" · "));
     fill("review-native", t.nativeName ? "Client name · " + t.nativeName : "No portable name. Address this in the manifest.");
     visible("review-locked", locked[i]);
@@ -274,12 +275,19 @@ export function startReview({ byId, fill, element }) {
       }
     }
     byId("pilot-options").replaceChildren(...choices);
+    byId("pilot-ticket").value = "fixed-single-use";
     byId("review-pilot").open = false;
     visible("review-pilot", choices.length > 0);
     fill("pilot-count", "");
     fill("pilot-check", work?.demo ? "Check example pilot" : "Open pilot listing");
   }
+  const ticket = () => byId("pilot-ticket").value;
   function countPilot() {
+    const exact = ticket() === "fixed-single-use";
+    fill("pilot-ticket-help", ticket() === "none" ?
+      "Other permissions still apply. A read can be available to ordinary OAuth clients." :
+      "Use a shared ticket store. Personal keys need a grant limit" + (exact ? " and exact arguments." : ".") +
+      " Agents need one ticket per selected tool with exact arguments. Ordinary OAuth clients cannot use these reads.");
     const count = values("pilot-options").length;
     const deferred = work.plan.tools.length - count;
     byId("pilot-selection").disabled = editing;
@@ -287,7 +295,7 @@ export function startReview({ byId, fill, element }) {
     fill("pilot-count", editing ? "Record or discard the current edit first." :
       !deferred ? "For all tools use the complete listing above." : count + " included · " + deferred + " deferred");
   }
-  byId("pilot-options").addEventListener("change", () => {
+  byId("pilot-selection").addEventListener("change", () => {
     forgetCandidate();
     countPilot();
   });
@@ -305,7 +313,8 @@ export function startReview({ byId, fill, element }) {
   }
   async function validate(listing, pilot) {
     forgetCandidate();
-    const result = pilot ? await prepareMcpPilot(work.source, work.plan, listing, values("pilot-options")) :
+    const result = pilot ? await prepareMcpPilot(work.source, work.plan, listing, values("pilot-options"),
+      ticket() === "none" ? undefined : ticket()) :
       await prepareMcpAdoption(work.source, work.plan, listing);
     if (result.ok) {
       const output = encode(result.candidate);
@@ -314,7 +323,9 @@ export function startReview({ byId, fill, element }) {
       report = encode(result.report);
       exportName = work.plan.app + (pilot ? ".pilot" : "");
       const count = result.report.toolCount;
-      const status = pilot ? "Pilot checks passed. " + count + " included, " + result.report.deferred.length + " deferred." :
+      const status = pilot ? "Pilot checks passed. " + count + " included, " + result.report.deferred.length + " deferred. " +
+        (result.report.readTicket === "fixed-single-use" ? "Requires a single-use ticket and exact arguments." :
+          result.report.readTicket ? "Requires a single-use ticket." : "No additional ticket requirement.") :
         "Static checks passed for " + count + (count === 1 ? " tool." : " tools.");
       fill("review-result", status + " Runtime access remains unverified.");
       fill("review-candidate", pilot ? "Save pilot candidate" : "Save candidate");

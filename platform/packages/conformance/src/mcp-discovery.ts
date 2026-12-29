@@ -66,7 +66,7 @@ class Mismatch extends Error {
 
 async function runCase(
   fixture: McpDiscoveryFixture, auth: MockIssuer, index: number, example: McpDiscoveryCase,
-  id: string, url: string, tools: ToolPolicyDeclaration[], expected: ReadonlySet<string>,
+  id: string, url: string, registered: ToolPolicyDeclaration[], tools: ToolPolicyDeclaration[], expected: ReadonlySet<string>,
   reviewed: ReadonlyMap<string, string>, signal: AbortSignal,
 ) {
   const product = await fixture.create({ issuer: auth.issuer, jwks: auth.jwks }, index, signal);
@@ -74,7 +74,7 @@ async function runCase(
   const permit = await mcpPermit({ id, mcp: url, protocolVersion: MCP_STATELESS_VERSION, tools, scopes: example.scopes });
   if (permit.purpose !== "list") throw Error();
   const names = [...reviewed.keys()].sort();
-  const catalog = mcpListCatalog(id, names);
+  const catalog = mcpListCatalog(id, registered);
   const tokenFor = (selection?: McpListSelection) => {
     const grant = { audience: appAudience(id), listing: permit, selection, scope: example.scopes.join(" "), expiresIn: "60s" };
     return example.principal === "agent" ? auth.agentToken(grant)
@@ -203,7 +203,7 @@ export async function verifyMcpDiscovery(fixture: McpDiscoveryFixture) {
       index = i;
       try {
         const pages = await withinFixture(timeout, signal =>
-          runCase(fixture, auth, i, example, review.app, mcp.url, tools, expected, reviewed, signal));
+          runCase(fixture, auth, i, example, review.app, mcp.url, mcp.tools, tools, expected, reviewed, signal));
         const { expected: _, ...grant } = example;
         observations.push({ ...grant, pages, tools: expected.size, namesDigest: await mcpDigest([...expected].sort()) });
       } catch (err) {

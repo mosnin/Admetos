@@ -11,7 +11,7 @@ import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-digest.js";
 import { McpFixedReadInputs, McpFixedReadProof, mcpReadInputNames } from "./mcp-read-inputs.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION, federatedToolName } from "./mcp.js";
-import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, ReceiptId, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { admitsTool, admitsReadTicket, canonicalJson, isMcpRead, PolicyEffect, ReceiptId, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { canonicalRecord } from "./canonical-record.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
@@ -350,6 +350,54 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   // A prefilter can save SQL work but never grant authority.
   const ids = run ? run.apps.filter(id => !grants || grants.has(id)) : grants ? [...grants.keys()].sort() : undefined;
   const graphTools = off || run ? NO_GRAPH : intersectGraph(boundaries);
+  const singleUse = run ? run.oncePerTool === true : readGrantLimit !== undefined;
+  const project = (preview: boolean) => async (product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string):
+    Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true;
+      changeApproval?: McpChangeApproval; inputLimits?: McpEffectiveInputs } | null> => {
+    if (off || expired() || !available.length) return null;
+    const rules = conditions?.get(product.id);
+    const review = requireChangeReview || !!rules;
+    if ((safety || review) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
+    // Filtering an unscoped product down to its declared subset must
+    // never turn an unsupported installation into an enterprise one.
+    if (review && product.tools.some(t => !t.access)) return null;
+    const ceiling = new Set(product.scopes);
+    const grant = grants?.get(product.id);
+    if (grants && !grant) return null;
+    const scopes = available.filter((s): s is ScopeName =>
+      ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
+    if (!scopes.length) return null;
+    // The same complete installation identity covers the saved tool
+    // list, change rules and sorted positions in an agent read grant.
+    if (run && (principal !== "agent" || !run.binding(product.id))) return null;
+    if (grant || rules || run) {
+      const binding = await mcpBinding(product);
+      if (expired() || (grant && grant.binding !== binding) || (run && run.binding(product.id) !== binding) ||
+          (rules && (rules.binding !== binding || !validMcpInputLimits(product.tools, rules.sources)))) return null;
+    }
+    const selected = run?.select(product);
+    if (run && !selected) return null;
+    const tools = product.tools.filter(t => (!selected || selected.has(t)) && (!grant || grant.tools.has(t.name)) &&
+      admitsTool(t, scopes, principal, role) &&
+      (!t.readTicket || (product.protocolVersion === MCP_STATELESS_VERSION && !!t.access && isMcpRead(t) &&
+        (preview || admitsReadTicket(t.readTicket, singleUse, !!fixedInputs)))) &&
+      (!review || reviewEligible(t)) && !rules?.blocked.has(t.name) &&
+      (!safety || (isMcpRead(t) && !!t.access?.scopes.length && t.access.scopes.every(isMcpReadScope) &&
+        (safety !== "basic" || t.access.scopes.every(s => MCP_PILOT_READ_SCOPES.includes(s))))) &&
+      (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
+    if (!run && !grant && !rules && !safety && !review && !managed && expiresAt === undefined && tools.length === product.tools.length) {
+      return { scopes, tools };
+    }
+    if (!tools.length) return null;
+    if (!run && !safety && !review) return { scopes, tools, restricted: true as const };
+    // The legacy path above cannot apply. A restricted listing and
+    // every action must carry a permit. Drop even unrelated read scopes.
+    const needed = new Set(tools.flatMap(t => t.access!.scopes));
+    const inputLimits = rules && mcpVisibleInputLimits(rules, tools);
+    return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const,
+      ...(review && { requireChangeReview: true as const }), ...(changeApproval && { changeApproval }),
+      ...(inputLimits && { inputLimits }) };
+  };
   return {
     safety,
     changeApproval,
@@ -372,51 +420,10 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     get graphTools() { return expired() ? NO_GRAPH : graphTools; },
     /** Pass the full installed product and the intersection of installation,
      * agent and caller scopes. The result is a ceiling for both exchange and discovery. */
-    async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string):
-      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true;
-        changeApproval?: McpChangeApproval; inputLimits?: McpEffectiveInputs } | null> {
-      if (off || expired() || !available.length) return null;
-      const rules = conditions?.get(product.id);
-      const review = requireChangeReview || !!rules;
-      if ((safety || review) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
-      // Filtering an unscoped product down to its declared subset must
-      // never turn an unsupported installation into an enterprise one.
-      if (review && product.tools.some(t => !t.access)) return null;
-      const ceiling = new Set(product.scopes);
-      const grant = grants?.get(product.id);
-      if (grants && !grant) return null;
-      const scopes = available.filter((s): s is ScopeName =>
-        ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
-      if (!scopes.length) return null;
-      // The same complete installation identity covers the saved tool
-      // list, change rules and sorted positions in an agent read grant.
-      if (run && (principal !== "agent" || !run.binding(product.id))) return null;
-      if (grant || rules || run) {
-        const binding = await mcpBinding(product);
-        if (expired() || (grant && grant.binding !== binding) || (run && run.binding(product.id) !== binding) ||
-            (rules && (rules.binding !== binding || !validMcpInputLimits(product.tools, rules.sources)))) return null;
-      }
-      const selected = run?.select(product);
-      if (run && !selected) return null;
-      const tools = product.tools.filter(t => (!selected || selected.has(t)) && (!grant || grant.tools.has(t.name)) &&
-        admitsTool(t, scopes, principal, role) &&
-        (!review || reviewEligible(t)) && !rules?.blocked.has(t.name) &&
-        (!safety || (isMcpRead(t) && !!t.access?.scopes.length && t.access.scopes.every(isMcpReadScope) &&
-          (safety !== "basic" || t.access.scopes.every(s => MCP_PILOT_READ_SCOPES.includes(s))))) &&
-        (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
-      if (!run && !grant && !rules && !safety && !review && !managed && expiresAt === undefined && tools.length === product.tools.length) {
-        return { scopes, tools };
-      }
-      if (!tools.length) return null;
-      if (!run && !safety && !review) return { scopes, tools, restricted: true as const };
-      // The legacy path above cannot apply. A restricted listing and
-      // every action must carry a permit. Drop even unrelated read scopes.
-      const needed = new Set(tools.flatMap(t => t.access!.scopes));
-      const inputLimits = rules && mcpVisibleInputLimits(rules, tools);
-      return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const,
-        ...(review && { requireChangeReview: true as const }), ...(changeApproval && { changeApproval }),
-        ...(inputLimits && { inputLimits }) };
-    },
+    apply: project(false),
+    /** For the account owner choosing a future credential. Never use
+     * to mint a ticket, discover tools or authorize a request. */
+    choices: project(true),
   };
 }
 export type McpAccess = ReturnType<typeof mcpAccess>;

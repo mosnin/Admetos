@@ -1,10 +1,10 @@
 import {
   MCP_READ_LIST, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SPEND_SCOPES, McpBoundary, Slug, canonicalJson,
   currentMcpProduct, mcpAccess, mcpBinding, mcpReadGroups, mcpReadRow, parseMcpReadList,
-  type McpConnection, type McpReadList, type OrgClaim, type Scope,
+  type McpConnection, type McpFixedReadInputs, type McpReadList, type OrgClaim, type Scope,
 } from "@admetos/contracts";
 import type { Sql } from "./limits.js";
-import { catalogWindow, permitted, productsById } from "./mcp-directory.js";
+import { catalogWindow, permitted, readChoices, productsById } from "./mcp-directory.js";
 import { resolveReadList } from "./mcp-read-list.js";
 
 /** This is a proposal for a new custom connection. Enforce every parent
@@ -22,9 +22,12 @@ export async function readMenu(store: Sql, actor: Candidate, offered: readonly S
   const access = mcpAccess(parents.map(({ requireSelection: _, ...b }) => b), undefined, mode);
   const scopes = offered.filter(s => !MCP_SPEND_SCOPES.includes(s));
   const result = await catalogWindow(store, org.id, access.candidates, after, MCP_READ_LIST_APPS, async products => {
-    const visible = await permitted(products, { kind: "person", org, scopes }, access);
+    const visible = await (via.kind === "key" ? readChoices : permitted)(products, { kind: "person", org, scopes }, access);
     return visible.filter(currentMcpProduct).map(app => ({
-      id: app.id, name: app.name, tools: app.tools.flatMap(t => mcpReadRow(app.id, t, "person") ?? []),
+      id: app.id, name: app.name, tools: app.tools.flatMap(t => {
+        const row = mcpReadRow(app.id, t, "person");
+        return row ? [{ ...row, ...(t.readTicket && { readTicket: t.readTicket }) }] : [];
+      }),
     }));
   }, { maxTools: 1000, reach: { scopes, agent: false } });
   const apps = access.expired ? [] : result.apps.filter(a => a.tools.length);
@@ -42,9 +45,10 @@ export function requestedReads(pasted: string, choices: string[]) {
  * and token exchange. Require every row and precisely its declared scopes. */
 export async function reviewReads(
   store: Sql, actor: Candidate, offered: readonly Scope[], list: McpReadList, readGrantLimit?: number,
+  key?: { fixedReadListDigest: string; expiresAt: number; fixedReadInputs?: McpFixedReadInputs },
 ) {
   const { org, parents, via } = actor;
-  if (list.principal !== "person") return;
+  if (list.principal !== "person" || (key && via.kind !== "key")) return;
   const products = await productsById(store, org.id, mcpReadGroups(list).map(g => g.app));
   const apps = resolveReadList(list, await Promise.all(products.map(async p => ({
     id: p.id, protocolVersion: p.protocolVersion, tools: p.tools, binding: await mcpBinding(p),
@@ -54,7 +58,7 @@ export async function reviewReads(
   const scopes = [...new Set(apps.flatMap(a => a.scopes))].sort();
   if (!scopes.length || scopes.some(s => MCP_SPEND_SCOPES.includes(s))) return;
   const parsed = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps,
-    ...(readGrantLimit !== undefined ? { readGrantLimit } : {}),
+    ...(readGrantLimit !== undefined ? { readGrantLimit } : {}), ...key,
   });
   if (!parsed.success || parsed.data.mode !== "custom") return;
   const access = mcpAccess(parents, parsed.data, via);

@@ -1,3 +1,4 @@
+import type { McpReadTicket } from "@admetos/contracts";
 import { reviewedListingDigest } from "./mcp-review.js";
 import { bindMcpReadCatalog, type McpReadBindings } from "@admetos/sdk/mcp";
 import { selectMcpTools } from "./mcp-adoption.js";
@@ -6,12 +7,12 @@ import { selectMcpTools } from "./mcp-adoption.js";
  * names. Export only the schema listing and review metadata. The separate
  * prepareMcpPilot pass still requires the original, worksheet, independent
  * selection and the listing. No handler, issuer or product ACL is run. */
-export async function buildMcpPilotListing(input: unknown, plan: unknown, bindings: McpReadBindings) {
+export async function buildMcpPilotListing(input: unknown, plan: unknown, bindings: McpReadBindings, readTicket?: McpReadTicket) {
   const invalid = () => ({ ok: false as const, problems: [
     "Check the SDK read handlers, their names, declared policy arguments and closed schemas.",
   ] });
   try {
-    const selection = await selectMcpTools(input, plan, Object.keys(bindings));
+    const selection = await selectMcpTools(input, plan, Object.keys(bindings), readTicket);
     if (!selection.ok) return selection;
     const { candidate, selected, deferred, source } = selection;
     const catalog = bindMcpReadCatalog(candidate, bindings);
@@ -19,7 +20,7 @@ export async function buildMcpPilotListing(input: unknown, plan: unknown, bindin
     return {
       ok: true as const, listing: { tools },
       report: {
-        app: catalog.appId, selected, deferred, source, listingDigest: await reviewedListingDigest(tools),
+        app: catalog.appId, selected, deferred, source, ...(readTicket && { readTicket }), listingDigest: await reviewedListingDigest(tools),
         runtimeChecked: false as const, approved: false as const,
       },
     };

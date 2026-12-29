@@ -47,7 +47,7 @@ import {
   mcpIssuedPermit,
   mcpListRequest, mcpChangeListRequest,
   mcpAuthority,
-  mcpListCatalog,
+  mcpListCatalog, type McpListingName,
   MemberRole,
   OrgClaim,
   Slug,
@@ -310,7 +310,7 @@ export function consentScopes(value: unknown): string[] {
 
 // A name vector can recur only when the declaration reader has the
 // exact same immutable, validated registration. No grant is cached.
-const listingCatalogs = new WeakMap<readonly string[], ReturnType<typeof mcpListCatalog>>();
+const listingCatalogs = new WeakMap<readonly McpListingName[], ReturnType<typeof mcpListCatalog>>();
 async function issueListSelection(entry: CatalogEntry, selected: CatalogEntry["tools"]) {
   const names = entry[REGISTERED_NAMES];
   if (!names) throw new Refused("invalid_target", "missing product registration");

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1088);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1105);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -649,13 +649,28 @@ async function review(page, view, full) {
   assert.deepEqual(pilot.value.selected, ["get.note"]);
   assert.deepEqual(pilot.value.deferred, ["create_note"]);
   assert.equal(pilot.name, "notes.pilot.report.json");
+  assert.equal(pilot.value.readTicket, "fixed-single-use");
+  assert.match(await page.textContent("#pilot-ticket-help"), /shared ticket store/);
   assert.equal(pilot.value.approved, false);
   const subset = await read("#review-candidate");
   assert.equal(subset.name, "notes.pilot.candidate.json");
   assert.deepEqual(subset.value.mcp.tools.map(t => t.name), ["get.note"]);
+  assert.equal(subset.value.mcp.tools[0].readTicket, "fixed-single-use");
   const subsetSkill = await prepareSkill(true);
   assert.notEqual(subsetSkill.id, complete.id);
   assert.equal(await page.textContent("#guide-verified"), "");
+  for (const level of ["single-use", "none"]) {
+    await page.selectOption("#pilot-ticket", level);
+    assert.equal(await page.isVisible("#review-exports"), false);
+    assert.equal(await page.inputValue("#guide-expected"), "");
+    await page.click("#pilot-check");
+    await page.waitForSelector("#review-exports");
+    const changed = await read("#review-candidate");
+    assert.equal(changed.value.mcp.tools[0].readTicket, level === "none" ? undefined : level);
+    const status = await read("#review-report");
+    assert.notEqual(status.value.registeredBinding, pilot.value.registeredBinding);
+    assert.notEqual(status.value.definitionDigest, pilot.value.definitionDigest);
+  }
   await page.uncheck("#pilot-options input");
   assert.equal(await page.isVisible("#review-exports"), false);
   assert.equal(await enabled("#pilot-check"), false);
@@ -773,6 +788,7 @@ async function review(page, view, full) {
     await page.click("#review-apply");
   }
   await page.click("#review-pilot summary");
+  assert.equal(await page.inputValue("#pilot-ticket"), "fixed-single-use");
   const options = page.locator("#pilot-options input");
   assert.equal(await options.count(), 2);
   await options.first().check();

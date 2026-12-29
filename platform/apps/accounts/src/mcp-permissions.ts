@@ -57,13 +57,15 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
       const held = scopeCeiling.filter(s => target.kind !== "agent" || app.agentScopes.includes(s));
       const kind = target.kind === "workspace" ? undefined : target.kind === "agent" ? "agent" :
         target.kind === "team" ? "people" : "person";
-      const visible = await parent.apply(app, held, kind, org.role);
+      // OAuth and general keys cannot acquire single-use tickets.
+      const future = target.kind !== "client" && target.kind !== "key";
+      const visible = await (future ? parent.choices : parent.apply)(app, held, kind, org.role);
       if (!visible) return null;
       if (inputsOnly && (!currentMcpProduct(app) ||
           !visible.tools.some(t => t.facts?.some(f => !!mcpLimitFact(t, f.name))))) return null;
       // Keep the full product for the binding, but never reveal tools or
       // scopes removed by a parent. Preview uses the authorization evaluator.
-      const project = (access: McpAccess) => access.apply(app, visible.scopes, kind, org.role);
+      const project = (access: McpAccess) => (future ? access.choices : access.apply)(app, visible.scopes, kind, org.role);
       return {
         id: app.id, name: app.name, protocolVersion: app.protocolVersion, binding: await mcpBinding(app),
         ...(inputsOnly && { endpoint: app.mcp }), scopes: visible.scopes, tools: visible.tools, project,

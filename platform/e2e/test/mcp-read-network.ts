@@ -38,7 +38,6 @@ export async function createReadNetwork() {
     let issued = false;
     async function add(catalog: McpCatalog, service: { fetch(req: Request): Promise<Response> }) {
       const { appId: app, mcp: { url, tools } } = catalog;
-      const declared = tools.map(t => t.name);
       if (issued || !tools.every(isMcpPilotRead) || services[mcpServiceRoute(app, url).binding]) {
         throw Error("Use separate local read products before issuing a key");
       }
@@ -50,7 +49,7 @@ export async function createReadNetwork() {
       registry = proposal.candidate;
       await register(env, product);
       await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: app }, { headers: env.operator });
-      const selector = mcpListCatalog(app, declared);
+      const selector = mcpListCatalog(app, tools);
       services[mcpServiceRoute(app, url).binding] = { async fetch(req) {
         const response = await service.fetch(req);
         if (req.headers.get("mcp-method") === "tools/list") {
@@ -64,15 +63,17 @@ export async function createReadNetwork() {
       } };
     }
 
-    async function issue(rows: Array<{ name: string; scopes: Scope[] }>) {
+    const route = "/mcp-keys/reads";
+    const propose = (list: string, fields?: { readInputs?: string; readGrantLimit?: string }) =>
+      browser.post(route, { intent: "preview", name: "Fixture", org: "acme", minutes: "15", readList: list, ...fields });
+    async function issue(rows: Array<{ name: string; scopes: Scope[] }>, grant?: { readInputs?: string; readGrantLimit?: string }) {
       if (issued) throw Error("Already issued");
       issued = true;
       const list = formatMcpReadList({ principal: "person", rows });
-      const route = "/mcp-keys/reads";
-      const preview = await browser.post(route, { intent: "preview", name: "Fixture", org: "acme", minutes: "15", readList: list });
+      const preview = await propose(list, grant);
       expect(preview.status).toBe(200);
       const fields = Object.fromEntries([...(await preview.text()).matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
-        .map(m => [m[1]!, m[2]!.replaceAll("&amp;", "&")]));
+        .map(m => [m[1]!, m[2]!.replaceAll("&quot;", '"').replaceAll("&amp;", "&")]));
       expect(fields.readList).toEqual(list);
       const issue = await browser.post(route, { ...fields, confirm: "yes", intent: "issue" });
       expect(issue.status).toBe(200);
@@ -110,6 +111,8 @@ export async function createReadNetwork() {
 
       return {
         list, auth, policy, directories, replica,
+        used: () => (env.sqlite.prepare("select readGrantsUsed as used from mcpAccessKey where id=?")
+          .get(fields.id!) as { used: number }).used,
         get redemptions() { return redemptions; },
         get exchanges() { return exchanges; },
         async revoke() {
@@ -118,7 +121,7 @@ export async function createReadNetwork() {
         },
       };
     }
-    return { identity, calls, listings, add, issue, close: () => env.sqlite.close() };
+    return { identity, calls, listings, add, propose, issue, close: () => env.sqlite.close() };
   } catch (error) {
     env.sqlite.close();
     throw error;

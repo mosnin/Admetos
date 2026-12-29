@@ -150,6 +150,16 @@ class Preflight(unittest.TestCase):
         self.policy.write_text(json.dumps(policy))
         result = self.check(True)
         self.assertTrue(any("additional product" in review for review in result["manualReview"]))
+        for value in ["single-use", "fixed-single-use", "other", True, None, {}]:
+            tool = policy["products"][-1]["tools"][0]
+            tool["readTicket"] = value
+            self.policy.write_text(json.dumps(policy))
+            valid = value in ("single-use", "fixed-single-use")
+            report = self.check(valid)
+            if valid:
+                self.assertTrue(any("shared redemption store" in line for line in report["manualReview"]))
+        del tool["readTicket"]
+        self.policy.write_text(json.dumps(policy))
         extra.write_text(extra.read_text().replace("notes-svc", "wrong-worker"))
         self.check(False)
 

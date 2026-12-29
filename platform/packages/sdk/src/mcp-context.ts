@@ -1,6 +1,6 @@
 import {
   IDEMPOTENCY_META, IF_MATCH_META, MCP_IDEMPOTENCY_KEY, RECEIPT_ID_HEADER, ReceiptId,
-  MCP_TOOL_SCOPES_META, mcpScopesMatch, admitsTool, mcpDefinitionDigest, mcpCallDigest, mcpDigest, mcpOperationId, strongEtag,
+  MCP_TOOL_SCOPES_META, mcpScopesMatch, admitsTool, admitsReadTicket, mcpReadRow, mcpDefinitionDigest, mcpCallDigest, mcpDigest, mcpOperationId, strongEtag,
   MCP_COMMAND_STATUS, McpCommandEvidence, McpStatusParams, mcpOperationFromReference, mcpStatusDigest,
   mcpListCatalog, type McpListSelection, type McpPermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
@@ -95,7 +95,10 @@ async function matchesDefinition(inspect: Inspect, name: string, definition: str
  * For newly built products use createMcpProduct instead. */
 export function productAdapter(app: string, tools: readonly ToolPolicyDeclaration[], conditional = false) {
   const declarations = new Map(tools.map(tool => [tool.name, tool]));
-  const catalog = mcpListCatalog(app, [...declarations.keys()]);
+  const ticketed = tools.some(t => t.readTicket);
+  if (ticketed && tools.some(t => t.readTicket && (!t.access?.principals.length ||
+      t.access.principals.some(p => !mcpReadRow(app, t, p))))) throw Error("Invalid read ticket declaration");
+  const catalog = mcpListCatalog(app, tools);
   if (!tools.length || declarations.size !== tools.length || tools.some(t => !t.access)) throw Error("Incomplete MCP declarations");
   return {
     name: "admetos-" + app,
@@ -112,6 +115,9 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
         };
       }
       const authority = verified.get(request);
+      if (ticketed && !authority && (msg.method === "tools/list" || msg.method === "tools/call")) {
+        return { jsonrpc: "2.0", id: msg.id, error: { code: -32001, message: "Gateway delegation required" } };
+      }
       if (authority && msg.method === "tools/list") {
         // A provider may dynamically shorten a listing. Intersect it with
         // the issuer's exact name selection, live role and scopes.
@@ -152,6 +158,9 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
         return refuse("The product does not accept this delegation. Nothing ran.");
       }
       if (tool.effect === "read") {
+        if (!admitsReadTicket(tool.readTicket, !!permit.singleUse, !!permit.fixedInput)) {
+          return refuse("This read requires a stronger grant. Nothing ran.");
+        }
         if (permit.singleUse && !await redeemRead(request, d1McpReadRedemptions(database))) {
           return refuse("Read grant unavailable. Do not repeat this request.");
         }

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { AgentTokenClaims, AGENT_AUTHORITY_APP, AGENT_TOKEN_TTL_SECONDS } from "./tokens.js";
 import { MCP_STATELESS_VERSION, federatedToolName } from "./mcp.js";
 import { Slug } from "./ids.js";
-import { Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { admitsReadTicket, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { mcpBinding, type McpProduct } from "./mcp-access.js";
 import { mcpDigest } from "./mcp-digest.js";
 import {
@@ -111,7 +111,8 @@ export async function bindMcpAgentReads(text: string, products: readonly McpProd
       const name = federatedToolName(app.id, tool.name);
       if (!requested.has(name)) continue;
       const row = mcpReadRow(app.id, tool, "agent");
-      if (!row || row.scopes.join(" ") !== requested.get(name)) return;
+      if (!row || row.scopes.join(" ") !== requested.get(name) ||
+          !admitsReadTicket(tool.readTicket, oncePerTool === true, !!inputs)) return;
       selected.push(i);
     }
     if (selected.length !== group.tools.length) return;

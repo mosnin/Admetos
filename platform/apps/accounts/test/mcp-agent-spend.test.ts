@@ -17,8 +17,8 @@ const list = "admetos.read-list/v1 agent\nnotes_detail context:read\nnotes_summa
 const args = { query: "private-search" };
 const readInputs = JSON.stringify({ notes_detail: args, notes_summary: {} });
 
-async function fixture() {
-  const w = await world();
+async function fixture(ticketed = false) {
+  const w = await world(ticketed);
   const { mint, catalog, exchange, env, gateway, acme, privateRequest } = w;
   const db = env.sqlite;
   const nonce = crypto.randomUUID();
@@ -212,4 +212,18 @@ it("keeps live masks monotone and limits both cleanup paths to safe expired rows
   const fresh = "a".repeat(64);
   db.prepare("insert into mcpAgentReadUse values (?,?,1)").run(fresh, clock + 40);
   expect(used()).toEqual([{ runRef: fresh, expiresAt: clock + 40, spent: 1 }]);
+});
+
+it("requires a ticket per name for protected products even without a workspace or agent requirement", async () => {
+  const { fields, mint, used, notes, slots, token, use } = await fixture(true);
+  expect((await mint()).status).toBe(400);
+  expect((await mint({ admetos_reads: fields.admetos_reads, admetos_inputs: fields.admetos_inputs })).status).toBe(400);
+  expect(notes.tools.map(t => t.readTicket).sort()).toEqual(["fixed-single-use", "single-use"]);
+  expect(used()).toEqual([]);
+  const result = await slots(token);
+  expect(result).toMatchObject(["detail", "summary"].map(tool => ({
+    admetos_agent_input: "once", admetos_mcp: { singleUse: true, tool, fixedInput: { app: "notes" } },
+  })));
+  expect(used()[0]?.spent).toBe(3);
+  expect((await use()).status).toBe(400);
 });

@@ -469,3 +469,18 @@ describe("first OAuth read selection", () => {
     expect(w.selected()).toEqual([entry]);
   });
 });
+
+it("removes ticketed product reads from OAuth choices, pasted lists and live discovery", async () => {
+  const w = await freshReads(true);
+  const { form, preview, finish } = await w.begin();
+  const menu = await (await w.send(form())).text();
+  expect(menu).not.toContain("ticketed_");
+  expect(menu).toContain("agenda_read_note");
+  for (const index of [0, 1]) {
+    const readList = exactReads.replace("read_note", "ticketed_" + index);
+    expect((await w.send(form("preview", { minutes: "60", readList }))).status).toBe(400);
+  }
+  expect(w.events()).toEqual([]);
+  const ordinary = await finish(await w.send((await preview()).fields));
+  expect(await w.tools(ordinary.access!)).toEqual(["read_note"]);
+});

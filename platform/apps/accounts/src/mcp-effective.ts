@@ -11,7 +11,7 @@ import type { Sql } from "./limits.js";
 import { consentScopes, GATEWAY_GRAPH_SCOPE } from "./mcp.js";
 import { inspectLimits, targetsFor, type LimitIdentity, type LimitSnapshot } from "./mcp-boundaries.js";
 import { permissionTeams } from "./mcp-connections.js";
-import { catalogWindow, permitted } from "./mcp-directory.js";
+import { catalogWindow, permitted, readChoices } from "./mcp-directory.js";
 import { agentState, consentState, liveMembership } from "./mcp-identity.js";
 import { permissionContext } from "./mcp-permissions.js";
 import { registration } from "./mcp-registration.js";
@@ -116,7 +116,7 @@ export async function connectionLimits(
   const productWindow = needsGovern ? { apps: [], next: undefined } : await catalogWindow(
     store, identity.org.id, candidates.candidates, after, MCP_READ_LIST_APPS,
     async products => {
-      const apps = (await permitted(agentReads ? products.filter(currentMcpProduct) : products,
+      const apps = (await (agentReads ? readChoices : permitted)(agentReads ? products.filter(currentMcpProduct) : products,
         { kind: identity.kind, scopes, ...(identity.kind === "person" ? { org: identity.org } : {}) },
         candidates)).filter(currentMcpProduct);
       if (!agentReads) return apps;
@@ -146,7 +146,7 @@ export async function connectionLimits(
       const fields = mcpInputFieldLookup(inputLimits);
       return {
         id, name, requireChangeReview, tools: tools.map(t => ({
-          name: t.name, effect: t.effect, scopes: t.access!.scopes, credential: t.credential, areas: t.areas, irreversible: t.irreversible,
+          name: t.name, effect: t.effect, scopes: t.access!.scopes, readTicket: t.readTicket, credential: t.credential, areas: t.areas, irreversible: t.irreversible,
           restrictedInputs: fields?.(t),
         })),
       };

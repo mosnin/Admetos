@@ -1,5 +1,5 @@
 import {
-  MCP_SCOPES, MCP_STATELESS_VERSION, McpAdoptionPlan, canonicalJson, federatedToolName,
+  MCP_SCOPES, MCP_STATELESS_VERSION, McpReadTicket, McpAdoptionPlan, canonicalJson, federatedToolName,
   ToolPolicyDeclaration, isMcpPilotRead, mcpDigest, nativeMcpName,
 } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
@@ -29,6 +29,7 @@ export async function planMcpAdoption(input: unknown) {
       name: federatedToolName(id, t.name),
       nativeName: nativeMcpName(id, t.name) ?? null,
       effect: t.effect,
+      ...(t.readTicket && { readTicket: t.readTicket }),
       issuesCredential: t.credential === true,
       needsOperationKey: t.effect !== "read",
       access: t.access ?? null,
@@ -71,13 +72,16 @@ export function prepareMcpAdoption(input: unknown, plan: unknown, listing: unkno
 
 /** A separate, explicit action for an unversioned product with no existing
  * access decisions. No fallback to a full release, even on a missing list. */
-export function prepareMcpPilot(input: unknown, plan: unknown, listing: unknown, only: readonly string[]) {
-  return prepare(input, plan, listing, only ?? []);
+export function prepareMcpPilot(input: unknown, plan: unknown, listing: unknown, only: readonly string[], readTicket?: McpReadTicket) {
+  return prepare(input, plan, listing, only ?? [], readTicket);
 }
 
 /** @internal Derive a provisional selection for schema compilation only.
  * Never export that selection from the CLI or the package entry point. */
-export async function selectMcpTools(input: unknown, plan: unknown, names: readonly string[] | null) {
+export async function selectMcpTools(input: unknown, plan: unknown, names: readonly string[] | null, readTicket?: McpReadTicket) {
+  if (readTicket !== undefined && (names === null || !McpReadTicket.safeParse(readTicket).success)) {
+    return problem("Choose a supported read ticket requirement for the pilot.");
+  }
   if (names !== null && (!Array.isArray(names) || !names.length || names.length > 500 ||
       names.some(s => typeof s !== "string") || new Set(names).size !== names.length)) {
     return problem("Choose individual read tools once each for the pilot.");
@@ -103,15 +107,15 @@ export async function selectMcpTools(input: unknown, plan: unknown, names: reado
     if (!record(original) || !entry.access) return problem("Review scopes and principals for " + entry.tool + ".");
     if (only && !pilotRead(entry, original)) return problem(entry.tool + " is outside the read-only pilot rules.");
     selected.push(entry.tool);
-    tools.push({ ...original, access: entry.access });
+    tools.push({ ...original, access: entry.access, ...(readTicket && { readTicket }) });
   }
   if (only && selected.length !== only.size) return problem("Choose exact local tool names from this worksheet.");
   const candidate = { ...input, mcp: { ...input.mcp, protocolVersion: MCP_STATELESS_VERSION, tools } };
   return { ok: true as const, candidate, selected, deferred, source: resumed.plan.source };
 }
 
-async function prepare(input: unknown, plan: unknown, listing: unknown, only: readonly string[] | null) {
-  const selection = await selectMcpTools(input, plan, only);
+async function prepare(input: unknown, plan: unknown, listing: unknown, only: readonly string[] | null, readTicket?: McpReadTicket) {
+  const selection = await selectMcpTools(input, plan, only, readTicket);
   if (!selection.ok) return selection;
   const { candidate, selected, deferred, source } = selection;
   if (listing === undefined) return problem("Supply a combined listing from the candidate product.");
@@ -130,7 +134,7 @@ async function prepare(input: unknown, plan: unknown, listing: unknown, only: re
     app: result.app, toolCount: result.toolCount, listingChecked: result.listingChecked,
     registeredBinding: result.registeredBinding, runtimeChecked: false as const, approved: false as const,
     ...(only ? {
-      mode: "read-pilot" as const, selected, deferred, source,
+      mode: "read-pilot" as const, selected, deferred, source, ...(readTicket && { readTicket }),
       candidateDigest: await mcpDigest(candidate), definitionDigest: await mcpDigest(result.definitions),
     } : {}),
   } };

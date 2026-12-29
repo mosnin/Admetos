@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import {
   MCP_CATALOG_PAGE_BYTES, MCP_CATALOG_PAGE_SIZE, MCP_SCOPES, Slug, mcpBinding, mcpDigest,
-  type McpAccess, type McpChangeApproval, type McpEffectiveInputs, type McpProduct,
+  type McpAccess, type McpListingName, type McpChangeApproval, type McpEffectiveInputs, type McpProduct,
 } from "@admetos/contracts";
 import { INSTALLATION_STATUS, list, reviewedMcp } from "./installations.js";
 import { checkedRegistrations, registrationJoin, type ProductSlot } from "./mcp-product-slots.js";
@@ -17,7 +17,7 @@ export interface InstalledProduct extends McpProduct {
 // Snapshot-only, deliberately absent from JSON and every public directory.
 export const REGISTERED_NAMES = Symbol("mcp-registered-names");
 export interface CatalogEntry extends McpProduct {
-  [REGISTERED_NAMES]?: readonly string[];
+  [REGISTERED_NAMES]?: readonly McpListingName[];
   name: string;
   /** Exact allowlist. Legacy clients without boundary support receive no restricted apps. */
   restricted?: true;
@@ -39,7 +39,7 @@ interface Registration {
 
 const declarations = declarationReader();
 
-function product(row: Registration, registry?: Map<string, readonly string[]>): InstalledProduct | undefined {
+function product(row: Registration, registry?: Map<string, readonly McpListingName[]>): InstalledProduct | undefined {
   if (!row.clientId || row.appId === "admetos") return;
   const app = declarations(row);
   if (!app) return;
@@ -181,17 +181,27 @@ export async function permittedAtSnapshot(
   subject: Subject, access: McpAccess, ids: readonly string[], slots: readonly ProductSlot[] | undefined,
 ) {
   const rows = checkedRegistrations(subject.org.id, ids, slots);
-  const registry = new Map<string, readonly string[]>();
+  const registry = new Map<string, readonly McpListingName[]>();
   const products = rows.map(row => product(row, registry)).filter(p => p !== undefined);
   const entries = await permitted(products, subject, access);
   for (const entry of entries) Object.defineProperty(entry, REGISTERED_NAMES, { value: registry.get(entry.id) });
   return access.expired ? [] : entries;
 }
 
-export async function permitted(products: InstalledProduct[], subject: Pick<Subject, "kind" | "scopes"> & { org?: { role?: string } }, access: McpAccess) {
+type Audience = Pick<Subject, "kind" | "scopes"> & { org?: { role?: string } };
+export function permitted(products: InstalledProduct[], subject: Audience, access: McpAccess) {
+  return projected(products, subject, access.apply);
+}
+
+/** Display candidates for a future key or Govern read. No issuer paths. */
+export function readChoices(products: InstalledProduct[], subject: Audience, access: McpAccess) {
+  return projected(products, subject, access.choices);
+}
+
+async function projected(products: InstalledProduct[], subject: Audience, project: McpAccess["apply"]) {
   const entries = await Promise.all(products.map(async (app): Promise<CatalogEntry | null> => {
     const available = subject.kind === "agent" ? subject.scopes.filter((s) => app.agentScopes.includes(s)) : subject.scopes;
-    const allowed = await access.apply(app, available, subject.kind, subject.org?.role);
+    const allowed = await project(app, available, subject.kind, subject.org?.role);
     return allowed ? { id: app.id, name: app.name, mcp: app.mcp, protocolVersion: app.protocolVersion, ...allowed } : null;
   }));
   return entries.filter((entry): entry is CatalogEntry => !!entry).sort((a, b) => a.id.localeCompare(b.id));

@@ -12,7 +12,7 @@ import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
   mcpPermit, mcpCallDigest, mcpListRequest, mcpChangeListRequest,
   McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
-  isMcpRead, admitsTool, currentMcpProduct, validReviewGrant, type McpBrowseApp,
+  isMcpRead, admitsTool, admitsReadTicket, currentMcpProduct, validReviewGrant, type McpBrowseApp,
   MCP_COMMAND_STATUS,
   MCP_CHANGE_TTL_MS, MCP_CHANGE_VERSION, MCP_CHANGE_RESPONSE_META, mcpChangeResponseId, MCP_DEFINITION_META, McpChangeCheck, McpChangePreview, McpChangeRequest, mcpChangeDeadline,
   McpCommandEvidence,
@@ -783,7 +783,10 @@ export function createGateway(deps: GatewayDeps) {
         // A full issuer grant is already filtered to one subject. Reject
         // an inconsistent envelope before cache lookup or exchange.
         // Reconstructing a smaller one would change its signed binding.
-        if (app.tools?.some(tool => !admitsTool(tool, app.scopes, caller.kind, caller.org.role))) {
+        if (app.tools?.some(tool => !admitsTool(tool, app.scopes, caller.kind, caller.org.role) ||
+            (tool.readTicket && (!isMcpRead(tool) || !currentMcpProduct(app) ||
+              !admitsReadTicket(tool.readTicket, redeemedKeys.get(caller)?.admetos_metered_read === true ||
+                agentRuns.get(caller)?.oncePerTool === true, fixedInputs.has(caller)))))) {
           log({ event: "mcp.inconsistent_grant", app: app.id });
           continue;
         }

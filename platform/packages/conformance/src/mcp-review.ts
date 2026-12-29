@@ -129,7 +129,8 @@ async function review(input: unknown, options: ReviewOptions) {
       if (!problems.length) {
         for (const { name, wire } of candidates.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
           const digest = await mcpDefinitionDigest(wire, varying.has(name));
-          definitions.push({ name, digest, ...(varying.has(name) ? { providerInput: true as const } : {}) });
+          const { readTicket } = tools.get(name)!;
+          definitions.push({ name, digest, ...(readTicket && { readTicket }), ...(varying.has(name) ? { providerInput: true as const } : {}) });
         }
       }
     }

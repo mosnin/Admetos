@@ -693,6 +693,8 @@ installLogSink(sink); // tests read sink.records
 
 ### Single-use product reads
 
+For individual stateless reads, declare `readTicket: "single-use"` or `readTicket: "fixed-single-use"` in the tool policy or selected manifest. The latter checks both the original argument approval and a fresh single-use grant. Either setting requires durable `redemptions` at startup and excludes ordinary OAuth credentials. A Govern run needs `oncePerTool: true` and fixed arguments. The product, operator registry and issuer must agree on the entire registration. Follow the [rollout procedure](../../docs/specs/mcp-product-guide.md#require-read-tickets) before enabling a route.
+
 A key with a lifetime grant limit produces signed read credentials with `singleUse: true`. Set `redemptions` on `createMcpProduct` or `createMcpReadAdapter(...).open` before accepting these credentials. The six platform adapters using `productAdapter` use their private D1 database automatically after migration. No store is touched on ordinary reads or listings.
 
 Import `d1McpReadRedemptions`, `sqliteMcpReadRedemptions` or `postgresMcpReadRedemptions` from `@admetos/sdk/mcp`. Use `MCP_READ_REDEMPTIONS_SQL` for SQLite or D1 and `MCP_POSTGRES_READ_REDEMPTIONS_SQL` for PostgreSQL. Apply the latter after any command migration. The CLI store starter also includes an internal Convex mutation. Node SQLite needs transaction state on a dedicated writable connection. Keep all business queries and ACLs independent.

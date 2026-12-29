@@ -2,12 +2,13 @@ import { z } from "zod";
 import { Slug } from "./ids.js";
 import { McpDestination } from "./mcp.js";
 import { mcpDigest } from "./mcp-access.js";
-import { ToolName } from "./policy.js";
+import { McpReadTicket, ToolName } from "./policy.js";
 
 /** A second, operator-owned ceiling on metadata delivered to agents.
  * This is a comparison with a reviewed artifact. It grants no authority. */
 export const McpToolDefinition = z.strictObject({
   name: ToolName,
+  readTicket: McpReadTicket.optional(),
   digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
   // Opt-in per local name. The provider owns just the input schema.
   providerInput: z.literal(true).optional(),

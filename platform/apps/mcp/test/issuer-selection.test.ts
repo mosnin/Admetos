@@ -118,3 +118,22 @@ it("matches all six-bit declaration and returned selection pairs by exact name, 
   await expect(checkListing(id, url, sorted, { ...view, extension: true })).rejects.toThrow();
   if (process.env.MCP_EVIDENCE === "1") console.log("MCP_SELECTED_DISCOVERY " + JSON.stringify({ width: sorted.length, rows }));
 });
+
+it("binds product ticket requirements even on excluded tools in a partial listing", async () => {
+  const app = "notes", url = "https://notes.example.org/tools";
+  const registered = (level: number) => [
+    { name: "summary", digest: "sha256:" + "a".repeat(64) },
+    { name: "detail", digest: "sha256:" + "b".repeat(64),
+      ...(level && { readTicket: level === 1 ? "single-use" as const : "fixed-single-use" as const }) },
+  ];
+  const names = ["summary"];
+  for (const operator of [0, 1, 2]) {
+    const { checkListing } = compileDefinitions({
+      format: "admetos.mcp-definitions/v2", products: [{ app, url, transport: "service", tools: registered(operator) }],
+    });
+    for (const issuer of [0, 1, 2]) {
+      const view = await mcpListCatalog(app, registered(issuer).reverse()).issue(names);
+      expect(await checkListing(app, url, names, view).then(() => true, () => false)).toBe(operator === issuer);
+    }
+  }
+});

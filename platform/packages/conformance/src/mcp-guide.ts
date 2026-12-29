@@ -22,6 +22,7 @@ const columns = [
 export function guideTool(app: string, t: ToolPolicyDeclaration) {
   const access = t.access!;
   const notes = [...(t.areas ?? []), ...(t.irreversible ? ["irreversible"] : []), ...(t.credential ? ["issues a credential"] : []),
+    ...(t.readTicket ? [t.readTicket === "single-use" ? "single-use ticket" : "single-use ticket with exact arguments"] : []),
     ...(t.compensation === "manual" ? ["manual undo"] : typeof t.compensation === "object" ? ["inverse"] : [])];
   const actors = access.principals.map(p => p === "person" && access.personRoles
     ? "person (" + access.personRoles.join(" or ") + ")" : p);

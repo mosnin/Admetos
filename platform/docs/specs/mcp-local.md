@@ -108,3 +108,11 @@ Run `pnpm mcp:verify:adapters` from `platform` under Node 22.13 or newer. To exe
 - Rotate the fixture order to exercise the survivor's withdrawal too. The harness deliberately repeats stale requests to exercise server enforcement. Production agents must stop and discard a failed review.
 
 Check the [expected counts and limits](../testing/mcp-evidence.md#adapter-withdrawal). Continue to require product isolation, live authorization evidence and owner approval separately. See [D530–D543](../adr/0163-mcp-local-reads.md) and [D544–D550](../adr/0164-mcp-read-selection.md).
+
+## Test ticketed adapters
+
+For products requiring exact arguments and a single-use ticket, supply 2–12 factories to [`exerciseMcpTicketAdapters`](../../e2e/test/mcp-ticket-fixture.ts). The [example](../../e2e/test/mcp-adapters.test.ts) runs alongside the ordinary adapters. Use Node 22.24 or a compatible newer release with `node:sqlite` transaction state available.
+
+Each factory takes a test network identity and a redemption adapter. Pass both the public keys and the supplied `redemptions` into a new service with one person read declared `readTicket: "fixed-single-use"`. Return a fresh ACL fixture with the same query counter and withdrawal hook as above. A factory can be called several times for the same product. Its local fixture must begin authorized every time. A fresh link alone must never allow a spent ticket. Use synthetic arguments that fit the exact-input format and round-trip through Accounts.
+
+The harness signs local requests, runs two services against separate connections to one SQLite file per product, waits for both ACL checks, then exercises success, a lost commit acknowledgment, and withdrawal inside a query. A new service with a new handle repeats each request. Those repeats belong **only in this disposable test**. Do not replay real traffic. Run provider-specific storage and failover checks separately. See [results](../testing/mcp-evidence.md#product-ticket-minimum).

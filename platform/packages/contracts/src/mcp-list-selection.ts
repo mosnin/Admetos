@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-access.js";
-import { ToolName } from "./policy.js";
+import { McpReadTicket, ToolName } from "./policy.js";
 
 /** Additional issuer-signed constraint on a product tools/list token.
  * This claim is issued from the active installation, never accepted as
@@ -41,10 +41,18 @@ export function mcpListSelectionSize(input: unknown) {
   return total;
 }
 
+/** Preserve the existing names-only digest for unguarded products. */
+export type McpListingName = string | { name: string; readTicket?: McpReadTicket };
+
 /** Compile the complete static registration by exact local name. It is
  * independent of any installation, token, scope subset or live ACL. */
-export function mcpListCatalog(app: string, registered: readonly string[]) {
-  const names = [...registered].sort();
+export function mcpListCatalog(app: string, registered: readonly McpListingName[]) {
+  const requirements = new Map<string, McpReadTicket>();
+  const names = registered.map(item => {
+    if (typeof item === "string") return item;
+    if (item.readTicket !== undefined) requirements.set(item.name, McpReadTicket.parse(item.readTicket));
+    return item.name;
+  }).sort();
   const count = names.length;
   if (!Slug.safeParse(app).success || app === "admetos" || count < 1 || count > 500 ||
       names.some((n, i) => !ToolName.safeParse(n).success || n === names[i - 1])) {
@@ -55,7 +63,11 @@ export function mcpListCatalog(app: string, registered: readonly string[]) {
   // Keep only a resolved digest for the immutable namespace. Never hold
   // an in-flight Worker request, a selected set or a permissions decision.
   let digest: string | undefined;
-  const catalog = async () => digest ??= await mcpDigest(["admetos.mcp-list/v1", app, names]);
+  // The whole namespace must agree, even for a subset. During a
+  // rolling upgrade an old names-only issuer cannot list the new service.
+  const catalog = async () => digest ??= await mcpDigest(requirements.size ?
+    ["admetos.mcp-list/v2", app, names.map(name => [name, requirements.get(name) ?? null])] :
+    ["admetos.mcp-list/v1", app, names]);
   return {
     async issue(selected: readonly string[]): Promise<McpListSelection> {
       if (!selected.length || selected.length > count) throw Error("Invalid MCP listing selection");

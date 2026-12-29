@@ -12,18 +12,21 @@ const read = { tool: "get_note", arguments: { id: "synthetic-allowed" }, expecte
 const person: McpPilotReadCase = { ...read, principal: "person", role: "member" };
 const agent: McpPilotReadCase = { ...read, principal: "agent" };
 
-function local(mode: "normal" | "ignored" | "all" | "throw" | "initial-refusal" = "normal") {
+function local(mode: "normal" | "ignored" | "all" | "throw" | "initial-refusal" = "normal", readTicket?: "single-use" | "fixed-single-use") {
+  const sample = readTicket ? { ...manifest, mcp: { ...manifest.mcp,
+    tools: manifest.mcp.tools.map(t => ({ ...t, readTicket })) } } : manifest;
   const authorizations: McpPrincipal[] = [];
   const signals: AbortSignal[] = [];
   const execute = vi.fn(async (ctx: McpContext, args: { id: string }) => {
     expect(ctx.principal.org.id).toBe(TEST_ORG.id);
     expect(ctx.operation).toBeUndefined();
-    expect(ctx.receipt).toBeUndefined();
+    if (readTicket) expect(ctx.receipt).toBeTruthy();
+    else expect(ctx.receipt).toBeUndefined();
     expect(ctx.principal.scopes).toEqual(["context:read"]);
     if (mode === "throw") throw Error("synthetic-error");
     return { title: args.id === "synthetic-allowed" ? "synthetic-private" : "synthetic-other" };
   });
-  const catalog = bindMcpReadCatalog(manifest, { get_note: defineMcpRead({
+  const catalog = bindMcpReadCatalog(sample, { get_note: defineMcpRead({
     description: "Fetch a visible note.", input: z.strictObject({ id: z.string().min(1) }),
     output: z.strictObject({ title: z.string() }), etag: () => '"fixture-v1"', execute,
   }) });
@@ -44,7 +47,7 @@ function local(mode: "normal" | "ignored" | "all" | "throw" | "initial-refusal" 
     };
   });
   const listing = { tools: catalog.tools.map(t => t.wire) };
-  const fixture = { manifest, listing, create, cases: [person, agent] } satisfies McpPilotReadFixture;
+  const fixture = { manifest: sample, listing, create, cases: [person, agent] } satisfies McpPilotReadFixture;
   return { fixture, catalog, create, execute, revoke, authorizations, signals };
 }
 
@@ -149,4 +152,21 @@ describe("signed read-only pilot execution", () => {
     expect(signals[0]?.aborted).toBe(true);
     expect(authorizations).toHaveLength(2);
   });
+});
+
+it.each(["single-use", "fixed-single-use"] as const)("verifies %s read tickets for both principals without re-execution", async readTicket => {
+  const { fixture, execute, authorizations } = local("normal", readTicket);
+  const exact = readTicket === "fixed-single-use";
+  const report = await verifyMcpPilotReads(fixture);
+  expect(report).toMatchObject({
+    ok: true, executions: 2, denials: exact ? 11 : 9, approved: false,
+    observations: [
+      { principal: "person", readTicket, replayRejected: true, weakerRejected: exact ? 3 : 1 },
+      { principal: "agent", readTicket, replayRejected: true, weakerRejected: 2 },
+    ],
+  });
+  expect(execute).toHaveBeenCalledTimes(2);
+  // The replay reaches the ACL. No weaker grant reaches it.
+  expect(authorizations).toHaveLength(8);
+  expect(JSON.stringify(report)).not.toMatch(/synthetic|Bearer|arguments|tokenId|receipt/);
 });

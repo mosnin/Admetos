@@ -1871,3 +1871,28 @@ A second replay changed any subset of fourteen fields or conditions. Of 16,384 c
 | Workspace missing an app, matching version, tool or scope | 15 |
 
 Local CLI tests exercised links, argument errors, credential changes underneath disabled selections and output privacy. [Browser checks](../../integrations/mcp/test/console.test.mjs) ran offline at 390 and 1,440 px in both themes, including a change while file reads were pending. An [end-to-end test](../../e2e/test/mcp-agent-reads.test.ts) used Accounts drafts, audit entries, private exports and an actual grant in the local application fixture. After a workspace block, the previous files continued to match and the live tool disappeared. A new workspace receipt no longer matched the old requirement.
+
+## Product ticket minimum
+
+29 December 2026. Run these from `platform` with local test storage only. The protocol and deployment rules are in [the guide](../specs/mcp-product-guide.md#require-read-tickets) and [D1089–D1105](../adr/0201-mcp-product-tickets.md).
+
+```sh
+pnpm mcp:verify:read-tickets
+pnpm mcp:verify:adapters
+pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts test/mcp-consent-reads.test.ts test/mcp-agent-spend.test.ts
+pnpm --filter @admetos/sdk exec vitest run test/mcp-read-tickets.test.ts
+pnpm --filter @admetos/mcp exec vitest run test/issuer-selection.test.ts
+pnpm --filter @admetos/conformance exec vitest run test/mcp-pilot.test.ts test/mcp-reads.test.ts
+```
+
+The [contract grid](../../packages/contracts/test/mcp-read-tickets.test.ts) varies the installed and current declaration (three levels each), eleven connection profiles and 128 combinations of parent tools, binding, individual selection requirement, pause, person role, scope and a second ceiling. The first bit denotes the guarded read and the second its ordinary neighbor. Each hexadecimal digit records the two-bit live result plus four times the two-bit future choice. There were 12,672 rows, 592 individual live tool admissions and 488 additional eligible choices removed for insufficient credentials. The SHA-256 of the canonical JSON string of digits was `d5961c500c137f5824d83f0491e166d7a9d39f79f3959f36eacc271bb8fb94d2`. An independent set-intersection model reproduced the counts and digest. All 81 possible four-tool policies had distinct listing identities, stable under reversal of declaration order. These finite checks do not establish arbitrary program correctness.
+
+The [replica exercise](../../e2e/test/mcp-ticket-fixture.ts) uses a local issuer and two gateway instances. Each ticket faces two separately opened product instances on a shared SQLite file. Both reach the storage boundary before either can commit. A third fresh instance attempts the original request with a new connection and a current local permission.
+
+| Products | Changed inputs refused before policy | Issued | Competing claims | Results delivered | Lost acknowledgments | Withdrawals in query | Fresh-handle denials |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 2 | 6 | 12 | 2 | 2 | 2 | 6 |
+| 4 | 4 | 12 | 24 | 4 | 4 | 4 | 12 |
+| 12 | 12 | 36 | 72 | 12 | 12 | 12 | 36 |
+
+All keys refused a subsequent request with HTTP 401 after exhaustion. The test also refused three weaker key proposals and an invalid input name before dispatch. Each issued ticket produced one committed row. Query entry counts were twice the product count, since delivery and late withdrawal reach the query while a lost acknowledgment does not. This uses independent connections in the same local process. Validate production failover, replica consistency, permissions, alarms and disaster recovery with the actual provider.

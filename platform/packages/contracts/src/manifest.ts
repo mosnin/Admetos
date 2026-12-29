@@ -4,6 +4,7 @@ import { PERSON_SCOPES, Scope } from "./scopes.js";
 import { EVENT_TYPE_PATTERN, TypeFilter, matchesFilter } from "./events.js";
 import { QUIET_TYPE, QuietWatch } from "./quiet.js";
 import { McpDestination, MCP_GATEWAY_APP, MCP_STATELESS_VERSION } from "./mcp.js";
+import { mcpReadRow } from "./mcp-read-list.js";
 import { BILLING_APP } from "./billing.js";
 import { CARDS_APP } from "./cards.js";
 import { AGENT_LAYER_APP } from "./agents.js";
@@ -210,8 +211,15 @@ export function manifestProblems(m: AppManifest): string[] {
   const toolNames = (m.mcp?.tools ?? []).map((t) => t.name);
   if (new Set(toolNames).size !== toolNames.length) problems.push("mcp.tools: each tool once");
   problems.push(...toolDeclarationProblems(m.mcp?.tools ?? []));
+  if (m.mcp?.tools.some(t => t.readTicket) &&
+      (m.mcp.protocolVersion !== MCP_STATELESS_VERSION || m.mcp.tools.some(t => !t.access))) {
+    problems.push("mcp.tools: read tickets require a stateless product with access on every tool");
+  }
   for (const t of m.mcp?.tools ?? []) {
     if (!t.access) continue;
+    if (t.readTicket && t.access.principals.some(p => !mcpReadRow(m.id, t, p))) {
+      problems.push(`mcp.tools.${t.name}.readTicket: use a name and scopes eligible for selected reads`);
+    }
     if (!t.access.principals.length) problems.push(`mcp.tools.${t.name}: provide a principal`);
     for (const scope of t.access.scopes) {
       if ((PERSON_SCOPES as readonly string[]).includes(scope) || !m.auth.scopes.includes(scope)) {

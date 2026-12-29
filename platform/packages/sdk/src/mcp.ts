@@ -9,7 +9,7 @@ import {
   ADMETOS_ISSUER, APP_ROLE, ToolName, nativeMcpName, ETAG_META, IDEMPOTENCY_META, IF_MATCH_META,
   EXCHANGED_TOKEN_TTL_SECONDS, MCP_CALL_TTL_SECONDS, MCP_COMMAND_STATUS, mcpDefinitionDigest,
   MCP_IDEMPOTENCY_KEY, MCP_NATIVE_OPERATION_KEY, mcpOperationId, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION, MCP_SCOPES, MCP_TOOL_SCOPES_META, McpDestination, McpPermit,
-  RECEIPT_ID_HEADER, ReceiptId, Slug, ToolPolicyDeclaration, admitsTool, declaredArguments,
+  RECEIPT_ID_HEADER, ReceiptId, Slug, ToolPolicyDeclaration, admitsTool, admitsReadTicket, declaredArguments, mcpReadRow,
   mcpListCatalog, agentIdFromSubject, isAgentToken, isMcpPilotRead, knownSecrets, mcpDigest, scrubToolOutput, strongEtag, toolDeclarationProblems,
   type OrgClaim, type Scope, type ToolAccess,
 } from "@admetos/contracts";
@@ -175,6 +175,9 @@ export function defineMcpCatalog(appId: string, url: string, definitions: readon
   for (const tool of tools) {
     const { name, access } = tool.declaration;
     if (!tool[compiled] || !nativeMcpName(appId, name) || names.has(name)) throw new Error("Duplicate or nonportable tool name " + name);
+    if (tool.declaration.readTicket && access.principals.some(p => !mcpReadRow(appId, tool.declaration, p))) {
+      throw new Error("A ticketed tool must support selected reads");
+    }
     names.add(name);
     for (const scope of access.scopes) {
       scopes.add(scope);
@@ -273,12 +276,15 @@ export interface McpRequestOptions extends Omit<McpProductOptions, "authorize" |
 /** A fetch handler for the URL in the catalog. Authentication uses the
  * app audience exclusively. Do not mount this handler at the public gateway. */
 export function createMcpProduct(options: McpProductOptions | McpRequestOptions) {
-  const { catalog, commands, jwks, authorize, loadAuthorization: load } = options;
+  const { catalog, commands, jwks, authorize, redemptions, loadAuthorization: load } = options;
   const { appId, tools } = catalog;
   const registry = new Map(tools.map(t => [t.declaration.name, t]));
-  const namespace = mcpListCatalog(appId, [...registry.keys()]);
+  const namespace = mcpListCatalog(appId, tools.map(t => t.declaration));
   if (("authorize" in options) === ("loadAuthorization" in options) || typeof (authorize ?? load) !== "function") {
     throw new Error("Supply exactly one product authorization function");
+  }
+  if (tools.some(t => t.declaration.readTicket) && typeof redemptions?.redeem !== "function") {
+    throw new Error("Read tickets require shared durable redemptions");
   }
   if (!commands && tools.some(t => t.declaration.effect !== "read")) throw new Error("Writes require durable commands");
   const issuer = options.issuer ?? ADMETOS_ISSUER;
@@ -419,6 +425,9 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
         if (permit.purpose !== "call" || permit.tool !== t.declaration.name || permit.effect !== t.declaration.effect) {
           return refuse("The installed and running declarations disagree. Nothing ran.");
         }
+        if (!admitsReadTicket(t.declaration.readTicket, !!permit.singleUse, !!permit.fixedInput)) {
+          return refuse("This read requires a stronger grant. Nothing ran.");
+        }
         if (permit.definition && (t.declaration.credential || permit.definition !== await mcpDefinitionDigest(t.wire))) {
           return refuse("The reviewed tool definition changed. Nothing ran.");
         }
@@ -438,7 +447,7 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
         }
         if (!await allowed({ purpose: "call", tool: t.declaration, args: freeze(args), signal })) return refuse("Access denied. Nothing ran.");
         live();
-        if (permit.singleUse && !await redeemRead(req, options.redemptions)) {
+        if (permit.singleUse && !await redeemRead(req, redemptions)) {
           return refuse("Read grant unavailable. Do not repeat this request.");
         }
         let operation: string | undefined;

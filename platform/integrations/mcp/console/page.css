@@ -237,6 +237,7 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #review-pilot,#review-guide {margin-top:1.25rem; padding-top:.625rem; border-top:1px solid var(--line)}
 #review-work :is(#review-pilot,#review-guide)>summary {font-size:1rem; color:var(--ink); min-height:2.75rem; font-weight:550}
 #pilot-options {max-height:min(20rem,45vh); overflow:auto; padding:.25rem}
+#pilot-selection>label {display:block; margin-top:.75rem}
 #pilot-count {margin-top:.5rem}
 #guide-ready {margin-top:1rem}
 #guide-ready #guide-compare {border-top:1px solid var(--line); margin-top:1rem}

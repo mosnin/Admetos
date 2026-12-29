@@ -17,7 +17,7 @@ const list = "admetos.read-list/v1 person\nagenda_list_items context:read\nnotes
 const input = { name: "File review", org: "acme", minutes: "60", readList: list, intent: "preview" };
 type Form = Record<string, string>;
 
-async function world() {
+async function world(ticketed = false) {
   const env = await setup({ passwordHasher: cheapPasswordHasher, keyRecheck: "compare" });
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const acme = await org(env, "acme");
@@ -25,7 +25,7 @@ async function world() {
     await register(env, {
       ...(manifest({ id, firstParty: true, scopes: ["openid", "org:read", scope, "context:write"] }) as object),
       mcp: { url: "https://" + id + ".example.com/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
-        { name, effect: "read", access: { scopes: [scope], principals: ["person"] } },
+        { name, effect: "read", ...(ticketed && { readTicket: id === "agenda" ? "single-use" : "fixed-single-use" }), access: { scopes: [scope], principals: ["person"] } },
         { name: "other", effect: "read", access: { scopes: [scope], principals: ["person"] } },
         { name: "write", effect: "write", access: { scopes: [scope], principals: ["person"] } },
         { name: "admin", effect: "read", access: { scopes: [scope], principals: ["person"], personRoles: ["owner"] } },
@@ -640,4 +640,33 @@ it("binds the optional limit to preview and rejects ambiguous counts without cre
   expect(w.logs()).toHaveLength(0);
   expect((await browser.post(route, { ...approved, intent: "issue", confirm: "yes" })).status).toBe(200);
   expect((await browser.post(route, { ...input, readGrantLimit: "" })).status).toBe(200);
+});
+
+it("shows product minima and requires a sufficient grant before signing a review", async () => {
+  const { browser, logs, trade, directory } = await world(true);
+  const menu = await (await browser.fetch(route + "?org=acme")).text();
+  expect(menu).toContain("Requires a grant limit and exact arguments");
+  expect(menu).toContain("Requires a grant limit</span>");
+  const limited = { ...input, readGrantLimit: "2", readList: list.split("notes_")[0]! };
+  for (const form of [input, { ...input, readGrantLimit: "2" }, { ...input, readInputs: setupInputs.readInputs },
+    { ...input, readList: limited.readList }]) {
+    expect((await browser.post(route, form)).status).toBe(400);
+  }
+  expect(logs()).toHaveLength(0);
+  for (const form of [limited, setupInputs]) {
+    const review = await browser.post(route, form);
+    expect(review.status).toBe(200);
+    const saved = fields(await review.text());
+    const key = await created(await browser.post(route, { ...saved, intent: "issue", confirm: "yes" }));
+    const token = String((await trade(key)).json.access_token);
+    const { apps } = (await directory(token)).body as { apps: McpDestinationGrant[] };
+    expect(apps.flatMap(app => app.tools?.map(t => t.readTicket))).toEqual(form === limited
+      ? ["single-use"] : ["single-use", "fixed-single-use"]);
+    const current = await browser.fetch("/mcp-permissions/current?org=acme&target=key:" + saved.id);
+    expect(current.status).toBe(200);
+    const page = await current.text();
+    expect(page).toContain("Requires a grant limit");
+    expect(page.includes("Requires a grant limit and exact arguments")).toBe(form !== limited);
+    expect(page).not.toContain(marker);
+  }
 });

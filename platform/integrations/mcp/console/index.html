@@ -355,6 +355,14 @@
               <fieldset id="pilot-selection">
                 <legend>Include in this pilot</legend>
                 <div id="pilot-options"></div>
+                <label>Read ticket requirement
+                  <select class="rounded-control" id="pilot-ticket" autocomplete="off" aria-describedby="pilot-ticket-help">
+                    <option value="fixed-single-use">Single use + exact arguments</option>
+                    <option value="single-use">Single use</option>
+                    <option value="none">No extra requirement</option>
+                  </select>
+                </label>
+                <p id="pilot-ticket-help" class="meta"></p>
               </fieldset>
               <p id="pilot-count" role="status" class="meta"></p>
               <button type="button" id="pilot-check" class="secondary rounded-control">Open pilot listing</button>

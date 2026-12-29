@@ -1,5 +1,5 @@
 import {
-  MCP_STATELESS_VERSION, McpDestination, effectiveTools, prepareMcpBindingTools, type Scope, type ToolPolicyDeclaration,
+  MCP_STATELESS_VERSION, McpDestination, effectiveTools, prepareMcpBindingTools, type McpListingName, type Scope, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { clientAppMetadata } from "./apps.js";
 import { machineScopes, pinned } from "./installations.js";
@@ -12,7 +12,7 @@ type Compiled = {
   mcpProtocolVersion?: typeof MCP_STATELESS_VERSION;
   agentScopes: Scope[];
   tools: ToolPolicyDeclaration[];
-  registeredNames: readonly string[];
+  registeredNames: readonly McpListingName[];
 };
 type Entry = { registration: string; declarations: string; bytes: number; value: Compiled };
 
@@ -63,7 +63,7 @@ export function declarationReader(budget = 1024 * 1024, prepareBindings = true) 
     const value: Compiled = {
       mcpUrl: meta.mcpUrl, mcpProtocolVersion: meta.mcpProtocolVersion,
       agentScopes: machineScopes(meta.agentScopes ?? []), tools: effectiveTools(selected, current),
-      registeredNames: current.map(t => t.name),
+      registeredNames: current.map(t => t.readTicket ? { name: t.name, readTicket: t.readTicket } : t.name),
     };
     if (!matches) return value;
     const registration = JSON.stringify({ admetos: meta });

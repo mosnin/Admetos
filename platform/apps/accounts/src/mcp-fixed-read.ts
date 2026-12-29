@@ -95,7 +95,11 @@ async function prepare(
   const actor = await membership(store, workspace.id, userId, id);
   if (!actor || actor.org.slug !== slug) return;
   const { org, state } = actor;
-  const reviewed = await reviewReads(store, actor, MCP_ACCESS_KEY_SCOPES, list, readGrantLimit);
+  const reviewed = await reviewReads(store, actor, MCP_ACCESS_KEY_SCOPES, list, readGrantLimit, {
+    fixedReadListDigest: await mcpFixedReadListDigest(org.id, userId, id, list),
+    expiresAt: Math.ceil((start + minutes * 60_000) / 1000),
+    ...(fixedReadInputs ? { fixedReadInputs } : {}),
+  });
   if (!reviewed) return;
   const { access, scopes, apps } = reviewed;
 
@@ -105,8 +109,6 @@ async function prepare(
   if (expiresAt <= now + 1000) return;
   const boundary = McpBoundary.parse({
     ...reviewed.boundary, expiresAt: Math.floor(expiresAt / 1000),
-    fixedReadListDigest: await mcpFixedReadListDigest(org.id, userId, id, list),
-    ...(fixedReadInputs ? { fixedReadInputs } : {}),
   });
   const revisions = state.limits.selections.map(r => [r.target!, r.ruleRevision ?? 0] as const)
     .sort(([a], [b]) => lexical(a, b));

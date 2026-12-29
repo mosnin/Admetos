@@ -79,3 +79,31 @@ describe("the product-owned read pilot", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 });
+
+it.each(["single-use", "fixed-single-use"] as const)("stages and checks the signed namespace for %s reads", async ticket => {
+  const draft = await worksheet();
+  const names = ["get.note", "find"];
+  const preview = await buildMcpPilotListing(original, draft, handlers, ticket);
+  if (!preview.ok) throw Error(preview.problems.join());
+  expect(preview.report.readTicket).toBe(ticket);
+  const result = await prepareMcpPilot(original, draft, preview.listing, names, ticket);
+  const plain = await prepareMcpPilot(original, draft, preview.listing, names);
+  if (!result.ok || !plain.ok) throw Error("Missing candidates");
+  expect(result.report).toMatchObject({ readTicket: ticket, approved: false });
+  expect(result.report.definitionDigest).not.toBe(plain.report.definitionDigest);
+  expect(result.report.registeredBinding).not.toBe(plain.report.registeredBinding);
+  const catalog = bindMcpReadCatalog(result.candidate, handlers);
+  expect(catalog.mcp.tools.map(t => t.readTicket)).toEqual([ticket, ticket]);
+  const config = { version: "1", catalog, authorize: () => true };
+  expect(() => createMcpProduct(config)).toThrow(/redemptions/);
+  expect(() => createMcpProduct({ ...config, redemptions: {} as never })).toThrow(/redemptions/);
+  const discovery = await verifyMcpDiscovery({
+    listing: preview.listing, manifest: result.candidate,
+    create: keys => createMcpProduct({ ...keys, ...config, redemptions: { async redeem() { throw Error(); } } }),
+  });
+  expect(discovery).toMatchObject({ ok: true, pairs: 3, tools: 2, approved: false });
+  for (const wrong of [null, "", true, "other"]) {
+    expect(await buildMcpPilotListing(original, draft, handlers, wrong as never)).toMatchObject({ ok: false });
+    expect(await prepareMcpPilot(original, draft, preview.listing, names, wrong as never)).toMatchObject({ ok: false });
+  }
+});

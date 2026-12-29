@@ -4,7 +4,7 @@ import { open, readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
-import { canonicalJson, McpAgentRequirement, McpAgentRule } from "@admetos/contracts";
+import { canonicalJson, McpAgentRequirement, McpAgentRule, McpReadTicket } from "@admetos/contracts";
 import { verifyMcpMandateHistory, type McpMandateHistory } from "./mcp-mandate-history.js";
 import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
@@ -36,7 +36,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
-       admetos-conformance --pilot-mcp <file> --plan <file> --only <name[,name...]> --listing <file> --out <new-file>
+       admetos-conformance --pilot-mcp <file> --plan <file> --only <name[,name...]> [--read-ticket <single-use|fixed-single-use>] --listing <file> --out <new-file>
 
 --plan-mcp-evidence binds a target build to an explicit reviewer policy.
 --check-mcp-evidence requires an independently trusted plan and current
@@ -355,7 +355,8 @@ async function review(args: string[], io: CliIo) {
 async function adoption(args: string[], io: CliIo) {
   const pilot = args[0] === "--pilot-mcp";
   const prepare = pilot || args[0] === "--prepare-mcp";
-  const flags = pilot ? ["--pilot-mcp", "--plan", "--only", "--listing", "--out"] :
+  const guarded = pilot && args[6] === "--read-ticket";
+  const flags = pilot ? ["--pilot-mcp", "--plan", "--only", ...(guarded ? ["--read-ticket"] : []), "--listing", "--out"] :
     prepare ? ["--prepare-mcp", "--plan", "--listing", "--out"] : ["--plan-mcp"];
   if (args.length !== flags.length * 2 || flags.some((key, i) =>
     args[i * 2] !== key || !args[i * 2 + 1] || (key !== "--only" && args[i * 2 + 1]!.startsWith("-")))) {
@@ -371,7 +372,8 @@ async function adoption(args: string[], io: CliIo) {
     }
     const plan = await localJson(args[3]!);
     const listing = await localJson(args.at(-3)!);
-    const result = pilot ? await prepareMcpPilot(input, plan, listing, args[5]!.split(",")) :
+    const result = pilot ? await prepareMcpPilot(input, plan, listing, args[5]!.split(","),
+      guarded ? McpReadTicket.parse(args[7]) : undefined) :
       await prepareMcpAdoption(input, plan, listing);
     if (!result.ok) {
       io.out(JSON.stringify(result, null, 2));

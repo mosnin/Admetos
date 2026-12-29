@@ -74,7 +74,8 @@ def definitions(root: Path) -> dict:
         if not 1 <= len(tools) <= 500:
             raise ValueError("Invalid tool count")
         for tool, item in tools.items():
-            if (set(item) - {"name", "digest", "providerInput"} or
+            if (set(item) - {"name", "digest", "providerInput", "readTicket"} or
+                    ("readTicket" in item and item["readTicket"] not in ("single-use", "fixed-single-use")) or
                     not re.fullmatch(r"[A-Za-z0-9_.-]{1,128}", tool) or
                     not re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"]) or
                     item.get("providerInput", True) is not True):
@@ -191,13 +192,14 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     bindings = unique(gateway["services"], "binding")
     require(set(bindings) == {"MCP_ACCOUNTS", "MCP_EVENTS"} | {routes[name]["binding"] for name in local},
             "unexpected or missing MCP service binding")
-    total_tools = provider_inputs = 0
+    total_tools = provider_inputs = ticketed = 0
     for name, row in routes.items():
         product = deployed.get(name)
         require(product is not None and product["url"] == row["url"], "missing or mismatched tool review")
         if product:
             require(product["transport"] == ("service" if name in local else "public"), "route transport changed")
             total_tools += len(product["tools"])
+            ticketed += sum("readTicket" in t for t in product["tools"])
             provider_inputs += sum(bool(t.get("providerInput")) for t in product["tools"])
             if name in expected:
                 require(unique(product["tools"], "name") == unique(reviewed[name]["tools"], "name"),
@@ -210,6 +212,8 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
                     "binding disagrees with product id")
         else:
             require(set(row) == {"app", "url", "public"} and row.get("public") is True, "unreviewable public route")
+    if ticketed:
+        review.append(f"Verify the signed listing, shared redemption store and failover for {ticketed} ticketed reads.")
     if provider_inputs:
         review.append("Verify each provider-supplied input exception against that product's release.")
     if len(routes) > len(local):

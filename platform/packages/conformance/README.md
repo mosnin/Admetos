@@ -589,6 +589,10 @@ admetos-conformance --compare-mcp-receipts earlier.json --from "$EARLIER_AUDIT_D
 
 ### Test a single-use read store
 
+When staging a strict subset of legacy reads, pass `"fixed-single-use"` as the fourth argument to `buildMcpPilotListing` and the fifth argument to `prepareMcpPilot`. Use the same value in `--pilot-mcp ... --only read_entry --read-ticket fixed-single-use --listing ... --out ...`. The other supported setting is `single-use`. Omitting the argument preserves existing CLI behavior. The report and candidate record the requirement. The gateway needs the regenerated definition row even for a schema-identical change. See [per-read requirements](../../docs/specs/mcp-product-guide.md#require-read-tickets).
+
+For a guarded read, `verifyMcpPilotReads` and `verifyMcpPilotIsolation` check weaker signed credentials and replay against a disposable per-fixture store. The synthetic person uses `admetos-access-key`. The agent uses Govern with the signed once marker. Use the store check below independently and run the [full adapter exercise](../../docs/specs/mcp-local.md#test-ticketed-adapters).
+
 Generate a review directory with `admetos-conformance --init-mcp-store <d1|postgres|convex> --out ./new-store`. For a read-only product using a SQL primary, `redemptions.sql` can be applied alone. The Convex kit includes the internal `redeem` mutation and adapter. Configure the same primary across the deployment.
 
 ```ts

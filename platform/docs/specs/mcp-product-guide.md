@@ -496,6 +496,38 @@ Each `--no-index` comparison exits 1 for a diff. The candidates are ignored by G
 
 After the change is authorized, promote only the reviewed candidates that differ to `integrations/mcp/discovery.lock.json` and `apps/mcp/definitions.json` respectively. Run `pnpm mcp:guides` to update the Worker, inspect the generated JSON, then run `pnpm mcp:clients:test` and `pnpm mcp:check:browser`. Check both surfaces and all selected profiles. Run `pnpm --filter @admetos/e2e exec vitest run test/mcp-discovery.test.ts test/mcp-products.test.ts` and the full release checks. Include the reviewed record with the product change. CI reads the tracked file. It cannot generate or approve the replacement. For a rejected change, set aside the candidate before generating a fresh one. See [the decision](../adr/0096-mcp-listing-record.md) for limits.
 
+### Require read tickets
+
+Choose the minimum separately for each read when authoring a product manifest. Apply it to a stateless product with explicit access for every tool. A protected tool must qualify for an [exact read list](mcp-permissions.md#prepare-a-read-list) for every listed principal. A name that returns a credential, exposes a secret, needs payment or changes state cannot enter this class.
+
+```json
+{
+  "name": "read_entry",
+  "effect": "read",
+  "output": "untrusted",
+  "access": { "principals": ["person", "agent"], "scopes": ["context:read"] },
+  "readTicket": "fixed-single-use"
+}
+```
+
+| Minimum | Personal connection | Govern agent | Service |
+| --- | --- | --- | --- |
+| Omitted | Existing eligibility, including OAuth | Existing eligibility | Required to redeem every marked call |
+| `single-use` | Fixed read key with a lifetime grant limit | Exact inputs with one ticket per tool | Shared store required at startup |
+| `fixed-single-use` | Same, plus the exact approved argument object for each selected read | Same one-ticket rule | Same store, plus exact proof |
+
+The minimum never grants a role or a tool. More restrictive workspace, membership, connection and local controls continue to apply. In the offline console use **App onboarding → Check a read-only pilot → Read ticket requirement**. This choice applies to every selected tool. Changing it invalidates earlier candidate and guide results. The original worksheet stays intact. For a separate CLI pilot use `--only read_entry --read-ticket fixed-single-use --listing ...`. Omitting the flag maintains compatibility with earlier CLI output. Check the exported candidate and report, then reproduce them independently. The same manifest needs to drive the product catalog and registration.
+
+**Rollout order**
+
+1. Test the [shared primary](#single-use-reads), service and owner ACL with disposable data. Run [replica and acknowledgment checks](mcp-local.md#test-ticketed-adapters). Provide a dedicated redemption writer with the minimum required privileges. The domain read connection can remain read-only.
+2. Stage the matching contracts, Accounts, gateway, reviewed definition policy, generated guide and product runtime. Verify the [signed listing](mcp-gateway.md) on a disabled route before enabling production traffic. The v2 namespace covers every registered name and its ticket minimum. Old issuers, consumers and reviewers cannot safely interoperate on that registration. Stop on disagreement even if a listing would omit the changed read.
+3. Reapprove affected installations and fixed selections. An installed minimum continues to restrict a looser registered release. A stricter setting applies immediately. Introducing a ticket rule on the same name as a previously installed action requires fresh review.
+4. Check a new key and, when applicable, a Govern run. The store must be present for `createMcpProduct` and `createMcpReadAdapter(...).open`. The D1 `productAdapter` uses its own database and requires gateway delegation for *all* tool lists and calls on a deployment containing such a rule. Isolate any native routes that have separate authentication. Leave routes disabled until their authorization has been reviewed.
+5. To withdraw access, remove the local grant and revoke the key or agent, then confirm denial. If a primary may have lost committed tickets, stop admission across all replicas. Restore durable state or wait past every potentially live ticket including the clock margin before allowing new requests. Never respond to a mismatch by clearing a requirement or falling back to general access.
+
+The [decision record](../adr/0201-mcp-product-tickets.md) defines the guarantees and their assumptions.
+
 ### Single-use reads
 
 A fixed key with **Lifetime read grants** requires durable replay protection for its signed read actions. Install a product-side store before enrolling that class of key. Listings, ordinary read credentials and command status keep their existing paths. If a product has no store, the SDK refuses the marked read and the consumed grant is lost.
@@ -512,7 +544,7 @@ Use `admetos-conformance --init-mcp-store d1 --out ./stores` with the desired ba
 
 The [SDK implementations](../../packages/sdk/src/mcp-redemptions.ts) and [Python guide](../../integrations/mcp/python/README.md#budgeted-fixed-keys) specify the storage contract. All service instances must share the same authoritative ledger. A transaction that can roll back after the handler runs is unsafe. Keep the application and writer clocks synchronized.
 
-If implementing the protocol separately, require the exact signed `singleUse: true` on the read permit when present. Reject any other value. Bind only to a verified current product request and an access-key person. Derive `ticket = sha256(canonicalJson(["admetos.mcp-read-ticket/v1", iss, appId, jti]))` with the `sha256:` lowercase hex reference form. Use signed `exp` in seconds. Check ticket uniqueness and time atomically at one primary. Acknowledge only the first committed claim. Recheck local expiry and cancellation immediately before entering the read handler. Deny an uncertain outcome. Preserve the ticket even on handler failure. The [invariant](../adr/0175-mcp-redemptions.md#invariant) states the assumptions and the [runbook](../runbooks/mcp.md#single-use-read-rollout) covers mixed versions and primary loss.
+If implementing the protocol separately, require the exact signed `singleUse: true` on the read permit when present. Reject any other value. Require a verified current product request from a key-backed person or a Govern agent with the signed once-per-tool marker and an exact argument proof. Reject malformed or missing marker combinations. Derive `ticket = sha256(canonicalJson(["admetos.mcp-read-ticket/v1", iss, appId, jti]))` with the `sha256:` lowercase hex reference form. Use signed `exp` in seconds. Check ticket uniqueness and time atomically at one primary. Acknowledge only the first committed claim. Recheck local expiry and cancellation immediately before entering the read handler. Deny an uncertain outcome. Preserve the ticket even on handler failure. The [invariant](../adr/0175-mcp-redemptions.md#invariant) states the assumptions and the [runbook](../runbooks/mcp.md#single-use-read-rollout) covers mixed versions and primary loss.
 
 ## Conditional actions
 
