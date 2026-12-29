@@ -42,10 +42,11 @@ async function main() {
   const poggle = process.env.POGGLE_MANIFEST_JSON
     ? require("./verify-poggle.cjs")(process.env.POGGLE_MANIFEST_JSON, process.env.POGGLE_MANIFEST_PIN)
     : null;
-  const health = process.env.POGGLE_HEALTH_BROWSER === "1" ? require("./verify-poggle-health.cjs") : null;
+  const pilot = process.env.POGGLE_STACK_BROWSER === "1" ? require("./verify-poggle-stack.cjs") : null;
+  const health = !pilot && process.env.POGGLE_HEALTH_BROWSER === "1" ? require("./verify-poggle-health.cjs") : null;
   const messages = [];
   let grant = "";
-  const mf = new Miniflare({
+  const options = {
     modules: [
       { type: "ESModule", path: "main.mjs", contents: `
         import accounts from "./accounts.mjs";
@@ -64,7 +65,7 @@ async function main() {
               });
               return result.json();
             }};
-            const POGGLE_METERS = env.TEST_HEALTH && { async overview(...args) {
+            const POGGLE_METERS = env.POGGLE_METERS || env.TEST_HEALTH && { async overview(...args) {
               return (await env.TEST_HEALTH.fetch("https://example.invalid/", {method:"POST", body:JSON.stringify(args)})).json();
             }};
             return accounts.fetch(request, { ...env, EMAIL, POGGLE_METERS, COMPANY_HOME:request.headers.get("x-test-home"), PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
@@ -90,9 +91,11 @@ async function main() {
       OPERATOR_USER_IDS: "",
       MAIL_FROM: "accounts@notify.admetos.si",
     },
-  });
+  };
+  const mf = new Miniflare(pilot ? pilot.stack(options) : options);
+  const accounts = pilot ? "accounts" : undefined;
   try {
-    const db = await mf.getD1Database("DB");
+    const db = await mf.getD1Database("DB", accounts);
     for (const statement of migrations()) await db.prepare(statement).run();
     const jar = new Map();
     async function request(path, form, document) {
@@ -159,7 +162,7 @@ async function main() {
     // Only this isolated database and fake binding participate in enrollment.
     grant = (await db.prepare("SELECT id FROM user WHERE email=?").bind(email).first()).id;
     // The same verified session on the opt-in company build. No external traffic.
-    const library = await mf.getD1Database("POGGLE_CONTEXT");
+    const library = await mf.getD1Database("POGGLE_CONTEXT", accounts);
     const personal = await db.prepare("SELECT id,slug FROM organization WHERE metadata LIKE '%personal%'").first();
     assert(personal);
     for (const sql of [
@@ -167,6 +170,7 @@ async function main() {
       "CREATE TABLE poggle_pages(organization TEXT,subject TEXT,revision TEXT,id TEXT,title TEXT,space TEXT,parent TEXT,version INTEGER,updated TEXT,url TEXT,body TEXT)",
       "CREATE TABLE poggle_checkpoints(organization TEXT,subject TEXT,id TEXT,page TEXT,title TEXT,body TEXT,updated TEXT,PRIMARY KEY(organization,subject,id))"
     ]) await library.prepare(sql).run();
+    if (pilot) await pilot.verify({mf,issuer,jar,personal,db});
     if (health) await health.verify({mf,issuer,jar,personal,db});
     await library.prepare("INSERT INTO poggle_library VALUES(?,?,'test')").bind(personal.id,grant).run();
     await library.prepare("INSERT INTO poggle_pages VALUES(?,?,'test','brief','Example plan','Studio',null,3,?,'','private body')")

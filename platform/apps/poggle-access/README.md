@@ -1,6 +1,6 @@
 # Poggle access
 
-This is an Admetos service binding. Only the Poggle platform Worker is a caller. The default fetch handler always responds with HTTP 404. Keep workers.dev, preview URLs and invocation logging disabled.
+This is an Admetos service binding. The Poggle platform uses PoggleAccess. Admetos Accounts uses only the separate PoggleMeters entrypoint. The default fetch handler always responds with HTTP 404. Keep workers.dev, preview URLs and invocation logging disabled.
 
 ## Responsibilities
 
