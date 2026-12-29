@@ -24,7 +24,7 @@ import { memoryPolicy } from "@admetos/mcp/src/policy.js";
  */
 
 /** Where the ChatGPT profile's client ID metadata document lives; Accounts reads it through its guarded fetch. */
-const CIMD_URL = "https://chatgpt.com/oauth/admetos-conformance/client.json";
+const CIMD_URL = "https://chatgpt.com/oauth/client.json";
 
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -37,7 +37,15 @@ async function world() {
         cimdReads.push(String(input));
         if (String(input) !== CIMD_URL) throw new TypeError(`no route to ${String(input)}`);
         const p = CLIENT_PROFILES["chatgpt-cimd"];
-        return Response.json({ client_id: CIMD_URL, client_name: "ChatGPT", redirect_uris: [p.redirectUri], token_endpoint_auth_method: "none" }, { headers: { etag: '"1"' } });
+        return Response.json({
+          client_id: CIMD_URL, client_name: "ChatGPT", redirect_uris: [p.redirectUri],
+          token_endpoint_auth_method: "private_key_jwt",
+          token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+          response_types: ["code"],
+          grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+          token_endpoint_auth_signing_alg: "RS256",
+          jwks_uri: "https://chatgpt.com/oauth/jwks.json",
+        }, { headers: { etag: '"1"' } });
       }) as typeof fetch,
     },
   });

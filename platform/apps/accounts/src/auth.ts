@@ -754,6 +754,10 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           },
         ],
         advertisedMetadata: {
+          // Reflect Accounts registrations. Advertising the provider's optional
+          // private_key_jwt here would ask a dual-mode MCP client to send a
+          // signed assertion even though CIMD registers only public clients.
+          token_endpoint_auth_methods_supported: ["none", "client_secret_basic", "client_secret_post"],
           claims_supported: ["sub", "iss", "aud", "exp", "iat", "sid", "scope", "azp", "nonce", "email", "email_verified", "name", "picture", "org", "app", "agent"],
         },
       })),

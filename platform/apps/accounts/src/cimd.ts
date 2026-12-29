@@ -106,7 +106,22 @@ export function metadataFromDocument(raw: unknown, clientId: string): Record<str
   if (doc.client_id !== clientId) return "the client metadata document's client_id is not the URL it was read from";
   for (const field of Object.keys(doc)) if (isForbiddenCimdClientMetadataField(field)) return `the client metadata document may not set ${field}`;
   const method = doc.token_endpoint_auth_method;
-  if (method !== undefined && method !== "none") return "a client metadata document's client is public: token_endpoint_auth_method must be none";
+  // A document can offer several methods and keep its legacy preference
+  // for older servers. Accounts accepts only the public PKCE flow. Never
+  // fall back to that preference when an explicit list excludes it.
+  const offered = doc.token_endpoint_auth_methods_supported;
+  const methods = offered === undefined ? [method === undefined ? "none" : method] : offered;
+  const list = (v: unknown): v is string[] =>
+    Array.isArray(v) && v.every((s) => typeof s === "string" && s.trim() === s && s.length > 0);
+  if (!list(methods) || !methods.includes("none") || methods.some((m) => m.startsWith("client_secret")) ||
+      (method !== undefined && (typeof method !== "string" || !methods.includes(method)))) {
+    return "the document must offer none for a public PKCE client and cannot use a shared secret";
+  }
+  const grants = doc.grant_types === undefined ? ["authorization_code"] : doc.grant_types;
+  const responses = doc.response_types === undefined ? ["code"] : doc.response_types;
+  if (!list(grants) || !grants.includes("authorization_code") || !list(responses) || !responses.includes("code")) {
+    return "the document must support the authorization code flow";
+  }
   const uris = doc.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every((u) => typeof u === "string" && u.length <= 2048)) {
     return "redirect_uris must list 1 to 10 URIs";
@@ -117,7 +132,7 @@ export function metadataFromDocument(raw: unknown, clientId: string): Record<str
     client_name: name || new URL(clientId).hostname,
     redirect_uris: uris,
     token_endpoint_auth_method: "none",
-    grant_types: ["authorization_code", "refresh_token"],
+    grant_types: grants.includes("refresh_token") ? ["authorization_code", "refresh_token"] : ["authorization_code"],
     response_types: ["code"],
   };
 }

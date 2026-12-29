@@ -24,6 +24,12 @@ The manifest side is not repeated here. The conformance kit already holds a prod
 
 The conformance kit replays what each major client does when a person adds an endpoint as a remote connector (ADR 0058): Claude, Claude Code, ChatGPT (on its stable callback, on its per-connector callback, and naming itself by a client ID metadata document), Grok (a pasted `Authorization` value: `token(profile)` returns `Bearer <token>` for it), a browser client and a client of the handshake-free revision, one rule each (`clients.claude` and the rest, `CLIENT_PROFILE_RULES`), with the adapter `mcpEndpoint`. A product whose endpoint people connect to directly supplies it; one reached only through the gateway names `CLIENT_PROFILE_RULES` not applicable. `checkMcpClient(profile, endpoint)` runs one profile in a test of its own. The gateway's own matrix, against the real Accounts and gateway with registration, PKCE and the consent page in the loop, is `platform/e2e/test/mcp-clients.test.ts`; there Grok uses an MCP access key minted on the console (ADR 0059).
 
+### Verify ChatGPT client registration
+
+The [OpenAI authentication guide](https://developers.openai.com/plugins/build/auth) describes how to negotiate methods with a client ID metadata document. The [ChatGPT document](https://chatgpt.com/oauth/client.json) lists both `none` and `private_key_jwt`. The older single field prefers `private_key_jwt`. Accounts advertises the methods its registrations use. First-party web applications still use client secrets. For this public client Accounts supports `none` with PKCE. It accepts a list containing `none`, rejects malformed or incompatible lists and consults the old field only when there is no list. Client metadata cannot expand workspace permissions, skip consent or enable other grant types.
+
+The offline test in `e2e/test/mcp-clients.test.ts` supplies the document at that stable address. From `platform/e2e` run `pnpm exec vitest run test/mcp-clients.test.ts` to check the authorization code, workspace routing, tool discovery and invocation. The Accounts tests in `apps/accounts/test/cimd.test.ts` also check cache revalidation and refusal. Verify a real connection in an approved test workspace separately.
+
 ## Adding it to a product
 
 1. Vendor the harness, from an Admetos checkout: `node platform/packages/mcp-check/vendor.mjs <repo>/tests/support/mcp-check.ts`. It imports only `@mcpjam/sdk` and needs no Node types, so it typechecks in Worker, Next and Node projects alike. `--check` compares a copy with its source.

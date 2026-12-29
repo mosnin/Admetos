@@ -111,12 +111,14 @@ describe("client ID metadata documents", () => {
     for (const path of ["/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"]) {
       const meta = (await (await env.app.request(`${ISSUER}${path}`)).json()) as Record<string, unknown>;
       expect(meta.client_id_metadata_document_supported, path).toBe(true);
+      expect(meta.token_endpoint_auth_methods_supported, path).toContain("none");
+      expect(meta.token_endpoint_auth_methods_supported, path).not.toContain("private_key_jwt");
       expect(meta.authorization_response_iss_parameter_supported, path).toBe(true);
     }
   });
 
   it("sign a person in through a client named by its document, which chooses only a name and redirects", async () => {
-    const w = await world(() => json(doc({ scope: "openid org:admin", grant_types: ["client_credentials"] }), { etag: '"v1"' }));
+    const w = await world(() => json(doc({ scope: "openid org:admin", grant_types: ["authorization_code", "client_credentials"] }), { etag: '"v1"' }));
     const { step } = await authorize(w);
     expect(new URL(step.url).pathname).toBe("/consent");
     expect(await step.res.text()).toContain("ChatGPT");
@@ -130,6 +132,46 @@ describe("client ID metadata documents", () => {
     expect(out.status, JSON.stringify(out.json)).toBe(200);
     expect(typeof out.json.access_token).toBe("string");
     expect(w.net.fetched.every((f) => f.url === CLIENT_ID)).toBe(true);
+  });
+
+  it("negotiates public PKCE when a client offers it alongside a signed assertion preference", async () => {
+    // The stable ChatGPT client document uses both fields. The provider's
+    // other grants, issuer keys and optional methods stay outside Accounts.
+    const w = await world(() => json(doc({
+      token_endpoint_auth_method: "private_key_jwt",
+      token_endpoint_auth_methods_supported: ["none", "private_key_jwt"],
+      token_endpoint_auth_signing_alg: "RS256",
+      grant_types: ["authorization_code", "refresh_token", "urn:ietf:params:oauth:grant-type:jwt-bearer"],
+      response_types: ["code"],
+      jwks_uri: "https://chatgpt.example.com/oauth/jwks.json",
+    })));
+    const out = await signIn(w);
+    expect(out.status).toBe(200);
+    expect(typeof out.json.access_token).toBe("string");
+    const [client] = clients(w.env);
+    expect(client?.tokenEndpointAuthMethod).toBe("none");
+    expect(client?.clientSecret).toBeNull();
+    expect(Boolean(client?.skipConsent)).toBe(false);
+    expect(w.net.fetched.every((f) => f.url === CLIENT_ID)).toBe(true);
+  });
+
+  it("refuses malformed and incompatible offers even if the legacy field says none", async () => {
+    for (const offered of [[], null, "none", ["none", false], ["none", ""], ["client_secret_basic", "none"], ["private_key_jwt"], ["client_secret_basic"]]) {
+      expect(metadataFromDocument(doc({ token_endpoint_auth_methods_supported: offered }), CLIENT_ID)).toBeTypeOf("string");
+    }
+    const w = await world(() => json(doc({ token_endpoint_auth_methods_supported: ["private_key_jwt"] })));
+    await refusedWith(w);
+    expect(clients(w.env)).toHaveLength(0);
+  });
+
+  it("accepts only consistent offers and a common code flow", () => {
+    for (const override of [
+      { token_endpoint_auth_method: "private_key_jwt", token_endpoint_auth_methods_supported: ["none"] },
+      { grant_types: [] }, { grant_types: ["client_credentials"] }, { grant_types: ["authorization_code", null] },
+      { response_types: ["token"] }, { response_types: "code" },
+    ]) expect(metadataFromDocument(doc(override), CLIENT_ID)).toBeTypeOf("string");
+    expect(metadataFromDocument(doc({ grant_types: ["authorization_code", "client_credentials"] }), CLIENT_ID))
+      .toMatchObject({ grant_types: ["authorization_code"], token_endpoint_auth_method: "none" });
   });
 
   it("are refused when the document names another client", async () => {
