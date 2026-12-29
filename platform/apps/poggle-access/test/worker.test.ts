@@ -1569,7 +1569,7 @@ async function confirmDirectReports(command: WebCommand, review: WebCommand, cli
       { title: 'Compare total', acceptance: 'Review the sum', suite: slug, skill: slug, review: true },
     ],
   })
-  const doctor = await client.doctor()
+  const doctor = await client.doctor({ reports: true })
   expect(doctor).toMatchObject({ transport: 'api', reportEvidence: true, pinned: true })
   const { leases } = await client.claim(
     { slots: [{ skills: [slug] }], match: { suites: [{ slug, digest }] } },
