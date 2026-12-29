@@ -87,10 +87,24 @@ def html(content):
     return BeautifulSoup(content, "html.parser")
 
 
+def heading_slug(heading):
+    return re.sub("[^a-z0-9]+", "-", heading.get_text().lower()).strip("-")
+
+
 def checked_link(href, source, assets):
     if href.startswith("https://"):
         return href
-    path = (source.parent / href).resolve()
+    local, marker, fragment = href.partition("#")
+    path = (source.parent / local).resolve() if local else source.resolve()
+    if marker:
+        if path in PAGE_IDS and fragment:
+            # The offline router scopes headings to their chapter. Validate the
+            # exact destination before emitting a link, even for same-page refs.
+            target = html(MARKDOWN.render(read(path)))
+            names = [heading_slug(h) for h in target.find_all(["h2", "h3"])]
+            if names.count(fragment) == 1:
+                return "#" + PAGE_IDS[path] + "--" + fragment
+        raise ValueError(f"Unknown or ambiguous section {href} in {source.name}")
     if path in PAGE_IDS:
         return "#" + PAGE_IDS[path]
     for parent, prefix in ((DOCS, ""), (ROOT / "schemas", "schemas/")):
@@ -199,8 +213,7 @@ def chapter(key, path, assets):
     if key == "protocol":
         soup.find("p").insert_after(html('<p class="screen"><a href="#data~interop.json">Inspect the wire examples →</a></p>'))
     for h in soup.find_all(["h2", "h3"]):
-        slug = re.sub("[^a-z0-9]+", "-", h.get_text().lower()).strip("-")
-        h["id"] = key + "--" + slug
+        h["id"] = key + "--" + heading_slug(h)
         h["tabindex"] = "-1"
     for table in soup.find_all("table"):
         for th in table.find_all("th"):
