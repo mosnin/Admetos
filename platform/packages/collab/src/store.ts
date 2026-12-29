@@ -75,6 +75,7 @@ export interface VersionRecord {
  */
 export interface CollabStore {
   getRoom(orgId: string, roomId: string): Promise<RoomRecord | null>;
+  getRooms?(orgId: string, roomIds: string[]): Promise<RoomRecord[]>;
   putRoom(room: RoomRecord): Promise<void>;
   listRooms(orgId: string): Promise<RoomRecord[]>;
   /** Removes the room and everything in it. */
@@ -120,6 +121,12 @@ export function memoryStore(): CollabStore {
     async getRoom(o, r) {
       const v = rooms.get(k(o, r));
       return v ? clone(v) : null;
+    },
+    async getRooms(o, ids) {
+      return ids.flatMap(id => {
+        const v = rooms.get(k(o,id));
+        return v ? [clone(v)] : [];
+      });
     },
     async putRoom(room) {
       rooms.set(k(room.orgId, room.id), clone(room));

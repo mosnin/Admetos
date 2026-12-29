@@ -22,6 +22,7 @@ import {
   planBulk,
   search,
   roomAccess,
+  roomAccessPage,
 } from "../src/drive.js";
 import { directory, library } from "../src/library.js";
 import { command } from "../src/commands.js";
@@ -47,6 +48,32 @@ async function create() {
   return { ...w, d, file, root, sub, parent, visible, view, expiresAt };
 }
 describe("limited folder boundaries", () => {
+  it("lists only rooms the same person can open and never returns versions in the list", async () => {
+    const {d, file, visible, root} = await create();
+    const ids = [visible.id, file.id, file.id, "fil_unknown1234567890"];
+    async function compare(){
+      for (const p of [ada,bob,carol]){
+        const single = [];
+        for(const id of new Set(ids)){
+          const grant=await roomAccess(d,p,id).catch(()=>null);
+          if (grant) single.push({id,role:grant.role,trashed:grant.trashed});
+        }
+        expect(await roomAccessPage(d,p,ids)).toEqual(single);
+      }
+    }
+    await compare();
+    const {shareId}=await share(d,ada,root.id,{...addBob,role:"commenter"});
+    await compare();
+    expect(await roomAccessPage(d,bob,[file.id])).toEqual([{id:file.id,role:"commenter",trashed:false}]);
+    await unshare(d,ada,shareId);
+    await compare();
+    await trash(d,ada,root.id);
+    await compare();
+    expect(await roomAccessPage(d,ada,[file.id])).toEqual([{id:file.id,role:"manager",trashed:true}]);
+    await expect(roomAccessPage(d,ada,Array(201).fill(file.id))).rejects.toMatchObject({code:"invalid"});
+    await expect(roomAccessPage(d,ada,[root.id])).rejects.toMatchObject({code:"invalid"});
+    await expect(roomAccessPage(d,agent(),ids)).rejects.toMatchObject({code:"forbidden"});
+  });
   it("includes the entry for authorized people but never in a parent's link, agents, archive or implicit search", async () => {
     const { d, file, view, visible, parent, root, sub, expiresAt } = await create();
     expect((await view(ada)).folders[0]).toMatchObject({ id: root.id, limited: "root" });

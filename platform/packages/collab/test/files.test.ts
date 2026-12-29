@@ -136,3 +136,45 @@ describe("file rooms in the service", () => {
     expect(grants).toEqual([{ ttl: 120 }]);
   });
 });
+
+describe("Files room lists", () => {
+  it("pages without stale grants, filters notifications and checks membership separately on open", async () => {
+    const store = memoryStore();
+    const ids = Array.from({length: 211}, (_,i)=>"fil_"+String(i).padStart(20,"0"));
+    const calls:number[]=[];
+    const single:string[]=[];
+    let visible = true;
+    const server = new CollabServer({store,files:{
+      async accessPage(p,page){
+        expect(p.kind).toBe("person");
+        calls.push(page.length);
+        if (!visible) throw new Error("directory unavailable");
+        return page.filter(id=>id!==ids[5]).map(id=>({id,role:"commenter",trashed:id===ids[7]}));
+      },
+      async access(p,id){
+        single.push(p.kind);
+        return null;
+      }
+    }});
+    for (const id of ids) {
+      const room = fileRoomId(id)!;
+      await store.putRoom({orgId:ORG,id:room,metadata:{},permissions:{defaultAccess:"write",teams:{},principals:{},agentCeiling:"comment"},createdAt:1,createdBy:ada.id});
+      await store.putNotification({orgId:ORG,id,roomId:room,kind:"thread",recipientId:bo.id,activity:[],createdAt:1,updatedAt:1});
+    }
+    const readable=await server.listRooms(bo);
+    expect(readable).toHaveLength(210);
+    expect(calls).toEqual([200,11]);
+    expect(readable.find(r=>r.id===fileRoomId(ids[7]!))?.access).toBe("read");
+    expect(readable.find(r=>r.id===fileRoomId(ids[8]!))?.access).toBe("comment");
+    expect((await server.inbox(bo)).map(n=>n.id)).not.toContain(ids[5]);
+    expect(calls).toEqual([200,11,50]);
+    expect(single).toEqual([]);
+    await expect(server.getRoom(bo,fileRoomId(ids[7]!)!)).rejects.toMatchObject({code:"not_found"});
+    expect(single).toEqual(["person"]);
+    visible=false;
+    expect(await server.inbox(bo)).toEqual([]);
+    expect(await server.listRooms(bo)).toEqual([]);
+    expect(await server.listRooms(scout)).toEqual([]);
+    expect(single.filter(k=>k==="agent")).toHaveLength(211);
+  });
+});

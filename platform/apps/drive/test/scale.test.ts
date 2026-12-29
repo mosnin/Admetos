@@ -12,6 +12,7 @@ import {
   getFolder,
   visiblePage,
   visibleItem,
+  roomAccessPage,
   writeFile,
   trash,
   purge,
@@ -115,6 +116,13 @@ it("keeps complete counts, inherited access and recovery correct with a mixed li
   const inherited = await measure("Open inherited folder", () => list(sub.id, mine));
   expect(inherited.total).toBe(count * 0.05);
   expect(inherited.readOnly).toHaveLength(100);
+  const roomFiles = Array.from({length:200}, (_,n) => "fil_"+String(n+1).padStart(24,"0"));
+  const rooms = await measure("Check 200 discussion rooms", () => roomAccessPage(d, personB, roomFiles));
+  // 160 via the workspace, team and inherited paths, plus row 19's
+  // explicit commenter grant within the private tree.
+  expect(rooms).toHaveLength(161);
+  expect(queries).toBeLessThanOrEqual(2);
+  expect(rooms.filter(r=>Number(r.id.slice(4))%20>=16)).toEqual([{id: roomFiles[18], role: "commenter", trashed: false}]);
   const search = await measure("Ranked content search", () =>
     library(d, personB, { view: "search", query: "rendezvous", browse: { ...browse, sort: "default" } }),
   );

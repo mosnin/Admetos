@@ -123,7 +123,8 @@ export class CollabServer {
 
   async listRooms(p: Principal): Promise<(RoomRecord & { access: Access })[]> {
     const rooms = await this.opts.store.listRooms(p.orgId);
-    const out = await Promise.all(rooms.map(async (r) => ({ ...r, access: await this.accessOn(p, r) })));
+    const access = await this.roomVisibility(p, rooms);
+    const out = rooms.map(r => ({...r, access: access.get(r.id) ?? "none" as const}));
     return out.filter((r) => r.access !== "none");
   }
 
@@ -376,19 +377,14 @@ export class CollabServer {
   /** The principal's inbox, minus anything in a room they can no longer read. */
   async inbox(p: Principal, limit = 50): Promise<NotificationRecord[]> {
     const list = await this.opts.store.listNotifications(p.orgId, p.id, Math.min(Math.max(limit, 1), 200));
-    const readable = new Map<string, boolean>();
-    const out: NotificationRecord[] = [];
-    for (const n of list) {
-      if (n.roomId) {
-        if (!readable.has(n.roomId)) {
-          const room = await this.opts.store.getRoom(p.orgId, n.roomId);
-          readable.set(n.roomId, !!room && atLeast(await this.accessOn(p, room), "read"));
-        }
-        if (!readable.get(n.roomId)) continue;
-      }
-      out.push(n);
-    }
-    return out;
+    const ids = [...new Set(list.flatMap(n=>n.roomId?[n.roomId]:[]))];
+    if (!ids.length) return list;
+    const store = this.opts.store;
+    const rooms = store.getRooms
+      ? await store.getRooms(p.orgId, ids)
+      : (await Promise.all(ids.map(id=>store.getRoom(p.orgId,id)))).filter((r):r is RoomRecord=>!!r);
+    const access = await this.roomVisibility(p, rooms);
+    return list.filter(n=>!n.roomId || atLeast(access.get(n.roomId) ?? "none", "read"));
   }
 
   async unreadCount(p: Principal): Promise<number> {
@@ -568,6 +564,40 @@ export class CollabServer {
     if (this.grants.size > 1000) this.grants.clear();
     this.grants.set(k, { at: this.now(), grant });
     return grant;
+  }
+
+  /** Read current Files authority for this response only. A summary never
+   * fills the single-file grant cache used by a later join or comment. */
+  private async roomVisibility(p:Principal, rooms: RoomRecord[]) {
+    const access = new Map<string, Access>();
+    const ids = new Map<string,string>();
+    const fallback: RoomRecord[] = [];
+    const files = this.opts.files;
+    for (const room of rooms) {
+      if (p.orgId !== room.orgId) continue;
+      const id = fileIdOfRoom(room.id);
+      if (!id) access.set(room.id,accessFor(p,room));
+      else if (p.kind === "person" && files?.accessPage) ids.set(id,room.id);
+      else fallback.push(room);
+    }
+    for (let start=0;start<fallback.length;start+=6) {
+      await Promise.all(fallback.slice(start,start+6).map(async room => {
+        access.set(room.id, await this.accessOn(p,room));
+      }));
+    }
+    if (ids.size && files?.accessPage) {
+      const all = [...ids.keys()];
+      for (let start = 0; start < all.length; start += 200) {
+        const page = all.slice(start,start+200);
+        const requested = new Set(page);
+        const summaries = await files.accessPage(p,page).catch(()=>[]);
+        for (const grant of summaries) {
+          const room = ids.get(grant.id);
+          if (room && requested.has(grant.id)) access.set(room,fileAccess(grant));
+        }
+      }
+    }
+    return access;
   }
 
   /** The caller's access on a room it already has: Drive's for a file room, the room's own otherwise. */
@@ -782,7 +812,7 @@ export function threadUrn(orgId: string, threadId: string): string {
 }
 
 /** Reading a file reaches its room to comment; a trashed file's room is read only. Nobody edits a file through its room. */
-function fileAccess(g: FileGrant): Access {
+function fileAccess(g: Pick<FileGrant, "role" | "trashed">): Access {
   return g.trashed || g.role==="viewer" ? "read" : "comment";
 }
 

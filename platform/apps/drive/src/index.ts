@@ -345,6 +345,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   roomAccess(c: DriveRoomCaller, id: string) {
     return this.service().roomAccess(c, id);
   }
+  roomAccessPage(c: Extract<DriveRoomCaller,{kind:"person"}>, ids: string[]) {
+    return this.service().roomAccessPage(c, ids);
+  }
   async accountsEvent(envelope: unknown) {
     try {
       return await this.service().accountsEvent(envelope);

@@ -33,6 +33,9 @@ export function d1Store(db: D1Database): CollabStore {
   const bytes = (v: unknown): Uint8Array => (v instanceof Uint8Array ? v : v instanceof ArrayBuffer ? new Uint8Array(v) : new Uint8Array(v as number[]));
   return {
     getRoom: (o, r) => one<RoomRecord>("SELECT body FROM collab_rooms WHERE org = ? AND id = ?", o, r),
+    getRooms: (o, ids) => many<RoomRecord>(
+      "SELECT r.body FROM json_each(?2) j CROSS JOIN collab_rooms r WHERE r.org=?1 AND r.id=j.value", o, JSON.stringify(ids)
+    ),
     async putRoom(room) {
       await db.prepare("INSERT INTO collab_rooms (org, id, body) VALUES (?, ?, ?) ON CONFLICT (org, id) DO UPDATE SET body = excluded.body").bind(room.orgId, room.id, JSON.stringify(room)).run();
     },

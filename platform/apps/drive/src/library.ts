@@ -169,6 +169,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   // the union. In particular, a placed private folder should not turn
   // a lookup of its public siblings into an account-wide file scan.
   let sparse = "";
+  let placed = "";
   let fileWhere = "",
     folderWhere = "";
   if (scope) {
@@ -181,7 +182,12 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     folderWhere = " AND " + local;
     if (!trash && ("parent" in scope || scope.kind === "team" || scope.kind === "workspace")) {
       const key = "parent" in scope ? scope.parent : scope.kind === "team" ? "team:" + scope.ref : "workspace";
-      folderWhere = ` AND ((${local}) OR id IN (SELECT root FROM files_anchor WHERE org_id=?1 AND location=${bind(key)}))`;
+      // Keep each seek on its own index. A single OR across unrelated
+      // indexes can scan every folder in the workspace, even for an empty
+      // leaf. UNION counts each placement once.
+      placed = `(SELECT id AS hit FROM folder WHERE org_id=?1 AND ${local}
+        UNION SELECT root AS hit FROM files_anchor WHERE org_id=?1 AND location=${bind(key)}) CROSS JOIN `;
+      folderWhere = " AND id=hit";
     }
     filter = "1";
   } else if (at.view === "shared" || at.view === "collection") {
@@ -227,7 +233,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type${at.selection ? ",version_id":""} FROM ${sparse}file
        WHERE org_id = ?1 AND ${state} AND scan = 'clean'${fileWhere}
       UNION ALL
-      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL${at.selection ? ",NULL":""} FROM ${sparse}folder
+      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL${at.selection ? ",NULL":""} FROM ${placed || sparse}folder
        WHERE org_id = ?1 AND ${state}${folderWhere}
     ),
     eligible AS ${scope ? "NOT MATERIALIZED" : ""} (

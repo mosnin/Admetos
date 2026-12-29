@@ -16,6 +16,7 @@ import {
   readContent,
   requestFiles,
   roomAccess,
+  roomAccessPage,
   search,
   setQuota,
   share,
@@ -93,6 +94,23 @@ describe("named team grants",()=>{
 });
 
 describe("team spaces", () => {
+  it("keeps room list access in sync with membership changes and archived libraries", async () => {
+    const { drive } = await withTeam();
+    const bob = person(BOB), manager = person(CAROL,"admin");
+    const f = await writeFile(drive,bob,{name:"Room.txt",space:space(),bytes:text("Hello")});
+    async function compare() {
+      for (const p of [bob, manager, person(CAROL),person(ADA,"owner",OTHER_ORG)]) {
+        const grant = await roomAccess(drive,p,f.id).catch(()=>null);
+        expect(await roomAccessPage(drive,p,[f.id])).toEqual(grant ? [{id:f.id,role:grant.role,trashed:grant.trashed}] : []);
+      }
+    }
+    await compare();
+    await applyAccountsEvent(drive,footing(BOB,[],2));
+    await compare();
+    await applyAccountsEvent(drive,teamGone());
+    await compare();
+    expect(await roomAccessPage(drive,manager,[f.id])).toEqual([{id:f.id,role:"viewer",trashed:true}]);
+  });
   it("let a member of the team edit, attributed to them, with events naming the space kind", async () => {
     const w = await withTeam();
     const folder = await createFolder(w.drive, person(BOB), { space: space(), parentId: null, name: "Briefs" });

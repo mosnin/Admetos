@@ -27,6 +27,8 @@ export async function testRooms() {
   const y = await grant({ kind: "person", id: "usr_lena" }, "commenter");
   const x = await grant({ kind: "agent", id: "agt_writer01" }, "commenter");
   const comment = await fetchRoom("member", threads, ask, 201);
+  const listed = async () => (await fetchRoom("member","rooms")).rooms.find(room => room.id === fileRoomId(doc.id));
+  assert.equal((await listed())?.access, "comment");
   const reply = "threads/" + comment.id + "/comments";
   await fetchRoom("writer", reply, { body: "The opening is clear." }, 201);
   await fetchRoom("owner", reply, { body: "@[Lena](usr_lena) thanks." }, 201);
@@ -37,6 +39,8 @@ export async function testRooms() {
   assert.equal(row.comments.length, 3);
   await owner.post("/shares/" + x + "/revoke");
   await owner.post("/shares/" + y + "/revoke");
+  assert.equal(await listed(), undefined);
+  assert(!(await fetchRoom("member", "inbox")).notifications.some((n) => n.threadId === comment.id));
   for (const actor of ["member", "writer"]) await fetchRoom(actor, reply, { body: "Should not publish" }, 404);
   assert.equal((await fetchRoom("owner", threads)).threads[0].comments.length, 3);
   console.log("Three-worker review, viewer, commenter, agent, mention, original revision and revocation passed");

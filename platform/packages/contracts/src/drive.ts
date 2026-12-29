@@ -949,6 +949,9 @@ export interface DriveRoomAccess {
   versionIds: string[];
 }
 
+/** List and inbox visibility only. Detailed reads, joins and writes use roomAccess. */
+export type DriveRoomSummary = Pick<DriveRoomAccess, "role" | "trashed"> & { id: string };
+
 /**
  * Drive's answer for the collab service (`DriveStore.roomAccess`, over a service binding). `not_found` when the
  * file is gone or the caller cannot read it. Asked on every join and every write, so a share ended reaches the
@@ -956,4 +959,5 @@ export interface DriveRoomAccess {
  */
 export interface DriveRoomAuthority {
   roomAccess(caller: DriveRoomCaller, fileId: string): Promise<DriveResult<DriveRoomAccess>>;
+  roomAccessPage?(caller: Extract<DriveRoomCaller, {kind:"person"}>, fileIds: string[]): Promise<DriveResult<DriveRoomSummary[]>>;
 }

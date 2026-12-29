@@ -53,6 +53,7 @@ import {
   versionAction,
   restoreVersion,
   roomAccess,
+  roomAccessPage,
   search,
   share,
   signedUrl,
@@ -82,7 +83,7 @@ const log = createLogger("drive");
  * the workspace; Drive checks every node against them again. A refusal comes
  * back as a result the page shows, never a throw.
  */
-export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLimits?: RequestLimits } = {}): DriveService & DriveRoomAuthority {
+export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLimits?: RequestLimits } = {}): DriveService & Required<DriveRoomAuthority> {
   const limiter = opts.limiter ?? memoryLimiter({ now: d.now });
   const requestLimits = opts.requestLimits ?? DEFAULT_REQUEST_LIMITS;
   async function result<T>(work: () => Promise<T>): Promise<DriveResult<T>> {
@@ -179,6 +180,10 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     startEditUpload: (at, input) => asHolder(at, () => startEditUpload(d, at.token, input)),
     rememberFolder: (c, id, on) => result(() => rememberFolder(d, person(c), id, on).then(done)),
     // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
+    roomAccessPage: (c, ids) => result(() => {
+      if (c.kind !== "person") throw new DriveError("forbidden","Account required");
+      return roomAccessPage(d, { kind:"person", orgId:c.orgId, userId:c.userId, role:c.role, personal:false, scopes:[DRIVE_READ_SCOPE] }, ids);
+    }),
     roomAccess: (c, id) =>
       result(() => roomAccess(d, c.kind === "agent" ? { kind: "agent", orgId: c.orgId, agentId: c.agentId, scopes: [DRIVE_READ_SCOPE] } : { kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: false, scopes: [DRIVE_READ_SCOPE] }, id)),
     async accountsEvent(envelope) {

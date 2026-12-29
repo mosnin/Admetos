@@ -15,6 +15,7 @@ import {
   DRIVE_EVENT_DATA,
   DRIVE_EVENT_TYPES,
   DRIVE_FREE_BYTES,
+  type DriveRoomSummary,
   DRIVE_MICROS_PER_GIB_MONTH,
   type DriveReadOptions,
   type FilesTransfers,
@@ -438,7 +439,7 @@ async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSo
   return base;
 }
 
-const fileNode = (f: FileRow): Node => ({ kind: "file", id: f.id, org_id: f.org_id, space_kind: f.space_kind, space_ref: f.space_ref, parent: f.folder_id });
+const fileNode = (f: Pick<FileRow, "id" | "org_id" | "folder_id" | "space_kind" | "space_ref">): Node => ({ kind: "file", id: f.id, org_id: f.org_id, space_kind: f.space_kind, space_ref: f.space_ref, parent: f.folder_id });
 const folderNode = (f: FolderRow): Node => ({ kind: "folder", id: f.id, org_id: f.org_id, space_kind: f.space_kind, space_ref: f.space_ref, parent: f.parent_id });
 
 async function fileRow(d: Drive, id: string): Promise<FileRow | null> {
@@ -1629,6 +1630,38 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
   return { file: fileView(file), level, versions, shares };
 }
 
+function roomSummary(file: Pick<FileRow, "trashed_at">, level: number): Pick<DriveRoomSummary,"role"|"trashed"> {
+  return {
+    role: level >= LIBRARIAN ? "manager" : level >= CONTRIBUTE ? "editor" : level === COMMENTER ? "commenter" : "viewer",
+    trashed: file.trashed_at !== null || level === KEEPER,
+  };
+}
+
+/** Collab can list hundreds of file rooms. Check one page against current
+ * file state and membership in a single D1 snapshot, with no version lists,
+ * content, names or share details. This is only for same-workspace people.
+ * An individual join, write, or access by an agent uses roomAccess. */
+export async function roomAccessPage(d: Drive, p: Principal, ids: string[]): Promise<DriveRoomSummary[]> {
+  if (p.kind !== "person" || p.guest || !canRead(p)) throw new DriveError("forbidden", "File access required");
+  if (!Array.isArray(ids) || ids.length > 200 || ids.some(id => typeof id !== "string" || !/^fil_[A-Za-z0-9]{16,40}$/.test(id)))
+    throw new DriveError("invalid","Choose up to 200 files");
+  if (!ids.length) return [];
+  const picked = JSON.stringify([...new Set(ids)]);
+  const [files, grants] = await d.db.batch([
+    d.db.prepare(`SELECT f.id,f.org_id,f.folder_id,f.space_kind,f.space_ref,f.trashed_at
+      FROM json_each(?2) j CROSS JOIN file f WHERE f.id=j.value AND f.org_id=?1
+      AND NOT EXISTS(SELECT 1 FROM file_deletion WHERE target_id=f.id)`).bind(p.orgId,picked),
+    d.db.prepare(pageAccess).bind(p.orgId,p.userId,d.now(),picked)
+  ]);
+  const rights = new Map((grants!.results as unknown as PageAccess[]).map(row=>[row.id,row]));
+  const result: DriveRoomSummary[] = [];
+  for (const file of files!.results as unknown as Pick<FileRow,"id"|"org_id"|"folder_id"|"space_kind"|"space_ref"|"trashed_at">[]) {
+    const level = await levelOn(d,p,fileNode(file),undefined,undefined,rights.get(file.id));
+    if (level >= VIEWER) result.push({id:file.id,...roomSummary(file,level)});
+  }
+  return result;
+}
+
 /**
  * How far `p` reaches a file, for its room in the collab service (ADR 0073): the same check as reading it,
  * whether it is in the trash (its room then takes no new comments), and its versions newest first (a comment
@@ -1638,7 +1671,7 @@ export async function roomAccess(d: Drive, p: Principal, id: string): Promise<{ 
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare("SELECT id FROM file_version WHERE file_id = ? ORDER BY version DESC").bind(file.id).all<{ id: string }>();
   // An archive's room is read only, as a trashed file's is: `trashed` is what the room reads that from.
-  return { role: level >= LIBRARIAN ? "manager" : level >= CONTRIBUTE ? "editor" : level===COMMENTER ? "commenter":"viewer", trashed: file.trashed_at !== null || level === KEEPER, versionIds: results.map((v) => v.id) };
+  return { ...roomSummary(file, level), versionIds: results.map((v) => v.id) };
 }
 
 /** A folder `p` may see, trashed or not, with how many live files and folders sit directly in it, and its shares for an editor. */

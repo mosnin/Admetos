@@ -1,4 +1,4 @@
-import type { DriveRoomAccess, DriveRoomCaller, DriveResult } from "@admetos/contracts";
+import type { DriveRoomAuthority, DriveRoomCaller, DriveRoomSummary } from "@admetos/contracts";
 
 /**
  * A Drive file's room (ADR 0073): the comments and presence on one file. Its id is derived from the file's
@@ -142,16 +142,24 @@ export interface FileRoomPrincipal {
  */
 export interface FileRoomAuthority {
   access(p: FileRoomPrincipal, fileId: string): Promise<FileGrant | null>;
+  /** A read-only view for list/inbox rendering. Never used to join or write. */
+  accessPage?(p: FileRoomPrincipal, fileIds: string[]): Promise<DriveRoomSummary[]>;
 }
 
 /** Drive's `DriveStore.roomAccess` (a service binding), as the room asks it. */
-export interface DriveRoomBinding {
-  roomAccess(caller: DriveRoomCaller, fileId: string): Promise<DriveResult<DriveRoomAccess>>;
-}
+export type DriveRoomBinding = DriveRoomAuthority;
 
 /** The authority over Drive's service binding. Agents are asked as themselves, never as the person who mentioned them. */
 export function driveFileRooms(drive: DriveRoomBinding): FileRoomAuthority {
   return {
+    ...(drive.roomAccessPage ? {
+      async accessPage(p: FileRoomPrincipal, fileIds: string[]) {
+        if (p.kind !== "person") return [];
+        const r = await drive.roomAccessPage!({kind:"person",orgId:p.orgId,userId:p.id,role:p.role??"member"},fileIds);
+        if (!r.ok) throw new Error(`drive: ${r.code}`);
+        return r.value;
+      },
+    } : {}),
     async access(p, fileId) {
       const caller: DriveRoomCaller =
         p.kind === "agent"
