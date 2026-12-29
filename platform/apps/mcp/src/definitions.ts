@@ -8,6 +8,7 @@ export function compileDefinitions(policy: unknown) {
   if (!parsed.success) throw Error("Invalid MCP definition review");
   const products = new Map(parsed.data.products.map(p => [p.app, {
     url: p.url, tools: new Map(p.tools.map(t => [t.name, t])), provider: p.tools.some(t => t.providerInput),
+    staticReview: p.transport === "service" && p.tools.every(t => !t.providerInput && !t.readTicket),
   }]));
   const encoder = new TextEncoder();
   const check = (app: string, url: string) => {
@@ -43,7 +44,11 @@ export function compileDefinitions(policy: unknown) {
       throw new DefinitionMismatch();
     }
   }
-  return { check, checkListing, routes: mcpDeploymentRoutes(parsed.data), hasProvider: (app: string) => products.get(app)?.provider === true };
+  return {
+    check, checkListing, routes: mcpDeploymentRoutes(parsed.data),
+    hasProvider: (app: string) => products.get(app)?.provider === true,
+    staticReview: (app: string) => products.get(app)?.staticReview === true,
+  };
 }
 
 export function definitionChecks(policy: unknown) {

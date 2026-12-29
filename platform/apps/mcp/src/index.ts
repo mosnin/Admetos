@@ -7,6 +7,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN, MCP_REVIEWED_ROUTES } from "@admetos/contracts";
 import type { SearchView } from "./search-view.js";
+import { metadataSetting } from "./metadata-policy.js";
 import { browserOrigins, deploymentCache, enterprise } from "./deployment.js";
 import { httpAccounts } from "./accounts.js";
 import { createGateway, gatewayTokenVerifier } from "./gateway.js";
@@ -54,7 +55,7 @@ export interface Env extends TracingEnv {
   MCP_TICKET_TOOLS?: "standard" | "guarded";
   MCP_GROUP_GRANTS?: "separate" | "private-reads";
   MCP_BATCH_DISCOVERY?: "on" | "off" | "private-reads";
-  MCP_METADATA_CACHE?: "credential" | "token" | "off";
+  MCP_METADATA_CACHE?: string;
   ISSUER: string;
   /** Public origin; defaults to https://mcp.admetos.org. */
   PUBLIC_ORIGIN?: string;
@@ -152,7 +153,7 @@ const runtimeFor = deploymentCache((env: Env) => {
     bindingsCurrent: routes?.bindingsCurrent,
     reports: active,
     gateway: createGateway({
-      enterprise: strict, routes, metadataCache: env.MCP_METADATA_CACHE, searchView: env.MCP_SEARCH_VIEW,
+      enterprise: strict, routes, metadataCache: metadataSetting(env.MCP_METADATA_CACHE), searchView: env.MCP_SEARCH_VIEW,
       ticketTools: env.MCP_TICKET_TOOLS,
       browserOrigins: strict || env.MCP_BROWSER_ORIGINS !== undefined ? browserOrigins(env.MCP_BROWSER_ORIGINS) : undefined,
       operations: env.OPERATIONS ? durableOperations(env.OPERATIONS) : undefined,

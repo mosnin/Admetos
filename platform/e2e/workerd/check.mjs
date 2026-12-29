@@ -10,11 +10,11 @@ import { apps } from "./stack.mjs";
 import { workerMaterials, confirmMaterials } from "./components.mjs";
 
 const { values, tokens } = parseArgs({ tokens: true, options: {
-  directory: { type: "boolean" }, menus: { type: "boolean" }, bursts: { type: "boolean" }, plans: { type: "boolean" }, budgets: { type: "boolean" }, grants: { type: "boolean" }, waves: { type: "boolean" },
+  reuse: { type: "boolean" }, directory: { type: "boolean" }, menus: { type: "boolean" }, bursts: { type: "boolean" }, plans: { type: "boolean" }, budgets: { type: "boolean" }, grants: { type: "boolean" }, waves: { type: "boolean" },
   resolution: { type: "boolean" }, groups: { type: "boolean" }, load: { type: "boolean" }, capacity: { type: "boolean" }, keys: { type: "boolean" }, public: { type: "boolean" },
   sbom: { type: "string" }, "expect-sbom": { type: "string" },
 } });
-const selected = ["directory", "menus", "bursts", "plans", "budgets", "grants", "waves", "resolution", "groups", "load", "capacity", "keys", "public"].filter(name => values[name]);
+const selected = ["reuse", "directory", "menus", "bursts", "plans", "budgets", "grants", "waves", "resolution", "groups", "load", "capacity", "keys", "public"].filter(name => values[name]);
 const mode = selected.length ? "--" + selected[0] : undefined;
 const expected = values["expect-sbom"];
 if (selected.length > 1 || tokens.length !== Object.keys(values).length || (mode && tokens.length > 1) ||
@@ -49,6 +49,7 @@ try {
   if (mode === "--keys") files.push("test/mcp-key-load.test.ts");
   else if (mode === "--public") files.push("test/mcp-public-load.test.ts");
   else if (mode === "--grants") files.push("test/mcp-grants-load.test.ts");
+  else if (mode === "--reuse") files.push("test/mcp-metadata-load.test.ts");
   else if (mode === "--directory") files.push("test/mcp-directory-load.test.ts");
   else if (mode === "--menus") files.push("test/mcp-menu-workers.test.ts");
   else if (mode === "--bursts") files.push("test/mcp-burst-load.test.ts");

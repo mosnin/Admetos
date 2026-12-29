@@ -55,6 +55,31 @@ def document(raw: str, maximum: int):
     return json.loads(raw, object_pairs_hook=no_duplicates)
 
 
+def valid_metadata(value: object) -> bool:
+    if not isinstance(value, dict) or set(value) != {"partition", "products", "v"}:
+        return False
+    entries = value["products"]
+    return (type(value["v"]) is int and value["v"] == 1 and value["partition"] in ("credential", "token")
+            and isinstance(entries, list) and len(entries) <= 128
+            and all(isinstance(app, str) and app != "admetos" and
+                    re.fullmatch(r"[a-z][a-z0-9-]{0,38}[a-z0-9]", app) for app in entries)
+            and entries == sorted(set(entries))
+            and len(json.dumps(value, sort_keys=True, separators=(",", ":"))) <= 4096)
+
+
+def metadata_products(raw: str, deployed: dict, local: set[str]) -> list[str] | None:
+    if raw in ("token", "credential", "off"):
+        return None
+    value = document(raw, 4096)
+    if not valid_metadata(value) or json.dumps(value, sort_keys=True, separators=(",", ":")) != raw:
+        raise ValueError("Invalid MCP_METADATA_CACHE")
+    for app in value["products"]:
+        if (app not in local or deployed[app]["transport"] != "service"
+                or any("readTicket" in item or "providerInput" in item for item in deployed[app]["tools"])):
+            raise ValueError("Invalid MCP_METADATA_CACHE product")
+    return value["products"]
+
+
 def definitions(root: Path) -> dict:
     path = root / "apps" / "mcp" / "definitions.json"
     data = document(path.read_text(encoding="utf-8"), 16 * 1024 * 1024)
@@ -190,7 +215,6 @@ def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str
     gateway = load(root, "mcp")
     vars_ = gateway["vars"]
     require(vars_.get("MCP_PROFILE") == "enterprise", "mcp.MCP_PROFILE")
-    require(vars_.get("MCP_METADATA_CACHE", "token") in ("token", "credential", "off"), "mcp.MCP_METADATA_CACHE")
     require(vars_.get("MCP_SEARCH_VIEW", "supported") in ("off", "supported", "compatible", "chatgpt"), "mcp.MCP_SEARCH_VIEW")
     require(vars_.get("MCP_DIRECTORY_ENCODING", "json") in ("json", "compact"), "mcp.MCP_DIRECTORY_ENCODING")
     require(vars_.get("MCP_TICKET_TOOLS", "standard") in ("standard", "guarded"), "mcp.MCP_TICKET_TOOLS")
@@ -218,6 +242,11 @@ def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str
     routes = configured_routes(vars_["MCP_ROUTES"], deployed)
     require(len(routes) <= 2048 and len({row["url"] for row in routes.values()}) == len(routes), "mcp.MCP_ROUTES")
     local = {name for name, row in routes.items() if "binding" in row}
+    try:
+        if metadata_products(vars_.get("MCP_METADATA_CACHE", "token"), deployed, local):
+            review.append("Verify that every product selected for metadata reuse has stable listing visibility.")
+    except (ValueError, KeyError, TypeError, RecursionError):
+        require(False, "mcp.MCP_METADATA_CACHE")
     require((expected | owned.keys()) - excluded <= local, "missing or public required product")
     require(not excluded.intersection(routes), "suspended route still present")
     if excluded:

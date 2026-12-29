@@ -151,6 +151,10 @@ def schema(apps: list[str]) -> dict:
         gateway["required"].remove(key)
         gateway["properties"][key]["default"] = CHOICES[key][0]
     app = string(APP, 40)
+    gateway["properties"]["metadataCache"] = {"oneOf": [
+        {"enum": CHOICES["metadataCache"]},
+        obj({"partition": {"enum": ["credential", "token"]}, "products": array(app, 128), "v": {"const": 1}}),
+    ]}
     fingerprint = string(FINGERPRINT, 71)
 
     def members(item):
@@ -251,7 +255,8 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
         require(ident.startswith(SYNTHETIC) == (tier == "rehearsal"), "database tier")
     settings = {"groupGrants": "separate", "ticketTools": "standard", "directoryEncoding": "json", **target["gateway"]}
     for name, choices in CHOICES.items():
-        require(settings[name] in choices, "gateway." + name)
+        require(settings[name] in choices or (name == "metadataCache" and preflight.valid_metadata(settings[name])),
+                "gateway." + name)
     browser = settings["browserOrigins"]
     require(isinstance(browser, list) and len(browser) <= 128 and all(valid_host(s, tier) for s in browser)
             and unique(browser) and len(canonical(browser)) <= 16384, "browser origins")

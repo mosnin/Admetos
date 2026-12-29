@@ -18,6 +18,8 @@ export interface ProductRoutes {
   /** Provider-shaped catalogs must recheck link visibility on each
    * exact read assessment. This fact comes from operator review only. */
   hasProvider?: (id: string) => boolean;
+  /** Eligible for explicit metadata reuse under this deployment. */
+  cacheEligible?: (id: string) => boolean;
   connect(id: string, url: string, guardedPublicFetch: Send): Send;
 }
 
@@ -88,6 +90,7 @@ export function productRoutes(config: string, env: object, policy?: unknown): Pr
     } : undefined,
     checkListing: release?.checkListing,
     hasProvider: release?.hasProvider,
+    cacheEligible: id => !!routes.get(id)?.send && release?.staticReview(id) === true,
     // Check only services actually captured by this deployment. Public and
     // disabled rows have no binding. Unrelated Worker settings stay unread.
     bindingsCurrent(candidate) {

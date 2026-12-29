@@ -148,7 +148,7 @@ pnpm --dir apps/accounts exec wrangler d1 execute DB --local \
 | `RATE_LIMITER`, `HELD_CALLS`, `TAINT`, `JOURNAL`, `OPERATIONS`, `MCP_PROOFS` | All six Durable Object classes and migrations `v1` through `v6`. Keep names and state stable across versions. Never replace them with isolate memory in a release. |
 | `METERS` | Durable D1 store for batched autonomy counters and decision records. Check the flush and retention paths. It is not a transaction receipt. |
 | `MCP_SEARCH_VIEW` | [Display policy](../specs/mcp-gateway.md#optional-search-view). Use `supported` for explicit modern negotiation or `compatible` to add legacy hints. Reserve `chatgpt` for a registered dedicated origin. Set `off` to withdraw the UI resource and all hints. |
-| `MCP_METADATA_CACHE` | `credential` reuses descriptions on repeated redemptions of the same key and unchanged claims and grants. `token` (also used if omitted) partitions by exact JWT. `off` disables reuse and coalescing across requests. Key redemption, catalog checks and per-action decisions stay live. |
+| `MCP_METADATA_CACHE` | `credential` reuses descriptions on repeated redemptions of the same key and unchanged claims and grants. `token` (also used if omitted) partitions by exact JWT. `off` disables reuse and coalescing across requests. [Select exact products](#choose-products-for-metadata-reuse) to leave every other catalog live. Key redemption, catalog checks and per-action decisions stay live. |
 | `MCP_DIRECTORY_ENCODING` | Keep `json` unless the [private directory rollout](#private-directory-rollout) supports `compact`. This controls the internal transfer of repeated declarations. Every request still checks the current grant. |
 | `MCP_BATCH_DISCOVERY` | `on` after the issuer check. `off` uses individual list grants. [`private-reads`](#rolling-out-private-read-resolution) adds single-request resolution on fresh private checks. Never retry an invalid exchange automatically. |
 | `MCP_GROUP_GRANTS` | `separate` by default. [`private-reads`](#rolling-out-private-grouped-read-grants) enables one private exchange for all action tickets of an admitted read group. |
@@ -443,6 +443,33 @@ Use [private read resolution](../specs/mcp-gateway.md#private-read-resolution) o
 3. Enable `gateway.batchDiscovery` = `private-reads` in one new reviewed staging target, or set the corresponding `MCP_BATCH_DISCOVERY` variable through the normal release process. Keep metadata retention unchanged. Exact checks can still use the ordinary directory when retention is enabled. Guarded confirmations take the fresh path.
 4. Compare the staged version with `on` at similar load. Inspect latency and error tails by operation, request and response byte counts, issuer database work, memory, signing limits and the per-target exchange audit. Exercise a revoked key, product removal, scope reduction, missing reviewer entry, stale guard, mixed public route and unavailable binding. Test a full private selection with one denied name. Check the remaining list token grants only eligible names. Do not log bodies, tokens, raw schemas or arguments to diagnose this.
 5. Roll back the gateway to `on` for future requests if the issuer cannot resolve a selection, more bytes or slower tails are unacceptable, or the deployment is mixed. Confirm rollout completion before reverting Accounts. Keep signed selection support in place. Use `off` only for compatible individual exchanges. A client with an uncertain outcome must inspect the receipt before any new attempt.
+
+## Choose products for metadata reuse
+
+Use scoped reuse to combine low-latency discovery on stable catalogs with a new product check on every lookup of a live catalog. The example allows just Candor and Drive on one enterprise deployment. Choose products only after review.
+
+In a [target file](mcp-targets.md) set `gateway.metadataCache` to this object.
+
+```json
+{
+  "partition": "credential",
+  "products": ["candor", "drive"],
+  "v": 1
+}
+```
+
+For direct Worker configuration use the same canonical, compact JSON as the value of the existing variable. The spelling and order matter. The target compiler serializes it for you.
+
+```toml
+MCP_METADATA_CACHE = '{"partition":"credential","products":["candor","drive"],"v":1}'
+```
+
+1. Start with `off` or an empty product list. Check every active product's current `tools/list` behavior. Include an app only if the displayed set and schemas can safely stay visible for the cache lifetime of up to 30 seconds under an unchanged grant. Verify the product still checks access when invoked.
+2. Exclude products whose local data, links, claims outside the grant or administrative state can change the visible tool set. The compiler and gateway also exclude public and suspended products, variable provider input and product-required tickets. Adding one such declaration to a selected service requires removing its ID from this setting. New private products require a separate explicit decision.
+3. Choose `token` to require an identical signed token or `credential` to allow reuse across fresh redemptions of the same verified key and an otherwise unchanged identity. Both modes partition by the full current grant. Never reissue user credentials to measure a warm path in production.
+4. Run `pnpm mcp:verify:metadata`. Rehearse a product-side link withdrawal with fresh and warm gateway instances. Exercise broad search, native menus, exact inspection, concurrent requests and the same user token under a new selection with unchanged scopes. Check the health and issuer evidence in [the test report](../testing/mcp-evidence.md#scoped-metadata-reuse). Use `pnpm mcp:bench:reuse` in isolation to compare with caching disabled.
+5. Review the exact product list and registry together. The deployment comparison flags any change to `MCP_METADATA_CACHE`. Older releases reject these values, so upgrade all gateways before requiring them. Watch CPU, p95 and p99, product request volume, admission failures and signing capacity as well as cache hits.
+6. For rollback use `off`. Remove an app from the selection before suspending it. Rollback to either plain `credential` or `token` can restore broader reuse. Treat that as a security decision. Clear stale host metadata independently and keep live authorization at the product.
 
 ## Private directory rollout
 

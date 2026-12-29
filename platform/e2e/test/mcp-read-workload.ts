@@ -43,13 +43,14 @@ export function waveList(actor: "fixed" | "agent") {
 }
 
 /** Shared disposable workspaces and identical grants for local comparisons. */
-export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans" | "bursts" | "menus" | "directory") {
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans" | "bursts" | "menus" | "directory" | "reuse") {
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
+  const allProducts = compare === "directory" || compare === "reuse";
   const products = [drive, cards, candor, billing, ...(compare === "grants" ? [collab] : []),
-    ...(compare === "directory" ? [collab, research, connectionsManifest("https://connections.admetos.org"),
+    ...(allProducts ? [collab, research, connectionsManifest("https://connections.admetos.org"),
       messagingManifest("https://messaging.admetos.org")] : [])];
   const installed = ["govern"];
   for (const product of products) installed.push((await register(env, product)).appId);
@@ -87,7 +88,7 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     if (i) await expect(mint(0)).rejects.toMatchObject({ code: "invalid_grant" });
     const agent = (await mint(i)).access_token;
     let withdrawLink: (() => Promise<void>) | undefined;
-    if (compare === "directory") {
+    if (allProducts) {
       // Connections also checks its local link ACL. List and describe a
       // synthetic link for this agent, without contacting any provider.
       const { getConnection, insertConnection, newId, putGrantStatement, deleteGrantStatement, setStatusStatement } =

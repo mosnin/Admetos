@@ -100,12 +100,14 @@ def variables(app: str, template: dict, target: dict, routes: str) -> dict:
     values = {k: value for k, value in base.items() if k not in EXTERNAL.get(app, ())}
     values.update({k: supplied[app if k == "PUBLIC_URL" else ENDPOINTS[k]] for k in sorted(names)})
     if app == "mcp":
+        metadata = settings["metadataCache"]
         values.update({
             "MCP_PROFILE": "enterprise", "MCP_BATCH_DISCOVERY": settings["batchDiscovery"],
             "MCP_GROUP_GRANTS": settings.get("groupGrants", "separate"),
             "MCP_TICKET_TOOLS": settings.get("ticketTools", "standard"),
             "MCP_DIRECTORY_ENCODING": settings.get("directoryEncoding", "json"),
-            "MCP_METADATA_CACHE": settings["metadataCache"], "MCP_SEARCH_VIEW": settings["searchView"],
+            "MCP_METADATA_CACHE": canonical(metadata).decode() if isinstance(metadata, dict) else metadata,
+            "MCP_SEARCH_VIEW": settings["searchView"],
             "MCP_BROWSER_ORIGINS": canonical(sorted(settings["browserOrigins"])).decode(),
             "MCP_ROUTES": routes, "MCP_CLIENT_ID": target["clientIds"]["mcp"],
         })

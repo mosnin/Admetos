@@ -359,6 +359,7 @@ const areas = new Map([
   ["0233", "Ticketed desktop OAuth"],
   ["0234", "Application calls by role"],
   ["0235", "Private directory transfer"],
+  ["0236", "Product-scoped metadata reuse"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

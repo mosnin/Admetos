@@ -348,6 +348,9 @@ class TestTargets(unittest.TestCase):
             ("origins", "drive", "https://drive.admetos.invalid"),
             ("origins", "web", "https://site.invalid/\nextra"),
             ("gateway", "metadataCache", "forever"),
+            ("gateway", "metadataCache", {"partition": "token", "products": ["drive", "drive"], "v": 1}),
+            ("gateway", "metadataCache", {"partition": "person", "products": ["drive"], "v": 1}),
+            ("gateway", "metadataCache", {"partition": "token", "products": ["drive"], "v": True}),
             ("gateway", "batchDiscovery", True),
             ("gateway", "groupGrants", "always"),
             ("gateway", "ticketTools", "all"),
@@ -470,6 +473,24 @@ class TestTargets(unittest.TestCase):
         right.account = before.account
         self.assertTrue(compare.difference(before, right, "isolation")["ok"])
         self.assertEqual(compare.difference(before, right, "isolation", separate=True)["issues"], ["shared.account"])
+
+    def test_metadata_scope_requires_review_and_cannot_enable_an_ineligible_product(self):
+        record, files, _ = review.candidate(inputs.pretty(self.fixture))
+        before = compare.facts(record, files)
+        after = copy.deepcopy(self.fixture)
+        scope = {"v": 1, "partition": "credential", "products": ["candor", "drive"]}
+        after["gateway"]["metadataCache"] = scope
+        record, files, _ = review.candidate(inputs.pretty(after))
+        latest = compare.facts(record, files)
+        self.assertEqual(latest.settings["MCP_METADATA_CACHE"], inputs.canonical(scope).decode())
+        delta = compare.difference(before, latest, "rollout")
+        self.assertTrue(delta["manualReviewRequired"])
+        self.assertEqual(delta["changed"]["settings"], ["MCP_METADATA_CACHE"])
+        for name, suspended in (("unknown", []), ("connections", []), ("drive", ["drive"])):
+            scope["products"] = [name]
+            after["suspended"] = suspended
+            with self.assertRaises(inputs.Invalid):
+                review.candidate(inputs.pretty(after))
 
     def test_compact_directory_requires_a_target_decision(self):
         earlier = copy.deepcopy(self.fixture)

@@ -5,6 +5,7 @@ import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./app
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
 import { guideReply } from "./guidance.js";
 import { gatewayDiscovery, gatewayInstructions, guideCapabilities, SERVER_INFO } from "./handshake.js";
+import { metadataPolicy } from "./metadata-policy.js";
 import type { ProductRoutes } from "./routes.js";
 import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, type Operations } from "./operations.js";
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
@@ -595,13 +596,14 @@ export function createGateway(deps: GatewayDeps) {
   const t = { accounts: 5000, list: 8000, call: 30000, graph: 5000, policy: 1500, approvals: 3000, ...deps.timeouts };
   const newHandle = deps.newHandle ?? randomHandle;
   const heldTtlMs = (deps.heldCallTtlSeconds ?? HELD_CALL_TTL_SECONDS) * 1000;
-  const reuse = deps.metadataCache !== "off";
-  const perCredential = deps.enterprise && deps.routes && deps.metadataCache === "credential";
+  const metadata = metadataPolicy(deps.metadataCache, deps.enterprise, deps.routes);
+  const reuse = metadata.partition !== "off";
+  const perCredential = deps.enterprise && deps.routes && metadata.partition === "credential";
   const listCacheMs = reuse ? Math.min(30_000, deps.listCacheMs ?? 30_000) : 0;
   const lists = listingCache(now, listCacheMs);
   const trackPartitions = !!(listCacheMs > 0 && deps.enterprise && deps.routes?.readService &&
     deps.accounts.resolveReads && deps.accounts.catalogBudget);
-  const sessionCacheMs = reuse ? deps.sessionCacheMs ?? SESSION_CACHE_MS : 0;
+  const sessionCacheMs = reuse && !metadata.scoped ? deps.sessionCacheMs ?? SESSION_CACHE_MS : 0;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
   const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
   const limiter = deps.limiter ?? memoryGatewayLimiter(now);
@@ -803,15 +805,15 @@ export function createGateway(deps: GatewayDeps) {
     signal: AbortSignal, run: ReturnType<typeof discoveryRun>) {
     const digest = await partition;
     signal.throwIfAborted();
-    let provider = false;
+    let live = false;
     for (const id of ids) {
-      if (deps.routes?.hasProvider?.(id)) provider = true;
+      if (metadata.requiresFresh(id) || deps.routes?.hasProvider?.(id)) live = true;
       else if (lists.mayReuse(listPartition(digest, id))) return false;
     }
     // Never delay another authority request. An overlapping check can
     // load the product itself if it finishes the directory lookup first.
-    // Provider-backed selections still take their original path.
-    if (provider) return true;
+    // Live products must never count on another request for a listing.
+    if (live) return true;
     run.clearHint = beginEarlyListing(digest, names, run.end);
     return !!run.clearHint;
   }
@@ -940,11 +942,16 @@ export function createGateway(deps: GatewayDeps) {
         if (view && restricted && !app.tools?.some(t => t.effect === view)) continue;
         // A fresh directory read is mandatory even on a metadata hit.
         // Full-token partitions are disjoint from the digest-only keys.
-        const key = identity ? await credentialListingKey(digest, app)
+        // A scoped policy isolates retained descriptions by the full
+        // grant even under exact JWT partitioning. A live product never
+        // joins, stores or looks up a retained listing.
+        const fresh = metadata.requiresFresh(app.id);
+        const key = fresh ? "live:" + digest + ":" + app.id
+          : identity || metadata.scoped ? await credentialListingKey(digest, app)
           : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview,
             app.changeApproval, ...(app.inputLimits ? [await mcpDigest(app.inputLimits)] : [])]);
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
-          ...(trackPartitions && { [LIST_PARTITION]: listPartition(digest, app.id) }),
+          ...(trackPartitions && !fresh && { [LIST_PARTITION]: listPartition(digest, app.id) }),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
       return { apps, next, listing, budget };
@@ -978,8 +985,10 @@ export function createGateway(deps: GatewayDeps) {
     // that link need not change the issuer's grant. Do not reuse a prior
     // listing, even one still in flight, or lend this one to a later check.
     // Keep the same byte, request and deadline limits as ordinary discovery.
-    const live = app.tools?.some(tool => tool.readTicket !== undefined);
-    const key = live ? "ticket:" + crypto.randomUUID()
+    // In a scoped deployment even concurrent calls on an omitted
+    // product get separate observations of product-side visibility.
+    const live = metadata.requiresFresh(app.id) || app.tools?.some(tool => tool.readTicket !== undefined);
+    const key = live ? "live:" + crypto.randomUUID()
       : changeName ? JSON.stringify(["change", listingKey(app), changeName])
       : confirm ? "confirm:" + listingKey(app) : listingKey(app);
     const selection = app[ONLY_READS];
@@ -1173,7 +1182,7 @@ export function createGateway(deps: GatewayDeps) {
     // token on every page can reuse only its verified credential partition.
     const reuseBatch = listCacheMs > 0 && deps.accounts.exchangeDiscovery && (perCredential || !redeemedKeys.has(caller));
     const page = nativePage(position, agentRuns.has(caller) ? runTools : display ? displayTools : coreTools, TOOLS_PAGE_SIZE, !!deps.enterprise,
-      reuseBatch ? app => lists.fresh(app[CACHE_KEY]!) : undefined, display);
+      reuseBatch ? app => !metadata.requiresFresh(app.id) && lists.fresh(app[CACHE_KEY]!) : undefined, display);
     const { unavailable, cursor } = await federated(caller, token, undefined, position.after, page);
     if (page.omitted) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, count: page.omitted });
     return {

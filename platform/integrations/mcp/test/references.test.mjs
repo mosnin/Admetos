@@ -158,6 +158,7 @@ const adrs = [
   "docs/adr/0233-mcp-ticket-desktop.md",
   "docs/adr/0234-mcp-application-invocations.md",
   "docs/adr/0235-mcp-private-directory.md",
+  "docs/adr/0236-mcp-scoped-metadata.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -191,7 +192,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1689);
+  assert.ok(decisions.length >= 1709);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -614,5 +615,32 @@ test("replays matched private directory trials and rejects malformed, reordered 
   assert.deepEqual(collectDirectoryRun(line + done), dataset.runs[0]);
   for (const input of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectDirectoryRun(input));
+  }
+});
+
+test("replays matched scoped metadata trials and rejects malformed, reordered or duplicated inputs", async () => {
+  const { collectReuseRun, report } = await import("../../../apps/mcp/bench/metadata-reuse.mjs");
+  const raw = read("docs/testing/mcp-reuse-trials.json");
+  const dataset = JSON.parse(raw);
+  const metrics = report(dataset);
+  assert.deepEqual(metrics.map(r => [r.task, r.pairs, r.clusters]), [
+    ["menu", 192, 24], ["search", 192, 24],
+  ]);
+  assert.deepEqual(metrics.map(r => [r.faster, r.medianSavedUs, r.positiveMedian]), [[188,70335,24],[191,73649,24]]);
+  for (const change of [
+    runs => runs.pop(), runs => runs[2] = runs[0], runs => runs[0].observations.pop(),
+    runs => runs[1].observations[0].order = "combined", runs => runs[1].observations[2].task = "cold",
+    runs => runs[2].observations[11].cohort++, runs => runs[2].observations[10].separate = 0,
+    runs => runs[0].issued.combined++, runs => runs[0].observations[21].combined = 1.5, runs => runs[2].observations[100].extra = "private",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_REUSE_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectReuseRun(line + done), dataset.runs[0]);
+  for (const input of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
+    assert.throws(() => collectReuseRun(input));
   }
 });

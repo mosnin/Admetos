@@ -2535,3 +2535,45 @@ Use `node apps/mcp/bench/directory-wire.mjs run1.log run2.log run3.log` for thre
 Of 24 operation × process × order cells, compact had the lower p50 in seven, p95 in 14 and maximum in 11. Independent rank checks in the private /pro replay also removed each process in turn. Neither encoding dominated all cells. The first search was faster with compact in 22 of 24 pairs when it ran second and in two of 24 when it ran first. That order effect limits what can be inferred from cold comparisons. Repeated search and describe had negative median savings in each process. The selected checks changed sign on the third run.
 
 Keep JSON as the default. Consider compact transfer when bytes matter and measure the full route, including gateway and issuer CPU, under the intended regional placement and traffic mix. The size proof applies only within the specified frame. This run supports no general latency claim.
+
+## Scoped metadata reuse
+
+29 December 2026. [Protocol](../specs/mcp-gateway.md#product-scoped-metadata-reuse) · [ADR 0236](../adr/0236-mcp-scoped-metadata.md) · [Rollout](../runbooks/mcp.md#choose-products-for-metadata-reuse)
+
+### Product visibility checks
+
+`pnpm mcp:verify:metadata` exercises [composition](../../apps/mcp/test/metadata-policy.test.ts) and [real service listings](../../e2e/test/mcp-metadata.test.ts). The products use disposable data, signed service grants and local dispatch. The provider link and its schema are synthetic. No vendor is contacted.
+
+The static test varied selection, active route, private service, absence of provider inputs and absence of product-required tickets. Of 32 combinations, one permitted sharing, 16 left the app outside the selection and 15 rejected composition. All five facts were needed to explain the three outcomes. Unknown settings, duplicate keys, oversized profiles, missing reviews and suspensions were tested separately.
+
+An agent with seven visible products tried all 64 subsets of six eligible products, once under credential partitioning and once under exact JWT partitioning. Each case started with an empty gateway cache. Every search required current authority. For a subset of size `k`, the second search opened exactly `7 - k` listings. An independent reconstruction used only the observed product IDs. For each of the six products its own selection bit was the unique smallest input explaining reuse across the 128 cases. Connections always required a new listing. The partition test here holds the token fixed.
+
+| Check | Current directory requests | Successful product listings |
+| --- | ---: | ---: |
+| First search, 128 cases | 128 | 896 |
+| Same searches repeated | 128 | 512 |
+| Withdrawal, restoration and concurrency | 13 | 19 |
+| Permission edits with one JWT | 16 | 6 |
+
+The first matrix attempt used one disposable principal. Connections correctly became unavailable on the 121st request under its [120 per minute limit](../../apps/connections/src/app.ts). The full run used four separate fixture tenants with 32 cases each. The limits stayed enabled. A separate regression injects one 429 and one 503 response in each partition mode while the static listings are warm. In all four cases the caller saw an incomplete result, one unavailable product, no stale provider hit and no retry. The following request made a fresh observation and recovered.
+
+The link exercise removed and restored the agent's grant on the product without changing its JWT. Native menu, broad search and an exact two-name check all tracked the product state. Four simultaneous broad searches each opened a separate live listing. The permission exercise changed the [agent settings in Accounts](../specs/mcp-permissions.md) from one Drive read to a different read with the same scope, then both, then none. Each mode observed each change immediately, including removal. Neither exercise issued an action or a policy request.
+
+### Matched Worker trials
+
+The [paired test](../../e2e/test/mcp-metadata-load.test.ts) runs with `pnpm mcp:bench:reuse`. In each of three independent local workerd processes, two compiled gateway instances used the same issuer, product service bindings, JSON directory, audit log, batched discovery and synthetic link. The baseline disabled metadata reuse. The other instance retained eligible listings from Candor, Cards, Collab, Drive, Messaging and Research under a credential partition. Both required fresh Connections visibility on every observation. These are choices for the fixture only.
+
+Each of eight disposable workspaces first ran one search per gateway. Eight rounds then measured native tools/list and broad search, alternating both their order and the order of the gateways. Two final pairs followed withdrawal of the product link, one search and one menu. Replies matched for every pair. All cold and post-withdrawal pairs checked grant counts and output, outside the timing sample. Every invocation took one host request. Every process checked 304 gateway requests, 112 listing grants on cold searches and 1,008 versus 144 on subsequent operations. The latter count includes the withdrawal checks. Approved reuse saved six of seven issuer grants per repeated operation. No action or policy calls occurred.
+
+Generate the [stored input](mcp-reuse-trials.json) with `node apps/mcp/bench/metadata-reuse.mjs run1.log run2.log run3.log` and replay with `pnpm mcp:bench:reuse:report`. In this report `separate` is the disabled baseline and `combined` is the scoped setting. The [reader](../../apps/mcp/bench/metadata-reuse.mjs) requires three distinct observations of the prescribed schedule, units, per-process grant counts and passing companion tests. Timings below are milliseconds. Latency columns use nearest-rank p50 / p95. Saved time is the lower median of paired baseline minus scoped durations. Each cluster is one workspace in one process.
+
+| Operation | Pairs | Disabled | Scoped | Saved | Faster with scoped | Positive median clusters |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Native menu | 192 | 144.075 / 264.520 | 64.052 / 117.774 | 70.335 | 188 | 24 / 24 |
+| Search | 192 | 142.126 / 228.968 | 63.184 / 114.256 | 73.649 | 191 | 24 / 24 |
+
+For the menu, p99 and maximum were 485.061 / 675.727 ms with reuse disabled and 216.619 / 218.269 ms with the scoped selection. For search they were 388.486 / 472.268 and 145.980 / 228.204 ms respectively. There are only two observations at or above each whole-sample p99 in 192 pairs. Inspect the process and order breakdowns before extrapolating.
+
+All 48 workspace × task clusters had positive median savings. The scoped instance was faster on 188 occasions when it ran first and 191 when it ran second. The independent /pro replay recovered the same figures. Scoped reuse had lower p50, p95 and maximum in each of the 12 task × process × order cells. Removing one cell at a time withheld that conclusion in all 36 incomplete comparisons.
+
+All results are local. This experiment measured real signed listing traffic under a specific synthetic mix with warm isolates and one live product. An infrequent caller, a smaller selection, a busy product, expiry or geographic separation will change the balance. The test does not establish that any real product is safe to retain. Keep the existing deployment choice until each product passes the [operator review](../runbooks/mcp.md#choose-products-for-metadata-reuse).

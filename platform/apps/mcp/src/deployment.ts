@@ -1,5 +1,6 @@
 import { acceptableOrigin, mcpMount } from "@admetos/contracts";
 import { VIEW_MODES } from "./search-view.js";
+import { metadataSetting } from "./metadata-policy.js";
 import { gatewayLimits } from "./limits.js";
 
 // This is the closed set of fixed inputs to gateway composition.
@@ -75,7 +76,9 @@ export function enterprise(env: Deployment) {
   if (env.MCP_TICKET_TOOLS !== undefined && !["standard", "guarded"].includes(env.MCP_TICKET_TOOLS)) {
     throw new Error("Invalid MCP_TICKET_TOOLS");
   }
+  const metadata = metadataSetting(env.MCP_METADATA_CACHE);
   if (env.MCP_PROFILE === "development") {
+    if (typeof metadata === "object") throw new Error("Scoped metadata requires enterprise");
     if (env.MCP_DIRECTORY_ENCODING === "compact") throw new Error("Compact directories require enterprise");
     if (env.MCP_TICKET_TOOLS === "guarded") throw new Error("Guarded ticket menus require enterprise");
     if (env.MCP_GROUP_GRANTS === "private-reads") throw new Error("Grouped issuance requires enterprise");
@@ -83,7 +86,6 @@ export function enterprise(env: Deployment) {
   }
   if (env.MCP_PROFILE !== undefined && env.MCP_PROFILE !== "enterprise") throw new Error("Unknown MCP_PROFILE");
   if (env.MCP_BATCH_DISCOVERY !== undefined && !["on", "off", "private-reads"].includes(env.MCP_BATCH_DISCOVERY)) throw new Error("Invalid MCP_BATCH_DISCOVERY");
-  if (env.MCP_METADATA_CACHE !== undefined && !["token", "credential", "off"].includes(env.MCP_METADATA_CACHE)) throw new Error("Invalid MCP_METADATA_CACHE");
   browserOrigins(env.MCP_BROWSER_ORIGINS);
   if (env.POLICY_SECRET !== undefined) throw new Error("Development policy credentials are disabled");
   for (const name of [...bindings, "MCP_ROUTES"] as const) {

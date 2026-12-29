@@ -5,7 +5,7 @@ import { DownstreamError, walkProductListing, type DownstreamSession } from "./d
 import type { CatalogApp } from "./gateway.js";
 import { MAX_PRODUCT_LIST_BYTES as MAX_LIST_BYTES, MAX_PRODUCT_TOOL_BYTES as MAX_TOOL_BYTES, portableSchema, record } from "@admetos/sdk/mcp-wire";
 
-export type MetadataCache = "credential" | "token" | "off";
+export type { MetadataCache } from "./metadata-policy.js";
 /** Internal gateway selection. A field in a directory response cannot
  * introduce this constraint, partition or request shape. */
 export const ONLY_READS = Symbol("onlyReads");

@@ -20,6 +20,8 @@ MCP_TICKET_TOOLS = "standard"
 MCP_DIRECTORY_ENCODING = "json"
 # Same verified key and reviewed grant can reuse descriptions for up to
 # 30 seconds. Use "token" for exact JWT partitioning or "off" for no reuse.
+# To restrict which products can reuse metadata, replace the next value
+# with a reviewed selection (see docs/runbooks/mcp.md).
 MCP_METADATA_CACHE = "credential"
 # Static, network-free MCP App for search. "compatible" also hints on
 # initialize-era clients. Use "supported" for explicit negotiation only,

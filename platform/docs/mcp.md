@@ -282,6 +282,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1630–D1649](adr/0233-mcp-ticket-desktop.md) | How can a local host require proof-bound personal tickets and restrict names before transmission? | [OAuth host](../integrations/mcp/README.md#guarded-desktop-oauth) and [tests](testing/mcp-evidence.md#desktop-ticket-authorization) |
 | [D1650–D1669](adr/0234-mcp-application-invocations.md) | Which role and tool pairs can reach policy and which reads return actual product data? | [Invocation tests](testing/mcp-evidence.md#application-calls-by-role) and [inventory](specs/mcp-products.md) |
 | [D1670–D1689](adr/0235-mcp-private-directory.md) | When does a smaller private directory save bytes, and what does that cost on Workers? | [Directory protocol](specs/mcp-gateway.md#private-directory-transfer), [rollout](runbooks/mcp.md#private-directory-rollout) and [measurements](testing/mcp-evidence.md#directory-transfer) |
+| [D1690–D1709](adr/0236-mcp-scoped-metadata.md) | Which products can serve reusable descriptions while live tool sets still refresh? | [Gateway](specs/mcp-gateway.md#product-scoped-metadata-reuse), [rollout](runbooks/mcp.md#choose-products-for-metadata-reuse) and [results](testing/mcp-evidence.md#scoped-metadata-reuse) |
 
 ## Limits that affect a rollout
 

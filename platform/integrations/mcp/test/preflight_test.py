@@ -63,6 +63,34 @@ class Preflight(unittest.TestCase):
             path.write_text(source.replace('MCP_BATCH_DISCOVERY = "on"', f'MCP_BATCH_DISCOVERY = "{mode}"'))
             self.assertTrue(self.check(True)["configurationComplete"])
 
+    def test_scoped_metadata_is_canonical_and_bound_to_active_private_products(self):
+        path = self.root / "apps/mcp/wrangler.toml"
+        source = path.read_text()
+
+        def apply(raw, accepted):
+            path.write_text(source.replace('MCP_METADATA_CACHE = "credential"',
+                                           "MCP_METADATA_CACHE = '" + raw + "'"))
+            report = self.check(accepted)
+            if not accepted:
+                self.assertIn("mcp.MCP_METADATA_CACHE", report["errors"])
+
+        def setting(*apps):
+            return json.dumps({"partition": "credential", "products": list(apps), "v": 1}, separators=(",", ":"))
+
+        good = setting("candor", "drive")
+        for raw in [setting(), good, good.replace("credential", "token")]:
+            apply(raw, True)
+        for raw in [setting("private-test-value"), setting("connections"), setting("drive", "candor"),
+                    setting("drive", "drive"), good + " ", good.replace('"v":1', '"v":1,"v":1'),
+                    good.replace('"v":1', '"v":true'), good.replace("credential", "global"),
+                    setting(*["x" + str(i).zfill(3) for i in range(129)])]:
+            apply(raw, False)
+        policy = json.loads(self.policy.read_bytes())
+        drive = next(p for p in policy["products"] if p["app"] == "drive")
+        drive["tools"][0]["readTicket"] = "fixed-single-use"
+        self.policy.write_text(json.dumps(policy))
+        apply(good, False)
+
     def test_directory_encoding_is_opt_in(self):
         path = self.root / "apps/mcp/wrangler.toml"
         source = path.read_text()

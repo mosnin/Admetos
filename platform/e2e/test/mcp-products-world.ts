@@ -15,6 +15,7 @@ import { ISSUER, manifest, org, person, register, setup } from "@admetos/account
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
+import type { MetadataCache } from "@admetos/mcp/src/catalog.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import type { ProofStore } from "@admetos/mcp/src/proofs.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
@@ -243,7 +244,7 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     batchDiscovery, privateSubjects, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
     fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
-  const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore,
+  const fresh = (batchDiscovery = true, metadataCache: MetadataCache = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore,
       grouped = false, ticketTools?: "standard" | "guarded") => createGateway({
     proofs, ticketTools,
     // Only this local fixture traverses the entire menu in a single window.
