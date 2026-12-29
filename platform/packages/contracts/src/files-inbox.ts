@@ -11,6 +11,7 @@ export const FilesPolicy = z.strictObject({
   links: z.boolean(),
   externalEdits: z.boolean(),
   privateStart: z.boolean(),
+  visitorCodes: z.boolean().optional(),
 });
 export type FilesPolicy = z.infer<typeof FilesPolicy>;
 export const InboxActions = [
@@ -18,12 +19,12 @@ export const InboxActions = [
   z.strictObject({ op: z.literal("inbox") }),
   z.strictObject({ op: z.literal("spamInvitations"), before: z.strictObject({ at: z.number().int().nonnegative().safe(), id: invitation }).optional() }),
   z.strictObject({ op: z.literal("invitations"), id: item }),
-  z.strictObject({ op: z.literal("invite"), id: item, email: z.email().max(254), role, expiresAt: expiry, note }),
+  z.strictObject({ op: z.literal("invite"), id: item, email: z.email().max(254), role, expiresAt: expiry, note, visitor: z.literal(true).optional() }),
   z.strictObject({ op: z.literal("inviteUpdate"), id: invitation, role, expiresAt: expiry, expected: z.strictObject({role, expiresAt:expiry}).optional() }),
   z.strictObject({
     op: z.literal("inviteDecision"),
     id: invitation,
-    action: z.enum(["accept", "decline", "leave", "revoke", "block", "report", "spam", "restore"]),
+    action: z.enum(["accept", "decline", "leave", "revoke", "endVisit", "block", "report", "spam", "restore"]),
   }),
   z.strictObject({ op: z.literal("inviteFolder"), id: invitation, folder: item, cursor: z.string().max(80).optional() }),
   z.strictObject({ op: z.literal("unblock"), user }),
@@ -53,6 +54,7 @@ export interface SharedTarget {
   folder: boolean;
 }
 export interface FilesInvite {
+  visitor?: { url: string; expiresAt: string; verifiedAt?: string };
   id: string;
   role: DriveRole;
   target?: SharedTarget;
@@ -96,7 +98,7 @@ export interface InboxReplies {
     next?: { at: number; id: string };
   };
   invitations: FilesInvite[];
-  invite: { id: string };
+  invite: { id: string; visitor?: { url: string; expiresAt: string } };
   inviteUpdate: null;
   inviteDecision: null;
   inviteFolder: { items: SharedTarget[]; cursor?: string; folder: string };

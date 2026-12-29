@@ -10,6 +10,8 @@ FILES_PRESERVATION_ORGS = "org_studio"
 TEST_ONLY = "files-loopback"
 ISSUER = "https://accounts.example.invalid"
 PUBLIC_URL = "http://127.0.0.1:8794"
+FILES_VISITOR_ORIGIN = "https://127.0.0.1:8786"
+FILES_VISITOR_SECRET = "local-example-test-only-visitor-mailbox-123456789"
 DRIVE_URL_SECRET = "local-workerd-tests-only-never-use-in-production"
 [[d1_databases]]
 binding = "DB"
@@ -38,3 +40,8 @@ new_sqlite_classes = ["FilesTextRoom"]
 binding = "FILES_ACCOUNTS"
 service = "files-test-web"
 entrypoint = "LocalFilesDirectory"
+
+[[services]]
+binding = "FILES_VISITOR_MAIL"
+service = "files-test-web"
+entrypoint = "LocalFilesMail"

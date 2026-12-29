@@ -27,7 +27,17 @@ const dated = (iso: string) => new Date(iso).toLocaleString(undefined, { dateSty
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
 
-export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boolean; item: string; folder: boolean; refresh: () => void }) {
+export function InviteAccounts({
+  item,
+  folder,
+  refresh,
+  paused,
+}: {
+  paused?: boolean;
+  item: string;
+  folder: boolean;
+  refresh: () => void;
+}) {
   const { inbox, policy, manager } = useOrganizer();
   const grants = useResource("files:invitations:" + item, (c) => c.files({ op: "invitations", id: item }));
   const settings = policy.data;
@@ -35,6 +45,9 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
   const [email, address] = useState(""),
     [note, message] = useState(""),
     [role, level] = useState<DriveRole>("viewer");
+  const [codes, toggleCodes] = useState(false);
+  const canVisit = !!settings?.visitorCodes && !folder && role === "viewer";
+  const visitor = canVisit && codes;
   const [initial] = useState(() => expires(7));
   const until = useExpiry(initial);
   const [confirm, set] = useState(false);
@@ -49,8 +62,12 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
   const submit = async () => {
     report("");
     sent("");
-    if(until.error){report(until.error);set(false);return;}
-    const time = Date.parse(until.value??"");
+    if (until.error) {
+      report(until.error);
+      set(false);
+      return;
+    }
+    const time = Date.parse(until.value ?? "");
     if (!Number.isFinite(time) || time <= Date.now() || time > Date.now() + day * 90) {
       report("Choose an expiry within the next 90 days.");
       return;
@@ -61,8 +78,21 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
     }
     try {
       wait(true);
-      await client.files({ op: "invite", email: email.trim(), role, note, id: item, expiresAt: new Date(time).toISOString() });
-      sent("Invitation saved for " + email.trim() + ". It appears in the matching account’s Files inbox.");
+      const saved = await client.files({
+        op: "invite",
+        email: email.trim(),
+        role,
+        note,
+        id: item,
+        expiresAt: new Date(time).toISOString(),
+        ...(visitor ? { visitor: true as const } : {}),
+      });
+      sent(
+        "Invitation saved for " +
+          email.trim() +
+          (saved.visitor ? ". Copy the guest link below and send it to them." : ". It appears in the matching account’s Files inbox."),
+      );
+      toggleCodes(false);
       address("");
       level("viewer");
       message("");
@@ -100,10 +130,10 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
           {!confirm ? (
             <>
               <label>
-                Admetos account email
+                {visitor ? "Invited email address" : "Admetos account email"}
                 <input
                   autoFocus
-                  aria-label="Admetos account email"
+                  aria-label={visitor ? "Invited email address" : "Admetos account email"}
                   type="email"
                   required
                   maxLength={254}
@@ -115,13 +145,26 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
               </label>
               <div className="files-invite-fields">
                 <RoleChoice role={role} set={level} edit={settings.externalEdits} />
-                <ExpiryField label="Invitation expiry" state={until} required/>
+                <ExpiryField label="Invitation expiry" state={until} required />
               </div>
+              {canVisit && (
+                <label>
+                  <input type="checkbox" checked={codes} onChange={(e) => toggleCodes(e.target.checked)} />
+                  Allow guest access by email code
+                </label>
+              )}
               <label>
                 Message (optional)
                 <textarea aria-label="Invitation message" maxLength={500} rows={2} value={note} onChange={(e) => message(e.target.value)} />
               </label>
-              <p>The recipient must accept with a verified Admetos account. This invitation appears in Files. No email is sent.</p>
+              {visitor ? (
+                <p>
+                  Send the guest link yourself. The recipient can request a code at this address to view and download this file without an
+                  account. Only the Files inbox shows your message.
+                </p>
+              ) : (
+                <p>The recipient must accept with a verified Admetos account. This invitation appears in Files. No email is sent.</p>
+              )}
               {!settings.externalEdits && manager && <p>You can enable external editing in Sharing policy.</p>}
             </>
           ) : (
@@ -131,9 +174,16 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
                 {email} · {names[role]} · Until {formatGrantTime(until.value!)} ({zone})
               </p>
               <p>
-                {folder ? "Includes current and future files in this folder. " : ""}The original stays here. Recipients can download the current
-                revision.{role === "editor" ? " Editors can replace files using your storage. They cannot grant access to other people." : ""}
+                {folder ? "Includes current and future files in this folder. " : ""}The original stays here. Recipients can download the
+                current revision.
+                {role === "editor" ? " Editors can replace files using your storage. They cannot grant access to other people." : ""}
               </p>
+              {visitor && (
+                <p>
+                  Email codes work until {formatGrantTime(new Date(Math.min(Date.parse(until.value!), Date.now() + 7 * day)).toISOString())}{" "}
+                  or until they accept in Files. Each visit lasts up to 30 minutes. You’ll need to send the link.
+                </p>
+              )}
               {note && <blockquote>{note}</blockquote>}
             </div>
           )}
@@ -144,7 +194,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
               </Button>
             )}
             <Button type="submit" variant="primary" disabled={!!until.error || !until.value} loading={busy}>
-              {confirm ? "Invite account" : "Review invitation"}
+              {confirm ? (visitor ? "Create guest link" : "Invite account") : "Review invitation"}
             </Button>
           </div>
         </form>
@@ -155,7 +205,14 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
         <section>
           <h3>Account invitations</h3>
           {grants.data.map((grant) => (
-            <InviteRow paused={paused} key={grant.id+grant.role+grant.expiresAt} item={item} folder={folder} grant={grant} reload={reload} />
+            <InviteRow
+              paused={paused}
+              key={grant.id + grant.role + grant.expiresAt}
+              item={item}
+              folder={folder}
+              grant={grant}
+              reload={reload}
+            />
           ))}
         </section>
       )}
@@ -183,11 +240,19 @@ function InviteRow({
     [role, level] = useState(grant.role),
     [warning, report] = useState("");
   const until = useExpiry(grant.expiresAt);
-  const change = async (revoke = false) => {
+  const [copied, markCopied] = useState("");
+  const change = async (action?: "revoke" | "endVisit") => {
     try {
-      if (revoke) await client.files({ op: "inviteDecision", id: grant.id, action: "revoke" });
-      else if(!until.value || until.error) return;
-      else await client.files({ op: "inviteUpdate", id: grant.id, role, expiresAt: until.value, expected:{ role:grant.role, expiresAt:grant.expiresAt } });
+      if (action) await client.files({ op: "inviteDecision", id: grant.id, action });
+      else if (!until.value || until.error) return;
+      else
+        await client.files({
+          op: "inviteUpdate",
+          id: grant.id,
+          role,
+          expiresAt: until.value,
+          expected: { role: grant.role, expiresAt: grant.expiresAt },
+        });
       toggle(false);
       report("");
       reload();
@@ -203,27 +268,73 @@ function InviteRow({
           {grant.state === "accepted" ? "Accepted" : "Pending"} · {names[grant.role]} · Until {formatGrantTime(grant.expiresAt)}
         </p>
       </div>
+      {grant.visitor && policy.data?.visitorCodes && (
+        <div className="files-invite-check">
+          <p>
+            Guest access by email code until {formatGrantTime(grant.visitor.expiresAt)}
+            {grant.visitor.verifiedAt ? " · Last verified " + formatGrantTime(grant.visitor.verifiedAt) : ""}
+          </p>
+          <input
+            readOnly
+            aria-label={"Guest link for " + grant.email}
+            value={grant.visitor.url}
+            onFocus={(e) => e.currentTarget.select()}
+          />
+          <div className="files-form-footer">
+            <Button
+              size="sm"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(grant.visitor!.url);
+                  markCopied("Guest link copied.");
+                } catch {
+                  markCopied("Select the link to copy it manually.");
+                }
+              }}
+            >
+              Copy guest link
+            </Button>
+            <Button size="sm" onClick={() => void change("endVisit")}>
+              Turn off email codes
+            </Button>
+          </div>
+          {copied && <p role="status">{copied}</p>}
+        </div>
+      )}
       <div className="files-form-footer">
         {grant.state === "accepted" && !folder && (
           <Button size="sm" onClick={() => show(!review)}>
             Review notes
           </Button>
         )}
-        <Button disabled={paused} size="sm" onClick={() => {level(grant.role);until.reset(grant.expiresAt);toggle(!expanded);}}>
+        <Button
+          disabled={paused}
+          size="sm"
+          onClick={() => {
+            level(grant.role);
+            until.reset(grant.expiresAt);
+            toggle(!expanded);
+          }}
+        >
           Change access
         </Button>
-        <Button size="sm" onClick={() => void change(true)}>
+        <Button size="sm" onClick={() => void change("revoke")}>
           Revoke
         </Button>
       </div>
       {expanded && !paused && (
         <div className="files-form-stack">
           <RoleChoice role={role} set={level} label="New invitation role" edit={!!policy.data?.externalEdits} />
-          <ExpiryField label="Change invitation expiration" state={until} required/>
+          <ExpiryField label="Change invitation expiration" state={until} required />
           <p>
-            {role === "editor" ? "This permits file replacements and uses your account’s storage." : "Changes apply to this invitation only."}
+            {role === "editor"
+              ? "This permits file replacements and uses your account’s storage."
+              : "Changes apply to this invitation only."}
           </p>
-          <Button disabled={!until.value||!!until.error} onClick={() => void change()}>Save access</Button>
+          {grant.visitor && <p>Changing the role or expiry also ends email code access.</p>}
+          <Button disabled={!until.value || !!until.error} onClick={() => void change()}>
+            Save access
+          </Button>
         </div>
       )}
       {review && <OwnerReview item={item} invitation={grant.id} />}
@@ -398,10 +509,20 @@ export function SharingPolicy({ close }: { close: () => void }) {
       </Modal>
     );
   const value = { ...current, ...patch };
-  const restrict = (current.links && !value.links) || (current.external && !value.external) || (current.externalEdits && !value.externalEdits);
+  const stopVisits = !!current.visitorCodes && (!value.visitorCodes || !value.external);
+  const restrict =
+    stopVisits ||
+    (current.links && !value.links) ||
+    (current.external && !value.external) ||
+    (current.externalEdits && !value.externalEdits);
   const fields: { key: keyof FilesPolicy; label: string; hide?: boolean }[] = [
     { key: "external", label: "Allow verified accounts outside this workspace" },
     { key: "externalEdits", label: "Allow invited editors to upload replacements", hide: !value.external },
+    {
+      key: "visitorCodes",
+      label: "Allow email codes on single-file viewer invitations",
+      hide: !value.external || current.visitorCodes === undefined,
+    },
     { key: "links", label: "Allow public links and upload requests" },
     { key: "privateStart", label: "Start in Only me when opening Files", hide: personal },
   ];
@@ -417,9 +538,16 @@ export function SharingPolicy({ close }: { close: () => void }) {
               {f.label}
             </label>
           ))}
+        {value.visitorCodes && value.external && (
+          <p>
+            Guests with a link and a code sent to their invited address can view and download one file without an account for up to seven
+            days. Each invitation requires a separate opt-in.
+          </p>
+        )}
         {restrict && (
           <div className="files-invite-check">
             <strong>Access will end immediately</strong>
+            {stopVisits && <p>All guest codes, links and visits will end.</p>}
             {current.links && !value.links && <p>All public links and upload requests will stop working.</p>}
             {current.external && !value.external ? (
               <p>All active account invitations will be revoked.</p>

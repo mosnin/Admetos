@@ -1,3 +1,4 @@
+import { recipientKey } from "./visitor-mail.js";
 import { z } from "zod";
 import type {
   DriveRole,
@@ -14,6 +15,8 @@ import {enforce,restricted} from "./delivery.js";
 import { guestFor, policy, type Person } from "./guest.js";
 
 type Invitation = {
+  visitor_until: number|null;
+  visitor_at: number|null;
   id: string;
   org_id: string;
   target_id: string;
@@ -84,13 +87,21 @@ async function checkExternal(d: Drive, org: string, role: DriveRole) {
 }
 async function configure(d: Drive, p: Person, value: FilesPolicy) {
   if (p.role === "member") throw new DriveError("forbidden", "Only workspace managers can set sharing policy");
+  if (value.visitorCodes && value.external && !d.visitor) throw new DriveError("unavailable", "Email verification is unavailable.");
   const statements = [
     d.db
       .prepare(
-        `INSERT INTO files_policy(org_id,allow_external,allow_links,external_edits,private_start) VALUES(?,?,?,?,?)
-  ON CONFLICT(org_id) DO UPDATE SET allow_external=excluded.allow_external,allow_links=excluded.allow_links,external_edits=excluded.external_edits,private_start=excluded.private_start`,
+        `INSERT INTO files_policy(org_id,allow_external,allow_links,external_edits,private_start,allow_visitor) VALUES(?,?,?,?,?,?)
+  ON CONFLICT(org_id) DO UPDATE SET allow_external=excluded.allow_external,allow_links=excluded.allow_links,external_edits=excluded.external_edits,private_start=excluded.private_start,allow_visitor=excluded.allow_visitor`,
       )
-      .bind(p.orgId, +value.external, +value.links, +(value.external && value.externalEdits), +value.privateStart),
+      .bind(
+        p.orgId,
+        +value.external,
+        +value.links,
+        +(value.external && value.externalEdits),
+        +value.privateStart,
+        +(value.external && !!value.visitorCodes),
+      ),
   ];
   if (!value.external || !value.externalEdits)
     statements.push(
@@ -108,14 +119,28 @@ async function configure(d: Drive, p: Person, value: FilesPolicy) {
       external: +value.external,
       edit: +value.externalEdits,
       privateStart: +value.privateStart,
+      visitorCodes: +(value.external && !!value.visitorCodes),
     }),
   );
   await d.db.batch(statements);
   return policy(d, p.orgId);
 }
-const toTarget = (item: { id: string; name: string }): SharedTarget => ({ id: item.id, name: item.name, folder: item.id.startsWith("fld_") });
+const toTarget = (item: { id: string; name: string }): SharedTarget => ({
+  id: item.id,
+  name: item.name,
+  folder: item.id.startsWith("fld_"),
+});
 function describe(d: Drive, a: Invitation, incoming: boolean, target?: SharedTarget): FilesInvite {
   return {
+    ...(!incoming && d.visitor && a.visitor_until && a.visitor_until > d.now() && a.state === "pending" && !a.spam_at
+      ? {
+          visitor: {
+            url: d.visitor.origin + "/visit/" + a.id,
+            expiresAt: iso(a.visitor_until),
+            ...(a.visitor_at ? { verifiedAt: iso(a.visitor_at) } : {}),
+          },
+        }
+      : {}),
     id: a.id,
     email: incoming ? a.sender_email : a.recipient_email,
     note: a.note,
@@ -137,12 +162,35 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
     recipient = a.email.toLowerCase();
   if (sender === recipient) throw new DriveError("invalid", "You already have access");
   await throttle(d, p, "invite", 60);
-  const location = spaceKey((await requireManager(d, p, a.id)).space);
-  await enforce(d,p,p.orgId,a.id,["external","share"]);
+  const item = await requireManager(d, p, a.id);
+  const location = spaceKey(item.space);
+  await enforce(d, p, p.orgId, a.id, ["external", "share"]);
   await checkExternal(d, p.orgId, a.role);
   const id = make("inv"),
     now = d.now(),
     end = expires(d, a.expiresAt);
+  let visitor: { url: string; expiresAt: string } | undefined;
+  if (a.visitor) {
+    if (
+      !d.visitor ||
+      !d.filePrincipal ||
+      !(await policy(d, p.orgId)).visitorCodes ||
+      a.role !== "viewer" ||
+      !("versionId" in item) ||
+      item.scan !== "clean"
+    )
+      throw new DriveError("forbidden", "Email codes require an eligible file and a viewer invitation.");
+    if (
+      d.requireScanner &&
+      !(await d.db
+        .prepare("SELECT 1 FROM file_version WHERE org_id=? AND file_id=? AND id=? AND scan='clean' AND inspection='managed'")
+        .bind(p.orgId, a.id, item.versionId)
+        .first())
+    )
+      throw new DriveError("forbidden", "This file needs a full inspection before you can enable guest access.");
+    await enforce(d, null, p.orgId, a.id, ["share", "external", "download", "copy", "print"], true);
+    visitor = { url: d.visitor.origin + "/visit/" + id, expiresAt: iso(Math.min(end, now + 7 * day)) };
+  }
   const [, added] = await d.db.batch([
     d.db
       .prepare(
@@ -151,15 +199,45 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
       .bind(now, p.orgId, a.id, recipient, now),
     d.db
       .prepare(
-        `INSERT OR IGNORE INTO file_invitation(id,org_id,sender_id,sender_email,target_id,recipient_email,role,note,created_at,expires_at,updated_at,state)
-     SELECT ?,?,?,?,?,?,?,?,?,?,?,'pending' FROM ${a.id.startsWith('fld_') ? 'folder' : 'file'}
-     WHERE id=? AND org_id=? AND space_kind=? AND space_ref=? AND trashed_at IS NULL`,
+        `INSERT OR IGNORE INTO file_invitation(id,org_id,sender_id,sender_email,target_id,recipient_email,role,note,created_at,expires_at,updated_at,state,visitor_until)
+     SELECT ?,?,?,?,?,?,?,?,?,?,?,'pending',? FROM ${a.id.startsWith("fld_") ? "folder" : "file"}
+     WHERE id=? AND org_id=? AND space_kind=? AND space_ref=? AND trashed_at IS NULL
+     AND NOT EXISTS (SELECT 1 FROM files_policy WHERE org_id=? AND allow_external=0)
+     ${visitor ? `AND scan='clean' AND EXISTS (SELECT 1 FROM files_policy WHERE org_id=? AND allow_external=1 AND allow_visitor=1)` : ""}`,
       )
-      .bind(id, p.orgId, p.userId, sender, a.id, recipient, a.role, a.note, now, end, now, a.id, p.orgId, location.kind, location.ref),
-    auditStmt(d, p.orgId, actorOf(p), "file.invited", a.id, { invite: id, role: a.role }, { when: "changes()=1", args: [] }),
+      .bind(
+        id,
+        p.orgId,
+        p.userId,
+        sender,
+        a.id,
+        recipient,
+        a.role,
+        a.note,
+        now,
+        end,
+        now,
+        visitor ? Date.parse(visitor.expiresAt) : null,
+        a.id,
+        p.orgId,
+        location.kind,
+        location.ref,
+        p.orgId,
+        ...(visitor ? [p.orgId] : []),
+      ),
+    auditStmt(
+      d,
+      p.orgId,
+      actorOf(p),
+      "file.invited",
+      a.id,
+      { invite: id, role: a.role, ...(visitor ? { visitorUntil: visitor.expiresAt } : {}) },
+      { when: "changes()=1", args: [] },
+    ),
   ]);
-  if (!added?.meta.changes) throw new DriveError("conflict", "An invitation is active or the item moved. Check access before trying again.");
-  return { id };
+  if (!added?.meta.changes)
+    throw new DriveError("conflict", "An invitation is active or the item moved. Check access before trying again.");
+  return { id, ...(visitor ? { visitor } : {}) };
 }
 type SpamPage = InboxReplies["spamInvitations"];
 // This page deliberately omits target IDs, names, message text and previews.
@@ -243,14 +321,21 @@ async function decide(
   p: Person,
   context: FilesContext,
   id: string,
-  action: Extract<InboxCommand, {op:"inviteDecision"}>["action"],
+  action: Extract<InboxCommand, { op: "inviteDecision" }>["action"],
 ) {
   const a = await find(d, id);
   const now = d.now();
   const actor = actorOf(p);
-  if (action === "revoke") {
+  if (action === "revoke" || action === "endVisit") {
     if (a.org_id !== p.orgId) throw denied();
     if (a.sender_id !== p.userId) await requireManager(d, p, a.target_id);
+    if (action === "endVisit") {
+      await d.db.batch([
+        d.db.prepare("UPDATE file_invitation SET visitor_until=NULL,updated_at=? WHERE id=? AND visitor_until IS NOT NULL").bind(now, id),
+        auditStmt(d, p.orgId, actor, "visitor.ended", a.target_id, { invite: id }, { when: "changes()=1", args: [] }),
+      ]);
+      return null;
+    }
     await d.db.batch([
       d.db.prepare("UPDATE file_invitation SET state='revoked',updated_at=? WHERE id=? AND state IN ('accepted','pending')").bind(now, id),
       auditStmt(d, p.orgId, actor, "invitation.revoked", a.target_id, { invite: id }, { when: "changes()=1", args: [] }),
@@ -260,15 +345,22 @@ async function decide(
   if (a.accepted_by ? a.accepted_by !== p.userId : a.recipient_email !== address(context)) throw denied();
   if ((a.state !== "accepted" && a.state !== "pending") || a.expires_at <= now || p.userId === a.sender_id) throw denied();
   if (a.spam_by && (a.spam_by !== p.userId || (a.accepted_org !== null && a.accepted_org !== p.orgId))) throw denied();
-  if (action === "spam" || action === "restore") return quarantine(d,p,context,a,action);
+  if (action === "spam" || action === "restore") return quarantine(d, p, context, a, action);
   if (action === "block" || action === "report") {
     await d.db.batch([
       d.db
         .prepare(
-          `INSERT INTO file_block(user_id,sender_id,sender_email,added_at,reported) VALUES(?,?,?,?,?)
-       ON CONFLICT(user_id,sender_id) DO UPDATE SET reported=max(file_block.reported,excluded.reported)`,
+          `INSERT INTO file_block(user_id,sender_id,sender_email,added_at,reported,recipient_key) VALUES(?,?,?,?,?,?)
+       ON CONFLICT(user_id,sender_id) DO UPDATE SET reported=max(file_block.reported,excluded.reported),recipient_key=excluded.recipient_key`,
         )
-        .bind(p.userId, a.sender_id, a.sender_email, now, +(action === "report")),
+        .bind(
+          p.userId,
+          a.sender_id,
+          a.sender_email,
+          now,
+          +(action === "report"),
+          await recipientKey(d.urlSecret, email(context) ?? a.recipient_email),
+        ),
       d.db
         .prepare(
           `UPDATE file_invitation SET state='declined',updated_at=? WHERE sender_id=? AND
@@ -289,7 +381,7 @@ async function decide(
   }
   if (a.state !== "pending" || a.spam_by || a.recipient_email !== address(context)) throw denied();
   await checkExternal(d, a.org_id, a.role);
-  await enforce(d,null,a.org_id,a.target_id,["external"]);
+  await enforce(d, null, a.org_id, a.target_id, ["external"]);
   const [accepted] = await d.db.batch([
     d.db
       .prepare(

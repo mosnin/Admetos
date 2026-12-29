@@ -83,10 +83,10 @@ function substituteDatabase(text, name, value) {
   check(match, "Unexpected Wrangler database format for " + name);
   return prefix + match[1] + JSON.stringify(value) + rest.slice(match[0].length);
 }
-function inspectors() {
+function privateServices() {
   const prefix = preview ? "FILES_PREVIEW_" : "FILES_";
   const bindings = [];
-  for (const name of ["SCANNER", "OCR", "RENDERER","SPEECH"]) {
+  for (const name of ["SCANNER", "OCR", "RENDERER","SPEECH","VISITOR_MAIL"]) {
     const key = prefix + name + "_SERVICE";
     const service = process.env[key];
     if (!service) continue;
@@ -96,6 +96,8 @@ function inspectors() {
     check(process.env[otherKey] !== service, "Preview and production must use separate " + name + " workers");
     bindings.push({ binding: "FILES_" + name, service });
   }
+  const mail = one(bindings, "FILES_VISITOR_MAIL")[0];
+  if (mail) check(!bindings.some((b) => b !== mail && b.service === mail.service), "Mail needs a dedicated private service");
   return bindings;
 }
 function inspectionLimit(bindings) {
@@ -160,8 +162,8 @@ function writeFiles(entries,review) {
     const db = resources(config, store);
     checkLocation(config,db,one(config.r2_buckets,"FILES")[0],review);
     check(config.vars.FILES_PRESERVATION_ORGS === preservationScope(), "Invalid preservation configuration");
-    check(config.vars.FILES_SCAN_LIMIT_MIB === inspectionLimit(inspectors()), "Invalid inspection limit");
-    for (const { binding, service } of inspectors()) {
+    check(config.vars.FILES_SCAN_LIMIT_MIB === inspectionLimit(privateServices()), "Invalid inspection limit");
+    for (const { binding, service } of privateServices()) {
       check(
         one(config.services, binding).length === 1 && one(config.services, binding)[0].service === service,
         "Invalid " + binding + " service",
@@ -236,7 +238,11 @@ async function run() {
   const missing = [];
   if(!preview&&process.env.FILES_DESKTOP)check(process.env.FILES_DESKTOP==="off","Set FILES_DESKTOP=off to block WebDAV or leave it unset.");
   if(preservationScope())console.log("Preservation scope configured. Verify fixed-term retention and closure terms for the selected organizations.");
-  const bindings = inspectors();
+  const bindings = privateServices();
+  if (one(bindings, "FILES_VISITOR_MAIL").length) {
+    check(!review, "Visitor mail is off in jurisdiction-specific storage environments");
+    console.log("Verify the dedicated FILES_VISITOR_SECRET and delivery to a controlled mailbox before enabling guest codes.");
+  }
   const limit = inspectionLimit(bindings);
   if (limit) console.log("Configured inspection capacity is " + limit + " MiB per file. Verify engine health and limits during staging.");
   if (!filesId) missing.push(key);

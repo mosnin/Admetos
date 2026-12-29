@@ -97,6 +97,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  visitor?:import("./visitor-mail.js").VisitorService | undefined;
   filePrincipal?: import("@admetos/contracts").FilesAuthorityBinding["principal"] | undefined;
   storageLocation?:Omit<NonNullable<DriveUsage["storageLocation"]>,"current">|undefined;
   preservationOrgs?: readonly string[] | undefined;
@@ -4675,6 +4676,8 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_play WHERE rowid IN (SELECT rowid FROM files_play WHERE expires<=? LIMIT 2500)").bind(now),
     d.db.prepare("DELETE FROM files_capacity_request WHERE id IN (SELECT id FROM files_capacity_request WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now-30*86400_000),
+    d.db.prepare("DELETE FROM files_throttle WHERE rowid IN (SELECT rowid FROM files_throttle WHERE window<? LIMIT 500)").bind(Math.floor(now/3600000)-1),
+    d.db.prepare("DELETE FROM files_visitor WHERE invitation IN (SELECT invitation FROM files_visitor WHERE expires<=? ORDER BY expires LIMIT 200)").bind(now),
     d.db.prepare("DELETE FROM files_account_copy WHERE id IN (SELECT id FROM files_account_copy WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),

@@ -9,7 +9,7 @@ preview_urls = false
 directory = "../../apps/web/dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/v1/selections/*", "/api/*", "/r/*", "/z/*", "/l/*", "/c/*"]
+run_worker_first = ["/visit/*", "/v1/selections/*", "/api/*", "/r/*", "/z/*", "/l/*", "/c/*"]
 [vars]
 TEST_ONLY = "files-loopback"
 ISSUER = "https://accounts.example.invalid"

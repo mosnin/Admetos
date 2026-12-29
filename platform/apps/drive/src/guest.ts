@@ -11,12 +11,13 @@ export async function policy(d: Drive, org: string): Promise<FilesPolicy> {
   const v = await d.db
     .prepare("SELECT * FROM files_policy WHERE org_id=?")
     .bind(org)
-    .first<{ allow_external: number; allow_links: number; external_edits: number; private_start: number }>();
+    .first<{ allow_external: number; allow_links: number; external_edits: number; private_start: number; allow_visitor: number }>();
   return {
     external: v?.allow_external !== 0,
     links: v?.allow_links !== 0,
     externalEdits: v?.external_edits === 1,
     privateStart: v?.private_start === 1,
+    ...(d.visitor || v?.allow_visitor ? {visitorCodes: v?.allow_visitor === 1} : {}),
   };
 }
 export async function requireLinks(d: Drive, org: string) {

@@ -163,6 +163,20 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
     assert(one(drive, key, "durable_object_namespace").class_name === cls, "Check " + key + " class.");
   }
   secret(drive, "DRIVE_URL_SECRET");
+  const visitorMail = env[prefixKey + "VISITOR_MAIL_SERVICE"];
+  if (visitorMail || drive.bindings.some(b => b.name.startsWith("FILES_VISITOR_"))) {
+    assert(!jur, "Keep guest mail off on jurisdiction-specific targets.");
+    secret(drive, "FILES_VISITOR_SECRET");
+    const mail = drive.bindings.some(b => b.name === "FILES_VISITOR_MAIL");
+    if (mail || visitorMail) {
+      assert(visitorMail, "Supply the expected visitor mail service.");
+      service(drive, "FILES_VISITOR_MAIL", visitorMail);
+      assert(!drive.bindings.some(b=>b.name==="FILES_VISITOR_POSTMARK_TOKEN"), "Use a single visitor mail provider.");
+    } else {
+      secret(drive, "FILES_VISITOR_POSTMARK_TOKEN");
+      secret(drive, "FILES_VISITOR_FROM");
+    }
+  }
   const cron = await api("/workers/scripts/" + store + "/schedules", "Files schedule");
   assert(
     cron.schedules?.some((item) => item.cron === "*/5 * * * *"),

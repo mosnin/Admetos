@@ -737,6 +737,7 @@ export function ShareSheet({
   onClose: () => void;
 }) {
   const client = useClient();
+  const visitPolicy=useResource("files:policy",c=>c.files({op:"policy"}));
   const [external,outside]=useState(false);
   const [meeting,attend]=useState(false);
   const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),expiry=useExpiry();
@@ -881,7 +882,7 @@ export function ShareSheet({
             onChange();
           }}/>
         </Suspense>}
-        {!teamInternal&&item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
+        {!teamInternal&&item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":isFile&&visitPolicy.data?.visitorCodes?"Invite an account or guest by email":"Invite an Admetos account by email"}</button></div>}
         {!external&&!pauseGrants&&item.app==="drive"&&(!solo||!pauseInvites)&&<div>
           <button type="button" className="files-link" disabled={!rules.data?.canShare||!!rules.error} onClick={()=>attend(true)}>Share with meeting attendees</button>
         </div>}

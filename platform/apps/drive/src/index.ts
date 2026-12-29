@@ -17,6 +17,7 @@ import { privateRenderer } from "./renditions.js";
 import { managedScanner } from "./scan.js";
 import { ocrService } from "./office-text.js";
 import { d1FullText, vectorSemantic, type SemanticIndex } from "./search.js";
+import { visitorService, type VisitorEnv } from "./visitor-mail.js";
 import { driveService } from "./service.js";
 
 export { RateLimitCounter } from "@admetos/sdk/ratelimit";
@@ -42,7 +43,7 @@ export class FilesTextRoom extends DurableObject {
   }
 }
 
-export interface Env extends TracingEnv,LocationEnv {
+export interface Env extends TracingEnv, LocationEnv, VisitorEnv {
   LIVE_TEXT?: DurableObjectNamespace<FilesTextRoom>;
   DB: D1Database;
   FILES?: R2Bucket;
@@ -92,6 +93,7 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   return {
     db: env.DB,
     storageLocation,
+    visitor: visitorService(env),
     live: live ? key=>live.get(live.idFromName(key)):undefined,
     filePrincipal:env.FILES_ACCOUNTS ? input=>env.FILES_ACCOUNTS!.principal(input):undefined,
     fileTemplates:env.FILES_ACCOUNTS ? org=>env.FILES_ACCOUNTS!.fileTemplates(org):undefined,

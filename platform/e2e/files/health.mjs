@@ -21,6 +21,7 @@ const env = {
   FILES_D1_ID: "00000000-0000-4000-8000-000000000001",
   ACCOUNTS_D1_ID: "00000000-0000-4000-8000-000000000002",
   FILES_PREVIEW_D1_ID: "00000000-0000-4000-8000-000000000003",
+  FILES_VISITOR_MAIL_SERVICE:"private-visitor-mail",
   FILES_SCANNER_SERVICE: "private-scanner",
   FILES_WEB_CLIENT_ID: "web-account",
 };
@@ -45,6 +46,8 @@ async function check(fault = "", stage = "production") {
       ...(prod
         ? [
             service("FILES_SCANNER", "private-scanner"),
+            service("FILES_VISITOR_MAIL", fault==="mail"?"another":env.FILES_VISITOR_MAIL_SERVICE),
+            ...(fault==="guest"?[]:[secret("FILES_VISITOR_SECRET")]),
             plain("FILES_REQUIRE_SCANNER", fault === "scanner" ? "0" : "1"),
             plain("FILES_SCAN_LIMIT_MIB", "512"),
             ...["DRIVE_CLIENT_ID", "DRIVE_CLIENT_SECRET", "EVENTS_URL", "BILLING_URL"].map(secret),
@@ -90,7 +93,7 @@ async function check(fault = "", stage = "production") {
   return verifyTarget({ stage, env, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
-for (const fault of ["id", "identity", "bucket", "scanner", "cron", "routing", "schema", "public", "domain", "access"])
+for (const fault of ["id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);

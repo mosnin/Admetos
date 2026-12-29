@@ -18,6 +18,8 @@ FILES_REQUIRE_SCANNER = "1"
 #   DRIVE_CLIENT_SECRET
 #   EVENTS_URL           e.g. https://events.admetos.org
 #   BILLING_URL          e.g. https://billing.admetos.org
+#   FILES_VISITOR_SECRET   optional separate random key for verified guest codes
+#   FILES_VISITOR_POSTMARK_TOKEN and FILES_VISITOR_FROM if using Postmark. An alternative is a private FILES_VISITOR_MAIL service.
 #   DRIVE_EMBEDDING_MODEL  optional: with the VECTORS and AI bindings, semantic search is on
 #
 # Optional binding: Cloudflare Images as IMAGES turns image thumbnails on (ADR 0053 decision 9):

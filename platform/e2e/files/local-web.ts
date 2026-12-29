@@ -10,6 +10,19 @@ import { driveCallerOf } from "../../apps/web/worker/shapes";
 import { seal, sealKey } from "../../apps/web/worker/seal";
 import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/vault";
 
+// Messages exist only inside the test isolate. No SMTP, network or production keys.
+const localCodes=new Map<string,string>();
+export class LocalFilesMail extends WorkerEntrypoint<{TEST_ONLY:string}>{
+  async fetch(request:Request){
+    if (this.env.TEST_ONLY!=="files-loopback" || request.url!=="https://files-mail.internal/code" || request.method!=="POST")
+      return new Response(null,{status:404});
+    const {to,text}=await request.json<{to:string;text:string}>();
+    const code=/^([0-9]{8})$/m.exec(text)?.[1];
+    if (!/^visitor[a-z0-9]{8}@example\.test$/.test(to)||!code||localCodes.size>=20)return new Response(null,{status:400});
+    localCodes.set(to,code);
+    return new Response(null,{status:202});
+  }
+}
 const survey={name:"Notes",app:"notes",action:"form",label:"Team survey",start:{kind:"form",url:"https://notes.example.test/designer",purpose:"Collect responses from a team",responses:"https://notes.example.test/responses"}};
 const excerptTool={id:"excerpt",label:"Make an excerpt",types:["text/plain"],purpose:"Save an independent excerpt",access:"read",creates:"note",url:"https://notes.example.test/excerpt"};
 const clipTool={id:"trim",label:"Trim clip",types:["video/webm"],purpose:"Save a separate clip in Files",access:"read",creates:"clip",url:"https://notes.example.test/clip"};
@@ -43,6 +56,12 @@ export default {
     const url = new URL(request.url);
     if (env.TEST_ONLY !== "files-loopback" || !["127.0.0.1", "localhost"].includes(url.hostname)) return new Response(null, { status: 404 });
     const path = url.pathname;
+    if(path.startsWith("/visit/"))return env.STORE.fetch(new Request("https://127.0.0.1:8786"+path+url.search,request));
+    if(path==="/api/test-only/visitor-mail"&&request.method==="POST"&&request.headers.get("x-fixture-mail")==="local"){
+      const to=await request.text(),code=localCodes.get(to);
+      localCodes.delete(to);
+      return new Response(code,{status:code?200:404});
+    }
     if (path === "/api/test-only/ready") return new Response("files-loopback");
     if(path==="/api/test-only/metrics")return env.STORE.fetch(request);
     if(path.startsWith("/v1/selections/")&&request.headers.get("authorization")==="Bearer loopback-notes")return env.STORE.fetch(request);

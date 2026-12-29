@@ -1,3 +1,4 @@
+import { visitorRequest } from "./visitor.js";
 import { Hono, type Context } from "hono";
 import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveFileId, DriveFolderId, DriveVersionId, DriveName, DriveSpace, TeamId, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
@@ -696,6 +697,15 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
     } catch (err) {
       return failed(c, err);
     }
+  });
+
+  app.on(["GET", "POST"], ["/visit/:id", "/visit/:id/:part"], async (c) => {
+    const limited = await byAddress(c, c.req.param("part") ? "transfer" : "unauthenticated");
+    if (limited) {
+      limited.headers.set("cache-control", "no-store");
+      return limited;
+    }
+    return visitorRequest(d, c.req.raw);
   });
 
   app.get("/l/:token", async (c) => {
