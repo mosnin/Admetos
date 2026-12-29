@@ -8,6 +8,9 @@ import { issuerKeys } from "./jwks.js";
 import { createChangeScope } from "./mcp-change.js";
 import { createGatewayClient } from "./mcp-client.js";
 import { inventoryFilter } from "./mcp-inventory.js";
+import { reviewInventory as compareInventory, type GatewayInventoryReviewInput } from "./mcp-inventory-review.js";
+export { validateInventoryReview, INVENTORY_BASELINE_BYTES, type GatewayInventoryReviewInput,
+  type GatewayInventoryReview, type GatewayInventoryDifference, type GatewayInventoryBaseline } from "./mcp-inventory-review.js";
 import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
 import { inspectReadList, inspectTicketPlan, snapshotTicketNames } from "./mcp-read-list.js";
@@ -422,6 +425,12 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async inventory(input: Input<"inventory">) {
       const options = inventoryFilter(input);
       return api.inventory(await bind({ ...options, signal: AbortSignal.any([options.signal, lifetime.signal]) }));
+    },
+    async reviewInventory(input: GatewayInventoryReviewInput) {
+      if (!current || lifetime.signal.aborted) throw new GatewayOAuthError("closed");
+      const identity = { issuer: o.issuer, url: o.url, clientId, organization: current.organization, subject: current.subject };
+      const signal = AbortSignal.any([input.signal, lifetime.signal]);
+      return compareInventory({ ...input, signal }, identity, async query => api.inventory(await bind(query)));
     },
     async search(input: Input<"search">) { return api.search(await bind(input)); },
     async checkReads(input: Input<"checkReads">) {

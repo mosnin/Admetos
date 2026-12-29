@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { open, mkdir, writeFile } from "node:fs/promises";
+import { open, mkdir, writeFile, lstat } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { MCP_CLIENT_SCOPES, MCP_READ_LIST_BYTES, Slug, formatMcpReadList, isMcpReadScope, parseMcpReadList } from "../../../packages/contracts/src/index.ts";
-import { connectGatewayOAuth, registerGatewayOAuth, GatewayOAuthError } from "../../../packages/sdk/src/mcp-oauth.ts";
+import { connectGatewayOAuth, registerGatewayOAuth, GatewayOAuthError, INVENTORY_BASELINE_BYTES, validateInventoryReview } from "../../../packages/sdk/src/mcp-oauth.ts";
 import { gatewayDiscovery, SERVER_INFO } from "../../../apps/mcp/src/handshake.ts";
 import { modernResult, protocol } from "../../../packages/sdk/src/mcp-wire.ts";
 import { serveTransport } from "../runtime/frames.mjs";
@@ -46,6 +46,10 @@ export function help() {
     "Review the generated mcp.json and merge its entry in the local host.",
     "The first gateway request per process opens your browser and requires consent.",
     "  node admetos-stdio.mjs serve --profile /absolute/path/reader/profile.json --browser",
+    "Review current tool counts locally. Use the approved SHA-256 of the private profile.",
+    "  node admetos-stdio.mjs inventory --profile /absolute/path/reader/profile.json --expect-profile sha256:<digest> --browser",
+    "Optional --effect read|write|destructive|external and --out /new/private/directory for names.",
+    "Compare using --baseline /absolute/inventory.json --expect-baseline sha256:<digest>. Add --check to exit 2 on differences.",
   ].join("\n");
 }
 
@@ -74,7 +78,7 @@ async function privateText(file, limit, expected) {
   const handle = await open(file, flags);
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || !stat.size || stat.size > limit || (tickets && stat.nlink !== 1) ||
+    if (!stat.isFile() || !stat.size || stat.size > limit || ((tickets || expected !== undefined) && stat.nlink !== 1) ||
         (process.platform !== "win32" && (stat.uid !== process.getuid() || (stat.mode & 0o077)))) {
       throw new Error("Private file required");
     }
@@ -83,7 +87,7 @@ async function privateText(file, limit, expected) {
     if (bytesRead !== stat.size) throw new Error("File changed during read");
     const bytes = data.subarray(0, bytesRead);
     if (expected !== undefined && expected !== pin(bytes)) throw new Error("Review the profile fingerprint");
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: !!tickets }).decode(bytes);
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: !!tickets || expected !== undefined }).decode(bytes);
   } finally { await handle.close(); }
 }
 
@@ -111,7 +115,7 @@ async function loadProfile(file, expected) {
   // Rebuild even a correctly pinned profile. The launch pin identifies
   // reviewed bytes. It cannot turn other roles or fields into valid ones.
   const local = tickets && profile.reads !== undefined ? reviewed(profile.reads) : undefined;
-  if (tickets) {
+  if (tickets || expected !== undefined) {
     const canonical = { format, ...site, ...selection, ...(local && { reads: local.reads }), clientId, redirectUri };
     if (raw !== encode(canonical) || (local && JSON.stringify(local.scopes) !== JSON.stringify(scopes))) {
       throw new Error("Invalid local selection");
@@ -151,6 +155,79 @@ async function register(args, network, signal) {
   } finally { listener.close(); }
 }
 
+// A separate local command. MCP messages cannot select files or start
+// another sign-in. Only the standard distribution supports this command.
+async function inventory(args, network, launch, output, signal) {
+  const values = options(args, {
+    profile: { type: "string" }, "expect-profile": { type: "string" }, browser: { type: "boolean" },
+    effect: { type: "string" }, out: { type: "string" }, baseline: { type: "string" },
+    "expect-baseline": { type: "string" }, check: { type: "boolean" },
+  });
+  const profile = values["expect-profile"], expected = values["expect-baseline"];
+  const digest = value => typeof value === "string" && /^sha256:[a-f0-9]{64}$/.test(value);
+  if (!values.browser || !digest(profile) ||
+      (values.baseline === undefined ? expected !== undefined || values.check : !digest(expected))) {
+    throw Error("Review the profile and baseline digests before sign-in");
+  }
+  const { port, names: _, ...registration } = await loadProfile(values.profile, profile);
+  const baseline = values.baseline === undefined ? undefined :
+    { text: await privateText(values.baseline, INVENTORY_BASELINE_BYTES, expected), digest: expected };
+  const query = { profile, effect: values.effect, signal, baseline };
+  await validateInventoryReview(query);
+  if (values.out !== undefined) {
+    if (!isAbsolute(values.out)) throw Error("Choose an absolute private output directory");
+    const occupied = await lstat(values.out).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    if (occupied) throw Error("Choose a new directory");
+  }
+  signal.throwIfAborted();
+  const listener = await callback(site.issuer, port, launch);
+  let session, result;
+  try {
+    try {
+      session = await connectGatewayOAuth({
+        ...site, ...registration, client, signal, fetch: network, authorize: listener.authorize,
+      });
+    } finally { listener.close(); }
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(90_000)]);
+    result = await session.reviewInventory({ ...query, signal: deadline });
+  } finally {
+    if (session) await session.disconnect(AbortSignal.timeout(5000));
+  }
+  // Withhold any report until the traversal and session shutdown finish.
+  signal.throwIfAborted();
+  const { current, snapshot, differences } = result;
+  const counts = { read: 0, write: 0, destructive: 0, external: 0 };
+  for (const tool of current.tools) counts[tool.effect]++;
+  const changes = { added: 0, removed: 0, effectChanged: 0 };
+  for (const row of differences ?? []) {
+    if (row.before === null) changes.added++;
+    else if (row.after === null) changes.removed++;
+    else changes.effectChanged++;
+  }
+  const report = {
+    format: "admetos.inventory-report/v1", effect: values.effect ?? null,
+    windows: current.windows, bytes: current.bytes, tools: current.tools.length, counts,
+    ...(differences && { changes }),
+  };
+  if (values.out !== undefined) {
+    await mkdir(values.out, { mode: 0o700 });
+    const save = (name, data) => writeFile(join(values.out, name), data, { flag: "wx", mode: 0o600, signal });
+    if (differences) {
+      const delta = JSON.stringify({ format: "admetos.inventory-changes/v1", before: expected,
+        after: snapshot.digest, differences }) + "\n";
+      await save("changes.json", delta);
+      report.changesDigest = pin(delta);
+    }
+    await save("inventory.json", snapshot.text);
+    report.digest = snapshot.digest;
+  }
+  signal.throwIfAborted();
+  output.write(JSON.stringify(report) + "\n");
+  return values.check && differences.length ? 2 : 0;
+}
+
 // Trusted injected dependencies for local verification. The executable
 // accepts no command-line or environment override for them.
 export async function run(argv, {
@@ -161,6 +238,7 @@ export async function run(argv, {
   signal.throwIfAborted();
   if (command === "--help" && !args.length) return void output.write(help() + "\n");
   if (command === "register") return register(args, network, signal);
+  if (!tickets && command === "inventory") return inventory(args, network, launch, output, signal);
   if (command !== "serve") throw new Error("Unknown command");
   const values = options(args, {
     profile: { type: "string" }, browser: { type: "boolean" },
@@ -246,7 +324,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   process.once("SIGTERM", stop);
   try {
     if (Number(process.versions.node.split(".")[0]) < 22) throw new Error();
-    await run(process.argv.slice(2), { signal: controller.signal });
+    const status = await run(process.argv.slice(2), { signal: controller.signal });
+    if (status === 2) process.exitCode = 2;
     if (process.argv[2] === "register") console.error("Registered. Review profile.json and mcp.json before installing.");
   } catch (error) {
     // Exception details can contain authorization codes or user data.

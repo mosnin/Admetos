@@ -9,7 +9,7 @@ const call = (path, data, signal) => fetch(address + path, {
   method: "POST", redirect: "manual", credentials: "omit", body: JSON.stringify(data), signal,
 });
 try {
-  await run(argv, {
+  const status = await run(argv, {
     async fetch(input, init) {
       const req = new Request(input, init);
       const reply = await call("/request", {
@@ -23,6 +23,7 @@ try {
       if (response.status !== 204) throw new Error("Local consent failed");
     },
   });
+  if (status === 2) process.exitCode = 2;
 } catch (error) {
   console.error("Local stdio fixture stopped during", error.stage ?? "startup");
   process.exitCode = 1;

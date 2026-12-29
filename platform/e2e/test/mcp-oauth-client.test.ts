@@ -4,7 +4,7 @@ import { StdioClientTransport as Process } from "@modelcontextprotocol/client/st
 import { StdioClientTransport as LegacyProcess } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -718,14 +718,14 @@ describe("authorization boundaries", () => {
   });
 });
 describe("distributed OAuth stdio host", () => {
-  it.each(["standard", "ticketed", "selected"] as const)(
-    "enrolls once, opens a one-shot loopback callback and carries both official SDKs for %s", async mode => {
-    const ticketed = mode !== "standard";
+  it.each(["standard", "ticketed", "selected", "inventory"] as const)(
+    "enrolls once and exercises a one-shot loopback callback for %s", async mode => {
+    const ticketed = mode === "ticketed" || mode === "selected";
     const named = mode === "selected";
     const local = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
     const list = local + "drive_search_files drive:read\n";
     const inputs = JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "approved" } });
-    const w = await world(ticketed, ticketed, ticketed);
+    const w = await world(mode !== "standard", ticketed, ticketed);
     const root = await mkdtemp(join(tmpdir(), "admetos-oauth-"));
     const install = join(root, "standalone");
     const profile = join(root, "profile");
@@ -738,6 +738,8 @@ describe("distributed OAuth stdio host", () => {
     const faults: string[] = [];
     let allow = true;
     let loopback = "";
+    let unavailable: "inventory" | "revocation" | undefined;
+    let simulated = 0;
     const server = createServer(async (req, res) => {
       try {
         if (req.method !== "POST") throw Error();
@@ -771,9 +773,21 @@ describe("distributed OAuth stdio host", () => {
         }
         if (req.url !== "/request") throw Error();
         const { method, headers, redirect, credentials } = input;
+        if (unavailable === "inventory" && new URL(input.url).origin === MCP_ORIGIN && method === "POST") {
+          simulated++;
+          res.writeHead(503).end();
+          return;
+        }
         const reply = await w.network(input.url, {
           method, headers, redirect, credentials, ...(method === "POST" && { body: input.body }),
         });
+        if (unavailable === "revocation" && new URL(input.url).pathname === "/oauth2/revoke") {
+          // The issuer did revoke it. Simulate losing confirmation.
+          await reply.body?.cancel();
+          simulated++;
+          res.writeHead(503).end();
+          return;
+        }
         res.writeHead(reply.status, Object.fromEntries(reply.headers.entries()));
         res.end(await reply.text());
       } catch {
@@ -816,6 +830,69 @@ describe("distributed OAuth stdio host", () => {
       const command = servers[label];
       const pin = ticketed ? ["--expect-profile", "sha256:" + createHash("sha256").update(saved).digest("hex")] : [];
       expect(command).toEqual({ command: process.execPath, args: [bundle, "serve", "--profile", file, ...pin, "--browser"] });
+      if (mode === "inventory") {
+        const hash = (s: string) => "sha256:" + createHash("sha256").update(s).digest("hex");
+        const opts = ["inventory", "--profile", file, "--expect-profile", hash(saved), "--browser"];
+        const initial = join(root, "first"), removed = join(root, "removed");
+        const snapshot = join(initial, "inventory.json");
+        const diff = join(removed, "changes.json");
+        const report = await invoke(...opts, "--out", initial);
+        const observed = JSON.parse(report.stdout);
+        const text = await readFile(snapshot, "utf8");
+        const rows = JSON.parse(text);
+        expect(observed).toMatchObject({ format: "admetos.inventory-report/v1", windows: 1,
+          tools: rows.tools.length, digest: hash(text), counts: { read: rows.tools.length, write: 0, external: 0, destructive: 0 } });
+        expect(rows.tools).toContainEqual(["drive_list_files", "read"]);
+        expect(rows.profile).toBe(hash(saved));
+        expect(report.stderr).toBe("");
+        expect(report.stdout).not.toContain("drive");
+        expect(text).not.toMatch(/access_token|refresh_token|authorization|DPoP|drive:read|http:|https:|usr_|org_/);
+        expect(await readdir(initial)).toEqual(["inventory.json"]);
+        expect((await stat(snapshot)).mode & 0o777).toBe(0o600);
+        expect((await stat(initial)).mode & 0o777).toBe(0o700);
+        const compare = [...opts, "--baseline", snapshot, "--expect-baseline", hash(text), "--check"];
+        const before = w.paths.length;
+        for (const more of [["--effect", "read"], ["--out", initial], ["--check"]]) {
+          await expect(invoke(...compare, ...more)).rejects.toMatchObject({ code: 1, stdout: "" });
+        }
+        expect(w.paths).toHaveLength(before);
+        const unchanged = await invoke(...compare);
+        expect(JSON.parse(unchanged.stdout).changes).toEqual({ added: 0, removed: 0, effectChanged: 0 });
+        w.env.sqlite.exec("update oauthClient set disabled=1 where softwareId='drive'");
+        const changed = await invoke(...compare, "--out", removed).then(() => { throw Error("Expected a visible difference"); },
+          (error: { code: number; stdout: string; stderr: string }) => error);
+        expect(changed).toMatchObject({ code: 2, stderr: "" });
+        const gone = JSON.parse(changed.stdout);
+        const after = await readFile(join(removed, "inventory.json"), "utf8");
+        const delta = await readFile(diff, "utf8");
+        expect(gone).toMatchObject({ tools: 0, digest: hash(after), changesDigest: hash(delta),
+          changes: { added: 0, removed: rows.tools.length, effectChanged: 0 } });
+        expect(changed.stdout).not.toContain("drive");
+        expect(JSON.parse(delta)).toEqual({ format: "admetos.inventory-changes/v1", before: hash(text),
+          after: hash(after), differences: rows.tools.map(([name]: string[]) => ({ name, before: "read", after: null })) });
+        expect((await stat(diff)).mode & 0o777).toBe(0o600);
+        expect(await readFile(snapshot, "utf8")).toBe(text);
+        for (const failure of ["inventory", "revocation"] as const) {
+          unavailable = failure;
+          const target = join(root, "withheld-" + failure);
+          await expect(invoke(...compare, "--out", target)).rejects.toMatchObject({ code: 1, stdout: "" });
+          await expect(stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+        }
+        expect(simulated).toBe(2);
+        expect(w.calls).toEqual(["tools/list", "tools/list"]);
+        expect(w.rejected.size).toBe(0);
+        expect(faults).toEqual([]);
+        expect(callbacks).toEqual(Array(5).fill(200));
+        const revoked = w.paths.filter(path => path === "/oauth2/revoke").length;
+        expect([revoked, states.size, keys.size]).toEqual([5, 5, 5]);
+        expect(w.env.sqlite.prepare("select id from oauthRefreshToken where clientId=? and revoked is null")
+          .all(settings.clientId)).toEqual([]);
+        if (process.env.MCP_EVIDENCE) console.log("MCP_INVENTORY_DESKTOP " + JSON.stringify({
+          tools: observed.tools, unchanged: JSON.parse(unchanged.stdout).changes,
+          changes: gone.changes, status: changed.code, callbacks: callbacks.length, revoked, withheld: simulated, methods: w.calls,
+        }));
+        return;
+      }
       const serve = command.args.slice(1);
       const cmd = { command: process.execPath, args: [...args, ...serve] };
       const legacy = new Legacy({ name: "stdio-reader", version: "1" });

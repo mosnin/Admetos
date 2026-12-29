@@ -363,6 +363,7 @@ const areas = new Map([
   ["0237", "Signed catalog capacity"],
   ["0238", "Catalog page processing"],
   ["0239", "Live product inventory"],
+  ["0240", "Compare visible tools"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

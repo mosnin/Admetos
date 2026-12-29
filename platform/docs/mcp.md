@@ -11,6 +11,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Include local skills for independently maintained products | [Owner export](../packages/conformance/README.md#prepare-a-private-client-guide) and [private client packages](../integrations/mcp/README.md#private-product-guides) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Use only guarded personal reads with tickets | [Dedicated host packages](../integrations/mcp/README.md#personal-ticket-clients), [four-tool menu](specs/mcp-permissions.md#use-a-guarded-personal-connection) and [deployment guide](runbooks/mcp.md#guarded-menu-rollout) |
+| Check the effect of an access change | [Compare live tool names and effects locally](../integrations/mcp/stdio/README.md#compare-visible-tools) |
 | Connect a desktop agent without a personal key | [Standard OAuth](../integrations/mcp/README.md#desktop-oauth-over-stdio) and [personal tickets](../integrations/mcp/README.md#guarded-desktop-oauth) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
@@ -286,6 +287,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1710–D1724](adr/0237-mcp-signed-capacity.md) | What happens when one product has 500 tools or a workspace has thousands? | [Signed exercises](testing/mcp-evidence.md#signed-catalog-capacity), [limits](specs/mcp-gateway.md#private-catalog-window) and [procedure](specs/mcp-ecosystem.md#rehearse-the-size-of-a-catalog) |
 | [D1725–D1736](adr/0238-mcp-page-work.md) | Can Accounts stop decoding registrations once the page is settled? | [Page rules](specs/mcp-gateway.md#processing-a-directory-block) and [measured tradeoffs](testing/mcp-evidence.md#catalog-page-processing) |
 | [D1737–D1756](adr/0239-mcp-host-inventory.md) | How can a host enumerate the complete visible tool set beyond its menu limit? | [Host protocol](specs/mcp-gateway.md#live-product-inventory), [SDK](../packages/sdk/README.md#enumerate-visible-product-tools) and [verification](testing/mcp-evidence.md#host-inventory) |
+| [D1757–D1772](adr/0240-mcp-inventory-review.md) | Which tools appeared, disappeared or changed effect after an access edit? | [Desktop check](../integrations/mcp/stdio/README.md#compare-visible-tools), [OAuth SDK](../packages/sdk/README.md#compare-oauth-inventories) and [evidence](testing/mcp-evidence.md#inventory-comparisons) |
 
 ## Limits that affect a rollout
 

@@ -94,6 +94,29 @@ A connected OAuth session has the same `inventory` method with no `token` parame
 
 Default limits are 32 windows and 16,384 tools. Set `maxWindows` from 1 to 64 and `maxTools` from 1 to 32,768. Every reply has a 2 MiB bound and all reply bodies together have an 8 MiB bound. The client throws on budget exhaustion, unconfirmed replies or unavailable services. Cancellation and invalid local options also stop the walk. It never returns a prefix on failure. A complete walk is a time-ordered observation. It cannot establish future execution rights or prove that a missing product was uninstalled.
 
+### Compare OAuth inventories
+
+For a local review, store one observation and keep its approved digest in a separate trusted location. Use a fresh login for the next observation with the same registered client, verified person, organization, endpoint, effect filter and profile bytes. The [desktop example](../../integrations/mcp/stdio/README.md#compare-visible-tools) uses this API. The profile parameter is a SHA-256 fingerprint in `sha256:<64 lowercase hex digits>` form. The SDK trusts the host to compute and approve the correct profile fingerprint.
+
+```ts
+import { validateInventoryReview, type GatewayInventoryBaseline } from "@admetos/sdk/mcp-oauth";
+
+// session is a verified connectGatewayOAuth session.
+const signal = AbortSignal.timeout(90_000);
+const first = await session.reviewInventory({ signal, profile });
+// Keep first.snapshot.text private. Independently approve first.snapshot.digest.
+
+// At the next review use the exact stored text and its approved digest.
+const baseline: GatewayInventoryBaseline = { text, digest };
+const request = { signal: AbortSignal.timeout(90_000), profile, baseline };
+await validateInventoryReview(request); // offline, before a new login if desired
+const { current, differences, snapshot } = await nextSession.reviewInventory(request);
+```
+
+The snapshot uses `admetos.inventory-review/v1`, a compact JSON object ending in a single LF. The fields in order are `format`, `profile`, `salt` (a fresh UUIDv4 for an independent capture), `account`, `effect` (null for all) and `tools`. Each tool pair has a canonical name and effect in the gateway's product and local order. The local digest in `account` binds verified claims and the host profile to this comparison series. No account IDs, tokens, profiles or schemas are embedded. Treat the salted value as private, linkable metadata. The reader requires the approved digest of the exact UTF-8 bytes. The baseline limit is 4 MiB and the standard walk budgets apply.
+
+The immutable `differences` array is present only for a comparison. Each record contains `name`, `before` and `after`, with null for absence. One scan over both lists takes O(previous size + current size) time. Only a complete walk can produce a snapshot. No prior file is modified. Keep the snapshot in private storage and handle session shutdown, including failed revocation. An unchanged list cannot establish execution rights or the cause of a permission change.
+
 ### Govern agent reads
 
 Use `mintAgentReadToken` only inside Govern after verifying that the agent is active and that its job was approved for the specified workspace, tools and inputs. Keep the client secret and bearer away from the model. The host can perform a cross-product job without issuing a general agent token. This example uses a Drive list and an approved search term. It sends only fresh input commitments to Accounts.

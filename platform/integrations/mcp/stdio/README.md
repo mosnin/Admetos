@@ -29,6 +29,38 @@ Registration creates two local files. `profile.json` holds a public client ID, l
 4. Complete the workspace registration review and individual selection in Accounts where required. Keep host confirmations on. Use `admetos_search` for a first check. A missing app may reflect an installation, deployment, client rule, user grant or product permission.
 5. Stop the stdio process through your agent. A normal shutdown attempts to revoke the current refresh credential. To remove all access, revoke the connection in Accounts and remove the agent configuration. Explicitly revoke consent after a crash, unexpected shutdown or failed revocation.
 
+## Compare visible tools
+
+Use the **standard** build and its existing registration. This is a terminal command for the person operating the connection. It never runs as part of the MCP session. Keep the files on a trusted machine in a private folder outside source control. The comparison can reveal sensitive product and tool names.
+
+1. Review `profile.json`, including both addresses, the client, workspace, callback and requested scopes. Compute the SHA-256 of the exact reviewed bytes. On Linux use `sha256sum /absolute/path/reader/profile.json`. Store the approved fingerprint separately with the prefix `sha256:`. Keep it fixed for both runs.
+2. Run the command below with an absolute private path and the approved value. Omit `--out` for counts only. Add `--effect read` to both commands for a narrower inspection. The other choices are `write`, `destructive` and `external`.
+3. Sign in. For a capture, verify the reported `digest` against the exact bytes of `inventory.json`. Review the file before recording that fingerprint independently. Change the desired permission in Accounts.
+4. Sign in as the same person using the same profile. Compare with the original file and its approved fingerprint. Add a fresh `--out` directory if you need the changed names.
+
+```sh
+node admetos-stdio.mjs inventory --browser \
+  --profile /absolute/path/reader/profile.json --expect-profile "$APPROVED_PROFILE" \
+  --out /private/first
+
+node admetos-stdio.mjs inventory --browser \
+  --profile /absolute/path/reader/profile.json --expect-profile "$APPROVED_PROFILE" \
+  --baseline /private/first/inventory.json --expect-baseline "$APPROVED_INVENTORY" \
+  --out /private/second --check
+```
+
+The standard output is one JSON summary. It includes counts for each effect, transferred host response bytes, window count and any addition, removal and changed-effect counts. With `--out`, the new directory contains `inventory.json` and, for a comparison, `changes.json`. Check `digest` and `changesDigest` before relying on saved files. The changes contain both observation digests and the previous and current effect for each changed name. A null value indicates absence. Keep the files and their digests private. On POSIX use a directory with mode 0700 and regular files with mode 0600. Avoid symlinks, hard links and user-writable parent directories shared with others. Check Windows permissions yourself.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Complete result. With `--check` the names and effects matched. |
+| 2 | A complete comparison with `--check` found at least one difference. Review the result. |
+| 1 | The operation failed. Discard any partial files. Check Accounts before retrying. |
+
+`--check` requires a baseline. A profile or filter change requires a new capture. The adapter waits up to 90 seconds for inventory after sign-in, then closes the session and requests revocation of any refresh token. This leaves the client registration and any continuing consent in Accounts. The command withholds the report on a gateway failure, interrupted walk or missing revocation confirmation. Existing directories and prior files are never overwritten.
+
+This reports visible names and declared effects. A permission, provider link or route can change visibility. Identical results do not guarantee identical permissions, tool definitions, prices or accepted inputs. A filtered report can show a changed effect as a removal. Use an unfiltered comparison to see both effects. No change is applied by this command.
+
 ## Operational limits
 
 Each session that contacts the gateway uses a fresh non-exportable signing key and a fresh authorization. Starting two sessions with the same profile in parallel can cause a port conflict. Finish sign-in on one before starting another. There is no credential file, shell command from the agent, access-key fallback or automatic replay. A process able to control the desktop, launch environment or agent can operate on the user's behalf. Run only on a trusted device. The profile controls requests, and the server enforces actual authority. Keep private tool output out of process logs.

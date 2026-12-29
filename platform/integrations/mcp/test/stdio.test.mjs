@@ -347,3 +347,46 @@ test("desktop registration drops malformed selections before issuer discovery", 
   await assert.rejects(readdir(path), { code: "ENOENT" });
   assert.deepEqual(actions, []);
 });
+
+test("local inventory rejects invalid or unpinned files and flags without an issuer request", async t => {
+  const service = await installed(t);
+  const guarded = await installed(t, "ticketed");
+  let touches = 0;
+  const never = async () => { touches++; throw Error("Unexpected sign-in"); };
+  const options = { open: never, fetch: never, output: { write() { touches++; } } };
+  const text = encoded({ ...released, format: "admetos.stdio/v1" });
+  const pin = sum(text);
+  await writeFile(service.file, text, { mode: 0o600 });
+  const baseline = join(service.directory, "capture.json");
+  const data = JSON.stringify({ format: "admetos.inventory-review/v1", profile: pin,
+    salt: "abcdef12-3456-4000-8111-123456789abc", account: sum("subject"), effect: null, tools: [] }) + "\n";
+  await writeFile(baseline, data, { mode: 0o600 });
+  const bare = ["inventory", "--profile", service.file, "--browser"];
+  const access = [...bare, "--expect-profile", pin];
+  const compare = [...access, "--baseline", baseline, "--expect-baseline", sum(data), "--check"];
+  const invalid = [
+    bare, [...bare, "--expect-profile", sum("other")], [...access, "--check"], [...access, "--effect", "all"],
+    [...access, "--browser"], [...access, "--profile", service.file], [...access, "--secret", "provided"],
+    [...access, "--out", service.directory], [...access, "--out", "./relative"],
+    [...access, "--expect-baseline", pin], [...access, "--baseline", baseline],
+    [...access, "--baseline", baseline, "--expect-baseline", sum("elsewhere")], [...compare, "--check"],
+    [...compare, "--effect", "read"], [...compare, "--baseline", baseline],
+  ];
+  for (const args of invalid) await assert.rejects(service.run(args, options));
+  await assert.rejects(guarded.run(access, options), /Unknown command/);
+  const altered = data.replace("tools", "unapproved");
+  await writeFile(baseline, altered);
+  await assert.rejects(service.run([...compare.slice(0, -2), sum(altered)], options));
+  await writeFile(baseline, data);
+  if (process.platform !== "win32") {
+    await chmod(baseline, 0o640);
+    await assert.rejects(service.run(compare, options));
+    await chmod(baseline, 0o600);
+    const link = join(service.directory, "alias");
+    await symlink(baseline, link);
+    await assert.rejects(service.run(compare.map(item => item === baseline ? link : item), options));
+    await chmod(service.file, 0o640);
+    await assert.rejects(service.run(access, options));
+  }
+  assert.equal(touches, 0);
+});
