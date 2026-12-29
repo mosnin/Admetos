@@ -2,12 +2,8 @@ import { fileDigests } from "../import-reader";
 import { Digest } from "../storage-digest";
 export { Digest } from "../storage-digest";
 import { canonical, excluded, folders, leaf, limit, looksBinary, pathError, type Node } from "./plan";
-type Picker = { showDirectoryPicker?: (o: { mode: "readwrite" | "read" }) => Promise<FileSystemDirectoryHandle> };
+export { pickFolder, supportsFolders as supported } from "../../../lib/transfer-folder";
 type Dir = FileSystemDirectoryHandle & { values: () => AsyncIterable<FileSystemFileHandle | FileSystemDirectoryHandle> };
-export const supported = () => window.isSecureContext && typeof (window as Picker).showDirectoryPicker === "function";
-export function pickFolder(readOnly: boolean) {
-  return (window as Picker).showDirectoryPicker!({ mode: readOnly ? "read" : "readwrite" });
-}
 export const recovery = "Admetos recovery";
 export const isExcluded = (name: string, rules: string[]) => canonical(name) === canonical(recovery) || excluded(name, rules);
 export async function scanDisk(dir: FileSystemDirectoryHandle, rules: string[], signal: AbortSignal, tell: (s: string) => void) {

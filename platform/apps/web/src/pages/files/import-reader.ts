@@ -1,6 +1,7 @@
 import { BlobReader, ZipReader } from "@zip.js/zip.js/index-native.js";
 import { streamDigests } from "./storage-digest";
 import { MiB, isValidName } from "./formats";
+import { savedPart } from "../../lib/transfer-folder";
 
 export type InputEntry = { path: string; folder: boolean; bytes: number; issue?: string; open?: (signal: AbortSignal) => Promise<File> };
 export type InputSet = { entries: InputEntry[]; close: () => Promise<void>; outside: number };
@@ -14,6 +15,7 @@ const blocked = /[\u202a-\u202e\u2066-\u2069\u200b\ufeff]/u;
 
 export function pathIssue(path: string, folder = false) {
   const parts = path.split("/");
+  if (parts.some(savedPart)) return "Saved download progress";
 
   if (parts.some((s) => !isValidName(s) || s !== s.trim() || blocked.test(s) || s.includes(":"))) return "Unsafe or ambiguous path";
   const extra=parts.length-(folder?30:31);

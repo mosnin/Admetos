@@ -1315,7 +1315,8 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     if (!(err instanceof Error && /missing|no such/i.test(err.message))) throw err;
   });
   // One part: its own digest. Several: the digest of the part digests, the way an R2 multipart ETag is formed.
-  const sha256 = parts.length === 1 ? parts[0]!.sha256 : await sha256Bytes(unhex(parts.map((p) => p.sha256).join("")));
+  const digests = parts.map((p) => p.sha256).join("");
+  const sha256 = parts.length === 1 ? digests : await sha256Bytes(unhex(digests));
   const head = unhex(u.head_hex ?? "");
   const mediaType = sniff(head, u.declared_type);
   // An inspector can check the encrypted envelope only. Keep it out of
@@ -1439,6 +1440,13 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     auditStmt(d,u.org_id,by,"file.deduplicated",u.file_id,{version:u.version_id},
       {when:"EXISTS(SELECT 1 FROM file_version WHERE id=? AND counted=0)",args:[u.version_id]})
   );
+  // After deduplication, pin the original ordered part digests to the
+  // retained bytes. Copies and later versions sharing them use one map.
+  if (verdict === "clean" && parts.length > 1) {
+    stmts.push(d.db.prepare(`INSERT INTO files_download_parts(org_id,object_key,digests)
+      SELECT org_id,object_key,? FROM file_version WHERE id=? AND org_id=? AND scan='clean'
+      ON CONFLICT(org_id,object_key) DO NOTHING`).bind(digests,u.version_id,u.org_id));
+  }
   stmts.push(
     d.db.prepare(`UPDATE org_usage SET reserved_bytes=max(0,reserved_bytes-?1),
       used_bytes=used_bytes+COALESCE((SELECT bytes FROM file_version WHERE id=?2 AND counted=1),0)

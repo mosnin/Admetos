@@ -3,14 +3,14 @@ import type { Person } from "./guest.js";
 import { currentActor } from "./current.js";
 import { DriveError, type Drive, visibleItem } from "./drive.js";
 import { enforce } from "./delivery.js";
+import { canonicalJson, hmacSha256Hex, sha256Hex } from "./util.js";
 
-/** Return only the digest of a selected, downloadable revision. The local
- * comparison file, its digest, size and name never need to leave the tab.
- * The browser repeats this call before showing the outcome of a long read. */
+/** Only a member entitled to save this revision can inspect its digests.
+ * The browser never submits device paths, local hashes or partial bytes. */
 export async function verifyBytes(
   d: Drive,
   p: Person,
-  { id, version, actor }: Extract<FilesCommand, { op: "verifyBytes" }>,
+  { id, version, actor, includeParts }: Extract<FilesCommand, { op: "verifyBytes" }>,
 ): Promise<FilesReplies["verifyBytes"]> {
   const missing = () => new DriveError("not_found", "No such version");
   if (p.guest || p.consent || p.userId !== actor.person || p.orgId !== actor.workspace) throw missing();
@@ -21,11 +21,30 @@ export async function verifyBytes(
   await enforce(d, live, p.orgId, id, ["download", "offline", "copy"]);
   const v = await d.db
     .prepare(
-      "SELECT v.bytes, v.version, v.sha256, f.version_id FROM file_version v JOIN file f ON f.id=v.file_id AND f.org_id=v.org_id " +
+      "SELECT v.bytes, v.version, v.sha256, f.version_id, length(p.digests) AS size, CASE WHEN ? THEN p.digests END AS digests " +
+        "FROM file_version v JOIN file f ON f.id=v.file_id AND f.org_id=v.org_id " +
+        "LEFT JOIN files_download_parts p ON p.org_id=v.org_id AND p.object_key=v.object_key " +
         "WHERE v.id=? AND v.file_id=? AND v.org_id=? AND v.scan='clean' AND f.trashed_at IS NULL AND f.scan='clean'",
     )
-    .bind(version, id, p.orgId)
-    .first<{ bytes: number; version: number; sha256: string; version_id: string }>();
+    .bind(includeParts ? 1 : 0, version, id, p.orgId)
+    .first<{ bytes: number; version: number; sha256: string; version_id: string; size: number | null; digests: string | null }>();
   if (!v || !/^[0-9a-f]{64}$/.test(v.sha256)) throw missing();
-  return { version, number: v.version, current: version === v.version_id, bytes: v.bytes, storage: v.sha256, partBytes: DRIVE_PART_BYTES };
+  const count = Math.ceil(v.bytes / DRIVE_PART_BYTES);
+  const indexed = count > 1 && v.size === count * 64;
+  // Independent of a browser login so the same person can resume after
+  // signing back in. A copied file and a second reader get different keys.
+  // Rotating the service secret retires previous progress directories.
+  const progressKey = indexed
+    ? await hmacSha256Hex(d.urlSecret, canonicalJson(["files.download.local.v1", p.orgId, p.userId, id, version, v.sha256]))
+    : undefined;
+  return {
+    version,
+    number: v.version,
+    current: version === v.version_id,
+    bytes: v.bytes,
+    storage: v.sha256,
+    partBytes: DRIVE_PART_BYTES,
+    ...(progressKey ? { progressId: (await sha256Hex(progressKey)).slice(0, 16) } : {}),
+    ...(progressKey && v.digests ? { progressKey, parts: v.digests.match(/[0-9a-f]{64}/g) ?? [] } : {}),
+  };
 }

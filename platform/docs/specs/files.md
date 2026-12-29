@@ -276,11 +276,22 @@ Open **Details → Verify file** from the list or preview. For an earlier versio
 - **Choose local copy** reads a file on this device. Files checks the size and contents against the selected revision. The local name, contents and checksum stay on your device.
 - **Verify stored bytes** reads the complete saved version over your connection and compares the result with its upload record. You can cancel the read. If a comparison fails, keep the original until you’ve checked which file and version you used.
 
-A verified download stages each 8 MiB part. Switching tabs pauses the network transfer. If access changes, a range fails validation or the checksums differ, Files discards staged writes. The browser may leave an empty file. After saving, Files checks the bytes on disk. Stopping that final check leaves your saved copy in place. File handles and progress are kept only for this dialog. For other browsers and file types, use **Download**, then **Choose local copy**.
+A verified download stages each 8 MiB part. Switching tabs pauses the network transfer. If access changes, a range fails validation or the checksums differ, Files discards the staged final copy. The browser may leave an empty file. After saving, Files checks the bytes on disk. Stopping that final check leaves your saved copy in place. By default all progress and device handles stay in this dialog. For other browsers and file types, use **Download**, then **Choose local copy**.
 
 **Copy SHA-256** copies the standard whole-file digest. For a file up to 8 MiB, Files has this checksum from upload. Larger uploads record a digest of the ordered binary part hashes. Files computes the standard checksum and the multipart digest together, and offers the standard checksum after a match. File verification identifies matching bytes. It cannot certify authorship, safety or the intent behind a change.
 
 The comparison requires permission to download, copy and use offline. Switching away clears the result. If the version is an encrypted envelope, the comparison checks its encrypted bytes.
+
+### Finish a download after closing the browser
+
+This option appears for eligible multipart versions over 8 MiB with a saved list of checksums, when the browser supports both file and folder pickers.
+
+1. In **Details → Verify file**, open **Resume after closing this tab**. Select **Choose progress folder** and select a private folder on this device. Leave space for both the encrypted parts and the final copy, about twice the file size.
+2. Choose **Download and verify**. Save the finished copy under an unused name outside the **Admetos download** subfolder. If the transfer stops, keep that subfolder. You can cancel the current attempt or close the browser.
+3. To resume, sign back in as the same person. Open the same version, choose the same progress folder or its **Admetos download** subfolder and select **Download and verify** again. Files checks access, verifies each part and only requests missing or damaged ranges. Select a new, empty destination for the finished copy.
+4. After the final check, delete the encrypted parts from your device. They remain there even after signing out or cancelling. Files leaves existing nonempty files untouched.
+
+The saved parts need both the matching version and current access. The browser keeps no persistent key or folder handle. If the version is removed or an administrator rotates the service secret, saved progress may no longer work. Select **Use this tab only** to download without saving additional parts. If the browser blocks the save picker, use the versioned download link and compare the local copy afterward.
 
 ## Transfer and storage policy
 

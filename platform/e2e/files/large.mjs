@@ -54,6 +54,7 @@ export async function stageLargeTransfer(executablePath, maximum) {
   const input = await owner.post("/uploads", { name: "Long transfer.webm", bytes: size, space: "private" });
   const path = "/uploads/" + input.handle;
   const expected = createHash("sha256");
+  const partHashes = [];
   const middle = maximum ? 4 * GiB : 128 * MiB;
   const boundary = [];
   let tail, file;
@@ -69,6 +70,7 @@ export async function stageLargeTransfer(executablePath, maximum) {
         if (p === middle / input.partBytes + 1) boundary.push(Buffer.from(bytes.subarray(0, 19)));
         if (p === input.parts) tail = Buffer.from(bytes.subarray(-128));
         expected.update(bytes);
+        partHashes.push(createHash("sha256").update(bytes).digest("hex"));
         group.push(owner.part(input.handle, p, bytes));
       }
       await Promise.all(group);
@@ -95,6 +97,17 @@ export async function stageLargeTransfer(executablePath, maximum) {
     try {
       await as("owner").request(read, undefined, 404);
       assert.equal((await owner.get("/usage")).bytes, size);
+      const receipt = await owner.post("/actions", {
+        op: "verifyBytes",
+        id: file.id,
+        version: file.versionId,
+        actor: { person: "usr_robin", workspace: "org_personal" },
+        includeParts: true,
+      });
+      assert.deepEqual(receipt.parts, partHashes);
+      assert.match(receipt.progressId, /^[0-9a-f]{16}$/);
+      assert.equal(receipt.storage, createHash("sha256").update(Buffer.from(partHashes.join(""), "hex")).digest("hex"));
+      console.log("Verified", partHashes.length, "ordered device recovery hashes after restart");
       const seek = (range, url = read) => owner.request(url, undefined, 206, { range: "bytes=" + range });
       const span = await seek(middle - 23 + "-" + (middle + 18));
       assert.equal(span.headers.get("content-range"), "bytes " + (middle - 23) + "-" + (middle + 18) + "/" + size);

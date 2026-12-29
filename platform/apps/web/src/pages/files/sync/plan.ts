@@ -2,6 +2,7 @@ import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/sd
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { isValidName, MiB } from "../formats";
+import { savedPart } from "../../../lib/transfer-folder";
 
 export const limit = { entries: 2000, bytes: 8 * 1024 * MiB, depth: 24, files: 5 * 1024 * MiB };
 export type Movement = "push" | "pull" | "both";
@@ -30,6 +31,7 @@ export const encryptedName = (p: string) =>
 export function excluded(part: string, rules: string[]) {
   return (
     privateDeviceName(part) ||
+    savedPart(part) ||
     rules.some((rule) => (rule.startsWith("*.") ? canonical(part).endsWith(rule.slice(1)) : canonical(part) === rule))
   );
 }

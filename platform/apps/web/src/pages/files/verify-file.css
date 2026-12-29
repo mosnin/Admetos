@@ -22,6 +22,29 @@
 .files-verify button {
   margin-top: 10px;
 }
+.files-progress-choice {
+  margin-top: 8px;
+  font-size: 13px;
+}
+.files-progress-choice summary {
+  padding-block: 5px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.files-progress-choice summary:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+}
+.files-progress-choice[open],
+div.files-progress-choice {
+  padding: 6px 12px 10px;
+  border-radius: 10px;
+  background: hsl(var(--muted));
+}
+.files-progress-choice[open] p,
+div.files-progress-choice p {
+  color: hsl(var(--foreground));
+}
 .files-verify code {
   display: block;
   margin-top: 7px;

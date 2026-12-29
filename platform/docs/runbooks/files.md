@@ -36,6 +36,10 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating storage and search
 
+Apply migration 0089 before updating the storage Worker, then publish the compatible Web build. New clean multipart uploads keep the ordered upload checksums in D1, once per distinct object within the workspace. Allow 64 bytes per 8 MiB part plus row overhead. The largest supported object has 640 parts. The last reference releases the index. Existing objects without an index still support checked downloads in one tab.
+
+The optional device export uses a domain-separated HMAC of the actor, workspace, item and version under `DRIVE_URL_SECRET` to derive an AES-256-GCM key. The browser uses fresh nonces and binds each encrypted piece to its index and checksum. The key is available only after normal download, offline and copy checks and is never an access credential. Protect `verifyBytes` responses like file contents. Never log, cache or trace their bodies. Rotating the secret retires existing progress folders. Let members know that they may need to restart transfers and remove the old encrypted parts manually. Recovery does not extend the lifetime of an upload reservation.
+
 Migration 0088 indexes clean versions by workspace, byte size and ID. Apply it before deploying the updated storage Worker and Web. Check **Storage → Review older versions** with two members. The manager should see aggregate totals and no names from another member’s private files unless access was granted. Test a copied revision and a unique revision before relying on a cleanup estimate.
 
 Migration 0087 adds private folder upload receipts. Apply it before deploying the storage Worker and Web changes. The storage Worker advertises recovery in the destination review. Reap expired records through the normal storage sweep and test deletion after member departure. Progress slots hold entry numbers and server references. Keep them out of logs and exports. Forgetting a receipt must leave existing files and quota reservations intact. A rollback needs a compatible storage Worker until existing recovery windows close.

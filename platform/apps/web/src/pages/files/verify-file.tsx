@@ -5,6 +5,7 @@ import type { FilesActor } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
+import { downloadFolder, pickFolder, supportsFolders, savedPart } from "../../lib/transfer-folder";
 import { useShell } from "../../shell";
 import { displayBytes } from "./formats";
 import { CheckedDownload, CopyDenied, CopyProblem, copyPicker, type CopyProgress } from "./checked-download";
@@ -13,7 +14,8 @@ import "./verify-file.css";
 type Info = FilesReplies["verifyBytes"];
 type Target = Pick<DriveItem, "name" | "id" | "mediaType"> & { versionId: string };
 type Outcome = { kind: "match" | "different" | "damaged"; message: string; hash?: string };
-type Operation = "local" | "stored" | "download";
+type Operation = "local" | "stored" | "download" | "folder";
+const pickerDenied = (e: unknown) => e instanceof DOMException && (e.name === "NotAllowedError" || e.name === "SecurityError");
 
 const copyPhase = {
   receiving: "Downloading",
@@ -57,7 +59,13 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
   const active = useRef<AbortController | null>(null);
   const download = useRef<CheckedDownload | null>(null);
   const [copy, transfer] = useState<CopyProgress>();
+  const [folder, selectFolder] = useState<FileSystemDirectoryHandle>();
+  const [blocked, deny] = useState<"file" | "folder">();
   const savePicker = copyPicker(target.name);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (folder) saveButton.current?.focus();
+  }, [folder]);
   const [info, update] = useState<Info>();
   const [busy, setBusy] = useState<Operation>();
   const [read, progress] = useState(0);
@@ -85,6 +93,7 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
         return;
       }
       reset();
+      selectFolder(undefined);
       update(undefined);
       if (document.hidden || event?.type === "pagehide") return;
       const request = (active.current = new AbortController());
@@ -112,6 +121,30 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
     };
   }, [client, target.id, target.versionId, actor.workspace, actor.person]);
 
+  async function chooseFolder() {
+    if (!info?.progressId || busy || document.hidden) return;
+    reset();
+    const request = (active.current = new AbortController());
+    setBusy("folder");
+    try {
+      const selected = await pickFolder(false);
+      if (request.signal.aborted) return;
+      if (savedPart(selected.name) && selected.name !== downloadFolder(info.progressId)) {
+        fail("This folder belongs to a different download. Choose its parent folder instead.");
+        return;
+      }
+      selectFolder(selected);
+    } catch (error) {
+      if (request.signal.aborted || (error instanceof DOMException && error.name === "AbortError")) return;
+      if (pickerDenied(error)) {
+        deny("folder");
+        fail("This browser blocked folder access. You can still try a verified download in this tab.");
+      } else fail("Can’t use this folder. Check write permission or choose another location.");
+    } finally {
+      if (!request.signal.aborted) setBusy(undefined);
+    }
+  }
+
   async function saveCopy() {
     if (!savePicker || !info || busy || document.hidden) return;
     reset();
@@ -121,21 +154,34 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
     try {
       const handle = await savePicker({ suggestedName: target.name });
       if (download.current !== job) return;
-      const result = await job.save(client, actor, target, info, handle);
+      const result = await job.save(client, actor, target, info, handle, folder);
       if (download.current !== job) return;
       if (document.hidden) {
         update(undefined);
         return;
       }
       update(result.receipt);
+      const completed = result.progress;
+      const reused = completed?.reused ? " Reused " + displayBytes(completed.reused) + " from this device." : "";
+      const skipped = completed?.skipped ? " Files downloaded damaged or unavailable parts again and left existing files untouched." : "";
+      const cleanup = completed && info.progressId ? " You can remove the encrypted parts in " + downloadFolder(info.progressId) + "." : "";
       publish({
         kind: "match",
         hash: result.source,
-        message: "Saved and verified a copy of v" + result.receipt.number + ".",
+        message: "Saved and verified a copy of v" + result.receipt.number + "." + reused + skipped + cleanup,
       });
     } catch (e) {
       if (download.current !== job || (e instanceof DOMException && e.name === "AbortError")) return;
-      if (e instanceof CopyDenied) update(undefined);
+      if (pickerDenied(e)) {
+        selectFolder(undefined);
+        deny("file");
+        fail("This browser blocked the save picker. Use the standard download, then choose the saved file to check it.");
+        return;
+      }
+      if (e instanceof CopyDenied) {
+        selectFolder(undefined);
+        update(undefined);
+      }
       fail(e instanceof CopyProblem ? e.message : "Couldn’t save a copy in this browser. Use Download and compare the local copy.");
     } finally {
       if (download.current === job) {
@@ -248,7 +294,7 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
             </Button>
           </>
         ) : busy ? (
-          <Button onClick={reset}>Cancel check</Button>
+          <Button onClick={reset}>{busy === "folder" ? "Cancel" : "Cancel check"}</Button>
         ) : (
           <Button onClick={close}>Done</Button>
         )
@@ -276,18 +322,76 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
                 {outcome.message}
               </div>
             )}
-            {savePicker && (
+            {(!savePicker || blocked === "file") && !busy && (
+              <section>
+                <strong>Save a copy</strong>
+                <p>Use your browser’s download controls. To check the file afterward, select Choose local copy.</p>
+                <a
+                  className="files-link"
+                  download={target.name}
+                  href={client.driveContentUrl(target.id, { version: target.versionId, download: true })}
+                >
+                  Download v{info.number}
+                </a>
+              </section>
+            )}
+            {savePicker && blocked !== "file" && busy !== "download" && (
               <section>
                 <strong>Save a verified copy</strong>
-                <p>
-                  Choose a new destination. Keep this tab open to pause or resume. Files checks the upload record before saving and reads
-                  the copy back.
-                </p>
-                {busy !== "download" && (
-                  <Button size="sm" disabled={!!busy} onClick={() => void saveCopy()}>
-                    Download and verify
-                  </Button>
+                {!folder && (
+                  <p>
+                    Choose an unused destination. Files checks the upload record and reads the copy back. Keep this tab open to pause or
+                    resume.
+                  </p>
                 )}
+                {info.progressId &&
+                  !blocked &&
+                  supportsFolders() &&
+                  (folder ? (
+                    <div className="files-progress-choice">
+                      <p role="status">
+                        Encrypted parts in <strong dir="auto">{downloadFolder(info.progressId)}</strong>
+                        {folder.name === downloadFolder(info.progressId) ? (
+                          "."
+                        ) : (
+                          <>
+                            {" "}
+                            inside <bdi>{folder.name}</bdi>.
+                          </>
+                        )}{" "}
+                        Save the finished copy outside this folder.
+                      </p>
+                      {!outcome && (
+                        <p>
+                          To resume later, reopen this version and select the same folder. Files rechecks access and reuses verified parts.
+                        </p>
+                      )}
+                      <Button size="sm" disabled={!!busy} onClick={() => selectFolder(undefined)}>
+                        Use this tab only
+                      </Button>
+                    </div>
+                  ) : (
+                    <details className="files-progress-choice">
+                      <summary>Resume after closing this tab</summary>
+                      <p>
+                        Choose a device folder to keep or reuse encrypted parts. Allow up to{" "}
+                        {displayBytes(2 * info.bytes + 28 * Math.ceil(info.bytes / info.partBytes))} for parts and the final copy.
+                      </p>
+                      <p>Parts remain after sign-out or cancellation. Delete them on your device when finished.</p>
+                      <Button size="sm" disabled={!!busy} onClick={() => void chooseFolder()}>
+                        Choose progress folder
+                      </Button>
+                    </details>
+                  ))}
+                <Button
+                  ref={saveButton}
+                  variant={folder ? "primary" : "secondary"}
+                  size="sm"
+                  disabled={!!busy}
+                  onClick={() => void saveCopy()}
+                >
+                  Download and verify
+                </Button>
               </section>
             )}
             {busy === "download" ? (
@@ -305,7 +409,18 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
                     </p>
                     <progress aria-label="Verified download progress" value={percent} max={100} />
                     {copy.phase === "interrupted" && <p>Check the connection, then resume from the last complete part.</p>}
+                    {copy.progress && info.progressId && (
+                      <p>
+                        {displayBytes(copy.progress.kept)} saved in {downloadFolder(info.progressId)}.
+                        {!!copy.progress.reused && " " + displayBytes(copy.progress.reused) + " reused."}
+                        {!!copy.progress.skipped &&
+                          " An existing part couldn’t be reused. Files downloaded it again and left the local file untouched."}
+                      </p>
+                    )}
                     {copy.phase === "paused" && <p>Resume here to continue. Closing this window cancels the download.</p>}
+                    {folder && copy.phase !== "checking" && (
+                      <p>After closing, reopen this version and choose the same progress folder to reuse saved parts.</p>
+                    )}
                     {copy.phase === "checking" && <p>The copy has been saved. Stopping this check leaves it on your device.</p>}
                   </>
                 ) : (
@@ -339,7 +454,7 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
                     Verify stored bytes
                   </Button>
                 </section>
-                {busy && (
+                {busy && busy !== "folder" && (
                   <div role="status">
                     <p>
                       {busy === "local" ? "Reading local copy" : "Reading stored version"} · {displayBytes(read)} of{" "}

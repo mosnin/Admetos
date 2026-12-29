@@ -1,4 +1,5 @@
 import { isValidName } from "./file-format";
+import { savedPart } from "./transfer-folder";
 
 export interface SourceFile {
   file: File;
@@ -17,6 +18,8 @@ export const sourceFiles = (files: File[]): SourceFile[] =>
 // Deeper trees may be inspected and split locally before any remote writes.
 const inspectionDepth = 128;
 export function checkSources(sources: SourceEntry[], inspectPaths = false) {
+  if (sources.some(({path,file}) => path.some(savedPart) || (path.length && file && savedPart(file.name))))
+    throw new Error("This folder includes saved download progress. Move the Admetos download folder outside the upload and try again.");
   if (sources.length > batchLimit) throw new Error("Choose up to 2,000 files and empty folders at a time.");
   const invalid = sources.find(
     (source) =>

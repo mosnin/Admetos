@@ -181,6 +181,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
   z.strictObject({
     op: z.literal("verifyBytes"),
+    includeParts: z.literal(true).optional(),
     id: z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/),
     version: z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),
     actor: z.strictObject({person:z.string().min(1).max(128),workspace:z.string().min(1).max(128)}),
@@ -273,6 +274,12 @@ export interface FilesReplies extends SharePeopleReplies, RelocationReplies, Tre
     /** For multipart uploads this is SHA-256 of the ordered binary part digests. */
     storage: string;
     partBytes: number;
+    /** Older revisions without a part map can still be checked in full. */
+    progressId?: string;
+    /** Only on explicit request. Each entry is a SHA-256 digest in upload order. */
+    parts?: string[];
+    /** AES key for the signed-in member's local parts. Never grants server access. */
+    progressKey?: string;
   };
   recognize: FilesReplies["index"];
   recognition:{available:boolean;automatic:boolean;revision:number};

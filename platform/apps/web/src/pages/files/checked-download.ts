@@ -1,6 +1,8 @@
 import type { FilesReplies } from "@admetos/contracts";
 import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/sdk/files";
 import { type AdmetosClient, ClientError, type FilesActor } from "../../client/port";
+import { ProgressProblem } from "../../lib/transfer-folder";
+import type { SavedParts } from "./saved-parts";
 
 type Receipt = FilesReplies["verifyBytes"];
 type DownloadTarget = { id: string; name: string; versionId: string };
@@ -8,6 +10,7 @@ type Picker = (options: { suggestedName: string }) => Promise<FileSystemFileHand
 export type CopyProgress = {
   phase: "receiving" | "paused" | "interrupted" | "committing" | "checking";
   bytes: number;
+  progress?: { kept: number; reused: number; skipped: number };
 };
 export class CopyProblem extends Error {}
 export class CopyDenied extends CopyProblem {}
@@ -36,7 +39,7 @@ export function copyPicker(name: string) {
 
 const accessLost = "This version or your access changed. Reopen Files and check access before saving.";
 const notEmpty = "Choose a new file with the same extension. Files won’t replace an existing copy.";
-const changed = "The bytes don’t match the upload record. No file content was saved. Keep your original and check the version.";
+const changed = "The bytes don’t match the upload record. The finished copy wasn’t saved. Keep your original and check the version.";
 const committed = "A copy was saved, but its final check could not finish. Use Choose local copy to verify it.";
 async function empty(handle: FileSystemFileHandle, original: string) {
   if (!extension(original) || extension(original) !== extension(handle.name)) throw new CopyProblem(notEmpty);
@@ -50,8 +53,9 @@ const canRetry = (e: unknown) =>
   (e instanceof ClientError &&
     (e.code === "offline" || (e.code === "unavailable" && (!e.status || e.status >= 500 || e.status === 408 || e.status === 429))));
 
-/** The browser stages writes until close. Keep the only writer and resume
- * position in this tab. Never close on a partial read or on loss of access. */
+/** The browser stages the final copy until close. An explicitly chosen
+ * progress folder can retain individually verified, encrypted parts.
+ * Never commit the destination on a partial read or on loss of access. */
 export class CheckedDownload {
   private lifetime = new AbortController();
   private request?: AbortController;
@@ -61,11 +65,12 @@ export class CheckedDownload {
   private started = false;
   private final = false;
   private recheck = true;
+  private progress?: CopyProgress["progress"];
 
   constructor(private readonly report: (state: CopyProgress) => void) {}
 
   private notify(phase: CopyProgress["phase"], bytes = this.offset) {
-    if (!this.lifetime.signal.aborted) this.report({ phase, bytes });
+    if (!this.lifetime.signal.aborted) this.report({ phase, bytes, ...(this.progress ? { progress: { ...this.progress } } : {}) });
   }
   cancel() {
     this.lifetime.abort();
@@ -103,6 +108,7 @@ export class CheckedDownload {
     target: DownloadTarget,
     info: Receipt,
     handle: FileSystemFileHandle,
+    folder?: FileSystemDirectoryHandle,
   ) {
     if (this.started) throw new CopyProblem("Choose a new download.");
     this.started = true;
@@ -118,13 +124,19 @@ export class CheckedDownload {
     )
       throw new CopyDenied(accessLost);
     const signal = this.lifetime.signal;
+    let savedParts: SavedParts | undefined;
     const verify = async (request: AbortSignal) => {
-      const now = await client.files({ op: "verifyBytes", id: target.id, version, actor }, request);
+      const include = !!folder && !savedParts;
+      const now = await client.files(
+        { op: "verifyBytes", id: target.id, version, actor, ...(include ? { includeParts: true as const } : {}) },
+        request,
+      );
       if (
         now.version !== version ||
         now.number !== info.number ||
         now.storage !== storage ||
         now.partBytes !== partBytes ||
+        (folder && (!info.progressId || now.progressId !== info.progressId)) ||
         now.bytes !== bytes
       )
         throw new CopyDenied(accessLost);
@@ -133,7 +145,8 @@ export class CheckedDownload {
 
     let writer: FileSystemWritableFileStream | undefined;
     let saved = false;
-    // Only the ordered 32-byte part digests survive across requests.
+    // Keep only the ordered digests and, when requested, the in-memory
+    // device writer across requests. No whole-file browser buffer.
     const parts = new Uint8Array(Math.max(1, Math.ceil(bytes / partBytes)) * 32);
     try {
       signal.throwIfAborted();
@@ -145,29 +158,43 @@ export class CheckedDownload {
         if (this.paused) continue;
         const pending = (this.request = new AbortController());
         const length = Math.min(partBytes, bytes - this.offset);
+        const index = Math.floor(this.offset / partBytes);
         let buffer: ArrayBuffer;
+        let local: ArrayBuffer | null | undefined;
         try {
           if (this.recheck) {
-            await verify(pending.signal);
+            const receipt = await verify(pending.signal);
             pending.signal.throwIfAborted();
+            if (folder && !savedParts) {
+              const { SavedParts } = await import("./saved-parts");
+              const opened = await SavedParts.open(receipt, folder, handle, pending.signal);
+              pending.signal.throwIfAborted();
+              savedParts = opened;
+              this.progress = { kept: 0, reused: 0, skipped: 0 };
+            }
             this.recheck = false;
           }
           if (!length) break;
           this.notify("receiving");
-          buffer = await client.driveRead(target.id, {
-            version,
-            download: true,
-            offline: true,
-            actor,
-            signal: pending.signal,
-            limit: length,
-            range: { offset: this.offset, length, total: bytes },
-          });
+          local = await savedParts?.read(index, length, pending.signal);
+          pending.signal.throwIfAborted();
+          buffer =
+            local ??
+            (await client.driveRead(target.id, {
+              version,
+              download: true,
+              offline: true,
+              actor,
+              signal: pending.signal,
+              limit: length,
+              range: { offset: this.offset, length, total: bytes },
+            }));
           pending.signal.throwIfAborted();
           if (buffer.byteLength !== length) throw new CopyProblem(changed);
         } catch (e) {
           signal.throwIfAborted();
           if (pending.signal.aborted) continue;
+          if (e instanceof ProgressProblem) throw new CopyProblem(e.message);
           if (canRetry(e)) {
             this.pause("interrupted");
             continue;
@@ -179,8 +206,19 @@ export class CheckedDownload {
         }
         const digest = await crypto.subtle.digest("SHA-256", buffer);
         signal.throwIfAborted();
+        if (savedParts && this.progress) {
+          if (local) {
+            this.progress.reused += length;
+            this.progress.kept += length;
+          } else if (local === null || !(await savedParts.keep(index, buffer, digest, signal))) {
+            this.progress.skipped += length;
+          } else {
+            this.progress.kept += length;
+          }
+          signal.throwIfAborted();
+        }
         await writer.write(buffer);
-        parts.set(new Uint8Array(digest), Math.floor(this.offset / partBytes) * 32);
+        parts.set(new Uint8Array(digest), index * 32);
         this.offset += length;
         this.notify(this.paused ?? "receiving");
       }
@@ -226,11 +264,12 @@ export class CheckedDownload {
       if (result.storage !== storage) throw new CopyProblem("The file on this device has changed. Check it before use.");
       const receipt = await verify(signal);
       signal.throwIfAborted();
-      return { source: result.source, receipt };
+      return { source: result.source, receipt, ...(this.progress ? { progress: { ...this.progress } } : {}) };
     } catch (error) {
       await writer?.abort().catch(() => {});
       signal.throwIfAborted();
       if (error instanceof CopyProblem) throw error;
+      if (error instanceof ProgressProblem) throw new CopyProblem(error.message);
       throw new CopyProblem(saved ? committed : "Couldn’t save to this location. Check free space and permission, then choose a new file.");
     } finally {
       parts.fill(0);
