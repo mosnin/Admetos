@@ -45,7 +45,7 @@ const refs = (items: DriveItem[]) =>
 
 /** Exchanging a sealed reference discloses no names or file content. The
  * other tab must ask the server for a fresh listing before it can review
- * any operation. No localStorage, URL, system clipboard or saved history. */
+ * any operation. Keep it in memory and out of URLs and the system clipboard. */
 export class TabClipboard {
   private value?: ClipboardItems;
   private latest?: Update;
