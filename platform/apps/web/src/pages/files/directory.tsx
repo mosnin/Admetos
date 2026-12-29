@@ -55,6 +55,7 @@ interface Props {
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
   multiple?:boolean;
+  pickerPlan?: import("./picker").PickerPlan;
   at: DriveAt;
   view: View;
   space: DriveSpaceChoice;
@@ -137,7 +138,9 @@ export function Directory(props: Props) {
   const teamLabel = spaces.find((s) => s.value === home)?.label;
   const collection = org.profile.collections.find((c) => c.id === at.collection);
   const folderItem = !props.choose && !props.chooseFolder && view === "home" ? folder?.current : undefined;
-  const flags = useRestrictions(folderItem ? [folderItem] : [], tick);
+  const currentChoice = props.chooseFolder && view === "home" && folder?.id === at.folder && !resource.error ? folder?.current : undefined;
+  const flags = useRestrictions(folderItem ? [folderItem] : currentChoice ? [currentChoice] : [], tick);
+  const offerFolder = currentChoice && !flags[currentChoice.id]?.denied.includes("apps") && props.pickerPlan?.([currentChoice]).additions.length;
   const denied = folderItem && flags[folderItem.id]?.denied;
   const sources = resource.data?.items.filter(d => d.versionId && d.app === "drive").slice(0,10) ?? [];
   const highlights = () => props.commands.ask({items: sources, highlights: true, group: true});
@@ -157,7 +160,7 @@ export function Directory(props: Props) {
         : (teamLabel ?? "Team") + " members have access by role";
   return (
     <>
-      <div className="files-heading">
+      <div className="files-heading" data-pick-folder={!!offerFolder}>
         <div className="files-context">
           {at.folder && (
             <nav className="files-path" aria-label="Folder path">
@@ -231,6 +234,9 @@ export function Directory(props: Props) {
             )}
           </div>
         </div>
+        {!!offerFolder && currentChoice && (
+          <Button variant="primary" size="sm" onClick={() => props.chooseFolder?.(currentChoice)}>Choose this folder</Button>
+        )}
         {!props.choose && !props.chooseFolder && collection && sources.length > 0 && <Button onClick={highlights}>Highlights</Button>}
         {!props.choose&&!props.chooseFolder&&!outside&&view==="home"&&home.startsWith("team:")&&!at.folder&&<Button onClick={()=>openRoles(true)}>Team roles</Button>}
         {roles&&<TeamRoles initial={home.slice(5)} close={()=>openRoles(false)} refresh={props.commands.refresh}/>}
@@ -629,6 +635,7 @@ function Contents(
         collecting={loading}
         choose={props.choose}
         chooseFolder={props.chooseFolder}
+        pickerPlan={props.pickerPlan}
         multiple={props.multiple}
         items={items}
         view={view}

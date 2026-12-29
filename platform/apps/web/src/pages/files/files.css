@@ -149,7 +149,7 @@
 .files-toggle button[aria-pressed=true] { color: hsl(var(--foreground)); background: var(--file-paper); box-shadow: 0 1px 3px #0001, 0 0 0 1px #00000008; }
 .files-bulk { width: 100%; border-radius: 16px; background: var(--file-tint); padding: 2px 8px; gap: 3px; }
 .files-bulk > span { font-weight: 550; margin-right: 12px; }
-.files-bulk button { color: var(--file-brand); }
+.files-bulk[data-picker=false] button { color: var(--file-brand); }
 .files-glyph {
   display: inline-grid; place-items: center; flex: none;
   width: 32px; height: 32px; font-size: 21px; color: hsl(var(--muted-foreground));

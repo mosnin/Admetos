@@ -29,6 +29,8 @@ Open **Choose from Files** in a discussion, document or supported composer. Brow
 
 An installed product can use the [Files picker and SDK](files-products.md). Each product decides which file types, actions and size limits it supports.
 
+Check the product name and address above the file list. Select an item to preview it or choose it for review. In a single-file picker, checking another item replaces the previous choice. For several files, choose **Choose more** in the review to keep those choices while browsing other folders. If only part of a selection fits, the toolbar shows the eligible count and bytes. Check the names in the review before approving. For a destination, open the folder and select **Choose this folder**. This also works in an empty folder.
+
 ### Find, select and organize
 
 - Press `/` to search names and indexed content. Choose **Search in folder** to include its descendants. Combine filter chips or enter `forecast type:sheet by:me after:2026-01-01 is:starred`. Put a literal operator such as `type:pdf` in double quotes. Search visible discussions, assignments, workspace labels and who shared an item. A hidden parent stays hidden.

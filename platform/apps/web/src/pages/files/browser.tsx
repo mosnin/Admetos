@@ -1,3 +1,4 @@
+import {PickerSelection} from "./picker-selection";
 import {defaultAppearance} from "./appearance";
 import {ColumnTitles,ItemColumns,columnStyle,type ColumnContext} from "./list-columns";
 import {GridFormat,TextSample} from "./tiles";
@@ -194,6 +195,7 @@ interface Props {
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
   multiple?:boolean;
+  pickerPlan?: import("./picker").PickerPlan;
   items: DriveItem[];
   view: View;
   draft: DriveItem | null;
@@ -232,6 +234,11 @@ export function Browser(props: Props) {
   const offline=useOfflinePanel();
   const trash = view === "trash" || props.controls.trashSearch;
   const restricted=useRestrictions(items,org.tick,trash);
+  const pickItem = trash ? undefined : props.choose ?? props.chooseFolder;
+  const picking = !!pickItem && !!props.pickerPlan;
+  const singlePick = picking && !props.multiple;
+  const appBlocked = (item: DriveItem) => !!restricted[item.id]?.denied.includes("apps");
+  const canPick = (item: DriveItem) => picking && !appBlocked(item) && !!props.pickerPlan?.([item]).additions.length;
   const exposures=useExposures(items,org.tick,trash || !!props.choose || !!props.chooseFolder);
   const locations = view !== "home" && view !== "apps";
   const removeRefs = async (items: DriveItem[]) => {
@@ -339,6 +346,14 @@ export function Browser(props: Props) {
     (!props.more || !!frozen && chosen.length===props.total);
   const select = (ids: string[]) => setSelected(new Set(ids));
   const toggle = (d: DriveItem, range = false) => {
+    if (singlePick) {
+      if (selected.has(d.id)) clear();
+      else {
+        select([d.id]);
+        anchor.current = d.id;
+      }
+      return;
+    }
     const from = shown.findIndex((row) => row.id === anchor.current);
     let next = new Set(chosen.map((s) => s.id));
     if (range && from >= 0) {
@@ -356,7 +371,7 @@ export function Browser(props: Props) {
   };
   const touch=useTouchSelection(toggle,anyone);
   const {root,tabStop}=useRowFocus(shown,focus);
-  const startBox = useBoxSelection(shown, selected, busy || !!editing || !!draft || review, (next, keep, edge) => {
+  const startBox = useBoxSelection(shown, selected, singlePick || busy || !!editing || !!draft || review, (next, keep, edge) => {
     if (!next.size) return clear();
     if (!keep) freeze(undefined);
     anchor.current = edge ?? null;
@@ -372,6 +387,7 @@ export function Browser(props: Props) {
     select(entries.map(d=>d.id));
   };
   const selectAll = () => {
+    if (singlePick) return;
     if (everyone) return clear();
     if (props.more) showReview(true);
     else pick(shown,false);
@@ -427,12 +443,16 @@ export function Browser(props: Props) {
         : linkPath({ workspace: org.workspaceId, id: d.id, version: d.versionId });
       list.push({ label: "Open in new tab", href, newTab: true });
     }
-    if (props.chooseFolder && folder && !d.limited) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
-    if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
+    if (props.chooseFolder && folder && canPick(d)) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
+    if (props.choose && !folder && canPick(d)) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
     list.push({ label: "View details", onSelect: () => inspectHere(d) });
     if(!folder&&d.versionId&&!props.choose&&!props.chooseFolder)
       list.push({label:"Preview beside list",onSelect:()=>inspectHere(d,true)});
     if (folder) list.push(action("Search in folder", "within"));
+    if (picking) {
+      if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
+      return list;
+    }
     if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
     if(!folder && !props.choose && !props.chooseFolder && d.versionId && d.app==="drive")list.push(action("Plan file actions…","plan"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
@@ -497,7 +517,7 @@ export function Browser(props: Props) {
     const marked = selected.has(d.id);
     const isDraft = d.id === NEW_FOLDER;
     const writing = editing === d.id;
-    const canDrop = isFolder && !trash && !writing && !d.readOnly;
+    const canDrop = isFolder && !trash && !picking && !writing && !d.readOnly;
     const receiver = canDrop && d.space && !d.sharedSpace && d.app === "drive"
       ? org.drag.target({ folder: d.id, space: d.space, name: d.name, parents: d.folder ? [d.folder] : [], limited: !!d.limited })
       : undefined;
@@ -514,7 +534,7 @@ export function Browser(props: Props) {
         data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
-        draggable={!trash && !writing && !isDraft && movable(d) && !busy}
+        draggable={!trash && !picking && !writing && !isDraft && movable(d) && !busy}
         onContextMenu={(e) => {
           if (writing || (e.target as Element).closest("[role=menu]")) return;
           e.preventDefault();
@@ -629,11 +649,11 @@ export function Browser(props: Props) {
                       e.preventDefault();
                       e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
                     }
-                    if (e.key === "F2" && allowed(d,"arrange") && !trash) {
+                    if (e.key === "F2" && allowed(d,"arrange") && !trash && !picking) {
                       e.preventDefault();
                       onAction("rename", [d]);
                     }
-                    if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && allowed(d,"remove") && !trash) {
+                    if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && allowed(d,"remove") && !trash && !picking) {
                       e.preventDefault();
                       if (marked && canRemove) batch("trash");
                       else if (!marked) onAction("trash", [d]);
@@ -667,14 +687,14 @@ export function Browser(props: Props) {
             <div className="files-entry-actions">
               {!trash && (
                 <div className="files-quick">
-                  {allowed(d,"share") && (
+                  {!picking && allowed(d,"share") && (
                     <button tabIndex={-1} className="files-glyph" aria-label={"Share " + d.name} title="Share" onClick={() => onAction("share", [d])}>
                       <SymbolIcon name="person" size={16} />
                     </button>
                   )}
-                  <button tabIndex={-1} className="files-glyph" aria-label={"Copy link to " + d.name} title="Copy link" onClick={() => onAction("link", [d])}>
+                  {!picking && <button tabIndex={-1} className="files-glyph" aria-label={"Copy link to " + d.name} title="Copy link" onClick={() => onAction("link", [d])}>
                     <SymbolIcon name="link" size={16} />
-                  </button>
+                  </button>}
                   <button tabIndex={-1} className="files-glyph" aria-label={"Inspect " + d.name} title="View details" onClick={() => inspectHere(d)}>
                     <SymbolIcon name="info" size={16} />
                   </button>
@@ -713,7 +733,7 @@ export function Browser(props: Props) {
       onKeyDown={(e) => {
         if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;
         const target = (e.target as Element).closest(".files-entry");
-        if (!trash && canUseFileKeys(e.nativeEvent) && ["c", "x"].includes(e.key.toLowerCase()) && !e.shiftKey) {
+        if (!trash && !picking && canUseFileKeys(e.nativeEvent) && ["c", "x"].includes(e.key.toLowerCase()) && !e.shiftKey) {
           const focused = shown.find((item) => item.id === target?.querySelector(".files-name-cell")?.getAttribute("data-item"));
           const items = chosen.length ? chosen : focused ? [focused] : [];
           if (!items.length) return;
@@ -783,11 +803,11 @@ export function Browser(props: Props) {
           e.preventDefault();
           clear();
         }
-        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+        if (!singlePick && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
           e.preventDefault();
           selectAll();
         }
-        if (e.key === "Delete" && anyone && canRemove && !trash && !e.defaultPrevented) {
+        if (e.key === "Delete" && anyone && canRemove && !trash && !picking && !e.defaultPrevented) {
           e.preventDefault();
           batch("trash");
         }
@@ -800,80 +820,79 @@ export function Browser(props: Props) {
       />}
       <div ref={selectionTools} className="files-tools" data-active={anyone}>
         {anyone ? (
-          <div className="files-bulk" role="group" aria-label="Selection actions">
+          <div className="files-bulk" data-picker={picking} role="group" aria-label="Selection actions">
             <button className="files-glyph" aria-label="Clear selection" onClick={clear}>
               ×
             </button>
-            <span className="files-selected-count">{chosen.length} selected</span>
-            {props.more && !everyone && (
-              <Button size="sm" loading={props.collecting} onClick={selectAll}>
-                Select all {props.total?.toLocaleString()}
-              </Button>
-            )}
-            {!trash && (
+            {picking && props.pickerPlan ? (
+              <PickerSelection items={chosen} folder={!!props.chooseFolder} plan={props.pickerPlan}
+                open={open} choose={pickItem} blocked={appBlocked}/>
+            ) : (
               <>
-                {props.chooseFolder&&chosen.length===1&&chosen[0]?.kind==="folder"&&!chosen[0].limited&&(
-                  <Button size="sm" variant="primary" onClick={()=>props.chooseFolder?.(chosen[0]!)}>Choose folder</Button>
-                )}
-                {props.choose && (chosen.length === 1 || props.multiple) && chosen.every(d=>d.versionId) && (
-                  <Button size="sm" variant="primary" onClick={() => props.choose?.(chosen[0]!,...chosen.slice(1))}>
-                    {chosen.length===1?"Choose file":"Choose "+chosen.length+" files"}
+                <span className="files-selected-count">{chosen.length} selected</span>
+                {props.more && !everyone && (
+                  <Button size="sm" loading={props.collecting} onClick={selectAll}>
+                    Select all {props.total?.toLocaleString()}
                   </Button>
                 )}
-                <Button variant="ghost" className="files-selected-action files-selected-star" size="sm" disabled={busy} onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}>
-                  <SymbolIcon name="star" size={18}/><span>{chosen.every((d) => d.starred) ? "Unstar" : "Star"}</span>
-                </Button>
-                <Options
-                  label="Organize"
-                  items={[
-                    ...(!props.choose&&!props.chooseFolder&&chosen.length<=20 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Plan file actions…",onSelect:()=>batch("plan")}]:[]),
-                    ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
-                    ...(!props.choose && !props.chooseFolder && offline && chosen.some(d=>d.app==="drive"&&!d.limited&&!restricted[d.id]?.denied.includes("offline")) ? [{label:"Make available offline",onSelect:()=>offline.batch(chosen)}] : []),
-                    { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
-                    { label: "Add shortcut…", onSelect: () => batch("shortcut") },
-                    ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
-                    ...(!chosen.some(i=>restricted[i.id]?.denied.includes("copy"))?[{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]:[]),
-                    ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
-                    ...(sameSpace && canArrange ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
-                    ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
-                    ...(org.profile.labels.length
-                      ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
-                      : []),
-                    ...(chosen.length === 1 ? [{ label: "View details", onSelect: () => inspectHere(chosen[0]!) }] : []),
-                  ]}
-                  buttonClass="files-sort"
-                >
-                  Organize
-                </Options>
-                {chosen.length > 0 && (
-                  <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("copy"))} onClick={() => batch("copy")}>
-                    <SymbolIcon name="copy" size={18}/><span>Copy</span>
+                {!trash && (
+                  <>
+                    <Button variant="ghost" className="files-selected-action files-selected-star" size="sm" disabled={busy} onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}>
+                      <SymbolIcon name="star" size={18}/><span>{chosen.every((d) => d.starred) ? "Unstar" : "Star"}</span>
+                    </Button>
+                    <Options
+                      label="Organize"
+                      items={[
+                        ...(!props.choose&&!props.chooseFolder&&chosen.length<=20 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Plan file actions…",onSelect:()=>batch("plan")}]:[]),
+                        ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
+                        ...(!props.choose && !props.chooseFolder && offline && chosen.some(d=>d.app==="drive"&&!d.limited&&!restricted[d.id]?.denied.includes("offline")) ? [{label:"Make available offline",onSelect:()=>offline.batch(chosen)}] : []),
+                        { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
+                        { label: "Add shortcut…", onSelect: () => batch("shortcut") },
+                        ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
+                        ...(!chosen.some(i=>restricted[i.id]?.denied.includes("copy"))?[{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]:[]),
+                        ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
+                        ...(sameSpace && canArrange ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
+                        ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
+                        ...(org.profile.labels.length
+                          ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
+                          : []),
+                        ...(chosen.length === 1 ? [{ label: "View details", onSelect: () => inspectHere(chosen[0]!) }] : []),
+                      ]}
+                      buttonClass="files-sort"
+                    >
+                      Organize
+                    </Options>
+                    {chosen.length > 0 && (
+                      <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("copy"))} onClick={() => batch("copy")}>
+                        <SymbolIcon name="copy" size={18}/><span>Copy</span>
+                      </Button>
+                    )}
+                    {canArrange && sameSpace && (
+                      <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy} onClick={() => batch("move")}>
+                        <SymbolIcon name="move" size={18}/><span>Move</span>
+                      </Button>
+                    )}
+                    {(canShare && (chosen.length === 1 || !props.personal)) && (
+                      <Button variant="ghost" className="files-selected-action" size="sm" onClick={() => batch("share")}>
+                        <SymbolIcon name="person" size={18}/><span>Share</span>
+                      </Button>
+                    )}
+                    <Button size="sm" variant="ghost" className="files-selected-action" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("download"))} onClick={() => batch("download")}>
+                      <SymbolIcon name="download" size={18}/><span>Download</span>
+                    </Button>
+                  </>
+                )}
+                {canRemove && (
+                  <Button size="sm" className="files-selected-action" aria-label={trash?"Restore":"Move to trash"} variant="ghost" disabled={busy} onClick={() => batch(trash ? "restore" : "trash")}>
+                    <SymbolIcon name={trash?"restore":"bin"} size={18}/><span>{trash ? "Restore" : <><span className="files-long-trash">Move to </span>trash</>}</span>
                   </Button>
                 )}
-                {canArrange && sameSpace && (
-                  <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy} onClick={() => batch("move")}>
-                    <SymbolIcon name="move" size={18}/><span>Move</span>
+                {trash && chosen.every(mayPurge) && (
+                  <Button size="sm" className="files-selected-action" variant="ghost" disabled={busy} onClick={() => batch("purge")}>
+                    <SymbolIcon name="bin" size={18}/><span>Delete forever</span>
                   </Button>
                 )}
-                {(canShare && (chosen.length === 1 || !props.personal)) && (
-                  <Button variant="ghost" className="files-selected-action" size="sm" onClick={() => batch("share")}>
-                    <SymbolIcon name="person" size={18}/><span>Share</span>
-                  </Button>
-                )}
-                <Button size="sm" variant="ghost" className="files-selected-action" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("download"))} onClick={() => batch("download")}>
-                  <SymbolIcon name="download" size={18}/><span>Download</span>
-                </Button>
               </>
-            )}
-            {canRemove && (
-              <Button size="sm" className="files-selected-action" aria-label={trash?"Restore":"Move to trash"} variant="ghost" disabled={busy} onClick={() => batch(trash ? "restore" : "trash")}>
-                <SymbolIcon name={trash?"restore":"bin"} size={18}/><span>{trash ? "Restore" : <><span className="files-long-trash">Move to </span>trash</>}</span>
-              </Button>
-            )}
-            {trash && chosen.every(mayPurge) && (
-              <Button size="sm" className="files-selected-action" variant="ghost" disabled={busy} onClick={() => batch("purge")}>
-                <SymbolIcon name="bin" size={18}/><span>Delete forever</span>
-              </Button>
             )}
           </div>
         ) : (
@@ -958,8 +977,8 @@ export function Browser(props: Props) {
       )}
       {rows.length > 0 ? (
         <>
-          <div className="files-columns">
-            <label className="files-check">
+          <div className="files-columns" data-single-picker={singlePick}>
+            {singlePick ? <span aria-hidden /> : <label className="files-check">
               <input
                 type="checkbox"
                 aria-label="Select all"
@@ -971,12 +990,12 @@ export function Browser(props: Props) {
                   if (el) el.indeterminate = anyone && !everyone;
                 }}
               />
-            </label>
+            </label>}
             {layout === "list" ? (
               <button className="files-name-heading" onClick={() => order("name")}>
                 Name{arrow("name")}
               </button>
-            ) : (
+            ) : singlePick ? null : (
               <button className="files-select-label" title={selectHint} onClick={selectAll}>
                 {everyone ? "Clear selection" : "Select all"}
               </button>

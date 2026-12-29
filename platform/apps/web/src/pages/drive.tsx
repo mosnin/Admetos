@@ -358,6 +358,7 @@ function Files() {
                 overview={overview}
                 choose={picker.choose}
                 chooseFolder={picker.chooseFolder}
+                pickerPlan={picker.plan}
                 multiple={picker.multi}
                 key={key}
                 at={at}

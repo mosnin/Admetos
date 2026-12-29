@@ -365,3 +365,56 @@
     outline-color: Highlight;
   }
 }
+
+/* Only the confirmation action should use the primary button colors. */
+.files-browser .files-bulk[data-picker="true"] {
+  gap: 8px;
+  padding: 6px 8px;
+}
+.files-browser .files-bulk[data-picker="true"]::before {
+  display: none;
+}
+.files-bulk[data-picker="true"] .files-glyph {
+  color: var(--file-brand);
+}
+.files-choice-meta {
+  display: flex;
+  flex: 1 1 150px;
+  min-width: 0;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 9px;
+  font-size: 13px;
+}
+.files-choice-meta strong {
+  font-weight: 550;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.files-choice-meta :is(span, small) {
+  color: var(--file-muted);
+  font-size: 12px;
+}
+.files-choice-meta small {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}
+.files-choice-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 6px;
+}
+.files-heading[data-pick-folder="true"] {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.files-browser[data-layout="grid"] .files-columns[data-single-picker="true"] {
+  display: none;
+}
+@media (max-width: 680px) {
+  .files-choice-buttons button {
+    min-height: 38px;
+  }
+}

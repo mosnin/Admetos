@@ -61,6 +61,45 @@ const matches = (a: FileRecipient, b: FileRecipient) =>
 const total = (items: Choice[]) => items.reduce((n, c) => n + (c.item.sizeBytes ?? 0), 0);
 const asChoice = (item: DriveItem): Choice => ({ item, tracking: item.readOnly ? "latest" : "keep", action: "read", days: 7 });
 
+export type PickerPlan = (items: DriveItem[]) => { additions: DriveItem[]; warning: string };
+
+/** Preview the very same subset the confirmation will show, including choices
+ * already made in other folders. The server repeats all policy and size checks. */
+export function planSelection(
+  items: DriveItem[],
+  prior: DriveItem[],
+  mode: FileRecipient["mode"],
+  rules: PickConstraints,
+  max: number,
+): ReturnType<PickerPlan> {
+  const additions: DriveItem[] = [];
+  const chosen = new Set(prior.map((item) => item.id));
+  let bytes = prior.reduce((n, item) => n + (item.sizeBytes ?? 0), 0);
+  const folder = mode === "folder";
+  let warning = "";
+  for (const item of items) {
+    if (chosen.has(item.id)) continue;
+    const size = item.sizeBytes ?? 0;
+    if (item.trashedAt) warning = "Restore this item first.";
+    else if (folder && item.kind !== "folder") warning = "Select a folder.";
+    else if (folder && item.limited) warning = "This folder has limited access.";
+    else if (folder && item.app !== "drive") warning = "Choose a folder outside App files.";
+    else if (!folder && (item.kind === "folder" || !item.versionId)) warning = "Select individual files.";
+    else if (!folder && !matchesPicker({ name: item.name, bytes: size, mediaType: item.mediaType ?? "" }, rules))
+      warning = "Some items don’t match the requested types or size limit.";
+    else if ((rules.writable || mode === "grant") && item.readOnly) warning = "Choose an item you can edit.";
+    else if (chosen.size >= max) warning = "Choose up to " + max + (max === 1 ? " item." : " items.");
+    else if (bytes + size > (rules.maxTotalBytes ?? Infinity)) warning = "These files exceed the combined limit.";
+    else {
+      chosen.add(item.id);
+      additions.push(item);
+      bytes += size;
+    }
+  }
+  if (!warning && !additions.length && items.length) warning = "Already included. Review your choices above.";
+  return { additions, warning };
+}
+
 export function useFilePicker(query: URLSearchParams, workspace: string) {
   const client = useClient(),
     intent = pickerIntent(query, workspace);
@@ -69,13 +108,13 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   const [show, review] = useState(false);
   const [busy, wait] = useState(false);
   const [error, report] = useState("");
-  const [done, finish] = useState(false);
+  const [done, finish] = useState<"sent" | "canceled">();
   const [result, delivered] = useState<FilesPickerAnswer>();
   const key = JSON.stringify(intent);
   useEffect(() => {
     select([]);
     review(false);
-    finish(false);
+    finish(undefined);
     report("");
     delivered(undefined);
     if (!intent || (!intent.handoff&&(!window.opener || window.opener.closed))) {
@@ -102,43 +141,21 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     grant = target?.mode === "grant",
     copy = target?.mode === "copy";
   const max = multi ? (rules.maxFiles ?? 1) : 1;
-  const add: Choose | undefined =
+  const plan: PickerPlan | undefined =
     target && !done && !result
-      ? (first, ...rest) => {
-          const items = [first, ...rest];
-          const selected = multi ? [...choices] : [];
-          let warning = "";
-          for (const item of items) {
-            if (selected.some((c) => c.item.id === item.id)) continue;
-            if (folder !== (item.kind === "folder") || (folder && item.limited) || (!folder && !item.versionId)) {
-              warning = folder ? "Select an ordinary folder." : "Choose individual files.";
-              continue;
-            }
-            if (!folder && !matchesPicker({ name: item.name, bytes: item.sizeBytes ?? 0, mediaType: item.mediaType ?? "" }, rules)) {
-              warning = "Some items don’t match the requested types or size limit.";
-              continue;
-            }
-            if ((rules.writable || grant) && item.readOnly) {
-              warning = "Choose an item you can edit.";
-              continue;
-            }
-            if (selected.length >= max) {
-              warning = "Choose up to " + max + " items.";
-              continue;
-            }
-            if (total(selected) + (item.sizeBytes ?? 0) > (rules.maxTotalBytes ?? Infinity)) {
-              warning = "These files exceed the combined limit.";
-              continue;
-            }
-            selected.push(asChoice(item));
-          }
-          report(warning);
-          if (selected.length) {
-            select(selected);
-            review(true);
-          }
-        }
+      ? (items) => planSelection(items, multi ? choices.map((c) => c.item) : [], target.mode, rules, max)
       : undefined;
+  const add: Choose | undefined = !plan
+    ? undefined
+    : (first, ...rest) => {
+        const { additions, warning } = plan([first, ...rest]);
+        const selected = [...(multi ? choices : []), ...additions.map(asChoice)];
+        report(warning);
+        if (selected.length) {
+          select(selected);
+          review(true);
+        }
+      };
   const suggested = async () => {
     if (!intent?.suggest || !add || busy) return;
     wait(true);
@@ -158,7 +175,9 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     if(intent.handoff){
       const next=new URL("/app/evidence/from-files",target.origin);
       next.search=new URLSearchParams({state:intent.request,...(answer?.file?{id:answer.file.id,version:answer.file.versionId}:{cancel:"1"})}).toString();
-      finish(true);window.location.replace(next.href);return;
+      finish(answer ? "sent" : "canceled");
+      window.location.replace(next.href);
+      return;
     }
     if (window.opener && !window.opener.closed) {
       const selected = answer?.file;
@@ -181,10 +200,12 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
         target.origin,
       );
     }
-    finish(true);
+    // postMessage queues a task. Closing the sender here can clear its
+    // WindowProxy before WebKit delivers the event. The requesting SDK
+    // closes the picker only after verifying the response and its source.
+    finish(answer ? "sent" : "canceled");
     select([]);
     review(false);
-    window.close();
   };
   const send = async () => {
     const first = choices[0];
@@ -236,7 +257,15 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
   };
   const prompt = folder ? "Choose a folder" : multi ? "Choose files" : "Choose a file";
   const banner =
-    !query.has("pick") || done ? null : (
+    !query.has("pick") ? null : done ? (
+      <div role="status" className="files-pick">
+        <div>
+          <strong>{done === "sent" ? "Selection submitted" : "Selection canceled"}</strong>
+          <span>Return to the app to continue.</span>
+        </div>
+        <Button size="sm" onClick={() => window.close()}>Close</Button>
+      </div>
+    ) : (
       <div role="status" className="files-pick">
         {target ? (
           <>
@@ -454,7 +483,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
         </div>
       </Modal>
     ) : null;
-  return { banner, confirm, choose: folder ? undefined : add, chooseFolder: folder ? add : undefined, multi };
+  return { banner, confirm, plan, choose: folder ? undefined : add, chooseFolder: folder ? add : undefined, multi };
 }
 
 function OwnerFields({grant}:{grant:string}){

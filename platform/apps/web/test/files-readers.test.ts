@@ -9,7 +9,7 @@ import { driveKey } from "../src/pages/files/actions";
 import { planUnpack, unpack } from "../src/pages/files/unpack";
 import { openArchive, safePath, type Archive } from "../src/pages/files/archive";
 import { joinPages, readPages } from "../src/pages/files/paging";
-import { pickerIntent } from "../src/pages/files/picker";
+import { pickerIntent, planSelection } from "../src/pages/files/picker";
 import { columnLabel, delimitedText, readDelimited, rowLimit, cellPosition, findCells, sortedRows } from "../src/pages/files/table";
 
 import { parseSearch, searchText } from "../src/lib/files-search";
@@ -94,6 +94,31 @@ describe("Files links, types and ordering", () => {
 });
 
 describe("file picker", () => {
+  it("previews only new choices that fit the type, access and combined size rules across folders", () => {
+    const a = { ...file("A.mD"), versionId: "v1" };
+    const b = { ...a, id: "b", name: "B.md" };
+    const large = { ...a, id: "large", sizeBytes: 14 };
+    const c = { ...a, id: "c", readOnly: true };
+    const invalid = { ...a, id: "wrong", name: "Notes.pdf" };
+    const limits = { accept: [".md"], maxBytes: 20, maxTotalBytes: 25 };
+    const chosen = planSelection([a, large, b, b, invalid], [a], "reference", limits, 4);
+    expect(chosen.additions).toEqual([b]);
+    expect(chosen.warning).toContain("types or size");
+    expect(planSelection([b], [a], "copy", limits, 1).additions).toHaveLength(0);
+    expect(planSelection([a, c], [], "grant", limits, 2).additions).toEqual([a]);
+    expect(planSelection([a], [a], "copy", limits, 2).warning).toContain("Already included");
+    expect(planSelection([large], [a], "reference", limits, 2).warning).toContain("combined limit");
+    expect(planSelection([{ ...b, trashedAt: "2026-03-12" }], [], "reference", limits, 2).additions).toEqual([]);
+  });
+  it("distinguishes an ordinary folder from limited, read-only and app destinations", () => {
+    const item = { ...file("Examples", "fld_abcde1234"), kind: "folder" as const, sizeBytes: null };
+    const canPick = (f: DriveItem) => planSelection([f], [], "folder", { writable: true }, 1).additions.length;
+    expect(canPick(item)).toBe(1);
+    expect(canPick({ ...item, app: "notes" })).toBe(0);
+    expect(canPick({ ...item, readOnly: true })).toBe(0);
+    expect(canPick({ ...item, limited: "root" })).toBe(0);
+    expect(canPick(file("not a folder"))).toBe(0);
+  });
   it("requires an exact HTTPS origin and workspace, a product, a valid mode and a unique request", () => {
     const args = { app: "notes", workspace: "org_studio", pick: "copy", origin: "https://notes.example", request: crypto.randomUUID() };
     const action = (override: Record<string, string>) => pickerIntent(new URLSearchParams({ ...args, ...override }), "org_studio");
