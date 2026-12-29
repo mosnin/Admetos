@@ -20,6 +20,8 @@ FILES_TEST_LARGE=1 pnpm --filter @admetos/e2e files
 FILES_TEST_LARGE=max pnpm --filter @admetos/e2e files
 ```
 
+To keep local D1 and R2 data on a separate volume, set `FILES_TEST_STATE_DIR` to an existing writable directory, preferably an absolute path. The runner creates and removes a unique temporary subdirectory there. Browser profiles still use the system temporary directory.
+
 The command needs loopback port 8794. It refuses to target an existing service. It builds the packages and SPA, runs the Accounts integration test, applies migrations to a new temporary D1 database, and starts two local Workers with a real Cloudflare service binding and local R2. It stops the workers and removes its temporary data on exit. It performs no deployment and needs no cloud credentials.
 
 ## What each check exercises
@@ -52,7 +54,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | `e2e/files/browser.mjs` | Built shell, legacy route, folders, formatting and undo, spreadsheet sorting, versions and restoration, advanced search, ZIP, navigation while uploading, conflicts across two tabs, quota changes, deletion, two-window product picker, app trash, copy destinations, mixed downloads and saved display preferences. |
 | `e2e/files/caption-stamp.mjs` | Two tabs open an audio transcript. One deletes and recreates the track, the stale editor retains its draft and a link to the earlier captions warns and seeks to the correct time. WebVTT export checks the track and delivery rules again. The optional renderer test in `conversion.mjs` also changes copy permission with a Word layout open. |
 | `e2e/files/home.mjs` | Recent folder colors, Home previews and locations, synced List and Grid controls, keyboard return, dismissal and reappearance, private authorization, icon-only request counts, narrow screens and automated accessibility checks. |
-| `e2e/files/photo-decoder.mjs` | Optional private image renderer test. Simulate a browser without native HEIC and TIFF support. Check first-page dimensions, slideshow, side panel, narrow reader, untouched PNG, original downloads and access loss. See the [processor setup](../../apps/drive/processor/README.md). |
+| `e2e/files/photo-decoder.mjs` | Optional private image renderer test. Simulate a browser without native HEIC and TIFF support. Check first-page dimensions, a compressed PSD composite, slideshow, side panel, narrow reader, untouched PNG, original downloads and access loss. The independent `python3 e2e/files/check-psd.py` test covers uncompressed, PackBits and ZIP planes, 16-bit data, skipped layers, truncation and size limits. See the [processor setup](../../apps/drive/processor/README.md). |
 | `e2e/files/appearance.mjs` | Per-person view settings, column swaps, folder placement, preview requests, icon-only browsing, search and Trash location links, reload, renaming, responsive layout and accessibility checks. |
 | `e2e/files/side-reader.mjs` | List and preview side by side, switching files, updated version notice, no Recent changes, role changes, restricted previews, permission loss and a pinned new tab. |
 | `e2e/files/text-sections.mjs`, `find-long.mjs` | Staged text indexing and precise version links. Search beyond the index, validate range sizes, pause, resume, move between matches, and revoke access during a read. |

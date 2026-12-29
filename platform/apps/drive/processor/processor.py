@@ -3,6 +3,7 @@ The default loopback listener is for the local fixtures only.
 """
 
 import contextlib
+import itertools
 import json
 import math
 import os
@@ -11,12 +12,14 @@ import re
 import resource
 import shutil
 import signal
+import struct
 import subprocess
 import sys
 import tempfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from xml.etree import ElementTree
 import zipfile
+import zlib
 
 MIB = 1024**2
 MAX_OUTPUT = 24 * MIB
@@ -145,14 +148,98 @@ def mobile(directory, source):
     return result, "video/mp4"
 
 
+def unpack_row(encoded, expected):
+    """One PSD PackBits scanline, including legal 0x80 padding."""
+    row = bytearray()
+    pos = 0
+    while pos < len(encoded):
+        cmd = encoded[pos]
+        pos += 1
+        if cmd < 128:
+            count = cmd + 1
+            require(pos + count <= len(encoded) and len(row) + count <= expected)
+            row.extend(encoded[pos:pos + count])
+            pos += count
+        elif cmd > 128:
+            count = 257 - cmd
+            require(pos < len(encoded) and len(row) + count <= expected)
+            row.extend(encoded[pos:pos + 1] * count)
+            pos += 1
+    require(len(row) == expected)
+    return row
+
+
+def psd_composite(source, output):
+    """Read only the flattened RGB planes. No layer, mask or profile parser."""
+    size = source.stat().st_size
+    require(size <= 24 * MIB)
+    with source.open("rb") as stream:
+        def block(n):
+            require(0 <= n <= size - stream.tell())
+            data = stream.read(n)
+            require(len(data) == n)
+            return data
+
+        magic, version, reserved, channels, height, width, depth, mode = struct.unpack(
+            ">4sH6sHIIHH", block(26))
+        require(magic == b"8BPS" and version == 1 and reserved == bytes(6))
+        require(0 < width <= 30000 and 0 < height <= 30000 and width * height <= 32_000_000)
+        require(channels in (3, 4) and depth in (8, 16) and mode == 3)
+        for _ in range(3):  # Color mode data, resources, layers and masks
+            length, = struct.unpack(">I", block(4))
+            require(length <= size - stream.tell())
+            stream.seek(length, 1)
+        compression, = struct.unpack(">H", block(2))
+        step = depth // 8
+        stride = step * width
+        lines = channels * height
+        expected = lines * stride
+        if compression == 0:
+            require(size - stream.tell() == expected)
+            rows = (block(stride) for _ in range(lines))
+        elif compression == 1:
+            lengths = struct.unpack(f">{lines}H", block(2 * lines))
+            require(sum(lengths) == size - stream.tell())
+            rows = (unpack_row(block(n), stride) for n in lengths)
+        else:
+            require(compression in (2, 3))
+            decoder = zlib.decompressobj()
+            raw = decoder.decompress(block(size - stream.tell()), expected + 1)
+            require(decoder.eof and not decoder.unused_data and not decoder.unconsumed_tail)
+            require(len(raw) == expected)
+            rows = (raw[start:start + stride] for start in range(0, expected, stride))
+        pixels = bytearray(3 * width * height)
+        for i, row in enumerate(rows):
+            channel, y = divmod(i, height)
+            if channel >= 3:
+                continue  # Auxiliary channel, possibly a mask
+            if compression == 3:
+                # ZIP prediction resets at each row and operates on whole samples.
+                samples = row if step == 1 else (n for n, in struct.iter_unpack(">H", row))
+                plane = bytes((n >> (depth - 8)) & 255 for n in itertools.accumulate(samples))
+            else:
+                plane = row[::step]
+            start = y * width * 3 + channel
+            pixels[start:start + width * 3:3] = plane
+        require(stream.tell() == size)
+    with output.open("xb") as image:
+        image.write(f"P6\n{width} {height}\n255\n".encode("ascii"))
+        image.write(pixels)
+
+
 def raster(directory, source, ext, *, photo=False):
     """One re-encoded frame. Never pass source pixels or metadata through as-is."""
     require(source.stat().st_size <= (24 if photo else 20) * MIB)
     if photo:
-        require(ext in ("tiff", "avif", "heic"))
+        require(ext in ("tiff", "avif", "heic", "psd"))
     side = 4096 if photo else 512
     result = directory / "cover.webp"
-    if ext in ("pdf", "docx", "xlsx", "pptx", "ods", "odt", "odp"):
+    if ext == "psd":
+        run(directory, [sys.executable, "-I", str(Path(__file__).resolve()), "--psd"], 14)
+        source = directory / "design.ppm"
+        require(source.is_file() and not source.is_symlink() and source.stat().st_size <= 100 * MIB)
+        allowed = "ppm_pipe"
+    elif ext in ("pdf", "docx", "xlsx", "pptx", "ods", "odt", "odp"):
         if ext != "pdf":
             source, _ = paper(directory, source, ext)
         with source.open("rb") as stream:
@@ -379,6 +466,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--psd"]:
+        psd_composite(Path("source"), Path("design.ppm"))
+        sys.exit(0)
     address = ("0.0.0.0", 8080) if sys.argv[1:] == ["--container"] else ("127.0.0.1", 8796)
     with HTTPServer(address, Handler) as server:
         server.serve_forever()

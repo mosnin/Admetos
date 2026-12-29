@@ -51,7 +51,7 @@ const extensions = {
   sheet: "xls xlsx xlsm xltx csv tsv ods",
   slides: "ppt pptm pptx odp key",
   pdf: "pdf",
-  image: "png jpeg jpg webp gif avif bmp ico heic heif tif tiff",
+  image: "png jpeg jpg webp gif avif bmp ico heic heif tif tiff psd",
   video: "mp4 webm mov avi m4v mkv ogv",
   audio: "mp3 wav m4a aac opus ogg flac weba",
   code: "svg js cjs mjs jsx ts tsx mts cts py pyw java php sh zsh fish rb swift scala r rs go c cc cpp h hpp cs json jsonl ndjson yaml yml sql toml xml css scss less sass html htm vue svelte astro kt kts dart lua pl ex exs erl hs groovy bash graphql gql proto log ini env conf properties tex clj ps1 ipynb diff patch",

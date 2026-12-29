@@ -12,7 +12,7 @@ import {
   type OfflinePlan,
   type OfflineProgress,
 } from "../../lib/offline-plan";
-import { displayBytes, format, limits } from "./formats";
+import { designType, displayBytes, format, limits } from "./formats";
 import { prepareOffline } from "./offline-edit";
 import { SymbolIcon } from "./symbol";
 
@@ -41,7 +41,7 @@ function failure(error: unknown) {
 }
 function hint(item: DriveItem) {
   const reader = format(item).reader;
-  return reader === "download" || (item.sizeBytes ?? 0) > (limits[reader] ?? Infinity) ? "Download only" : null;
+  return item.mediaType === designType || reader === "download" || (item.sizeBytes ?? 0) > (limits[reader] ?? Infinity) ? "Download only" : null;
 }
 
 export function OfflineBatch({ manager, status, selection, workspace, close, view }: Props) {

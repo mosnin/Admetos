@@ -120,7 +120,7 @@ export function Directory(props: Props) {
   // finish. Refresh only the first visible page, with a finite retry budget.
   const newestMissingCover=!org.iconsOnly && usage.data?.renderer && view!=="trash" && resource.data && !resource.error && resource.data.items.length<=100
     ? resource.data.items.filter(item=>!item.thumbnail && item.versionId && (item.sizeBytes??Infinity)<=20*1024**2 &&
-      /\.(?:pdf|docx|pptx|xlsx|odt|ods|odp|mp4|mov|webm|ogv|png|jpe?g|gif|webp|heic|heif|avif|tiff?)$/i.test(item.name))
+      /\.(?:pdf|docx|pptx|xlsx|odt|ods|odp|mp4|mov|webm|ogv|png|jpe?g|gif|webp|heic|heif|avif|tiff?|psd)$/i.test(item.name))
       .sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0] : undefined;
   useEffect(()=>{
     if(!newestMissingCover || !props.uploads.available || pages.loading || Math.abs(Date.now()-Date.parse(newestMissingCover.updatedAt))>60000)return;

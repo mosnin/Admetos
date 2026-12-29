@@ -9,7 +9,7 @@ import { as, origin, upload } from "./local-client.mjs";
 const path = process.env.FILES_OFFICE_DIR;
 if (!path) throw Error("Run office-fixtures.py first");
 const names = ["Field report.docx", "Visitor totals.xlsx", "Harbor.pptx", "Registration.pdf", "Reference.mp4", "Station receipt.png"];
-if (process.env.FILES_TEST_PHOTOS === "1") names.push("Elevation.heic", "Elevation.tiff");
+if (process.env.FILES_TEST_PHOTOS === "1") names.push("Elevation.heic", "Elevation.tiff", "Elevation.psd");
 const owner = as("owner"),
   member = as("member");
 const folder = await owner.post("/folders", { name: "Fieldwork " + randomUUID().slice(0, 7), space: "private", parent: null });

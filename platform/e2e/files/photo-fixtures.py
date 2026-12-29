@@ -1,5 +1,6 @@
 """Generate local synthetic reader fixtures. Requires Pillow and pillow-heif."""
 from pathlib import Path
+import struct
 import sys
 from PIL import Image, ImageDraw, ImageFont
 import pillow_heif
@@ -25,3 +26,23 @@ for ext, kind, ink in (("heic", "HEIF", "#22556a"), ("tiff", "TIFF", "#8b4336"),
     else:
         image.save(file, format=kind, quality=90)
     assert Image.open(file).format == kind
+
+# Photoshop composite with literal PackBits runs and a legal no-op at
+# the end of every row, as written by some independent applications.
+# Build the sample locally so no external document or font is requested by Files.
+composite = directory / "Elevation.psd"
+with composite.open("wb") as f:
+    f.write(struct.pack(">4sH6xHIIHHIIIH", b"8BPS", 1, 3, image.height, image.width, 8, 3, 0, 0, 0, 1))
+    length = image.width + (image.width + 127) // 128 + 1
+    f.write(struct.pack(">H", length) * (3 * image.height))
+    for channel in image.split():
+        raw = channel.tobytes()
+        for y in range(0, len(raw), image.width):
+            row = raw[y:y + image.width]
+            for offset in range(0, image.width, 128):
+                group = row[offset:offset + 128]
+                f.write(bytes((len(group) - 1,)) + group)
+            f.write(b"\x80")
+with Image.open(composite) as check:
+    assert check.format == "PSD" and check.size == (1120, 672)
+    assert check.getpixel((80, 100)) == (67, 70, 147)

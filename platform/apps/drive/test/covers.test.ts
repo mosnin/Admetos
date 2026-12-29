@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { posterExtension, validateCover, validatePhoto, THUMBNAIL_MAX_BYTES, previewKey } from "../src/preview.js";
-import { sniff } from "../src/sniff.js";
+import { servesInline, sniff } from "../src/sniff.js";
 import { command } from "../src/commands.js";
 import { privateRenderer } from "../src/renditions.js";
 import { streamContent, writeFile, readThumbnail, sweep, search, share, unshare, getFile } from "../src/drive.js";
@@ -33,6 +33,31 @@ describe("first page and video covers", () => {
     v.setUint16(26, 100, true);
     photo.set(text("VP8X"), 12);
     expect(validatePhoto(photo)).toBe(false);
+  });
+  it("uses the sniffed PSD signature for private composites and serves originals only as downloads", async () => {
+    const { drive: d } = world();
+    const owner = person(ADA, "owner");
+    const bytes = Uint8Array.of(0x38, 0x42, 0x50, 0x53, 0, 1, 0, 0, 0, 0, 0, 0, 0, 3, 0, 0, 0, 16, 0, 0, 0, 16, 0, 8, 0, 3);
+    const mime = "image/vnd.adobe.photoshop";
+    expect(sniff(bytes, "text/plain")).toBe(mime);
+    expect(servesInline(mime)).toBe(false);
+    expect(sniff(text("8BPS"), mime)).not.toBe(mime);
+    const psb = bytes.slice();
+    psb[5] = 2;
+    expect(sniff(psb)).not.toBe(mime);
+    expect(posterExtension(mime)).toBe("psd");
+    const file = await writeFile(d, owner, { name: "Image.bin", bytes });
+    const convert = vi.fn().mockResolvedValue(image());
+    d.renderer = { convert };
+    expect(
+      await command(d, owner, { op: "rendition", format: "photo", id: file.id, version: file.versionId, prepare: true }),
+    ).toMatchObject({ state: "ready" });
+    expect(convert.mock.calls[0]?.slice(1)).toEqual([bytes.length, "photo", "psd"]);
+    const fake = await writeFile(d, owner, { name: "Illustration.psd", bytes: text("no composite") });
+    expect(
+      await command(d, owner, { op: "rendition", format: "photo", id: fake.id, version: fake.versionId, prepare: true }),
+    ).toMatchObject({ state: "unavailable" });
+    expect(convert).toHaveBeenCalledOnce();
   });
   it("stores photos by checked version, protects the original and checks current membership on every request", async () => {
     const { drive: d } = world(),

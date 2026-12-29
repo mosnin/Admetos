@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
+import { designType } from "./formats";
 import { StoredPhoto } from "./stored-photo";
 import { FilesWindow } from "./window";
 import { SymbolIcon, type Glyph } from "./symbol";
@@ -241,7 +242,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
             </h2>
             <span>
               {multiple ? position : ready ? loaded.width + " × " + loaded.height : "Image"}
-              {ready && loaded.converted && (data?.mediaType === "image/tiff" ? " · First page" : " · Preview")}
+              {ready && loaded.converted && (data?.mediaType === designType ? " · PSD composite" : data?.mediaType === "image/tiff" ? " · First page" : " · Preview")}
             </span>
           </div>
           <div className="files-photo-toolbar">

@@ -1,6 +1,6 @@
 import { streamLimit, streamType } from "./archive-path";
 import type { DriveItem, DriveUsageView } from "../../client/types";
-import { displayBytes, extension, format, limits, MiB, pdfViewLimit } from "./formats";
+import { designType, displayBytes, extension, format, limits, MiB, pdfViewLimit } from "./formats";
 
 export type Family = { name: string; types: string; preview: string; search: string; edit: string; output: string };
 const text = "Workspace index up to 8 MiB · Find inside the open file for later text";
@@ -105,6 +105,13 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Embedded text up to 20 MiB" + (ocr ? " · Recognize scans from Details (first 8 pages)" : ""),
       "Comment. Fill supported forms, draw and highlight up to 48 MiB",
     ),
+    design: legend(
+      "Photoshop documents",
+      "PSD",
+      renderer ? "Saved RGB composite when available · 24 MiB. No layer editing." : "Download to open",
+      names,
+      "Open the original in a compatible design app to edit layers",
+    ),
     image: legend(
       "Images",
       "PNG, JPEG, WEBP, GIF, AVIF, BMP, HEIC, TIFF",
@@ -146,7 +153,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     other: legend(
       "Other files",
-      "7Z, RAR, PSD, DMG, PAGES, KEY, BIN and other formats",
+      "7Z, RAR, DMG, PAGES, KEY, BIN and other formats",
       "Download to open",
       names,
       "In a compatible app",
@@ -158,6 +165,7 @@ type Input = Pick<DriveItem, "name" | "kind" | "mediaType">;
 export function family(file: Input): FamilyKey {
   const { kind, reader } = format(file);
   const ext = extension(file.name);
+  if (file.mediaType === designType || ext === "psd") return "design";
   if (reader === "zip" && streamType(file.name)) return "tar";
   if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
   if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
@@ -172,6 +180,12 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   const cap = type === "legacy" && usage.renderer ? 24 * MiB : type === "tar" ? streamLimit(file.name) : limits[reader];
   if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
+  if (type === "design") {
+    if (!usage.renderer) return "Download to open in a design app. PSD previews require the private renderer.";
+    return file.size <= 24 * MiB
+      ? "Preview the saved RGB composite when available. Download the original to edit layers."
+      : "Download to open. The PSD preview limit is 24 MiB.";
+  }
   if (reader==="pdf" && cap && file.size>cap) return file.size<=pdfViewLimit
     ? "Opens online in parts. Form filling and markup are available up to 48 MiB."
     : "Download to open. The PDF preview limit is " + displayBytes(pdfViewLimit) + ".";

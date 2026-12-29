@@ -46,6 +46,10 @@ describe("format advice", () => {
       expect(previewAdvisory(file, usage) ?? "").not.toContain("converted");
       expect(previewAdvisory(input(file.name, 25), { ...usage, renderer: true }) ?? "").not.toContain("converted");
     }
+    const design = input("Design.psd", 6, "image/vnd.adobe.photoshop");
+    expect(previewAdvisory(design, usage)).toContain("Download");
+    expect(previewAdvisory(design, { ...usage, renderer: true })).toContain("RGB composite");
+    expect(previewAdvisory(input("Study.PSD", 25), { ...usage, renderer: true })).toContain("24 MiB");
     expect(fileSupport({ renderer: true }).image.preview).toContain("24 MiB");
     expect(fileSupport().image.preview).toContain("browser codec");
   });

@@ -9,7 +9,7 @@ import { accessLost } from "./read-access";
 import { lostArchive } from "./archive-access";
 import { streamLimit, streamType } from "./archive-path";
 import type { Draft } from "./draft";
-import { displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
+import { designType, displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { StoredPhoto } from "./stored-photo";
@@ -61,7 +61,9 @@ function Picture({ src, name, item, personal, canReadText, convert }: { src: str
   const [plain, showText] = useState(false);
   const words = useRecognizedPages(item, canReadText && !!item.sizeBytes && item.sizeBytes<=20*1024*1024).pages[1];
   const [failed, setFailed] = useState(false);
-  useUnsupported(item, failed);
+  const design = item.mediaType === designType;
+  const unavailable = failed || (design && (!convert || (item.sizeBytes ?? Infinity) > 24 * MiB));
+  useUnsupported(item, unavailable);
   const [zoom, setZoom] = useState(1);
   const [rotation, setRotation] = useState(0);
   const review = useFileReview();
@@ -82,13 +84,16 @@ function Picture({ src, name, item, personal, canReadText, convert }: { src: str
   const w = flip ? natural.h : natural.w;
   const h = flip ? natural.w : natural.h;
   const scale = w && h && size.w ? Math.min(size.w / w, size.h / h) * zoom : 1;
-  if (failed)
+  if (unavailable)
     return (
-      <p role="alert" className="files-message">
-        This browser can’t display the file. Download it to open on your device.
-      </p>
+      <div className="files-message">
+        <p role="alert">{design
+          ? "The PSD composite is unavailable. Download the original to open it in a design app."
+          : "This browser can’t display the file. Download it to open on your device."}</p>
+        {personal && <FormatsButton focus={family(item)} />}
+      </div>
     );
-  const label = item.mediaType === "image/tiff" ? "First page preview" : "Converted preview";
+  const label = design ? "PSD composite · Layers in original" : item.mediaType === "image/tiff" ? "First page preview" : "Converted preview";
   return (
     <div className="files-reader">
       <div className="files-reader-tools">

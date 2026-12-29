@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ImgHTMLAttributes } from "react";
 import type { DriveItem } from "../../client/types";
-import { MiB } from "./formats";
+import { designType, MiB } from "./formats";
 import { useRendition } from "./rendition";
 
 type ImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "onError"> & { alt: string; unavailable: () => void };
@@ -16,10 +16,11 @@ function Converted({ item, unavailable, ...attrs }: ImageProps & { item: DriveIt
 }
 
 /** Key this component by revision. Public links and offline items have
- * no renderer. A native decoder always gets the first opportunity. */
+ * no renderer. PSD originals are downloads, so ask only for the verified
+ * composite. Other photos get a turn in the browser decoder first. */
 export function StoredPhoto({ source, item, unavailable, ...attrs }: ImageProps & { source: string; item?: DriveItem }) {
   const [convert, prepare] = useState(false);
-  if (convert && item) return <Converted item={item} unavailable={unavailable} {...attrs} />;
+  if (item && (convert || item.mediaType === designType)) return <Converted item={item} unavailable={unavailable} {...attrs} />;
   function fallback() {
     if (!item?.versionId || !/^image\/(heic|avif|tiff)$/.test(item.mediaType ?? "") || (item.sizeBytes ?? Infinity) > 24 * MiB) {
       unavailable();

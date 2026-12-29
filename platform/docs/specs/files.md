@@ -86,7 +86,7 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 
 | Content | What opens inside Files | Main reader limit |
 | --- | --- | --- |
-| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding, plus an optional HEIC, AVIF and TIFF preview up to 24 MiB. |
+| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding, plus an optional HEIC, AVIF, TIFF and PSD preview up to 24 MiB. |
 | Video and audio | Authenticated range playback, seek, speed, captions, transcript search, timed comments and private resume. Optional smaller video rendition. | Browser codecs. Data saver accepts up to 128 MiB and four minutes. |
 | PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
@@ -140,6 +140,8 @@ Select a smaller group if the archive contains links or special files. Files wil
 ### Play photos
 
 If this browser can’t decode a HEIC, AVIF or TIFF image, a configured renderer can prepare a converted preview in the signed-in viewer, side panel and slideshow. It shows only the first image or TIFF page and may have less detail or different colors. The preview is limited to 4,096 pixels per side. Some HEIF layouts are unsupported. Download the original for all pages and full quality.
+
+For a Photoshop file, the signed-in viewer can show the RGB image saved with the layers. This needs the private renderer and an 8-bit or 16-bit PSD up to 24 MiB and 32 megapixels. The preview ignores extra channels and color profiles. It may look different from the layered design. For layers, transparency, color matching or an unsupported document, download and open the original in a design app.
 
 Open a photo and choose **Slideshow** to play the photos in the current view, starting with this one. The show skips documents and uses just the photos already loaded. Open a photo by its link or by itself and choose **Expand** for the same zoom and rotation tools. The original stays unchanged.
 

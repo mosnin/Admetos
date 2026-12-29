@@ -69,6 +69,7 @@ export function posterExtension(type: string, name?: string) {
     "image/heic": "heic",
     "image/avif": "avif",
     "image/tiff": "tiff",
+    "image/vnd.adobe.photoshop": "psd",
     "video/mp4": "mp4",
     "video/webm": "webm",
     "video/quicktime": "mov",

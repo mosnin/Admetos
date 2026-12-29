@@ -1,6 +1,6 @@
 import type { FilesCommand, ReaderReplies, Rendition } from "@admetos/contracts";
 import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
-import { PHOTO_MAX_BYTES, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover, validatePhoto } from "./preview.js";
+import { PHOTO_MAX_BYTES, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, posterExtension, validateCover, validatePhoto } from "./preview.js";
 import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
 
@@ -95,8 +95,9 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
     ext = (item.file.name.split(".").at(-1) ?? "").toLowerCase();
     if (!extensions.test(ext) || v.bytes > 24 * MiB) return unavailable();
   } else if (photo) {
-    if (!/^image\/(heic|tiff|avif)$/.test(v.media_type) || v.bytes > 24 * MiB) return unavailable();
-    ext = v.media_type.slice(6);
+    const codec = posterExtension(v.media_type);
+    if (!codec || !["heic", "tiff", "avif", "psd"].includes(codec) || v.bytes > 24 * MiB) return unavailable();
+    ext = codec;
   } else if (!v.media_type.startsWith("video/") || v.bytes > 128 * MiB) return unavailable();
   const state = async (): Promise<Status> => {
     const row = await d.db

@@ -28,7 +28,7 @@ const html = `<!doctype html><html><head><style>h1{color:#1f5582} .lead{color:#1
 <img src="https://assets.invalid/beacon" alt="Map"><iframe src="https://assets.invalid/frame"></iframe><a href="/files">Home</a>
 <script>document.title='Unwanted title'</script><form><input name="absent"/></form></body></html>`;
 await upload("Garden.html", Buffer.from(html), { ...file, mediaType: "text/html" });
-await upload("Palette.psd", Buffer.from([0, 1, 2, 255, 16, 112, 115, 100]), file);
+await upload("Palette.ase", Buffer.from([0, 1, 2, 255, 16, 112, 115, 100]), file);
 try {
   await page.goto(origin + "/files?folder=" + folder.id);
   await b("Garden.html").click();
@@ -43,7 +43,7 @@ try {
   await snap("safe-html");
   await b("Back to source").click();
   await b("Close preview").click();
-  await b("Palette.psd").click();
+  await b("Palette.ase").click();
   await page.locator(".files-stage").getByRole("button", { name: "Supported formats" }).click();
   const guide = page.getByRole("dialog", { name: "Supported formats" });
   await guide.getByText("Unavailable previews in this session").click();

@@ -7,6 +7,7 @@ The binding is optional. The simplified reader remains available without it. Ope
 - DOCX, XLSX, PPTX, OpenDocument, legacy DOC/XLS/PPT and RTF inputs are capped at 24 MiB. Modern packages containing active controls or embedded objects can be rejected. Password-protected files are unsupported.
 - Enabling the renderer also enables background WebP covers on eligible new files up to 20 MiB. The processor accepts a closed set of Office, PDF, raster and video types. It returns one metadata-free image up to 512 pixels and 512 KiB. Existing clean files are considered four at a time by the storage sweep. Identical stored objects share a cover. Each read checks the current revision and access, and the cover goes with its stored object. Budget separately for background conversion. The grid can fall back to the type, an excerpt or an authorized browser preview if a cover is unavailable.
 - For HEIC, AVIF and TIFF images, the signed-in reader tries the browser decoder first. On failure, the private service can make a single WebP preview from an eligible original up to 24 MiB and 50 megapixels. The longest side is capped at 4,096 pixels. The output cannot exceed 8 MiB. Both thumbnail and photo jobs reject tiled HEIF groups to avoid presenting one tile as the whole picture. TIFF previews show the first page only. Nothing is written back to the source. The WebP carries no original metadata.
+- PSD previews always use the private renderer. It reads only the RGB channels of the saved composite from an 8-bit or 16-bit PSD, up to 24 MiB and 32 megapixels. It skips resources and layers, decodes raw, PackBits or ZIP rows under a separate time and file limit, then passes only the flattened pixels to the WebP encoder. Alpha channels and color profiles are ignored. PSB, CMYK, spot colors, 32-bit designs and files without a usable composite need a design app.
 - Video data saver is on demand. Eligible files up to 128 MiB and four minutes can generate an H.264/AAC MP4 up to 854 × 480, including portrait and lower-resolution sources. Test codec support in the intended browsers.
 - The renderer caps one result at 24 MiB and its private R2 cache at 256 MiB or 200 results per workspace. Results expire after six hours. Deleting a revision schedules cleanup through the existing durable object-deletion queue. This cache is operator overhead like thumbnails. It does not increase user quota. Plan for compute, R2 operations and temporary storage.
 - Text recognition is optional and starts on demand. With the OCR binding, a signed-in workspace editor can choose **Details → Recognize text**, review the selected version and confirm. A manager can enable it for new uploads under **Files settings → Text recognition**. Turning this off prevents new automatic jobs. It leaves existing search results in place.
@@ -50,6 +51,8 @@ curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:8794
 FILES_OFFICE_DIR="$work/office" node e2e/files/conversion.mjs
 FILES_OFFICE_DIR="$work/office" node e2e/files/covers.mjs
 
+# The composite tests use only Python's standard library
+python3 e2e/files/check-psd.py
 # Optional fallback test with Pillow and pillow-heif in the local fixture environment
 python3 e2e/files/photo-fixtures.py "$work/office"
 FILES_TEST_PHOTOS=1 FILES_OFFICE_DIR="$work/office" node e2e/files/covers.mjs

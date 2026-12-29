@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -21,7 +21,9 @@ const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/
 );
 if (!chrome) throw new Error("Set CHROMIUM_PATH or run pnpm --filter @admetos/e2e exec playwright-core install chromium");
 const port = Number(new URL(origin).port);
-const state = await mkdtemp(join(tmpdir(), "admetos-files-"));
+// Keep large R2 objects on a dedicated volume without moving Chromium's
+// temporary profile. Only delete the directory created by this invocation.
+const state = await mkdtemp(join(resolve(process.env.FILES_TEST_STATE_DIR || tmpdir()), "admetos-files-"));
 const env = { ...process.env, FILES_APP_BROWSER:"1", WRANGLER_SEND_METRICS: "false", CHROMIUM_PATH: chrome };
 const children = new Set();
 
@@ -131,6 +133,7 @@ try {
   if (env.FILES_TEST_RESTORE !== "only") {
     await run(process.execPath, "e2e/files/health.mjs");
     await run(process.execPath, "e2e/files/processor-capacity.mjs");
+    await run("python3", "e2e/files/check-psd.py");
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build");
