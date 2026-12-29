@@ -196,7 +196,7 @@ async function main() {
     const prompt = await request("/admin");
     assert.equal((await request("/admin/verify", { code: totp(key) }, prompt)).loc, "/admin");
     assert.equal((await request("/operator/apps")).status, 200);
-    if (poggle) await poggle.verify(request, db);
+    if (poggle) await poggle.verify(request, db, process.env.POGGLE_BROWSER === "1" ? {mf,issuer,jar} : null);
     const now = new Date().toISOString();
     await db.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,1,?,?)")
       .bind("usr_fixture","Local Fixture","fixture@example.com",now,now).run();

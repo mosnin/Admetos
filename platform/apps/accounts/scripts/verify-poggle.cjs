@@ -34,7 +34,48 @@ module.exports = function localReview(file, fingerprint) {
     assert([403,404].includes(page.status), "Unprivileged user saw registration setup");
     assert.equal(reads, 0);
   }
-  async function verify(request, db) {
+  async function verifyBrowser(ctx) {
+    const { withPilotPage } = require("./verify-company.cjs");
+    await withPilotPage(ctx, async (page) => {
+      const capture = async (label) => {
+        const [width, scroll] = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
+        assert.equal(width, scroll, "Service page overflow");
+        // Never capture the issuance page or any credential.
+        assert.equal(await page.locator("#client-secret").count(), 0);
+        if (process.env.HOME_CAPTURE)
+          await page.screenshot({ path: process.env.HOME_CAPTURE + "-operator-" + label + ".png" });
+      };
+      const open = ctx.issuer + check;
+      await page.goto(open);
+      const review = page.getByRole("button", { name: "Review live manifest" });
+      await review.waitFor();
+      assert.equal(await page.locator("#manifest-fingerprint").textContent(), fingerprint);
+      await capture("start");
+      await review.click();
+      const register = page.getByRole("button", { name: "Register Poggle" });
+      await register.waitFor();
+      await capture("review");
+      await page.setViewportSize({ width: 1280, height: 891 });
+      await capture("review-wide");
+      await page.getByRole("checkbox").check();
+      await register.scrollIntoViewIfNeeded();
+      await capture("confirm");
+      await page.setViewportSize({ width: 320, height: 719 });
+      await register.scrollIntoViewIfNeeded();
+      await capture("confirm-narrow");
+      await register.click();
+      await page.locator("#client-secret").waitFor();
+      assert.equal(await page.locator("script").count(), 0);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      await page.goto(open);
+      await review.click();
+      await page.getByText(/matches the manifest/).first().waitFor();
+      await capture("return");
+      assert.equal(await page.getByRole("checkbox").count(), 0);
+      console.log("PASS local operator forms at 320, 390 and 1280 CSS pixels");
+    });
+  }
+  async function verify(request, db, browser) {
     // Compare counts, never select a credential or print a result page.
     const clients = () => db.prepare("SELECT COUNT(*) AS n FROM oauthClient WHERE softwareId = 'poggle' AND applicationType = 'web'").first("n");
     const installs = () => db.prepare("SELECT COUNT(*) AS n FROM appInstallation WHERE appId = 'poggle'").first("n");
@@ -56,11 +97,17 @@ module.exports = function localReview(file, fingerprint) {
     assert.equal(fields.pin, fingerprint);
     assert(fields.approval && !fields.manifest && !fields.rotate);
     const apply = () => request(route, { ...fields, confirmed: "yes" }, draft);
-    const done = await apply();
-    assert.equal(done.status, 200);
-    assert(!done.body.includes("<script"));
-    assert(done.body.includes('id="client-secret"'));
-    assert.equal(reads, 2);
+    if (browser) {
+      // The pending form must go stale when the browser confirms instead.
+      await verifyBrowser(browser);
+      assert.equal(reads, 4);
+    } else {
+      const done = await apply();
+      assert.equal(done.status, 200);
+      assert(!done.body.includes("<script"));
+      assert(done.body.includes('id="client-secret"'));
+      assert.equal(reads, 2);
+    }
     assert.equal((await apply()).status, 409);
     const confirmed = await review();
     assert(confirmed.status === 200 && confirmed.body.includes("matches the manifest"));
