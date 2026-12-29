@@ -46,48 +46,59 @@ const dialog = page.getByRole("dialog", { name: "Review upload", exact: true });
 const matching = page.getByRole("dialog", { name: "Review matching names", exact: true });
 const choose = (where, label) => where.getByRole("button", { name: label, exact: true }).click();
 const send = async (name, destination = page.locator(".files-dropzone"), relative = "") => {
-  await destination.evaluate(
-    (node, { name, relative }) => {
-      const file = new File(["Second edition"], name, { type: "text/plain" });
-      const data = new DataTransfer();
-      data.items.add(file);
-      if (relative) {
-        // Script-created Firefox DataTransferItems expose a flat file entry.
-        // Model the directory reader a desktop supplies, including its empty
-        // final page. Keep the file, events and upload path native.
-        const root = relative.split("/").reduceRight(
-          (child, dir) => ({
-            isDirectory: true,
-            name: dir,
-            createReader() {
-              let next = [child];
-              return {
-                readEntries(done) {
-                  const batch = next;
-                  next = [];
-                  done(batch);
-                },
-              };
+  // The account layout can replace a temporary listing between resolving
+  // a locator and executing in the page. Never send a drop into a detached
+  // node. Never replay one that was actually delivered to the browser.
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await destination.waitFor({ state: "visible" });
+    const sent = await destination.evaluate(
+      (node, { name, relative }) => {
+        if (!node.isConnected || !node.getClientRects().length) return false;
+        const file = new File(["Second edition"], name, { type: "text/plain" });
+        const data = new DataTransfer();
+        data.items.add(file);
+        if (relative) {
+          // Script-created Firefox DataTransferItems expose a flat file entry.
+          // Model the directory reader a desktop supplies, including its empty
+          // final page. Keep the file, events and upload path native.
+          const root = relative.split("/").reduceRight(
+            (child, dir) => ({
+              isDirectory: true,
+              name: dir,
+              createReader() {
+                let next = [child];
+                return {
+                  readEntries(done) {
+                    const batch = next;
+                    next = [];
+                    done(batch);
+                  },
+                };
+              },
+            }),
+            {
+              isFile: true,
+              name,
+              file(done) {
+                done(file);
+              },
             },
-          }),
-          {
-            isFile: true,
-            name,
-            file(done) {
-              done(file);
-            },
-          },
-        );
-        Object.defineProperty(data, "items", { value: [{ kind: "file", webkitGetAsEntry: () => root }] });
-      }
-      for (const type of ["dragover", "drop"]) {
-        const event = new Event(type, { bubbles: true, cancelable: true });
-        Object.defineProperty(event, "dataTransfer", { value: data });
-        node.dispatchEvent(event);
-      }
-    },
-    { name, relative },
-  );
+          );
+          Object.defineProperty(data, "items", { value: [{ kind: "file", webkitGetAsEntry: () => root }] });
+        }
+        for (const type of ["dragover", "drop"]) {
+          const event = new Event(type, { bubbles: true, cancelable: true });
+          Object.defineProperty(event, "dataTransfer", { value: data });
+          node.dispatchEvent(event);
+          if (!event.defaultPrevented) throw new Error("The live folder did not accept " + type);
+        }
+        return true;
+      },
+      { name, relative },
+    );
+    if (sent) return;
+  }
+  throw new Error("No connected folder accepted the file");
 };
 const fit = async (node) =>
   assert.ok(await node.evaluate((d) => d.scrollWidth <= d.clientWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1));
