@@ -34,6 +34,7 @@ import {
   MCP_APPROVAL_RESPONSE_META, MCP_HELD_MATCH, MCP_APPROVAL_MATCH, McpApprovalFollow, currentMcpApproval,
   mcpApprovalInspectionId, mcpApprovalDeliveryId, mcpApprovalBinding,
   mcpApprovalFor, mcpApprovedChangePermit, mcpPolicyDecisionMatches, type McpChangeApproval, type McpExchangePermit,
+  mcpInputSelection, mcpInputsFor, mcpInputFields, mcpInputFieldLookup, mcpLimitedChangePermit, type McpEffectiveInputs, type McpInputFields,
   nativeMcpName,
   resolveMcpName,
   MCP_CORS_EXPOSED_HEADERS,
@@ -185,6 +186,7 @@ export interface CatalogApp {
   restricted?: true;
   requireChangeReview?: true;
   changeApproval?: McpChangeApproval;
+  inputLimits?: McpEffectiveInputs;
   [ONLY_READS]?: readonly string[];
   [CACHE_KEY]?: string;
 }
@@ -769,7 +771,8 @@ export function createGateway(deps: GatewayDeps) {
         // A fresh directory read is mandatory even on a metadata hit.
         // Full-token partitions are disjoint from the digest-only keys.
         const key = identity ? await credentialListingKey(digest, app)
-          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview, app.changeApproval]);
+          : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview,
+            app.changeApproval, ...(app.inputLimits ? [await mcpDigest(app.inputLimits)] : [])]);
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
@@ -865,7 +868,9 @@ export function createGateway(deps: GatewayDeps) {
     const downstream = wave && bound && !call && !fresh
       ? await wave(app)
       : await deps.accounts.exchange(token, app.id, signal, !bound ? undefined
-        : call ? await mcpPermit(app, call) : changeName ? await mcpChangeListRequest(app, changeName)
+        : call ? mcpInputsFor(app.inputLimits, call.params.name).length
+          ? await mcpLimitedChangePermit(app, call) : await mcpPermit(app, call)
+        : changeName ? await mcpChangeListRequest(app, changeName)
         : await mcpListRequest(app, app[ONLY_READS]), app);
     const session = await openScrubbed(app, downstream.access_token, token, signal);
     if (key) {
@@ -958,13 +963,15 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         const declarations = new Map(app.tools?.map((t) => [t.name, t]));
+        const fields = mcpInputFieldLookup(app.inputLimits);
         const ref = { id: app.id, name: app.name, requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval };
         for (const tool of row) {
           const declaration = declarations.get(tool.name);
           // Always check the individual tool as well, including on a
           // cache hit. The fallback applies only to legacy open listings.
           if (effect && (declaration?.effect ?? "destructive") !== effect) continue;
-          tools.push({ name: federatedToolName(app.id, tool.name), app: ref, tool, declaration });
+          tools.push({ name: federatedToolName(app.id, tool.name), app: ref, tool, declaration,
+            restrictedInputs: fields?.(declaration) });
         }
       }
       start += batch.length;
@@ -1014,6 +1021,9 @@ export function createGateway(deps: GatewayDeps) {
       return { error: { code: -32602, message: "This connection requires a matching previewChange on admetos_describe and submission through admetos_change. Nothing was run." } };
     }
     if (change && (!eligibleChange(caller, app, approved) || fixedInputs.has(caller))) return unknown;
+    if (change && approved && !withinLimits(app, approved, params.arguments)) {
+      return { error: { code: -32602, message: "This connection restricts change inputs. Stop and review the selected values in Accounts." } };
+    }
     // Only installed, current, explicitly scoped reads can pass this route.
     // Accounts later rechecks the live authority before signing the call.
     if (intent === "read" && (!deps.enterprise || app.protocolVersion !== MCP_STATELESS_VERSION ||
@@ -1879,7 +1889,7 @@ export function createGateway(deps: GatewayDeps) {
       const approved = declaration(app, held.tool);
       const current = tools.find(t => t.name === held.tool);
       const key = held.idempotencyKey;
-      const observed = current && key && eligibleChange(caller, app, approved) &&
+      const observed = current && key && eligibleChange(caller, app, approved) && withinLimits(app, approved, stored) &&
         await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, current, tools, key);
       if (!observed || fixedInputs.has(caller) || undoCheck || observed.pin !== review.pin || observed.definition !== review.definition ||
           !await unsubmitted(caller, app, held.tool, key!)) return heldView(includeResult, await refuse(held, "policy_changed"));
@@ -1947,7 +1957,8 @@ export function createGateway(deps: GatewayDeps) {
     const headers = receiptHeaders(receipt);
     try {
       const call = { params, receipt: headers?.[RECEIPT_ID_HEADER], ...(review ? { definition: review.definition } : {}) };
-      const permit = witness ? await mcpApprovedChangePermit(app, call, witness) : needsPermit(app) ? await mcpPermit(app, call) : undefined;
+      const permit = mcpInputsFor(app.inputLimits, held.tool).length ? await mcpLimitedChangePermit(app, call, witness)
+        : witness ? await mcpApprovedChangePermit(app, call, witness) : needsPermit(app) ? await mcpPermit(app, call) : undefined;
       const downstream = await deps.accounts.exchange(token, app.id, signal, permit, app);
       downstreamSecret = downstream.access_token;
       session = await openScrubbed(app, downstream.access_token, token, signal);
@@ -2330,7 +2341,7 @@ export function createGateway(deps: GatewayDeps) {
 
   function searchHit(t: IndexedTool, details: boolean) {
     return {
-      ...summary(t), ...routeFor(t.app, t.tool.name, t.declaration),
+      ...summary(t), ...routeFor(t.app, t.tool.name, t.declaration, t.restrictedInputs),
       ...(details ? searchDetails(t, !!deps.enterprise) : {}),
     };
   }
@@ -2576,10 +2587,14 @@ export function createGateway(deps: GatewayDeps) {
     return result;
   }
 
-  function routeFor(app: IndexedTool["app"], tool: string, declared?: ToolPolicyDeclaration) {
+  function withinLimits(app: CatalogApp, declared: ToolPolicyDeclaration, args: unknown) {
+    return !app.inputLimits || !!mcpInputSelection(declared, mcpInputsFor(app.inputLimits, declared.name), args);
+  }
+
+  function routeFor(app: IndexedTool["app"], tool: string, declared?: ToolPolicyDeclaration, restrictedInputs?: McpInputFields) {
     if (app.requireChangeReview && !isMcpRead(declared)) {
       const minimum = declared && mcpApprovalFor(app.changeApproval, declared);
-      return { requiresChangeReview: true, ...(minimum && { requiresApproval: minimum }) };
+      return { requiresChangeReview: true, ...(minimum && { requiresApproval: minimum }), ...(restrictedInputs && { restrictedInputs }) };
     }
     const nativeName = deps.enterprise && tool.includes(".") && nativeMcpName(app.id, tool);
     return nativeName ? { nativeName } : {};
@@ -2630,6 +2645,9 @@ export function createGateway(deps: GatewayDeps) {
     const app = (await catalog(caller, token, split.appId)).find(a => a.id === split.appId);
     const approved = app && declaration(app, split.tool);
     if (!app || !eligibleChange(caller, app, approved)) return fail("This connection does not offer that change.");
+    if ("arguments" in proposal && !withinLimits(app, approved, proposal.arguments)) {
+      return fail("This connection restricts change inputs. Stop and review the selected values in Accounts.");
+    }
     if ("mandate" in proposal && proposal.mandate && mcpApprovalFor(app.changeApproval, approved)) {
       return fail("This change requires independent approval. Remove the mandate and review a new intent.");
     }
@@ -2649,6 +2667,7 @@ export function createGateway(deps: GatewayDeps) {
       operation: { state: "absent", retentionDays: OPERATION_DAYS }, effect: approved.effect,
       irreversible: approved.effect !== "write" || !!approved.irreversible, compensation: review.compensation,
       requiresApproval: mcpApprovalFor(app.changeApproval, approved),
+      restrictedInputs: mcpInputFields(app.inputLimits, approved),
       ...("commitment" in proposal && proposal.requireApprovalCheck && { requiresApprovalCheck: true }),
       environment: approved.environment, target: approved.target, suppliesProductKey, description: tool.description,
       details: { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, ...toolRequirements(approved, true) },
@@ -2692,7 +2711,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     return ok({
       ...present(tool, approved), name: federatedToolName(app.id, split.tool), app: app.id,
-      ...routeFor(app, split.tool, approved),
+      ...routeFor(app, split.tool, approved, mcpInputFields(app.inputLimits, approved)),
       effect: approved?.effect ?? "destructive",
       ...toolRequirements(approved, !!deps.enterprise),
       ...(operation ? { operation } : {}),

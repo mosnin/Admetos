@@ -10,7 +10,7 @@ import {
   MCP_DISCOVERY_RESOURCE,
   MCP_DISCOVERY_TYPE,
   McpDiscoveryEnvelope,
-  mcpPermit, mcpApprovedChangePermit, mcpDigest,
+  mcpPermit, mcpApprovedChangePermit, mcpLimitedChangePermit, mcpDigest,
   mcpIssuedPermit, mcpListRequest, mcpListCatalog, mcpChangeListRequest, mcpDefinitionDigest, MCP_DEFINITION_META, IDEMPOTENCY_META,
   type McpProduct,
   MCP_CLIENT_SCOPES,
@@ -933,6 +933,89 @@ describe("workspace, person and connection MCP permissions", () => {
       }
     }
     env.sqlite.close();
+  });
+
+
+  it("keeps the live input limits on the private directory, checks ordinals before mint and omits them from the product", async () => {
+    const w = await world();
+    const { env, gateway, acme } = w, browser = acme.owner.browser;
+    const app = "restricted", scopes = ["context:write"];
+    await register(env, {
+      ...manifest({ id: app, firstParty: true, scopes: APP_SCOPES, agentScopes: scopes }) as object,
+      mcp: { url: "https://restricted.example.org/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
+        { name: "publish", effect: "write", access: { scopes, principals: ["person", "agent"] }, facts: [
+          { name: "cost", argument: "amount", type: "amount" },
+          { name: "recipient", argument: "domain", type: "domain" },
+        ] },
+      ] },
+    });
+    await w.seed(app);
+    const identity = await personToken(w);
+    const page = await (await browser.fetch("/mcp-inputs?org=acme&target=workspace&app=" + app)).text();
+    const binding = /name="binding" value="([^"]+)"/.exec(page)![1]!;
+    const set = async (revision: number, values: Record<string, string>) => {
+      const response = await browser.post("/mcp-inputs", {
+        org: "acme", target: "workspace", revision: String(revision), step: "review", page: "1", action: "set",
+        app, binding, tool: "publish", ...values,
+      });
+      const form = Object.fromEntries([...(await response.text()).matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+        .map(m => [m[1]!, m[2]!]));
+      expect(form.step).toBe("apply");
+      expect((await browser.post("/mcp-inputs", form)).status).toBe(200);
+    };
+    await set(0, { fact: "recipient", domains: "private.example, selected.example" });
+    await set(1, { fact: "cost", max: "5601" });
+    const definition = await mcpDefinitionDigest({ name: "publish", inputSchema: { type: "object" } });
+    const params = { name: "publish", arguments: { domain: "selected.example", amount: 5307 },
+      _meta: { [MCP_DEFINITION_META]: definition, [IDEMPOTENCY_META]: "publish-1" } };
+    const call = { params, definition, receipt: "test-1" };
+    const verify = await jwks(env);
+    let earlier = "";
+    for (const token of [identity.token, await agentGatewayToken(w)]) {
+      const direct = (tail: string, scheme = "Bearer") => env.app.request(ISSUER + "/mcp/apps?" + tail,
+        { headers: { authorization: scheme + " " + token } });
+      expect((await direct("access=1", "Admetos-Subject")).status).toBe(401);
+      for (const tail of ["", "access=1", "access=1&app=restricted", "access=1&selection=1&app=restricted",
+        "access=1&page=1", "access=1&page=1&view=browse", "access=1&page=1&view=write"]) {
+        const response = await direct(tail);
+        expect(response.status).toBe(200);
+        expect(await response.text()).not.toMatch(/inputLimits|private\.example|selected\.example|"id":"restricted"/);
+      }
+      const lookup = await privateCatalog(env, token, "access=1&app=" + app);
+      const entry = (await lookup.json() as { apps: CatalogEntry[] }).apps[0]!;
+      expect(entry).toMatchObject({ id: app, requireChangeReview: true, restricted: true, inputLimits: [
+        { name: "cost", max: 5601 }, { name: "recipient", allow: ["private.example", "selected.example"] },
+      ] });
+      const request = await mcpLimitedChangePermit(entry, call);
+      if (!("selection" in request)) throw Error("Missing projection");
+      expect(request.selection).toEqual([5307, 1]);
+      const permit = mcpIssuedPermit(request);
+      const send = (value: unknown) => privateExchange(env, gateway, token, app, typeof value === "string" ? value : JSON.stringify(value));
+      const wire = JSON.stringify(request);
+      if (token === identity.token) earlier = wire;
+      expect((await exchange(env, gateway, token, app, { admetos_mcp: wire })).status).toBe(400);
+      expect((await exchange(env, gateway, token, app, { admetos_mcp: JSON.stringify(await mcpListRequest(entry)) })).status).toBe(400);
+      for (const altered of [
+        permit, await mcpPermit({ ...entry, inputLimits: undefined }, call), " " + wire, '{"selection":[0,0],' + wire.slice(1),
+        { ...request, selection: [5307, 0] }, { ...request, selection: [5307, 2] }, { ...request, selection: [5602, 1] },
+        { ...request, inputs: { ...request.inputs, fields: ["amount", "private"] } }, { ...request, inputs: undefined },
+      ]) {
+        const denied = await send(altered);
+        expect(denied.status).toBe(400);
+        expect(await denied.text()).not.toMatch(/access_token|private\.example|selected\.example|5601/);
+      }
+      const issued = await send(wire);
+      const body = await issued.json() as Record<string, unknown>;
+      expect(issued.status, String(body.error_description)).toBe(200);
+      const { payload } = await jwtVerify(String(body.access_token), verify, { issuer: ISSUER, audience: appAudience(app) });
+      expect(payload.admetos_mcp).toEqual(permit);
+      expect(payload.scope).toBe("context:write");
+      expect(JSON.stringify(payload)).not.toMatch(/private\.example|selected\.example|"selection":|"allow":|"max":/);
+    }
+    await set(2, { fact: "cost", max: "5307" });
+    expect((await privateExchange(env, gateway, identity.token, app, earlier)).status).toBe(400);
+    const audit = env.sqlite.prepare(`select detail from auditLog where action='token.exchanged' and target=?`).pluck().all(app);
+    expect(JSON.stringify(audit)).not.toMatch(/selected\.example|private\.example|inputLimits|selection|:5307|:5601/);
   });
 
   it("requires live independent approvers on the private binding and withholds their identities from product tokens and audit", async () => {

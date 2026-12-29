@@ -83,7 +83,7 @@ export async function changeReview(
   const compensation = compensationFor(declared, name => tools.some(t => t.name === name));
   const pin = await mcpDigest(["admetos.change-review/v1", issuer, origin, principal,
     { app: app.id, mcp: app.mcp, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(),
-      requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval },
+      requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval, inputLimits: app.inputLimits },
     declared, definition, compensation, key]);
   return { pin, definition, compensation };
 }

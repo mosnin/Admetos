@@ -42,6 +42,7 @@ import {
   MCP_GATEWAY_APP,
   McpExchangePermit,
   mcpExchangeTools,
+  mcpExchangeInputs,
   mcpIssuedPermit,
   mcpListRequest, mcpChangeListRequest,
   mcpAuthority,
@@ -312,12 +313,14 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
   let request: McpExchangePermit;
   try {
     const raw = body.admetos_mcp;
-    if (typeof raw !== "string" || raw.length > 2048) throw new Error();
+    if (typeof raw !== "string" || raw.length > 3072 || (entry.inputLimits && !delegatedSubject())) throw new Error();
     request = McpExchangePermit.parse(JSON.parse(raw));
-    if ("approval" in request) {
+    if ("selection" in request) {
+      if (!delegatedSubject() || raw !== JSON.stringify(request)) throw new Error();
+    } else if ("approval" in request) {
       // A confidential OAuth client alone cannot attest to votes. Only
       // the trusted gateway binding, in the unique issuer wire order.
-      if (!delegatedSubject() || raw !== JSON.stringify(request)) throw new Error();
+      if (raw.length > 2048 || !delegatedSubject() || raw !== JSON.stringify(request)) throw new Error();
     } else if (raw.length > 1024) throw new Error();
   } catch {
     throw new Refused("invalid_request", "invalid MCP binding");
@@ -355,6 +358,9 @@ async function narrowExchange(entry: CatalogEntry, request: McpExchangePermit, s
   const tool = permit.purpose === "list" ? undefined : permit.tool;
   const eligible = mcpExchangeTools(entry, request);
   if (!eligible || (tool !== undefined && !eligible.length)) throw new Refused("invalid_target", "this tool is not approved");
+  if ((entry.inputLimits || "selection" in request) && !await mcpExchangeInputs(entry, request)) {
+    throw new Refused("invalid_target", "the selected change inputs do not match");
+  }
   if (permit.purpose === "status" && (entry.protocolVersion !== MCP_STATELESS_VERSION || !eligible[0]?.access)) {
     throw new Refused("invalid_target", "this product cannot report operation status");
   }

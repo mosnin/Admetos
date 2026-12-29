@@ -1364,6 +1364,9 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
     parts.push("Safety limit · " + safety(d.previousSafety) + " → " + safety(d.safety));
   }
   if (d.requireSelection === 1) parts.push("Individual selections required");
+  if (d.inputRules || d.previousInputRules) {
+    parts.push("Change input limits · " + (d.previousInputRules ?? 0) + " → " + (d.inputRules ?? 0));
+  }
   if (d.changeApproval || d.previousChangeApproval) {
     parts.push("Independent approvals · " + auditApproval(d.previousChangeApproval) + " → " + auditApproval(d.changeApproval));
   }

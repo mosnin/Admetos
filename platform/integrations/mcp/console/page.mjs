@@ -283,6 +283,8 @@ const areas = new Map([
   ["0189", "Mandate evidence"],
   ["0190", "Policy service acceptance"],
   ["0191", "Mandate spending histories"],
+  ["0192", "Change input limits"],
+  ["0193", "Input limit editor"],
 ]);
 options("area", areas);
 function decisions() {

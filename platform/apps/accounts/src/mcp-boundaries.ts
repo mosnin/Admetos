@@ -64,7 +64,8 @@ export interface SavedBoundary { revision: number; boundary: McpBoundary; digest
 
 interface SafetyViewer { choice: string; sessionId: string }
 interface SafetyChange extends SafetyViewer {
-  control: "safety" | "changeReview" | "changeApproval"; until: number; witness: string; source: string | null;
+  inputEdit?: { app: string; check?: RawBuilder<unknown> };
+  control: "safety" | "changeReview" | "changeApproval" | "inputLimits"; until: number; witness: string; source: string | null;
 }
 
 // Compare the actor's live session, membership epoch and role again in
@@ -411,31 +412,48 @@ export async function saveBoundary(
   const parsed = McpBoundary.parse(boundary);
   const value = JSON.stringify(parsed);
   // Retain the original pause reserve for documents saved before ADR 0183.
-  const reserve = !change || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
+  const inputs = change?.control === "inputLimits";
+  const reserve = !change || inputs || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
   if (!fitsEditableBoundary(target, parsed, reserve)) return false;
   // Ordinary editors cannot create, clear or change a restriction.
   // A safety editor cannot change any other field, even off page.
   if (change) {
     if ((change.source === null) !== (revision === 0)) return false;
     const before = change.source === null ? MCP_INHERIT : McpBoundary.parse(JSON.parse(change.source));
+    if (inputs) {
+      if (!change.inputEdit) return false;
+      const { app, check } = change.inputEdit;
+      const other = (b: McpBoundary) => canonicalJson(b.inputLimits?.filter(row => row.app !== app) ?? []);
+      if (other(before) !== other(parsed)) return false;
+      if (!check) {
+        // A pure removal must work even after an installation disappears.
+        const prior = before.inputLimits?.find(row => row.app === app);
+        const next = parsed.inputLimits?.find(row => row.app === app);
+        if (!prior || (next && (prior.binding !== next.binding ||
+            next.rules.some(rule => !prior.rules.some(r => canonicalJson(r) === canonicalJson(rule)))))) return false;
+      }
+    } else if (change.inputEdit) return false;
     const field = change.control === "changeReview" ? "requireChangeReview" : change.control;
     if (canonicalJson(before) === canonicalJson(parsed) ||
         canonicalJson({ ...before, [field]: parsed[field] }) !== canonicalJson(parsed)) return false;
-  } else if (!revision && (parsed.safety || parsed.requireChangeReview || parsed.changeApproval)) return false;
+  } else if (!revision && (parsed.safety || parsed.requireChangeReview || parsed.changeApproval || parsed.inputLimits)) return false;
   const verified = change ? sql`${safetyWitness(orgId, actor, target, change)} = ${change.witness}
-    and unixepoch() < ${change.until}` : sql`1`;
+    and unixepoch() < ${change.until} ${change.inputEdit?.check ? sql`and ${change.inputEdit.check}` : sql``}` : sql`1`;
   const guard = change ? sql`"mcpBoundary".boundary = ${change.source}` :
     sql`json_extract("mcpBoundary".boundary,'$.safety') is ${parsed.safety ?? null}
       and json_type("mcpBoundary".boundary,'$.requireChangeReview') is ${parsed.requireChangeReview ? "true" : null}
-      and json_extract("mcpBoundary".boundary,'$.changeApproval') is ${parsed.changeApproval ? JSON.stringify(parsed.changeApproval) : null}`;
+      and json_extract("mcpBoundary".boundary,'$.changeApproval') is ${parsed.changeApproval ? JSON.stringify(parsed.changeApproval) : null}
+      and json_extract("mcpBoundary".boundary,'$.inputLimits') is ${parsed.inputLimits ? JSON.stringify(parsed.inputLimits) : null}`;
   const team = target.kind === "team" ? target.teamId : null;
   const key = target.kind === "key" ? target.keyId : null;
   const id = selector(target);
   const at = Date.now();
   const marker = await receiptMarker(orgId, target, revision + 1, at, parsed);
   const { rows } = await sql<{ revision: number }>`
-    insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt")
+    insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt"
+      ${inputs ? sql`, "inputRevision"` : sql``})
     select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
+      ${inputs ? sql`, ${revision + 1}` : sql``}
     where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, change ? "custom" : boundary.mode, true)}
       and ${verified} and (${revision} = 0 or exists (
       select 1 from "mcpBoundary" where "organizationId" = ${orgId} and "selector" = ${id} and "revision" = ${revision}
@@ -443,6 +461,7 @@ export async function saveBoundary(
     on conflict ("organizationId","selector") do update set
       "revision" = excluded."revision", "boundary" = excluded."boundary", "updatedAt" = excluded."updatedAt",
       "updatedBy" = excluded."updatedBy", "traceId" = excluded."traceId", "receipt" = excluded."receipt"
+      ${inputs ? sql`, "inputRevision" = excluded."inputRevision"` : sql``}
     where "mcpBoundary"."revision" = ${revision} and ${guard}
     returning "revision"`.execute(db);
   return rows.length === 1;

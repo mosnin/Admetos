@@ -30,12 +30,12 @@ export const ENTRIES: CatalogEntry[] = [
   { id: "video.render-slow", title: "Render a video", description: "slow job", kind: "utility", ownAccount: false, method: "POST", costMicros: 10_000, async: true },
 ];
 
-export function harness(opts: { verify?: (token: string, mcpRequest?: Request) => Promise<Principal>; balance?: number; limiter?: RateLimiter; limits?: ResearchLimits; noProvider?: boolean; noMeter?: boolean } = {}) {
+export function harness(opts: { verify?: (token: string, mcpRequest?: Request) => Promise<Principal>; fundedOrg?: string; balance?: number; limiter?: RateLimiter; limits?: ResearchLimits; noProvider?: boolean; noMeter?: boolean } = {}) {
   const { d1, raw } = testD1();
   const state = { clock: Date.UTC(2026, 11, 8, 12, 0, 0) };
   const provider = fakeResearch();
   const catalog = fakeCatalog(ENTRIES);
-  const meter = memoryMeter({ [ORG_A]: opts.balance ?? 10_000_000, [ORG_B]: 10_000_000 });
+  const meter = memoryMeter({ [ORG_A]: opts.balance ?? 10_000_000, [ORG_B]: 10_000_000, ...(opts.fundedOrg ? { [opts.fundedOrg]: opts.balance ?? 10_000_000 } : {}) });
   const { app, service } = createApp({
     db: d1,
     provider: opts.noProvider ? null : provider,

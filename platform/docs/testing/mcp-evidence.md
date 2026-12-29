@@ -1728,3 +1728,41 @@ The [approval test](../../packages/contracts/test/mcp-approval-coverage.test.ts)
 For each grid include every person count from zero to the largest count **per role and membership category**, and every agent count with every possible number of distinct agent roles. Collapsing all people to one capped count would miss cases with administrators outside a team. A rule set specifies the largest required head count, distinct credit, people, admins, team members and team admins, including zero for an absent rule. Compare against every possible single requirement. The Node and Python tables agree byte for byte on their SHA-256 digests, `78c6cd96f60deee47e1637929325573a9f898b2d40420812b0a894c970194190` and `43e447d25a40ee1d757100a183d1519b5067cb394ffa8c5080949f08d08c4733` in table order. The independent populations contained 371 and 90 distinct support vectors respectively.
 
 The integration fixtures check stale and cross-call traces, a missing policy requirement, a team-only veto, an unusable receipt, recovery from a temporarily inconsistent approval recheck, sufficient existing obligations at the ten-row limit and failure when the full rule cannot fit. The workerd fixture checks trace uniqueness and the corresponding HTTP headers. The sample health budget stops on a mismatch even when ordinary latency passes. These checks use simulated policy and vote services. Run the [staging verification](../runbooks/mcp.md#verify-the-policy-service) before admitting real traffic.
+
+## Change input limits
+
+29 December 2026. Run these checks from `platform`. See the [decision model](../adr/0192-mcp-input-limits.md), [editor](../adr/0193-mcp-input-editor.md) and [rollout](../runbooks/mcp.md#change-input-rollout).
+
+```sh
+pnpm mcp:verify:input-limits
+pnpm mcp:verify:input-writes
+pnpm --filter @admetos/e2e exec vitest run test/mcp-input-limits.test.ts
+pnpm mcp:bench:inputs
+```
+
+The [contract grid](../../packages/contracts/test/mcp-input-limits.test.ts) has four coordinates. Each numeric coordinate is unrestricted or capped at 0, 1 or 2. Each choice coordinate is unrestricted or a nonempty subset of two choices. Include an outsider on every coordinate. All 256 × 256 ordered rule pairs agreed with direct conjunction over 144 input tuples each. Of 9,437,184 cells, 324,900 allowed the action. There were 15,360 pairs with a tool removed and 57,436 ordered pairs permitting some expansion. Both groupings agreed over all 16,777,216 triples. Node 22 and 24 reproduced `sha256:509996a25dab7065af368e29a4dfe6974072816ce911d0d67ae6c5fad09db2df` for the result table.
+
+The [writer grid](../../apps/accounts/test/mcp-inputs.test.ts) replays the actual statement with sixteen independent changes to actor role and verification, session, epoch, revision, source, installation status, scopes, tools, grant, registration revocation, name, registered scopes, metadata, audit and expiry. Only the unchanged case advanced the setting and audit together in 65,536 combinations. Both runtimes reproduced `sha256:f7de3b241bf39d6334a197384f9f37ba993e097a639059dab50d71e691598623`. A separate test exercises a successor revision before the confirmation read. The browser test reviews five simultaneous caps at 360 and 1280 CSS pixels, checks a stale second tab and verifies long domain wrapping, private audit counts and removal on the phone. Local D1 matched 11 databases, 95 migrations and 478 explicit objects through Accounts 0034. Its schema contract was `sha256:b7a44238d29c67f7b52a30f09042b55ece131fa231dd4dd10919e7ee773fe02a`.
+
+[Product checks](../../e2e/test/mcp-input-limits.test.ts) enumerate every eligible field in the pinned eight-product declarations. Four Candor and six Research pairs qualify. Tests include a refused publication, a committed evidence restriction, an administrator vote followed by one simulated 5,000 micro-dollar capture, and three prepared reads across both apps with the private key, resolution and grant exchanges. The latter path keeps three individual product tickets. No live charges, deliveries or real users were involved. The compiled local Worker check includes a Candor restriction with 32 teams. These experiments test the indicated paths, finite inputs and injected changes. They do not establish correctness for every product implementation or production schedule.
+
+### Listing projection cost
+
+The [compiled benchmark](../../packages/contracts/bench/mcp-inputs.mjs) checks exact equality of each output before measuring. Each row uses a synthetic permissioned product, 32 warmups and 120 alternating pairs. Batches contain `max(1, floor(800 / tools))` projections. Numbers are median / p95 microseconds per projection. Scan filters the full rule set once per tool. The new path includes constructing the per-request lookup or small-set function. The last time column measures a separate full `mcpAccess(...).apply(...)` over decoded rows, including one product binding, without an encoding cache. These measurements exclude parsing, network, database, signing, policy service and actual product work.
+
+| Node | Tools | Rules | Scan µs | New µs | Authority µs | New faster out of 120 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| v24.22.3 | 8 | 6 | 0.78 / 3.28 | 0.72 / 4.29 | 235.59 / 1130.06 | 78 |
+| v24.22.3 | 66 | 1 | 0.99 / 3.09 | 1.30 / 4.36 | 435.31 / 1230.02 | 9 |
+| v24.22.3 | 66 | 32 | 11.67 / 33.61 | 6.30 / 20.72 | 446.14 / 991.73 | 103 |
+| v24.22.3 | 500 | 1 | 9.66 / 15.08 | 10.16 / 48.96 | 3180.62 / 8370.28 | 33 |
+| v24.22.3 | 500 | 32 | 46.83 / 170.51 | 22.53 / 90.60 | 3073.45 / 7245.17 | 109 |
+| v24.22.3 | 500 | 1120 | 3343.20 / 6043.57 | 198.19 / 815.23 | 6240.86 / 12783.80 | 120 |
+| v22.24.0 | 8 | 6 | 0.63 / 2.79 | 0.63 / 2.82 | 170.56 / 905.71 | 56 |
+| v22.24.0 | 66 | 1 | 1.36 / 3.63 | 1.29 / 3.07 | 330.81 / 750.85 | 91 |
+| v22.24.0 | 66 | 32 | 11.09 / 37.44 | 5.28 / 12.20 | 375.25 / 1297.59 | 114 |
+| v22.24.0 | 500 | 1 | 8.43 / 12.84 | 7.63 / 10.60 | 2453.71 / 5318.57 | 86 |
+| v22.24.0 | 500 | 32 | 51.86 / 158.82 | 20.17 / 98.35 | 2764.09 / 5628.68 | 110 |
+| v22.24.0 | 500 | 1120 | 2753.11 / 5798.98 | 180.85 / 500.78 | 5268.97 / 11876.69 | 119 |
+
+The largest case uses 35 levels, including 32 teams, with 32 distinct rules per level. The new path won 239 of 240 pairs there. A few-rule projection has small, mixed changes, including a regression for one rule on Node 24. Treat the timings as local capacity inputs, never a production latency guarantee.

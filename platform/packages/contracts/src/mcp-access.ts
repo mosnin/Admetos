@@ -1,5 +1,10 @@
 import { z } from "zod";
 import { McpChangeApproval, McpApprovalWitness, combineMcpApprovals, matchesMcpApproval, mcpApprovalFor } from "./mcp-change-approval.js";
+import {
+  McpInputLimits, McpEffectiveInputs, McpInputGuard, McpInputSelection,
+  mcpInputLimitIndex, mcpVisibleInputLimits, validMcpInputLimits, mcpInputsFor,
+  mcpInputSelection, mcpInputGuard, matchesMcpInputSelection,
+} from "./mcp-input-limits.js";
 import { MCP_PILOT_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, formatMcpReadList, isMcpReadScope, mcpReadRow, type McpReadList } from "./mcp-read-list.js";
 import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-digest.js";
@@ -74,6 +79,7 @@ export function mcpSafetyRank(level?: McpSafety) {
 const rule = {
   version: z.literal(1), safety: McpSafety.optional(), requireChangeReview: z.literal(true).optional(),
   changeApproval: McpChangeApproval.optional(),
+  inputLimits: McpInputLimits.optional(),
   requireSelection: z.literal(true).optional(), clients: McpClientRules.optional(),
 };
 // Exclusive Unix second. Only a deliberate edit can reinstate an
@@ -103,7 +109,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
-    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval &&
+    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval && !b.inputLimits &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
       b.apps.every(app => app.scopes.every(isMcpReadScope)))),
@@ -276,6 +282,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   // Independent of graph permissions and the pause/read limit. Any one
   // applicable restriction removes the direct mutation paths.
   const changeApproval = combineMcpApprovals(boundaries);
+  const conditions = boundaries.some(b => b.inputLimits) ? mcpInputLimitIndex(boundaries) : undefined;
   const requireChangeReview = !!changeApproval || boundaries.some(b => b.requireChangeReview);
   let safety: McpSafety | undefined;
   for (const b of boundaries) {
@@ -310,7 +317,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       const index = fixedNames!.indexOf(federatedToolName(app, tool));
       return index >= 0 && fixedInputs.hashes[index] === proof.digest;
     },
-    restricted: off || !!safety || requireChangeReview || managed || grants !== undefined || expiresAt !== undefined,
+    restricted: off || !!safety || requireChangeReview || !!conditions || managed || grants !== undefined || expiresAt !== undefined,
     expiresAt,
     get expired() { return expired(); },
     get candidates() { return off || expired() ? [] : ids; },
@@ -320,12 +327,15 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     /** Pass the full installed product and the intersection of installation,
      * agent and caller scopes. The result is a ceiling for both exchange and discovery. */
     async apply(product: McpProduct, available: readonly string[], principal?: "person" | "agent" | "people", role?: string):
-      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true; changeApproval?: McpChangeApproval } | null> {
+      Promise<{ scopes: ScopeName[]; tools: ToolPolicyDeclaration[]; restricted?: true; requireChangeReview?: true;
+        changeApproval?: McpChangeApproval; inputLimits?: McpEffectiveInputs } | null> {
       if (off || expired() || !available.length) return null;
-      if ((safety || requireChangeReview) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
+      const rules = conditions?.get(product.id);
+      const review = requireChangeReview || !!rules;
+      if ((safety || review) && (product.protocolVersion !== MCP_STATELESS_VERSION || product.id === "admetos")) return null;
       // Filtering an unscoped product down to its declared subset must
       // never turn an unsupported installation into an enterprise one.
-      if (requireChangeReview && product.tools.some(t => !t.access)) return null;
+      if (review && product.tools.some(t => !t.access)) return null;
       const ceiling = new Set(product.scopes);
       const grant = grants?.get(product.id);
       if (grants && !grant) return null;
@@ -334,23 +344,26 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       if (!scopes.length) return null;
       const tools = product.tools.filter(t => (!grant || grant.tools.has(t.name)) &&
         admitsTool(t, scopes, principal, role) &&
-        (!requireChangeReview || reviewEligible(t)) &&
+        (!review || reviewEligible(t)) && !rules?.blocked.has(t.name) &&
         (!safety || (isMcpRead(t) && !!t.access?.scopes.length && t.access.scopes.every(isMcpReadScope) &&
           (safety !== "basic" || t.access.scopes.every(s => MCP_PILOT_READ_SCOPES.includes(s))))) &&
         (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
-      if (grant) {
+      if (grant || rules) {
         const binding = await mcpBinding(product);
-        if (expired() || grant.binding !== binding) return null;
-      } else if (!safety && !requireChangeReview && !managed && expiresAt === undefined && tools.length === product.tools.length) {
+        if (expired() || (grant && grant.binding !== binding) ||
+            (rules && (rules.binding !== binding || !validMcpInputLimits(product.tools, rules.sources)))) return null;
+      } else if (!safety && !review && !managed && expiresAt === undefined && tools.length === product.tools.length) {
         return { scopes, tools };
       }
       if (!tools.length) return null;
-      if (!safety && !requireChangeReview) return { scopes, tools, restricted: true as const };
+      if (!safety && !review) return { scopes, tools, restricted: true as const };
       // The legacy path above cannot apply. A restricted listing and
       // every action must carry a permit. Drop even unrelated read scopes.
       const needed = new Set(tools.flatMap(t => t.access!.scopes));
+      const inputLimits = rules && mcpVisibleInputLimits(rules, tools);
       return { scopes: scopes.filter(s => needed.has(s)), tools, restricted: true as const,
-        ...(requireChangeReview && { requireChangeReview: true as const }), ...(changeApproval && { changeApproval }) };
+        ...(review && { requireChangeReview: true as const }), ...(changeApproval && { changeApproval }),
+        ...(inputLimits && { inputLimits }) };
     },
   };
 }
@@ -367,8 +380,9 @@ export const McpPermit = z.discriminatedUnion("purpose", [
   ListPermit,
   z.object({ ...audience, purpose: z.literal("status"), tool: ToolName, effect: PolicyEffect.exclude(["read"]), request: Hash }).strict(),
   z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash,
-    fixedInput: McpFixedReadProof.optional(), singleUse: z.literal(true).optional(), definition: Hash.optional() }).strict()
-    .refine(p => p.effect === "read" ? p.definition === undefined : !p.fixedInput && !p.singleUse),
+    fixedInput: McpFixedReadProof.optional(), singleUse: z.literal(true).optional(), definition: Hash.optional(),
+    inputs: McpInputGuard.optional() }).strict()
+    .refine(p => p.effect === "read" ? !p.definition && !p.inputs : !p.fixedInput && !p.singleUse && (!p.inputs || !!p.definition)),
 ]);
 export type McpPermit = z.infer<typeof McpPermit>;
 
@@ -390,7 +404,13 @@ const ApprovedCall = z.strictObject({
   ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect.exclude(["read"]),
   request: Hash, definition: Hash, approval: McpApprovalWitness,
 });
-export const McpExchangePermit = z.union([McpPermit, NarrowList, ChangeList, ApprovedCall]).refine(p => !("singleUse" in p));
+const LimitedCall = z.strictObject({
+  ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect.exclude(["read"]),
+  request: Hash, definition: Hash, approval: McpApprovalWitness.optional(),
+  inputs: McpInputGuard, selection: McpInputSelection,
+});
+export const McpExchangePermit = z.union([McpPermit, NarrowList, ChangeList, ApprovedCall, LimitedCall])
+  .refine(p => !("singleUse" in p) && (!("inputs" in p) || "selection" in p));
 export type McpExchangePermit = z.infer<typeof McpExchangePermit>;
 export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: z.union([ListPermit, NarrowList]) }))
   .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)))
@@ -427,6 +447,7 @@ export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersi
   tools?: ToolPolicyDeclaration[];
   requireChangeReview?: true;
   changeApproval?: McpChangeApproval;
+  inputLimits?: McpEffectiveInputs;
 };
 
 function reviewEligible(t: ToolPolicyDeclaration) {
@@ -434,9 +455,11 @@ function reviewEligible(t: ToolPolicyDeclaration) {
     (t.effect !== "read" || isMcpRead(t));
 }
 
-export function validReviewGrant(app: Pick<McpDestinationGrant, "protocolVersion" | "tools" | "requireChangeReview" | "changeApproval">) {
-  if (app.requireChangeReview === undefined) return app.changeApproval === undefined;
+export function validReviewGrant(app: Pick<McpDestinationGrant, "protocolVersion" | "tools" | "requireChangeReview" | "changeApproval" | "inputLimits">) {
+  if (app.requireChangeReview === undefined) return app.changeApproval === undefined && app.inputLimits === undefined;
   if (app.changeApproval !== undefined && !McpChangeApproval.safeParse(app.changeApproval).success) return false;
+  if (app.inputLimits !== undefined && (!McpEffectiveInputs.safeParse(app.inputLimits).success ||
+      !validMcpInputLimits(app.tools ?? [], app.inputLimits))) return false;
   return app.requireChangeReview === true && app.protocolVersion === MCP_STATELESS_VERSION &&
     !!app.tools?.length && app.tools.every(reviewEligible);
 }
@@ -448,7 +471,7 @@ async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?:
   const [destination, authority] = await Promise.all([
     mcpDigest(new URL(app.mcp).href),
     mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads, onlyChange,
-      requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval, approval,
+      requireChangeReview: app.requireChangeReview, changeApproval: app.changeApproval, inputLimits: app.inputLimits, approval,
       tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
   ]);
   return { v: 1 as const, destination, authority };
@@ -490,6 +513,11 @@ export function mcpIssuedPermit(request: McpExchangePermit, metered = false): Mc
     if (request.purpose !== "call" || request.effect !== "read") throw Error("Expected a metered read");
     return { ...request, singleUse: true };
   }
+  if ("selection" in request) {
+    const { selection: _, approval: _approval, ...permit } = request;
+    return permit;
+  }
+  if ("inputs" in request) throw new Error("Missing input selection");
   if ("approval" in request) {
     const { approval: _, ...permit } = request;
     return permit;
@@ -513,6 +541,7 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
   if (app.requireChangeReview && request.purpose === "call") {
     const tool = tools.find(t => t.name === request.tool);
     if (!tool || tool.effect !== request.effect || (tool.effect !== "read" && !request.definition) ||
+        !!mcpInputsFor(app.inputLimits, tool.name).length !== ("selection" in request) ||
         !matchesMcpApproval(mcpApprovalFor(app.changeApproval, tool), "approval" in request ? request.approval : undefined)) return;
   }
   if (request.purpose === "call" && request.definition) {
@@ -533,7 +562,7 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
 }
 
 type PermitCall = {
-  params: { name: string; _meta?: unknown }; receipt?: string | null; fixedInput?: McpFixedReadProof; definition?: string;
+  params: { name: string; arguments?: unknown; _meta?: unknown }; receipt?: string | null; fixedInput?: McpFixedReadProof; definition?: string;
 };
 export async function mcpPermit(app: McpDestinationGrant, call?: PermitCall): Promise<McpPermit> {
   if (!call) return { ...await mcpAuthority(app), purpose: "list" };
@@ -549,7 +578,31 @@ export async function mcpApprovedChangePermit(
   return ApprovedCall.parse({ ...await callGrant(app, call, witness), approval: witness });
 }
 
-async function callGrant(app: McpDestinationGrant, call: PermitCall, approval?: McpApprovalWitness): Promise<McpPermit> {
+/** The issuer must check the private selection again after resolving its
+ * own live copy of the conditions. Only the signed guard reaches the app. */
+export async function mcpLimitedChangePermit(
+  app: McpDestinationGrant, call: PermitCall, approval?: McpApprovalWitness,
+): Promise<McpExchangePermit> {
+  const limits = mcpInputsFor(app.inputLimits, call.params.name);
+  const tool = app.tools?.find(t => t.name === call.params.name);
+  const selection = tool && mcpInputSelection(tool, limits, call.params.arguments);
+  if (!tool || !selection?.length) throw new TypeError("Expected a permitted input selection");
+  const permit = await callGrant(app, call, approval, true);
+  if (permit.purpose !== "call") throw new TypeError("Expected a change");
+  const inputs = await mcpInputGuard(tool, limits, permit.request, selection);
+  return LimitedCall.parse({ ...permit, inputs, selection, ...(approval && { approval }) });
+}
+
+export async function mcpExchangeInputs(app: McpDestinationGrant, permit: McpExchangePermit) {
+  if (permit.purpose !== "call") return true;
+  const limits = mcpInputsFor(app.inputLimits, permit.tool);
+  if (!("selection" in permit)) return !limits.length && !("inputs" in permit);
+  const tool = app.tools?.find(t => t.name === permit.tool);
+  return !!tool && matchesMcpInputSelection(tool, limits, permit.request, permit.inputs, permit.selection);
+}
+
+async function callGrant(app: McpDestinationGrant, call: PermitCall, approval?: McpApprovalWitness, limited = false): Promise<McpPermit> {
+  if (!!mcpInputsFor(app.inputLimits, call.params.name).length !== limited) throw new TypeError("Missing change input check");
   const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name, approval), mcpCallDigest(call.params, call.receipt)]);
   const declared = app.tools?.find(t => t.name === call.params.name);
   const effect = declared?.effect ?? "destructive";

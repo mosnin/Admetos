@@ -5,7 +5,7 @@ import {
   COMPENSATION_META, ETAG_META, JOURNAL_META,
   MCP_RECEIPT_META, McpChangeCheck, McpChangeDraft, McpChangeRequest, PENDING_APPROVAL_META, PendingApproval,
   RETURNS_CREDENTIAL_META, ReceiptId, TaintLabel, UNTRUSTED_OUTPUT_META, canonicalJson, mcpChangeCommitment,
-  mcpChangeDeadline, mcpChangeIntent, mcpChangeResponseId, mcpDigest, splitFederatedToolName,
+  mcpChangeDeadline, mcpChangeIntent, mcpChangeResponseId, mcpDigest, splitFederatedToolName, hasMcpInputFields,
 } from "@admetos/contracts";
 import type { GatewayReply } from "./mcp-client.js";
 import { fields, json, freezeReview } from "./mcp-review-input.js";
@@ -198,6 +198,9 @@ export function createChangeScope(server: string, send: Send, session?: AbortSig
       check(context.signal);
       const { check: observed, ifChangeMatches, args } = inspect(reply, change, intentId);
       if (observed.requiresApprovalCheck !== copy.requireApprovalCheck) throw new Error("Unconfirmed approval mode");
+      if (observed.restrictedInputs && !hasMcpInputFields(observed.restrictedInputs, args)) {
+        throw new Error("This connection requires explicit change inputs. Check the limits in Accounts.");
+      }
       if (observed.requiresApproval && change.mandate) {
         throw new Error("Independent approval required. Remove the mandate and review a new intent.");
       }

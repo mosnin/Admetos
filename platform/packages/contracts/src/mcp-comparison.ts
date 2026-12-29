@@ -1,5 +1,6 @@
 import { mcpFixedReadBoundary, mcpGraphSelection, mcpSafetyRank, type McpBoundary, type McpClientRules } from "./mcp-access.js";
 import { relaxesMcpApproval } from "./mcp-change-approval.js";
+import { relaxesMcpInputLimits } from "./mcp-input-limits.js";
 import { canonicalJson } from "./policy.js";
 import { mcpReadInputNames } from "./mcp-read-inputs.js";
 
@@ -26,6 +27,7 @@ export const MCP_SELECTION_REASONS = {
   access: "product or graph access",
   safety: "read and action restrictions",
   fewerApprovers: "changes with fewer independent people or administrators",
+  changeInputs: "permitted change inputs or product versions",
   directChanges: "direct changes without a matching preview",
   enrollment: "connections without a selection",
   selected: "connections that require a selection",
@@ -81,6 +83,7 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if (mcpSafetyRank(a.safety) < mcpSafetyRank(b.safety)) more.add("safety");
   if ((a.requireChangeReview || a.changeApproval) && !b.requireChangeReview && !b.changeApproval) more.add("directChanges");
   if (relaxesMcpApproval(a.changeApproval, b.changeApproval)) more.add("fewerApprovers");
+  if (relaxesMcpInputLimits(a.inputLimits, b.inputLimits)) more.add("changeInputs");
   if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
@@ -126,14 +129,17 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   const parent = mcpParentSelection(kind);
   const limits = relationOf(parent, before, after);
   // A pause can hide unrelated edits. Compare the stored choices too.
-  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, ...a } = before;
-  const { safety: next, requireChangeReview: required, changeApproval: newApproval, ...b } = after;
+  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, ...a } = before;
+  const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, ...b } = after;
   return {
     ...limits,
-    ...(previous || next || wasRequired || required || oldApproval || newApproval ? { underlying: {
+    ...(oldInputs || inputs ? { changeInputs: {
+      mayExpand: relaxesMcpInputLimits(oldInputs, inputs), mayReduce: relaxesMcpInputLimits(inputs, oldInputs),
+    } } : {}),
+    ...(previous || next || wasRequired || required || oldApproval || newApproval || oldInputs || inputs ? { underlying: {
       identical: canonicalJson(a) === canonicalJson(b), ...relationOf(parent, a, b),
       relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous) || (!!wasRequired && !required) ||
-        relaxesMcpApproval(oldApproval, newApproval),
+        relaxesMcpApproval(oldApproval, newApproval) || relaxesMcpInputLimits(oldInputs, inputs),
     } } : {}),
   };
 }

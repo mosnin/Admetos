@@ -10,9 +10,14 @@ import type { Db } from "./org.js";
 export async function safetyEditor(db: Db, store: Sql, actor: string, sessionId: string, slug: string, choice: string) {
   if (!slug || !choice || choice.length > 300) return;
   const context = await permissionContext(db, store, actor, slug, choice);
-  const option = context?.directory.option;
-  if (!context || !option || option.value !== choice || option.fixedRead) return;
-  const { org } = context;
+  if (!context) return;
+  return safetySelection(store, actor, sessionId, choice, { org: context.org, option: context.directory.option });
+}
+
+type Context = NonNullable<Awaited<ReturnType<typeof permissionContext>>>;
+export async function safetySelection(store: Sql, actor: string, sessionId: string, choice: string,
+  { org, option }: { org: Context["org"]; option: Context["directory"]["option"] }) {
+  if (!option || option.value !== choice || option.fixedRead) return;
   const selected = await safetyBoundary(store, org.id, actor, option.target, { sessionId, choice });
   if (!selected) return;
   return { actor, sessionId, org, option, selected,

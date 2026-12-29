@@ -13,6 +13,7 @@ import { MCP_CORE_TOOL_NAMES, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_ORIGIN, MC
 import { ISSUER, manifest, org, person, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import billing from "../../apps/billing/admetos.app.json";
+import { newId as candorId, candorUrn } from "../../apps/candor/src/ids.js";
 import candor from "../../apps/candor/admetos-app.json";
 import cards from "../../apps/cards/admetos.app.json";
 import collab from "../../apps/collab/admetos.app.json";
@@ -461,6 +462,45 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     await expect(session.inspectApproval({ pending: guarded, signal })).rejects.toThrow();
     await changeRequirement(false, true);
     expect(await list()).toContain(action.name);
+    // One team among the full membership set limits a real change.
+    // The form, save, exchange and dispatch run in the compiled Workers.
+    {
+      const target = "team:" + teams[0];
+      const page = await stack.send("accounts", ISSUER + "/mcp-inputs?" +
+        new URLSearchParams({ org: "acme", target, app: "candor" }),
+      { headers: { cookie: acme.owner.browser.cookieHeader() } });
+      const html = await page.text();
+      expect(page.status).toBe(200);
+      const binding = /name="binding" value="([^"]+)"/.exec(html)?.[1];
+      if (!binding) throw Error("Missing Candor input options");
+      const proposed = await stack.submit(acme.owner.browser, "/mcp-inputs", new URLSearchParams({
+        org: "acme", target, app: "candor", binding, step: "review", action: "set", revision: "0",
+        tool: "evidence_restrict_tier", fact: "tier", allow: "approval", page: "1",
+      }));
+      const form = new URLSearchParams([...proposed.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+        .map(m => [m[1]!, m[2]!]));
+      expect(await stack.submit(acme.owner.browser, "/mcp-inputs", form)).toContain("Input limits saved");
+      const store = await stack.db("candor");
+      const id = candorId("evidence"), evidence = candorUrn("evidence", id);
+      const when = new Date(Date.now() - 1000).toISOString();
+      await store.prepare("insert into evidence(org_id,id,drive_urn,title,tier,created_at,updated_at) values (?,?,?,?,'nda',?,?)")
+        .bind(acme.id, id, "urn:admetos:drive:file:fil_" + "0".repeat(26), "Example", when, when).run();
+      const tier = () => store.prepare("select tier from evidence where id=?").bind(id).first("tier");
+      const name = "candor_evidence_restrict_tier";
+      const change = { name, idempotencyKey: "worker-tier-1", arguments: { evidence, tier: "approval" } };
+      const decisions = stack.policy.requests.length;
+      expect((await call(name, change.arguments, "worker-tier-direct")).isError).toBe(true);
+      const denied = await primary.reviewChange({ ...auth(), change: { ...change, arguments: { evidence, tier: "nda" } } });
+      expect(denied.check.restrictedInputs).toEqual([{ argument: "tier", type: "enum" }]);
+      await primary.submitChange({ ...auth(), review: denied });
+      expect(stack.policy.requests).toHaveLength(decisions);
+      expect(await tier()).toBe("nda");
+      const review = await replica.reviewChange({ ...auth(), change });
+      const sent = await replica.submitChange({ ...auth(), review });
+      expect(sent, JSON.stringify(sent)).toMatchObject({ status: "returned", result: { structuredContent: { tier: "approval" } } });
+      expect(await tier()).toBe("approval");
+      expect(stack.policy.requests).toHaveLength(decisions + 1);
+    }
     const saved = await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
     const digest = /name="digest" value="(sha256:[a-f0-9]{64})"/.exec(saved)?.[1];
@@ -626,7 +666,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

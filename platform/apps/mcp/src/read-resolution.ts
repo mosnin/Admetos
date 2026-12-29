@@ -90,6 +90,7 @@ export function privateReadResolution(opts: {
               app.mcp !== row.product.mcp || app.protocolVersion !== row.product.protocolVersion ||
               app.scopes !== row.product.scopes || app.tools !== row.product.tools ||
               app.requireChangeReview !== row.product.requireChangeReview || app.changeApproval !== row.product.changeApproval ||
+              app.inputLimits !== row.product.inputLimits ||
               row.exp <= Math.floor(Date.now() / 1000)) throw invalid();
           return row.issued;
         },

@@ -1,5 +1,7 @@
 import { mcpListCatalog } from "@admetos/contracts";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { memoryApprovals } from "@admetos/mcp/src/govern.js";
+import { memoryWaitpoints } from "@admetos/mcp/src/waitpoint.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { expect } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
@@ -39,7 +41,7 @@ import researchManifest from "../../apps/research/admetos-app.json";
 export const AGENT = { id: "agt_live_mcp12345", name: "Scout" };
 export type Json = Record<string, unknown>;
 
-export async function world(benchmark = false, privateSubjects = false) {
+export async function world(benchmark = false, privateSubjects = false, mode: "standard" | "approvals" = "standard") {
   const counts = { directory: 0, exchanges: 0, product: 0 };
   const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
   const acme = await org(env, "acme");
@@ -55,13 +57,15 @@ export async function world(benchmark = false, privateSubjects = false) {
   const database = driveDb();
   const deliveries: Json[] = [];
   const listings: { app: string; names: string[]; selected: string[]; scopes: string[]; bytes: number }[] = [];
+  const evidence = await candor({ mcpIssuer });
+  const paid = research({ verify: researchVerifier(mcpIssuer), fundedOrg: mode === "approvals" ? acme.id : undefined });
   const products: [unknown, { request(req: Request): Response | Promise<Response> }][] = [
     [billingManifest, finance.app],
     [collab.service.manifest, collab.app],
     [driveManifest, (await drive(database, mcpIssuer)).app],
     [cardsManifest, (await cards({ mcpIssuer })).app],
-    [candorManifest, (await candor({ mcpIssuer })).app],
-    [researchManifest, research({ verify: researchVerifier(mcpIssuer) }).app],
+    [candorManifest, evidence.app],
+    [researchManifest, paid.app],
     [connectionsManifest("https://connections.admetos.org"), links.app],
     [messagingManifest("https://messaging.admetos.org"), messaging({ mcpIssuer }).app],
   ];
@@ -137,6 +141,7 @@ export async function world(benchmark = false, privateSubjects = false) {
     ...definitions, products: [...definitions.products.filter(p => p.transport === "service"), review],
   });
   const policy = memoryPolicy();
+  const approvals = memoryApprovals(), waitpoints = memoryWaitpoints();
   const directory = (batchDiscovery = true, send = accountsFetch, resolve = false, grouped = false) => httpAccounts({
     groupService: grouped ? routing.readService : undefined,
     readService: resolve ? routing.readService : undefined,
@@ -155,6 +160,7 @@ export async function world(benchmark = false, privateSubjects = false) {
       if (!serve) throw new Error("unknown destination");
       return serve(new Request(url, init));
     },
+    ...(mode === "approvals" ? { approvals, waitpoints } : {}),
     enterprise: true, policy, operations: memoryOperations(), log: () => undefined,
   });
   const gateway = fresh();
@@ -233,5 +239,5 @@ export async function world(benchmark = false, privateSubjects = false) {
     return { state, renewed, raw };
   }
   const publicIssuer: typeof fetch = async (input, init) => env.app.request(new Request(input, init));
-  return { gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

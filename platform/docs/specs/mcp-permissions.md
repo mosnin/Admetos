@@ -58,6 +58,29 @@ While any minimum applies, **all** product changes require a matching preview. T
 
 Make sure enough other people can decide before enabling the setting. A personal workspace with a single member cannot satisfy a requirement for another person. A blocked identity, missing private connection, unavailable Govern service, insufficient approvals or changed role can stop the action. There is no emergency bypass. Approval does not fix the record's version or guarantee a provider outcome. See [how it runs](mcp-gateway.md#independent-approval-checks) and [how an operator verifies the deployment](../runbooks/mcp.md#independent-approval-rollout).
 
+## Limit change inputs
+
+Use this when a tool may change something, but only with specific values. In Accounts, open **MCP permissions** and check the workspace and the level you want to edit. Choose **Limit change inputs**. Owners and admins can edit shared levels. A person can edit their own level and supported connections. A key issued with a fixed read list cannot make changes.
+
+| Example | Choose | What this enforces |
+| --- | --- | --- |
+| Keep a web search below a price | Research → `maxCostMicros` → `search_web` → enter `25000` | The request must include a cap no greater than US$0.025. The product can still reject the price. |
+| Allow just one task processor | Research → `processor` → `start_task` → check `lite` | Every matching call needs the explicit value `lite`, even if the product has a default. |
+| Restrict review submissions | Candor → `recipientDomain` → `review_submit` → enter `partner.example` | The call must supply that exact lowercase domain. No subdomain is included. Candor checks the review’s own recipient. |
+| Keep a second condition on submissions | Candor → `itemCount` → `review_submit` → enter `5` | Supply the actual item count. A maximum of five does not authorize changing the recipient. |
+| Limit evidence visibility changes | Candor → `tier` → select the relevant tools and permitted values | Each selected tool needs an allowed tier. Candor still checks the requested transition and the actor’s rights. |
+
+1. Check every tool to which the new value should apply. A single field can cover several named tools, such as the five paid Research calls. Unchecked tools keep their previous rules. If other tools could accomplish the same task, remove those tools or limit them too.
+2. Use whole numbers for maxima and up to eight distinct exact choices per field. Separate lowercase domains with commas. No wildcards, paths, email addresses or automatic conversions. A level can hold up to 32 tool and field pairs across apps within 16 KiB. The document also needs room for emergency controls.
+3. Choose **Review limit**. Verify the workspace, level, app origin, affected tool names, old and new values and expiry. Confirm any expansion explicitly, then **Apply change** within five minutes. Use **View current access** on the actual connection and check the affected fields.
+4. To edit a limit, select the tool again and replace its value. To remove one, use **Review saved limits**, then **Review removal**. Read the warning even when access is paused. Removing the last limit on an app can also restore direct changes, credential tools and automatic undo. If the save status is uncertain, inspect the latest saved revision and audit before trying again.
+
+**Combined rules.** The smallest maximum and only the shared choices survive. For example, a workspace cap of 9,000 and a personal cap of 6,000 allow at most 6,000 micro-dollars per call. Disjoint choices remove the tool. A user can see that a field is restricted without learning a parent’s saved values. The app may still require stricter values. Zero excludes paid calls with a positive minimum.
+
+**Other effects.** A limited app needs a [matching preview](mcp-gateway.md#restricted-change-inputs) for every change. Set [independent approvals](#independent-approvals) too when a person must decide. A per-call limit does not cap a sequence of charges. Configure a separate authoritative spending budget. Use the product’s own object and disclosure rules for data access. Input limits apply to calls through this gateway.
+
+**When the app changes.** A changed installation can block the entire app, including reads. Review the new origin, version fingerprints, declarations and choices with a workspace admin. Use **Review all limits for the new version** only after verifying the mapping. A tool selection pinned separately may also need renewal. If a rule has no match, keep access blocked until reviewed. You can still retire obsolete limits after uninstall. Renewal and removal affect only the selected level.
+
 ## Workspace roles
 
 A product can limit a tool to specific workspace roles. An owner or admin can set a workspace ceiling that includes those tools. A team's choices cover people across eligible roles. Your own connections can select only tools allowed for your current role. A separate agent grant never receives a person's role. For example, a member can list their own cards. A workspace payment lookup requires an owner or admin, or an eligible agent checking its own payment.

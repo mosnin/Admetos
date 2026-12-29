@@ -10,6 +10,8 @@ import { callback, world } from "@admetos/accounts/test/mcp-consent-fixture.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { saveBoundary } from "@admetos/accounts/src/mcp-boundaries.js";
 import { launch, type PW } from "../../packages/benchmark/src/browser/playwright.js";
+import candor from "../../apps/candor/admetos-app.json";
+import research from "../../apps/research/admetos-app.json";
 import drive from "../../apps/drive/admetos.app.json";
 import cards from "../../apps/cards/admetos.app.json";
 
@@ -37,7 +39,7 @@ async function routeAccounts(engine: PW, browser: Browser) {
       const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
       return route.fulfill({ contentType: "text/css", body: css });
     }
-    if (!["/mcp-safety", "/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
+    if (!["/mcp-inputs", "/mcp-safety", "/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
     const source = await req.allHeaders();
     if (req.method() === "POST") origins.push(source.origin);
     const response = await browser.fetch(url.toString(), {
@@ -624,5 +626,83 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("applies and lifts MCP safety li
     expect(audit).toContain("Irreversible actions · 4 people including 2 admins");
     expect(origins).toEqual(Array(20).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
+  } finally { await engine.close(); }
+});
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews change input limits on phone and desktop with no script or third-party requests", { timeout: 60_000 }, async () => {
+  const env = await setup();
+  const { owner } = await org(env, "acme");
+  for (const app of [research, candor]) {
+    await register(env, app);
+    await installFirstPartyApp(env.auth, env.config, { org: "acme", appId: app.id }, { headers: env.operator });
+  }
+  const engine = await launch();
+  if (!engine) throw Error("Expected Chromium for the input limit review");
+  try {
+    const { context, external, origins, assetReferrers } = await routeAccounts(engine, owner.browser);
+    const pages = [await context.newPage(), await context.newPage()];
+    const [phone, desktop] = pages as [PW, PW];
+    const link = (tab: PW, name: string) => tab.getByRole("link", { name, exact: true }).click();
+    const unclipped = async (tab: PW) => {
+      await fits(tab);
+      expect(await tab.evaluate(() => [...document.querySelectorAll("[data-input-limits] .ui-card")]
+        .some(el => el.scrollWidth > el.clientWidth + 1))).toBe(false);
+    };
+    const pick = async (tab: PW, width: number) => {
+      tab.setDefaultTimeout(9000);
+      await tab.setViewportSize({ width, height: 844 });
+      expect((await tab.goto(ISSUER + "/mcp-permissions?org=acme&target=me")).status()).toBe(200);
+      await link(tab, "Limit change inputs");
+      await fits(tab);
+      await link(tab, "Research · research");
+      expect(await tab.locator("script").count()).toBe(0);
+      await fits(tab);
+      const limit = tab.getByRole("form", { name: /Set maxCostMicros/ });
+      expect(await limit.getByRole("checkbox").count()).toBe(5);
+      for (const input of await limit.getByRole("checkbox").all()) await input.check();
+      await limit.getByLabel("Maximum micro-dollars").fill("25000");
+      await Promise.all([tab.waitForNavigation(), limit.getByRole("button", { name: "Review limit" }).click()]);
+      await fits(tab);
+      expect(await tab.locator("input[name=tool]").count()).toBe(5);
+      expect(await tab.locator("input[name=resume]").count()).toBe(0);
+      expect(await tab.locator("#review").textContent()).toContain("At most 25000 micro-dollars (US$0.025) per call");
+      expect(await tab.locator(".ui-input-review").count()).toBe(1);
+      expect(await tab.locator(".ui-input-review li").count()).toBe(5);
+      await unclipped(tab);
+      expect(tab.url()).not.toContain("25000");
+    };
+    await pick(phone, 360);
+    await pick(desktop, 1280);
+    await submit(phone, "Apply change", 200);
+    expect(await phone.locator("main").textContent()).toContain("Input limits saved");
+    await submit(desktop, "Apply change", 409);
+    expect(await desktop.locator("main").textContent()).toContain("Nothing was saved");
+    await link(phone, "All apps and limits");
+    await link(phone, "Candor · candor");
+    await fits(phone);
+    const domains = phone.getByRole("form", { name: /Set recipientDomain/ });
+    await domains.getByRole("checkbox").check();
+    const domain = "a".repeat(63) + "." + "b".repeat(63) + ".example";
+    await domains.getByLabel("Permitted domains").fill(domain + ", research.example");
+    await Promise.all([phone.waitForNavigation(), domains.getByRole("button", { name: "Review limit" }).click()]);
+    await fits(phone);
+    await submit(phone, "Apply change", 200);
+    await unclipped(phone);
+    expect(await phone.locator("#rules").textContent()).toContain(domain);
+    await submit(phone, "Review removal · candor · review_submit · domain", 200);
+    await unclipped(phone);
+    expect(await phone.locator("input[name=resume]").getAttribute("required")).not.toBeNull();
+    await phone.locator("input[name=resume]").check();
+    await submit(phone, "Apply change", 200);
+    expect(await phone.locator("main").textContent()).not.toContain(domain);
+    await phone.locator("a.ui-crumb").click();
+    expect(await phone.locator("main").textContent()).toContain("5 saved here");
+    await phone.goto(ISSUER + "/orgs/acme/audit?kind=mcp");
+    const audit = await phone.locator("main").textContent();
+    expect(audit).toContain("Change input limits · 6 → 5");
+    expect(audit).not.toMatch(/25000|research\.example|review_submit/);
+    expect(origins).toEqual(Array(8).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+    expect(external).toEqual([]);
   } finally { await engine.close(); }
 });

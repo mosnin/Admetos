@@ -58,6 +58,7 @@ export function readListPreview(editor: PermissionEditor, form: URLSearchParams)
   const prior = editor.selected.boundary;
   const expiresAt = prior.mode === "off" ? undefined : prior.expiresAt;
   const next = McpBoundary.safeParse({ version: 1, mode: "custom", graph: false, apps,
+    ...(prior.inputLimits && { inputLimits: prior.inputLimits }),
     ...(prior.changeApproval && { changeApproval: prior.changeApproval }),
     ...(prior.safety && { safety: prior.safety }), ...(prior.requireChangeReview && { requireChangeReview: true }),
     ...(expiresAt === undefined ? {} : { expiresAt }) });

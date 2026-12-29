@@ -1,5 +1,5 @@
 import { APP_ROLE, EXCHANGED_TOKEN_TTL_SECONDS, McpListSelection, MCP_COMMAND_STATUS, MCP_STATELESS_VERSION, McpStatusParams, mcpStatusDigest, MCP_CALL_TTL_SECONDS, Slug, type AccessTokenClaims, type AgentTokenClaims, McpPermit, RECEIPT_ID_HEADER, mcpCallDigest, mcpDigest } from "@admetos/contracts";
-import { IDEMPOTENCY_META, MCP_IDEMPOTENCY_KEY, MCP_DEFINITION_META, MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof } from "@admetos/contracts";
+import { IDEMPOTENCY_META, MCP_IDEMPOTENCY_KEY, MCP_DEFINITION_META, MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof, matchesMcpInputGuard } from "@admetos/contracts";
 import { rememberPermit } from "./mcp-context.js";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, statelessParams, utf8Chunks } from "./mcp-wire.js";
 
@@ -46,6 +46,7 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
     const expected = statelessParams({ name: cap.tool, arguments: params.arguments,
       _meta: { [IDEMPOTENCY_META]: key, [MCP_DEFINITION_META]: cap.definition } });
     if (canonicalJson(params) !== canonicalJson(expected) ||
+        (cap.inputs && !await matchesMcpInputGuard(cap.inputs, cap.request, params.arguments)) ||
         await mcpCallDigest(params, request.headers.get(RECEIPT_ID_HEADER)) !== cap.request) throw denied();
     return cap;
   }

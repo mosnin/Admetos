@@ -10,6 +10,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
+| Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
@@ -221,6 +222,8 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D906–D919](adr/0189-mcp-mandate-evidence.md) | When can a mandate lift an approval requirement? | [gateway rules](specs/mcp-gateway.md#taint-labels-and-mandates) and [verification](testing/mcp-evidence.md#independent-policy-check) |
 | [D920–D934](adr/0190-mcp-policy-service.md) | How do service owners test decisions, actual spending and approval lifecycles? | [disposable service profile](testing/mcp-policy-service.md) and [rollout](runbooks/mcp.md#verify-the-policy-service) |
 | [D935–D949](adr/0191-mcp-spending-history.md) | Can the committed counters explain every concurrent decision? | [history format and test](testing/mcp-policy-service.md#verify-a-spending-history) and [proof](adr/0191-mcp-spending-history.md#why-the-check-is-exact) |
+| [D950–D970](adr/0192-mcp-input-limits.md) | Which fields may a connection change, and who checks the values? | [Set limits](specs/mcp-permissions.md#limit-change-inputs) and [enforcement](specs/mcp-gateway.md#restricted-change-inputs) |
+| [D971–D988](adr/0193-mcp-input-editor.md) | How can editors narrow, replace or retire limits while other settings change? | [Rollout](runbooks/mcp.md#change-input-rollout) and [verification](testing/mcp-evidence.md#change-input-limits) |
 
 ## Limits that affect a rollout
 

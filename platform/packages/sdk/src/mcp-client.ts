@@ -1,5 +1,5 @@
 import {
-  currentMcpApproval, McpApprovalMinimum, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  currentMcpApproval, McpApprovalMinimum, McpInputFields, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
   McpReadCheck, McpPreparedReads, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
@@ -86,6 +86,7 @@ export interface GatewaySearchHit {
   nativeName?: string;
   requiresChangeReview?: true;
   requiresApproval?: McpApprovalMinimum;
+  restrictedInputs?: McpInputFields;
   title?: string;
   description?: string;
   arguments: string[];
@@ -359,10 +360,12 @@ export function createGatewayClient(options: GatewayClientOptions) {
             !Array.isArray(tool.arguments) || !tool.arguments.every(a => typeof a === "string")) throw bad();
         const split = splitFederatedToolName(tool.name);
         const declared = PolicyEffect.safeParse(tool.effect);
+        const fields = tool.restrictedInputs === undefined ? undefined : McpInputFields.safeParse(tool.restrictedInputs);
         const minimum = tool.requiresApproval === undefined ? undefined : McpApprovalMinimum.safeParse(tool.requiresApproval);
         if (!split || split.appId !== tool.app || !Slug.safeParse(tool.app).success || !ToolName.safeParse(split.tool).success ||
             !declared.success || (effect && effect !== declared.data) ||
             (minimum && (!minimum.success || tool.requiresChangeReview !== true)) ||
+            (fields && (!fields.success || tool.requiresChangeReview !== true)) ||
             (tool.requiresChangeReview !== undefined && (tool.requiresChangeReview !== true || declared.data === "read" || tool.nativeName !== undefined)) ||
             (tool.nativeName !== undefined && tool.nativeName !== nativeMcpName(tool.app, split.tool))) throw bad();
         names.add(tool.name);
@@ -383,6 +386,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
           ...projection,
           name: tool.name, app: tool.app, score, effect: declared.data, arguments: tool.arguments,
           ...(minimum && { requiresApproval: minimum.data }),
+          ...(fields && { restrictedInputs: fields.data }),
           ...(tool.requiresChangeReview === true && { requiresChangeReview: true as const }),
           ...(typeof tool.title === "string" ? { title: tool.title } : {}),
           ...(typeof tool.description === "string" ? { description: tool.description } : {}),

@@ -31,6 +31,7 @@ import mcpKeyActivity from "../migrations/0024_mcp_key_activity.sql?raw";
 import mcpReceipts from "../migrations/0025_mcp_revision_receipts.sql?raw";
 import mcpReadGrants from "../migrations/0029_mcp_read_grants.sql?raw";
 import mcpConsentReads from "../migrations/0030_mcp_consent_reads.sql?raw";
+import mcpInputs from "../migrations/0034_mcp_input_limits.sql?raw";
 import mcpApproval from "../migrations/0033_mcp_change_approval.sql?raw";
 import mcpReview from "../migrations/0032_mcp_change_review.sql?raw";
 import mcpSafety from "../migrations/0031_mcp_safety.sql?raw";
@@ -49,7 +50,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, mcpBoundaries, mcpGrant, mcpDirectory, mcpTargets, mcpClients, mcpKeySelection, mcpKeyActivity, mcpReceipts, mcpConsent, mcpProofs, mcpFixedReads, mcpReadGrants, mcpConsentReads, mcpSafety, mcpReview, mcpApproval];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, mcpBoundaries, mcpGrant, mcpDirectory, mcpTargets, mcpClients, mcpKeySelection, mcpKeyActivity, mcpReceipts, mcpConsent, mcpProofs, mcpFixedReads, mcpReadGrants, mcpConsentReads, mcpSafety, mcpReview, mcpApproval, mcpInputs];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how

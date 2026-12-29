@@ -1,6 +1,6 @@
 import {
   AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE,
-  MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection,
+  MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection, mcpInputFieldLookup,
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agents.js";
 import { accessKeyCheck } from "./access-keys.js";
@@ -98,7 +98,7 @@ export async function connectionLimits(
     return {
       label, mode: boundary.mode, revision, safety: boundary.safety, requireChangeReview: boundary.requireChangeReview, changeApproval: boundary.changeApproval,
       end: boundary.mode !== "off" ? boundary.expiresAt : undefined,
-      individual: !!boundary.requireSelection,
+      individual: !!boundary.requireSelection, hasInputLimits: !!boundary.inputLimits,
       graphTools: mcpGraphSelection(boundary),
     };
   });
@@ -124,11 +124,15 @@ export async function connectionLimits(
     graphScope, graph: graphTools.length > 0, graphTools,
     end: access.expiresAt, after,
     next: expired ? undefined : productWindow.next,
-    apps: (expired ? [] : productWindow.apps).map(({ id, name, tools }) => ({
-      id, name, tools: tools.map(({ name, effect, access, credential, areas, irreversible }) => ({
-        name, effect, scopes: access!.scopes, credential, areas, irreversible,
-      })),
-    })),
+    apps: (expired ? [] : productWindow.apps).map(({ id, name, tools, requireChangeReview, inputLimits }) => {
+      const fields = mcpInputFieldLookup(inputLimits);
+      return {
+        id, name, requireChangeReview, tools: tools.map(t => ({
+          name: t.name, effect: t.effect, scopes: t.access!.scopes, credential: t.credential, areas: t.areas, irreversible: t.irreversible,
+          restrictedInputs: fields?.(t),
+        })),
+      };
+    }),
   };
 }
 export type ConnectionLimits = NonNullable<Awaited<ReturnType<typeof connectionLimits>>>;

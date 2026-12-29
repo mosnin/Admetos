@@ -311,6 +311,22 @@
 .ac .ui-form-row > .ui-field { flex: 1 1 14rem; min-width: 0; max-width: 26rem; }
 .ac .ui-form-row > .ui-select-wrap { flex: 1 1 10rem; min-width: 0; max-width: 18rem; }
 .ac .ui-form-row > .ui-field:has(.ui-select) { flex: 0 1 10rem; }
+
+/* Long allowed domains and registration digests must remain visible in a clipped card. */
+.ac [data-input-limits] { overflow-wrap: anywhere; }
+.ac [data-input-limits] .ui-pad { grid-template-columns: minmax(0, 1fr); }
+.ac [data-input-limits] .ui-form-row > .ui-row-main { flex: 1 1 15rem; }
+.ac [data-input-limits] :is(a, button).ui-btn { white-space: normal; height: auto; padding-block: 7px; max-width: 100%; box-sizing: border-box; }
+.ac [data-input-limits] .ui-panel-h { flex-wrap: wrap; }
+.ac [data-input-limits] :where(p, h3, ul) { margin: 0; }
+.ac [data-input-limits] summary { cursor: pointer; color: var(--ui-ink-2); }
+.ac [data-input-limits] details[open] > summary { margin-bottom: 8px; }
+.ac [data-input-limits] .ui-input-review { display: grid; gap: 6px; }
+.ac [data-input-limits] .ui-input-review + .ui-input-review { border-top: 1px solid var(--ui-line); padding-top: 12px; }
+.ac [data-input-limits] .ui-input-review > ul { list-style: disc; padding-inline-start: 1.25em; border: 0; }
+.ac [data-input-limits] .ui-input-review > ul > li { display: list-item; border: 0; padding: 1px 0; }
+.ac [data-input-limits] button.ui-btn[data-primary] { background: var(--ui-primary); color: var(--ui-on-primary); box-shadow: none; }
+.ac [data-input-limits] label.ui-consent[data-control] { display: grid; }
 .ac .ui-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ac .ui-label { font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
 .ac .ac-sr.ui-label { position: absolute; }

@@ -11,6 +11,8 @@ When search or describe reports `requiresChangeReview: true`, the connection blo
 
 When `requiresApproval` is present, explain the minimum people and how many of them must be administrators. Owners can count as admins. A requester, a delegation hop or an agent cannot count toward this minimum. Do not add administrator counts to the total or promise that these votes will suffice. Other policy checks still apply. Never solicit a vote, change the limits or represent a preview as a vote.
 
+When `restrictedInputs` is present, supply every listed argument explicitly. Use whole numbers for counts and amounts, exact choices for enums and the exact lowercase destination for domains. A host preview checks the shape. The gateway can still refuse the value before a policy decision. Never probe hidden values, change recipients, split requests to fit a limit or switch connections. Stop and report the affected field when permission is unclear.
+
 ## Prepare
 
 1. Verify the workspace, connection, actor and purpose. Use **admetos-discover** and inspect the canonical product `name` with `admetos_describe`. Stop for a read, credential output, uncertain destination or missing permission. Do not send secrets to a preview. Check that this server advertises both `previewChange` on `admetos_describe` and `admetos_change`.

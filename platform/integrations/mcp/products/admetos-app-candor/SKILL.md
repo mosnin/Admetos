@@ -16,6 +16,8 @@ The scope is `drive:app`. Check the active role, owner and disclosure audience. 
 5. Before any permitted submission, verify the intended recipient domain, actual item count, reviewed answers and live citations. Submission is irreversible. Require a specific user instruction and all approvals. Leave unsupported items open.
 6. Review access requests and disclosures through their read tools. Narrowing a tier or revoking a grant is a separate change. Verify the disclosure record after an authorized action. A rollback creates a new published version and cannot erase information already received.
 
+Check `restrictedInputs` before any permitted change. Supply the exact confirmed `tier`, `recipientDomain` or `itemCount` when listed. Use the review’s own domain and count. A related subdomain is a different destination. Stop on mismatch or refusal and keep the existing disclosure unchanged.
+
 ## Release reference
 
 Use the live connection to confirm availability and arguments. This reference grants no access.

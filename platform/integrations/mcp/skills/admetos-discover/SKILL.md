@@ -6,6 +6,7 @@ description: Find the right tool in any installed Admetos app, inspect its curre
 # Find a capability
 
 - A result marked `requiresChangeReview: true` is available only through **admetos-change**. It can appear in search while absent from the direct tool list. Keep its canonical name. Do not manufacture a native alias.
+- `restrictedInputs` names fields a change must supply. Allowed values stay private. Inspect the tool schema and use only the exact authorized inputs. A missing hint never guarantees permission.
 - If an action advertises `requiresApproval`, keep its `people` and `admins` counts together. The second is part of the first. Check the preview and policy before acting. No displayed minimum can waive approval.
 - Start with `admetos_search` and `{}` when you need the list of visible products. Use the returned app ids. An app's brand is insufficient evidence that a tool exists.
 - Search for the concrete operation. For example, `{"query":"search files","effect":"read","limit":5}`. Narrow with `app`. Supported effects are `read`, `write`, `destructive` and `external`. Default unknown operations to the highest risk.

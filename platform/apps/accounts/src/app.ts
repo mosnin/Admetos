@@ -66,6 +66,8 @@ import { clientEditor, commitClientChange, one as clientField, proposeClientChan
 import { clientRulesPage } from "./mcp-clients-page.js";
 import { permissionsPage } from "./mcp-permissions-page.js";
 import { applySafety, reviewSafety, safetyEditor } from "./mcp-safety.js";
+import { inputEditor, reviewInputs, applyInputs } from "./mcp-inputs.js";
+import { inputsPage } from "./mcp-inputs-page.js";
 import { safetyPage } from "./mcp-safety-page.js";
 import { connectionLimits } from "./mcp-effective.js";
 import { currentAccessPage } from "./mcp-effective-page.js";
@@ -1315,6 +1317,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (proof.error) throw proof.error;
       const { subject, access, products } = proof.value;
       const { id, slug, name } = subject.org;
+      // Exact choices may reveal private destinations. Only the gateway
+      // binding can receive or exchange a grant carrying those choices.
+      const privateInputs = delegatedSubject();
+      const visibleInputs = (a: { inputLimits?: unknown }) => privateInputs || !a.inputLimits;
       // Gate rolling deployments. An old gateway does not understand exact
       // allowlists and must never receive a restricted catalog as unrestricted.
       // A selection is bounded by the signed discovery wave width. The
@@ -1322,7 +1328,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       // and every applicable limit. Preserve whole grants and target order.
       if (selected) {
         if (!products || !targets) throw new Error("Missing MCP directory selection");
-        const visible = new Map(products.filter(currentMcpProduct).map(a => [a.id, a]));
+        const visible = new Map(products.filter(visibleInputs).filter(currentMcpProduct).map(a => [a.id, a]));
         const apps = targets.flatMap(t => visible.get(t) ?? []);
         const reply = new TextEncoder().encode(JSON.stringify({
           org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION, selection: MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
@@ -1339,7 +1345,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
             c.req.query("app") !== undefined || (after !== undefined && !Slug.safeParse(after).success)) {
           return c.json({ error: "invalid_request" }, 400, { "cache-control": "no-store" });
         }
-        const page = await mcpCatalogPage(auth.security.db, subject, access, after);
+        const page = await mcpCatalogPage(auth.security.db, subject, access, after, privateInputs);
         const contents = view.data === undefined ? page : {
           ...projectMcpDirectory(page.apps, view.data), next: page.next,
         };
@@ -1347,7 +1353,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       }
       const catalog = access.restricted && !aware ? [] : only === undefined
         ? await mcpCatalog(auth.security.db, subject, access) : (products ?? []);
-      const apps = aware ? catalog : catalog.filter(a => !a.restricted && !a.tools.some(t => t.access));
+      const apps = aware ? catalog.filter(visibleInputs) : catalog.filter(a => !a.restricted && !a.tools.some(t => t.access));
       return c.json({ org: { id, slug, name }, apps, accessVersion: MCP_ACCESS_VERSION }, 200, { "cache-control": "no-store" });
     } catch (err) {
       if (err instanceof Refused) return unauthorized(err.message);
@@ -1868,6 +1874,52 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return currentAccessPage(current);
   });
 
+  app.get("/mcp-inputs", async (c) => {
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    const params = new URL(c.req.url).searchParams;
+    if (!params.get("org") || !params.get("target") || [...params.keys()].some(k =>
+        !["org", "target", "app", "after", "page", "saved"].includes(k) || params.getAll(k).length !== 1 || !params.get(k)) ||
+        (params.has("saved") && (params.get("saved") !== "1" || params.size !== 3))) return c.text("Invalid selection", 400);
+    const e = await inputEditor((await auth.$context).adapter, auth.security.db, session.user.id,
+      session.session.id, params.get("org")!, params.get("target")!, {
+        app: params.get("app") ?? undefined, after: params.get("after") ?? undefined, page: params.get("page") ?? undefined,
+        savedOnly: params.has("saved"),
+      });
+    return e ? inputsPage(e) : c.text("No editable setting", 404);
+  });
+
+  app.post("/mcp-inputs", bodyLimit({ maxSize: 16 * 1024 }), async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    if (!(await allow("mcp-inputs:" + session.user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    if (["org", "target", "app", "action", "revision", "step"].some(k => form.getAll(k).length !== 1 || !form.get(k)) ||
+        new URL(c.req.url).search) return c.text("Invalid selection", 400);
+    const { adapter, secret } = await auth.$context;
+    const store = auth.security.db;
+    const load = (savedOnly = false) => inputEditor(adapter, store, session.user.id, session.session.id, form.get("org")!, form.get("target")!, {
+      app: form.get("app")!, page: savedOnly ? undefined : form.get("page") ?? undefined, savedOnly,
+    });
+    const e = await load(["remove", "clear"].includes(form.get("action")!));
+    if (!e) return c.text("No editable setting", 404);
+    const review = await reviewInputs(store, e, form, secret);
+    if (!review) return inputsPage(e, { status: 409, error: "Nothing was saved. Check the fields, current revision and size limits. Choose at least one tool and a different limit. Review again before saving." });
+    if (review.step === "review") return inputsPage(e, { review });
+    let saved: boolean;
+    try { saved = await applyInputs(store, e, review); }
+    catch { return c.text("Save could not be confirmed. Check current limits before trying again.", 503); }
+    if (!saved) return c.text("The current permissions or app changed. Reload to review the current limits.", 409);
+    const current = await load(true);
+    if (!current || current.selected.revision !== e.selected.revision + 1 ||
+        canonicalJson(current.selected.boundary) !== canonicalJson(review.boundary)) {
+      return c.text("The setting changed. Reload your permissions to check current input limits.", 409);
+    }
+    return inputsPage(current, { saved: true });
+  });
+
   app.get("/mcp-safety", async (c) => {
     const session = await verifiedSession(c, "/mcp-permissions");
     if (session instanceof Response) return session;
@@ -1930,7 +1982,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (form.getAll("after").length > 1 || form.getAll("app").length > 1) return c.text("Invalid filter", 400);
     const intent = get("intent");
     if (form.has("intent") && !["preview", "save", "read-list", "minimum"].includes(intent)) return c.text("Invalid form action", 400);
-    if (["safety", "requireChangeReview", "changeReview", "changeApproval", "changePeople",
+    if (["inputLimits", "safety", "requireChangeReview", "changeReview", "changeApproval", "changePeople",
          "changeAdmins", "irreversiblePeople", "irreversibleAdmins"].some(k => form.has(k))) {
       return c.text("Use the safety limit review to change this setting.", 400);
     }

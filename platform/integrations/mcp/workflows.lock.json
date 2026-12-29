@@ -6,7 +6,7 @@
     "compare": "Compare candidate names and dates. Flag ambiguous matches, expired claims and incomplete pages separately.",
     "caution": "A matching name cannot prove identity or current certification. Keep the original disclosure tier. Never share a link.",
     "format": "admetos.read-workflow/v1",
-    "reviewId": "sha256:19417547511198f37f8529fdfdc799bc0d972443db9179929da194d44e3a70de",
+    "reviewId": "sha256:95a71c2297768c7bcb8b5786ea8214a9f6bef3ab3b1c57690ff6a9b5e529cd67",
     "steps": [
       {
         "name": "candor_evidence_list",
@@ -57,7 +57,7 @@
           "drive:app"
         ],
         "release": "sha256:442d9d1b26b8aac3d4b2f098083bd6ae48b55d385b4737637b3104250c660131",
-        "guide": "sha256:9525d593e55737fbf7682aa0745a7f04a5040c47f049530f3725ff9069863ff9"
+        "guide": "sha256:3e55654eec87f184811bc2ac03263f460d627a508c41b4c6005a8befb51681dd"
       },
       {
         "app": "drive",
@@ -364,7 +364,7 @@
     "compare": "Report task readiness, citation gaps and destination visibility as separate facts. Identify any missing evidence.",
     "caution": "Visibility cannot establish write permission or prove a transfer. Never start another job, fetch URLs or save results.",
     "format": "admetos.read-workflow/v1",
-    "reviewId": "sha256:682b3e7f9c1cb73c780407a8d20d5c6f96b444c15c8ea74b7cf9ad431718bb3c",
+    "reviewId": "sha256:5a613433691787e4828715116e0479c8954612df59b73d618241db27b36642cb",
     "steps": [
       {
         "name": "research_get_task",
@@ -423,7 +423,7 @@
           "research:read"
         ],
         "release": "sha256:b2b29d3613dd4a880d954564176e2e3c2ac2389ee10b2cc87e153d0976240324",
-        "guide": "sha256:5651396ebc1152c40d58c579066f09f1db823357eff89ed4d86758586f77929c"
+        "guide": "sha256:529728daa51df43b667c6e1640ca0591f9de8990951156390092c57dffa836d2"
       }
     ]
   }

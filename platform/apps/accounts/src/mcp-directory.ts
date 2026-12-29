@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import {
-  MCP_CATALOG_PAGE_BYTES, MCP_CATALOG_PAGE_SIZE, MCP_SCOPES, Slug,
-  type McpAccess, type McpChangeApproval, type McpProduct,
+  MCP_CATALOG_PAGE_BYTES, MCP_CATALOG_PAGE_SIZE, MCP_SCOPES, Slug, mcpBinding, mcpDigest,
+  type McpAccess, type McpChangeApproval, type McpEffectiveInputs, type McpProduct,
 } from "@admetos/contracts";
 import { INSTALLATION_STATUS, list, reviewedMcp } from "./installations.js";
 import { checkedRegistrations, registrationJoin, type ProductSlot } from "./mcp-product-slots.js";
@@ -23,6 +23,7 @@ export interface CatalogEntry extends McpProduct {
   restricted?: true;
   requireChangeReview?: true;
   changeApproval?: McpChangeApproval;
+  inputLimits?: McpEffectiveInputs;
 }
 
 interface Registration {
@@ -58,6 +59,31 @@ function product(row: Registration, registry?: Map<string, readonly string[]>): 
 }
 
 const BLOCK_SIZE = 80;
+const registrationFields = sql`i."appId", i.scopes, i.tools, i."mcpGrant",
+      c."clientId", c.name, c.scopes as "registeredScopes", c.metadata`;
+
+/** Only on interactive edits. Reuse the directory parser and bind both
+ * raw rows for the save. Neither raw registration nor its fingerprint
+ * goes to the browser. No extra work on normal MCP requests. */
+export async function inputRegistration(store: Sql, org: string, app: { id: string; name: string; binding: string }) {
+  const match = sql`i."organizationId" = ${org} and i.status = ${INSTALLATION_STATUS.active}
+    and i."mcpGrant" is not null and i."appId" = ${app.id}`;
+  const { rows } = await sql<Registration & { installation: string; registration: string }>`
+    select ${registrationFields}, i.id as installation, c.id as registration
+    from "appInstallation" i ${registrationJoin} where ${match}`.execute(store);
+  const r = rows[0];
+  if (rows.length !== 1 || !r?.installation || !r.registration) return;
+  const current = product(r);
+  if (!current || current.name !== app.name || await mcpBinding(current) !== app.binding) return;
+  return {
+    pin: await mcpDigest(r),
+    check: sql`exists (select 1 from "appInstallation" i ${registrationJoin}
+      where ${match} and i.id = ${r.installation} and c.id = ${r.registration}
+        and i.scopes is ${r.scopes} and i.tools is ${r.tools} and i."mcpGrant" is ${r.mcpGrant}
+        and c."clientId" is ${r.clientId} and c.name is ${r.name}
+        and c.scopes is ${r.registeredScopes} and c.metadata is ${r.metadata})`,
+  };
+}
 
 interface Reach {
   scopes: readonly string[];
@@ -95,8 +121,7 @@ async function productBlock(
   if (!Number.isInteger(limit) || limit < 1 || limit > BLOCK_SIZE || (ids && ids.length > limit)) throw new Error("Invalid MCP directory block");
   if (ids && !ids.length) return { products: [], next: undefined };
   const { rows } = await sql<Registration>`
-    select i."appId", i.scopes, i.tools, i."mcpGrant",
-      c."clientId", c.name, c.scopes as "registeredScopes", c.metadata
+    select ${registrationFields}
     from "appInstallation" i
     ${registrationJoin}
     where i."organizationId" = ${org} and i.status = ${INSTALLATION_STATUS.active} and i."mcpGrant" is not null
@@ -171,9 +196,12 @@ export async function permitted(products: InstalledProduct[], subject: Pick<Subj
  * A sparse page scans forward past ineligible apps without revealing their
  * ids. One extra visible app is sufficient to establish a continuation.
  * Real authorization is recomputed on every page and again at exchange. */
-export async function mcpCatalogPage(db: Sql, subject: Subject, access: McpAccess, after?: string) {
+export async function mcpCatalogPage(db: Sql, subject: Subject, access: McpAccess, after?: string, privateInputs = false) {
   const page = await catalogWindow(db, subject.org.id, access.candidates, after, MCP_CATALOG_PAGE_SIZE,
-    products => permitted(products, subject, access), { reach: { scopes: subject.scopes, agent: subject.kind === "agent" } });
+    async products => {
+      const entries = await permitted(products, subject, access);
+      return privateInputs ? entries : entries.filter(app => !app.inputLimits);
+    }, { reach: { scopes: subject.scopes, agent: subject.kind === "agent" } });
   return access.expired ? { apps: [], next: undefined } : page;
 }
 

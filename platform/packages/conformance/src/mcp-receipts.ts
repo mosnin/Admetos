@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  MCP_SELECTION_FORMAT, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection,
+  MCP_SELECTION_FORMAT, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection, mcpInputRuleCount,
   mcpBoundaryApplies, mcpBoundaryBytes, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES,
   MCP_FIXED_INPUT_BYTES, mcpFixedReadInputs, mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
 } from "@admetos/contracts";
@@ -53,6 +53,7 @@ function counts(b: McpBoundary) {
   const apps = b.mode === "custom" ? b.apps : [];
   return {
     mode: b.mode,
+    ...(b.inputLimits && { inputRules: mcpInputRuleCount(b.inputLimits), limitedProducts: b.inputLimits.length }),
     ...(b.changeApproval && { changeApproval: b.changeApproval }),
     ...(b.requireChangeReview && { requireChangeReview: true as const }),
     ...(b.safety ? { safety: b.safety, savedGraphReads: mcpGraphSelection({ ...b, safety: undefined }).length } : {}),

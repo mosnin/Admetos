@@ -381,6 +381,12 @@ Persist the operation key securely before submission. Put `untrustedInput` and `
 
 An expired or declined preview alone submits nothing. These methods never follow response links, retry an RPC, accept credential output or choose a different tool. See the [decision record](../../docs/adr/0182-mcp-client-changes.md) for the evidence boundary.
 
+### Restricted change inputs
+
+When `review.check.restrictedInputs` is present, the trusted host must supply each named field explicitly. The SDK checks scalar shape locally. The opaque preview does not decide whether the actual value is allowed. Show the exact proposed values to the authorized user and submit the reviewed object unchanged. Stop on refusal. Never enumerate other destinations, split charges to fit a cap or silently switch credentials.
+
+A signed product permit may contain `inputs`. Use the SDK authorization checks before dispatch. They bind the declared arguments in order to the actual request. The private issuer-side choice indices and approval witness must stay out of product claims. See [the gateway contract](../../docs/specs/mcp-gateway.md#restricted-change-inputs).
+
 ### Resume a private hold
 
 Use this extension when the original trusted host should be the only place a held proposal can be resumed. Add `requireApprovalCheck: true` next to `change` when calling `reviewChange`. Require `review.check.requiresApprovalCheck`. The option affects a hold only. A permitted immediate change may execute on submission. Keep the original proposal available for display in a trusted view until the workflow ends.

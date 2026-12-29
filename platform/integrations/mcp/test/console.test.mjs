@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 949);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 988);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -139,7 +139,10 @@ test("operator page embeds the real inventory and decisions with a locked-down c
 function pausedWithApproval(buffer) {
   const json = buffer.toString().replace('"readGrantLimit":3', '"safety":"paused"').replace('"graph":false',
     '"changeApproval":{"changes":{"admins":0,"people":2},"irreversible":{"admins":1,"people":3}},"graph":false');
-  return Buffer.from(json);
+  const limits = [{ app: "private-app", binding: "sha256:" + "a".repeat(64), rules: [
+    { allow: ["hidden.example"], name: "recipient", tool: "private_tool", type: "domain" },
+  ] }];
+  return Buffer.from(json.replace('"graph":false', '"graph":false,"inputLimits":' + JSON.stringify(limits)));
 }
 
 async function compareReceipts(page, view) {
@@ -191,6 +194,9 @@ async function compareReceipts(page, view) {
   const limited = await page.textContent("#comparison-details");
   assert.match(limited, /Safety limit · paused → paused/);
   assert.match(limited, /Irreversible actions · 3 people including 1 admin → no added minimum/);
+  assert.match(limited, /Change input limits · 1 → 0/);
+  assert.match(limited, /may allow new input values/);
+  assert.doesNotMatch(limited, /hidden\.example/);
   assert.match(limited, /Change preview · required → no extra requirement here/);
   assert.match(limited, /The later revision relaxes the safety limit/);
   assert.match(limited, /Saved choices beneath the safety limit differ/);
@@ -920,6 +926,8 @@ test("a single private receipt can be checked against the audit and a separate g
     assert.match(await page.textContent("#check-saved-details"), /A pause blocks new product and graph access/);
     assert.match(await page.textContent("#check-saved-details"), /Changes require a matching preview/);
     assert.match(await page.textContent("#check-saved-details"), /3 people including 1 admin/);
+    assert.match(await page.textContent("#check-saved-details"), /Change input limits1/);
+    assert.doesNotMatch(await page.textContent("#check-saved-details"), /hidden\.example|private-app|private_tool/);
     await page.setInputFiles("#saved-receipt", input);
     await page.fill("#saved-digest", fingerprint);
     await page.selectOption("#check-kind", "key");

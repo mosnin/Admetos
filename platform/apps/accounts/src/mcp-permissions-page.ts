@@ -2,6 +2,8 @@ import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { limitsUrl } from "./mcp-effective-page.js";
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
 import { approvalLabel } from "./mcp-approval-labels.js";
+import { mcpInputRuleCount } from "@admetos/contracts";
+import { inputsUrl } from "./mcp-inputs-page.js";
 import { safetyName, safetyUrl } from "./mcp-safety-page.js";
 import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
@@ -206,12 +208,18 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${profile}${registry}${identity}
       ${e.parentSafety ? callout("A higher level has a safety limit · " + safetyName(e.parentSafety), "warn") : ""}
       ${e.parentApproval ? callout("Higher level approvals · " + approvalLabel(e.parentApproval), "warn") : ""}
+      ${e.parentInputs ? callout("Higher levels restrict inputs for some changes. The smallest maximum and shared choices apply.") : ""}
       ${e.parentReview ? callout("A higher level requires a matching preview for changes.", "warn") : ""}
       ${e.option.fixedRead ? "" : `<p>Safety limit · <strong>${safetyName(e.selected.boundary.safety)}</strong></p>
         <p>${approvalLabel(e.selected.boundary.changeApproval)}</p>
-        <p>Changes · ${e.selected.boundary.requireChangeReview || e.selected.boundary.changeApproval ? "Matching preview required" : "No extra requirement here"}</p>
+        <p>Changes · ${e.selected.boundary.requireChangeReview || e.selected.boundary.changeApproval ? "Matching preview required" :
+          e.selected.boundary.inputLimits ? "Matching preview required in apps with input limits" : "No extra requirement here"}</p>
         <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value))}">Pause or limit access</a>
-        <p>Keep the selection on every page. Only the separate safety review can lift a limit.</p>`}
+        <p>Keep the selection on every page. Only the separate safety review can lift a safety limit.</p>
+        <p>Change input limits · ${mcpInputRuleCount(e.selected.boundary.inputLimits)} saved here</p>
+        <div class="ui-form-row"><a class="ui-btn rounded-control" href="${esc(inputsUrl(e.org.slug, e.option.value))}">Limit change inputs</a>
+          ${e.selected.boundary.inputLimits ? `<a href="${esc(inputsUrl(e.org.slug, e.option.value, { saved: "1" }))}">Review saved limits</a>` : ""}
+        </div><p>Set per-call maximums or allowed values for supported fields, including research costs.</p>`}
       ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
         e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
       ${e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}

@@ -43,6 +43,7 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
     id: "current", label: "Current limit", note: "Revision " + revision,
     bodyHtml: `<div class="ui-pad"><h2>${safetyName(boundary.safety)}</h2>
     <p>Changes · ${reviewName(boundary.changeApproval ? true : boundary.requireChangeReview)}</p>
+    ${boundary.inputLimits ? callout("Input limits also require a matching preview in affected apps. A safety edit keeps these limits.") : ""}
     <p>${approvalLabel(boundary.changeApproval)}${boundary.changeApproval ? ". Approval also requires a matching preview." : ""}</p>
     <p>${esc(configured)}</p><p>Keep all saved choices, including those on other pages. A change applies to new access checks until you change it again. Already signed requests can finish.</p>
     <p>Other limits, deadlines, grants and record permissions still apply. Neither read option permits paid scopes, credentials or older products without explicit tool permissions. Reads can disclose private information.</p></div>`,

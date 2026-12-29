@@ -326,6 +326,18 @@ SQL adapters and storage types are available from `@admetos/sdk/mcp-commands`. O
 
 Before approval run [both command checks](../../packages/conformance/README.md#add-a-durable-command-store) against a disposable primary using the actual production adapter and driver options. Include the report and [native test results](../testing/mcp.md#product-command-stores) in the review. A custom adapter must meet the same contract. See [ADR 0139](../adr/0139-mcp-command-stores.md).
 
+### Declare inputs that users can limit
+
+For a permissioned change, declare the argument as a named, typed policy fact. One field needs one name and one direct argument. The eligible types are `amount`, `count`, `domain` and `enum`. Keep argument names simple ASCII identifiers up to 64 characters. Supply the actual enum vocabulary. Use a stable integer unit and document it in the schema. For example, Research uses the following fact on paid changes.
+
+```json
+{ "name": "maxCostMicros", "type": "amount", "argument": "maxCostMicros" }
+```
+
+The [Accounts editor](mcp-permissions.md#limit-change-inputs) derives its choices from the permissioned installation. Do not add a new product-specific authorization branch. A limit makes that argument mandatory even when the original tool has a default. Legacy tools, credentials, reads, identifiers, URNs, free text, arrays and ambiguous mappings are ineligible. Add a contract revision before exposing any new semantics.
+
+The product owns the business invariant. For example, verify the billed amount against the explicit ceiling before reserving funds. Compare a declared recipient or count with the stored review at commit. Never rely on a caller’s claim about the object. The [SDK grant check](../../packages/sdk/src/mcp-authorization.ts) verifies the input projection and exact call body. Product tests must also show that stale objects, missing data and unauthorized state transitions cannot produce side effects. Show the explicit fields and refusal behavior in your skill and add coverage to the [eligibility and product test](../../e2e/test/mcp-input-limits.test.ts).
+
 ## 5. Produce an authority diff
 
 ```sh

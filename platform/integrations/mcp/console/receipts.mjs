@@ -102,6 +102,10 @@ function startSingle({ byId, element, fill }) {
       add("Ordinary writes", minimum(result.changeApproval.changes));
       add("Irreversible actions", minimum(result.changeApproval.irreversible));
     }
+    if (result.inputRules) {
+      add("Change input limits", result.inputRules);
+      add("Apps with limits", result.limitedProducts);
+    }
     if (result.safety) {
       add("Safety limit", result.safety);
       add("Graph reads without this limit", result.savedGraphReads);
@@ -122,6 +126,8 @@ function startSingle({ byId, element, fill }) {
       "Changes require a matching preview. Other settings and policy can raise the approval requirements. A saved setting cannot confirm who approved an action.", "warning"));
     else if (result.requireChangeReview) details.append(element("p",
       "Changes require a matching preview. An agent can request its own preview. Check human approval policy separately.", "warning"));
+    if (result.inputRules) details.append(element("p",
+      "Each affected app requires a preview for all changes. This report omits the values and app names.", "warning"));
     if (result.safety) details.append(element("p", result.safety === "paused" ?
       "A pause blocks new product and graph access. The counts describe saved choices." :
       "Only qualifying product reads can pass this setting. Saved choices can include other actions.", "warning"));
@@ -194,7 +200,7 @@ export function startReceiptReview({ byId, element, fill }) {
   window.addEventListener("pagehide", clear);
   window.addEventListener("hashchange", clear);
 
-  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying }) {
+  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs }) {
     status.dataset.result = "verified";
     fill("comparison-status", "Both files match the supplied fingerprints. " + headings[relation]);
     const rows = element("dl");
@@ -218,6 +224,13 @@ export function startReceiptReview({ byId, element, fill }) {
       if (before.requireChangeReview || after.requireChangeReview || before.changeApproval || after.changeApproval) {
         const route = record => record.requireChangeReview || record.changeApproval ? "required" : "no extra requirement here";
         details.append(element("p", "Change preview · " + route(before) + " → " + route(after)));
+      }
+      if (changeInputs) {
+        details.append(element("p", "Change input limits · " + (before.inputRules ?? 0) + " → " + (after.inputRules ?? 0)));
+        if (changeInputs.mayExpand) details.append(element("p",
+          "The later revision may allow new input values or a different app version, even after a pause.", "warning"));
+        if (changeInputs.mayReduce) details.append(element("p",
+          "Some values or app versions may become unavailable."));
       }
       if (underlying.relaxesSafety) details.append(element("p", "The later revision relaxes the safety limit.", "warning"));
       details.append(element("p", underlying.identical ? "Saved choices beneath the safety limit are identical." :

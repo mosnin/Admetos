@@ -128,9 +128,9 @@
       },
       "guide": {
         "mode": "table",
-        "size": 4538,
-        "digest": "sha256:ba9a6ce9fbb91d0aef31a69bc6f9bfec4382c8c595cd0ec642f2f6227df0fa8c",
-        "reviewId": "sha256:9525d593e55737fbf7682aa0745a7f04a5040c47f049530f3725ff9069863ff9"
+        "size": 4835,
+        "digest": "sha256:b83602768ceb89737c1691e823bc9dd9678942c89eaec4130deb05b961a16746",
+        "reviewId": "sha256:3e55654eec87f184811bc2ac03263f460d627a508c41b4c6005a8befb51681dd"
       }
     },
     {
@@ -633,9 +633,9 @@
       },
       "guide": {
         "mode": "table",
-        "size": 3617,
-        "digest": "sha256:80665f781d463f2742aa654a1529d2a2b3568228c82e218904af1ad5028a910c",
-        "reviewId": "sha256:5651396ebc1152c40d58c579066f09f1db823357eff89ed4d86758586f77929c"
+        "size": 3914,
+        "digest": "sha256:071ef5d82fefb434581f55d51f5b29bb2d11db7f0a284fd65c788e9d5badb228",
+        "reviewId": "sha256:529728daa51df43b667c6e1640ca0591f9de8990951156390092c57dffa836d2"
       }
     }
   ]

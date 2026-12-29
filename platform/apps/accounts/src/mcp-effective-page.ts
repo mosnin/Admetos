@@ -43,6 +43,7 @@ function limits(state: ConnectionLimits) {
     bodyHtml: rows(state.summaries.map(s => {
       const expired = s.end !== undefined && s.end <= state.now;
       const detail = [s.revision ? "Revision " + s.revision : "No saved restriction"];
+      if (s.hasInputLimits) detail.push("Change input limits apply");
       if (s.individual) detail.push("Requires individual selection");
       if (s.safety) detail.push("Safety limit · " + safetyName(s.safety));
       if (s.changeApproval) detail.push(approvalLabel(s.changeApproval));
@@ -74,7 +75,8 @@ function products(state: ConnectionLimits) {
       if (t.areas?.length) meta.push(esc(t.areas.join(" · ")));
       const minimum = mcpApprovalFor(state.changeApproval, t);
       if (minimum) meta.push("At least " + approvalCount(minimum));
-      if (state.requireChangeReview && t.effect !== "read") meta.push("Submit with admetos_change after a matching preview");
+      if (t.restrictedInputs) meta.push("Restricted inputs · " + t.restrictedInputs.map(f => esc(f.argument) + " (" + f.type + ")").join(", "));
+      if (app.requireChangeReview && t.effect !== "read") meta.push("Submit with admetos_change after a matching preview");
       else if (native && native !== title) meta.push("Native name · " + esc(native));
       return row({ title, metaHtml: meta, valueHtml: stateWord(t.effect, t.effect === "read" ? "neutral" : "warn") });
     }).join("");

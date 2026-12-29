@@ -470,6 +470,28 @@ The reply follows the existing action format. For an accepted envelope, `result.
 
 **Trusted host.** Prefer the [private SDK workflow](../../packages/sdk/README.md#review-one-private-change) for a host that can keep a local object during human review. It sends a fresh commitment, holds back the exact fields, and consumes the review once. A managed OAuth session can refresh between stages. The user can dismiss a proposal without sending it. Follow [the outcome rules](../adr/0182-mcp-client-changes.md) before interpreting any product result.
 
+### Restricted change inputs
+
+[Input limits](mcp-permissions.md#limit-change-inputs) force preview-only changes across an affected product. The ordinary catalog can still contain its eligible reads. The review path for a limited tool exposes field hints on search results, descriptions and change checks. For example, a Candor submission can carry this fragment.
+
+```json
+{
+  "requiresChangeReview": true,
+  "restrictedInputs": [
+    { "argument": "itemCount", "type": "count" },
+    { "argument": "recipientDomain", "type": "domain" }
+  ]
+}
+```
+
+An omitted hint says nothing about other policy requirements. Explicit integer fields must be nonnegative and safe in JavaScript. String choices are exact. A domain must already be a lowercase domain. Each input is an own field on the top-level arguments object. The gateway never derives it from text, a recipient list or a URL. Missing and disallowed values receive the same refusal. Do not probe values or try another tool after a refusal.
+
+The private SDK flow commits to the proposal first and checks the returned shape locally. Actual permission is checked when the gateway receives the arguments. An explicit preview also checks the values before returning a condition. Submission and resumption require the current matching preview and rules. Policy, cost, independent votes, idempotency and the product’s own checks still apply.
+
+The private Accounts binding supplies the effective `inputLimits` for visible tools in canonical tool and fact order. Public directory requests omit entries that would expose those rules. The gateway binds the effective projection in the preview, listing identity and exchange authority. On a restricted change it includes `selection` with one safe integer per rule. This is the actual value for amount and count or the zero-based ordinal in the effective sorted choices for domain and enum. The issuer verifies the exact private serialization, recomputes the live grant and reconstructs the permitted projection independently. It validates an approval witness separately when required.
+
+The issued ticket carries only `inputs.fields` and `inputs.digest` in addition to the ordinary product grant. The digest covers the version tag `admetos.mcp-change-inputs/v1`, existing request digest, ordered argument names and the selected scalar values. The SDK validates the exact call, receipt, definition and field projection before dispatch. A product must never accept `selection` or private approval evidence as a signed claim. See [D950–D970](../adr/0192-mcp-input-limits.md) and [rollout](../runbooks/mcp.md#change-input-rollout).
+
 ### Private approval checks
 
 A trusted host can require a second comparison if its change is held. This does not request a vote or authorize a change. If immediate execution is possible, confirm that intent **before** submitting. To require people to approve a class of actions, also set [approval minimums](mcp-permissions.md#independent-approvals).

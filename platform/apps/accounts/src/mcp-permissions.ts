@@ -1,4 +1,4 @@
-import { MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, type McpAccess, type Scope } from "@admetos/contracts";
+import { currentMcpProduct, mcpLimitFact, MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, type McpAccess, type Scope } from "@admetos/contracts";
 import { ACCESS_KEY_PRESETS } from "./access-keys.js";
 import { permissionConnections, permissionTeams, type ConnectionFilter } from "./mcp-connections.js";
 import type { Sql } from "./limits.js";
@@ -21,7 +21,7 @@ export async function permissionContext(db: Db, store: Sql, userId: string, slug
   return { workspaces, org, admin, directory };
 }
 
-export async function permissionEditor(db: Db, store: Sql, userId: string, slug?: string, choice = "me", after?: string, only?: string, filter: ConnectionFilter = {}) {
+export async function permissionEditor(db: Db, store: Sql, userId: string, slug?: string, choice = "me", after?: string, only?: string, filter: ConnectionFilter = {}, inputsOnly = false) {
   if ((after && only) || (after && !Slug.safeParse(after).success) || (only && !Slug.safeParse(only).success)) return null;
   const context = await permissionContext(db, store, userId, slug, choice, filter);
   if (!context) return null;
@@ -39,7 +39,7 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
   // For a member the first parent is the workspace, followed by their teams.
   const teamLimits = teams.filter((_, index) => {
     const { boundary } = rows[index + 1]!;
-    return boundary.mode !== "inherit" || boundary.safety || boundary.requireChangeReview || boundary.changeApproval || boundary.requireSelection || boundary.expiresAt !== undefined;
+    return boundary.mode !== "inherit" || boundary.safety || boundary.requireChangeReview || boundary.changeApproval || boundary.inputLimits || boundary.requireSelection || boundary.expiresAt !== undefined;
   });
   const clientRules = (target.kind === "workspace" ? selected : rows[0])?.boundary.clients;
   const deniedClient = !!clientRules && !!option.via && !mcpClientAllowed(clientRules, option.via);
@@ -56,16 +56,21 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
         target.kind === "team" ? "people" : "person";
       const visible = await parent.apply(app, held, kind, org.role);
       if (!visible) return null;
+      if (inputsOnly && (!currentMcpProduct(app) ||
+          !visible.tools.some(t => t.facts?.some(f => !!mcpLimitFact(t, f.name))))) return null;
       // Keep the full product for the binding, but never reveal tools or
       // scopes removed by a parent. Preview uses the authorization evaluator.
       const project = (access: McpAccess) => access.apply(app, visible.scopes, kind, org.role);
-      return { id: app.id, name: app.name, protocolVersion: app.protocolVersion, binding: await mcpBinding(app), scopes: visible.scopes, tools: visible.tools, project };
+      return {
+        id: app.id, name: app.name, protocolVersion: app.protocolVersion, binding: await mcpBinding(app),
+        ...(inputsOnly && { endpoint: app.mcp }), scopes: visible.scopes, tools: visible.tools, project,
+      };
     }));
     return available.filter(a => a !== null);
   }, { maxTools: 1000, reach: { scopes: scopeCeiling, agent: target.kind === "agent" } });
   return {
     workspaces, org, admin, deniedClient, clientRules, ...directory, selected, apps, after, next, only, inherited: parent.restricted,
-    teamLimits, parentSafety: parent.safety, parentReview: parent.requireChangeReview, parentApproval: parent.changeApproval,
+    teamLimits, parentInputs: rows.some(r => !!r.boundary.inputLimits), parentSafety: parent.safety, parentReview: parent.requireChangeReview, parentApproval: parent.changeApproval,
     managesEnrollment, keyRequiresSelection, parentRequiresSelection, parentExpiresAt: parent.expiresAt,
     graphTools: scopeCeiling.includes("events:read") ? parent.graphTools : [],
   };
@@ -108,6 +113,7 @@ export function parseSelection(editor: PermissionEditor, data: URLSearchParams):
   return {
     ...timed, ...(required ? { requireSelection: true } : {}),
     ...(prior.safety ? { safety: prior.safety } : {}),
+    ...(prior.inputLimits && { inputLimits: prior.inputLimits }),
     ...(prior.changeApproval && { changeApproval: prior.changeApproval }),
     ...(prior.requireChangeReview && { requireChangeReview: true }),
     ...(prior.clients ? { clients: prior.clients } : {}),

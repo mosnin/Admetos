@@ -482,3 +482,22 @@ it("checks the deadline again after waiting for a proof, before the final POST",
     expect(w.resumes()).toBe(0);
   } finally { clock.mockRestore(); }
 });
+
+it("checks private field hints locally before releasing any change inputs", async () => {
+  const valid = [{ argument: "title", type: "enum" }];
+  const change = { ...draft(), arguments: { ...draft().arguments, title: "private" } };
+  const w = fixture({ inspect: info => { info.restrictedInputs = valid; } });
+  const report = await w.api.reviewChange({ ...source(), change });
+  expect(report.check.restrictedInputs).toEqual(valid);
+  expect(Object.isFrozen(report.check.restrictedInputs?.[0])).toBe(true);
+  expect(JSON.stringify(w.seen)).not.toContain('"private"');
+  for (const restrictedInputs of [
+    valid, [], [...valid, ...valid], [{ ...valid[0], allow: ["secret"] }], [{ argument: "missing", type: "enum" }],
+    [{ argument: "rows", type: "count" }], [{ argument: "title", type: "amount" }],
+  ]) {
+    const refused = fixture({ inspect: info => { info.restrictedInputs = restrictedInputs; } });
+    await expect(refused.run()).rejects.toThrow();
+    expect(refused.seen.map(c => c.name)).toEqual(["admetos_describe"]);
+    expect(JSON.stringify(refused.seen)).not.toContain("Project Alpha");
+  }
+});

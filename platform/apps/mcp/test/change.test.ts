@@ -1024,3 +1024,93 @@ it("distinguishes pending, unconfirmed, interrupted and terminal holds without e
     expect(w.calls).toHaveLength(0);
   }
 });
+
+const limitedPayload = { arguments: { title: "internal" } };
+const limitedFields = [{ argument: "title", type: "enum" }];
+function limit(w: Awaited<ReturnType<typeof fixture>>, allow = ["internal"]) {
+  enforce(w.app);
+  w.declared.facts = [{ name: "tier", argument: "title", type: "enum", values: ["confidential", "internal", "open"] }];
+  w.app.inputLimits = [{ tool: w.declared.name, type: "enum", name: "tier", allow }];
+}
+
+it("exposes field names alone, keys caches by restrictions and requires the exact reviewed grant", async () => {
+  const w = await fixture();
+  const client = createGatewayClient({
+    url: origin + "/team/all", client: { name: "test", version: "1" },
+    fetch: (url, init) => w.gateway.fetch(new Request(url, init)),
+  });
+  const search = async (includeSchemas: boolean) =>
+    (await client.search({ query: "save", token: "fixture", signal: AbortSignal.timeout(5000), includeSchemas })).hits;
+  expect((await search(true))[0]).not.toHaveProperty("restrictedInputs");
+  limit(w, ["confidential", "internal"]);
+  const before = await w.preview(limitedPayload);
+  const descriptor = (await w.rpc({ name }, "admetos_describe")).structuredContent;
+  for (const result of [before, descriptor, (await search(true))[0], (await search(false))[0]]) {
+    expect(result).toMatchObject({ name, restrictedInputs: limitedFields });
+    expect(JSON.stringify(result)).not.toContain("confidential");
+  }
+  expect((await w.rpc({ ...base, ...limitedPayload }, "admetos_call")).isError).toBe(true);
+  limit(w, ["internal"]);
+  expect((await w.rpc({ ...base, ...limitedPayload, ifChangeMatches: before.ifChangeMatches })).isError).toBe(true);
+  expect(w.calls.length + w.approvals.opened.length + w.policy.requests.length).toBe(0);
+  const check = await w.preview(limitedPayload);
+  const result = await w.rpc({ ...base, ...limitedPayload, ifChangeMatches: check.ifChangeMatches });
+  expect(result.content[0]?.text).toBe("Saved");
+  expect(w.calls).toHaveLength(1);
+  expect(w.permits.filter(p => p.purpose === "call")).toMatchObject([
+    { inputs: { fields: ["title"], digest: expect.stringMatching(/^sha256:/) }, selection: [0] },
+  ]);
+  expect(JSON.stringify([w.logs, w.permits])).not.toMatch(/confidential|internal/);
+});
+
+it("denies missing, mistyped and out-of-list fields before operations, policy, listing or change exchange", async () => {
+  const w = await fixture();
+  limit(w);
+  for (const fields of [{}, { title: "open" }, { title: ["internal"] }, { title: "INTERNAL" }, { title: null }]) {
+    const change = { arguments: fields };
+    const start = w.live.discovery;
+    expect((await w.rpc({ ...base, previewChange: change }, "admetos_describe")).isError).toBe(true);
+    expect(w.live.discovery).toBe(start);
+    const preview = await w.preview({ commitment: await mcpChangeCommitment(change, nonce) });
+    expect(preview.restrictedInputs).toEqual(limitedFields);
+    const listings = w.live.discovery;
+    const result = await w.rpc({ ...base, ...change, privateNonce: nonce, ifChangeMatches: preview.ifChangeMatches });
+    expect(result.isError).toBe(true);
+    expect(result.content[0]!.text).toContain("restricts change inputs");
+    expect(result.content[0]!.text).not.toContain("internal");
+    expect(w.live.discovery).toBe(listings);
+  }
+  expect(w.calls.length + w.policy.requests.length + w.approvals.opened.length).toBe(0);
+  expect(w.permits.every(p => p.purpose === "list")).toBe(true);
+  const after = await w.preview(limitedPayload);
+  expect((await w.rpc({ ...base, ...limitedPayload, ifChangeMatches: after.ifChangeMatches })).isError).not.toBe(true);
+  expect(w.calls).toHaveLength(1);
+});
+
+it("combines the live approval witness and input selection, refusing an edited limit even when the value still fits", async () => {
+  for (const edit of ["deny", "remove", "tighten", "none"]) {
+    const w = await withMinimum();
+    limit(w, ["confidential", "internal"]);
+    const preview = await w.preview(limitedPayload);
+    const reply = await w.rpc({ ...base, ...limitedPayload, ifChangeMatches: preview.ifChangeMatches });
+    const id = PendingApproval.parse(reply.structuredContent).approval!.id;
+    for (const [i, role] of ["member", "admin"].entries()) {
+      w.approvals.vote(id, { principal: { kind: "person", id: "usr_other00" + i, role }, decision: "approve",
+        at: new Date(w.live.now).toISOString() });
+    }
+    if (edit === "deny") limit(w, ["confidential"]);
+    if (edit === "remove") delete w.app.inputLimits;
+    if (edit === "tighten") limit(w);
+    const follow = () => w.rpc({ id, mode: "execute" }, "admetos_approval");
+    await Promise.all([follow(), follow()]);
+    const issued = w.permits.filter(p => p.purpose === "call");
+    if (edit === "none") {
+      expect(w.calls).toHaveLength(1);
+      expect(issued).toMatchObject([{ inputs: { fields: ["title"] }, selection: [1], approval: { admins: 1 } }]);
+      expect(JSON.stringify(w.requests)).not.toContain("confidential");
+    } else {
+      expect(w.calls, edit).toHaveLength(0);
+      expect(issued, edit).toHaveLength(0);
+    }
+  }
+});

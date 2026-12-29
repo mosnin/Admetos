@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 import {
   IDEMPOTENCY_META, MCP_DEFINITION_META, MCP_STATELESS_VERSION, MCP_TOOL_SCOPES_META, RECEIPT_ID_HEADER,
-  mcpDefinitionDigest, mcpDigest, mcpPermit, type ToolPolicyDeclaration,
+  mcpCallDigest, mcpDefinitionDigest, mcpDigest, mcpInputGuard, mcpIssuedPermit, mcpLimitedChangePermit,
+  mcpPermit, type McpToolLimit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
+import { checkMcpPermit } from "../src/mcp-authorization.js";
 import { statelessParams } from "../src/mcp-wire.js";
 import { productAdapter, rememberPermit } from "../src/mcp-context.js";
 
@@ -64,3 +66,45 @@ it.runIf(process.env.MCP_CHANGE_PORT_AUDIT === "1")("checks every assignment of 
     cases: outcomes.length, reserved, executed, listing, digest: await mcpDigest(outcomes.join("")),
   }));
 }, 60_000);
+
+it("checks the issuer's signed projection against the actual body even with a matching request digest", async () => {
+  const name = "note.save", receipt = "pdr_test", url = "https://notes.example.org/mcp";
+  const tool: ToolPolicyDeclaration = { name, effect: "write", output: "untrusted",
+    access: { scopes: ["context:write"], principals: ["person"] },
+    facts: [{ name: "cost", type: "amount", argument: "micros" }, { name: "recipient", type: "domain", argument: "domain" }] };
+  const limits: McpToolLimit[] = [{ tool: name, name: "cost", type: "amount", max: 2 },
+    { tool: name, name: "recipient", type: "domain", allow: ["a.example", "b.example"] }];
+  const definition = await mcpDigest("definition");
+  const args = { domain: "b.example", micros: 1, title: "test" };
+  const body = (args: object) => statelessParams({ name, arguments: args,
+    _meta: { [IDEMPOTENCY_META]: "review-1", [MCP_DEFINITION_META]: definition } });
+  const permit = mcpIssuedPermit(await mcpLimitedChangePermit({
+    id: "notes", scopes: ["context:write"], tools: [tool], mcp: url,
+    protocolVersion: MCP_STATELESS_VERSION, requireChangeReview: true, inputLimits: limits,
+  }, { params: body(args), receipt, definition }));
+  if (permit.purpose !== "call" || !permit.inputs) throw Error("Missing permit");
+  const wire = (args: object) => JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: body(args) });
+  const request = (raw: string) => new Request(url, { method: "POST", body: raw, headers: {
+    "content-type": "application/json", "mcp-protocol-version": MCP_STATELESS_VERSION,
+    "mcp-name": name, "mcp-method": "tools/call", [RECEIPT_ID_HEADER]: receipt,
+  } });
+  const req = request(wire(args));
+  expect(await checkMcpPermit(permit, req)).toEqual(permit);
+  expect(await req.json()).toMatchObject({ params: { arguments: args } });
+  for (const raw of [wire({ ...args, title: "other" }), wire(args).replace('"micros":1', '"micros":9,"micros":1'),
+    wire(args).replace('"micros":1', '"micros":1.0000000000000001')]) {
+    await expect(checkMcpPermit(permit, request(raw))).rejects.toThrow();
+  }
+  for (const input of [args, { ...args, domain: "x.example" }, { ...args, micros: 100 }, { ...args, micros: "1" },
+    { ...args, domain: ["a.example"] }, { micros: 1 }, {}]) {
+    const digest = await mcpCallDigest(body(input), receipt);
+    for (const choice of [[1, 0], [0, 1], [1, 1]]) {
+      const inputs = await mcpInputGuard(tool, limits, digest, choice);
+      if (!inputs) throw Error("Missing restriction");
+      const claim = { ...permit, inputs, request: digest };
+      const actual = checkMcpPermit(claim, request(wire(input)));
+      if (input === args && choice[0] === 1 && choice[1] === 1) await expect(actual).resolves.toEqual(permit);
+      else await expect(actual).rejects.toThrow();
+    }
+  }
+});

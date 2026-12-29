@@ -9,9 +9,10 @@
  * with them. No result set, query text or authority is cached.
  */
 
-import type { McpChangeApproval, ToolPolicyDeclaration } from "@admetos/contracts";
+import type { McpChangeApproval, McpInputFields, ToolPolicyDeclaration } from "@admetos/contracts";
 
 export interface IndexedTool {
+  restrictedInputs?: McpInputFields;
   declaration?: ToolPolicyDeclaration;
   /** The federated name, `<app>_<tool>`. */
   name: string;

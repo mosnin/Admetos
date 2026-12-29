@@ -17,7 +17,7 @@ pnpm exec wrangler d1 migrations list "$DATABASE" --remote
 
 Deploy compatible code against the upgraded schema. Preserve permission, approval, business, audit and command records during code rollback. Reverting to software that ignores active permission restrictions or reservations is unsafe. If a data restore is necessary, pause affected writes and reconcile changes since the restore point before reopening.
 
-## 1. Accounts (D1) through `0033`
+## 1. Accounts (D1) through `0034`
 
 The original production evidence was at `0013`. Check the current ledger in `platform/apps/accounts`. Later files include the following.
 
@@ -59,7 +59,9 @@ The original production evidence was at `0013`. Check the current ledger in `pla
 
 - `0033_mcp_change_approval` follows 0032. Apply before the [independent approval rollout](mcp.md#independent-approval-rollout). It adds the verified membership view used by safety edits and witnessed exchanges and revises both permission audit triggers. No boundary values are backfilled.
 
-After applying, verify `mcpSafetySession`, `mcpSafetyMember`, `mcpApprovalMember`, `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
+- `0034_mcp_input_limits` follows 0033. It adds `mcpBoundary.inputRevision` with default zero and replaces the two audit triggers. Keep the previous restrictions, membership views and receipt machinery. Complete the [change input rollout](mcp.md#change-input-rollout) before allowing the first input restriction.
+
+After applying, verify `mcpSafetySession`, `mcpSafetyMember`, `mcpApprovalMember`, `oauthConsent.mcpRevision`, `oauthConsent.mcpBound`, `mcpOAuthGrant`, `mcpBoundary.receipt`, `mcpBoundary.inputRevision`, `auditLog_mcp_settings`, `mcpAccessKey_last_use`, `mcpAccessKey.requiresSelection`, `mcpAccessKey_selection`, `mcpAccessKey_fixed_selection`, `mcpBoundary_key_inheritance`, `mcpBoundary`, its four audit triggers, `oauthClient.mcpRevision` and its update trigger, the `mcpGrant` column and both indexes (`oauthClient_softwareId_applicationType_idx` and `appInstallation_org_status_app_idx`). Existing installations have no approved MCP destination until an administrator reviews them in Accounts. Keep these grants and denials during rollback. Do not delete `mcpAccessKey` or edit the migration ledger by hand.
 
 ## 2. Messaging (D1) through `0009`
 

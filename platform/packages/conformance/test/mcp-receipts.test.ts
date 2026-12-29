@@ -411,6 +411,9 @@ it("fails the release gate on hidden expansion or a weaker safety limit even for
       [{ ...empty, requireChangeReview: true }, empty, true],
       [{ ...current, requireChangeReview: true }, current, true],
       [{ ...empty, changeApproval }, empty, true],
+      [{ ...current, inputLimits: [{ app: app.app, binding: pin, rules: [
+        { tool: "send", name: "cost", type: "amount", max: 10 },
+      ] }] }, current, true],
       [{ ...current, changeApproval }, { ...current, changeApproval: { irreversible: { people: 3, admins: 2 } } }, true],
       [{ ...current, changeApproval }, { ...current, changeApproval: { ...changeApproval, irreversible: { people: 4, admins: 0 } } }, true],
     ] as const) {
@@ -426,4 +429,23 @@ it("fails the release gate on hidden expansion or a weaker safety limit even for
       });
     }
   } finally { await rm(dir, { force: true, recursive: true }); }
+});
+
+it("reports counts and input expansion alone, including swaps of equal size during a pause", async () => {
+  const at = (n: number, domain: string, max: number) => file(receipt(n, { boundary: {
+    ...boundary, safety: "paused", inputLimits: [{ app: app.app, binding: pin, rules: [
+      { tool: "hidden_send", name: "cost", type: "amount", max },
+      { tool: "hidden_send", name: "recipient", type: "domain", allow: [domain] },
+    ] }],
+  } }));
+  const a = at(1, "a.example", 172635), b = at(2, "a.example", 172634), c = at(3, "b.example", 172634);
+  const check = await verifyMcpReceipt(a);
+  expect(check).toMatchObject({ ok: true, inputRules: 2, limitedProducts: 1 });
+  const tighter = await compareMcpReceipts(a, b);
+  expect(tighter).toMatchObject({ ok: true, relation: "equivalent", changeInputs: { mayReduce: true, mayExpand: false },
+    underlying: { identical: true, relaxesSafety: false } });
+  const swap = await compareMcpReceipts(b, c);
+  expect(swap).toMatchObject({ ok: true, before: { inputRules: 2 }, after: { inputRules: 2 },
+    changeInputs: { mayReduce: true, mayExpand: true }, underlying: { identical: true, relaxesSafety: true } });
+  expect(JSON.stringify([check, tighter, swap])).not.toMatch(/private-|hidden_|recipient|example|17263|sha256/);
 });
