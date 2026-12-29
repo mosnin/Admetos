@@ -16,6 +16,7 @@ export function positionLabel(p: FilePosition, slides: boolean) {
   if (p.timeMs !== undefined) parts.push(duration(p.timeMs / 1000));
   if (p.paragraph) parts.push("Paragraph " + p.paragraph);
   if (p.cell) parts.push("Sheet " + (p.cell.tab + 1) + " · " + columnLabel(p.cell.column) + (p.cell.row + 1));
+  if (p.source) parts.push("Selected text");
   if (p.region) parts.push("Marked area");
   return parts.join(" · ");
 }

@@ -52,6 +52,7 @@ describe("file room ids", () => {
       { timeMs: 37005 },
       { cell: { tab: 0, row: 131, column: 10 } },
       { paragraph: 100 },
+      { source: { from: 0, to: 65536 } },
     ])
       expect(parseFileAnchor(fileAnchor(v, location))).toEqual({ versionId: v, ...location });
     for (const path of [
@@ -70,6 +71,13 @@ describe("file room ids", () => {
       "paragraph:0",
       "page:1/cell:0,1,1",
       "region:0,0,0,0,0",
+      "source:22,22",
+      "source:1,0",
+      "source:0,65537",
+      "source:4194304,4194305",
+      "source:0",
+      "source:3,44,7",
+      "page:2/source:3,44",
       "url:example",
     ]) {
       expect(parseFileAnchor("version:" + v + "/" + path)).toBeNull();

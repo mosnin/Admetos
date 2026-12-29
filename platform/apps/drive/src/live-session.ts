@@ -1,4 +1,4 @@
-import { ChangeSet, Text } from "@codemirror/state";
+import { ChangeSet, Text, type ChangeDesc } from "@codemirror/state";
 import type { LiveCommand, LiveReplies, LiveSelection, LiveUpdate, Peer } from "@admetos/contracts";
 
 // An ephemeral session serves exactly one org, file and immutable base
@@ -56,6 +56,9 @@ export class TextSession {
   private start = 0;
   private logBytes = 0;
   private doc?: ReturnType<typeof sourceText> | undefined;
+  // Only positions are sent to late joiners. No inserted text or edit
+  // history is required to attach discussions to unchanged source.
+  private positions?: ChangeDesc | undefined;
   private lease?: string | undefined;
   private at = 0;
 
@@ -68,6 +71,7 @@ export class TextSession {
     this.members.clear();
     this.contributors.clear();
     this.doc = undefined;
+    this.positions = undefined;
     this.lease = undefined;
     this.at = this.logBytes = this.start = 0;
     this.log = [];
@@ -88,6 +92,7 @@ export class TextSession {
         if (!validText(req.source) || encoder.encode(req.source).length > LIVE_LIMIT) return { error: "invalid" };
         try {
           this.doc = sourceText(req.source);
+          this.positions = ChangeSet.empty(this.doc.text.length).desc;
         } catch {
           return { error: "invalid" };
         }
@@ -95,7 +100,12 @@ export class TextSession {
       const m = { tab: crypto.randomUUID(), user: req.user, until: now + 180000, seen: now };
       const ticket = crypto.randomUUID();
       this.members.set(ticket, m);
-      return { value: { ticket, tab: m.tab, at: this.at, text: this.doc.text.toString(), peers: this.peers(m, now) } };
+      return {
+        value: {
+          ticket, tab: m.tab, at: this.at, text: this.doc.text.toString(), peers: this.peers(m, now),
+          ...(this.positions ? { positions: this.positions.toJSON() } : {}),
+        },
+      };
     }
     const ticket = req.op === "sync" ? req.input.ticket : req.ticket;
     const m = this.members.get(ticket);
@@ -136,10 +146,17 @@ export class TextSession {
         if (bytes + (this.doc.bom ? 3 : 0) > LIVE_LIMIT) return { error: "too_large" };
         // Stage a whole push first. A malformed second change must never
         // advance the clock or affect the first collaborator's cursor.
-        for (const c of batch)
+        for (const c of batch) {
+          // A pathological number of fragments may exceed a reasonable
+          // join payload. Stop offering source mapping until publication.
+          if (this.positions) {
+            const mapped = this.positions.composeDesc(c.desc);
+            this.positions = mapped.toJSON().length <= 16384 ? mapped : undefined;
+          }
           for (const peer of this.members.values()) {
             if (peer.selection) peer.selection = { anchor: c.mapPos(peer.selection.anchor, 1), head: c.mapPos(peer.selection.head, 1) };
           }
+        }
         for (const change of changes) this.log.push({ tab: m.tab, change });
         this.contributors.add(req.user);
         this.doc.text = next;

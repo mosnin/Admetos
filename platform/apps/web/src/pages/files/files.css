@@ -378,6 +378,7 @@
   background: var(--file-paper); padding: 7px 14px; justify-content: center; flex-wrap: wrap;
   border-bottom: var(--file-hair); font-size: 12px; color: var(--file-muted);
 }
+.files-text-tools { justify-content: flex-start; }
 .files-edit-strip { display: flex; justify-content: flex-end; }
 .files-edit-foot { padding: 10px 14px; text-align: center; border: none; border-top: var(--file-hair); }
 .files-reader-tools > select {

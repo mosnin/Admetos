@@ -28,7 +28,7 @@ export type Peer = { tab: string; user: string; selection?: LiveSelection };
 export type LiveUpdate = { tab: string; change: string };
 export type LiveSync = { state: "open"; at: number; more: boolean; publishing: boolean; updates: LiveUpdate[]; peers: Peer[] };
 export interface LiveReplies {
-  liveJoin: { ticket: string; tab: string; at: number; text: string; peers: Peer[] };
+  liveJoin: { ticket: string; tab: string; at: number; text: string; peers: Peer[]; positions?: readonly number[] };
   liveSync: LiveSync | { state: "changed" } | { state: "closed" };
   livePublish: { version: string };
   liveLeave: { ok: true };

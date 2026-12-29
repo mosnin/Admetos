@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { ChangeDesc } from "@codemirror/state";
 import type { LiveReplies } from "@admetos/contracts";
 import { command } from "../src/commands.js";
 import { getFile, readContent, share, unshare, writeFile, type Principal } from "../src/drive.js";
@@ -32,6 +33,26 @@ async function setup(name = "Notes.md", source = "\uFEFF# Title\r\nText") {
   return { ...w, d, owner, member, file, join, sync, ref, publish, grant: shared.shareId };
 }
 describe("live text sessions", () => {
+  it("describes unchanged source to late joiners without sending deleted or inserted text in the map", async () => {
+    const { join, sync, member } = await setup();
+    const first = await join();
+    const initial = ChangeDesc.fromJSON(first.positions);
+    expect(initial.empty).toBe(true);
+    expect(initial.length).toBe(first.text.length);
+    await sync(first.ticket, 0, ['[0,[0,"Hello "],12]', '[14,[4,"Replacement"]]']);
+    const late = await join(member);
+    expect(late.text).toBe("Hello # Title\nReplacement");
+    const positions = ChangeDesc.fromJSON(late.positions);
+    expect(positions.newLength).toBe(late.text.length);
+    const retained: number[][] = [];
+    positions.iterGaps((a,b,n) => retained.push([a,b,n]));
+    expect(retained).toEqual([[0,6,8]]);
+    expect(positions.invertedDesc.mapPos(9)).toBe(3);
+    expect(late.positions?.every(n => Number.isInteger(n))).toBe(true);
+    await expect(sync(first.ticket, 2, ['[23,[0,"bad"]]', '[1]'])).rejects.toThrow();
+    expect((await join()).positions).toEqual(late.positions);
+  });
+
   it("moves relative carets and preserves BOM and CRLF through a versioned upload", async () => {
     const { join, member, sync, publish, owner, d, file, audit } = await setup();
     const a = await join(),

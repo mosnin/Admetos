@@ -19,14 +19,28 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
   const pages = renderer ? " · Page layout when available" : "";
   const pdf = renderer ? " · PDF when available" : "";
   return {
-    text: legend("Plain text", "TXT, README, SRT, VTT", "UTF-8 · 4 MiB", text, "Text and subtitles", "Original · Text"),
-    markdown: legend("Markdown", "MD, Markdown, MDX", "Formatted or source · 4 MiB", text, "Markdown with shortcuts", "Original · Markdown"),
+    text: legend(
+      "Plain text",
+      "TXT, README, SRT, VTT",
+      "UTF-8 · 4 MiB",
+      text,
+      "Text and subtitles. Comment on a selection. Edit TXT together up to 128 KiB.",
+      "Original · Text",
+    ),
+    markdown: legend(
+      "Markdown",
+      "MD, Markdown, MDX",
+      "Formatted or source · 4 MiB",
+      text,
+      "Shortcuts and source comments. Edit MD and Markdown together up to 128 KiB.",
+      "Original · Markdown",
+    ),
     code: legend(
       "Code and data",
       "JS, TS, PY, SQL, YAML, JSON, XML, IPYNB, CSS and more",
       "Source with language highlighting · 4 MiB",
       text,
-      "Text without execution",
+      "Source editing and selection comments. Code stays inert.",
     ),
     html: legend(
       "Web pages",
@@ -62,7 +76,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     slides: legend(
       "Presentations",
       "PPTX, PPTM, ODP",
-      "Slide text · 24 MiB" + pages,
+      "Slide text and native presentations · 24 MiB" + pages,
       office,
       "Edit simple PPTX text or a copy. Files presentations support editable layers, pictures and speaker notes.",
       "Original · PPTX · Text" + pdf,
@@ -113,7 +127,13 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Extract to a private folder",
       "Original · Eligible entries up to 24 MiB",
     ),
-    other: legend("Other files", "7Z, RAR, PSD, DMG, TAR, PAGES, KEY, BIN and other formats", "Download to open", names, "In a compatible app"),
+    other: legend(
+      "Other files",
+      "7Z, RAR, PSD, DMG, TAR, PAGES, KEY, BIN and other formats",
+      "Download to open",
+      names,
+      "In a compatible app",
+    ),
   };
 }
 export type FamilyKey = keyof ReturnType<typeof fileSupport>;
@@ -136,6 +156,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
-  if (/^(avi|mkv|mov|flac|heic|tiff?|m4v)$/.test(extension(file.name))) return "Playback or display depends on this device. Download if needed.";
+  if (/^(avi|mkv|mov|flac|heic|tiff?|m4v)$/.test(extension(file.name)))
+    return "Playback or display depends on this device. Download if needed.";
   return null;
 }

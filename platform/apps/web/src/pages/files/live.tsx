@@ -7,6 +7,7 @@ import { FilesWindow } from "./window";
 import { TextView } from "./text";
 import { FormatBar } from "./format-bar";
 import { LiveBuffer, colour, type SessionStatus } from "./live-buffer";
+import { useLiveDiscussion } from "./live-discussion";
 import "./live.css";
 
 const labels = {
@@ -55,6 +56,7 @@ export default function LiveEditor({
   const author = (id: string) => names.current.get(id) ?? "Editor";
   const phase = status?.phase;
   const ended = phase === "changed" || phase === "closed" || phase === "invalid" || phase === "denied";
+  const discussion = useLiveDiscussion(item, buffer, phase === "online", () => toggle(false));
   const canPublish = phase === "online" && status?.dirty && !status.local && !waiting;
   const canRecover = !!status?.dirty && phase !== "denied" && !waiting;
   const canEdit = !!status && !ended && phase !== "closing" && !waiting;
@@ -148,6 +150,7 @@ export default function LiveEditor({
           {ended ? "Back" : "Leave"}
         </Button>
         <h2>{item.name}</h2>
+        {discussion.button}
         <div className="files-head-actions">
           {markdown && status && phase !== "denied" && (
             <Button
@@ -206,6 +209,7 @@ export default function LiveEditor({
             <Button size="sm" variant="ghost" disabled={!canEdit || !status.canRedo} onClick={() => buffer.current?.format("redo")}>
               Redo
             </Button>
+            {discussion.action}
             <Button size="sm" variant="ghost" onClick={() => buffer.current?.format("find")}>
               Find
             </Button>
@@ -221,10 +225,16 @@ export default function LiveEditor({
               : "This session can’t continue. Keep a separate copy to review your work."}
         </p>
       )}
-      <div className="files-edit-body">
-        {markdown && !preview && status && phase !== "denied" && <FormatBar apply={(key) => buffer.current?.format(key)} disabled={!canEdit} />}
-        <div ref={parent} className="files-live-document" hidden={preview || phase === "denied"} />
-        {preview && phase !== "denied" && buffer.current && <TextView text={buffer.current.text} ext="md" markdown />}
+      {discussion.hint}
+      <div className="files-live-main">
+        <div className="files-edit-body" onKeyDown={preview ? undefined : discussion.shortcut}>
+          {markdown && !preview && status && phase !== "denied" && (
+            <FormatBar apply={(key) => buffer.current?.format(key)} disabled={!canEdit} />
+          )}
+          <div ref={parent} className="files-live-document" hidden={preview || phase === "denied"} />
+          {preview && phase !== "denied" && buffer.current && <TextView text={buffer.current.text} ext="md" markdown />}
+        </div>
+        {discussion.panel}
       </div>
       <div className="files-live-foot">
         {phase === "offline"

@@ -70,6 +70,8 @@ export type FilePosition = {
   timeMs?: number;
   cell?: { tab: number; row: number; column: number };
   paragraph?: number;
+  /** Half-open UTF-16 offsets in the source, with one leading BOM omitted and LF newlines. */
+  source?: { from: number; to: number };
 };
 export type ParsedFileAnchor = FilePosition & { versionId: string };
 function bounded(n: number, min: number, max: number) {
@@ -81,8 +83,8 @@ function bounded(n: number, min: number, max: number) {
 export function fileAnchor(versionId: string, at?: number | FilePosition): string {
   if (!VERSION_ID.test(versionId)) throw new Error("not a version id");
   const p = typeof at === "number" ? { page: at } : (at ?? {});
-  const { page, region, timeMs, cell, paragraph } = p;
-  if ([timeMs, cell, paragraph, region ?? page].filter((x) => x !== undefined).length > 1) throw new Error("Choose a single location");
+  const { page, region, timeMs, cell, paragraph, source } = p;
+  if ([timeMs, cell, paragraph, source, region ?? page].filter((x) => x !== undefined).length > 1) throw new Error("Choose a single location");
   let out = `version:${versionId}`;
   if (p.surface !== undefined && (p.surface !== "slide" || page === undefined || (region && region.rotation !== 0)))
     throw new Error("Invalid slide location");
@@ -97,6 +99,10 @@ export function fileAnchor(versionId: string, at?: number | FilePosition): strin
     out += "/region:" + [x, y, width, height, rotation].join(",");
   }
   if (timeMs !== undefined) out += "/time:" + bounded(timeMs, 0, 604800000);
+  if (source) {
+    const from = bounded(source.from, 0, 4 * 1024 * 1024 - 1);
+    out += "/source:" + from + "," + bounded(source.to, from + 1, Math.min(from + 65536, 4 * 1024 * 1024));
+  }
   if (paragraph !== undefined) out += "/paragraph:" + bounded(paragraph, 1, 999999);
   if (cell) out += "/cell:" + [bounded(cell.tab, 0, 9999), bounded(cell.row, 0, 1048575), bounded(cell.column, 0, 16383)].join(",");
   return out;
@@ -106,7 +112,7 @@ export function fileAnchor(versionId: string, at?: number | FilePosition): strin
  * for a jump, playing media or storing it on a thread. */
 export function parseFileAnchor(anchor: string): ParsedFileAnchor | null {
   if (typeof anchor !== "string" || anchor.length > 160) return null;
-  const result = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/(page|slide):(\d+))?(?:\/(region|time|cell|paragraph):([\d,]+))?$/.exec(anchor);
+  const result = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/(page|slide):(\d+))?(?:\/(region|time|cell|paragraph|source):([\d,]+))?$/.exec(anchor);
   if (!result) return null;
   const versionId = result[1]!;
   const at: ParsedFileAnchor = { versionId };
@@ -117,6 +123,7 @@ export function parseFileAnchor(anchor: string): ParsedFileAnchor | null {
   if (result[4] === "time") at.timeMs = x;
   if (result[4] === "cell") at.cell = { tab: x!, row: y!, column: w! };
   if (result[4] === "paragraph") at.paragraph = x;
+  if (result[4] === "source") at.source = { from: x!, to: y! };
   try {
     return fileAnchor(versionId, at) === anchor ? at : null;
   } catch {

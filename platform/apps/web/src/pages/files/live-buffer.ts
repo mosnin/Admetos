@@ -2,10 +2,11 @@ import { collab, getSyncedVersion, receiveUpdates, sendableUpdates } from "@code
 import { defaultKeymap, history, historyKeymap, redo, undo, undoDepth, redoDepth } from "@codemirror/commands";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { openSearchPanel, searchKeymap } from "@codemirror/search";
-import { ChangeSet, Compartment, EditorState, StateEffect, StateField, type Range } from "@codemirror/state";
+import { ChangeDesc, ChangeSet, Compartment, EditorState, StateEffect, StateField, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType, drawSelection } from "@codemirror/view";
 import type { LiveReplies, Peer } from "@admetos/contracts";
 import { ClientError, type AdmetosClient } from "../../client/port";
+import { retainedRange, validSource, type SourceRange } from "./source-selection";
 import { markdownEdit, type Format } from "./markdown";
 
 type Ref = { id: string; version: string };
@@ -70,6 +71,7 @@ export class LiveBuffer {
   private painted = "";
   private ended = false;
   private failures = 0;
+  private positions: ChangeDesc | undefined;
   constructor(
     private client: AdmetosClient,
     private ref: Ref,
@@ -80,6 +82,8 @@ export class LiveBuffer {
     private author: (id: string) => string,
     private command: () => void,
   ) {
+    this.positions = session.positions ? ChangeDesc.fromJSON(session.positions)
+      : session.at === 0 ? ChangeSet.empty(session.text.length).desc : undefined;
     this.view = new EditorView({
       parent,
       state: EditorState.create({
@@ -116,7 +120,13 @@ export class LiveBuffer {
           ]),
           EditorView.updateListener.of((u) => {
             if (!u.docChanged && !u.selectionSet) return;
-            if (u.docChanged) this.emit();
+            if (u.docChanged) {
+              if (this.positions) {
+                const mapped = this.positions.composeDesc(u.changes.desc);
+                this.positions = mapped.toJSON().length <= 16384 ? mapped : undefined;
+              }
+              this.emit();
+            }
             this.schedule(u.docChanged ? 130 : 260);
           }),
         ],
@@ -172,6 +182,26 @@ export class LiveBuffer {
   }
   get text() {
     return this.view.state.doc.toString();
+  }
+  // Only unchanged text has a location on the immutable, visible revision.
+  // Never store an editor's uncommitted words in a public comment anchor.
+  sourceSelection(): SourceRange | "empty" | "changed" | "length" {
+    const { from, to } = this.view.state.selection.main;
+    if (from === to || !this.view.state.sliceDoc(from, to).trim()) return "empty";
+    if (!validSource(this.text, { from, to })) return "length";
+    return retainedRange(this.positions?.invertedDesc, { from, to }) ?? "changed";
+  }
+  reveal(source: SourceRange) {
+    if (this.stopped) return false;
+    const range = retainedRange(this.positions, source);
+    if (!range || !validSource(this.text, range)) return false;
+    this.view.dispatch({
+      selection: { anchor: range.from, head: range.to },
+      effects: EditorView.scrollIntoView(range.from, { y: "center" }),
+      userEvent: "select",
+    });
+    this.view.focus();
+    return true;
   }
   focus() {
     this.view.focus();

@@ -1,12 +1,14 @@
 import StaticFrame from "./static-frame";
 import { sourcePosition } from "./citation";
 import { useSearchParams } from "react-router";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
 import TextWorker from "./text.worker?worker";
 import { ReviewPaper } from "./review";
+import { useFileReview } from "../../lib/file-review";
+import { normalizedSource, sourceSelection, validSource, type SourceRange } from "./source-selection";
 
 /** Deliberately ignore markup and remote images. Never use innerHTML for a file. */
 function prose(tokens: Token[], depth = 0): ReactNode {
@@ -99,6 +101,27 @@ function prose(tokens: Token[], depth = 0): ReactNode {
   });
 }
 
+// Keep syntax colour on both sides of a source comment. Highlight its
+// exact contents as a single mark even when a token spans the boundary.
+function codeSlice(tokens: Piece[], from: number, to: number) {
+  const parts: ReactNode[] = [];
+  let position = 0;
+  for (const part of tokens) {
+    if (position >= to) break;
+    const end = position + part.text.length;
+    if (end > from && end > position) {
+      const value = part.text.slice(Math.max(0, from - position), to - position);
+      parts.push(
+        <span key={position} data-token={part.token}>
+          {value}
+        </span>,
+      );
+    }
+    position = end;
+  }
+  return parts;
+}
+
 function lineOffset(text: string, line: number) {
   const breaks = /\r\n?|\n/g;
   let start = 0;
@@ -111,7 +134,7 @@ function lineOffset(text: string, line: number) {
 
 export function TextView({
   version,
-  allowCopy=true,
+  allowCopy = true,
   text,
   ext,
   markdown = false,
@@ -119,50 +142,115 @@ export function TextView({
   action,
 }: {
   version?: string;
-  allowCopy?:boolean;
+  allowCopy?: boolean;
   action?: React.ReactNode;
   text: string;
   ext: string;
   markdown?: boolean;
   code?: boolean;
 }) {
+  const review = useFileReview();
+  const target = version && version === review?.target?.versionId ? review.target : undefined;
+  const saved = useMemo(() => normalizedSource(text), [text]);
+  const passage = target?.source;
+  const pre = useRef<HTMLPreElement>(null);
+  const picked = useRef<SourceRange | undefined>(undefined);
+  const [prompt, explain] = useState("");
   const [params] = useSearchParams();
   const cited = sourcePosition(params, version)?.line;
-  const [source, setSource] = useState(!!cited);
+  const [source, setSource] = useState(!!(cited || passage));
   const [showCitation, show] = useState(!!cited);
   const mark = useRef<HTMLElement>(null);
   const [frame, showFrame] = useState(false);
+  useEffect(() => {
+    if (target?.source) {
+      showFrame(false);
+      setSource(true);
+      show(false);
+    } else if (target?.paragraph) {
+      setSource(false);
+      show(false);
+    }
+  }, [target]);
   const html = code && (ext === "html" || ext === "htm") && text.length <= 1024 ** 2 && text.length > 0;
   const [wrap, setWrap] = useState(!code);
   const [copy, setCopy] = useState("Copy text");
   const [parsed, setParsed] = useState<{ input: string; tokens: Token[] | Piece[] } | null>(null);
+  const readable = (markdown || code) && !!text && text.length <= 180000;
   useEffect(() => {
-    if ((!markdown && !code) || !text || text.length > 180000) return;
+    if (!readable) return;
     const worker = new TextWorker();
-    const timer = setTimeout(() => worker.terminate(), 3000);
+    const fallback = () => {
+      worker.terminate();
+      clearTimeout(timer);
+      setParsed({ input: text, tokens: [] });
+    };
+    const timer = setTimeout(fallback, 3000);
     worker.onmessage = ({ data }) => {
       setParsed({ input: text, tokens: data });
       worker.terminate();
       clearTimeout(timer);
     };
-    worker.onerror = () => worker.terminate();
-    worker.postMessage({ text, ext, markdown });
+    worker.onerror = fallback;
+    worker.postMessage({ text: saved, ext, markdown });
     return () => {
       clearTimeout(timer);
       worker.terminate();
     };
-  }, [text, ext, markdown, code]);
+  }, [text, saved, ext, markdown, readable]);
   const tokens = parsed?.input === text ? parsed.tokens : undefined;
-  const rendered = markdown && !source && tokens?.length;
-  const lines = text.split(/\r\n?|\n/).length;
+  const pieces = code && tokens?.length ? (tokens as Piece[]) : undefined;
+  const pending = markdown && readable && !tokens;
+  const rendered = markdown && !source && (pending || !!tokens?.length);
+  const lines = useMemo(() => saved.split("\n").length, [saved]);
   const active = !!cited && !!showCitation && !rendered && !frame && cited <= lines;
+  const highlighted = passage && !active && !rendered && !frame && validSource(saved, passage) ? passage : undefined;
+  const canSelect = !!(version && saved && allowCopy && review?.canComment && !rendered && !frame);
   useEffect(() => {
-    if (active) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [active, cited, wrap]);
-  const at = active ? lineOffset(text, cited) : undefined;
+    picked.current = undefined;
+    explain("");
+    if (!canSelect) return;
+    // Remember the previous selection briefly while a toolbar button gains
+    // focus. A pointer down in the text or selecting elsewhere clears it.
+    const root = pre.current;
+    if (!root) return;
+    const capture = () => {
+      const selection = document.getSelection();
+      if (!selection || selection.isCollapsed) return;
+      picked.current = sourceSelection(root, saved);
+      if (picked.current) explain("");
+    };
+    const clear = (e: Event) => {
+      if (e.target instanceof Element && e.target.closest("[data-comment-passage]")) return;
+      picked.current = undefined;
+    };
+    document.addEventListener("selectionchange", capture);
+    document.addEventListener("pointerdown", clear, true);
+    return () => {
+      document.removeEventListener("selectionchange", capture);
+      document.removeEventListener("pointerdown", clear, true);
+    };
+  }, [canSelect, saved]);
+  const comment = () => {
+    const range = (pre.current && sourceSelection(pre.current, saved)) || picked.current;
+    if (!range || !validSource(saved, range)) {
+      explain("Select up to 65,536 characters in the source first.");
+      return;
+    }
+    picked.current = undefined;
+    document.getSelection()?.removeAllRanges();
+    explain("");
+    review?.comment({ source: range });
+  };
+  useEffect(() => {
+    if (active || highlighted) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [active, cited, highlighted, wrap, target]);
+  const at = highlighted ? { start: highlighted.from, end: highlighted.to } : active ? lineOffset(saved, cited) : undefined;
   return (
     <div className="files-reader">
-      <div className="files-reader-tools">
+      <div className="files-reader-tools files-text-tools">
+        {/* Keep the Edit button still while the Markdown worker fills the toolbar. */}
+        {action}
         {code && (
           <span>
             {ext.toUpperCase()} · {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
@@ -181,7 +269,7 @@ export function TextView({
             Line {cited}
           </Button>
         )}
-        {markdown && !!tokens?.length && (
+        {markdown && (pending || !!tokens?.length) && (
           <Button variant="ghost" size="sm" onClick={() => setSource(!source)}>
             {source ? "Preview" : "Source"}
           </Button>
@@ -197,27 +285,44 @@ export function TextView({
             {wrap ? "Unwrap" : "Wrap"}
           </Button>
         )}
-        {allowCopy&&<Button
-          size="sm"
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(text);
-              setCopy("Copied");
-            } catch {
-              setCopy("Copy unavailable");
-            }
-            setTimeout(() => setCopy("Copy text"), 1800);
-          }}
-        >
-          {copy}
-        </Button>}
-        {action}
+        {canSelect && (
+          <Button data-comment-passage="" variant="ghost" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={comment}>
+            Comment on selection
+          </Button>
+        )}
+        {highlighted && (
+          <Button size="sm" variant="ghost" onClick={() => review?.clear()}>
+            Clear highlight
+          </Button>
+        )}
+        {prompt && canSelect && <span role="status">{prompt}</span>}
+        {passage && !validSource(saved, passage) && <span role="status">This location is unavailable in the original text.</span>}
+        {allowCopy && (
+          <Button
+            size="sm"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(text);
+                setCopy("Copied");
+              } catch {
+                setCopy("Copy unavailable");
+              }
+              setTimeout(() => setCopy("Copy text"), 1800);
+            }}
+          >
+            {copy}
+          </Button>
+        )}
       </div>
       <div className="files-reader-body">
         {html && frame ? (
           <StaticFrame html={text} />
         ) : !text ? (
           <p className="files-message">Empty file</p>
+        ) : rendered && pending ? (
+          <p className="files-message" role="status">
+            Formatting Markdown…
+          </p>
         ) : rendered ? (
           <ReviewPaper>{prose(tokens as Token[])}</ReviewPaper>
         ) : (
@@ -227,21 +332,17 @@ export function TextView({
                 {Array.from({ length: lines }, (_, i) => i + 1).join("\n")}
               </pre>
             )}
-            <pre className="files-text" data-wrap={wrap}>
+            <pre className="files-text" ref={pre} data-wrap={wrap}>
               {at ? (
                 <>
-                  {text.slice(0, at.start)}
-                  <mark ref={mark}>{text.slice(at.start, at.end)}</mark>
-                  {text.slice(at.end)}
+                  {pieces ? codeSlice(pieces, 0, at.start) : saved.slice(0, at.start)}
+                  <mark ref={mark}>{saved.slice(at.start, at.end)}</mark>
+                  {pieces ? codeSlice(pieces, at.end, saved.length) : saved.slice(at.end)}
                 </>
-              ) : code && tokens?.length ? (
-                (tokens as Piece[]).map((t, i) => (
-                  <span key={i} data-token={t.token}>
-                    {t.text}
-                  </span>
-                ))
+              ) : pieces ? (
+                codeSlice(pieces, 0, saved.length)
               ) : (
-                text
+                saved
               )}
             </pre>
           </div>

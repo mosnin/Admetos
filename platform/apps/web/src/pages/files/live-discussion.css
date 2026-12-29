@@ -1,0 +1,83 @@
+.files-live-main {
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  position: relative;
+}
+.files-live-comments {
+  position: relative;
+  width: clamp(290px, 28vw, 398px);
+  border-inline-start: var(--file-hair);
+  background: var(--file-paper);
+  padding: 0 18px 16px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.files-live-comments header {
+  display: flex;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 0;
+  background: var(--file-paper);
+  font-size: 14px;
+}
+.files-live-audience {
+  color: var(--file-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin-bottom: 10px;
+}
+.files-live-hint {
+  display: flex;
+  gap: 12px;
+  padding: 8px 16px;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--file-tint);
+  color: hsl(var(--foreground));
+}
+.files-live-hint button {
+  font-size: 18px;
+  padding: 4px;
+}
+.files-live-comments .files-live-hint {
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin-bottom: 8px;
+}
+.files-live-comments .files-link {
+  color: var(--file-brand);
+  font-size: 13px;
+}
+.files-live-comments .disc {
+  padding-top: 12px;
+}
+.files-live-comments .disc-t[data-active="true"] {
+  background: var(--file-tint);
+}
+@media (max-width: 760px) {
+  .files-live-comments {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    width: 100%;
+    border: 0;
+  }
+  .files-live-tools {
+    overflow: auto;
+    flex-wrap: nowrap;
+  }
+  .files-live-main:has(.files-live-comments:not([hidden])) .files-edit-body {
+    display: none;
+  }
+}
+@media (min-width: 721px) and (max-width: 900px) {
+  .files-window:has(.files-live-main) .files-window-head {
+    flex-wrap: wrap;
+  }
+}
