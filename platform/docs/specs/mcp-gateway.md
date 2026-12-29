@@ -280,6 +280,16 @@ The normalized client rules optionally contain `requireOAuthTickets: true` and `
 
 The account review stamp includes the workspace revision. A concurrent workspace edit invalidates even an unsubmitted scope form. Hosts should start a new authorization in this case. Never silently retry by requesting a broader credential.
 
+## OAuth disconnection
+
+[User path](mcp-permissions.md#disconnect-an-oauth-client) · [Decisions](../adr/0206-mcp-disconnect.md) · [Rollout](../runbooks/mcp.md#oauth-disconnection-rollout)
+
+Accounts exposes a session-only, script-free list at `GET /mcp-permissions/connections?org=<slug>`. Each page contains up to 12 of that member's authorizations. A previously bound MCP consent remains eligible for withdrawal even if the registration loses its resource link. The detail uses the connection reference and current callback origins. No key, user ID, client secret, callback path or raw ticket is needed from the caller.
+
+`POST /mcp-permissions/disconnect` accepts an exact-origin URL-encoded form. A review binds the session and target for five minutes. A separate confirmation withdraws the reviewed grant. This is outside the gateway tool surface. The existing `POST /oauth2/delete-consent` JSON operation retains its provider session and ownership checks. In both cases withdrawal of a workspace MCP consent uses one guarded database operation for the affected records and the `mcp_consent.disconnected` event. Other applications retain their existing provider behavior.
+
+At the next live directory, grant or graph check, the old subject cannot authorize access. Existing signed access tokens can still load public control schemas and static guides during their lifetime. Active calls and existing product permits have separate deadlines. User-owned tool limits keyed by client registration remain applicable on reconnection. The former grant's linked authorization codes and refresh generations cannot transfer to the new consent. A user-confirmed new task has a new approval and ledger.
+
 ## Token exchange
 
 The gateway subject for a lifetime-limited key carries `admetos_metered_read: true`. Accounts verifies that limit against live state. The caller cannot request `singleUse`. After a successful debit, Accounts adds `singleUse: true` inside that product's signed read permit. The gateway checks the exact expected permit, including presence or absence of that field. The [product claims it once](mcp-product-guide.md#single-use-reads) before dispatch. Leave listings and status calls unmarked.

@@ -40,6 +40,8 @@ For a one-time OAuth task, stop after an uncertain or refused read and ask the o
 
 If workspace rules require one ticket per tool, check the connection type, DPoP support and registration review. Pooled quotas and ordinary tool selections cannot meet the requirement. A catalog may still list a spent read. Check the task or key status. Never switch credentials, disconnect a client or repeat authorization to obtain another allowance without the user's explicit direction.
 
+If the user wants to withdraw OAuth access, guide them to **MCP permissions → Your OAuth connections → Review disconnection** in Accounts. Check workspace, registration and receipt needs. The user confirms privately. This ends authorization across devices, including unused tickets. Verify from the saved list or audit before retrying an uncertain request. Static control descriptions can remain visible after revocation.
+
 If a key or task requires reviewed arguments, stop on a mismatch. Do not guess values, try alternate file IDs, split a refused group or switch credentials. Ask the user to compare the private receipt and original inputs in the offline toolkit. A new approval requires a new key. Check the remaining grant count before any permitted retry. With one ticket per tool, check the individual name under **Review access**. An issued ticket cannot be retried, even if other tickets are unused.
 
 Find the operation by its product receipt, idempotency key or record identity. Check target state, time and actor. Preserve `traceId` and `argumentsHash` for support. If ambiguity remains, surface it and stop. A missing graph update is insufficient evidence of failure.

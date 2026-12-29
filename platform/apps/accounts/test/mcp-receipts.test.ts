@@ -118,7 +118,7 @@ it("pages settings ahead of unrelated activity and uses the same workspace recei
   expect(second.next).toBeUndefined();
   expect([first.entries[0]!.action, second.entries[0]!.action].sort()).toEqual(["mcp_clients.changed", "mcp_permissions.changed"]);
   const plan = env.sqlite.prepare(`explain query plan select * from auditLog where seq < ? and organizationId = ?
-    and action in ('mcp_permissions.changed', 'mcp_clients.changed', 'mcp_consent.granted', 'mcp_consent.changed') order by seq desc limit 101`).all(99999, id);
+    and action in ('mcp_permissions.changed', 'mcp_clients.changed', 'mcp_consent.granted', 'mcp_consent.changed', 'mcp_consent.disconnected') order by seq desc limit 101`).all(99999, id);
   expect(JSON.stringify(plan)).toContain("auditLog_mcp_settings");
   const audit = await (await admin.fetch("/orgs/acme/audit?kind=mcp")).text();
   expect(audit).toContain(form.digest);

@@ -14,6 +14,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
+| End one OAuth authorization across devices | [Disconnect a client](specs/mcp-permissions.md#disconnect-an-oauth-client) |
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
@@ -237,6 +238,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1118–D1136](adr/0203-mcp-key-slots.md) | Can a person reserve one read per selected tool? | [User steps](specs/mcp-permissions.md#one-ticket-per-selected-tool), [rollout](runbooks/mcp.md#per-tool-key-rollout) and [checks](testing/mcp-evidence.md#per-tool-key-tickets) |
 | [D1137–D1160](adr/0204-mcp-oauth-tickets.md) | Can a person give an OAuth host one exact opportunity per tool across all sign-ins and refreshes? | [Review steps](specs/mcp-permissions.md#choose-one-time-oauth-reads) and [checks](testing/mcp-evidence.md#one-time-oauth-tickets) |
 | [D1161–D1180](adr/0205-mcp-personal-tickets.md) | Can an owner require separate tickets for personal OAuth clients and keys, including existing sessions? | [User steps](specs/mcp-permissions.md#require-one-ticket-per-personal-tool) and [checks](testing/mcp-evidence.md#personal-ticket-rules) |
+| [D1181–D1198](adr/0206-mcp-disconnect.md) | How can one member terminate an MCP authorization without changing any sibling grants? | [Disconnect](specs/mcp-permissions.md#disconnect-an-oauth-client) and [checks](testing/mcp-evidence.md#oauth-disconnection) |
 
 ## Limits that affect a rollout
 

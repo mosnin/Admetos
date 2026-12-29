@@ -65,6 +65,8 @@ import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
 import { clientEditor, commitClientChange, one as clientField, matchesClientReview, proposeClientChange } from "./mcp-clients.js";
 import { clientRulesPage } from "./mcp-clients-page.js";
+import { personalConnections, disconnectReview } from "./mcp-disconnect.js";
+import { personalConnectionsPage, disconnectPage, disconnectResult } from "./mcp-disconnect-page.js";
 import { permissionsPage } from "./mcp-permissions-page.js";
 import { applySafety, reviewSafety, safetyEditor } from "./mcp-safety.js";
 import { inputEditor, reviewInputs, applyInputs } from "./mcp-inputs.js";
@@ -1860,6 +1862,51 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Session-only management. An MCP bearer cannot widen its own boundary.
+  app.get("/mcp-permissions/connections", async (c) => {
+    c.header("cache-control", "private, no-store");
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    const params = new URL(c.req.url).searchParams;
+    if (!params.get("org") || [...params.keys()].some(k =>
+        !["org", "after"].includes(k) || params.getAll(k).length !== 1 || !params.get(k))) {
+      return c.text("Invalid connections request", 400);
+    }
+    if (!(await allow("mcp-personal:" + session.user.id, 60, 60))) return tooManyPage();
+    const who = { userId: session.user.id, sessionId: session.session.id };
+    const after = params.get("after") ?? undefined;
+    const entries = await personalConnections(auth.security.db, who, params.get("org")!, after);
+    return entries ? personalConnectionsPage(entries, after) : c.text("No such workspace", 404);
+  });
+
+  app.post("/mcp-permissions/disconnect", bodyLimit({ maxSize: 4096 }), async (c) => {
+    c.header("cache-control", "private, no-store");
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const session = await verifiedSession(c, "/mcp-permissions");
+    if (session instanceof Response) return session;
+    if (!(await allow("mcp-disconnect:" + session.user.id, 30, 60))) return tooManyPage();
+    if (c.req.header("content-type")?.split(";")[0]?.trim() !== "application/x-www-form-urlencoded") return c.text("Invalid form", 415);
+    const form = new URLSearchParams(await c.req.text());
+    const intent = clientField(form, "intent");
+    const slug = clientField(form, "org"), target = clientField(form, "target");
+    const proof = clientField(form, "proof");
+    if (!slug || !Slug.safeParse(slug).success || !target || !/^client:[A-Za-z0-9_-]{1,256}$/.test(target) ||
+        (intent === "review" ? form.size !== 3 :
+          intent !== "disconnect" || form.size !== 5 || !proof || clientField(form, "confirm") !== "yes")) {
+      return c.text("Invalid disconnect review", 400);
+    }
+    const who = { userId: session.user.id, sessionId: session.session.id };
+    try {
+      const review = await disconnectReview(auth.security.db, who, slug, target, (await auth.$context).secret, proof);
+      if (!review) return disconnectResult(slug, 409);
+      if (intent === "review") return disconnectPage(review);
+      return disconnectResult(slug, await review.commit() ? 200 : 409);
+    } catch {
+      // D1 error messages can contain statement parameters.
+      log.warn("mcp_consent.disconnect_unconfirmed");
+      return disconnectResult(slug, 503);
+    }
+  });
+
   app.get("/mcp-permissions/current", async (c) => {
     const user = await verifiedUser(c, "/mcp-permissions");
     if (user instanceof Response) return user;

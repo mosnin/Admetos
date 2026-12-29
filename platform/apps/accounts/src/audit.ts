@@ -57,6 +57,7 @@ export const AUDIT_ACTIONS = [
   "mcp_clients.changed",
   "mcp_consent.granted",
   "mcp_consent.changed",
+  "mcp_consent.disconnected",
   "agent.created",
   "agent.revoked",
   "agent.reactivated",
@@ -257,7 +258,7 @@ export class AuditLog {
     // Settings always belong to one organization. Select before LIMIT
     // so high-volume activity cannot produce empty pages of settings.
     const within = opts.mcpSettings
-      ? sql`"organizationId" = ${orgId} and "action" in ('mcp_permissions.changed', 'mcp_clients.changed', 'mcp_consent.granted', 'mcp_consent.changed')`
+      ? sql`"organizationId" = ${orgId} and "action" in ('mcp_permissions.changed', 'mcp_clients.changed', 'mcp_consent.granted', 'mcp_consent.changed', 'mcp_consent.disconnected')`
       : sql`("organizationId" = ${orgId} or (${owner} is not null and "organizationId" is null and "userId" = ${owner}))`;
     const { rows } = await sql<Row>`
       select "seq", "id", "at", "organizationId", "userId", "actorType", "actorId", "action", "target", "outcome", "traceId", "detail"

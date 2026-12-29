@@ -303,6 +303,7 @@ const areas = new Map([
   ["0203", "Per-tool key tickets"],
   ["0204", "One-time OAuth reads"],
   ["0205", "Workspace ticket rules"],
+  ["0206", "OAuth disconnection"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

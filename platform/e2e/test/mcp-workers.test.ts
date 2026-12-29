@@ -828,6 +828,28 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const commitments = await accounts.prepare("select tickets from mcpReadApproval where tickets is not null").all();
     expect(commitments.results).toHaveLength(1);
     expect(JSON.stringify(commitments.results)).not.toContain(file);
+    const taskConsentId = await accounts.prepare("select consentId from mcpReadApproval where tickets is not null").first("consentId");
+    const disconnectPath = "/mcp-permissions/disconnect";
+    const end = new URLSearchParams({ org: "acme", target: "client:" + taskConsentId, intent: "review" });
+    const reviewEnd = await stack.submit(acme.member.browser, disconnectPath, end);
+    expect(reviewEnd).toContain("Save any receipt you need");
+    expect(reviewEnd).not.toContain(file);
+    end.set("intent", "disconnect");
+    end.set("confirm", "yes");
+    end.set("proof", /name="proof" value="(d1\.[0-9]+\.[^"]+)"/.exec(reviewEnd)![1]!);
+    expect(await stack.submit(acme.member.browser, disconnectPath, end)).toContain("Client disconnected");
+    expect(await reserved()).toEqual([]);
+    expect(await accounts.prepare("select count(*) as n from mcpReadApproval").first("n")).toBe(1);
+    expect(await accounts.prepare("select count(*) as n from auditLog where action='mcp_consent.disconnected'").first("n")).toBe(1);
+    // The short-lived signed JWT can still load the static control
+    // schema. A workspace lookup must recheck the now-deleted consent.
+    const afterDisconnect = await taskPeer.request({ ...asClient(), id: 910, method: "tools/list" });
+    expect(afterDisconnect.status).toBe(200);
+    expect(JSON.stringify(afterDisconnect.result)).not.toContain(file);
+    expect((await taskPeer.request({ ...asClient(), id: 911, method: "tools/call",
+      params: { name: "admetos_search", arguments: {} } })).status).toBe(401);
+    expect((await signed.request({ ...asClient(task.original), id: 912, method: "tools/call", params: selected[0]! })).status).toBe(401);
+    expect(await spent()).toBe(47);
     const policyTraces = stack.policy.requests.map(r => r.context.traceId);
     expect(policyTraces.length).toBeGreaterThan(1);
     expect(new Set(policyTraces).size).toBe(policyTraces.length);
@@ -838,7 +860,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, personalTicketRules: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, personalTicketRules: 2, taskDisconnected: true, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

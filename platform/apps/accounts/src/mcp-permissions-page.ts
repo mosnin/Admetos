@@ -9,6 +9,7 @@ import { inputsUrl } from "./mcp-inputs-page.js";
 import { safetyName, safetyUrl } from "./mcp-safety-page.js";
 import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
+import { connectionsUrl, disconnectButton } from "./mcp-disconnect-page.js";
 import { ACCESS_KEY_SPEND_SCOPES } from "./access-keys.js";
 import type { PermissionEditor, PermissionPreview } from "./mcp-permissions.js";
 import type { ScopeDraft } from "./mcp-scope-plan.js";
@@ -239,6 +240,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
       ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       ${profile}${registry}${identity}
+      <p><a href="${esc(connectionsUrl(e.org.slug))}">Your OAuth connections</a></p>
+      ${e.option.target.kind === "client" ? disconnectButton(e.org.slug, e.option.value) : ""}
       ${e.parentSafety ? callout("A higher level has a safety limit · " + safetyName(e.parentSafety), "warn") : ""}
       ${e.parentApproval ? callout("Higher level approvals · " + approvalLabel(e.parentApproval), "warn") : ""}
       ${e.parentInputs ? callout("Higher levels restrict inputs for some changes. The smallest maximum and shared choices apply.") : ""}

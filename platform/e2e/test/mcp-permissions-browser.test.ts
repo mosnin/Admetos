@@ -39,7 +39,7 @@ async function routeAccounts(engine: PW, browser: Browser) {
       const css = readFileSync(new URL("../../apps/accounts/public" + url.pathname, import.meta.url), "utf8");
       return route.fulfill({ contentType: "text/css", body: css });
     }
-    if (!["/mcp-inputs", "/mcp-safety", "/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
+    if (!["/mcp-inputs", "/mcp-safety", "/mcp-permissions/connections", "/mcp-permissions/disconnect", "/mcp-permissions", "/mcp-permissions/current", "/mcp-permissions/receipt", "/orgs/acme/audit", "/mcp-clients", "/mcp-keys", "/mcp-keys/reads", "/consent", "/consent/reads"].includes(url.pathname)) return route.fulfill({ status: 404 });
     const source = await req.allHeaders();
     if (req.method() === "POST") origins.push(source.origin);
     const response = await browser.fetch(url.toString(), {
@@ -60,11 +60,11 @@ async function routeAccounts(engine: PW, browser: Browser) {
 const fits = async (tab: PW) => {
   expect(await tab.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 };
-const submit = async (tab: PW, action: string, status: number) => {
+const submit = async (tab: PW, action: string | RegExp, status: number) => {
   const [response] = await Promise.all([
     tab.waitForNavigation(), tab.getByRole("button", { name: action, exact: true }).click(),
   ]);
-  expect(response?.status(), action).toBe(status);
+  expect(response?.status(), String(action)).toBe(status);
   await fits(tab);
 };
 
@@ -898,9 +898,17 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("enrolls a reviewed registration
     await submit(tab, "Approve registration", 200);
     await check();
     const { id } = w.env.sqlite.prepare("select id from oauthConsent where clientId=?").get(w.client_id) as { id: string };
-    expect((await w.browser.fetch("/oauth2/delete-consent", {
-      method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify({ id }),
-    })).status).toBe(200);
+    expect((await tab.goto(ISSUER + "/mcp-permissions?org=acme&target=client:" + id)).status()).toBe(200);
+    await submit(tab, "Review disconnection", 200);
+    await fits(tab);
+    expect(await tab.locator("script").count()).toBe(0);
+    expect(await tab.locator('input[name="confirm"]').isChecked()).toBe(false);
+    expect(await tab.locator("body").innerText()).toContain("workspace reviews and audit history");
+    expect(w.stored()).toHaveLength(1);
+    await tab.locator('input[name="confirm"]').check();
+    await submit(tab, "Disconnect client", 200);
+    expect(await tab.locator("body").innerText()).toContain("Client disconnected");
+    expect(w.stored()).toHaveLength(0);
     const current = await w.open(scopes);
     expect((await tab.goto(current.url)).status()).toBe(200);
     expect(await tab.locator("body").innerText()).not.toContain("Choose specific reads");
@@ -923,7 +931,16 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("enrolls a reviewed registration
     await submit(tab, "Remove review", 200);
     await check();
     expect(await w.tools(grant.access!)).toEqual([]);
-    expect(origins).toEqual(Array(10).fill(ISSUER));
+    await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "MCP permissions" }).click()]);
+    await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "Your OAuth connections" }).click()]);
+    await fits(tab);
+    expect(await tab.locator("body").innerText()).toContain("One-time OAuth task");
+    await submit(tab, /^Review disconnection/, 200);
+    expect(await tab.locator("body").innerText()).toContain("Save any receipt you need");
+    await tab.locator('input[name="confirm"]').check();
+    await submit(tab, "Disconnect client", 200);
+    expect(w.stored()).toHaveLength(0);
+    expect(origins).toEqual(Array(14).fill(ISSUER));
     expect(external).toEqual([]);
     expect(assetReferrers).toEqual([]);
   } finally {

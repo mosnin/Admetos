@@ -346,3 +346,27 @@ it("allows separate enrollment, binds consent to the rule and keeps a task narro
   expect((await current.spend(current.access)).status).toBe(400);
   expect((await current.spend(current.access, 1)).status).toBe(200);
 });
+
+it("applies an owner disconnect after a concurrent ticket debit and refresh", async () => {
+  const w = await start();
+  const { sqlite } = w.env;
+  const id = sqlite.prepare("select consentId from mcpReadApproval where tickets is not null").pluck().get();
+  const route = "/mcp-permissions/disconnect";
+  const request = { org: "acme", target: "client:" + id };
+  const page = await (await w.browser.post(route, { ...request, intent: "review" })).text();
+  expect(page).toContain("Save any receipt you need");
+  for (const v of [secret, ...w.table.hashes, w.table.nonce, w.id]) expect(page).not.toContain(v);
+  const proof = /name="proof" value="(d1\.\d+\.[^"]+)"/.exec(page)![1]!;
+  const rotated = await w.refresh(w.grant.refresh!);
+  expect((await w.spend(rotated.access!, 1)).status).toBe(200);
+  expect(w.spent()).toEqual([1]);
+  const ended = await w.browser.post(route, { ...request, intent: "disconnect", proof, confirm: "yes" });
+  expect(ended.status).toBe(200);
+  expect(w.spent()).toEqual([]);
+  expect(w.stored()).toEqual([]);
+  expect((await w.refresh(rotated.refresh!)).status).toBe(400);
+  expect((await w.spend(w.access)).status).toBe(400);
+  const info = sqlite.prepare("select detail from auditLog where action='mcp_consent.disconnected'").pluck().get();
+  expect(JSON.parse(String(info))).toMatchObject({ firstReads: 1, oncePerTool: 1 });
+  expect((await w.browser.fetch("/mcp-permissions?org=acme&target=client:" + id)).status).toBe(404);
+});

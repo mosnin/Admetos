@@ -4,6 +4,7 @@ import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
+import { providerWithdrawal } from "./mcp-disconnect.js";
 import { mcpConsentGrant, reviewedConsentAdapter, sameConsentWorkspace } from "./mcp-consent.js";
 import { clientAppMetadata } from "./apps.js";
 import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
@@ -209,9 +210,6 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
     return { org: { ...org, ...(membershipVersion === undefined ? {} : { membershipVersion }), ...(teams.length ? { teams } : {}) } };
   }
 
-  // A consent about to be revoked, from the before hook (which still sees it) to the after hook.
-  const revokedConsents = new Map<string, { userId: string; clientId: string; referenceId: string | null }>();
-
   const admetos = {
     id: "admetos",
     hooks: {
@@ -224,51 +222,52 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           }),
         },
         {
-          // Revoking a consent over JSON: remember which grant it was, for the after hook.
+          // Better Auth checks the owner before invoking this request's
+          // delete. Never share a pending revocation between requests.
           matcher: (ctx) => ctx.path === "/oauth2/delete-consent",
           handler: createAuthMiddleware(async (ctx) => {
             const id = (ctx.body as { id?: unknown } | undefined)?.id;
             if (typeof id !== "string") return;
-            const row = await ctx.context.adapter.findOne<{ id: string; userId: string; clientId: string; referenceId?: string | null }>({
-              model: "oauthConsent",
-              where: [{ field: "id", value: id }],
-            });
-            if (row) revokedConsents.set(row.id, { userId: row.userId, clientId: row.clientId, referenceId: row.referenceId ?? null });
+            const db = ctx.context.adapter;
+            const adapter: typeof db = {
+              ...db,
+              delete: async (input) => {
+                if (input.model !== "oauthConsent") return db.delete(input);
+                if (input.where.length !== 1 || input.where[0]?.field !== "id" || input.where[0]?.value !== id) {
+                  throw new APIError("BAD_REQUEST");
+                }
+                const session = ctx.context.session ?? await getSessionFromCtx(ctx);
+                if (!session) throw new APIError("UNAUTHORIZED");
+                const consent = await providerWithdrawal(security.db, {
+                  userId: session.user.id, sessionId: session.session.id,
+                }, id).catch(() => { throw new APIError("INTERNAL_SERVER_ERROR", { message: "Withdrawal unconfirmed" }); });
+                if (!consent) throw new APIError("CONFLICT", { message: "Consent changed" });
+                if (consent.kind === "ended") return;
+                // Preserve the provider's ordinary non-MCP behavior.
+                await db.delete(input);
+                if (await db.findOne({ model: "oauthConsent", where: [{ field: "id", value: id }] })) return;
+                const where = [
+                  { field: "userId", value: consent.userId },
+                  { field: "clientId", value: consent.clientId },
+                  ...(consent.referenceId ? [{ field: "referenceId", value: consent.referenceId }] : []),
+                ];
+                await db.updateMany({ model: "oauthRefreshToken", where: [...where, { field: "revoked", value: null }], update: { revoked: new Date() } });
+                await security.audit.record({
+                  action: "consent.revoked",
+                  actorType: "user",
+                  actorId: consent.userId,
+                  organizationId: consent.referenceId,
+                  userId: consent.userId,
+                  target: consent.clientId,
+                  ip: ctx.request?.headers.get("cf-connecting-ip") ?? ctx.headers?.get("cf-connecting-ip") ?? null,
+                });
+              },
+            };
+            return { context: { context: { adapter } } };
           }),
         },
       ],
       after: [
-        {
-          // A revoked consent ends the app's access, not just the record of it: its refresh tokens for
-          // that person in that workspace are revoked (access tokens live out their 15 minutes), and
-          // the revocation is audited.
-          matcher: (ctx) => ctx.path === "/oauth2/delete-consent",
-          handler: createAuthMiddleware(async (ctx) => {
-            const id = (ctx.body as { id?: unknown } | undefined)?.id;
-            if (typeof id !== "string") return;
-            const consent = revokedConsents.get(id);
-            revokedConsents.delete(id);
-            if (!consent || ctx.context.returned instanceof Error) return;
-            const db = ctx.context.adapter;
-            // Only once the plugin has actually deleted it (it refuses another person's consent).
-            if (await db.findOne({ model: "oauthConsent", where: [{ field: "id", value: id }] })) return;
-            const where = [
-              { field: "userId", value: consent.userId },
-              { field: "clientId", value: consent.clientId },
-              ...(consent.referenceId ? [{ field: "referenceId", value: consent.referenceId }] : []),
-            ];
-            await db.updateMany({ model: "oauthRefreshToken", where: [...where, { field: "revoked", value: null }], update: { revoked: new Date() } });
-            await security.audit.record({
-              action: "consent.revoked",
-              actorType: "user",
-              actorId: consent.userId,
-              organizationId: consent.referenceId,
-              userId: consent.userId,
-              target: consent.clientId,
-              ip: ctx.request?.headers.get("cf-connecting-ip") ?? ctx.headers?.get("cf-connecting-ip") ?? null,
-            });
-          }),
-        },
         {
           // Ending sessions, from the account page or over JSON, is audited with who did it.
           matcher: (ctx) => SESSION_REVOKES.has(ctx.path ?? ""),

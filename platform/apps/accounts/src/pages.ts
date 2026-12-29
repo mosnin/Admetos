@@ -1295,6 +1295,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "mcp_permissions.changed": "MCP permissions changed",
   "mcp_consent.granted": "MCP client authorized",
   "mcp_consent.changed": "MCP consent changed",
+  "mcp_consent.disconnected": "MCP client disconnected",
   "mcp_receipt.exported": "MCP receipt exported",
   "mcp_clients.changed": "MCP client rules changed",
   "token.exchange_refused": "Gateway token refused",
@@ -1351,6 +1352,9 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
         d.readGrantSlot > 0 && d.readGrantSlot <= d.readGrantLimit && d.readGrantLimit <= MCP_FIXED_INPUT_TOOLS;
       return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`, ...(slot ? ["Ticket for read " + d.readGrantSlot] : [])];
     }
+  }
+  if (d && e.action === "mcp_consent.disconnected") {
+    return [d.oncePerTool === 1 ? "One-time OAuth task ended" : d.firstReads === 1 ? "First read approval ended" : "OAuth access ended"];
   }
   if (d && (e.action === "mcp_consent.granted" || e.action === "mcp_consent.changed")) {
     if (d.futureSignIns === "current") return ["First read limit removed for new sign-ins"];

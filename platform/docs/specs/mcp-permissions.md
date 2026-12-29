@@ -144,6 +144,18 @@ In the offline toolkit choose **Product tools → Verify a saved receipt → One
 
 The receipt covers the original task. It cannot establish current access, spending, delivery, product behavior or the trustworthiness of the independent audit source. Keep it and any original values under your retention policy. A leaked file can enable guesses about small sets of possible arguments. Disconnecting removes the stored task and ticket history. Separately retained audit records and previously downloaded copies may remain.
 
+## Disconnect an OAuth client
+
+Use this when a host should lose its authorization or when you need a different one-time task. For a temporary stop you can [pause access](#pause-or-limit-access) and keep the approval.
+
+1. Sign in directly to Accounts. Open **MCP permissions** in the correct workspace. Select the OAuth client and choose **Review access**, or open **Your OAuth connections**. The latter includes saved approvals for inactive registrations.
+2. Find the connection using the workspace, name and last eight characters of the consent ID. The client supplies the name. Choose **Review disconnection**. Compare the current callback origins and registration fingerprint, when available, with a trusted record. A disabled registration can still be disconnected. Cancel if the identity is uncertain.
+3. For a one-time task, first [save the receipt](#verify-the-task) if needed. Once disconnected, the original approval, remaining tickets, per-position history and download are unavailable. The workspace keeps its audit history.
+4. Check **End this connection on all my devices in this workspace** and choose **Disconnect client** within five minutes. This ends consent and refresh for this client in the selected workspace, including other devices using the same authorization. Already authorized operations can still finish. Files and other results previously copied to a host remain there.
+5. Confirm that the record is gone from **Your OAuth connections**. An administrator can check **MCP client disconnected** in the workspace audit. A stale or uncertain reply calls for checking the saved state first. Static MCP controls can still appear until the signed token expires. A live search or product call needs current authorization.
+
+Your access keys, other workspaces, other users, saved tool limits and workspace registration reviews stay intact. For a new task, begin a fresh request from the trusted host. Use the same approved registration if the workspace requires it. Check the saved limits again. A host can ask for permission to reconnect. An agent must never initiate disconnection or create a replacement allowance on its own.
+
 ## Check current access
 
 In **MCP permissions**, choose a specific OAuth client, access key, specialist setting or active workspace agent. Select **Review access**, then **View current access**. The link appears on individual connections. A personal, team or workspace rule defines only one part of the answer.

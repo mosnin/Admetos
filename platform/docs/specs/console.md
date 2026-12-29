@@ -60,7 +60,8 @@ An append-only record of security-relevant actions, in Accounts' D1 database (`a
 | `token.exchanged`, `token.exchange_refused` | the MCP gateway's token exchange (ADR 0012), in the subject's workspace |
 | `agent.revoked`, `agent.reactivated` | the operator kill switch, `/operator/agents` (ADR 0011) |
 | `account.exported`, `account.erased` | "Your data" on the account page (ADR 0020) |
-| `consent.revoked` | revoking an app's consent (`/oauth2/delete-consent`), which also revokes that app's refresh tokens for the person in that workspace (ADR 0028) |
+| `mcp_consent.disconnected` | Disconnecting one member's MCP registration in one workspace through the reviewed screen or the provider's JSON operation. The audit preserves the consent revision and task class. [Scope and lifetime](mcp-gateway.md#oauth-disconnection) |
+| `consent.revoked` | revoking a non-MCP app's consent (`/oauth2/delete-consent`), which also revokes that app's refresh tokens for the person in that workspace (ADR 0028) |
 | `session.revoked` (with which: one, all, others) | ending sessions, from the account page or Better Auth's revoke endpoints (ADR 0028) |
 | `signing_key.rotated` (with the previous and new kid) | the operator's key rotation, `/operator/keys` (ADR 0028) |
 | `signing_key.retired` (with the operator's reason and how many sessions are to end) | retiring a key at once, `/operator/keys/retire` (ADR 0028) |

@@ -403,7 +403,7 @@ describe("global MCP schema rollout", () => {
       const edit = db.prepare("update mcpBoundary set revision=?, receipt=? where organizationId='o'");
       for (const n of [3, 4]) edit.run(n, marker(n));
       const audit = db.prepare(`select detail from auditLog where organizationId='o'
-        and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed') order by seq desc limit 1`).get();
+        and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed','mcp_consent.disconnected') order by seq desc limit 1`).get();
       expect(JSON.parse(String(audit!.detail))).toMatchObject({
         revision: 4, previousReceipt: "sha256:" + "3".repeat(64), receipt: "sha256:" + "4".repeat(64),
       });
@@ -432,7 +432,7 @@ describe("global MCP schema rollout", () => {
         expect(detail).toContain(index);
         expect(detail).not.toContain("TEMP B-TREE");
       }
-      expect(plan("select target from auditLog where organizationId=? and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed') order by seq desc limit 12", "o"))
+      expect(plan("select target from auditLog where organizationId=? and action in ('mcp_permissions.changed','mcp_clients.changed','mcp_consent.granted','mcp_consent.changed','mcp_consent.disconnected') order by seq desc limit 12", "o"))
         .toContain("auditLog_mcp_settings");
       expect(plan(`select id from oauthRefreshToken where referenceId=? and userId=? and clientId=?`, "o", "u", "c"))
         .toContain("oauthRefreshToken_mcp_consent");
@@ -587,5 +587,34 @@ it("preserves client settings on upgrade and requires a reviewed ticket transiti
     expect(JSON.parse(String(detail?.detail))).toMatchObject({ dpop: 1, keys: 1, oauthTickets: 1, keyTickets: 1 });
     db.exec("delete from organization where id='o'");
     expect(current()).toBeUndefined();
+  });
+});
+
+it("upgrades existing authorizations and atomically retires the selected client's workspace state", () => {
+  fixture("accounts", "0041_mcp_disconnect.sql", `
+    insert into user(id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','user@example.invalid',1,1,1);
+    insert into organization(id,name,slug,createdAt) values ('o','Org','org',1);
+    insert into member(id,userId,organizationId,role,createdAt) values ('m','u','o','member',1);
+    insert into session(id,token,expiresAt,userId,createdAt,updatedAt) values ('s','s',9000000000000,'u',1,1);
+    insert into oauthResource(id,identifier,name) values ('r','urn:admetos:mcp','MCP');
+    insert into oauthClient(id,clientId,redirectUris,name,tokenEndpointAuthMethod) values
+      ('one','host','["https://a.example/cb"]','Saved','none');
+    insert into oauthClientResource(id,clientId,resourceId) values ('l','host','urn:admetos:mcp');
+    insert into oauthConsent(id,userId,clientId,referenceId,scopes,createdAt,updatedAt)
+      values ('previous','u','host','o','["openid"]',1,1);
+    insert into oauthAccessToken(id,token,userId,clientId,referenceId,scopes,expiresAt,createdAt)
+      values ('a','one','u','host','o','[]',9000000000000,1),('b','two','u','host','another','[]',9000000000000,1);`, db => {
+    const end = db.prepare(`insert into mcpDisconnect(id,userId,org,clientId,revision,sessionId,deadline)
+      values('previous','u','o','host',0,?,unixepoch()+60) returning id`);
+    const tokens = () => db.prepare("select id from oauthAccessToken order by id").all();
+    expect(() => end.all("stale")).toThrow("MCP disconnect unavailable");
+    expect(tokens()).toEqual([{ id: "a" }, { id: "b" }]);
+    expect(end.all("s")).toEqual([{ id: "previous" }]);
+    expect(tokens()).toEqual([{ id: "b" }]);
+    expect(db.prepare("select id from oauthConsent").all()).toEqual([]);
+    expect(() => end.all("s")).toThrow("MCP disconnect unavailable");
+    expect(db.prepare("select target from auditLog where action='mcp_consent.disconnected'").all()).toEqual([{ target: "client" }]);
+    expect(db.prepare(`explain query plan select id from oauthAccessToken
+      where referenceId='o' and userId='u' and clientId='host'`).all()[0]?.detail).toContain("oauthAccessToken_mcp_consent");
   });
 });
