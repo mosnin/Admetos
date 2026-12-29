@@ -40,6 +40,7 @@ CHOICES = {
     "metadataCache": ["credential", "token", "off"],
     "batchDiscovery": ["on", "off", "private-reads"],
     "groupGrants": ["separate", "private-reads"],
+    "ticketTools": ["standard", "guarded"],
     "keyRecheck": ["compare", "read"],
     "publicRecheck": ["compare", "read"],
 }
@@ -145,8 +146,9 @@ def schema(apps: list[str]) -> dict:
 
     host = string(r"https://[a-z0-9.-]+", 261)
     gateway = obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)})
-    gateway["required"].remove("groupGrants")
-    gateway["properties"]["groupGrants"]["default"] = "separate"
+    for key in ("groupGrants", "ticketTools"):
+        gateway["required"].remove(key)
+        gateway["properties"][key]["default"] = CHOICES[key][0]
     app = string(APP, 40)
     fingerprint = string(FINGERPRINT, 71)
 
@@ -225,8 +227,10 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
         require(account != EXAMPLE_ACCOUNT and namespace != EXAMPLE_NAMESPACE, "replace rehearsal identity")
         require(tier != "staging" or namespace != "admetos", "stage namespace")
     # Original v1 inputs predate the optional read issuance mode.
-    if isinstance(target["gateway"], dict) and "groupGrants" not in target["gateway"]:
-        del fixture["gateway"]["groupGrants"]
+    if isinstance(target["gateway"], dict):
+        for key in ("groupGrants", "ticketTools"):
+            if key not in target["gateway"]:
+                del fixture["gateway"][key]
     for key in ["clientIds", "databaseIds", "gateway", "origins", "links"]:
         shape(target[key], fixture[key], key + " fields")
     for key, (_, accepted) in LINKS.items():
@@ -244,7 +248,7 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
     for ident in ids:
         require(isinstance(ident, str) and re.fullmatch(DATABASE, ident) and UUID(ident).int != 0, "database id")
         require(ident.startswith(SYNTHETIC) == (tier == "rehearsal"), "database tier")
-    settings = {"groupGrants": "separate", **target["gateway"]}
+    settings = {"groupGrants": "separate", "ticketTools": "standard", **target["gateway"]}
     for name, choices in CHOICES.items():
         require(settings[name] in choices, "gateway." + name)
     browser = settings["browserOrigins"]

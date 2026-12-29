@@ -23,6 +23,8 @@ Before cutting over, register the gateway client, configure its confidential exc
 
 ## Address and discovery
 
+The table describes the standard menu. [Governed agents](#gateway-behavior) and [guarded personal tickets](#guarded-personal-ticket-menu) have narrower tool sets.
+
 | Request | Answer |
 |---|---|
 | `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the twelve core tools (see Tools) |
@@ -67,7 +69,7 @@ Example body for a read-only modern request with `Mcp-Method: tools/call` and `M
 
 Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The standard connection offers seven shared guides, eight optional product guides and four prompts regardless of product visibility. Reading them grants no access. A standard host can continue using the twelve core tools alone.
 
-A **governed agent run** receives one resource and one modern skill, `admetos://skills/admetos-agent-reads/SKILL.md`. Its resource template list is empty. Its sole prompt is `admetos-inventory`. It cannot read the shared skills, product guide files or interactive search page through this connection. The [local installer](../../integrations/mcp/README.md#verify-a-skill-selection) supplies these same instructions with `--set governed`. The following tables describe a standard connection.
+A [guarded personal connection](#guarded-personal-ticket-menu) has a separate four-tool menu with its own skill. A **governed agent run** receives one resource and one modern skill, `admetos://skills/admetos-agent-reads/SKILL.md`. Its resource template list is empty. Its sole prompt is `admetos-inventory`. It cannot read the shared skills, product guide files or interactive search page through this connection. The [local installer](../../integrations/mcp/README.md#verify-a-skill-selection) supplies these same instructions with `--set governed`. The following tables describe a standard connection.
 
 | Method | Caller supplies | Response |
 | --- | --- | --- |
@@ -285,6 +287,28 @@ The normalized client rules optionally contain `requireOAuthTickets: true` and `
 - An ordinary credential issued before the change can remain valid for authentication. Its product and graph admission can return when the rule is relaxed. A strict task keeps its original ceiling and spent positions even if the workspace later permits ordinary consent. No claim, request parameter, host profile or metadata override can opt out.
 
 The account review stamp includes the workspace revision. A concurrent workspace edit invalidates even an unsubmitted scope form. Hosts should start a new authorization in this case. Never silently retry by requesting a broader credential.
+
+### Guarded personal ticket menu
+
+An operator can set `MCP_TICKET_TOOLS=guarded` on the enterprise gateway. The default `standard` preserves existing clients. A guarded deployment narrows the public tools available to a person using a key with a lifetime read limit or one-time OAuth consent. The gateway recognizes these connections from verified issuer claims. Personal access restrictions, approvals, revocation and ledger membership continue to be checked by Accounts. See [D1588–D1609](../adr/0231-mcp-personal-ticket-menu.md).
+
+| Credential | Standard deployment | Guarded deployment |
+| --- | --- | --- |
+| Personal key with a lifetime limit, including per-tool tickets | Standard | Guarded on both addresses |
+| One-time OAuth read selection, including a proof-bound client | Standard | Guarded on both addresses |
+| Unmetered key, even one with fixed arguments | Standard | Standard |
+| Other OAuth or ordinary agent | Standard | Standard |
+| Governed agent read run | [Agent menu](#gateway-behavior) | Agent menu |
+
+**Guarded behavior**
+
+- Authenticated `initialize` and `server/discover` describe the restriction. `tools/list` offers only `admetos_search`, `admetos_describe`, `admetos_read` and `admetos_read_group`. Both `/<slug>` and `/<slug>/all` return this single page and reject list cursors. Direct product names and all other core tools are refused. The approval status URL is unavailable to these tickets.
+- Search supports only the read effect. The lookup and schema paths require a restricted, current directory with explicit person reads within the presented scopes. Describe accepts only `name`. It cannot look up a change, approval, operation or hidden core tool.
+- Every dispatched read needs an `ifReadMatches` condition for the canonical name. Use `reads` with `includeReadBudget: true` for up to six or [one ticket decision](#one-ticket-decision) for seven through twelve. An individual [read guard](#condition-a-read-on-an-earlier-check) also works from a version 2 check. It verifies the matching listing. It does not record which check generated it, guarantee ticket availability or replace a required group. Always inspect the current budget before spending tickets.
+- The **single** skill and Markdown resource is `admetos://skills/admetos-ticket-reads/SKILL.md`. The sole prompt is `admetos-inventory`. No product guide template is listed. The optional [interactive search page](#optional-search-view) retains the standard negotiation rules. The static skill is also available [locally](../../integrations/mcp/README.md#verify-a-skill-selection) with `--set ticketed`.
+- Discard previous menus, prompts and cursors on a credential or deployment change. A local discovery probe before sign-in cannot identify the authenticated menu. Use only the approved resource URL, including for a proof-bound client. Never move a proof, credential or guard between addresses to change the selection.
+
+[User checklist](mcp-permissions.md#use-a-guarded-personal-connection) · [Rollout](../runbooks/mcp.md#guarded-menu-rollout) · [Verification](../testing/mcp-evidence.md#guarded-ticket-tools)
 
 ## OAuth disconnection
 

@@ -220,8 +220,9 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     batchDiscovery, privateSubjects, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
     fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
-  const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore, grouped = false) => createGateway({
-    proofs,
+  const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore,
+      grouped = false, ticketTools?: "standard" | "guarded") => createGateway({
+    proofs, ticketTools,
     origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier(mcpIssuer),
     metadataCache, accounts: directory(batchDiscovery, send, resolve, grouped),
     fetch: async () => { throw new Error("unexpected network access"); },

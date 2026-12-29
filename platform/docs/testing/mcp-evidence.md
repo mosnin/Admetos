@@ -2401,8 +2401,35 @@ Review [the raw counts and timings](mcp-burst-trials.json) with `pnpm mcp:bench:
 
 ## Local skill selections
 
-Run `MCP_EVIDENCE=1 node integrations/mcp/test/skill-selection.test.mjs` and `node --test integrations/mcp/test/references.test.mjs` from `platform`. The [selection tests](../../integrations/mcp/test/skill-selection.test.mjs) check all 19 source files. The [guide references](../../integrations/mcp/test/references.test.mjs) compare installed bytes and hashes with the gateway's shared, product and governed resources and check the published counts.
+Run `MCP_EVIDENCE=1 node integrations/mcp/test/skill-selection.test.mjs` and `node --test integrations/mcp/test/references.test.mjs` from `platform`. The [selection tests](../../integrations/mcp/test/skill-selection.test.mjs) check all 20 source files. The [guide references](../../integrations/mcp/test/references.test.mjs) compare installed bytes and hashes with the gateway's shared, product, governed and guarded personal resources and check the published counts.
 
-- Four fixed choices and two choices for each of the 255 nonempty product subsets, each in shared and exact mode, give 1,028 selection IDs. The release reproduced all of them from the file bytes. An independent implementation rebuilt the ordered ID digest and the distribution by selection size using binomial coefficients. This checks [the format](../adr/0230-mcp-skill-installation.md) for the present release.
+- Five fixed choices and two choices for each of the 255 nonempty product subsets, each in shared and exact mode, give 1,030 selection IDs. The fifth fixed choice is the [guarded personal skill](#guarded-ticket-tools). The release reproduced all of them from the file bytes. An independent implementation rebuilt the ordered ID digest and the distribution by selection size using binomial coefficients. This checks [the format](../adr/0230-mcp-skill-installation.md) for the present release.
 - Only the intact exact installation passed all 32 combinations of a stale selection ID, an unexpected top-level entry, an extra file in a skill folder, an edited file and a missing second skill. Removing any one of those five observations makes at least two cases with different required outcomes indistinguishable.
 - Separate checks covered order-independent product selection, stale approval before a write, no replacement of changes, missing files, oversized inputs and, on Linux, group writes, additional file links and linked parents. A Windows ACL audit, changes by a concurrent writer, host search paths and independent distribution of the approval are outside this test.
+
+## Guarded ticket tools
+
+Run `pnpm mcp:verify:ticket-menu`, then `pnpm mcp:workerd:ticket-menu` in a disposable environment. See [the controlled rollout](../runbooks/mcp.md#guarded-menu-rollout). Both use synthetic data.
+
+The [in-process grid](../../e2e/test/mcp-ticket-menu.test.ts) covers seven credentials, two deployment settings, both addresses, legacy and stateless calls, and two group policies. All 112 cells matched. The 24 affected cases use a metered key, a key with per-tool tickets or one-time OAuth. The remaining credentials are an unmetered fixed key, ordinary key, agent run and ordinary agent. The serialized core arrays without UI metadata changed as follows.
+
+| Group policy | Standard personal menu | Guarded personal menu | Agent menu in both modes |
+| --- | ---: | ---: | ---: |
+| Separate | 15,375 B | 5,098 B | 5,195 B |
+| Private group issuance | 16,013 B | 5,736 B | 5,833 B |
+
+A finite reconstruction used 64 distinct input patterns after representing each credential by the three observations of metered key, one-time consent and governed run. The minimal tested set needed to decide whether a single read guard was required comprised the deployment choice and first two credential observations. Predicting a four-tool menu also required the governed-run observation. Address, protocol and group setting were unnecessary for these two decisions. This finding applies only to this grid.
+
+In separate tests, three personal credentials each exercised 27 refused wrapper requests and two direct names per address. No policy or product request was seen for the 174 attempted calls. Each credential also failed an approval lookup and a mismatched read guard. All three then completed two permitted reads in a group. Tests covered a standalone confirmed read per credential, guidance and schema consistency, and concurrent mixed menus on one gateway including an input-flexible key and the isolated search view.
+
+The [compiled comparison](../../e2e/test/mcp-menu-workers.test.ts) uses two replicas that differ only by the menu setting. The table gives full uncompressed JSON response bytes, tool counts and signed listing grants for one `tools/list` per address, with the core request first. These values exclude transport headers. The OAuth proof signer was used only at its original address.
+
+| Credential and request | Standard bytes | Guarded bytes | Tools before / after | Listing grants before / after |
+| --- | ---: | ---: | ---: | ---: |
+| Key, core | 16,216 | 5,939 | 12 / 4 | 0 / 0 |
+| Key, expanded | 24,358 | 5,939 | 24 / 4 | 2 / 0 |
+| Proof-bound OAuth, core | 16,216 | 5,939 | 12 / 4 | 0 / 0 |
+| Agent, core | 6,036 | 6,036 | 4 / 4 | 0 / 0 |
+| Agent, expanded | 14,178 | 14,178 | 16 / 16 | 2 / 2 |
+
+Each credential then completed one approved seven-read task on the second replica using one version 4 check and three group calls. Accounts recorded seven call grants per credential and policy saw 21 requests in total. Both builds of the menu used a 203-byte envelope. Twelve direct names added 8,142 bytes in this fixture. A later product search still needs live authorization. These measurements establish menu sizes and work on this fixture, with no inference about model tokenization or latency.

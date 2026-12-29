@@ -1,5 +1,6 @@
 import { record } from "@admetos/sdk/mcp-wire";
 import privateReads from "./agent-guides.json";
+import personalReads from "./ticket-guides.json";
 import guides from "./guides.json";
 import products from "./product-guides.json";
 
@@ -21,6 +22,7 @@ function collection(guides: typeof privateReads) {
 }
 const shared = collection(guides);
 const run = collection(privateReads);
+const personal = collection(personalReads);
 
 // One public template, regardless of which apps a tenant has installed.
 // Resolve the literal URI against static bytes only. Keep product guides
@@ -83,8 +85,8 @@ const only = (p: Params, ...keys: string[]) => Object.keys(p).every(k => k === "
 
 /** Every listing fits one response. Compare the complete identifier as
  * data. In particular, never normalize or dereference resource addresses. */
-export function guideReply(method: unknown, params: Params, modern: boolean, agentRead = false): GuideReply | undefined {
-  const { resources, contents, skills, skillIndex } = agentRead ? run : shared;
+export function guideReply(method: unknown, params: Params, modern: boolean, audience?: "agent" | "ticket"): GuideReply | undefined {
+  const { resources, contents, skills, skillIndex } = audience === "agent" ? run : audience === "ticket" ? personal : shared;
   switch (method) {
     case "skills/list":
       if (!modern) return;
@@ -98,7 +100,7 @@ export function guideReply(method: unknown, params: Params, modern: boolean, age
     case "resources/list":
       return only(params) ? { result: { resources } } : invalid;
     case "resources/templates/list":
-      return only(params) ? { result: { resourceTemplates: agentRead ? [] : resourceTemplates } } : invalid;
+      return only(params) ? { result: { resourceTemplates: audience ? [] : resourceTemplates } } : invalid;
     case "resources/read": {
       if (!only(params, "uri") || typeof params.uri !== "string" || params.uri.length > 192) return invalid;
       const item = contents.get(params.uri);
@@ -106,11 +108,11 @@ export function guideReply(method: unknown, params: Params, modern: boolean, age
         : { error: { code: modern ? -32602 : -32002, message: "Resource not found" } };
     }
     case "prompts/list":
-      return only(params) ? { result: { prompts: agentRead ? prompts.filter(p => p.name === "admetos-inventory") : prompts } } : invalid;
+      return only(params) ? { result: { prompts: audience ? prompts.filter(p => p.name === "admetos-inventory") : prompts } } : invalid;
     case "prompts/get": {
       if (!only(params, "name", "arguments") || typeof params.name !== "string" || params.name.length > 128 ||
           (params.arguments !== undefined && (!record(params.arguments) || Object.keys(params.arguments).length))) return invalid;
-      const prompt = agentRead && params.name !== "admetos-inventory" ? undefined : messages.get(params.name);
+      const prompt = audience && params.name !== "admetos-inventory" ? undefined : messages.get(params.name);
       return prompt ? { result: prompt } : invalid;
     }
   }

@@ -226,7 +226,7 @@ Use `--set products` without a filter for all eight product guides. With no filt
 
 ### Verify a skill selection
 
-For a host that loads local Markdown instructions, first choose the smallest set. The two special profiles are independent of `all`.
+For a host that loads local Markdown instructions, first choose the smallest set. The three special profiles are independent of `all`.
 
 | Set | Contents | Use |
 | --- | --- | --- |
@@ -235,6 +235,7 @@ For a host that loads local Markdown instructions, first choose the smallest set
 | `engineering` | Onboarding and release | A maintainer in a trusted checkout |
 | `all` | Shared, selected product and engineering skills | A maintainer who needs all three |
 | `governed` | [One agent skill](agents/admetos-agent-reads/SKILL.md) | A governed read run with the exact approved arguments |
+| `ticketed` | [One personal ticket skill](agents/admetos-ticket-reads/SKILL.md) | A [guarded connection](../../docs/specs/mcp-gateway.md#guarded-personal-ticket-menu) with a key limit or one-time OAuth selection |
 | `practice` | [One practice skill](practice/SKILL.md) | A host configured for the [offline server](practice/README.md) |
 
 For a dedicated directory use `--exact`. Review from trusted release code on the approving machine.

@@ -12,7 +12,7 @@ import { products, version } from "../render.mjs";
 
 const base = fileURLToPath(new URL("../", import.meta.url));
 const hash = input => "sha256:" + createHash("sha256").update(input).digest("hex");
-const agent = "admetos-agent-reads", practice = "admetos-practice";
+const agent = "admetos-agent-reads", practice = "admetos-practice", ticket = "admetos-ticket-reads";
 const shared = ["setup", "discover", "context", "operate", "change", "recover", "workflows"].map(n => "admetos-" + n);
 const engineering = ["admetos-mcp-release", "admetos-onboard"];
 const app = id => "admetos-app-" + id;
@@ -22,7 +22,7 @@ test("reproduces every reviewed selection from source files, independent of requ
   const sources = new Map();
   for (const [group, names] of [
     ["skills", shared], ["engineering", engineering], ["products", products.map(app)],
-    ["agents", [agent]], ["practice", [practice]],
+    ["agents", [agent]], ["practice", [practice]], ["agents", [ticket]],
   ]) {
     for (const name of names) {
       const path = join(base, group, group === "practice" ? "" : name, "SKILL.md");
@@ -50,6 +50,7 @@ test("reproduces every reviewed selection from source files, independent of requ
   await verify("engineering", engineering);
   await verify("governed", [agent]);
   await verify("practice", [practice]);
+  await verify("ticketed", [ticket]);
   // Enumerate all current subsets. Bound future CI work as additional
   // product guides arrive and still check each guide and the full set.
   const width = Math.min(products.length, 8);
@@ -65,7 +66,7 @@ test("reproduces every reviewed selection from source files, independent of requ
     await verify("products", product.map(app), product);
     await verify("all", [...shared, ...engineering, ...product.map(app)], product);
   }
-  assert.equal(ids.size, 8 + 4 * groups.length);
+  assert.equal(ids.size, 10 + 4 * groups.length);
   if (process.env.MCP_EVIDENCE) console.log("MCP_SKILL_SELECTIONS " + JSON.stringify({
     format, version, entries: [...sources.values()], products, sizes, count: ids.size, digest: hash(JSON.stringify([...ids])),
   }));
@@ -82,6 +83,7 @@ function fixture(t) {
 test("installs just the governed or offline role and pins both content and directory policy", t => {
   const { root, directory, cli } = fixture(t);
   for (const [set, name, source] of [
+    ["ticketed", ticket, join(base, "agents", ticket)],
     ["governed", agent, join(base, "agents", agent)], ["practice", practice, join(base, "practice")],
   ]) {
     const args = ["--set", set, "--exact"];

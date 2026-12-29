@@ -10,6 +10,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
 | Include local skills for independently maintained products | [Owner export](../packages/conformance/README.md#prepare-a-private-client-guide) and [private client packages](../integrations/mcp/README.md#private-product-guides) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
+| Use only guarded personal reads with tickets | [Four-tool menu](specs/mcp-permissions.md#use-a-guarded-personal-connection) and [deployment guide](runbooks/mcp.md#guarded-menu-rollout) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
@@ -46,7 +47,7 @@ One workspace address connects an AI host to the products installed there. Accou
 
 For an offline rehearsal with Node.js, run `pnpm mcp:practice --out /tmp/admetos-practice` from `platform`. Try `node /tmp/admetos-practice/admetos-practice.mjs --role member --reads --summary`, then connect the [practice server](../integrations/mcp/practice/README.md) through stdio. It contains the reviewed sample definitions. It cannot reach a workspace or run a product operation. The live names below are separate.
 
-Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes twelve tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
+Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes twelve tools. [Governed agents](specs/mcp-gateway.md#gateway-behavior) and [guarded personal connections](specs/mcp-gateway.md#guarded-personal-ticket-menu) each have a smaller menu. A standard host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
 
 A useful first test is a Drive lookup. On a new connection, [choose specific reads](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), select `drive_list_files` and verify `drive:read`, the UTC deadline and refresh choice. For an existing connection, restrict the client to `drive:read` and `list_files` in Accounts and leave graph access off. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
 
@@ -274,6 +275,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1551–D1558](adr/0228-mcp-ticket-view.md) | What can an in-chat display say about a ticket check? | [Display checks](testing/mcp-evidence.md#ticket-display) |
 | [D1559–D1573](adr/0229-mcp-concurrent-inspections.md) | How much repeated signing can a gateway avoid without waiting on another caller? | [Cold bursts](testing/mcp-evidence.md#simultaneous-ticket-checks) |
 | [D1574–D1587](adr/0230-mcp-skill-installation.md) | How can a host verify its approved local instructions and exclude other skills? | [Installer](../integrations/mcp/README.md#verify-a-skill-selection) |
+| [D1588–D1609](adr/0231-mcp-personal-ticket-menu.md) | How can a deployment enforce guarded reads on personal tickets and keep older hosts working by default? | [Protocol](specs/mcp-gateway.md#guarded-personal-ticket-menu) · [Checks](testing/mcp-evidence.md#guarded-ticket-tools) |
 
 ## Limits that affect a rollout
 

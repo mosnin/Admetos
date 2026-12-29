@@ -153,6 +153,7 @@ const adrs = [
   "docs/adr/0228-mcp-ticket-view.md",
   "docs/adr/0229-mcp-concurrent-inspections.md",
   "docs/adr/0230-mcp-skill-installation.md",
+  "docs/adr/0231-mcp-personal-ticket-menu.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -186,7 +187,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1587);
+  assert.ok(decisions.length >= 1609);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -557,7 +558,7 @@ test("matches the installed, advertised and documented guide selections", async 
   const plan = set => skillPlan({ set });
   const words = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight"];
   for (const [set, file] of [
-    ["agents", "guides"], ["products", "product-guides"], ["governed", "agent-guides"],
+    ["agents", "guides"], ["products", "product-guides"], ["governed", "agent-guides"], ["ticketed", "ticket-guides"],
   ]) {
     const { record, files } = await plan(set);
     const guides = JSON.parse(read("apps/mcp/src/" + file + ".json"));
@@ -566,7 +567,7 @@ test("matches the installed, advertised and documented guide selections", async 
     for (const { name, size, text, digest } of guides) {
       const entry = files.get(name);
       assert.deepEqual([entry.size, entry.bytes.toString(), entry.digest], [size, text, digest]);
-      if (set === "governed") assert(spec.includes("admetos://skills/" + name + "/SKILL.md"));
+      if (set === "governed" || set === "ticketed") assert(spec.includes("admetos://skills/" + name + "/SKILL.md"));
     }
     const count = words[guides.length] ?? String(guides.length);
     if (set === "agents") {
@@ -578,7 +579,7 @@ test("matches the installed, advertised and documented guide selections", async 
     if (set === "governed") assert(spec.includes(count + " resource and " + count + " modern skill"));
   }
   assert(client.includes("installs the " + (await plan("all")).files.size + " standard files"));
-  for (const set of ["governed", "practice"]) {
+  for (const set of ["governed", "practice", "ticketed"]) {
     const { files } = await plan(set);
     assert.equal(files.size, 1);
     for (const name of files.keys()) assert(!(await plan("all")).files.has(name));

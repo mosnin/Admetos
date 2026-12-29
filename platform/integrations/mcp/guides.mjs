@@ -24,9 +24,10 @@ const optional = await Promise.all(productSkills(products).map(async (name, i) =
   return { app, ...guide };
 }));
 const agents = [await source("agents", "admetos-agent-reads")];
-const all = [...docs, ...optional, ...agents];
+const tickets = [await source("agents", "admetos-ticket-reads")];
+const all = [...docs, ...optional, ...agents, ...tickets];
 if (docs.length !== 7 || new Set(all.map(d => d.name)).size !== all.length) throw Error("Unexpected agent skill set");
-for (const [file, set] of [["guides.json", docs], ["product-guides.json", optional], ["agent-guides.json", agents]]) {
+for (const [file, set] of [["guides.json", docs], ["product-guides.json", optional], ["agent-guides.json", agents], ["ticket-guides.json", tickets]]) {
   const path = new URL("../../apps/mcp/src/" + file, import.meta.url);
   const json = JSON.stringify(set, null, 2) + "\n";
   if (process.argv.length === 3 && process.argv[2] === "--write") await writeFile(path, json);
@@ -34,4 +35,4 @@ for (const [file, set] of [["guides.json", docs], ["product-guides.json", option
     throw Error("Run pnpm mcp:guides and review the changed Worker resources.");
   }
 }
-console.log("Checked " + docs.length + " shared and " + optional.length + " product guides and " + agents.length + " agent guide (" + all.reduce((n, d) => n + d.size, 0) + " bytes).");
+console.log("Checked " + docs.length + " shared and " + optional.length + " product guides and " + agents.length + " agent guide and " + tickets.length + " personal ticket guide (" + all.reduce((n, d) => n + d.size, 0) + " bytes).");

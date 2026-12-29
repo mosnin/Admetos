@@ -7,7 +7,7 @@ import { gatewayLimits } from "./limits.js";
 // contribute their own identity check from the reviewed routing table.
 const required = ["ISSUER", "MCP_CLIENT_ID", "MCP_CLIENT_SECRET"] as const;
 const settings = [
-  "MCP_PROFILE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS", "MCP_METADATA_CACHE", "MCP_SEARCH_VIEW", "MCP_ROUTES", "MCP_BROWSER_ORIGINS",
+  "MCP_PROFILE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS", "MCP_TICKET_TOOLS", "MCP_METADATA_CACHE", "MCP_SEARCH_VIEW", "MCP_ROUTES", "MCP_BROWSER_ORIGINS",
   "PUBLIC_ORIGIN", "POLICY_URL", "EVENTS_URL", "POLICY_SECRET", "RATE_LIMITS",
 ] as const;
 const bindings = ["MCP_ACCOUNTS", "MCP_EVENTS", "MCP_PROOFS", "RATE_LIMITER", "HELD_CALLS", "JOURNAL", "TAINT", "OPERATIONS", "METERS"] as const;
@@ -69,7 +69,11 @@ export function enterprise(env: Deployment) {
   if (env.MCP_GROUP_GRANTS !== undefined && !["separate", "private-reads"].includes(env.MCP_GROUP_GRANTS)) {
     throw new Error("Invalid MCP_GROUP_GRANTS");
   }
+  if (env.MCP_TICKET_TOOLS !== undefined && !["standard", "guarded"].includes(env.MCP_TICKET_TOOLS)) {
+    throw new Error("Invalid MCP_TICKET_TOOLS");
+  }
   if (env.MCP_PROFILE === "development") {
+    if (env.MCP_TICKET_TOOLS === "guarded") throw new Error("Guarded ticket menus require enterprise");
     if (env.MCP_GROUP_GRANTS === "private-reads") throw new Error("Grouped issuance requires enterprise");
     return false;
   }

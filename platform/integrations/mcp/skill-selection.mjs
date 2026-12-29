@@ -4,7 +4,7 @@ import { products, productSkills, skills, version } from "./render.mjs";
 import { checkWorkflows, workflowGuide, workflowSkill } from "./workflows.mjs";
 
 const engineering = ["admetos-onboard", "admetos-mcp-release"];
-export const profiles = ["agents", "products", "engineering", "all", "governed", "practice"];
+export const profiles = ["agents", "products", "engineering", "all", "governed", "practice", "ticketed"];
 
 // A review and installation use the same immutable bytes within a run.
 // Obtain the approved ID separately. The local destination is never a field.
@@ -30,6 +30,7 @@ export async function skillPlan({ set, exact = false, product }) {
   if (set === "products" || set === "all") for (const name of selected) await add("products", name);
   if (set === "engineering" || set === "all") for (const name of engineering) await add("engineering", name);
   if (set === "governed") await add("agents", "admetos-agent-reads");
+  if (set === "ticketed") await add("agents", "admetos-ticket-reads");
   if (set === "practice") await add("practice", "admetos-practice");
   const entries = [...files.keys()].sort().map(name => {
     const { size, digest } = files.get(name);

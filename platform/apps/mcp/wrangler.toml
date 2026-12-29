@@ -14,6 +14,8 @@ MCP_PROFILE = "enterprise"
 MCP_BATCH_DISCOVERY = "on"
 # Opt in to "private-reads" only after the grouped issuance rollout check.
 MCP_GROUP_GRANTS = "separate"
+# Opt in only after every host of a personal ticket supports guarded reads.
+MCP_TICKET_TOOLS = "standard"
 # Same verified key and reviewed grant can reuse descriptions for up to
 # 30 seconds. Use "token" for exact JWT partitioning or "off" for no reuse.
 MCP_METADATA_CACHE = "credential"

@@ -350,6 +350,7 @@ class TestTargets(unittest.TestCase):
             ("gateway", "metadataCache", "forever"),
             ("gateway", "batchDiscovery", True),
             ("gateway", "groupGrants", "always"),
+            ("gateway", "ticketTools", "all"),
             ("gateway", "browserOrigins", ["*"]),
             ("gateway", "browserOrigins", ["https://accounts.admetos.org"]),
             ("links", "billingClients", ["messaging"]),
@@ -468,6 +469,26 @@ class TestTargets(unittest.TestCase):
         right.account = before.account
         self.assertTrue(compare.difference(before, right, "isolation")["ok"])
         self.assertEqual(compare.difference(before, right, "isolation", separate=True)["issues"], ["shared.account"])
+
+    def test_ticket_menu_changes_are_explicit(self):
+        earlier = copy.deepcopy(self.fixture)
+        del earlier["gateway"]["ticketTools"]
+        del earlier["gateway"]["groupGrants"]
+        record, files, _ = review.candidate(inputs.pretty(earlier))
+        before = compare.facts(record, files)
+        self.assertEqual(before.settings["MCP_TICKET_TOOLS"], "standard")
+        for mode in ("standard", "guarded"):
+            current = copy.deepcopy(self.fixture)
+            current["gateway"]["ticketTools"] = mode
+            record, files, _ = review.candidate(inputs.pretty(current))
+            after = compare.facts(record, files)
+            self.assertEqual(after.settings["MCP_TICKET_TOOLS"], mode)
+            delta = compare.difference(before, after, "rollout")
+            if mode == "guarded":
+                self.assertTrue(delta["manualReviewRequired"])
+                self.assertEqual(delta["changed"]["settings"], ["MCP_TICKET_TOOLS"])
+            else:
+                self.assertEqual(delta["changed"]["settings"], [])
 
     def test_earlier_gateway_inputs_keep_separate_grants_and_review_opt_in(self):
         earlier = copy.deepcopy(self.fixture)

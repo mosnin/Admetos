@@ -50,6 +50,7 @@ export interface Env extends TracingEnv {
   MCP_EVENTS?: Fetcher;
   [key: `MCP_PRODUCT_${string}`]: Fetcher | undefined;
   MCP_PROFILE?: "enterprise" | "development";
+  MCP_TICKET_TOOLS?: "standard" | "guarded";
   MCP_GROUP_GRANTS?: "separate" | "private-reads";
   MCP_BATCH_DISCOVERY?: "on" | "off" | "private-reads";
   MCP_METADATA_CACHE?: "credential" | "token" | "off";
@@ -151,6 +152,7 @@ const runtimeFor = deploymentCache((env: Env) => {
     reports: active,
     gateway: createGateway({
       enterprise: strict, routes, metadataCache: env.MCP_METADATA_CACHE, searchView: env.MCP_SEARCH_VIEW,
+      ticketTools: env.MCP_TICKET_TOOLS,
       browserOrigins: strict || env.MCP_BROWSER_ORIGINS !== undefined ? browserOrigins(env.MCP_BROWSER_ORIGINS) : undefined,
       operations: env.OPERATIONS ? durableOperations(env.OPERATIONS) : undefined,
       origin: env.PUBLIC_ORIGIN || MCP_ORIGIN,

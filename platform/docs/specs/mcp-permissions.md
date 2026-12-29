@@ -221,6 +221,18 @@ For two reads each in three apps, keeping the apps separate takes three requests
 
 The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all reads are small, compatible, independently approved and safe to reorder with identical input provenance. Keep different authorization contexts and sensitive data boundaries separate. The estimate changes no permissions. It resets on a change of selection and never enters the downloaded list. Each call still needs its own user-approved arguments and a successful conditional check.
 
+## Use a guarded personal connection
+
+Some deployments give a [key with a read limit](#limit-read-grants) or a [one-time OAuth selection](#choose-one-time-oauth-reads) a smaller menu. Confirm the connection says **Guarded personal ticket menu**. It has four tools, even on the expanded address. Choose your apps, tools, inputs, expiry and ticket limits in Accounts as usual. Only the operator can change the deployment mode.
+
+For one approved read, for example a call to `drive_list_files` with an empty argument object, follow these steps.
+
+1. Send `{"reads":["drive_list_files"],"includeReadBudget":true}` to `admetos_search`. Check `readCheck: 3`, the exact name, `complete: true` and `fits: true`. Review the schema. If a whole group is required, stop and follow [the full group procedure](#require-all-tickets-in-one-request).
+2. Only when the user requests the data and agrees to the spend, call `admetos_read`. Supply `name`, `arguments` and the matching `ifReadMatches` from that check. Copy the guard privately within the same connection. Do not put it inside the product arguments. Preserve any needed source label.
+3. If the request is interrupted or refused, check the status of the tickets privately. Do not send the read again to find out what happened. The underlying record may change even when the tool listing stays the same.
+
+To check the exact fields see the [guarded menu](mcp-gateway.md#guarded-personal-ticket-menu). If the host is missing these tools, refresh its authenticated list and check the workspace. Keep the same permission boundary. Contact the operator if it still cannot use the approved selection.
+
 ## Check remaining read tickets
 
 Use the offline console’s **Check tickets and compare** option in a workflow or after preparing a read list. Copy only the generated arguments into `admetos_search` on the intended workspace and connection. This asks Accounts about the selected tool names without opening records or reserving tickets. The offline console cannot see your balance.

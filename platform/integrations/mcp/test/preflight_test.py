@@ -63,6 +63,13 @@ class Preflight(unittest.TestCase):
             path.write_text(source.replace('MCP_BATCH_DISCOVERY = "on"', f'MCP_BATCH_DISCOVERY = "{mode}"'))
             self.assertTrue(self.check(True)["configurationComplete"])
 
+    def test_personal_ticket_tools_are_opt_in(self):
+        path = self.root / "apps/mcp/wrangler.toml"
+        source = path.read_text()
+        for mode in ('MCP_TICKET_TOOLS = "guarded"', ""):
+            path.write_text(source.replace('MCP_TICKET_TOOLS = "standard"', mode))
+            self.assertTrue(self.check(True)["configurationComplete"])
+
     def test_private_grouped_issuance_requires_an_explicit_mode(self):
         path = self.root / "apps/mcp/wrangler.toml"
         source = path.read_text()
@@ -209,6 +216,7 @@ class Preflight(unittest.TestCase):
             ("accounts", 'MCP_KEY_RECHECK = "compare"', 'MCP_KEY_RECHECK = "stale"'),
             ("accounts", 'MCP_PUBLIC_RECHECK = "compare"', 'MCP_PUBLIC_RECHECK = "skip"'),
             ("mcp", 'MCP_SEARCH_VIEW = "compatible"', 'MCP_SEARCH_VIEW = "url"'),
+            ("mcp", 'MCP_TICKET_TOOLS = "standard"', 'MCP_TICKET_TOOLS = "all"'),
             ("mcp", 'MCP_GROUP_GRANTS = "separate"', 'MCP_GROUP_GRANTS = "all"'),
             ("mcp", 'MCP_BATCH_DISCOVERY = "on"', 'MCP_BATCH_DISCOVERY = "maybe"'),
             ("mcp", "MCP_BROWSER_ORIGINS = '[]'", "MCP_BROWSER_ORIGINS = '[\"*\"]'"),

@@ -7,30 +7,10 @@ import {
   decodeMcpGroupGrants, decodeMcpReadResolution, decodeMcpTicketResolution, encodeMcpReadResolution, encodeMcpTicketResolution,
 } from "@admetos/sdk/mcp-wire";
 import { world } from "./mcp-products-world.js";
-import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
+import { type World, auth, exact, holders, issue, list, names, reads } from "./mcp-issue-fixture.js";
 import { connectGatewayOAuth } from "@admetos/sdk/mcp-oauth";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
-import { approveScopes, oauthHost } from "../workerd/oauth.js";
-
-type World = Awaited<ReturnType<typeof world>>;
-const holders = ["key", "oauth", "agent", "pool"] as const;
-type Holder = (typeof holders)[number];
-const names = ["drive_list_files", "drive_search_files"];
-const reads = [{ name: names[0]! }, { name: names[1]!, arguments: { query: "fixture" } }];
-const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\ndrive_search_files drive:read\n";
-const exact = JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "fixture" } });
-const auth = (token: string) => ({ token, signal: AbortSignal.timeout(12_000) });
-
-async function issue(w: World, kind: Holder | "unmetered", count = 2, listText = list, inputs = exact, issueTogether?: true) {
-  if (kind === "agent") return w.mintRead(listText.replace(" person", " agent"), inputs, 120, true, issueTogether);
-  if (kind === "oauth") {
-    const host = await oauthHost({ async send(_, url, init) { return w.publicIssuer(url, init); } },
-      w.acme.owner.browser, "acme", undefined, listText, inputs, undefined, issueTogether);
-    return host.current;
-  }
-  return issueFixedReads("acme", listText, async (p, f) => (await w.submit(p, f)).text(),
-    kind === "pool" ? count : undefined, inputs, kind === "key" ? true : undefined, issueTogether);
-}
+import { approveScopes } from "../workerd/oauth.js";
 
 function client(w: World, send = w.accountsFetch, groups = true, combined = true) {
   const gw = w.fresh(true, "credential", send, combined, undefined, groups);
