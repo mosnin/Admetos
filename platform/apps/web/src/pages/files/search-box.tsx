@@ -9,7 +9,7 @@ export function visibleQuery(value: string) {
   const display = value
     .replace(/"[^"]*"|\S+/g, (word) => {
       if (
-        /^(?:within:fld_[A-Za-z0-9]{16,40}|(?:from|to|sharedby):usr_[A-Za-z0-9]{1,64}|via:(?:direct|folder|either)|label:lbl_[a-zA-Z0-9]{16,40}|option:\S+)$/i.test(
+        /^(?:within:fld_[A-Za-z0-9]{16,40}|(?:from|to|sharedby):usr_[A-Za-z0-9]{1,64}|via:(?:direct|folder|either)|in:trash|label:lbl_[a-zA-Z0-9]{16,40}|option:\S+)$/i.test(
           word,
         ) &&
         (!word.startsWith("option:") || hidden.some((w) => w.startsWith("label:")))
@@ -48,9 +48,9 @@ export function searchHints(input: string, hidden: string[], members: { id: stri
       if (![...name.split(/\s+/), m.email].some((w) => w?.toLowerCase().startsWith(needle))) continue;
       if (!prefix || prefix === "@" || prefix === "from:")
         options.push({ kind: "person", name, action: "Added by", next: searchText(query, { ...filters, by: undefined, creator: m.id }) });
-      if (!prefix || prefix === "@" || prefix === "to:")
+      if (filters.in !== "trash" && (!prefix || prefix === "@" || prefix === "to:"))
         options.push({ kind: "person", name, action: "Shared with", next: searchText(query, { ...filters, recipient: m.id }) });
-      if (!prefix || prefix === "@" || prefix === "sharedby:")
+      if (filters.in !== "trash" && (!prefix || prefix === "@" || prefix === "sharedby:"))
         options.push({ kind: "person", name, action: "Shared by", next: searchText(query, { ...filters, sharedBy: m.id }) });
       if (options.length >= 8) break;
     }
@@ -129,7 +129,13 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
         <input
           type="search"
           aria-label="Search in Files"
-          placeholder={hidden.some((w) => w.startsWith("within:")) ? "Search this folder and subfolders" : "Search in Files"}
+          placeholder={
+            hidden.some((w) => w.toLowerCase() === "in:trash")
+              ? "Search names in Trash"
+              : hidden.some((w) => w.startsWith("within:"))
+                ? "Search this folder and subfolders"
+                : "Search in Files"
+          }
           value={text}
           ref={input}
           aria-controls={hints.length ? uid : undefined}

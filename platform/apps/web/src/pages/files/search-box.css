@@ -91,3 +91,15 @@
   align-self: center;
   line-height: 1.45;
 }
+
+.files-page .files-trash-search {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.files-trash-search .files-link {
+  flex-shrink: 0;
+  min-height: 32px;
+}

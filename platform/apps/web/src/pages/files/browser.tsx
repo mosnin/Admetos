@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {useRowFocus,useTouchSelection} from "./row-controls";
 import {allowed,mayPurge} from "./team-rights";
 import {useRestrictions} from "./delivery";
@@ -222,7 +222,7 @@ export function Browser(props: Props) {
   const client = useClient();
   const org = useOrganizer();
   const offline=useOfflinePanel();
-  const trash = view === "trash";
+  const trash = view === "trash" || props.controls.trashSearch;
   const restricted=useRestrictions(items,org.tick,trash);
   const exposures=useExposures(items,org.tick,trash || !!props.choose || !!props.chooseFolder);
   const locations = view !== "home" && view !== "apps";
@@ -301,6 +301,22 @@ export function Browser(props: Props) {
     return () => window.clearTimeout(timer);
   }, [chosen.length]);
   const anyone = chosen.length > 0;
+  const selectionTools = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const tools = selectionTools.current;
+    const panel = tools?.closest<HTMLElement>(".files-panel");
+    if (!anyone || !tools || !panel) return;
+    // On phones the selection actions are fixed. They wrap as actions,
+    // orientation and text size change. Keep Undo above the whole group.
+    const size = () => panel.style.setProperty("--files-action-height", tools.offsetHeight + "px");
+    size();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(size);
+    observer?.observe(tools);
+    return () => {
+      observer?.disconnect();
+      panel.style.removeProperty("--files-action-height");
+    };
+  }, [anyone]);
   const canArrange = chosen.every((d) => allowed(d,"arrange"));
   const canRemove=chosen.every(d=>allowed(d,"remove"));
   const canShare=chosen.every(d=>allowed(d,"share"));
@@ -765,7 +781,7 @@ export function Browser(props: Props) {
         at={props.at} label={scopeDetails} loaded={shown} total={props.total}
         narrowOnly={!!props.choose||!!props.chooseFolder} close={()=>showReview(false)} reset={clear} pick={pick}
       />}
-      <div className="files-tools" data-active={anyone}>
+      <div ref={selectionTools} className="files-tools" data-active={anyone}>
         {anyone ? (
           <div className="files-bulk" role="group" aria-label="Selection actions">
             <button className="files-glyph" aria-label="Clear selection" onClick={clear}>

@@ -271,6 +271,9 @@
   }
 }
 @media (max-width: 680px) {
+  .files-panel .drive-status {
+    bottom: calc(20px + env(safe-area-inset-bottom) + var(--files-action-height, 0px));
+  }
   .files-frame .files-browser .files-tools[data-active="true"] {
     position: fixed;
     z-index: 45;
@@ -285,10 +288,10 @@
     isolation: isolate;
   }
   .files-browser:has(.files-tools[data-active="true"]) {
-    padding-bottom: 128px;
+    padding-bottom: calc(var(--files-action-height, 118px) + 18px + env(safe-area-inset-bottom));
   }
   .files-browser .files-name-cell {
-    scroll-margin-block: 60px 138px;
+    scroll-margin-block: 60px calc(var(--files-action-height, 118px) + 26px + env(safe-area-inset-bottom));
   }
   .files-browser .files-bulk {
     padding: 5px;

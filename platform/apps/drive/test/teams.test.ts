@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { library } from "../src/library.js";
+import { directory, library } from "../src/library.js";
 import { DRIVE_EVENT_DATA, DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_AUDIENCE, type DriveSpace } from "@admetos/contracts";
 import { orgClaim } from "@admetos/conformance";
 import { CollabServer, driveFileRooms, fileRoomId, memoryStore, type Principal as CollabPrincipal } from "@admetos/collab";
@@ -97,6 +97,24 @@ describe("named team grants",()=>{
 });
 
 describe("team spaces", () => {
+  it("loses the library Trash even when a separate grant survives leaving a team", async () => {
+    const { drive } = await withTeam();
+    const bob = { ...person(BOB), filesSession: "files:session" };
+    const ada = person(ADA,"admin");
+    const file = await writeFile(drive,ada,{name:"Report.txt",space:space(),bytes:text("Report")});
+    await share(drive,ada,file.id,{grantee:{kind:"person",userId:BOB},role:"editor"});
+    await trash(drive,ada,file.id);
+    const query = { view:"search",filters:{in:"trash"},browse:{sort:"name",ascending:true} } as const;
+    const set = await library(drive,bob,{...query,selection:{op:"start"}});
+    expect(set.selection).toMatchObject({total:1,trash:true});
+    const read = () => directory(drive,bob,{space:space(),selection:{op:"page",id:set.selection!.id,page:0}});
+    expect((await read()).files[0]?.id).toBe(file.id);
+    await applyAccountsEvent(drive,footing(BOB,[],2));
+    expect(await library(drive,bob,query)).toMatchObject({total:0,order:[]});
+    await expect(read()).rejects.toMatchObject({code:"conflict"});
+    await restore(drive,ada,file.id);
+    expect((await getFile(drive,bob,file.id)).file.id).toBe(file.id);
+  });
   it("keeps room list access in sync with membership changes and archived libraries", async () => {
     const { drive } = await withTeam();
     const bob = person(BOB), manager = person(CAROL,"admin");

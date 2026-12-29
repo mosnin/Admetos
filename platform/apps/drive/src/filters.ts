@@ -102,7 +102,7 @@ export function searchConditions(filters: FilesFilters, bindings: (string | numb
   else if (filters.by) clauses.push("n.created_by_type=" + bind(filters.by));
   if (filters.in === "shared") clauses.push("n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)");
   else if (filters.in === "private") clauses.push("n.space_kind='private' AND n.space_ref=?2");
-  else if (filters.in) clauses.push("n.space_kind=" + bind(filters.in === "apps" ? "app" : filters.in));
+  else if (filters.in && filters.in !== "trash") clauses.push("n.space_kind=" + bind(filters.in === "apps" ? "app" : filters.in));
   if (filters.creator) clauses.push("n.created_by_type='user' AND n.created_by=" + bind(filters.creator));
   if (filters.recipient || filters.sharedBy || filters.via) clauses.push(shareFilter(filters, bind));
   if (filters.product)

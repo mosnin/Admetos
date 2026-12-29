@@ -38,6 +38,7 @@ export const locations = {
   team: "Teams",
   apps: "Apps",
   shared: "Shared with me",
+  trash: "Trash",
 } satisfies Record<NonNullable<FilesFilters["in"]>, string>;
 
 export function validDay(value: string) {

@@ -132,13 +132,18 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     throw new DriveError("invalid","Select a filtered listing");
   if (!browse && at.cursor && !/^\d{1,9}$/.test(at.cursor)) throw new DriveError("invalid", "Invalid cursor");
   const offset = browse ? 0 : Number(at.cursor || 0);
-  const trash = at.trashed === true;
-  if (trash && !scope && at.view !== "apps") throw new DriveError("invalid", "Use a trash space");
-  if (trash && !scope && p.role === "member") throw new DriveError("forbidden", "App trash is limited to workspace managers");
+  const search = !scope && at.view === "search";
+  // A Trash search is explicit, name-only, and uses the same space
+  // authority as opening each Trash separately. A share with a file or
+  // folder is never standing in somebody else's private or app Trash.
+  const trashSearch = search && at.filters?.in === "trash";
+  if (at.trashed && !scope && at.view !== "apps") throw new DriveError("invalid", "Use a trash space");
+  if (at.trashed && !scope && p.role === "member") throw new DriveError("forbidden", "App trash is limited to workspace managers");
+  if (trashSearch && p.guest) throw new DriveError("not_found", "Collection unavailable");
+  const trash = at.trashed === true || trashSearch;
   const state = trash
     ? "trashed_at IS NOT NULL AND trashed_via IS NULL AND id NOT IN (SELECT target_id FROM file_deletion)"
     : "trashed_at IS NULL";
-  const search = !scope && at.view === "search";
   const query = search ? (at.query ?? "").trim().slice(0, 200) : "";
   if (search && !query && !at.filters && !browse?.filters) return { folders: [], files: [] };
   const args: (number | string)[] = [p.orgId, p.userId, d.now(), p.role === "member" ? 0 : 1];
@@ -212,13 +217,20 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   }
   for (const filters of [at.filters, browse?.filters]) {
     if (!filters) continue;
+    if (filters.in === "trash" && !trashSearch) throw new DriveError("invalid","Use Search to find deleted items");
     if ((filters.recipient || filters.sharedBy || filters.via) && (!search || p.guest))
       throw new DriveError("invalid", "Search active files to filter shares");
+    // A sharing constraint must never be relaxed when searching deleted names.
+    if (trash && (filters.recipient || filters.sharedBy || filters.via)) return {files: [], folders: [], total: 0, order: []};
     if (filters.within && !(await visibleItem(d, p, filters.within))?.folder) throw new DriveError("not_found", "Folder unavailable");
     if (filters.modifiedDays !== undefined && ![1, 7, 30, 365].includes(filters.modifiedDays))
       throw new DriveError("invalid", "Invalid date range");
     conditions += searchConditions(
-      filters.modifiedDays ? { ...filters, modifiedSince: Math.max(0, d.now() - filters.modifiedDays * 86400000) } : filters,
+      {
+        ...filters,
+        ...(filters.modifiedDays ? {modifiedSince: Math.max(0, d.now() - filters.modifiedDays * 86400000)} : {}),
+        ...(trashSearch ? {nameOnly: true} : {}),
+      },
       args,
     );
   }
@@ -241,11 +253,11 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     eligible AS ${scope ? "NOT MATERIALIZED" : ""} (
       SELECT n.* FROM nodes n WHERE (
         n.space_kind = 'workspace'
-        OR (n.space_kind = 'private' AND (n.space_ref = ?2 OR (?4 AND n.space_ref IN (SELECT user_id FROM departed WHERE org_id = ?1))))
+        OR (n.space_kind = 'private' AND (n.space_ref = ?2 ${trashSearch ? "" : "OR (?4 AND n.space_ref IN (SELECT user_id FROM departed WHERE org_id = ?1))"}))
         OR (n.space_kind = 'app' AND ?4)
         OR (n.space_kind = 'team' AND n.space_ref IN (SELECT team_id FROM team WHERE org_id=?1)
            AND (?4 OR n.space_ref IN (SELECT team_id FROM team_member WHERE org_id = ?1 AND user_id = ?2)))
-        OR n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)
+        ${trashSearch ? "" : "OR n.id IN (SELECT id FROM direct) OR n.parent IN (SELECT id FROM inherited)"}
       ) AND (?4 OR n.space_kind<>'team' OR n.space_ref NOT IN (SELECT team_id FROM team WHERE org_id=?1 AND deleted_at IS NOT NULL))
     )
     `;
@@ -253,7 +265,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   let score = "0";
   let words = query;
   if (query) {
-    const namesOnly = !!(at.filters?.nameOnly || browse?.filters?.nameOnly);
+    const namesOnly = trashSearch || !!(at.filters?.nameOnly || browse?.filters?.nameOnly);
     const related = !namesOnly && !query.includes('"') && d.semantic ? await d.semantic.query(p.orgId, query, 50).catch(() => []) : [];
     const ranked = relevance(query, namesOnly, related, bind);
     score = ranked.score;
@@ -319,7 +331,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       .all<{ id: string; name: string }>();
     const options = corrections(query, names.results);
     if (options.length) {
-      const found = await visiblePage(d, p, [...new Set(options.map((c) => c.id))]);
+      const found = await visiblePage(d, p, [...new Set(options.map((c) => c.id))], trash);
       for (const c of options) {
         const v = found.get(c.id);
         if ((v?.file ?? v?.folder)?.name === c.name) {
@@ -408,7 +420,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       .bind(p.orgId, keys)
       .all<{ target_id: string; id: string; name: string; value: string }>();
     for (const { target_id, ...label } of labels.results) ((out.labels ??= {})[target_id] ??= []).push(label);
-    if (query && !at.filters?.nameOnly) {
+    if (query && !trash && !at.filters?.nameOnly) {
       const rows = await d.db
         .prepare(
           `SELECT target_id, description,instr(lower(description),lower(?)) AS pos FROM file_details WHERE org_id=? AND target_id IN (SELECT value FROM json_each(?)) AND pos>0`,

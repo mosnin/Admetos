@@ -173,7 +173,7 @@ export async function driveApi(
               ...(parent && parent.id === f.parentId ? {parentName:parent.name} : f.parentId ? {folder:undefined, restrictedParent:true} : {}),
             },
           } : null,
-          items: toDriveItems(l, viewer, {trash, people:names}),
+          items: toDriveItems(l, viewer, {trash: l.selection?.trash ?? (trash || search?.filters?.in==="trash"), people:names}),
         };
       });
     }

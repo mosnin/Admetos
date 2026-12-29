@@ -1920,7 +1920,16 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
   const rows = [...files!.results as unknown as FileRow[], ...folders!.results as unknown as FolderRow[]];
   for (let start = 0; start < rows.length; start += 5) {
     await Promise.all(rows.slice(start, start + 5).map(async row => {
-      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row),undefined,undefined,facts.get(row.id));
+      const access = facts.get(row.id);
+      // Recheck the Trash itself when reopening a search or an exact
+      // selection. A surviving file grant alone is insufficient after
+      // a library departure. Use the same snapshot as the content rows.
+      if (trashed && p.kind === "person") {
+        if (p.guest || (row.space_kind === "team" && (!access?.known || (p.role === "member" && !access.member)))) return;
+        if (row.space_kind === "app" && p.role === "member") return;
+        if (row.space_kind === "private" && row.space_ref !== p.userId && (p.role === "member" || !access?.departed)) return;
+      }
+      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row),undefined,undefined,access);
       if (level < VIEWER) return;
       levels?.set(row.id,level);
       const writable = level >= CONTRIBUTE && canWrite(p);

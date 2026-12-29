@@ -264,7 +264,7 @@ export function Directory(props: Props) {
         Did you mean <button type="button" className="files-link" onClick={()=>props.search(searchText(resource.data!.suggestion!,parseSearch(at.query!,true).filters??{}),at.query)}>{resource.data.suggestion}</button>?
        </div>
       )}
-      {!props.choose&&!props.chooseFolder&&view==="search"&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
+      {!props.choose&&!props.chooseFolder&&view==="search"&&!controls.trashSearch&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
       {overview && org.settings.suggestions && <Suggestions open={(d, all) => props.onOpen(d, all, false, true)} />}
       {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
@@ -300,8 +300,22 @@ export function Directory(props: Props) {
         />
       )}
       {view==="trash"&&<TrashProgressPanel key={trashScope} space={trashScope} label={trashLabel} tick={tick} refresh={props.commands.refresh}/>}
-      {view === "trash" && !!resource.data?.items.length && (
-        <p className="files-notice">Items in this space use storage until you delete them permanently or 30 days pass.</p>
+      {view === "trash" && (
+        <p className="files-notice files-trash-search">
+          Items use storage until you delete them permanently or 30 days pass.
+          {!props.choose && !props.chooseFolder && <button type="button" className="files-link" onClick={(e)=>{
+            const field=e.currentTarget.closest(".files-page")?.querySelector<HTMLInputElement>(".files-search input");
+            props.search("in:trash");
+            requestAnimationFrame(()=>field?.focus());
+          }}>Search all Trash</button>}
+        </p>
+      )}
+      {controls.trashSearch && (
+        <p className="files-notice" role="status">
+          {controls.incompatibleSharing
+            ? "Remove sharing filters to search Trash."
+            : "Searching deleted names across accessible spaces. Dates refer to when items moved to Trash. Restore a folder to see its contents."}
+        </p>
       )}
       {folder?.app && <p className="files-notice">This folder belongs to {appName(folder.app)}. Files added here are accessible to the app.</p>}
       {outside === "shared" && resource.data?.writable && (

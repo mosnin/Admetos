@@ -20,6 +20,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const initial = parseSearch(value, true);
   const [words, setWords] = useState(initial.query);
   const [filters, set] = useState<FilesFilters>(initial.filters ?? {});
+  const trash = filters.in === "trash";
   const [min, setMin] = useState(filters.minimumBytes ? String(filters.minimumBytes / 1048576) : "");
   const [max, setMax] = useState(filters.maximumBytes ? String(filters.maximumBytes / 1048576) : "");
   const [except, setExcept] = useState(filters.exclude?.join(" ") ?? "");
@@ -60,6 +61,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         onChange={(e) =>
           set({
             ...filters,
+            ...(key === "in" && e.target.value === "trash" ? { sharedBy: undefined, recipient: undefined, via: undefined } : {}),
             ...(key === "creator"
               ? { by: undefined }
               : key === "by"
@@ -137,10 +139,10 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
             onChange={(e) => set({ ...filters, extension: e.target.value.replace(/^\./, "") })}
           />
         </label>
-        {choice("in", "Location", personal ? { workspace: "My files", apps: "Apps", shared: "Shared with me" } : locations)}
+        {choice("in", "Location", personal ? { workspace: "My files", apps: "Apps", shared: "Shared with me", trash: "Trash" } : locations)}
         {choice("by", "Added by", personal ? { me: "Me", agent: "Agents", app: "Apps", link: "Upload links" } : creators)}
         {people.length > 0 && choice("creator", "Specific creator", names)}
-        {people.length > 0 && (
+        {!trash && people.length > 0 && (
           <details
             className="files-wide files-search-sharing"
             open={!!(initial.filters?.sharedBy || initial.filters?.recipient || initial.filters?.via)}
@@ -164,7 +166,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
           </details>
         )}
         <label>
-          Modified from
+          {trash ? "Trashed from" : "Modified from"}
           <input
             type="date"
             className={inputCls}
@@ -209,7 +211,12 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         <div className="files-advanced-checks">
           <label>
-            <input type="checkbox" checked={!!filters.nameOnly} onChange={(e) => set({ ...filters, nameOnly: e.target.checked })} />
+            <input
+              type="checkbox"
+              disabled={trash}
+              checked={trash || !!filters.nameOnly}
+              onChange={(e) => set({ ...filters, nameOnly: e.target.checked })}
+            />
             Names only
           </label>
           <label>
@@ -218,8 +225,14 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
           </label>
         </div>
         <p className="files-wide text-muted-foreground">
-          {filters.within ? "Search this folder and its subfolders." : "Search all files you can access in this workspace."} Dates use UTC.
-          Use quotation marks for an exact phrase, or enter a folder followed by / and the file name.
+          {trash
+            ? "Search deleted names by the date they were trashed. Sharing filters only apply to active files."
+            : filters.within
+              ? "Search this folder and its subfolders."
+              : "Search all files you can access in this workspace."}{" "}
+          Dates use UTC. Try <code>{trash ? 'in:trash "project plan" -draft' : '"project plan" -draft'}</code> to find an exact phrase and
+          exclude a word.
+          {!trash && " To search by path, enter a folder followed by / and the file name."}
         </p>
         {error && (
           <p className="files-wide text-destructive" role="alert">

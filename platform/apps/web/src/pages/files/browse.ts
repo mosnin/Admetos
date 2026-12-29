@@ -70,6 +70,8 @@ export function useBrowse(view: View, display: DisplaySettings, members: Member[
   ];
   return {
     chips,
+    trashSearch: view === "search" && f.in === "trash",
+    incompatibleSharing: f.in === "trash" && !!(f.sharedBy || f.recipient || f.via),
     change,
     clear,
     filtered,

@@ -467,7 +467,7 @@ export interface FilesFilters {
   label?: string;
   value?: string;
   type?: "folder" | "document" | "sheet" | "slides" | "pdf" | "image" | "video" | "audio" | "code" | "zip" | "other";
-  in?: "workspace" | "private" | "team" | "apps" | "shared";
+  in?: "workspace" | "private" | "team" | "apps" | "shared" | "trash";
   by?: "me" | "others" | "agent" | "app" | "link";
   after?: string;
   before?: string;
