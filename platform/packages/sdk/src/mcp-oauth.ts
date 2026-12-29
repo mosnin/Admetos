@@ -9,6 +9,7 @@ import { createGatewayClient } from "./mcp-client.js";
 import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
 import { inspectReadList } from "./mcp-read-list.js";
+import { createReadPlanScope } from "./mcp-read-plan.js";
 import { verifyWorkflow } from "./mcp-workflows.js";
 import { createGatewayProofs, generateGatewayProofKey } from "./mcp-proof.js";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, utf8Chunks } from "./mcp-wire.js";
@@ -297,6 +298,7 @@ type Proofs = Awaited<ReturnType<typeof createGatewayProofs>>;
 
 function session(o: Settings, clientId: string, manager: ReturnType<typeof issuer>, proofs: Proofs, initial: Credential) {
   const lifetime = new AbortController();
+  const plans = createReadPlanScope();
   let current: Credential | undefined = initial;
   let pending: Promise<Credential> | undefined;
   let revoking: Promise<void> | undefined;
@@ -417,7 +419,7 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async prepareReadList(input: Input<"prepareReadList"> & { principal: "person" }) {
       const { signal, principal, list } = input;
       if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
-      return inspectReadList({ signal, principal, list }, async names => api.prepareReads(await bind({ signal, names })));
+      return plans.remember(await inspectReadList({ signal, principal, list }, async names => api.prepareReads(await bind({ signal, names }))));
     },
     async checkWorkflow(input: Input<"checkWorkflow">) {
       const { signal } = input;
@@ -430,6 +432,10 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async readMany(input: Input<"readMany">) { return api.readMany(await bind(snapshotReads(input, false))); },
     async readPrepared(input: Input<"readPrepared">) { return api.readPrepared(await bind(snapshotReads(input, true))); },
     async readGroup(input: Input<"readGroup">) { return api.readGroup(await bind(snapshotReadGroup(input))); },
+    reviewReadPlan: plans.reviewReadPlan,
+    runReadPlan(input: Input<"runReadPlan">) {
+      return plans.run(input, async args => api.readGroup(await bind(args)), lifetime.signal);
+    },
     async readGuide(input: Input<"readGuide">) { return api.readGuide(await bind(input)); },
     async inspectOperation(input: Input<"inspectOperation">) { return api.inspectOperation(await bind(input)); },
     async *pages(signal: AbortSignal) { yield* api.pages(await token(signal), signal); },

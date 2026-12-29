@@ -132,6 +132,37 @@ describe("a proof-bound Admetos OAuth client", () => {
     w.env.sqlite.close();
   });
 
+  it("binds each private read plan to one OAuth session across rotation and enforces local cancellation", async () => {
+    const w = await world(true);
+    const session = await w.login(), other = await w.login({ clientId: session.clientId });
+    const reads = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: { query: "reviewed" } }];
+    const list = ["admetos.read-list/v1 person", ...reads.map(r => r.name + " drive:read")].join("\n");
+    const report = await session.prepareReadList({ signal: signal(), principal: "person", list });
+    const paths = w.paths.length;
+    const plan = session.reviewReadPlan({ reads, report });
+    const after = session.reviewReadPlan({ reads, report });
+    expect(() => other.reviewReadPlan({ reads, report })).toThrow(TypeError);
+    await expect(other.runReadPlan({ plan, signal: signal() })).rejects.toThrow(TypeError);
+    await expect(session.runReadPlan({ plan: structuredClone(plan), signal: signal() })).rejects.toThrow(TypeError);
+    await expect(session.runReadPlan({ plan, signal: signal(), ...{ token: "other" } })).rejects.toThrow(TypeError);
+    expect(w.paths).toHaveLength(paths);
+    await session.refresh(signal());
+    const before = w.store.size;
+    const pending = session.runReadPlan({ plan, signal: signal() });
+    await expect(session.runReadPlan({ plan, signal: signal() })).rejects.toThrow(TypeError);
+    expect(await pending).toMatchObject({ complete: true, successes: 2, wavesStarted: 1, requestsStarted: 1 });
+    expect(w.store.size).toBe(before + 1);
+    expect(w.calls).toEqual(["tools/list", "tools/list", "tools/call", "tools/call"]);
+    await session.disconnect(signal());
+    const disconnected = w.paths.length;
+    expect(await session.runReadPlan({ plan: after, signal: signal() })).toMatchObject({
+      status: "cancelled", complete: false, requestsStarted: 0, readsStarted: 0,
+    });
+    expect(w.paths).toHaveLength(disconnected);
+    await other.disconnect(signal());
+    w.env.sqlite.close();
+  });
+
   it("uses one proof for a guarded group across refresh, with no group on malformed inputs or changed consent", async () => {
     const w = await world(true);
     const session = await w.login();

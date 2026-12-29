@@ -85,3 +85,15 @@ const schedule = scheduleMcpReadGroups([3, 3, 2, 2], {
 In this example two waves take one triple and one pair each. Indexes refer to the original groups. Review the resulting order before approving anything. The default is serial. An impossible limit gives `undefined`. A malformed limit throws. Treat either as a stop. A new partition needs a new review.
 
 [The proof](../adr/0176-mcp-waves.md#proof) covers the number of waves and the two peak counts for this partition. It assumes each independent read can safely start without prior results. Latency can still increase on a slow product or at quota saturation.
+
+## Review and run
+
+Use the [private SDK preview](../../packages/sdk/README.md#review-and-run-a-read-plan) when the host can show every argument and the user wants all reads completed for the same purpose. The server runs its existing guarded group protocol. Only the trusted host can manage the preview. Keep it away from model context, logs and shared caches.
+
+1. Read the Accounts selection with `prepareReadList` on the intended connection. Stop if incomplete.
+2. Independently decide which approved arguments to use. Call `reviewReadPlan` with that original report. The default keeps products separate and sends one group at a time. A product represented by one read requires an explicit decision to mix data or a separate request outside this flow.
+3. Display the complete local plan including argument values, output and sensitive areas, scopes, shared provenance and grouping order. Explain how much work could already be in progress when a stop arrives. Obtain approval for this exact plan.
+4. Call `runReadPlan` once with the original object and a bounded signal. Wait for the complete run report before using any output. Preserve each receipt, state and untrusted output label. A partial, refused, interrupted or ambiguous result needs review before any further action.
+5. If a new plan is needed, account for calls that already ran or might still be in progress. Confirm any new work with the user. Never replace a refused group with individual reads automatically.
+
+[The decision record](../adr/0177-mcp-run.md) covers local consumption, cancellation ordering and limits beyond the host process.

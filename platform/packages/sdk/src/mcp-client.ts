@@ -12,6 +12,8 @@ export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+import { createReadPlanScope, type GatewayReadRun } from "./mcp-read-plan.js";
+export type { GatewayReadReview, GatewayReadPlan, GatewayReadRun, GatewayReadRunReport } from "./mcp-read-plan.js";
 export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
 export {
   mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan,
@@ -105,6 +107,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
   const client = { name: options.client.name, version: options.client.version };
   const credentials = options.acceptCredentials === true;
   const proofs = options.proofs;
+  const plans = createReadPlanScope();
   if (proofs && proofs.url !== url) throw new TypeError("Proof signer belongs to another gateway");
 
   async function exchange({ token, signal, id, method, params = {} }: Rpc, readOnly = false): Promise<GatewayReply> {
@@ -203,7 +206,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
 
   async function prepareReadList(input: GatewayReadList): Promise<GatewayReadListReport> {
     const { token, signal, principal, list } = input;
-    return inspectReadList({ signal, principal, list }, names => prepareReads({ token, signal, names }));
+    return plans.remember(await inspectReadList({ signal, principal, list }, names => prepareReads({ token, signal, names })));
   }
 
   async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
@@ -228,6 +231,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
 
   const readMany = (input: GatewayReadBatch) => sendReads(input, false);
   const readPrepared = (input: GatewayPreparedBatch) => sendReads(input, true);
+  const runReadPlan = (input: GatewayReadRun) => plans.run(input, (args, token) => readGroup({ ...args, token }));
   function readGroup(input: GatewayReadGroup) {
     const { token, signal } = input;
     return sendGroup(input, args => exchange({
@@ -393,5 +397,5 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
-    readMany, readPrepared, readGroup, inspectOperation, readGuide };
+    readMany, readPrepared, readGroup, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

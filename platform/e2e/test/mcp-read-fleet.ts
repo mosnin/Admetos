@@ -14,7 +14,7 @@ export interface ReadFixture {
 // Exercise the real issuer, fixed grant, signed directory, product SDK and
 // client. Only names and supported scopes enter this synthetic fleet. No
 // product code, routing choices, grants or network access come from inputs.
-export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLimits) {
+export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLimits, preview = false) {
   const network = await createReadNetwork();
   try {
     const { identity, listings, calls } = network;
@@ -74,7 +74,28 @@ export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLi
       ...auth(), prepared: selectPreparedReads(report, names),
       reads: names.map(name => ({ name, arguments: { record: "example-" + name } })),
     });
-    if (schedule) {
+    const inputs = { report, reads: rows.map(({ name }) => ({ name, arguments: { record: "example-" + name } })).reverse() };
+    const plan = preview && first.reviewReadPlan({ ...inputs, limits: { ...limits, maxParallelGroups: 3, maxInFlightReads: 8 } });
+    const revocation = preview && first.reviewReadPlan({ ...inputs, limits });
+    if (plan && schedule) {
+      expect(plan.groups.map(g => g.reads.map(i => inputs.reads[i]!.name))).toEqual(schedule.groups.map(g => g.names));
+      expect(session.redemptions).toBe(report.checkedGroups);
+      await expect(second.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+      const result = await first.runReadPlan({ ...auth(), plan });
+      expect(result).toMatchObject({ status: "complete", complete: true, wavesStarted: plan.waves.length,
+        requestsStarted: plan.requests, readsStarted: rows.length, successes: rows.length });
+      expect(result.reads.map(r => r.name)).toEqual(inputs.reads.map(r => r.name));
+      for (const group of result.groups) {
+        if (group.status !== "returned") throw Error("Group did not complete");
+        for (const item of group.outcomes) {
+          if (item.state !== "success") throw Error("Read failed");
+          receipts.add(item.receipt);
+          expect(item.structuredContent).toEqual({ record: "example-" + item.name, tool: item.name, workspace: identity.orgId });
+          expect(item.untrustedOutput?.app).toEqual(item.name.split("_")[0]);
+        }
+      }
+      await expect(first.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+    } else if (schedule) {
       for (const { names } of schedule.groups) {
         const start = listings.length;
         const result = await second.readGroup(groupInput(names));
@@ -125,7 +146,12 @@ export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLi
     }
     const before = { redemptions: session.redemptions, exchanges: session.exchanges, directory: directories.length };
     await session.revoke();
-    if (schedule) {
+    if (revocation) {
+      const result = await first.runReadPlan({ ...auth(), plan: revocation });
+      expect(result).toMatchObject({ status: "stopped", complete: false, successes: 0, wavesStarted: 1, requestsStarted: 1 });
+      expect(result.groups[0]).toEqual({ status: "unconfirmed" });
+      expect(result.groups.slice(1).every(g => g.status === "not_started")).toBe(true);
+    } else if (schedule) {
       await expect(first.readGroup(groupInput(schedule.groups[0]!.names))).rejects.toThrow("HTTP 401");
     } else {
       const prepared = report.prepared[0]!;
@@ -145,6 +171,7 @@ export async function readFleet(fixtures: ReadFixture[], limits?: McpReadGroupLi
     expect(entries).toHaveLength(rows.length);
     return { apps: fixtures.length, reads: rows.length, requests: report.checkedGroups, listings: listingCount,
       rechecked: rechecked.length, receipts: receipts.size, excluded: excluded.length, revoked: true,
-      ...(schedule ? { groups: schedule.requests, mixed: schedule.mixedGroups } : {}) };
+      ...(schedule ? { groups: schedule.requests, mixed: schedule.mixedGroups } : {}),
+      ...(plan ? { waves: plan.waves.length, peakReads: plan.peakReads, peakGroups: plan.peakGroups } : {}) };
   } finally { network.close(); }
 }

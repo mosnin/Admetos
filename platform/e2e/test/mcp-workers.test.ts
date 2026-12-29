@@ -184,6 +184,14 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const visibility = await signed.checkReads({ ...reviewed, names: [...chosen, "drive_search_files"] });
     expect(visibility.reads.map(row => row.state)).toEqual(["listed", "listed", "unavailable"]);
     const approved = await signed.prepareReads({ ...reviewed, names: chosen });
+    const reviewedList = await signed.prepareReadList({ ...reviewed, principal: "person", list: [
+      "admetos.read-list/v1 person", "candor_evidence_list drive:app", "drive_list_files drive:read",
+    ].join("\n") });
+    const runSelection = () => signed.reviewReadPlan({ report: reviewedList, reads: chosen.map(name => ({ name })), limits: { maxMixedGroups: 1 } });
+    const afterPause = runSelection();
+    expect(await signed.runReadPlan({ ...reviewed, plan: runSelection() })).toMatchObject({
+      complete: true, requestsStarted: 1, successes: 2, reads: chosen.map(name => ({ name, state: "success" })),
+    });
     const useSelection = () => signed.readGroup({
       token: readHost.current, signal: AbortSignal.timeout(15_000), prepared: approved, reads: chosen.map(name => ({ name })),
     });
@@ -210,6 +218,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       });
       expect(visible.reads.map(row => row.state)).toEqual([drive, candor, "unavailable"]);
       if (candor === "unavailable") expect((await useSelection()).status).toBe("refused");
+      if (level === "paused") {
+        const blocked = await signed.runReadPlan({ ...reviewed, plan: afterPause });
+        expect(blocked).toMatchObject({ status: "stopped", successes: 0, groups: [{ status: "refused" }] });
+      }
       expect(stack.policy.requests.length).toBe(before);
     }
     const limited = await issue(["drive:read"]);
@@ -362,8 +374,8 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    // Two additional prepared groups stopped under basic and paused.
-    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 6, toolErrors: 4 });
+    // Include two prepared groups and one reviewed plan stopped by safety changes.
+    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 8, toolErrors: 5 });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     // A lifetime limit belongs to a key, even when two isolates each

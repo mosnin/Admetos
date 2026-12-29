@@ -1,0 +1,281 @@
+import { expect, it } from "vitest";
+import { createReadPlanScope } from "../src/mcp-read-plan.js";
+import {
+  ACCEPT_CREDENTIAL_META, UNTRUSTED_OUTPUT_META, mcpReadGroupDigest, mcpReadGroupLabel,
+  type McpReadGroupRequest, type McpReadGroupOutcome, type McpReadGroup,
+} from "@admetos/contracts";
+import { createGatewayClient, type GatewayReadReview, type GatewayReadRun } from "../src/mcp-client.js";
+
+declare const process: { env: Record<string, string | undefined> };
+const auth = () => ({ token: "original", signal: AbortSignal.timeout(10000) });
+const label = { app: "source", tool: "list", since: "2026-12-25T12:00:00.000Z" };
+const makeNames = (n: number, apps = 1) => Array.from({ length: n }, (_, i) => "product-" + i % apps + "_report." + i);
+const guard = (i: number) => "sha256:" + i.toString(16).padStart(64, "0");
+type Behavior = "ok" | "throw" | "refuse" | "partial" | "repeat";
+async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroupRequest) => Promise<Behavior> = async () => "ok") {
+  const names = makeNames(n, apps);
+  const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read")].join("\n");
+  const sends: McpReadGroupRequest[] = [];
+  let busy = 0, peak = 0, open = 0, max = 0, checks = 0;
+  const api = createGatewayClient({
+    url: "https://mcp.example.org/team", client: { name: "reader", version: "1" }, acceptCredentials: true,
+    fetch: async (_, init) => {
+      expect(new Headers(init?.headers).get("authorization")).toBe("Bearer original");
+      const { id, params } = JSON.parse(String(init!.body));
+      expect(params._meta[ACCEPT_CREDENTIAL_META]).toBe(false);
+      const reply = (structuredContent: unknown, _meta = {}, isError = false) => Response.json({ jsonrpc: "2.0", id,
+        result: { resultType: "complete", content: [], structuredContent, _meta, isError } });
+      if (params.name === "admetos_search") {
+        checks++;
+        const reads = params.arguments.reads.map((name: string) => ({
+          name, state: "listed", effect: "read", ifReadMatches: guard(names.indexOf(name)),
+          details: { areas: [], output: "untrusted", requiredScopes: ["drive:read"], principals: ["person"],
+            returnsCredential: false, inputSchema: { type: "object", properties: { id: {} }, required: ["id"], additionalProperties: false } },
+        }));
+        return reply({ readCheck: 2, complete: true, reads });
+      }
+      expect(params.name).toBe("admetos_read_group");
+      const args = params.arguments as McpReadGroupRequest;
+      const index = sends.push(args) - 1;
+      peak = Math.max(peak, ++busy);
+      max = Math.max(max, open += args.reads.length);
+      try {
+        const behavior = await respond(index, args);
+        if (behavior === "throw") throw Error("never include credential or network details");
+        const base = { readGroup: 1, request: await mcpReadGroupDigest(args) };
+        if (behavior === "refuse") return reply({ ...base, complete: false, status: "refused", reason: "policy" }, {}, true);
+        const outcomes = args.reads.map(({ name }, i): McpReadGroupOutcome => {
+          const receipt = "pdr_" + (behavior === "repeat" && !i ? 0 : 3 * index + i);
+          const [app, tool] = name.split("_");
+          return behavior === "partial" && !i ? { name, receipt, state: "unconfirmed" }
+            : { name, receipt, state: "success", text: ["example"], untrustedOutput: { ...label, app: app!, tool: tool! } };
+        });
+        const complete = behavior !== "partial";
+        return reply({ ...base, status: "returned", complete, outcomes }, { [UNTRUSTED_OUTPUT_META]: mcpReadGroupLabel(outcomes) }, !complete);
+      } finally { busy--; open -= args.reads.length; }
+    },
+  });
+  const report = await api.prepareReadList({ ...auth(), principal: "person", list });
+  const reads = names.map((name, id) => ({ name, arguments: { id: { row: [id] } } })).reverse();
+  return { api, sends, report, reads, names, counts: () => ({ busy, peak, open, max, checks }) };
+}
+
+it("shows all exact arguments and original indices locally and executes only the original frozen snapshot", async () => {
+  const { api, report, reads, sends, names, counts } = await fixture(64, 12);
+  const input = { report, reads, untrustedInput: { ...label }, limits: { maxMixedGroups: 12, maxParallelGroups: 3, maxInFlightReads: 8 } };
+  const plan = api.reviewReadPlan(input);
+  expect(sends).toHaveLength(0);
+  expect(plan).toMatchObject({ version: 1, requests: 22, peakGroups: 3, peakReads: 8, untrustedInput: label });
+  expect(plan.reads).toMatchObject(reads);
+  expect(plan.groups.flatMap(g => g.reads).sort((a,b) => a-b)).toEqual(reads.map((_, i) => i));
+  for (const [g, group] of plan.groups.entries()) {
+    expect(plan.waves[group.wave]!.groups).toContain(g);
+    for (const index of group.reads) expect(plan.reads[index]).toMatchObject({ group: g, requiredScopes: ["drive:read"], output: "untrusted" });
+  }
+  expect(JSON.stringify(plan)).not.toMatch(/original|sha256:|ifReadMatches/);
+  expect(() => { plan.reads[1]!.arguments.id = 13; }).toThrow(TypeError);
+  expect(() => { plan.waves.pop(); }).toThrow(TypeError);
+  reads[1]!.arguments.id.row[0] = -1;
+  input.untrustedInput.app = "changed";
+  input.limits.maxParallelGroups = 1;
+  reads.pop();
+  const result = await api.runReadPlan({ ...auth(), plan });
+  expect(result).toMatchObject({ status: "complete", complete: true, requestsStarted: 22, readsStarted: 64,
+    wavesStarted: plan.waves.length, successes: 64 });
+  expect(counts()).toMatchObject({ open: 0, busy: 0, checks: 11 });
+  expect(counts().peak).toBeLessThanOrEqual(3);
+  expect(counts().max).toBeLessThanOrEqual(8);
+  expect(sends).toHaveLength(22);
+  for (const args of sends) {
+    expect(args.untrustedInput).toEqual(label);
+    for (const r of args.reads) {
+      const index = names.indexOf(r.name);
+      expect(r).toEqual({ name: r.name, arguments: { id: { row: [index] } }, ifReadMatches: guard(index) });
+    }
+  }
+  expect(result.reads.map(r => r.name)).toEqual(names.reverse());
+  for (const [index, r] of result.reads.entries()) {
+    expect(r.state).toBe("success");
+    const g = result.groups[r.group]!;
+    if (g.status !== "returned") throw Error("Expected a result");
+    const offset = plan.groups[r.group]!.reads.indexOf(index);
+    expect(g.outcomes[offset]).toMatchObject({ name: r.name, receipt: r.receipt, untrustedOutput: { since: label.since } });
+  }
+  expect(() => result.reads.splice(0)).toThrow(TypeError);
+});
+
+it("requires the same inspecting client, a complete original report and one original preview, even during a pending wave", async () => {
+  const { api, report, reads, sends } = await fixture();
+  const other = await fixture();
+  for (const copy of [other.report, structuredClone(report), { ...report }, new Proxy(report, {}), Object.create(report)]) {
+    expect(() => api.reviewReadPlan({ report: copy, reads })).toThrow(TypeError);
+  }
+  const plan = api.reviewReadPlan({ report, reads });
+  expect(plan.peakGroups).toBe(1);
+  for (const copy of [other.api.reviewReadPlan({ report: other.report, reads }), structuredClone(plan), { ...plan },
+    new Proxy(plan, {}), Object.create(plan)]) await expect(api.runReadPlan({ ...auth(), plan: copy })).rejects.toThrow(TypeError);
+  for (const bad of [{ token: "" }, { signal: {} }, { token: "wrong token" }, { reads: [] }, { untrustedInput: label }]) {
+    await expect(api.runReadPlan({ ...auth(), plan, ...bad } as GatewayReadRun)).rejects.toThrow(TypeError);
+  }
+  expect(sends).toHaveLength(0);
+  const first = api.runReadPlan({ ...auth(), plan });
+  await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+  expect((await first).complete).toBe(true);
+  await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+  expect(sends).toHaveLength(5);
+});
+
+it("enforces same-app by default, ceilings, exact membership, supported inputs and strict JSON before any group", async () => {
+  const { api, report, reads, sends } = await fixture(6, 3);
+  const original = { report, reads };
+  const plan = api.reviewReadPlan(original);
+  expect(plan).toMatchObject({ requests: 3, mixedGroups: 0, productListings: 3 });
+  expect(api.reviewReadPlan({ ...original, requests: 2, limits: { maxMixedGroups: 2 } })).toMatchObject({
+    requests: 2, productListings: 4, mixedGroups: 2,
+  });
+  let invoked = 0;
+  const getter = { get extra() { invoked++; return 1; } };
+  const hidden = Object.defineProperty({}, "hidden", { value: 1 });
+  const symbol = { [Symbol("key")]: 1 };
+  const cycle: unknown[] = [];
+  cycle.push(cycle);
+  let deep: unknown = null, large: unknown = 0;
+  for (let i = 0; i < 48; i++) { deep = [deep]; large = [large, large]; }
+  const invalid = [getter, hidden, symbol, new Date(), { toJSON() { invoked++; } }, new Array(5), cycle, deep, large,
+    [undefined], Number.NaN, Infinity, 0n, () => 2, "é".repeat(32768), new Map(), Symbol("invalid"), -0];
+  for (const value of [
+    { requests: 2 }, { requests: 4 }, { requests: "3" }, { unrelated: false }, { token: "should-never-pass" },
+    { untrustedInput: { ...label, extra: true } }, { reads: [] }, { reads: reads.slice(1) }, { reads: [reads[0], reads[0]] },
+    { reads: [...reads, { ...reads[0], name: "other_get" }] }, { reads: [...reads.slice(1), { name: reads[0]!.name }] },
+    { reads: [reads[0], { ...reads[3], extra: 1 }] }, { reads: [reads[0], { ...reads[3], arguments: { id: 1, extra: 1 } }] },
+    ...[symbol, getter, hidden, { maxReads: 5 }, { maxInFlightReads: 1 }, { maxParallelGroups: 4 }, { maxMixedGroups: -1 },
+      { maxRequests: 2 }, { maxProductListings: 2 }, { extra: 0 }].map(limits => ({ limits })),
+    ...invalid.map(id => ({ reads: [...reads.slice(1), { ...reads[0], arguments: { id } }] })),
+  ]) expect(() => api.reviewReadPlan({ ...original, ...value } as GatewayReadReview)).toThrow(TypeError);
+  expect({ sends, invoked }).toEqual({ sends: [], invoked: 0 });
+});
+
+it("settles every started sibling, preserves partial receipts and stops at the barrier", async () => {
+  for (const behavior of ["throw", "partial", "refuse"] as const) {
+    const { api, report, reads, sends } = await fixture(18, 1, async i => i === 2 ? behavior : "ok");
+    const plan = api.reviewReadPlan({ report, reads, limits: { maxParallelGroups: 2 } });
+    const result = await api.runReadPlan({ ...auth(), plan });
+    expect(result).toMatchObject({ status: "stopped", complete: false, requestsStarted: 4, readsStarted: 12, wavesStarted: 2,
+      successes: behavior === "partial" ? 11 : 9 });
+    expect(sends).toHaveLength(4);
+    expect(result.groups.slice(-2)).toEqual([{ status: "not_started" }, { status: "not_started" }]);
+    expect(result.reads.filter(r => r.state === "not_started")).toHaveLength(6);
+    expect(result.reads.filter(r => r.receipt)).toHaveLength(behavior === "partial" ? 12 : 9);
+    expect(JSON.stringify(result)).not.toContain("never include");
+    expect(result.groups.filter(g => g.status === (behavior === "throw" ? "unconfirmed" : behavior === "partial" ? "returned" : "refused")))
+      .toHaveLength(behavior === "partial" ? 4 : 1);
+    await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+  }
+});
+
+it("withholds results from both groups on cross-group receipt reuse", async () => {
+  const { api, report, reads, sends } = await fixture(15, 1, async i => i === 2 ? "repeat" : "ok");
+  const result = await api.runReadPlan({ ...auth(), plan: api.reviewReadPlan({ report, reads }) });
+  expect(result).toMatchObject({ status: "stopped", complete: false, successes: 3, requestsStarted: 3 });
+  expect(result.groups.map(g => g.status)).toEqual(["receipt_conflict", "returned", "receipt_conflict", "not_started", "not_started"]);
+  expect(result.reads.filter(r => r.state === "receipt_conflict")).toHaveLength(6);
+  expect(result.reads.filter(r => r.receipt)).toHaveLength(3);
+  expect(sends).toHaveLength(3);
+});
+
+it("spends a cancelled preview once and never assumes a cancelled request did nothing", async () => {
+  const control = new AbortController();
+  const { api, report, reads, sends } = await fixture(15, 1, async () => { control.abort(); return "throw"; });
+  for (const before of [true, false]) {
+    const plan = api.reviewReadPlan({ report, reads });
+    const result = await api.runReadPlan({ ...auth(), plan, signal: before ? AbortSignal.abort() : control.signal });
+    expect(result).toMatchObject({ status: "cancelled", complete: false, requestsStarted: before ? 0 : 1,
+      readsStarted: before ? 0 : 3, wavesStarted: before ? 0 : 1, successes: 0 });
+    expect(result.groups[0]!.status).toBe(before ? "not_started" : "unconfirmed");
+    await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+  }
+  expect(sends).toHaveLength(1);
+});
+
+// Exercise the actual one-use runner after the wire validator. Enumerate
+// all input histories and quotient only by previously *observed* stop
+// prefixes. Unstarted groups cannot affect the result. Run each distinct
+// prefix twice with opposite completion orders inside the barrier.
+it.runIf(process.env.MCP_RUN_AUDIT === "1")("settles all seven response classes, cancellation points and barrier orders", async () => {
+  const { report, reads } = await fixture();
+  const owner = createReadPlanScope();
+  owner.remember(report);
+  const options = { report, reads, limits: { maxParallelGroups: 2 } };
+  const example = owner.reviewReadPlan(options);
+  expect(example.waves.map(w => w.groups)).toEqual([[0], [1, 2], [3, 4]]);
+  const first = new Map(example.groups.map((g, i) => [reads[g.reads[0]!]!.name, i]));
+  const hash = async (s: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))]
+    .map(v => v.toString(16).padStart(2, "0")).join("");
+  const blocks: string[] = [], rows: string[] = [];
+  let histories = 0, prefixes = 0, completed = 0, cancelled = 0, started = 0;
+  const cache = new Map<string, { started: number; status: string; row: string }>();
+  async function simulate(actions: string, interrupt: number, reverse: boolean) {
+    const plan = owner.reviewReadPlan(options);
+    const control = new AbortController();
+    if (!interrupt) control.abort();
+    let arrivals = 0, active = 0, wave = -1;
+    const settled: number[] = [];
+    const result = await owner.run({ ...auth(), plan, signal: control.signal }, async ({ reads }): Promise<McpReadGroup> => {
+      const i = first.get(reads[0]!.name)!;
+      const action = actions[i];
+      const w = plan.groups[i]!.wave;
+      if (w !== wave && active) throw Error("Crossed a pending barrier");
+      wave = w;
+      active++;
+      arrivals++;
+      if (interrupt === w + 1) control.abort();
+      if (reverse === (i % 2 === 1)) await Promise.resolve();
+      settled.push(i);
+      active--;
+      if (action === "2") throw Error("unconfirmed");
+      const base = { readGroup: 1 as const, request: guard(i) };
+      if (action === "1") return { ...base, complete: false, status: "refused", reason: "policy" };
+      const missing = { "3": "omitted", "4": "tool_error", "5": "unconfirmed" }[action!] as
+        "omitted" | "tool_error" | "unconfirmed" | undefined;
+      const outcomes = reads.map(({ name }, j): McpReadGroupOutcome => {
+        const receipt = !j && action === "6" ? "shared" : String(3 * i + j);
+        if (!j && missing) return { name, receipt, state: missing };
+        return { name, receipt, state: "success", text: ["value"] };
+      });
+      return { ...base, complete: !missing, status: "returned", outcomes };
+    });
+    const order = reverse ? [0, 2, 1, 4, 3] : [0, 1, 2, 3, 4];
+    expect(settled).toEqual(order.slice(0, arrivals));
+    expect(result.requestsStarted).toBe(arrivals);
+    expect(result.readsStarted).toBe(3 * arrivals);
+    expect(active).toBe(0);
+    const row = [result.status, Number(result.complete), result.wavesStarted, arrivals, result.successes,
+      ...result.groups.map(g => g.status), ...plan.groups.flatMap(g => g.reads.map(j => {
+        const entry = result.reads[j]!;
+        return entry.state + "/" + (entry.receipt ?? "-");
+      }))].join(",");
+    return { row, started: arrivals, status: result.status };
+  }
+  for (let i = 0; i < 7 ** 5; i++) for (let cancel = 0; cancel <= 4; cancel++) {
+    const script = i.toString(7).padStart(5, "0");
+    const key = (n: number) => cancel + "," + script.slice(0, n);
+    let record = cache.get(key(0)) ?? cache.get(key(1)) ?? cache.get(key(3)) ?? cache.get(key(5));
+    if (!record) {
+      record = await simulate(script, cancel, false);
+      expect(await simulate(script, cancel, true)).toEqual(record);
+      cache.set(key(record.started), record);
+    }
+    rows.push(script + "," + cancel + "," + record.row + "\n");
+    if (rows.length === 5 * 7 ** 3) blocks.push(await hash(rows.splice(0).join("")));
+    started += record.started;
+    histories++;
+    if (record.status === "complete") completed++;
+    if (record.status === "cancelled") cancelled++;
+  }
+  prefixes = cache.size;
+  expect(histories).toBe(84035);
+  expect(completed).toBe(12);
+  expect(rows).toHaveLength(0);
+  const digest = await hash(blocks.join(""));
+  console.log("MCP_READ_RUNS " + JSON.stringify({ histories, prefixes, completed, cancelled, started, digest }));
+}, 120_000);

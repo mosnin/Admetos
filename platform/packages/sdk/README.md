@@ -292,6 +292,33 @@ The optional limits are inclusive nonnegative safe integers. Omitted fields are 
 
 Review each proposed group separately. Use [`selectPreparedReads(review, group.names)`](#select-reviewed-reads) after a successful complete review, and supply the corresponding independently approved arguments in that order to `readGroup`. Check actual encoded size, scopes, provenance and availability. Stop on any uncertainty, stale observation or incomplete group. Never iterate over all plans, dispatch alternatives or infer approval to execute from membership in a list.
 
+### Review and run a read plan
+
+For trusted hosts, `reviewReadPlan` checks the complete selection locally and returns a **private, frozen preview**. Both a direct client and an OAuth session support it. Keep the plan and results away from model-controlled instructions and logs.
+
+```ts
+const report = await session.prepareReadList({ list, principal: "person", signal });
+if (!report.complete) return host.stopForReview();
+const plan = session.reviewReadPlan({
+  report, reads: approvedInputs,
+  limits: { maxReads: 12, maxRequests: 6, maxProductListings: 6, maxMixedGroups: 0,
+    maxParallelGroups: 2, maxInFlightReads: 5 },
+  // Supply untrustedInput when using data of one untrusted provenance.
+});
+if (!await host.approveExactPlan(plan)) return;
+const run = await session.runReadPlan({ plan, signal: AbortSignal.timeout(20_000) });
+if (!run.complete) return host.reconcilePrivately(plan, run);
+return host.showLabelledRows(plan, run);
+```
+
+For a direct client, include `token` in `prepareReadList` and `runReadPlan` only. Use the same SDK instance and intended connection throughout. Each invocation needs the original object. A copied plan or a second invocation fails locally. Even a cancelled invocation uses up that preview. Creating another preview is possible. Express durable limits at the issuer.
+
+Choose 2–64 distinct, independent, freely reorderable reads from the report. Use ordinary JSON data for all arguments. The host copies data properties, rejects lossy inputs, applies group size and argument-name checks and shows the arguments it will send. Products validate actual field values and access. An approval needs the exact purpose, connection, source labels and permission to combine the affected records. Neither check grants access. Stop if a report, preview or any validation fails.
+
+The preview starts from [group choices](#compare-group-plans) with zero mixed groups and a serial schedule unless specified. Optional `requests` selects an exact choice. Limits apply to this invocation. A cap of two reads in flight cannot fit a triple. Adjustments require a new review. Read `plan.reads` in input order. Each entry gives its zero-based `group`. Each `plan.groups` entry points to its `wave` and ordered read indexes. Each wave lists its group indexes and total reads. Show these alongside `requests`, `productListings`, `mixedGroups`, `peakGroups` and `peakReads` before dispatch.
+
+Read `run.reads` in input order. Find full payloads and labels in `run.groups`, indexed exactly as in the preview. For `returned` groups use the corresponding position in `outcomes`. Keep receipts even for `tool_error`, `omitted` or `unconfirmed` rows. A group with status `unconfirmed` has no verified reply. A `receipt_conflict` withholds all data from each group sharing a receipt. A `refused` group may already have consumed authorization work. A `not_started` group never reached the local sender. Only `complete` means all reads succeeded with distinct receipts. No retries are made. See [stop behavior](../../docs/adr/0177-mcp-run.md#invariants).
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

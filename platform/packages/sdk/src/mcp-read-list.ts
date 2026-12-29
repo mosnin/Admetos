@@ -36,7 +36,7 @@ const indexes = new WeakMap<GatewayReadListReport, Map<string, Listed>>();
 
 // Only bounded JSON from the SDK's checked responses and local plan.
 // Keep the observed schema and comparison value together for review.
-function finish(report: GatewayReadListReport, index: Map<string, Listed>) {
+export function freezeReadResult<T>(report: T): T {
   const stack: unknown[] = [report];
   while (stack.length) {
     const value = stack.pop();
@@ -45,7 +45,6 @@ function finish(report: GatewayReadListReport, index: Map<string, Listed>) {
       for (const child of Object.values(value)) stack.push(child);
     }
   }
-  indexes.set(report, index);
   return report;
 }
 
@@ -109,5 +108,7 @@ export async function inspectReadList({ list, principal, signal }: Omit<GatewayR
     if (!matches || !checked.complete) return { complete: false, plan, reads, checkedGroups: prepared.length + 1 };
     prepared.push(checked);
   }
-  return finish({ complete: true, plan, reads, checkedGroups: prepared.length, prepared }, index);
+  const report = freezeReadResult({ complete: true as const, plan, reads, checkedGroups: prepared.length, prepared });
+  indexes.set(report, index);
+  return report;
 }
