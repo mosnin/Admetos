@@ -22,10 +22,10 @@ A gateway can lose its connection while the app commits. A completed gateway cal
 A read and a resume have different authority. Give a dashboard only the read method. Keep the original id, tool, input digest, expiry and workspace in a private application record.
 
 ```ts
-import type { Gateway } from "@admetos/sdk/gateway";
+import type { Gateway as ReviewGateway } from "@admetos/sdk/gateway";
 import type { PendingApproval } from "@admetos/contracts";
 
-export async function checkReview(client: Pick<Gateway, "approval">, saved: PendingApproval) {
+export async function checkReview(client: Pick<ReviewGateway, "approval">, saved: PendingApproval) {
   const hold = saved.approval;
   if (!hold) return "No hold was created";
   const view = await client.approval(hold.id);

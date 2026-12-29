@@ -1,9 +1,24 @@
 // Run the installed CLI. No registry, HTTP server or workspace imports are needed.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+const sha = (input) => createHash("sha256").update(input).digest("hex");
+function checkPlan(plan, template) {
+  const shared = [".gitignore", "README.md", "manifest.mjs", "package.json", "tsconfig.json",
+    "src/contract.ts", "src/server.ts", "src/smoke.ts"];
+  const notes = ["agent-demo.mjs", "dev.mjs", "graph-demo.mjs", "inbox-demo.mjs", "owners.mjs",
+    "ranges.mjs", "web-demo.mjs", "webhook-demo.mjs", "worker-demo.mjs",
+    "src/agent.ts", "src/checks.ts", "src/client.ts", "src/graph.ts", "src/local-web.ts", "src/local.ts",
+    "src/mailbox.ts", "src/owner.ts", "src/web.ts", "src/worker.ts"];
+  const expected = template === "notes" ? shared.concat(notes) : shared;
+  assert.deepEqual(plan.files.map(f => f.path), expected.sort());
+  const frame = ["admetos.project.v1", ...plan.files.map(f => [f.path, f.sha256])];
+  assert.equal(plan.digest, "sha256:" + sha(JSON.stringify(frame)));
+}
 
 const binary = resolve(process.argv[2]);
 const packs = resolve(process.argv[3]);
@@ -37,7 +52,7 @@ try {
   assert.equal(registry.kind, "planned");
   assert.equal(registry.mode, "registry");
   assert.deepEqual(registry.next, [["npm", "install", "--ignore-scripts", "--no-audit", "--no-fund"], ["npm", "test"]]);
-  assert.equal(registry.files.length, 26);
+  checkPlan(registry, "notes");
   assert.equal(result(["pending", "--portable"], 1).code, "arguments");
   assert.equal(result(["pending", "--id", "accounts"], 1).code, "invalid_id");
   assert.equal(result(["pending", "--origin", "https://test.invalid/notes/.."], 1).code, "invalid_origin");
@@ -53,9 +68,17 @@ try {
     const options = [directory, "--template", template, "--id", slug, "--origin", origin, "--packs", packs];
     const plan = result([...options, "--dry-run"]);
     assert.equal(plan.kind, "planned");
+    checkPlan(plan, template);
     assert.equal(plan.appId, slug);
     assert.equal(plan.mode, readdirSync(packs).includes("vendor") ? "offline" : "local");
     assert.deepEqual(result([...options, "--expect", plan.digest]), { ...plan, kind:"created" });
+    const source = plan.files.map(f => f.path).filter(f => f.startsWith("src/"));
+    assert.deepEqual(readdirSync(join(cwd, directory, "src")).sort().map(f => "src/" + f), source);
+    for (const f of plan.files) {
+      const bytes = readFileSync(join(cwd, directory, f.path));
+      assert.equal(bytes.length, f.bytes, f.path);
+      assert.equal(sha(bytes), f.sha256, f.path);
+    }
     const read = file => readFileSync(join(cwd, directory, file), "utf8");
     const contract = read("src/contract.ts");
     const pkg = JSON.parse(read("package.json"));
