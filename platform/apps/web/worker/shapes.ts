@@ -15,7 +15,7 @@ export const looksPersonal = (slug: string) => /^p-[a-z0-9]{12}$/.test(slug);
 export function viewerOf(r: SessionRecord): Viewer {
   const role = r.org?.role === "owner" || r.org?.role === "admin" ? r.org.role : "member";
   const workspace = r.org
-    ? { id: r.org.id, slug: r.org.slug, name: r.org.name, personal: r.org.personal || looksPersonal(r.org.slug), role: role as Viewer["workspace"]["role"] }
+    ? { id: r.org.id, slug: r.org.slug, name: r.org.name, personal: r.org.personal || (!r.filesChecked && looksPersonal(r.org.slug)), role: role as Viewer["workspace"]["role"] }
     : { id: "", slug: "", name: "", personal: true, role: "owner" as const };
   return { person: { id: r.sub, name: r.name, email: r.email }, workspace, workspaces: [workspace] };
 }

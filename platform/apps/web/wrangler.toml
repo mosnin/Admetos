@@ -35,6 +35,12 @@ binding = "DRIVE"
 service = "admetos-drive"
 entrypoint = "DriveStore"
 
+# Resolve only the current signed-in person's live Files membership.
+[[services]]
+binding = "FILES_IDENTITY"
+service = "admetos-accounts"
+entrypoint = "FilesIdentity"
+
 # Admetos collab (apps/collab, ADR 0064), over RPC from its named entrypoint: presence, discussions and the
 # inbox, run as the signed-in person. Without this binding /api/collab answers pending and the app draws no
 # collaboration.

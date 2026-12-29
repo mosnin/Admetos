@@ -2,6 +2,35 @@
 
 Use `@admetos/sdk/files` in a product already installed in the current Admetos workspace. All browser interactions take place at the Files route in the signed-in Admetos shell. The product keeps its own access token on its server. This works with an exact registered HTTPS origin. Configure the Files worker’s `FILES_ACCOUNTS` service binding to the Accounts installation directory.
 
+## Connect an installed product server
+
+An operator registers the product manifest with `drive:app`. The workspace administrator grants the scope through installation. A registration created before Files support needs a refresh through the same registration flow. Keep the existing app ID and secret. Registering an updated manifest with the same ID keeps the client unless an operator explicitly rotates it. Approve any new scope through the installation flow.
+
+Only the confidential web client receives a Files resource link for attachments. Each request to the token endpoint must use the Files audience alone. Never put the client secret, bearer, or upload credentials in a picker message, page URL, browser application or mobile client. Get the workspace from the authenticated product session and confirm that the picker returned the same workspace. Use a server-side access token for that workspace only.
+
+```ts
+import { DRIVE_AUDIENCE } from "@admetos/contracts"
+import { appToken } from "@admetos/sdk/auth"
+import { filesClient } from "@admetos/sdk/files"
+
+const client = filesClient({
+  accessToken: async () => (await appToken({
+    issuer: env.ISSUER,
+    clientId: env.CLIENT_ID,
+    clientSecret: env.CLIENT_SECRET,
+    org: session.workspace,
+    resource: DRIVE_AUDIENCE,
+    scopes: ["drive:app"]
+  })).access_token
+})
+const selection = await client.selection(approvedGrantId)
+const content = await client.read(selection.file)
+```
+
+Cache an unexpired token only within the same workspace and client. A token alone can open that app’s attachment space. Access to a user’s original requires the exact approved selection, still within its expiration period. A reference opens in the signed-in Files interface. The person’s ordinary code or refresh grant at the product cannot be exchanged for the Files audience. The store verifies active installation, client, declared and granted scopes and the grantor’s current authority. Revoking a selection removes access to the original. Independent copies have their own lifetime.
+
+Use the [integration test](../../e2e/test/files.test.ts) to exercise a real issuer and SDK on a local test account, including range reads, a private original, per-file revocation, comments and uninstall. The [Accounts tests](../../apps/accounts/test/files-authority.test.ts) cover scope removal, public clients, expired sessions and revoked agents.
+
 ## Save an export or request sharing
 
 Add `drive:app` to the requested scopes and declare the supported actions in the application manifest. Register the manifest and install the app with that scope. These declarations enable the consent screens. They do not grant access to any library or original.

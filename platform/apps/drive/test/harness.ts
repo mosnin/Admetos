@@ -63,7 +63,7 @@ export async function http(w: World) {
     iss,
     agentToken: (a = AGENT, org = ORG, scope = `${DRIVE_READ_SCOPE} ${DRIVE_WRITE_SCOPE}`) => iss.agentToken({ audience: DRIVE_AUDIENCE, agent: a, org, scope }),
     personToken: (userId: string, role: "owner" | "admin" | "member" = "admin", org = ORG, scope = `openid ${DRIVE_READ_SCOPE} ${DRIVE_WRITE_SCOPE}`) => iss.accessToken({ audience: DRIVE_AUDIENCE, sub: userId, org: orgClaim(org, role), scope }),
-    appToken: (appId = "operate", org = ORG) => iss.accessToken({ audience: DRIVE_AUDIENCE, clientId: appId, sub: `app:${appId}`, org: { ...orgClaim(org, "admin"), role: "app" }, scope: DRIVE_APP_SCOPE }),
+    appToken: (appId = "operate", org = ORG) => iss.accessToken({ audience: DRIVE_AUDIENCE, clientId: appId, sub: appId, org: { ...orgClaim(org, "admin"), role: "app" }, scope: DRIVE_APP_SCOPE }),
     async mcp(token: string, method: string, params?: unknown) {
       const res = await app.request("https://drive.test/mcp", {
         method: "POST",

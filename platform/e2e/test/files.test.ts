@@ -1,5 +1,16 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup } from "@admetos/accounts/test/helpers.js";
+import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup, verifier } from "@admetos/accounts/test/helpers.js";
+import { filesPrincipal } from "@admetos/accounts/src/files-authority.js";
+import { DRIVE_AUDIENCE } from "@admetos/contracts";
+import { fileInstallation } from "@admetos/accounts/src/files.js";
+import { filesClient } from "@admetos/sdk/files";
+import { appToken } from "@admetos/sdk/auth";
+import { createApp as filesApi } from "../../apps/drive/src/app.js";
+import { CollabServer } from "../../packages/collab/src/server.js";
+import { collabHandler } from "../../packages/collab/src/http.js";
+import { driveFileRooms, fileRoomId, fileAnchor } from "../../packages/collab/src/files.js";
+import { memoryStore } from "../../packages/collab/src/store.js";
+import { filesIdentity } from "@admetos/accounts/src/files-identity.js";
 import { install } from "@admetos/accounts/src/installations.js";
 import webManifest from "../../apps/web/admetos-app.json";
 import web, { type Env, SessionVault, SESSION_COOKIE } from "../../apps/web/worker/index";
@@ -24,8 +35,16 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   const app = await register(accounts, webManifest);
   const product = await register(accounts, manifest({ id: "papers", scopes: ["openid", "org:read", "drive:read", "drive:app"] }));
   const studio = await org(accounts, "studio");
+  const second = await accounts.auth.api.createOrganization({
+    headers: studio.owner.headers,
+    body: { name: "Publishing", slug: "publishing" },
+  });
   const sessions = new Map<string, SessionVault>();
   const store = world();
+  const db = (await accounts.auth.$context).adapter;
+  store.drive.filePrincipal = (input) => filesPrincipal(db, input);
+  store.drive.fileInstallation = (org, app, origin) => fileInstallation(db, org, app, origin);
+  const collab = new CollabServer({ store: memoryStore(), files: driveFileRooms(store.service) });
   const home = webManifest.homepage;
   const env = {
     APP_ORIGIN: home,
@@ -34,6 +53,16 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     CLIENT_SECRET: app.clientSecret,
     SESSION_KEY: btoa(String.fromCharCode(...new Uint8Array(32).fill(7))),
     DRIVE: store.service,
+    COLLAB: {
+      async request(principal: import("../../apps/web/worker/shapes").CollabPrincipal, method: string, path: string, body?: unknown) {
+        const handler = collabHandler(collab, async () => principal);
+        const response = await handler(
+          new Request("https://discussion.example.test" + path, { method, ...(body ? { body: JSON.stringify(body) } : {}) }),
+        );
+        return { status: response.status, body: await response.json() };
+      },
+    },
+    FILES_IDENTITY: { resolve: (input: import("@admetos/contracts").FilesIdentityRequest) => filesIdentity(accounts.auth.security.db, input) },
     VAULT: {
       idFromName: (sid: string) => sid,
       get: (sid: string) => {
@@ -55,8 +84,9 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     if (!pair) throw new Error("Missing test cookie for " + key);
     return pair.split(";")[0]!;
   };
-  const call = (path: string, jar = "", body?: object | string) => {
+  const call = (path: string, jar = "", body?: object | string, context?: string) => {
     const headers = new Headers({ cookie: jar, origin: home });
+    if (context) headers.set("x-files-context", context);
     const init: RequestInit = { headers };
     if (body !== undefined) {
       init.method = "POST";
@@ -65,12 +95,15 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     }
     return web.fetch(new Request(home + path, init), env);
   };
-  const signIn = async (browser: Browser) => {
-    const login = await call("/auth/login?return_to=%2Ffiles&org=studio");
+  const signIn = async (browser: Browser, workspace: { id: string; slug: string } = studio) => {
+    const login = await call("/auth/login?return_to=%2Ffiles&org=" + encodeURIComponent(workspace.slug));
     expect(login.status).toBe(302);
     let auth = await follow(browser, location(login));
     if (new URL(auth.url).pathname.startsWith("/select-org")) {
-      auth = await follow(browser, location(await browser.post("/select-org", { organizationId: studio.id, oauth_query: queryOf(auth.url) })));
+      auth = await follow(
+        browser,
+        location(await browser.post("/select-org", { organizationId: workspace.id, oauth_query: queryOf(auth.url) })),
+      );
     }
     const callback = new URL(auth.url);
     expect(callback.origin + callback.pathname).toBe(home + "/auth/callback");
@@ -79,12 +112,31 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     expect(result.headers.get("location")).toBe("/files");
     return cookie(result, SESSION_COOKIE);
   };
-  const owner = await signIn(studio.owner.browser);
+  let owner = await signIn(studio.owner.browser);
   const member = await signIn(studio.member.browser);
   expect(await (await call("/api/session", owner)).json()).toMatchObject({
     person: { id: studio.owner.id },
     workspace: { id: studio.id, role: "owner" },
   });
+  const contextOf = async (jar: string) => ((await (await call("/api/session", jar)).json()) as { filesContext: string }).filesContext;
+  const directory = async (jar: string) => {
+    const response = await call("/api/drive/workspaces", jar);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toContain("no-store");
+    const result = (await response.json()) as import("@admetos/contracts").FilesWorkspaceList;
+    expect(Object.keys(result).sort()).toEqual(["workspace", "workspaces"]);
+    for (const w of result.workspaces) expect(Object.keys(w).sort()).toEqual(["id", "name", "personal", "role", "slug"]);
+    return result;
+  };
+  const { workspaces } = await directory(owner);
+  expect(workspaces).toMatchObject([{ personal: true }, { id: second!.id }, { id: studio.id }]);
+  const solo = workspaces[0]!;
+  const { workspaces: other } = await directory(member);
+  expect(other).toMatchObject([{ personal: true }, { id: studio.id, role: "member" }]);
+  expect(other[0]?.id).not.toBe(solo.id);
+  const ownerContext = await contextOf(owner);
+  expect(ownerContext).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect((await call("/api/drive", member, undefined, ownerContext)).status).toBe(409);
   expect((await call("/api/drive")).status).toBe(401);
   const started = await call("/api/drive/uploads", owner, { folder: null, space: "private", name: "minutes.txt", bytes: 6 });
   expect(started.status).toBe(201);
@@ -127,8 +179,110 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   const reply = (await sent.json()) as { file: { id: string } };
   expect(reply.file.id).not.toBe(file.id);
   expect((await store.service.usage({ orgId: studio.id, userId: studio.owner.id, role: "owner", personal: false })).bytes).toBe(6);
+  // The very same signed product token must cease working immediately on removal.
+  const filesAccess = await verifier(accounts, DRIVE_AUDIENCE);
+  const productApi = filesApi({
+    drive: store.drive,
+    verifyAccess: (token) => filesAccess.verifyAccessToken(token),
+    verifyAgent: async () => {
+      throw new Error("No agent in this case");
+    },
+  });
+  const issuedToken = await appToken({
+    issuer: ISSUER,
+    clientId: product.clientId,
+    clientSecret: product.clientSecret!,
+    org: studio.id,
+    resource: DRIVE_AUDIENCE,
+    scopes: ["drive:app"],
+    fetch,
+  });
+  const readAsProduct = (id: string) =>
+    productApi.request("/v1/files/" + id + "/content", { headers: { authorization: "Bearer " + issuedToken.access_token } });
+  expect(await (await readAsProduct(reply.file.id)).text()).toBe("secret");
+  expect((await readAsProduct(file.id)).status).toBe(404);
+  const client = filesClient({
+    accessToken: async () => issuedToken.access_token,
+    fetch: (request, init) => Promise.resolve(productApi.request(new Request(request, init))),
+  });
+  const shareWithProduct = async () => {
+    const grant = await call(pick, owner, {
+      ...target,
+      mode: "grant",
+      file: { id: file.id, versionId: file.versionId, tracking: "keep", action: "read", days: 7 },
+    });
+    expect(grant.status).toBe(200);
+    const choice = (await grant.json()) as { file: import("@admetos/contracts").FileReference };
+    return choice.file.grant!.id;
+  };
+  const approved = await shareWithProduct();
+  const found = await client.selection(approved);
+  expect(found.file).toMatchObject({ name: "minutes.txt", versionId: file.versionId });
+  expect(await (await client.read(found.file)).text()).toBe("secret");
+  expect(await (await client.read(found.file, { range: "bytes=2-4" })).text()).toBe("cre");
+  expect((await call("/api/drive/actions", owner, { op: "disconnect", id: approved })).status).toBe(200);
+  await expect(client.read(found.file)).rejects.toMatchObject({ status: 404 });
+  expect(await (await client.read(reply.file.id)).text()).toBe("secret");
+  const secondGrant = await shareWithProduct();
+  expect((await client.selection(secondGrant)).file.id).toBe(file.id);
   accounts.sqlite.prepare('UPDATE "appInstallation" SET status=? WHERE appId=?').run("removed", product.appId);
+  expect((await readAsProduct(reply.file.id)).status).toBe(401);
+  await expect(client.selection(secondGrant)).rejects.toMatchObject({ status: 401 });
   expect((await call(pick, owner, confirm)).status).toBe(403);
+  // A role change and removal both take effect before a cached token expires
+  // and before any asynchronous Accounts events are delivered.
+  const role = (value: string) =>
+    accounts.sqlite.prepare('UPDATE "member" SET role=? WHERE "userId"=? AND "organizationId"=?').run(value, studio.member.id, studio.id);
+  const costs = () => call("/api/drive/actions", member, { op: "storageHistory" });
+  expect((await costs()).status).toBe(403);
+  role("admin");
+  expect((await costs()).status).toBe(200);
+  role("member");
+  expect((await costs()).status).toBe(403);
+  const again = await call(grants, owner, { to: { kind: "person", id: studio.member.id }, role: "commenter" });
+  expect(again.status).toBe(200);
+  expect(await (await call(bytes, member)).text()).toBe("secret");
+  const room = fileRoomId(file.id)!;
+  const threads = "/api/collab/v1/rooms/" + room + "/threads";
+  const note = await call(threads, member, { body: "Check the first paragraph.", anchor: fileAnchor(file.versionId, { paragraph: 1 }) });
+  expect(note.status).toBe(201);
+  const thread = (await note.json()) as { id: string };
+  const answer = "/api/collab/v1/threads/" + thread.id + "/comments";
+  expect((await call(answer, owner, { body: "Reviewed." })).status).toBe(201);
+  expect(await (await call(threads, member)).json()).toMatchObject({
+    threads: [{ id: thread.id, comments: [{ body: "Check the first paragraph." }, { body: "Reviewed." }] }],
+  });
+  const activeRooms = async () =>
+    ((await (await call("/api/collab/v1/rooms", member)).json()) as { rooms: { id: string }[] }).rooms.map((r) => r.id);
+  expect(await activeRooms()).toContain(room);
+  accounts.sqlite.prepare('DELETE FROM "member" WHERE "userId"=? AND "organizationId"=?').run(studio.member.id, studio.id);
+  expect(await activeRooms()).not.toContain(room);
+  expect((await call(threads, member)).status).toBe(404);
+  expect((await call(answer, member, { body: "This cannot be delivered." })).status).toBe(404);
+  expect((await call(threads, owner)).status).toBe(200);
+  for (const path of [bytes, "/api/drive", "/api/drive/workspaces"]) {
+    const r = await call(path, member);
+    expect(r.status).toBe(403);
+    expect(r.headers.get("x-files-context")).toBe("ended");
+  }
+  // Authorize the same person twice more through Accounts and exercise an
+  // old tab, an old multipart handle and a bookmarked download.
+  let previous = ownerContext;
+  for (const workspace of [solo, second!]) {
+    const jar = await signIn(studio.owner.browser, workspace);
+    expect((await directory(jar)).workspace).toMatchObject({ id: workspace.id, personal: workspace.id === solo.id });
+    const current = await contextOf(jar);
+    expect(current).not.toEqual(previous);
+    expect((await call("/api/drive/folders", jar, { space: "workspace", name: "Stale" }, previous)).status).toBe(409);
+    expect((await call("/api/drive/folders", jar, { space: "workspace", name: "Actual" }, current)).status).toBe(200);
+    expect((await call(bytes + "?ctx=" + ownerContext, jar)).status).toBe(409);
+    expect((await call(bytes, jar)).status).toBe(404);
+    expect((await call(path, jar)).status).toBe(404);
+    expect(await (await call("/api/drive", jar)).json()).toMatchObject({ items: [{ name: "Actual" }] });
+    previous = current;
+  }
+  owner = await signIn(studio.owner.browser);
+  expect(await (await call(bytes, owner)).text()).toBe("secret");
   // Confirm desktop access through the actual session vault and the Accounts
   // members endpoint. A signed-out browser must end native reads as well.
   const actor = { workspace: studio.id, person: studio.owner.id };

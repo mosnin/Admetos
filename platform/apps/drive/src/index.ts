@@ -65,7 +65,7 @@ export interface Env extends TracingEnv,LocationEnv {
   FILES_SCAN_LIMIT_MIB?: string;
   FILES_REQUIRE_SCANNER?: string;
   FILES_PRESERVATION_ORGS?: string;
-  FILES_ACCOUNTS?: {fileTemplates(org:string):Promise<import("@admetos/contracts").FileTemplateOption[]>;fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
+  FILES_ACCOUNTS?: import("@admetos/contracts").FilesAuthorityBinding & {fileTemplates(org:string):Promise<import("@admetos/contracts").FileTemplateOption[]>;fileTarget(org:string,urn:string):Promise<import("@admetos/contracts").FileLinkTarget|null>;fileInstallation(org:string,app:string,origin:string):Promise<import("@admetos/contracts").InstalledFileProduct|null>};
   RATE_LIMITER?: DurableObjectNamespace;
 }
 
@@ -88,11 +88,12 @@ function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Dri
   if(storageLocation===null||(storageLocation&&(!env.LIVE_TEXT||!env.RATE_LIMITER||!env.FILES)))return null;
   const live=env.LIVE_TEXT?namespaceFor(env,env.LIVE_TEXT):undefined;
   const blobs = blobsFor(env);
-  if (!blobs || !env.DRIVE_URL_SECRET) return null;
+  if (!blobs || !env.DRIVE_URL_SECRET || (!env.FILES_ACCOUNTS && env.DRIVE_ALLOW_MEMORY !== "1")) return null;
   return {
     db: env.DB,
     storageLocation,
     live: live ? key=>live.get(live.idFromName(key)):undefined,
+    filePrincipal:env.FILES_ACCOUNTS ? input=>env.FILES_ACCOUNTS!.principal(input):undefined,
     fileTemplates:env.FILES_ACCOUNTS ? org=>env.FILES_ACCOUNTS!.fileTemplates(org):undefined,
     fileTarget:env.FILES_ACCOUNTS ? (org,urn)=>env.FILES_ACCOUNTS!.fileTarget(org,urn):undefined,
     fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,

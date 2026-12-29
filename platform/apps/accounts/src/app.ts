@@ -69,6 +69,7 @@ import {
   workspaceMembers,
 } from "./members.js";
 import { defaultManifestFetcher, fetchManifestFrom, manifestSummary, readCapped, type ManifestFetcher } from "./operator.js";
+import { DRIVE_AUDIENCE } from "@admetos/contracts";
 import { findOrgClaim, isPersonal, listUserOrgs, namePersonalSpace, resolveOrgHint } from "./org.js";
 import {
   accountDeletedPage,
@@ -639,6 +640,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     // An MCP client names the gateway address it connects to, `<origin>/<org slug>`:
     // that is the gateway's one audience, in that org (ADR 0012).
     const resources = url.searchParams.getAll("resource");
+    if (resources.includes(DRIVE_AUDIENCE)) {
+      const client = clientId ? await appForClient(auth, clientId) : undefined;
+      if (resources.length !== 1 || !client || appAudience(client.metadata.appId) !== DRIVE_AUDIENCE) {
+        return c.json({ error: "invalid_target", error_description: "installed products use client credentials for Files" }, 400, { "cache-control": "no-store" });
+      }
+    }
     const gateway = resources.map((r) => gatewayResource(r, mcpOrigin));
     if (gateway.some(Boolean)) {
       url.searchParams.delete("resource");

@@ -41,7 +41,7 @@ async function check(fault = "", stage = "production") {
       { name: "RATE_LIMITER", type: "durable_object_namespace", class_name: "RateLimitCounter" },
       { name: "LIVE_TEXT", type: "durable_object_namespace", class_name: "FilesTextRoom" },
       secret("DRIVE_URL_SECRET"),
-      service("FILES_ACCOUNTS", "admetos-accounts" + suffix, "InstallationDirectory"),
+      service("FILES_ACCOUNTS", "admetos-accounts" + suffix, "FilesAuthority"),
       ...(prod
         ? [
             service("FILES_SCANNER", "private-scanner"),
@@ -53,6 +53,7 @@ async function check(fault = "", stage = "production") {
     ],
     "admetos-web": [
       home,
+      service("FILES_IDENTITY", "admetos-accounts", fault === "identity" ? "Other" : "FilesIdentity"),
       service("COLLAB", "admetos-collab", "CollabService"),
       plain("APP_ORIGIN", "https://app.admetos.org"),
       plain("CLIENT_ID", env.FILES_WEB_CLIENT_ID),
@@ -89,7 +90,7 @@ async function check(fault = "", stage = "production") {
   return verifyTarget({ stage, env, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
-for (const fault of ["id", "bucket", "scanner", "cron", "routing", "schema", "public", "domain", "access"])
+for (const fault of ["id", "identity", "bucket", "scanner", "cron", "routing", "schema", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);

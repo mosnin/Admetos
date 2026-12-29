@@ -47,6 +47,7 @@ import { THUMBNAIL_TYPE } from "./preview.js";
 import { findSelectionProperties,selectionProperties,setSelectionProperties } from "./properties.js";
 import { selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
 import { contentResponse, parseRange } from "./content.js";
+import { currentActor } from "./current.js";
 import { activityTarget } from "./service.js";
 
 const log = createLogger("drive");
@@ -200,18 +201,18 @@ export function createApp(deps: Deps) {
     try {
       if (isAgentToken(payload)) {
         const a = await deps.verifyAgent(token);
-        return { kind: "agent", orgId: a.org.id, agentId: a.agent.id, scopes: parseScopes(a.scope) };
+        return currentActor(d,{ kind: "agent", orgId: a.org.id, agentId: a.agent.id, scopes: parseScopes(a.scope) });
       }
       const t = await deps.verifyAccess(token);
       const scopes = parseScopes(t.scope);
       const personal = t.org.slug.startsWith("p-");
       if (t.org.role === "app") {
         const appId = t.app ?? t.client_id;
-        if (!scopes.includes(DRIVE_APP_SCOPE) || !/^[a-z][a-z0-9-]{1,39}$/.test(appId)) return null;
-        return { kind: "app", orgId: t.org.id, appId, personal };
+        if (t.sub !== t.client_id || t.act || !scopes.includes(DRIVE_APP_SCOPE) || !/^[a-z][a-z0-9-]{1,39}$/.test(appId)) return null;
+        return currentActor(d,{ kind: "app", orgId: t.org.id, appId, personal },{client:t.client_id});
       }
       if (t.org.role !== "owner" && t.org.role !== "admin" && t.org.role !== "member") return null;
-      return { kind: "person", orgId: t.org.id, userId: t.sub, role: t.org.role, personal, scopes, consent: c.req.header(CONSENT_HEADER) };
+      return currentActor(d,{ kind: "person", orgId: t.org.id, userId: t.sub, role: t.org.role, personal, scopes, consent: c.req.header(CONSENT_HEADER) }, t.sid?{session:t.sid}:{});
     } catch {
       return null;
     }
@@ -219,7 +220,9 @@ export function createApp(deps: Deps) {
 
   /** The verified caller, or the answer to send instead. */
   async function caller(c: Context): Promise<Principal | Response> {
-    const p = await principalOf(c);
+    let p:Principal|null;
+    try { p = await principalOf(c); }
+    catch (error) { return failed(c,error); }
     if (!p) {
       const limited = await byAddress(c, "unauthenticated");
       if (limited) return limited;

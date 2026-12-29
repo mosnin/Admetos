@@ -155,7 +155,7 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
   const bucket = one(drive, "FILES", "r2_bucket");
   assert(bucket.bucket_name === store && (bucket.jurisdiction || "default") === (jur || "default"), "Review R2 binding and jurisdiction.");
   assert(!drive.bindings.some((b) => b.name === "DRIVE_ALLOW_MEMORY"), "Remove the local memory storage switch.");
-  service(drive, "FILES_ACCOUNTS", "admetos-accounts" + suffix, "InstallationDirectory");
+  service(drive, "FILES_ACCOUNTS", "admetos-accounts" + suffix, "FilesAuthority");
   for (const [key, cls] of [
     ["RATE_LIMITER", "RateLimitCounter"],
     ["LIVE_TEXT", "FilesTextRoom"],
@@ -180,6 +180,7 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
       accounts = await settings("admetos-accounts");
     for (const client of [web, accounts]) service(client, "DRIVE", store, "DriveStore");
     databaseBinding(accounts, env.ACCOUNTS_D1_ID);
+    service(web, "FILES_IDENTITY", "admetos-accounts", "FilesIdentity");
     service(web, "COLLAB", "admetos-collab", "CollabService");
     plain(web, "CLIENT_ID", env.FILES_WEB_CLIENT_ID);
     plain(web, "APP_ORIGIN", "https://app.admetos.org");

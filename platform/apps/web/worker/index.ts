@@ -5,6 +5,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { FilePush, type FilePushEnv } from "./file-push";
 import { desktopManage, desktopRequest } from "./file-desktop";
+import { checkFilesContext, currentFilesIdentity, filesContext, staleContext } from "./files-identity";
 import { driveCallerOf } from "./shapes";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
@@ -29,6 +30,7 @@ export interface Env extends FilePushEnv {
   BILLING_URL: string;
   /** Drive's `DriveStore` entrypoint (ADR 0053), over RPC: no token leaves this Worker for it. Absent: Drive is pending. */
   DRIVE?: DriveService;
+  FILES_IDENTITY?: import("@admetos/contracts").FilesIdentityBinding;
   /** The collab service's `CollabService` entrypoint (apps/collab, ADR 0064), over RPC. Absent: collab is off. */
   COLLAB?: CollabBinding;
   /** "ably" to hand the browser an SSE URL; anything else and the app polls every 15 seconds. */
@@ -193,9 +195,19 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const s = await sessionOf(req, env);
   if (!s) return json({ error: "unauthenticated" }, 401);
   const vault = vaultFor(env, s.sid);
-  const record = await vault.session();
+  let record = await vault.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
   const p = url.pathname;
+  const filesPath = p === "/api/drive" || p.startsWith("/api/drive/");
+  if (filesPath && !(await checkFilesContext(req, url, record))) return staleContext();
+  if (filesPath && env.DRIVE && record.org) {
+    if (!env.FILES_IDENTITY) return json({ error: "unavailable" }, 503);
+    const linked = p === "/api/drive/workspaces" && req.method === "GET";
+    const current = await currentFilesIdentity(env.FILES_IDENTITY, record, linked && !url.searchParams.has("current"));
+    if (!current) return json({ error: "forbidden" }, 403, { "x-files-context": "ended" });
+    record = current.record;
+    if (linked) return json(current.list);
+  }
   if (p === "/api/drive/desktop") {
     return desktopManage(req,url,env,record,()=>vault.desktopSession(),readCapped)
       .catch(()=>json({error:"unavailable"},503,{"cache-control":"no-store"}));
@@ -265,7 +277,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
-  if (p === "/api/session") return json(viewerOf(record));
+  if (p === "/api/session") return json({ ...viewerOf(record), ...(env.DRIVE && record.org ? { filesContext: await filesContext(record) } : {}) });
   if (p === "/api/work") {
     const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events);
     if (r instanceof Response) return r;
@@ -593,6 +605,12 @@ export class SessionVault extends DurableObject<Env> {
   async desktopSession(): Promise<import("@admetos/contracts").DriveCaller|null> {
     const session = await this.vault.session();
     if (!session?.org) return null;
+    if (this.env.FILES_IDENTITY) {
+      const checked = await currentFilesIdentity(this.env.FILES_IDENTITY, session);
+      const after = await this.vault.session();
+      if (!checked || after?.sid!==session.sid || after.sub!==session.sub || after.org?.id!==session.org.id) return null;
+      return driveCallerOf(checked.record);
+    }
     const current = driveCallerOf(session);
     if (!current) return null;
     const roster = await workspaceMembers(this.env,this,session.org.id);

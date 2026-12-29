@@ -25,6 +25,8 @@ function check(condition, message) {
 }
 const one = (items, binding) => items.filter((i) => i.binding === binding);
 function resources(conf, name) {
+  const authority = one(conf.services, "FILES_ACCOUNTS");
+  check(authority.length===1 && authority[0].service===name.replace("admetos-drive","admetos-accounts") && authority[0].entrypoint==="FilesAuthority","Verify the Files authority in Accounts");
   const db = one(conf.d1_databases, "DB");
   const bucket = one(conf.r2_buckets, "FILES");
   check(conf.name === name && db.length === 1 && db[0].database_name === name, "Unexpected D1 target for " + name);
@@ -34,6 +36,10 @@ function resources(conf, name) {
   return db[0];
 }
 function checkService(conf) {
+  if(conf.name==="admetos-web"){
+    const identity=one(conf.services,"FILES_IDENTITY");
+    check(identity.length===1 && identity[0].service==="admetos-accounts" && identity[0].entrypoint==="FilesIdentity","Web needs the Accounts FilesIdentity binding");
+  }
   const services = one(conf.services, "DRIVE");
   check(
     services.length === 1 && services[0].service === "admetos-drive" && services[0].entrypoint === "DriveStore",

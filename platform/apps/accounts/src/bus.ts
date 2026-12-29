@@ -6,6 +6,8 @@ import {
   AGENTS_GATEWAY_SCOPE,
   BILLING_AUDIENCE,
   EVENTS_AUDIENCE,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   MCP_AUDIENCE,
   MESSAGING_AUDIENCE,
   MCP_GATEWAY_APP,
@@ -73,6 +75,12 @@ export async function tokenGrant(auth: Auth, req: Request, params: URLSearchPara
   const resources = params.getAll("resource").map((r) => (gatewayResource(r, mcpOrigin) ? MCP_AUDIENCE : r));
   params.delete("resource");
   for (const r of resources) params.append("resource", r);
+  if (resources.includes(DRIVE_AUDIENCE)) {
+    const client = await appForClient(auth, clientId);
+    if (resources.length !== 1 || !client || appAudience(client.metadata.appId) !== DRIVE_AUDIENCE) {
+      return tokenError("invalid_target", "an installed product uses its own credentials for Files");
+    }
+  }
   if (resources.includes(MCP_AUDIENCE) && (await isAgentLayerClient(auth, clientId))) return agentsGatewayRefresh(auth, req, params, clientId, resources);
   if (resources.includes(AGENTS_AUDIENCE)) return agentsAudience(auth, req, params, clientId, resources);
   const shared = SHARED_AUDIENCES.find((a) => resources.includes(a));
@@ -321,6 +329,16 @@ async function machineGrant(auth: Auth, req: Request, params: URLSearchParams, c
     if (!(MEMBER_ROLE_READERS as readonly string[]).includes(app.metadata.appId) || !app.metadata.firstParty) return tokenError("invalid_target", "this app does not read members' roles");
     if (params.has("scope") && params.get("scope") !== "org:read") return tokenError("invalid_scope", "the accounts audience carries org:read alone");
     params.set("scope", "org:read");
+    return forward(auth, req, params);
+  }
+  // Product attachments and explicit per-file selections are the only
+  // machine use of the Files resource. The provider checks the client's
+  // link and scope ceiling. machineOrgClaim requires a current installation.
+  if (resources.includes(DRIVE_AUDIENCE)) {
+    if (resources.length !== 1) return tokenError("invalid_target", "request the Files audience on its own");
+    if (params.has("scope") && params.get("scope") !== DRIVE_APP_SCOPE)
+      return tokenError("invalid_scope", "installed products use drive:app alone for Files");
+    params.set("scope", DRIVE_APP_SCOPE);
     return forward(auth, req, params);
   }
   const shared = SHARED_AUDIENCES.find((a) => a === resources[0]);

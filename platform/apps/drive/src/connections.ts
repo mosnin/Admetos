@@ -1,3 +1,5 @@
+import { currentActor } from "./current.js";
+import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { canonicalJson, sha256Hex } from "./util.js";
 import { FileViewerTool, opensMediaType, viewerMediaType } from "@admetos/contracts";
 import { enforce, restricted } from "./delivery.js";
@@ -32,6 +34,9 @@ type Grant = {
   expires_at: number;
 };
 type Resolved = Grant & {
+  space_kind: string;
+  created_by_type: string;
+  created_by: string;
   viewer_action: string | null;
   action_stamp: string | null;
   properties: string;
@@ -46,7 +51,7 @@ type Resolved = Grant & {
 type Request<T extends FilesCommand["op"]> = Extract<FilesCommand, { op: T }>;
 const missing = () => new DriveError("not_found", "Selection unavailable");
 const day = 86400000;
-const active = `SELECT g.*,f.name,v.id revision,v.media_type,v.bytes,v.object_key
+const active = `SELECT g.*,f.name,f.space_kind,f.created_by_type,f.created_by,v.id revision,v.media_type,v.bytes,v.object_key
  FROM files_app_grant g JOIN file f ON f.id=g.file_id AND f.org_id=g.org_id
  JOIN file_version v ON v.file_id=f.id AND v.id=coalesce(g.version_id,f.version_id)
  WHERE g.org_id=?1 AND g.expires_at>?2 AND g.revoked_at IS NULL
@@ -217,6 +222,29 @@ export async function resolveSelection(d: Drive, p: Principal, id: string) {
     .bind(p.orgId, d.now(), p.appId, id)
     .first<Resolved>();
   if (!row) throw missing();
+  // A grant cannot outlive the grantor's right to share this item.
+  // Membership events may arrive after the permission was withdrawn.
+  if (d.filePrincipal) {
+    const owner = await currentActor(d, {
+      kind: "person",
+      orgId: row.org_id,
+      userId: row.owner,
+      role: "owner",
+      personal: false,
+      scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE],
+    });
+    if (owner?.kind !== "person") throw missing();
+    try {
+      const rule = await sharingControls(d, owner, row.file_id);
+      const created = row.space_kind === "workspace" && row.created_by_type === "user" && row.created_by === row.owner;
+      if (rule.limited || !rule.canShare || (row.space_kind === "team" && owner.role === "member") || (!rule.manager && !created))
+        throw missing();
+      await enforce(d, owner, row.org_id, row.file_id, ["share", "apps", "download"], true);
+    } catch (error) {
+      if (error instanceof DriveError && ["forbidden", "not_found", "blocked"].includes(error.code)) throw missing();
+      throw error;
+    }
+  }
   if ((await restricted(d, p, p.orgId, [row.file_id], ["apps", "download"], true)).size) throw missing();
   const bound = await installation(d, p.orgId, p.appId, row.origin);
   if (bound.epoch !== row.installation) throw missing();

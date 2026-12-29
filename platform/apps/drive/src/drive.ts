@@ -1,3 +1,4 @@
+import { currentActor } from "./current.js";
 import { beginProduct, publishProduct } from "./products.js";
 import { pageAccess,type PageAccess } from "./page-access.js";
 import { requireLinks,stillInvited,type Guest } from "./guest.js";
@@ -90,6 +91,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  filePrincipal?: import("@admetos/contracts").FilesAuthorityBinding["principal"] | undefined;
   storageLocation?:Omit<NonNullable<DriveUsage["storageLocation"]>,"current">|undefined;
   preservationOrgs?: readonly string[] | undefined;
   live?:import("./live-session.js").LiveSpace|undefined;
@@ -963,7 +965,8 @@ export async function completeUpload(d: Drive, id: string, token: string, blocke
   if (u.status === "completed") {
     const current = await fileRow(d, u.file_id);
     if (!current) throw new DriveError("not_found", "The completed upload no longer exists");
-    if((u.guest_invite||u.app_grant)&&(!(await mayFinish(d,u))||current.version_id!==u.version_id))throw new DriveError("not_found","File unavailable");
+    if((d.filePrincipal || u.guest_invite || u.app_grant) && !(await mayFinish(d,u))) throw new DriveError("not_found","File unavailable");
+    if((u.guest_invite||u.app_grant)&&current.version_id!==u.version_id)throw new DriveError("not_found","File unavailable");
     return (u.guest_invite||u.app_grant)?{...fileView(current),folderId:null}:fileView(current);
   }
   const saved=await finishOpen(d,u,blocked);
@@ -1003,6 +1006,9 @@ async function mayFinish(d: Drive, u: UploadRow): Promise<boolean> {
     p = { kind: "person", orgId: u.org_id, userId: u.by_id, role: u.by_role ?? "member", personal: false, scopes: [DRIVE_WRITE_SCOPE] };
   } else if (u.by_type === "agent") p = { kind: "agent", orgId: u.org_id, agentId: u.by_id, scopes: [DRIVE_WRITE_SCOPE] };
   else p = { kind: "app", orgId: u.org_id, appId: u.by_id, personal: false };
+  const current = await currentActor(d, p);
+  if (!current) return false;
+  p = current;
   let node: Node | null;
   if (u.replace_file_id) {
     const file = await fileRow(d, u.replace_file_id);

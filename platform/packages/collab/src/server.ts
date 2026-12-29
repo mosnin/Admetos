@@ -46,7 +46,7 @@ export interface CollabServerOptions {
    * it. Absent: file rooms answer as missing.
    */
   files?: FileRoomAuthority | undefined;
-  /** How long Drive's answer is reused for reads. Joins and writes always ask again. Default 10 s. */
+  /** Optional bounded reuse for file reads. Production checks every read. Joins and writes always ask again. */
   fileGrantTtlMs?: number;
 }
 
@@ -89,7 +89,7 @@ export class CollabServer {
     this.newId = opts.newId ?? defaultId;
     this.ttl = opts.presenceTtlMs ?? 60_000;
     this.compactEvery = opts.compactEvery ?? 200;
-    this.grantTtl = opts.fileGrantTtlMs ?? 10_000;
+    this.grantTtl = Math.max(0, Math.min(opts.fileGrantTtlMs ?? 0, 10_000));
   }
 
   // Rooms ------------------------------------------------------------------
@@ -557,6 +557,7 @@ export class CollabServer {
   /** Drive's answer for one principal and file, reused for reads for a few seconds. */
   private async fileGrant(p: Principal, fileId: string, fresh: boolean): Promise<FileGrant | null> {
     if (!this.opts.files) return null;
+    if (!this.grantTtl) return this.opts.files.access({ orgId: p.orgId, id: p.id, kind: p.kind, role: p.role }, fileId);
     const k = `${p.orgId}\u0000${p.kind}\u0000${p.id}\u0000${p.role ?? ""}\u0000${fileId}`;
     const hit = this.grants.get(k);
     if (!fresh && hit && this.now() - hit.at < this.grantTtl) return hit.grant;

@@ -5,6 +5,7 @@ import {localDevice} from "./local-device";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import web, { type Env, SESSION_COOKIE } from "../../apps/web/worker/index";
 import { driveApi } from "../../apps/web/worker/drive";
+import { checkFilesContext, staleContext } from "../../apps/web/worker/files-identity";
 import { driveCallerOf } from "../../apps/web/worker/shapes";
 import { seal, sealKey } from "../../apps/web/worker/seal";
 import { memoryStorage, type SessionRecord, Vault } from "../../apps/web/worker/vault";
@@ -18,7 +19,7 @@ const identity = (which: string | null): SessionRecord => {
   const synthetic = /^reader[0-9]{2}$/.test(which??"") ? which : null;
   const who = synthetic ?? (which === "reviewer" ? "Lee" : which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin");
   const personal = which === "personal";
-  const workspace = which === "other" ? "two" : personal ? "personal" : "studio";
+  const workspace = which === "other" ? "two" : which === "publishing" ? "publishing" : personal ? "personal" : "studio";
   return {
     sub: "usr_" + who.toLowerCase(),
     sid: "session_" + who + "_" + workspace,
@@ -29,7 +30,7 @@ const identity = (which: string | null): SessionRecord => {
     refreshToken: "local-fixture",
     org: {
       id: "org_" + workspace,
-      name: personal ? "Robin’s files" : "Studio",
+      name: personal ? "Robin’s files" : which === "publishing" ? "Publishing" : "Studio",
       slug: personal ? "p-123456789012" : workspace,
       role: which === "reviewer" ? "admin" : synthetic || which === "member" ? "member" : "owner",
       personal,
@@ -51,6 +52,7 @@ export default {
     const record = identity(person);
     const reviewers=request.headers.get("x-fixture-cases")==="enabled"?[identity("reviewer")]:[];
     if(request.headers.get("x-fixture-session")==="second")record.sid+="_second";
+    if (path.startsWith("/api/drive") && !(await checkFilesContext(request, url, record))) return staleContext();
     const team="tem_0123456789abcdefghijklmnop";
     const inTeam=request.headers.get("x-fixture-team")==="design";
     if(path==="/api/test-only/team"&&inTeam&&request.method==="POST"&&person==="owner"&&env.DRIVE){
@@ -116,6 +118,14 @@ export default {
     };
     const fixture = {
       ...env,...push?.keys,
+      FILES_IDENTITY: {
+        resolve: async (input: import("@admetos/contracts").FilesIdentityRequest) => {
+          if (input.person !== record.sub || input.session !== record.sid || input.workspace !== record.org?.id) return null;
+          if (request.headers.get("x-fixture-membership")==="ended") return null;
+          const choices = input.list && record.sub==="usr_robin" ? ["personal","publishing","owner"].map(value => identity(value).org!) : [record.org];
+          return {workspace:record.org, workspaces:choices, verified:record.emailVerified};
+        }
+      },
       APP_ORIGIN: url.origin,
       SESSION_KEY: key,
       VAULT: { idFromName: (s: string) => s, get: (s:string) => Object.assign(push?.vault??vault,{desktopSession:()=>desktopSession(s)}) },
@@ -130,6 +140,14 @@ export default {
 };
 
 export class LocalFilesDirectory extends WorkerEntrypoint {
+ async principal(input:import("@admetos/contracts").FilesAuthorityQuery) {
+   if (input.kind==="agent") return input.id==="agt_writer01" && input.org==="org_studio" ? {kind:"agent"} : null;
+   if (input.kind==="app") return ["notes","candor"].includes(input.id) && input.org==="org_studio" ? {kind:"app",personal:false} : null;
+   const reader=/^usr_reader[0-9]{2}$/.test(input.id) ? input.id.slice(4):"member";
+   const record=["owner","member","reviewer","personal","other","publishing",reader].map(identity)
+     .find(r=>r.sub===input.id && r.org?.id===input.org);
+   return record?{kind:"person",role:record.org!.role,personal:record.org!.personal}:null;
+ }
  async fileTemplates(org:string){return org==="org_studio"?[survey]:[];}
  async fileTarget(org:string,urn:string){
   return org==="org_studio"&&urn==="urn:admetos:notes:paper:example"?{name:"Notes",app:"notes",is:"document",url:"https://notes.example.test/paper/example",epoch:"ins_test.1"}:null;

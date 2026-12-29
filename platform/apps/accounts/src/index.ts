@@ -14,6 +14,10 @@ import { createAuth, type Auth } from "./auth.js";
 import { handOver, withCardVault } from "./cards.js";
 import { googleFromEnv } from "./google.js";
 import { turnstile, turnstileFromEnv } from "./turnstile.js";
+import { filesPrincipal } from "./files-authority.js";
+import type { FilesAuthorityBinding, FilesAuthorityQuery } from "@admetos/contracts";
+import { filesIdentity } from "./files-identity.js";
+import type { FilesIdentityBinding, FilesIdentityRequest } from "@admetos/contracts";
 import { fileInstallation,fileTarget,fileTemplates } from "./files.js";
 import { installationGrant, removedInstallationGrant } from "./installations.js";
 import { driveRetirements } from "./keys.js";
@@ -185,6 +189,7 @@ async function scheduled(env: Env): Promise<void> {
  * bound to it can ask.
  */
 export class InstallationDirectory extends WorkerEntrypoint<Env> {
+  // Retained for the previous Files Worker while migrating this binding.
   async fileTemplates(orgId:string) {
     return withQueryMeter(async () => fileTemplates((await instanceFor(this.env).auth.$context).adapter,orgId));
   }
@@ -218,6 +223,32 @@ export class ApprovalNotices extends WorkerEntrypoint<Env> implements CallApprov
       const n = await applyCallApproval(instanceFor(this.env).auth.security.db, collab, orgId, event);
       log.info("approval notices", { orgId, type: event.type, notices: n });
     });
+  }
+}
+
+/** Private to the Files store. This entrypoint has no public route, no
+ * ticket issuer, and no linked workspace discovery. */
+export class FilesAuthority extends WorkerEntrypoint<Env> implements FilesAuthorityBinding {
+  async principal(input: FilesAuthorityQuery) {
+    return withQueryMeter(async () => filesPrincipal((await instanceFor(this.env).auth.$context).adapter, input));
+  }
+  async fileTemplates(orgId:string) {
+    return withQueryMeter(async () => fileTemplates((await instanceFor(this.env).auth.$context).adapter,orgId));
+  }
+  async fileTarget(orgId:string,urn:string) {
+    return withQueryMeter(async () => fileTarget((await instanceFor(this.env).auth.$context).adapter,orgId,urn));
+  }
+
+  async fileInstallation(orgId:string,app:string,origin:string) {
+    return withQueryMeter(async () => fileInstallation((await instanceFor(this.env).auth.$context).adapter,orgId,app,origin));
+  }
+}
+
+/** Web-only RPC. Never expose linked memberships through the public OAuth
+ * app directory or the worker shared with installed products. */
+export class FilesIdentity extends WorkerEntrypoint<Env> implements FilesIdentityBinding {
+  resolve(request: FilesIdentityRequest) {
+    return withQueryMeter(() => filesIdentity(instanceFor(this.env).auth.security.db, request));
   }
 }
 

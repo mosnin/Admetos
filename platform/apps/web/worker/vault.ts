@@ -17,6 +17,8 @@ export interface SessionRecord {
   name: string;
   email: string;
   emailVerified?:boolean;
+  /** Set only on the request-local copy after the live Accounts check. */
+  filesChecked?: boolean;
   org: { id: string; slug: string; name: string; role: string; personal: boolean } | null;
   refreshToken: string;
   createdAt: number;

@@ -36,6 +36,7 @@ export default {
       now: Date.now,
       publicUrl: env.PUBLIC_URL,
       urlSecret: env.DRIVE_URL_SECRET!,
+      filePrincipal: (input: import("@admetos/contracts").FilesAuthorityQuery) => env.FILES_ACCOUNTS!.principal(input),
       fileInstallation: (workspace: string, app: string, origin: string) => env.FILES_ACCOUNTS!.fileInstallation(workspace, app, origin),
     };
     try {

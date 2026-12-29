@@ -1,5 +1,6 @@
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, type DriveCaller, type DriveRequestAt, type DriveResult, type DriveRoomAuthority, type DriveService } from "@admetos/contracts";
 import { memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
+import { currentActor } from "./current.js";
 import type { DesktopAuthority } from "@admetos/contracts";
 import { desktopLookup, manageDesktop } from "./desktop-store.js";
 import { readDesktop } from "./desktop.js";
@@ -186,12 +187,19 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     startEditUpload: (at, input) => asHolder(at, () => startEditUpload(d, at.token, input)),
     rememberFolder: (c, id, on) => result(() => rememberFolder(d, person(c), id, on).then(done)),
     // The collab service asks for a file's room (ADR 0073). Read scope only: a room never needs more of Drive.
-    roomAccessPage: (c, ids) => result(() => {
+    roomAccessPage: (c, ids) => result(async () => {
       if (c.kind !== "person") throw new DriveError("forbidden","Account required");
-      return roomAccessPage(d, { kind:"person", orgId:c.orgId, userId:c.userId, role:c.role, personal:false, scopes:[DRIVE_READ_SCOPE] }, ids);
+      const live=await currentActor(d,{kind:"person",orgId:c.orgId,userId:c.userId,role:c.role,personal:false,scopes:[DRIVE_READ_SCOPE]});
+      return live?.kind==="person" ? roomAccessPage(d,live,ids) : [];
     }),
     roomAccess: (c, id) =>
-      result(() => roomAccess(d, c.kind === "agent" ? { kind: "agent", orgId: c.orgId, agentId: c.agentId, scopes: [DRIVE_READ_SCOPE] } : { kind: "person", orgId: c.orgId, userId: c.userId, role: c.role, personal: false, scopes: [DRIVE_READ_SCOPE] }, id)),
+      result(async () => {
+        const live=await currentActor(d,c.kind === "agent"
+          ? {kind:"agent",orgId:c.orgId,agentId:c.agentId,scopes:[DRIVE_READ_SCOPE]}
+          : {kind:"person",orgId:c.orgId,userId:c.userId,role:c.role,personal:false,scopes:[DRIVE_READ_SCOPE]});
+        if(!live)throw new DriveError("not_found","No such file");
+        return roomAccess(d,live,id);
+      }),
     async accountsEvent(envelope) {
       return { applied: await applyAccountsEvent(d, envelope) };
     },

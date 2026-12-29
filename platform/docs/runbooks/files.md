@@ -89,17 +89,20 @@ pnpm --filter @admetos/accounts exec wrangler deploy --dry-run --config "$cfg"
 pnpm --filter @admetos/web exec wrangler deploy --dry-run --config "$cfg"
 ```
 
-For an approved production release, apply **all** reviewed pending storage migrations in order, then release storage, Accounts and Web in order. Keep existing unrelated services and secrets configured. Install or publish updated SDK packages through the normal Admetos package release when an external product is ready to use them.
+For an approved production release, apply **all** reviewed pending storage migrations in order, then publish the compatible Accounts Worker, storage, Collab and Web in that order. Accounts retains the previous product lookup during the transition. The new bindings need the `FilesIdentity` and `FilesAuthority` entrypoints in Accounts. Preview uses only the matching preview Accounts service. Keep Collab’s existing database and deployment settings, apply its reviewed pending migrations and rebuild its package for the current file room checks. Keep existing unrelated services and secrets configured. Install or publish updated SDK packages through the normal Admetos package release when an external product is ready to use them.
 
 ```sh
 pnpm --filter @admetos/drive exec wrangler d1 migrations apply DB --remote --config "$cfg"
 pnpm --filter @admetos/drive exec wrangler d1 migrations list DB --remote --config "$cfg"
-pnpm --filter @admetos/drive exec wrangler deploy --config "$cfg"
 pnpm --filter @admetos/accounts exec wrangler deploy --config "$cfg"
+pnpm --filter @admetos/drive exec wrangler deploy --config "$cfg"
+# Release the matching Collab build using the existing Collab procedure before Web.
 pnpm --filter @admetos/web exec wrangler deploy --config "$cfg"
 ```
 
 ## Verify the actual account
+
+Re-register existing [linked products](../specs/files-products.md#connect-an-installed-product-server) that use `drive:app` through the normal operator flow. Confirm scope approval in a test workspace. Check a second member, a personal workspace and two teams. Confirm another tab opened before the switch cannot create an item in the new workspace. Verify that removal hides file discussions and an old product token cannot reopen an attachment after uninstall.
 
 Start with [deployment checks, daily settlement and recovery](files-recovery.md). Run the checks against the same environment as the approved release.
 
@@ -110,4 +113,4 @@ Start with [deployment checks, daily settlement and recovery](files-recovery.md)
 
 ## Rollback
 
-Roll back Web and Accounts first. Keep a compatible storage Worker running until pending deletion, cleanup and multipart jobs have completed. The new tables, columns and guard views can remain in place. Do not restore an old D1 snapshot against a newer bucket or drop the queue tables as a routine rollback. A confirmed permanent delete can already have reclaimed its R2 bytes. If recovery is required, reconcile metadata with the corresponding object backups before reopening writes.
+Roll back Web before storage. Keep the compatible Accounts entrypoints until all dependent Workers have been rolled back. Keep a compatible storage Worker running until pending deletion, cleanup and multipart jobs have completed. The new tables, columns and guard views can remain in place. Do not restore an old D1 snapshot against a newer bucket or drop the queue tables as a routine rollback. A confirmed permanent delete can already have reclaimed its R2 bytes. If recovery is required, reconcile metadata with the corresponding object backups before reopening writes.

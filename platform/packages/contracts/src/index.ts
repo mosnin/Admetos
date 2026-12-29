@@ -43,6 +43,7 @@ export * from "./files-preservation.js";
 export * from "./files-transfers.js";
 export * from "./files-sync.js";
 export * from "./files-desktop.js";
+export * from "./files-identity.js";
 export * from "./files-devices.js";
 export * from "./files-plays.js";
 export * from "./files-projects.js";

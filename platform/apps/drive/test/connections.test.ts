@@ -247,3 +247,19 @@ describe("Selection properties", () => {
     expect(w.raw.prepare("SELECT count(*) c FROM files_app_grant WHERE properties<>'[]'").get()).toMatchObject({ c: 0 });
   });
 });
+
+it("checks the granting member before an app can read or complete an edit, even before removal events", async () => {
+  const { d, app, allow, actor, f, usageRow } = await setup();
+  const permit = await allow("edit", "latest");
+  let current = true;
+  d.filePrincipal = async (q) => (q.id === ADA && q.org === ORG && current ? { kind: "person", role: "owner", personal: false } : null);
+  const grant = permit.grant.id;
+  expect(await selectedFile(d, app, grant)).toMatchObject({ file: { id: f.id } });
+  const ticket = await selectedUpload(d, app, grant, { version: f.versionId, bytes: 3, mediaType: "text/markdown" });
+  await putPart(d, ticket.uploadId, ticket.token, 1, text("New"));
+  current = false;
+  await expect(selectedContent(d, app, grant, {})).rejects.toMatchObject({ code: "not_found" });
+  await expect(completeUpload(d, ticket.uploadId, ticket.token)).rejects.toMatchObject({ code: "forbidden" });
+  expect((await getFile(d, actor, f.id)).file.versionId).toBe(f.versionId);
+  expect(usageRow()?.reserved_bytes).toBe(0);
+});

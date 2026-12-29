@@ -2,6 +2,8 @@ import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 import {
   ACCOUNTS_AUDIENCE,
   ACCOUNTS_SCOPES,
+  DRIVE_APP_SCOPE,
+  DRIVE_AUDIENCE,
   WEB_APP,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
@@ -167,6 +169,13 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   if (!(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: audience }] }))) {
     await auth.api.adminCreateOAuthResource({ headers, body: { identifier: audience, name: manifest.name } });
   }
+  // A Files attachment is a confidential server-to-server operation. Link
+  // only the product's web client, without changing Drive's own resource
+  // which also serves signed-in people and delegated agents.
+  const attachmentClient = audience !== DRIVE_AUDIENCE && scopes.includes(DRIVE_APP_SCOPE);
+  if (attachmentClient && !(await db.findOne({ model: "oauthResource", where: [{ field: "identifier", value: DRIVE_AUDIENCE }] }))) {
+    await auth.api.adminCreateOAuthResource({ headers, body: { identifier: DRIVE_AUDIENCE, name: "Files" } });
+  }
   const bus = needsEventsAudience(scopes);
   if (bus) await ensureEventsResource(auth, db, headers);
   const billing = needsBillingAudience(scopes);
@@ -209,7 +218,7 @@ export async function registerAppFromManifest(auth: Auth, input: unknown, opts: 
   // The gateway asks the policy decision point with a service token of its own (ADR 0026): its web client is linked to that audience.
   // The agent layer's web client is linked to the agents audience, to Govern's specialists audience and to the
   // gateway's, where it reads as the person who summoned a specialist (ADR 0027, bus.ts agentsGatewayRefresh); its native client to none.
-  const webResources = [...resources, ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
+  const webResources = [...resources, ...(attachmentClient ? [DRIVE_AUDIENCE] : []), ...(webApp || agentLayer ? [ACCOUNTS_AUDIENCE] : []), ...(mcpGateway ? [POLICY_AUDIENCE] : []), ...(agentLayer ? [AGENTS_AUDIENCE, SPECIALISTS_AUDIENCE, MCP_AUDIENCE] : [])];
   const web = await upsertClient(auth, db, headers, manifest.id, webResources, "web", {
     ...fields,
     grant_types: [
@@ -335,8 +344,8 @@ async function upsertClient(
     for (const identifier of resources) {
       if (!linked.has(identifier)) await auth.api.adminLinkClientResource({ headers, params: { identifier, client_id: clientId } });
     }
-    // Only the bus, billing, research and messaging links are managed here; links an operator added by hand stay.
-    for (const identifier of SHARED_AUDIENCES) {
+    // Remove the managed Files link when an app drops drive:app. Drive itself keeps its own audience.
+    for (const identifier of [...SHARED_AUDIENCES, DRIVE_AUDIENCE]) {
       if (linked.has(identifier) && !resources.includes(identifier)) {
         await auth.api.adminUnlinkClientResource({ headers, params: { identifier, client_id: clientId } });
       }

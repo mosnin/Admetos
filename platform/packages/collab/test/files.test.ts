@@ -71,12 +71,13 @@ describe("file room ids", () => {
 });
 
 describe("file rooms in the service", () => {
-  function setup(grants: Map<string, FileGrant | null>) {
+  function setup(grants: Map<string, FileGrant | null>, ttl?:number) {
     let t = 1_000_000;
     const asked: string[] = [];
     const server = new CollabServer({
       store: memoryStore(),
       now: () => t,
+      ...(ttl===undefined?{}:{fileGrantTtlMs:ttl}),
       files: {
         async access(p, fileId) {
           asked.push(p.id);
@@ -106,9 +107,21 @@ describe("file rooms in the service", () => {
     expect(await server.inbox(scout)).toEqual([]);
   });
 
-  it("reuses Drive's answer for reads only briefly, and asks again on every join and write", async () => {
+  it("hides a revoked file's threads and comments on the next read by default", async () => {
     const grants = new Map<string, FileGrant | null>([[`${ada.id}:${FILE}`, reader]]);
-    const { server, asked, advance } = setup(grants);
+    const { server } = setup(grants);
+    const room = fileRoomId(FILE)!;
+    const thread = await server.createThread(ada, room, { body: "note" });
+    expect(await server.listThreads(ada, room)).toHaveLength(1);
+    grants.clear();
+    await expect(server.listThreads(ada, room)).rejects.toMatchObject({ code: "not_found" });
+    await expect(server.getThread(ada, thread.id)).rejects.toMatchObject({ code: "not_found" });
+    await expect(server.addComment(ada, thread.id, "late")).rejects.toMatchObject({ code: "not_found" });
+  });
+
+  it("bounds an explicit read cache to ten seconds and always checks joins and writes", async () => {
+    const grants = new Map<string, FileGrant | null>([[`${ada.id}:${FILE}`, reader]]);
+    const { server, asked, advance } = setup(grants, 60_000);
     const room = fileRoomId(FILE)!;
     await server.listThreads(ada, room);
     await server.listThreads(ada, room);

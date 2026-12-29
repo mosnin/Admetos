@@ -54,12 +54,13 @@ class_name = "FilesTextRoom"
 tag = "v2"
 new_sqlite_classes = ["FilesTextRoom"]
 
-# Abort stale uploads, empty the trash, bill finished days, publish events.
+# Live actor and installation checks, including before publication and file room reads.
 [[services]]
 binding = "FILES_ACCOUNTS"
 service = "admetos-accounts"
-entrypoint = "InstallationDirectory"
+entrypoint = "FilesAuthority"
 
+# Abort stale uploads, empty the trash, bill finished days, publish events.
 [triggers]
 crons = ["*/5 * * * *"]
 
@@ -74,4 +75,4 @@ triggers = { crons = ["*/5 * * * *"] }
 [[env.preview.services]]
 binding = "FILES_ACCOUNTS"
 service = "admetos-accounts-preview"
-entrypoint = "InstallationDirectory"
+entrypoint = "FilesAuthority"
