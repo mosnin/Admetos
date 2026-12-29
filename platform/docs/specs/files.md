@@ -76,6 +76,12 @@ In Markdown use Ctrl or Command with B, I or K for bold, italics or a link. Swit
 
 **Details** shows search coverage. Eligible text is indexed in stages up to 8 MiB. Eligible Office and PDF sources up to 20 MiB have bounded text extraction. With the optional processor, **Recognize text** can read scans and the first eight pages of a PDF. A search hit can open the matching paragraph, sheet, slide, page, line or caption. Read the coverage notice before concluding that something is absent.
 
+### Find inside a file
+
+In a text or code preview, choose **Find** or press Ctrl or Command with F. Enter a phrase from one line and press Enter. Files searches the UTF-8 source, including punctuation. **Aa** matches case. Enter moves forward, Shift with Enter moves back and Escape closes Find. In signed-in previews that permit copying, **Copy link** points to the exact match in that version. A link does not grant access.
+
+Find can reach text beyond the workspace index. Large text files and delimited text above the grid limit open in sections. Find reads at most 32 MiB in a pass and pauses after 100 new matches. Choose **Continue** to go further. For a larger file, **Read through end** removes the per-pass byte limit, so a search may transfer the entire file. Pause at any time. Refine the phrase if you reach 5,000 matches. A progress percentage means part of the file remains unchecked. The query stays in this tab. Closing Find or switching away clears it.
+
 See [confidential files and recovery keys](files-encryption.md), [working without a connection](files-offline.md), [computer access and local Office checkout](files-sync.md) and [managed scanning](../runbooks/files-processors.md).
 
 ### Compare a local copy with a saved version

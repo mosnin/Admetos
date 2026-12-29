@@ -56,3 +56,32 @@ export function readSection(data: ArrayBuffer, range: Segment, index: number, ma
   }
   return make(decode(start, end), "", "", end);
 }
+
+/** Convert byte links into the normalized UTF-16 coordinates used by the
+ * source reader. Never assume file offsets are DOM indices. */
+export function sourceOffsets(data: Uint8Array, mark: Bytes) {
+  if (
+    !Number.isSafeInteger(mark.offset) ||
+    !Number.isSafeInteger(mark.length) ||
+    mark.offset < 0 ||
+    mark.length < 1 ||
+    mark.length > 2048 ||
+    mark.offset + mark.length > data.length
+  )
+    return;
+  const end = mark.offset + mark.length;
+  const cutsCRLF = (offset: number) => data[offset] === 10 && data[offset - 1] === 13;
+  if (cutsCRLF(mark.offset) || cutsCRLF(end)) return;
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  try {
+    const before = decoder
+      .decode(data.subarray(0, mark.offset))
+      .replace(/^\uFEFF/, "")
+      .replace(/\r\n/g, "\n");
+    const hit = decoder.decode(data.subarray(mark.offset, end)).replace(/\r\n/g, "\n");
+    const length = mark.offset === 0 ? hit.replace(/^\uFEFF/, "").length : hit.length;
+    if (length) return { start: before.length, end: before.length + length };
+  } catch {
+    // An incoming link can split a character. Use the line instead.
+  }
+}

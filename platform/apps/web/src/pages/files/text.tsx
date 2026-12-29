@@ -1,3 +1,5 @@
+import { SectionFind, useTextFind, type MatchLink } from "./section-toolbar";
+import { sourceOffsets } from "./text-section";
 import StaticFrame from "./static-frame";
 import { sourcePosition } from "./citation";
 import { useSearchParams } from "react-router";
@@ -134,6 +136,7 @@ function lineOffset(text: string, line: number) {
 
 export function TextView({
   version,
+  link,
   allowCopy = true,
   text,
   ext,
@@ -142,6 +145,7 @@ export function TextView({
   action,
 }: {
   version?: string;
+  link?: MatchLink | undefined;
   allowCopy?: boolean;
   action?: React.ReactNode;
   text: string;
@@ -157,12 +161,16 @@ export function TextView({
   const picked = useRef<SourceRange | undefined>(undefined);
   const [prompt, explain] = useState("");
   const [params] = useSearchParams();
-  const cited = sourcePosition(params, version)?.line;
+  const position = sourcePosition(params, version);
+  const cited = position?.line;
+  const find = useTextFind(!!text);
   const [source, setSource] = useState(!!(cited || passage));
   const [showCitation, show] = useState(!!cited);
   const mark = useRef<HTMLElement>(null);
-  const [frame, showFrame] = useState(false);
+  const [htmlOpen, showFrame] = useState(false);
+  const frame = htmlOpen && !find.finding;
   useEffect(() => {
+    if (target?.source || target?.paragraph) find.dismiss();
     if (target?.source) {
       showFrame(false);
       setSource(true);
@@ -201,11 +209,11 @@ export function TextView({
   const tokens = parsed?.input === text ? parsed.tokens : undefined;
   const pieces = code && tokens?.length ? (tokens as Piece[]) : undefined;
   const pending = markdown && readable && !tokens;
-  const rendered = markdown && !source && (pending || !!tokens?.length);
+  const rendered = markdown && !source && !find.finding && (pending || !!tokens?.length);
   const lines = useMemo(() => saved.split("\n").length, [saved]);
-  const active = !!cited && !!showCitation && !rendered && !frame && cited <= lines;
-  const highlighted = passage && !active && !rendered && !frame && validSource(saved, passage) ? passage : undefined;
-  const canSelect = !!(version && saved && allowCopy && review?.canComment && !rendered && !frame);
+  const active = !find.finding && !!cited && !!showCitation && !rendered && !frame && cited <= lines;
+  const highlighted = !find.finding && passage && !active && !rendered && !frame && validSource(saved, passage) ? passage : undefined;
+  const canSelect = !find.finding && !!(version && saved && allowCopy && review?.canComment && !rendered && !frame);
   useEffect(() => {
     picked.current = undefined;
     explain("");
@@ -242,78 +250,93 @@ export function TextView({
     explain("");
     review?.comment({ source: range });
   };
+  const bytes = find.finding ? find.found : active ? position?.bytes : undefined;
+  const needData = find.finding || !!bytes;
+  const encoded = useMemo(() => (needData ? new TextEncoder().encode(text) : undefined), [needData, text]);
+  const located = useMemo(() => (bytes && encoded ? sourceOffsets(encoded, bytes) : undefined), [encoded, bytes?.offset, bytes?.length]);
+  const at = located ?? (highlighted ? { start: highlighted.from, end: highlighted.to } : active ? lineOffset(saved, cited) : undefined);
   useEffect(() => {
-    if (active || highlighted) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
-  }, [active, cited, highlighted, wrap, target]);
-  const at = highlighted ? { start: highlighted.from, end: highlighted.to } : active ? lineOffset(saved, cited) : undefined;
+    if (at) mark.current?.scrollIntoView({ block: "center", inline: "nearest" });
+  }, [at?.start, at?.end, wrap, target, tokens]);
   return (
-    <div className="files-reader">
-      <div className="files-reader-tools files-text-tools">
-        {/* Keep the Edit button still while the Markdown worker fills the toolbar. */}
-        {action}
-        {code && (
-          <span>
-            {ext.toUpperCase()} · {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
-          </span>
-        )}
-        {cited && cited <= lines && (
-          <Button
-            size="sm"
-            aria-pressed={active}
-            onClick={() => {
-              showFrame(false);
-              setSource(true);
-              show(!active);
-            }}
-          >
-            Line {cited}
-          </Button>
-        )}
-        {markdown && (pending || !!tokens?.length) && (
-          <Button variant="ghost" size="sm" onClick={() => setSource(!source)}>
-            {source ? "Preview" : "Source"}
-          </Button>
-        )}
-        {html && (
-          <Button size="sm" aria-pressed={frame} onClick={() => showFrame(!frame)}>
-            {frame ? "Back to source" : "Preview HTML"}
-          </Button>
-        )}
-        {html && frame && <span>Static view · scripts, links, forms and remote content disabled</span>}
-        {!rendered && !frame && (
-          <Button variant="ghost" size="sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-            {wrap ? "Unwrap" : "Wrap"}
-          </Button>
-        )}
-        {canSelect && (
-          <Button data-comment-passage="" variant="ghost" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={comment}>
-            Comment on selection
-          </Button>
-        )}
-        {highlighted && (
-          <Button size="sm" variant="ghost" onClick={() => review?.clear()}>
-            Clear highlight
-          </Button>
-        )}
-        {prompt && canSelect && <span role="status">{prompt}</span>}
-        {passage && !validSource(saved, passage) && <span role="status">This location is unavailable in the original text.</span>}
-        {allowCopy && (
-          <Button
-            size="sm"
-            onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(text);
-                setCopy("Copied");
-              } catch {
-                setCopy("Copy unavailable");
-              }
-              setTimeout(() => setCopy("Copy text"), 1800);
-            }}
-          >
-            {copy}
-          </Button>
-        )}
-      </div>
+    <div className="files-reader" ref={find.root}>
+      {find.finding && encoded ? (
+        <SectionFind
+          size={encoded.length}
+          link={link}
+          read={({ offset, length }) => Promise.resolve(encoded.slice(offset, offset + length).buffer)}
+          onHit={find.select}
+          close={find.close}
+        />
+      ) : (
+        <div className="files-reader-tools files-text-tools">
+          {/* Keep the Edit button still while the Markdown worker fills the toolbar. */}
+          {action}
+          {find.button}
+          {code && (
+            <span>
+              {ext.toUpperCase()} · {lines.toLocaleString()} {lines === 1 ? "line" : "lines"}
+            </span>
+          )}
+          {cited && cited <= lines && (
+            <Button
+              size="sm"
+              aria-pressed={active}
+              onClick={() => {
+                showFrame(false);
+                setSource(true);
+                show(!active);
+              }}
+            >
+              Line {cited}
+            </Button>
+          )}
+          {markdown && (pending || !!tokens?.length) && (
+            <Button variant="ghost" size="sm" onClick={() => setSource(!source)}>
+              {source ? "Preview" : "Source"}
+            </Button>
+          )}
+          {html && (
+            <Button size="sm" aria-pressed={frame} onClick={() => showFrame(!frame)}>
+              {frame ? "Back to source" : "Preview HTML"}
+            </Button>
+          )}
+          {html && frame && <span>Static view · scripts, links, forms and remote content disabled</span>}
+          {!rendered && !frame && (
+            <Button variant="ghost" size="sm" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+              {wrap ? "Unwrap" : "Wrap"}
+            </Button>
+          )}
+          {canSelect && (
+            <Button data-comment-passage="" variant="ghost" size="sm" onMouseDown={(e) => e.preventDefault()} onClick={comment}>
+              Comment on selection
+            </Button>
+          )}
+          {highlighted && (
+            <Button size="sm" variant="ghost" onClick={() => review?.clear()}>
+              Clear highlight
+            </Button>
+          )}
+          {prompt && canSelect && <span role="status">{prompt}</span>}
+          {passage && !validSource(saved, passage) && <span role="status">This location is unavailable in the original text.</span>}
+          {allowCopy && (
+            <Button
+              size="sm"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(text);
+                  setCopy("Copied");
+                } catch {
+                  setCopy("Copy unavailable");
+                }
+                setTimeout(() => setCopy("Copy text"), 1800);
+              }}
+            >
+              {copy}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="files-reader-body">
         {html && frame ? (
           <StaticFrame html={text} />

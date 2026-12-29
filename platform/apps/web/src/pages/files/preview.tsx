@@ -304,6 +304,7 @@ interface Props {
   item: DriveItem;
   local?: { data: ArrayBuffer; manager: import("../../lib/offline-files").OfflineFiles };
   folderToken?: string;
+  workspace?: string | undefined;
   personal?: boolean;
   onFill?: () => void;
   onMarkup?: (page: number, turn: number) => void;
@@ -316,7 +317,7 @@ interface Props {
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false }: Props) {
+function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false }: Props) {
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -324,6 +325,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
   const size = item.sizeBytes ?? 0;
   const [query]=useSearchParams();
   const at=sourcePosition(query, item.versionId);
+  const matchLink = workspace && personal && allowCopy && !folderToken && !local && item.app==="drive" && item.versionId ? {id:item.id,version:item.versionId,workspace} : undefined;
   const paged = !!max && ["text","code","markdown","table"].includes(reader) && (size > max || (reader==="table" && !!at?.bytes));
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
@@ -368,7 +370,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
       void archive?.close();
     };
   }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged]);
-  if (paged) return <PagedText key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
+  if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
@@ -478,7 +480,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
           />
         </>
       ) : (
-        <TextView allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+        <TextView link={matchLink} allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
       )}
     </div>
   );

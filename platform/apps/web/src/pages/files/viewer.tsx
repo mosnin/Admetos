@@ -436,6 +436,7 @@ function Versions({
                 key={item.versionId ?? item.id}
                 item={item}
                 personal={!file.external}
+                workspace={viewer?.workspace.id}
                 refresh={onChange}
                 onMarkup={
                   onMarkup && !choose && !file.external && editable && current && item.versionId && !item.trashedAt && !busy && item.app === "drive"

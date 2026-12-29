@@ -2,7 +2,7 @@ import type { DriveItem, DriveUsageView } from "../../client/types";
 import { displayBytes, extension, format, limits, MiB } from "./formats";
 
 export type Family = { name: string; types: string; preview: string; search: string; edit: string; output: string };
-const text = "Recognized text up to 8 MiB, indexed in stages";
+const text = "Workspace index up to 8 MiB · Find inside the open file for later text";
 const office = "Extracted text from eligible packages up to 20 MiB";
 const names = "Name and description";
 const original = "Original";
