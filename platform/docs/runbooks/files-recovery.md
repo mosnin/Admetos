@@ -59,6 +59,23 @@ For the test workspace, record the baseline quota and balance, the UTC date, cur
 
 The scheduler bounds payment and publishing work, defers new calls after four minutes and lets existing calls finish. A claimed charge can be retried after its 15-minute lease expires. Cleanup, billing and publication run independently. Review failed jobs even if other jobs completed.
 
+## Check a storage statement against Billing
+
+An operator with authorized access to both services can compare one workspace over one to 31 consecutive, closed UTC days. Use the production environment of `files:health` with additional permission to read the deployed Billing Worker settings, Billing D1 identity and Billing records. Set `BILLING_D1_ID` to its own database UUID and `FILES_CHECK_WORKSPACE_ID` to the approved `org_` identifier through the operator environment. Check access and query costs first. Choose a period when the workspace had recorded usage and allow pending settlement to finish.
+
+From `platform/`, replace both dates with the inclusive review period.
+
+~~~sh
+pnpm --filter @admetos/drive files:receipts --production --from=2026-01-01 --through=2026-01-03
+~~~
+
+This command only reads. It checks both Workers, database identities and migration lists. It runs fixed, parameterized queries twice, then checks the results stayed the same. No wallet binding or operator credential goes into the Files Worker. The report includes counts, matched micro-dollars, dates and reason codes. Keep those financial results in the approved operations record.
+
+- The command independently calculates the version-one charge and decimal quantity from the daily peak. It checks the exact usage request key, body fingerprint, receipt, debit amount, attribution, description and any recorded reversals. Both free and refused days must have no debit. Refused amounts stay out of `matchedMicros`.
+- Review `unconfirmedDebits` even if the matching total looks right. The check includes the ledger lines named by usage requests and extra Files storage debits for the same dates. A pending day with a wallet record can be a lost response. Follow the retry instructions above. A reversal needs separate review.
+- The command exits unsuccessfully on unexpected or missing records, unsettled days, earlier statement formats, changed inputs, incorrect bindings or a difference. A missing day may reflect an idle or newly created workspace. It cannot establish a free day. Check the dates and coverage of the original service before retrying.
+- This comparison covers recorded peaks and identifiable Files storage usage in the selected workspace. It does not recalculate historical peaks from R2, inspect unrelated charges or prove wallet solvency. A consistent test charge still requires an approved test ledger.
+
 ## Recover a consistent copy
 
 A D1 bookmark alone cannot recover missing R2 objects. Know the approved backup region, retention, restore objectives and encryption-key owners. Keep an isolated, access-controlled copy of R2 data with checksums and matching database recovery points. Protect it with a separate recovery identity. Verify retention, erasure and hold policies on the backup itself.

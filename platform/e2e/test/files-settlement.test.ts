@@ -18,6 +18,7 @@ import { writeFile, trash, purge, startUpload, sweep, readContent } from "../../
 import { billStorage, httpStorageMeter } from "../../apps/drive/src/meter.js";
 import { drainOutbox, httpBusPublisher } from "../../apps/drive/src/outbox.js";
 import { storageHistory } from "../../apps/drive/src/storage-history.js";
+import { receiptScope, checkReceipts } from "../../apps/drive/scripts/files-receipt-report.mjs";
 
 const billingUrl = "https://billing.example.test",
   eventsUrl = "https://events.example.test";
@@ -101,6 +102,15 @@ it("replays lost Billing and Events receipts, compares the wallet and Files stat
   const bill = () => billStorage(d.db, meter, d.now()),
     send = () => drainOutbox(d.db, publisher, d.now());
   const history = () => storageHistory(d, p);
+  const firstDay = new Date(d.now()).toISOString().slice(0, 10);
+  const compare = () => {
+    const through = new Date(d.now() - day).toISOString().slice(0, 10);
+    return checkReceipts(receiptScope(studio.id, firstDay, through, d.now()), async (service, sql, params) => {
+      expect(sql).toMatch(/^SELECT /);
+      const raw = service === "files" ? w.raw : ledger.raw;
+      return raw.prepare(sql).all(...params);
+    });
+  };
   const original = await writeFile(d, p, { name: "Private brief.txt", bytes: text("Summer") });
   const copy = await writeFile(d, p, { name: "Other title.txt", bytes: text("Summer") });
   expect(w.usageRow(studio.id)).toMatchObject({ used_bytes: 6, reserved_bytes: 0 });
@@ -134,6 +144,12 @@ it("replays lost Billing and Events receipts, compares the wallet and Files stat
   expect((await bill()).charged).toBe(0);
   expect(receipts).toEqual([{ status: 201, replayed: false }]);
   expect((await history()).rows[0]).toMatchObject({ state: "pending", micros: 20000 });
+  expect(await compare()).toMatchObject({
+    ok: false,
+    unconfirmedDebits: 1,
+    matchedMicros: 0,
+    issues: [{ date: firstDay, reason: "pending_with_wallet_record" }],
+  });
   expect((await bill()).charged).toBe(1);
   expect(receipts.at(-1)).toMatchObject({ replayed: true });
   const statement = await history();
@@ -158,6 +174,16 @@ it("replays lost Billing and Events receipts, compares the wallet and Files stat
   await expect(startUpload(d, p, { name: "Overflow", bytes: DRIVE_FREE_BYTES })).rejects.toThrow();
   expect((await readContent(d, p, original.id)).bytes).toBe(6);
   expect((await readWallet(ledger.d1, studio.id)).balanceMicros).toBe(80000);
+  expect(await compare()).toEqual({
+    ok: true,
+    reviewedDays: 2,
+    chargedDays: 1,
+    freeDays: 0,
+    refusedDays: 1,
+    matchedMicros: 20000,
+    unconfirmedDebits: 0,
+    issues: [],
+  });
   await putBudget(
     ledger.d1,
     studio.id,
@@ -177,6 +203,18 @@ it("replays lost Billing and Events receipts, compares the wallet and Files stat
   malformed = false;
   expect((await bill()).charged).toBe(1);
   expect(w.usageRow(studio.id)?.writes_held).toBe(0);
+  const checked = await compare();
+  expect(checked).toEqual({
+    ok: true,
+    reviewedDays: 3,
+    chargedDays: 2,
+    freeDays: 0,
+    refusedDays: 1,
+    matchedMicros: 40000,
+    unconfirmedDebits: 0,
+    issues: [],
+  });
+  expect(JSON.stringify(checked)).not.toContain(studio.id);
   expect((await readWallet(ledger.d1, studio.id)).balanceMicros).toBe(60000);
   await startUpload(d, p, { name: "Interrupted", bytes: 1200 });
   expect(w.usageRow(studio.id)?.reserved_bytes).toBe(1200);

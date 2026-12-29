@@ -7,6 +7,7 @@ import { inventoryChecks, operatorChecks } from "./object-inventory.mjs";
 import { verifyStore } from "../../apps/drive/scripts/files-verify-store.mjs";
 import { isCatalogQuery } from "../../apps/drive/scripts/files-catalog.mjs";
 import { verifyTarget, reconcile } from "../../apps/drive/scripts/files-health.mjs";
+import { receiptChecks } from "./receipt-checks.mjs";
 
 const db = new DatabaseSync(":memory:");
 const dir = new URL("../../apps/drive/migrations/", import.meta.url);
@@ -38,7 +39,7 @@ const secret = (name) => ({ name, type: "secret_text" });
 const plain = (name, text) => ({ name, type: "plain_text", text });
 const database = (id) => ({ name: "DB", type: "d1", id });
 const home = service("DRIVE", "admetos-drive", "DriveStore");
-async function check(fault = "", stage = "production", inspect) {
+async function check(fault = "", stage = "production", inspect, receipts) {
   const prod = stage === "production",
     selected = prod ? env.FILES_D1_ID : env.FILES_PREVIEW_D1_ID;
   const suffix = prod ? "" : "-preview",
@@ -130,6 +131,7 @@ async function check(fault = "", stage = "production", inspect) {
   if (fault==="push-required") target.FILES_VERIFY_PUSH="1";
   if (fault==="vision-unreviewed") delete target.FILES_VISION_SERVICE;
   if (fault==="vision-mixed") target.FILES_PREVIEW_VISION_SERVICE=target.FILES_VISION_SERVICE;
+  if (receipts) return receipts({ env:target, transport });
   if (inspect) return verifyStore({ stage, budget: inspect.budget }, { env: target, transport });
   return verifyTarget({ stage, env: target, deep: true, transport });
 }
@@ -139,6 +141,7 @@ for (const fault of ["vision-missing", "vision-unreviewed", "vision-mixed", "vis
   await assert.rejects(check(fault), /FILES_(VISION|OCR|RENDERER|SPEECH)/, fault);
 for (const fault of ["push-missing","push-required","push-plain","id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
+await check("", "production", undefined, (options)=>receiptChecks(db,options));
 await operatorChecks(db,check);
 await inventoryChecks(db);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
