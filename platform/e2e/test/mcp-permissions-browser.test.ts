@@ -146,7 +146,9 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews first OAuth reads with 
   } finally { await engine.close(); }
 });
 
-it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads and downloads the task with scripts disabled", { timeout: 60_000 }, async () => {
+const ticketGroupNotice = "All tickets must be issued in one request";
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1").each([false, true])(
+  "connects one-time OAuth reads and downloads the task with scripts disabled, issueTogether=%s", { timeout: 60_000 }, async together => {
   const w = await world(true, true);
   const request = await w.open("openid offline_access context:read context:write events:read");
   const engine = await launch();
@@ -166,6 +168,9 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads a
     const list = "admetos.read-list/v1 person\nagenda_read_note context:read\nagenda_ticketed_1 context:read\n";
     await tab.locator("summary").filter({ hasText: "available" }).click();
     for (const name of Object.keys(inputs)) await tab.locator(`input[value="${name} context:read"]`).check();
+    const required = tab.getByRole("checkbox", { name: /Require all tickets in one request/ });
+    expect(await required.isChecked()).toBe(false);
+    if (together) await required.check();
     await tab.locator("#maximum").selectOption("15");
     await tab.locator('input[name="stay"]').check();
     await tab.locator("#read-inputs").fill(readInputs);
@@ -175,6 +180,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads a
     expect(await tab.locator('form[aria-label="Confirm read access"]').innerHTML()).not.toContain("fixture-private-value");
     expect(await tab.locator('input[name="confirm"]:checked').count()).toBe(0);
     expect(await tab.locator("body").innerText()).toContain("One ticket per selected tool");
+    expect((await tab.locator("body").innerText()).includes(ticketGroupNotice)).toBe(together);
     expect(await tab.locator("body").innerText()).not.toMatch(/context:write|events:read|private_note/);
     expect(w.stored()).toEqual([]);
     await tab.setViewportSize({ width: 1280, height: 900 });
@@ -194,6 +200,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads a
     expect((await tab.goto(personal)).status()).toBe(200);
     const usage = tab.locator("#oauth-tickets");
     expect(await usage.innerText()).toContain("0 of 2 tickets issued");
+    expect((await usage.innerText()).includes(ticketGroupNotice)).toBe(together);
     expect(await usage.getByText("Unused", { exact: true }).count()).toBe(2);
     await usage.locator("summary").click();
     const digest = await usage.locator(".ui-fingerprint").innerText();
@@ -208,18 +215,70 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads a
     expect(file).not.toContain("fixture-private-value");
     expect("sha256:" + createHash("sha256").update(file).digest("hex")).toBe(digest);
     const evidence = { bytes: new TextEncoder().encode(file), expected: digest };
-    expect(await verifyMcpOAuthTicketReceipt(evidence, { readList: list, readInputs })).toMatchObject({
-      ok: true, kind: "task", apps: 1, tools: 2, oncePerTool: true,
+    const rule = together ? { issueTogether: true as const } : {};
+    expect(await verifyMcpOAuthTicketReceipt(evidence, { readList: list, readInputs, ...rule })).toMatchObject({
+      ok: true, kind: "task", apps: 1, tools: 2, oncePerTool: true, ...rule,
     });
     expect((await verifyMcpReceipt(evidence)).ok).toBe(false);
+    await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name: "View current access" }).click()]);
+    expect((await tab.locator("body").innerText()).includes(ticketGroupNotice)).toBe(together);
+    await fits(tab);
     const repeated = await w.open("openid offline_access context:read context:write events:read");
     expect((await tab.goto(repeated.url)).status()).toBe(200);
     await fits(tab);
     expect(await tab.locator("body").innerText()).toContain("One ticket per selected tool");
+    expect((await tab.locator("body").innerText()).includes(ticketGroupNotice)).toBe(together);
     expect(await tab.locator('input[value="context:write"]').count()).toBe(0);
     expect(await tab.locator("body").innerText()).not.toMatch(/Remove the first read limit|Choose one-time reads/);
     expect(external).toEqual([]);
     expect(origins).toEqual(Array(4).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+  } finally {
+    await engine.close();
+    w.env.sqlite.close();
+  }
+});
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews a required group on a fixed key with scripts disabled", { timeout: 60_000 }, async () => {
+  const w = await world(true, true);
+  const engine = await launch();
+  if (!engine) throw new Error("The key review requires Playwright and Chromium.");
+  try {
+    const { context, external, origins, assetReferrers } = await routeAccounts(engine, w.browser);
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(6500);
+    await tab.setViewportSize({ width: 360, height: 780 });
+    expect((await tab.goto(ISSUER + "/mcp-keys/reads?org=acme")).status()).toBe(200);
+    const inputs = { agenda_ticketed_1: { key: "fixture-private-value" }, agenda_read_note: {} };
+    await tab.locator("#read-name").fill("Joint ticket");
+    const required = tab.getByRole("checkbox", { name: /Require all tickets in one request/ });
+    expect(await required.isChecked()).toBe(false);
+    await required.check();
+    await tab.locator("[name=oncePerTool]").check();
+    await tab.locator("details").filter({ has: tab.locator('input[value="agenda_read_note context:read"]') }).locator("summary").click();
+    for (const name of Object.keys(inputs)) await tab.locator(`input[value="${name} context:read"]`).check();
+    await tab.locator("summary").filter({ hasText: "Restrict the arguments" }).click();
+    await tab.locator("#read-inputs").fill(JSON.stringify(inputs));
+    await fits(tab);
+    await submit(tab, "Preview fixed read key", 200);
+    expect(await tab.locator("#review").innerText()).toContain(ticketGroupNotice);
+    expect(await tab.locator("[name=inputReview]").inputValue()).not.toContain("fixture-private-value");
+    const confirm = tab.getByRole("checkbox", { name: /require all tickets together/ });
+    expect(await confirm.isChecked()).toBe(false);
+    await fits(tab);
+    await confirm.check();
+    await submit(tab, "Create fixed read key", 200);
+    expect(await tab.locator("body").innerText()).toContain(ticketGroupNotice);
+    await fits(tab);
+    for (const name of ["Review access for Joint ticket", "View current access"]) {
+      await Promise.all([tab.waitForNavigation(), tab.getByRole("link", { name }).click()]);
+      expect(await tab.locator("body").innerText()).toContain(ticketGroupNotice);
+      await fits(tab);
+      await tab.setViewportSize({ width: 1280, height: 900 });
+      await fits(tab);
+    }
+    expect(external).toEqual([]);
+    expect(origins).toEqual([ISSUER, ISSUER]);
     expect(assetReferrers).toEqual([]);
   } finally {
     await engine.close();

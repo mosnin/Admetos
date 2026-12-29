@@ -228,6 +228,8 @@ export interface AgentReadOptions {
   readInputs?: string;
   /** Requires readInputs. Even a lost response can spend a tool's only ticket. */
   oncePerTool?: true;
+  /** Require the exact two or three one-time tickets in one debit. */
+  issueTogether?: true;
   ttlSeconds?: number;
   jwks?: JWTVerifyGetKey;
   fetch?: typeof fetch;
@@ -235,7 +237,7 @@ export interface AgentReadOptions {
 }
 
 const agentReadFields = new Set<keyof AgentReadOptions>([
-  "issuer", "clientId", "clientSecret", "orgId", "agent", "readList", "readInputs", "oncePerTool", "ttlSeconds", "jwks", "fetch", "signal",
+  "issuer", "clientId", "clientSecret", "orgId", "agent", "readList", "readInputs", "oncePerTool", "issueTogether", "ttlSeconds", "jwks", "fetch", "signal",
 ]);
 
 /** Govern backend only. Confirm the agent is active and the full request
@@ -245,7 +247,7 @@ export async function mintAgentReadToken(options: AgentReadOptions): Promise<Age
   if (Object.keys(options).some(k => !agentReadFields.has(k as keyof AgentReadOptions))) throw invalid();
   // Capture the whole decision before hashing inputs or awaiting a service.
   const { issuer = ADMETOS_ISSUER, clientId, clientSecret, orgId, agent: { id, name }, readList,
-    readInputs, oncePerTool, ttlSeconds = AGENT_TOKEN_TTL_SECONDS, fetch, jwks, signal } = options;
+    readInputs, oncePerTool, issueTogether, ttlSeconds = AGENT_TOKEN_TTL_SECONDS, fetch, jwks, signal } = options;
   const url = new URL(issuer);
   if (url.origin !== issuer || (url.protocol !== "https:" && !(url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) ||
@@ -255,9 +257,10 @@ export async function mintAgentReadToken(options: AgentReadOptions): Promise<Age
   const text = typeof readList === "string" ? readList : formatMcpReadList(readList);
   const plan = mcpAgentReadPlan(text);
   if (!plan) throw invalid();
+  if (issueTogether !== undefined && (issueTogether !== true || oncePerTool !== true)) throw invalid();
   const wire = packMcpAgentReads(text);
   const inputs = readInputs === undefined ? undefined
-    : await mcpFixedReadInputs(readInputs, plan.rows.map(row => row.name), crypto.randomUUID());
+    : await mcpFixedReadInputs(readInputs, plan.rows.map(row => row.name), crypto.randomUUID(), issueTogether);
   if ((readInputs !== undefined && !inputs) || (oncePerTool !== undefined && (oncePerTool !== true || !inputs))) throw invalid();
   const body = new URLSearchParams({
     grant_type: AGENT_TOKEN_GRANT, org: orgId, agent_id: id, agent_name: name, resource: MCP_AGENT_READ_AUDIENCE,

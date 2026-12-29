@@ -283,6 +283,7 @@ export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAu
     if (run) {
       if (accessToken.length > MCP_AGENT_READ_TOKEN_BYTES || exp <= Math.floor(Date.now() / 1000)) throw await refused();
       await record({ apps: run.reads.apps.length, reads: run.count, fixed: !!run.reads.inputs, seconds: exp - iat,
+        ...(run.reads.inputs?.issueTogether && { issueTogether: true }),
         ...(run.reads.oncePerTool && { oncePerTool: true, agentReadRef: await agentReadReference(jwtOptions.jwt?.issuer, jti) }) });
     }
     return {

@@ -1,7 +1,7 @@
 import { MCP_FIXED_INPUT_TOOLS, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_LIMIT, SCOPES } from "@admetos/contracts";
 import type { McpConsent } from "./mcp-consent.js";
 import { OAUTH_READ_MINUTES, type ConsentReadPreview } from "./mcp-consent-reads.js";
-import { readListField, readOptions } from "./mcp-read-fields.js";
+import { readListField, readOptions, togetherChoice, togetherNotice } from "./mcp-read-fields.js";
 import type { ReadMenu } from "./mcp-read-review.js";
 import { esc, hidden, page } from "./pages.js";
 import { button, callout, emptyState, panel, select, stateWord, view } from "./ui.js";
@@ -57,6 +57,7 @@ export function readConsentChoices(r: McpConsent, client: string, menu: ReadMenu
         ${options || emptyState("No eligible reads on this page. Check the host request, installations and workspace rules.")}
         ${readListField()}
         ${ticketed ? `<div class="ui-pad">
+          ${togetherChoice()}
           <label class="ui-field" for="read-inputs"><span class="ui-label">Exact arguments for every read</span>
             <textarea id="read-inputs" class="ui-input rounded-control" name="readInputs" rows="6" required
               autocomplete="off" spellcheck="false" dir="ltr" aria-describedby="input-hint"></textarea></label>
@@ -83,6 +84,7 @@ export function readConsentReview(r: McpConsent, client: string, selection: Cons
         <strong>Read access ends by ${until}</strong>
         <p>Timing starts now. An earlier workspace, team or personal rule can shorten access. Product permissions still apply.</p>
         ${stateWord(stay ? "Refresh allowed" : "Refresh off", "neutral")}
+        ${selection.issueTogether ? callout(togetherNotice, "warn") : ""}
         ${selection.inputReview ? callout("One ticket per selected tool. Every sign-in and refresh for this task shares those tickets. Failed or lost responses can spend them. Check ticket status in MCP permissions. To change the task, disconnect the client first.") :
           "<p>Applies to this client registration for your account in this workspace. You can reduce access in MCP permissions. This authorization can never exceed this list or deadline. A wider grant requires another explicit sign-in review.</p>"}
       </div>
@@ -108,10 +110,11 @@ export function readConsentReview(r: McpConsent, client: string, selection: Cons
       <form method="post" action="${path}" aria-label="Confirm read access">
         ${hiddenReview(r)}${hidden("minutes", String(minutes))}${stay ? hidden("stay", "yes") : ""}
         ${hidden("start", String(start))}${hidden("readList", readList)}${hidden("readReview", stamp)}
+        ${selection.issueTogether ? hidden("issueTogether", "yes") : ""}
         ${selection.inputReview ? hidden("oncePerTool", "yes") + hidden("inputReview", selection.inputReview) : ""}
         <label class="ui-choice ui-consent rounded-control" data-control>
           <input type="checkbox" name="confirm" value="yes" required>
-          <span class="ui-row-main"><span class="ui-row-title">I reviewed the client, reads, ${selection.inputReview ? "arguments, " : ""}permissions and deadline</span></span>
+          <span class="ui-row-main"><span class="ui-row-title">I reviewed the client, reads, ${selection.inputReview ? "arguments, " : ""}permissions and deadline${selection.issueTogether ? " and require all tickets together" : ""}</span></span>
         </label>
         <div class="ui-foot">${button("Connect with these reads", 'name="step" value="approve" data-primary')}</div>
       </form>

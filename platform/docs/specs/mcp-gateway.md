@@ -544,6 +544,27 @@ After successful issuance, products still execute independently. One can return 
 
 [Accounting invariant](../adr/0209-mcp-group-tickets.md#invariant) · [SDK usage](../../packages/sdk/README.md#require-every-ticket-at-issuance) · [Operator checks](../runbooks/mcp.md#whole-group-debit-rollout)
 
+### Required ticket groups
+
+A user or trusted Govern issuer can require [one whole-group debit](#request-a-whole-group-debit) at approval time. `issueTogether: true` belongs only to a version 1 fixed-input commitment with **two or three** unique approved hashes, exact arguments, and one ticket per tool. The commitment is in the key boundary, the OAuth ticket approval or the signed agent run. An old strict decoder refuses the extra field. An absent field retains independent use. `false` and unknown fields are invalid. Product permits, product redemption and caller proof formats stay unchanged.
+
+Use `admetos_search` with all approved names and `includeReadBudget: true`. The version 3 public result projects only the visible names. The issuer never accepts a slot index from the caller.
+
+| Observation | Meaning | Host response |
+| --- | --- | --- |
+| No `budget.requiredGroup` | No issuer requirement observed in this response | Keep any stricter host requirement. Never infer a downgrade from missing or incompatible evidence. |
+| `"incomplete"` | At least one approved member is outside the visible set | Stop. Do not enumerate other names, split the set or use other credentials. |
+| `2` or `3` | Every member is visible at that width | Check `complete`, `fits`, the ordered guards, exact approval and live tool schema. |
+| Top-level `groupUnavailable: true` | The complete approved set lacks a configured grouped grant route | `fits` must be false. No prepared reads. Contact the operator. |
+
+The public marker for an unavailable route is only valid for a complete, numeric required group. An incomplete listing can reveal that a companion is missing. It exposes no hidden name, hash, stored position or explicit missing count. With a public maximum of three, two visible members and a missing companion imply the original width. No check reserves tickets.
+
+A fitting check still requires a single `admetos_read_group` request containing the approved members and `requireAllTickets: true`. Keep the check order and its per-name guards. The issuer verifies coverage independently of order. A direct call, an unmarked group, a missing permission, a duplicate or a changed proof cannot authorize a partial debit. Some unmarked requests can reach policy before refusal. No product read is dispatched for such a refusal.
+
+For each admitted cell Accounts resolves the committed slot using the verified application, nonce and exact proof. The full set of distinct slots must cover the original commitment. The guarded issuer statement checks current eligibility and balances before spending. Its atomicity ends at the grant ledger. There is no transaction spanning records in different products. Keep original audit evidence and reconcile missing or partial replies with each owner.
+
+[Decision and proof](../adr/0223-mcp-issue-together.md) · [Host contract](../../packages/sdk/README.md#require-a-complete-approved-set) · [Operator procedure](../runbooks/mcp.md#required-ticket-group-rollout)
+
 ### Check tickets across a plan
 
 Use the [TypeScript ticket planner](../../packages/sdk/README.md#review-a-ticketed-plan) for 2–12 independently selected reads when **each** group requires a whole-group debit. Check the live search and group schemas first. A host can also implement this rule from the wire contract.

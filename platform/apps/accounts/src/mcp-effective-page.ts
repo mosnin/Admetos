@@ -1,7 +1,7 @@
 import {
   MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, mcpApprovalFor, federatedToolName, nativeMcpName, returnsCredential,
 } from "@admetos/contracts";
-import { ticketNote } from "./mcp-read-fields.js";
+import { ticketNote, togetherNotice } from "./mcp-read-fields.js";
 import { graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { approvalCount, approvalLabel } from "./mcp-approval-labels.js";
 import { safetyName } from "./mcp-safety-page.js";
@@ -118,6 +118,7 @@ export function currentAccessPage(state: ConnectionLimits) {
     id: "connection", label: state.label, note: noun[state.kind],
     bodyHtml: `<div class="ui-pad"><p>${explain}</p>${gates(state)}</div>` +
       (state.grantUsage?.spent ? callout("One ticket per selected tool. This page shows permissions. Check ticket use under MCP permissions before calling a tool.") : "") +
+      (state.issueTogether ? callout(togetherNotice, "warn") : "") +
       (state.grantUsage ? callout(`${state.grantUsage.used} of ${state.grantUsage.limit} lifetime read grants used when this page opened.`) : "") + kpis([
       { label: "Reads", value: String(reads), note: "On this page" },
       { label: "Actions", value: String(tools.length - reads), note: "On this page",

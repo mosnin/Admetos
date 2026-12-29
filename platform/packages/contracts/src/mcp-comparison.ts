@@ -102,6 +102,10 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
     // Check corresponding names, including after a subset shifts slots.
     const prior = a.fixedReadInputs;
     const next = b.mode === "custom" ? b.fixedReadInputs : undefined;
+    // Removing any companion from a required set can permit an
+    // independent debit even when the remaining reads are unchanged.
+    if (prior.issueTogether && (!next?.issueTogether || b.mode !== "custom" ||
+        mcpReadInputNames(a.apps).join() !== mcpReadInputNames(b.apps).join())) more.add("readGrants");
     if (b.mode === "inherit" || !next || next.nonce !== prior.nonce) more.add("readInputs");
     else {
       const slots = new Map(mcpReadInputNames(a.apps).map((name, i) => [name, prior.hashes[i]]));

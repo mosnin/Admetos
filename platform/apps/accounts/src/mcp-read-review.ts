@@ -52,7 +52,7 @@ export function requestedReads(pasted: string, choices: string[]) {
   return list?.principal === "person" ? list : undefined;
 }
 
-export async function reviewInputs(list: McpReadList, binding: string | null, issue: boolean) {
+export async function reviewInputs(list: McpReadList, binding: string | null, issue: boolean, issueTogether?: true) {
   // Submit literal arguments only for the first local review. Confirmation
   // carries a signed table of fingerprints, never another copy of the inputs.
   let fixedReadInputs: McpFixedReadInputs | undefined;
@@ -61,9 +61,10 @@ export async function reviewInputs(list: McpReadList, binding: string | null, is
     if (binding.length > 1536 || !binding) return;
     try { fixedReadInputs = McpFixedReadInputs.parse(JSON.parse(binding)); }
     catch { return; }
-    if (canonicalJson(fixedReadInputs) !== binding || fixedReadInputs.hashes.length !== list.rows.length) return;
+    if (canonicalJson(fixedReadInputs) !== binding || fixedReadInputs.hashes.length !== list.rows.length ||
+        fixedReadInputs.issueTogether !== issueTogether) return;
   } else if (binding) {
-    fixedReadInputs = await mcpFixedReadInputs(binding, list.rows.map(r => r.name), crypto.randomUUID());
+    fixedReadInputs = await mcpFixedReadInputs(binding, list.rows.map(r => r.name), crypto.randomUUID(), issueTogether);
     if (!fixedReadInputs) return;
     displayedInputs = JSON.stringify(JSON.parse(binding), null, 2);
   }

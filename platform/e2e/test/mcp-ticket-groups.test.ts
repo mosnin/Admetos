@@ -16,15 +16,15 @@ const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\ndrive_se
 const exact = JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "fixture" } });
 const auth = (token: string) => ({ token, signal: AbortSignal.timeout(12_000) });
 
-async function issue(w: World, kind: Holder | "unmetered", count = 2, listText = list, inputs = exact) {
-  if (kind === "agent") return w.mintRead(listText.replace(" person", " agent"), inputs, 120, true);
+async function issue(w: World, kind: Holder | "unmetered", count = 2, listText = list, inputs = exact, issueTogether?: true) {
+  if (kind === "agent") return w.mintRead(listText.replace(" person", " agent"), inputs, 120, true, issueTogether);
   if (kind === "oauth") {
     const host = await oauthHost({ async send(_, url, init) { return w.publicIssuer(url, init); } },
-      w.acme.owner.browser, "acme", undefined, listText, inputs);
+      w.acme.owner.browser, "acme", undefined, listText, inputs, undefined, issueTogether);
     return host.current;
   }
   return issueFixedReads("acme", listText, async (p, f) => (await w.submit(p, f)).text(),
-    kind === "pool" ? count : undefined, inputs, kind === "key" ? true : undefined);
+    kind === "pool" ? count : undefined, inputs, kind === "key" ? true : undefined, issueTogether);
 }
 
 function client(w: World, send = w.accountsFetch, groups = true, combined = true) {
@@ -152,6 +152,9 @@ it("advertises the constraint consistently in the live list and description for 
     for (const token of [await issue(w, "agent"), await issue(w, "key")]) {
       for (const enabled of [true, false]) {
         const api = client(w, w.accountsFetch, enabled);
+        const hello = await api.request({ ...auth(token), id: 0, method: "server/discover", params: {} });
+        expect(hello.result).toMatchObject({ instructions: expect.stringContaining(enabled
+          ? "admetos_read_group with requireAllTickets true" : "This gateway cannot issue every ticket together") });
         const list = await api.request({ ...auth(token), id: 1, method: "tools/list", params: {} });
         const detail = await api.request({ ...auth(token), id: 2, method: "tools/call",
           params: { name: "admetos_describe", arguments: { name: "admetos_read_group" } } });
@@ -229,5 +232,56 @@ it.each(holders)("stops a stale %s ticket plan after one competing read and pres
     expect((await other.checkReadBudget({ ...auth(token), names: names.slice(0, 1) })).fits).toBe(true);
     expect(calls(w)).toHaveLength(1);
     expect(w.policy.requests).toHaveLength(1);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it.each(["key", "agent", "oauth"] as const)("enforces the required %s group across both issuance paths and the SDK", async kind => {
+  const w = await world(false, true);
+  try {
+    const api = client(w);
+    const extra = { name: "candor_evidence_list" };
+    const triple = [...reads, extra];
+    const selected = list.replace("person\n", "person\ncandor_evidence_list drive:app\n");
+    const token = await issue(w, kind, 3, selected, JSON.stringify({ [extra.name]: {}, ...JSON.parse(exact) }), true);
+    const principal = kind === "agent" ? "agent" : "person";
+    const inspect = (text: string) => api.prepareTicketList({ ...auth(token), principal, list: text.replace(" person", " " + principal) });
+    const subset = await api.checkReadBudget({ ...auth(token), names });
+    expect(subset).toMatchObject({ complete: true, fits: false, budget: { mode: "per_tool", spent: [], requiredGroup: "incomplete" } });
+    expect(subset).not.toHaveProperty("prepared");
+    expect(JSON.stringify(subset)).not.toContain(extra.name);
+    expect(await inspect(list)).toMatchObject({ complete: false, ticketIssue: "group_incomplete" });
+    const prepared = await api.prepareReads({ ...auth(token), names });
+    expect(await api.readGroup({ ...auth(token), reads, prepared, requireAllTickets: true }))
+      .toMatchObject({ status: "refused", reason: "tickets" });
+    expect(w.policy.requests).toHaveLength(0);
+    const separate = client(w, w.accountsFetch, false, false);
+    const unavailable = await separate.checkReadBudget({ ...auth(token), names: triple.map(r => r.name) });
+    expect(unavailable).toMatchObject({
+      complete: true, fits: false, groupUnavailable: true, budget: { mode: "per_tool", spent: [], requiredGroup: 3 },
+    });
+    expect(unavailable).not.toHaveProperty("prepared");
+    const blocked = await separate.prepareTicketList({ ...auth(token), principal, list: selected.replace(" person", " " + principal) });
+    expect(blocked).toMatchObject({ complete: false, ticketIssue: "group_unavailable" });
+    expect(w.policy.requests).toHaveLength(0);
+    for (const host of [api, separate]) {
+      const single = await host.prepareReads({ ...auth(token), names: names.slice(0, 1) });
+      expect((await host.readPrepared({ ...auth(token), reads: reads.slice(0, 1), prepared: single })).complete).toBe(false);
+      const full = await host.prepareReads({ ...auth(token), names: triple.map(r => r.name) });
+      // A complete membership list alone cannot opt in to a whole-group debit.
+      expect((await host.readGroup({ ...auth(token), reads: triple, prepared: full })).complete).toBe(false);
+    }
+    expect(calls(w)).toHaveLength(0);
+    const report = await inspect(selected);
+    expect(report).toMatchObject({ complete: true, requiredGroup: 3, ticketMode: "per_tool" });
+    expect(() => api.reviewReadPlan({ report, reads })).toThrow(TypeError);
+    const plan = api.reviewReadPlan({ report, reads: triple.reverse(), limits: { maxMixedGroups: 1 } });
+    expect(plan).toMatchObject({ requests: 1, requiredGroup: 3, requireAllTickets: true });
+    const run = await api.runReadPlan({ ...auth(token), plan });
+    expect(run).toMatchObject({ status: "complete", successes: 3, requestsStarted: 1 });
+    expect(calls(w)).toHaveLength(3);
+    const events = w.sqlite.prepare(`select detail from auditLog where action='token.exchanged'
+      and outcome='success' and json_extract(detail,'$.purpose')='call'`).pluck().all();
+    expect(events).toHaveLength(3);
+    for (const event of events) expect(JSON.parse(String(event))).toMatchObject({ issueTogether: true });
   } finally { w.sqlite.close(); }
 }, 30_000);

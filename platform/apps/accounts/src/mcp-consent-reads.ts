@@ -55,10 +55,12 @@ export async function consentReads(db: Sql, review: McpConsent, form: URLSearchP
   }
   if (step !== "preview" && step !== "approve") return;
   const confirming = step === "approve";
+  const together = form.has("issueTogether");
+  if (together && (!ticketed || form.get("issueTogether") !== "yes")) return;
   const choices = form.getAll("choice");
   const stay = form.has("stay");
   const fields = [...common, "readList", "minutes", ...(stay ? ["stay"] : []),
-    ...(ticketed ? [confirming ? "inputReview" : "readInputs"] : []),
+    ...(ticketed ? [confirming ? "inputReview" : "readInputs"] : []), ...(together ? ["issueTogether"] : []),
     ...(confirming ? ["start", "readReview", "confirm"] : [])];
   if (!validForm(form, fields, choices.length) || choices.length > MCP_READ_LIST_LIMIT ||
       (confirming && (choices.length || form.get("confirm") !== "yes")) ||
@@ -77,7 +79,7 @@ export async function consentReads(db: Sql, review: McpConsent, form: URLSearchP
   let tickets: McpOAuthTickets | undefined;
   let displayedInputs: string | undefined;
   if (ticketed) {
-    const input = await reviewInputs(list, form.get(confirming ? "inputReview" : "readInputs"), confirming);
+    const input = await reviewInputs(list, form.get(confirming ? "inputReview" : "readInputs"), confirming, together || undefined);
     const inputs = input?.fixedReadInputs;
     if (!inputs) return;
     const { userId, orgId } = review.identity;
@@ -102,7 +104,7 @@ export async function consentReads(db: Sql, review: McpConsent, form: URLSearchP
   ]), secret);
   if (confirming && !constantTimeEqual(stamp, form.get("readReview")!)) return;
   const choice = { start, minutes, expiresAt, stay, readList, approved, stamp, apps,
-    displayedInputs, inputReview: tickets && canonicalJson(tickets.inputs) };
+    displayedInputs, issueTogether: tickets?.inputs.issueTogether, inputReview: tickets && canonicalJson(tickets.inputs) };
   if (step === "preview") return { step, choice } as const;
   return { step, reads: {
     consentId: generateRandomString(32, "a-z", "A-Z", "0-9"),

@@ -1077,7 +1077,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const one = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
     const oauth_query = one("oauth_query");
     const accept = one("accept");
-    if (["step", "readReview", "readList", "oncePerTool", "inputReview", "readInputs", "choice"].some(k => form.has(k))) return errorPage("Invalid consent form");
+    if (["step", "readReview", "readList", "oncePerTool", "issueTogether", "inputReview", "readInputs", "choice"].some(k => form.has(k))) return errorPage("Invalid consent form");
     if (!oauth_query || (accept !== "true" && accept !== "false")) return errorPage("Invalid consent form");
     const query = new URLSearchParams(oauth_query);
     const marker = query.getAll("resource").includes(MCP_AUDIENCE) || form.has("mcp_review") || form.has("permission");

@@ -195,6 +195,18 @@ describe("global MCP schema rollout", () => {
         expect(() => db.exec(issue("bad", "f", { ...rule, ...invalid }))).toThrow();
       }
       db.exec(issue("one", "c", rule));
+      const together = { ...rule.fixedReadInputs, issueTogether: true };
+      for (const issueTogether of [0, 1, null, false, "true"]) {
+        expect(() => db.exec(issue("bad", "f", { ...rule, fixedReadInputs: { ...together, issueTogether } }))).toThrow();
+      }
+      for (const width of [1, 4]) {
+        const hashes = Array.from({ length: width }, (_, i) => "sha256:" + String(i).repeat(64));
+        expect(() => db.exec(issue("bad", "f", { ...rule, readGrantLimit: width,
+          fixedReadInputs: { ...together, hashes } }))).toThrow(/required ticket group/);
+      }
+      expect(() => db.exec(issue("bad", "f", { ...rule, oncePerTool: undefined, fixedReadInputs: together }))).toThrow();
+      db.exec(issue("grouped", "e", { ...rule, fixedReadInputs: together }));
+      expect(() => db.exec("update mcpBoundary set boundary=json_remove(boundary,'$.fixedReadInputs.issueTogether') where keyId='grouped'")).toThrow();
       expect(() => db.exec(pooled("one", 1))).toThrow(/per-tool/);
       const ticket = db.prepare(`insert into mcpReserveFixedSlot values
         (?,unixepoch()*1000,'o','u',?,'notes',null,'{}',1,unixepoch()+45) returning id`);
@@ -202,7 +214,8 @@ describe("global MCP schema rollout", () => {
       expect(ticket.get("single", "one")).toEqual({ id: "single" });
       expect(() => ticket.get("repeat", "one")).toThrow();
       expect(balances.all()).toEqual([
-        { id: "existing", n: 2, mask: null }, { id: "newer", n: 1, mask: null }, { id: "one", n: 1, mask: 2 },
+        { id: "existing", n: 2, mask: null }, { id: "grouped", n: 0, mask: 0 },
+        { id: "newer", n: 1, mask: null }, { id: "one", n: 1, mask: 2 },
       ]);
       db.exec("delete from user");
       expect(balances.all()).toEqual([]);
@@ -520,6 +533,7 @@ it("upgrades first read approvals without converting their grants and commits OA
     const previous = db.prepare("select seq,action,outcome from auditLog order by seq").all();
     for (const invalid of [null, {}, { ...tickets, args: {} }, { ...tickets, readListDigest: "x".repeat(71) },
       ...[{ nonce: "0".repeat(36) }, { hashes: [] }, { hashes: [digest, pin] }, { hashes: ["sha256:" + "Z".repeat(64)] },
+        ...[null, true, false, 1, 0, "true"].map(issueTogether => ({ issueTogether })),
         { nonce: JSON.parse(receipt).nonce }, { arguments: { secret: "test" } }].map(patch =>
         ({ ...tickets, inputs: { ...tickets.inputs, ...patch } }))]) {
       expect(() => approve(invalid)).toThrow();

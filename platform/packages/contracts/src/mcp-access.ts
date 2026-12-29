@@ -169,6 +169,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
+    .refine(b => !b.fixedReadInputs?.issueTogether || b.oncePerTool === true)
     .refine(b => !b.oncePerTool || (!!b.fixedReadInputs && b.readGrantLimit === b.fixedReadInputs.hashes.length))
     .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.agentReads && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval && !b.inputLimits &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&

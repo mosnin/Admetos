@@ -536,6 +536,11 @@ export function createGateway(deps: GatewayDeps) {
   const origin = mount.base;
   const view = deps.searchView ?? "supported";
   const wholeGroup = !!(deps.enterprise && deps.accounts.exchangeGroup && deps.accounts.catalogBudget && deps.routes?.readService);
+  function canIssueTogether(targets: ReturnType<typeof mcpReadTargets>) {
+    if (!wholeGroup) return false;
+    for (const id of targets.keys()) if (!deps.routes?.readService?.(id)) return false;
+    return true;
+  }
   const availableTools = (tools: readonly Tool[]) => wholeGroup ? tools
     : tools.map(t => t.name === groupTool.name ? ordinaryGroupTool : t);
   const coreTools = availableTools(CORE_TOOLS);
@@ -2494,7 +2499,7 @@ export function createGateway(deps: GatewayDeps) {
       report({ ...header, status: "refused", complete: false, reason });
     const names = reads.map(r => r.name);
     const targets = mcpReadTargets(names);
-    if (requireAllTickets && (!wholeGroup || [...targets.keys()].some(id => !deps.routes?.readService?.(id)))) return refused("tickets");
+    if (requireAllTickets && !canIssueTogether(targets)) return refused("tickets");
     const { tools, exact, budget } = await federated(caller, token, targets, undefined, "read", discoveryRun(t.list),
       true, requireAllTickets ? names : undefined);
     const verified = await Promise.all(reads.map(async row => {
@@ -2588,7 +2593,8 @@ export function createGateway(deps: GatewayDeps) {
     if (!input.success) return fail("Supply one to six distinct canonical product read names.");
     if (withBudget && !deps.accounts.catalogBudget) return fail("This gateway does not support read budget checks.");
     const run = discoveryRun(t.list);
-    const { tools, exact, budget } = await federated(caller, token, mcpReadTargets(input.data), undefined, "read", run,
+    const targets = mcpReadTargets(input.data);
+    const { tools, exact, budget } = await federated(caller, token, targets, undefined, "read", run,
       false, withBudget ? input.data : undefined);
     const byName = new Map(tools.map(t => [t.name, t]));
     const reads = await Promise.all(input.data.map(async name => {
@@ -2611,8 +2617,10 @@ export function createGateway(deps: GatewayDeps) {
       if (!budget) return fail("Read budget unconfirmed.");
       const current = projectMcpReadBudget(budget, reads.filter(r => r.state === "listed").map(r => r.name));
       const complete = listed === reads.length;
+      const blocked = complete && current.mode === "per_tool" && typeof current.requiredGroup === "number" &&
+        !canIssueTogether(targets);
       return ok({ readCheck: MCP_BUDGET_CHECK_VERSION, complete, budget: current,
-        fits: complete && mcpReadBudgetFits(current, listed), reads });
+        ...(blocked && { groupUnavailable: true }), fits: complete && !blocked && mcpReadBudgetFits(current, listed), reads });
     }
     return ok({ readCheck: guarded ? MCP_PREPARED_READ_VERSION : MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
   }
@@ -3159,11 +3167,11 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
       case "server/discover":
-        return modern ? reply({ result: gatewayDiscovery(false, readInstructions(caller)) }) : missing();
+        return modern ? reply({ result: gatewayDiscovery(false, readInstructions(caller), wholeGroup) }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        const instructions = gatewayInstructions(readInstructions(caller));
+        const instructions = gatewayInstructions(readInstructions(caller), wholeGroup);
         return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions } });
       }
       case "ping":
@@ -3425,7 +3433,7 @@ export const CORE_TOOLS = [
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         reads: { type: "array", items: { type: "string", maxLength: 192 }, minItems: 1, maxItems: MCP_READ_CHECK_LIMIT,
           uniqueItems: true, description: "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards or includeReadBudget. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
-        includeReadBudget: { type: "boolean", enum: [true], description: "With reads, request readCheck 3 with guards and ticket availability. Check fits before grouping. No record is opened or ticket reserved. Status cannot confirm delivery. Never retry from this alone." },
+        includeReadBudget: { type: "boolean", enum: [true], description: "With reads, request readCheck 3 with guards and ticket availability. Stop unless fits is true. A requiredGroup needs every read together and a single debit. No record is opened or ticket reserved. Never retry from this alone." },
         includeReadGuards: { type: "boolean", enum: [true], description: "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },
         effect: { type: "string", enum: [...PolicyEffect.options], description: "Filter by installed effect. Undeclared tools count as destructive." },

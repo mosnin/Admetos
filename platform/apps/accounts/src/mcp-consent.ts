@@ -48,7 +48,7 @@ type ConsentRecord = ClientRecord & {
   prior: string | null;
   selected: number;
   readMode: number | null;
-  ticketed: number;
+  ticketed: 0 | 1 | 2; // none, independent, required together
   firstEnd: number | null;
   changedRegistration: number;
 };
@@ -78,7 +78,8 @@ export async function mcpConsent(
         then json_extract(policy.boundary,'$.clients') end as "ticketPolicy",
       a."mcpRevision" as "consentRevision", a.scopes as prior,
       a."mcpReadMode" as "readMode",
-      exists(select 1 from "mcpReadApproval" f where f."consentId"=a.id and f.tickets is not null) as ticketed,
+      coalesce((select case when json_type(f.tickets,'$.inputs.issueTogether') is 'true' then 2 else 1 end
+        from "mcpReadApproval" f where f."consentId"=a.id and f.tickets is not null),0) as ticketed,
       case when a."mcpReadMode"=1 then (select json_extract(f.boundary,'$.expiresAt')
         from "mcpReadApproval" f where f."consentId"=a.id) end as "firstEnd",
       case when a."mcpReadMode"=1 and not exists(select 1 from "mcpReadApproval" f
@@ -119,7 +120,8 @@ export async function mcpConsent(
     identity, oauthQuery, stamp, scopes, clientId, registrationId: registrationInfo.pin.id, pin: registrationInfo.pin,
     workspaceRevision: row.workspaceRevision, requiresTickets: !!policy, registrationNeeds,
     canChooseReads: !policy && row.consentId === null && row.selected === 0 && scopes.some(isMcpReadScope),
-    canChooseTickets: !registrationNeeds && row.consentId === null && scopes.some(isMcpReadScope), ticketed: row.ticketed === 1,
+    canChooseTickets: !registrationNeeds && row.consentId === null && scopes.some(isMcpReadScope),
+    ticketed: row.ticketed > 0, issueTogether: row.ticketed === 2,
     readMode: row.readMode, firstEnd: row.firstEnd, selectionRevision: row.selected, changedRegistration: !!row.changedRegistration,
     registrationRevision: registrationInfo.revision, dpop: registrationInfo.dpop, consentId: row.consentId, consentRevision: row.consentRevision,
     clientName: row.name, returnsTo, protocol: url.protocol,

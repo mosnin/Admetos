@@ -207,6 +207,9 @@ it("lets Govern verify a returned run against its exact intent without sending a
     { ttlSeconds: 301 }, { ttlSeconds: 1.1 }, { readInputs: "{}" }, { readList: list.trim() },
     { readList: list.replace("agent", "person") }, { issuer: "http://accounts.example" }, { scope: value },
     { readInputs: '{"notes_summary":{"token":"unwanted"}}' },
+    { issueTogether: true as const }, { oncePerTool: true as const, issueTogether: true as const },
+    { readInputs: undefined, oncePerTool: true as const, issueTogether: true as const },
+    { issueTogether: false as never },
   ]) await expect(mintAgentReadToken({ ...opts, ...override })).rejects.toThrow();
   expect(forms).toHaveLength(2);
   const broad = await mintAgentToken({ ...general, resource: MCP_AUDIENCE });

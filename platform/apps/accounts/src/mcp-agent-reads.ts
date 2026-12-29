@@ -40,6 +40,7 @@ function parseRequest(body: Record<string, unknown>) {
     try { inputs = McpFixedReadInputs.parse(JSON.parse(raw)); } catch { return; }
     if (inputs.hashes.length !== plan.rows.length || JSON.stringify(inputs) !== raw) return;
   }
+  if (inputs?.issueTogether && body.admetos_once_per_tool !== "1") return;
   if (body.admetos_once_per_tool !== undefined && (body.admetos_once_per_tool !== "1" || !inputs)) return;
   return { plan, text, inputs, ttl: Number(seconds), once: body.admetos_once_per_tool === "1" ? true as const : undefined };
 }

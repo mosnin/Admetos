@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1463);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1484);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -1324,6 +1324,61 @@ test("agent and workspace receipts check the combined and local requirements off
     await page.waitForFunction(() => document.querySelector("#comparison-status").dataset.result === "verified");
     assert.match(await page.textContent("#comparison-details"), /Exact inputs → Selected reads/);
     assert.match(await page.textContent("#comparison-details"), /accepts more agent credential types/);
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
+});
+
+test("a private receipt must match the original choice to require all tickets together", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+}, async t => {
+  const list = "admetos.read-list/v1 person\ndrive_get_file drive:read\ndrive_list_files drive:read\n";
+  const args = { drive_get_file: { file: "private-name" }, drive_list_files: {} };
+  const nonce = "49710a84-c57e-45cd-8882-fc8c66b55610";
+  const sums = values => "sha256:" + digest(JSON.stringify(values));
+  const hashes = Object.entries(args).map(([name, value]) =>
+    sums(["admetos.fixed-read-input/v1", nonce, "drive", name.slice(6), value]));
+  const inputs = { hashes, issueTogether: true, nonce, v: 1 };
+  const boundary = {
+    apps: [{ app: "drive", binding: "sha256:" + "e".repeat(64), scopes: ["drive:read"], tools: ["get_file", "list_files"] }],
+    expiresAt: 1800000900, graph: false, mode: "custom", version: 1,
+  };
+  const outer = { nonce: "00000000-0000-4000-8000-000000000001", organizationId: "private-org" };
+  const key = {
+    boundary: { apps: boundary.apps, expiresAt: boundary.expiresAt, fixedReadInputs: inputs,
+      fixedReadListDigest: sums(["admetos.fixed-read-list/v1", "private-org", "private-id", "private-key", list]),
+      graph: false, mode: "custom", oncePerTool: true, readGrantLimit: 2, version: 1 },
+    format: "admetos.mcp.selection/v1", ...outer, revision: 1, target: ["key", "private-id", "private-key"], updatedAt: 1800000000000,
+  };
+  const task = {
+    approval: { boundary, tickets: { inputs, readListDigest: sums([
+      "admetos.oauth-read-list/v1", "private-org", "private-id", "private-client", nonce, list,
+    ]), v: 1 } },
+    approvedAt: 1800000000000, format: "admetos.oauth-tickets/v1", ...outer, target: ["client", "private-id", "private-client"],
+  };
+  await visitToolkit(t, async ({ page, view }) => {
+    await page.click("a[href='#tools']");
+    await page.click("#receipt-check summary");
+    for (const [doc, regular, required] of [[key, "once-key", "together-key"], [task, "task", "together-task"]]) {
+      const buffer = Buffer.from(JSON.stringify(doc));
+      await page.setInputFiles("#saved-receipt", { buffer, name: "private-receipt.json", mimeType: "application/json" });
+      await page.fill("#saved-digest", "sha256:" + digest(buffer));
+      for (const option of [regular, required]) {
+        await page.selectOption("#check-kind", option);
+        assert.equal(await page.inputValue("#check-inputs"), "");
+        await page.fill("#check-read-list", list);
+        if (doc === key) await page.fill("#check-grants", "2");
+        await page.fill("#check-inputs", JSON.stringify(args));
+        await page.click("#check-saved");
+        await page.waitForFunction(() => document.querySelector("#check-saved-status").dataset.result);
+        const status = await page.textContent("#check-saved-status");
+        const summary = await page.textContent("#check-saved-details");
+        if (option === regular) assert.match(status, /required group differs/);
+        else assert.match(summary, /All required together/);
+        assert.doesNotMatch(status + summary, /private-|get_file|list_files|sha256:|drive:read|undefined/);
+      }
+      await page.locator("#check-saved-status").scrollIntoViewIfNeeded();
+      await view("receipt-" + required);
+    }
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   });
 });

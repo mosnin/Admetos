@@ -27,7 +27,8 @@ export const McpAgentReadGrant = z.strictObject({
   oncePerTool: z.literal(true).optional(),
 }).refine(g => {
   const n = g.apps.reduce((sum, a) => sum + a.slots.length, 0);
-  return n <= MCP_READ_LIST_LIMIT && (!g.oncePerTool || !!g.inputs) && (!g.inputs || g.inputs.hashes.length === n);
+  return n <= MCP_READ_LIST_LIMIT && (!g.oncePerTool || !!g.inputs) && (!g.inputs || g.inputs.hashes.length === n) &&
+    (!g.inputs?.issueTogether || g.oncePerTool === true);
 });
 export type McpAgentReadGrant = z.infer<typeof McpAgentReadGrant>;
 
@@ -98,7 +99,7 @@ export async function bindMcpAgentReads(text: string, products: readonly McpProd
   if (!plan || products.length !== plan.groups.length) return;
   const inputs = fixed === undefined ? undefined : McpFixedReadInputs.safeParse(fixed).data;
   if ((fixed !== undefined && (!inputs || inputs.hashes.length !== plan.rows.length)) ||
-      (oncePerTool !== undefined && (oncePerTool !== true || !inputs))) return;
+      (inputs?.issueTogether && oncePerTool !== true) || (oncePerTool !== undefined && (oncePerTool !== true || !inputs))) return;
   const requested = new Map(plan.rows.map(r => [r.name, r.scopes.join(" ")]));
   const apps: McpAgentReadGrant["apps"] = [];
   for (const group of plan.groups) {

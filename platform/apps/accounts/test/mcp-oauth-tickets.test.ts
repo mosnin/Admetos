@@ -19,15 +19,19 @@ const inputs = { agenda_read_note: { id: secret }, agenda_ticketed_1: {} };
 const task = { oncePerTool: "yes", readList, readInputs: JSON.stringify(inputs), stay: "yes" };
 const scopes = "openid offline_access context:read";
 
-async function start(existing?: Awaited<ReturnType<typeof freshReads>>) {
+async function start(existing?: Awaited<ReturnType<typeof freshReads>>, together = false) {
   const w = existing ?? await freshReads(true);
   const gateway = await register(w.env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const { pending, form, preview, finish } = await w.begin();
   expect(pending.html).toContain("Choose one-time reads");
   const choices = await w.send(form("choose", { oncePerTool: "yes" }));
   expect(choices.status).toBe(200);
-  expect(await choices.text()).toContain("agenda_ticketed_1");
-  const { fields, html } = await preview(task);
+  const options = await choices.text();
+  expect(options).toContain("agenda_ticketed_1");
+  expect(options).toContain("Require all tickets in one request");
+  const { fields, html } = await preview({ ...task, ...(together && { issueTogether: "yes" }) });
+  expect(fields.get("issueTogether")).toBe(together ? "yes" : null);
+  expect(html.includes("All tickets must be issued in one request")).toBe(together);
   expect(html).toContain("One ticket per selected tool");
   expect(html).toContain(secret);
   expect(fields.toString()).not.toContain(secret);
@@ -369,4 +373,49 @@ it("applies an owner disconnect after a concurrent ticket debit and refresh", as
   const info = sqlite.prepare("select detail from auditLog where action='mcp_consent.disconnected'").pluck().get();
   expect(JSON.parse(String(info))).toMatchObject({ firstReads: 1, oncePerTool: 1 });
   expect((await w.browser.fetch("/mcp-permissions?org=acme&target=client:" + id)).status).toBe(404);
+});
+
+it("keeps the one-request rule in OAuth consent, its receipt and the owner's private export", async () => {
+  const w = await start(undefined, true);
+  try {
+    expect(w.table.issueTogether).toBe(true);
+    const { auth, sqlite } = w.env;
+    const row = sqlite.prepare("select consentId as id, tickets from mcpReadApproval where tickets is not null")
+      .get() as { id: string; tickets: string };
+    expect(JSON.parse(row.tickets).inputs.issueTogether).toBe(true);
+    expect(JSON.stringify(decodeJwt(w.access))).not.toContain("issueTogether");
+    const status = await w.browser.fetch("/mcp-permissions?org=acme&target=client:" + row.id);
+    const page = await status.text();
+    expect(page).toContain("Accounts refuses a request for only part of the group");
+    expect(page).not.toContain(secret);
+    for (const i of [0, 1]) {
+      expect((await w.spend(w.access, i, undefined, true)).status).toBe(200);
+      expect((await w.spend(w.access, i)).status).toBe(400);
+    }
+    expect(w.spent()).toEqual([]);
+    const file = await exportAccount((await auth.$context).adapter, auth.security, w.acme.owner.id);
+    expect(file?.mcpFirstReadApprovals).toMatchObject([{ oncePerTool: true, issueTogether: true, readGrantsUsed: 0 }]);
+    expect(JSON.stringify(file?.mcpFirstReadApprovals)).not.toContain(secret);
+  } finally { w.env.sqlite.close(); }
+});
+
+it("rejects a missing, injected or repeated group choice before OAuth consent", async () => {
+  const w = await freshReads(true);
+  try {
+    const { preview, form } = await w.begin();
+    const reviewed = { ...task, issueTogether: "yes" };
+    const pair = await preview(reviewed);
+    const normal = await preview(task);
+    const removed = new URLSearchParams(pair.fields);
+    removed.delete("issueTogether");
+    const duplicate = new URLSearchParams(pair.fields);
+    duplicate.append("issueTogether", "yes");
+    const injected = new URLSearchParams(normal.fields);
+    injected.set("issueTogether", "yes");
+    for (const invalid of [removed, duplicate, injected, form("preview", { ...reviewed, minutes: "15", issueTogether: "false" }),
+      form("preview", { readList, minutes: "15", issueTogether: "yes" })]) {
+      expect((await w.send(invalid)).status).toBe(400);
+    }
+    expect(w.env.sqlite.prepare("select count(*) from mcpReadApproval").pluck().get()).toBe(0);
+  } finally { w.env.sqlite.close(); }
 });

@@ -236,9 +236,9 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     enterprise: true, policy, operations: memoryOperations(), log: () => undefined,
   });
   const gateway = fresh();
-  const mintRead = async (readList: string, readInputs?: string, ttlSeconds?: number, oncePerTool?: true) =>
+  const mintRead = async (readList: string, readInputs?: string, ttlSeconds?: number, oncePerTool?: true, issueTogether?: true) =>
     (await mintAgentReadToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
-      orgId: acme.id, agent: AGENT, jwks, readList, readInputs, ttlSeconds, oncePerTool,
+      orgId: acme.id, agent: AGENT, jwks, readList, readInputs, ttlSeconds, oncePerTool, issueTogether,
       fetch: (input, init) => Promise.resolve(env.app.request(String(input), init)) })).access_token;
   const agent = (await mintAgentToken({
     issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,

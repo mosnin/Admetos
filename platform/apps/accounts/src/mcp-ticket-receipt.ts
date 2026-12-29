@@ -70,5 +70,6 @@ export async function ownerTicketReview(
   const { boundary } = result.file.approval;
   const names = mcpReadInputNames(boundary.apps);
   return { file: result.file, status: { digest: result.digest, expiresAt: boundary.expiresAt,
-    names, usage: consentTicketUsage(names.length, row.spent) } };
+    names, ...(result.file.approval.tickets.inputs.issueTogether && { issueTogether: true as const }),
+    usage: consentTicketUsage(names.length, row.spent) } };
 }

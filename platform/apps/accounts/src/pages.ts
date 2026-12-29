@@ -1334,11 +1334,12 @@ const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readon
  * identifiers never appear on this page. Ignore malformed old details. */
 function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   const d = e.detail;
+  const together = d?.issueTogether === true ? ["All tickets required together"] : [];
   if (d && e.outcome === "success") {
-    if (e.action === "agent.mcp_reads" && d.fixed === true && d.oncePerTool === true) return ["One ticket per tool"];
+    if (e.action === "agent.mcp_reads" && d.fixed === true && d.oncePerTool === true) return ["One ticket per tool", ...together];
     if (e.action === "token.exchanged" && d.purpose === "call" && typeof d.agentReadNumber === "number" &&
         Number.isSafeInteger(d.agentReadNumber) && d.agentReadNumber > 0 && d.agentReadNumber <= MCP_FIXED_INPUT_TOOLS) {
-      return ["One-time ticket for read " + d.agentReadNumber];
+      return ["One-time ticket for read " + d.agentReadNumber, ...together];
     }
   }
   if (d && e.outcome === "success" && typeof d.readGrantLimit === "number" && Number.isSafeInteger(d.readGrantLimit) &&
@@ -1350,7 +1351,7 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
         Number.isSafeInteger(d.readGrantNumber) && d.readGrantNumber > 0 && d.readGrantNumber <= d.readGrantLimit) {
       const slot = d.oncePerTool === true && typeof d.readGrantSlot === "number" && Number.isSafeInteger(d.readGrantSlot) &&
         d.readGrantSlot > 0 && d.readGrantSlot <= d.readGrantLimit && d.readGrantLimit <= MCP_FIXED_INPUT_TOOLS;
-      return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`, ...(slot ? ["Ticket for read " + d.readGrantSlot] : [])];
+      return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`, ...(slot ? ["Ticket for read " + d.readGrantSlot, ...together] : [])];
     }
   }
   if (d && e.action === "mcp_consent.disconnected") {

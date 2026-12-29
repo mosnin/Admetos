@@ -33,6 +33,7 @@ import mcpReadGrants from "../migrations/0029_mcp_read_grants.sql?raw";
 import mcpConsentReads from "../migrations/0030_mcp_consent_reads.sql?raw";
 import mcpKeySlots from "../migrations/0038_mcp_key_slots.sql?raw";
 import mcpDisconnect from "../migrations/0041_mcp_disconnect.sql?raw";
+import mcpIssueTogether from "../migrations/0042_mcp_issue_together.sql?raw";
 import mcpPersonalTickets from "../migrations/0040_mcp_personal_tickets.sql?raw";
 import mcpOAuthTickets from "../migrations/0039_mcp_oauth_tickets.sql?raw";
 import mcpAgentRequirements from "../migrations/0037_mcp_agent_requirements.sql?raw";
@@ -57,7 +58,7 @@ import type { GoogleConfig } from "../src/google.js";
 export const ISSUER = ADMETOS_ISSUER;
 
 /** Every file in migrations/, in order, as wrangler applies them. */
-export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, mcpBoundaries, mcpGrant, mcpDirectory, mcpTargets, mcpClients, mcpKeySelection, mcpKeyActivity, mcpReceipts, mcpConsent, mcpProofs, mcpFixedReads, mcpReadGrants, mcpConsentReads, mcpSafety, mcpReview, mcpApproval, mcpInputs, mcpAgentReads, mcpAgentSpend, mcpAgentRequirements, mcpKeySlots, mcpOAuthTickets, mcpPersonalTickets, mcpDisconnect];
+export const MIGRATIONS = [init, deviceCode, appInstallation, agentPrincipal, twoFactor, personalWorkspaceName, installationSubscribes, security, dataRights, installationTools, signingKeyRetirement, membershipVersion, teams, mcpAccess, workspaceSetup, approvalRequester, agentColor, mcpBoundaries, mcpGrant, mcpDirectory, mcpTargets, mcpClients, mcpKeySelection, mcpKeyActivity, mcpReceipts, mcpConsent, mcpProofs, mcpFixedReads, mcpReadGrants, mcpConsentReads, mcpSafety, mcpReview, mcpApproval, mcpInputs, mcpAgentReads, mcpAgentSpend, mcpAgentRequirements, mcpKeySlots, mcpOAuthTickets, mcpPersonalTickets, mcpDisconnect, mcpIssueTogether];
 
 /**
  * A real salted hash, without scrypt's cost: for tests whose subject is how

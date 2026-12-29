@@ -35,6 +35,16 @@ it("requires one complete literal for every canonical tool with bounded UTF-8, n
     const selected = tools.slice(0, i);
     const text = JSON.stringify(Object.fromEntries(selected.map(n => [n, {}])));
     expect(!!await mcpFixedReadInputs(text, selected, nonce)).toBe(i > 0 && i < tools.length);
+    const together = await mcpFixedReadInputs(text, selected, nonce, true);
+    expect(!!together).toBe(i === 2 || i === 3);
+    if (together) {
+      // The issuer checks the group. Each product sees the same per-call proof.
+      const independent = await mcpFixedReadInputs(text, selected, nonce);
+      expect(together).toEqual({ ...independent, issueTogether: true });
+      for (const issueTogether of [false, 1, null, "yes"]) {
+        expect(McpFixedReadInputs.safeParse({ ...independent, issueTogether }).success).toBe(false);
+      }
+    }
   }
   const near = one({ key: "é" });
   const padded = near.padEnd(MCP_FIXED_INPUT_BYTES - 1);
@@ -62,6 +72,32 @@ it("requires one complete literal for every canonical tool with bounded UTF-8, n
   }
   for (const valid of [{}, { x: "😀".repeat(256) }, many(32), { array: row }, { nested: [[[[0]]]] }]) {
     expect(result(valid)).toEqual({ [name]: valid });
+  }
+});
+
+it("reports removing a required companion as a possible expansion even for a smaller list", async () => {
+  const names = ["notes_a", "notes_b", "notes_c"];
+  const approved = async (count: number, together?: true) => {
+    const rows = names.slice(0, count);
+    const text = JSON.stringify(Object.fromEntries(rows.map(n => [n, {}])));
+    const fixedReadInputs = await mcpFixedReadInputs(text, rows, nonce, together);
+    return {
+      version: 1, mode: "custom", graph: false, expiresAt: 2000000000,
+      apps: [{ app: "notes", tools: rows.map(n => n.slice(6)), binding: ref, scopes: ["context:read"] }],
+      fixedReadListDigest: ref, fixedReadInputs, oncePerTool: true, readGrantLimit: count,
+    };
+  };
+  const raw = await approved(3, true);
+  const grouped = McpBoundary.parse(raw);
+  const compare = (other: unknown) => compareMcpBoundaries("key", grouped, McpBoundary.parse(other));
+  expect(compare(grouped).relation).toBe("equivalent");
+  expect(compare({ mode: "off", version: 1 }).mayExpand).toEqual([]);
+  expect(compare(await approved(3))).toEqual({ relation: "broader", mayExpand: ["readGrants"], mayReduce: [] });
+  for (const candidate of [await approved(2, true), await approved(2), await approved(1)]) {
+    expect(compare(candidate)).toMatchObject({ relation: "mixed", mayExpand: ["readGrants"] });
+  }
+  for (const patch of [{ oncePerTool: undefined }, { readGrantLimit: 2 }, { readGrantLimit: undefined }]) {
+    expect(McpBoundary.safeParse({ ...raw, ...patch }).success).toBe(false);
   }
 });
 

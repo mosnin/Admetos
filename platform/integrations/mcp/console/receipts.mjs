@@ -32,6 +32,7 @@ const messages = {
   invalid_expectation: "Check the read list, caller, grant count and any argument JSON. Use none for a key with no grant limit.",
   different_kind: "The receipt covers another kind of connection.",
   different_limit: "The saved grant limit differs from the expected limit.",
+  different_group: "The required group differs. Check whether the original approval required all tickets in one request.",
   different_allocation: "The ticket rule differs. Check whether the key uses a shared limit or one ticket per tool.",
   different_selection: "The saved selection differs. Check graph access, every app, tool name and scope.",
   revision_order: "Choose two distinct revisions. Put the lower revision number first.",
@@ -73,13 +74,13 @@ function startSingle({ byId, element, fill }) {
     const pair = kind.value === "pair";
     byId("check-pair-fields").hidden = !pair;
     byId("check-local-field").hidden = kind.value !== "agent";
-    const task = kind.value === "task";
+    const task = kind.value === "task" || kind.value === "together-task";
     fill("check-file-label", pair ? "Agent receipt" : task ? "OAuth task receipt" : "Saved receipt");
     fill("check-digest-label", pair ? "Agent audit fingerprint" : "Audit fingerprint");
     fill("check-list-label", pair ? "Original agent read list (optional)" : "Original read list");
     check.textContent = pair ? "Verify agent rules" : "Verify receipt";
     fill("clear-saved", pair ? "Clear receipts" : "Clear receipt");
-    const once = kind.value === "once-key";
+    const once = kind.value === "once-key" || kind.value === "together-key";
     const key = once || kind.value === "key" || kind.value === "grouped-key";
     byId("check-grants-field").hidden = !key;
     byId("check-list-field").hidden = audit;
@@ -87,6 +88,8 @@ function startSingle({ byId, element, fill }) {
     fill("check-inputs-label", task || once ? "Original arguments (required)" : "Original arguments, if restricted");
     fill("check-list-help", pair ?
       "Include the list to check every selected tool and the combined scopes for each app against both receipts. This cannot detect two tools swapping scopes inside one app." :
+      kind.value === "together-task" ? "Supply the original OAuth task, list and arguments. Check that the two or three tickets must be issued together." :
+      kind.value === "together-key" ? "Enter the number of tools (2 or 3), list and original arguments. Require every ticket in one request." :
       task ? "Use the task receipt, the original person list and the exact arguments. Get the fingerprint from the task approval in Audit log. Editable OAuth settings have a separate receipt." :
       once ? "Enter the number of selected tools, the original list and the exact reviewed arguments. Require one ticket per tool." :
       kind.value === "key" ?
@@ -137,7 +140,7 @@ function startSingle({ byId, element, fill }) {
     if (result.kind === "task") {
       add("Selected apps", result.apps);
       add("Selected tools", result.tools);
-      add("Tickets", "One per selected tool");
+      add("Tickets", result.issueTogether ? "All required together" : "One per selected tool");
       add("Argument restrictions", "Set");
       add("Selection deadline", "Set");
       details.append(rows, element("p",
@@ -179,7 +182,7 @@ function startSingle({ byId, element, fill }) {
     }
     if (result.kind === "key") {
       add("Lifetime read grants", result.readGrantLimit ?? "Unset");
-      if (result.readGrantLimit) add("Tickets", result.oncePerTool ? "One per selected tool" : "Shared limit");
+      if (result.readGrantLimit) add("Tickets", result.issueTogether ? "All required together" : result.oncePerTool ? "One per selected tool" : "Shared limit");
     }
     if (result.kind === "key") add("Argument restrictions", result.hasFixedInputs ? "Set" : "Unset");
     if (result.mode === "custom") {
@@ -216,8 +219,9 @@ function startSingle({ byId, element, fill }) {
     fill("check-saved-status", "Checking receipt…");
     try {
       const grouped = kind.value === "grouped-key";
-      const once = kind.value === "once-key";
-      const target = grouped || once ? "key" : kind.value;
+      const once = kind.value === "once-key" || kind.value === "together-key";
+      const together = kind.value === "together-key" || kind.value === "together-task";
+      const target = grouped || once ? "key" : together ? "task" : kind.value;
       if (target === "pair") {
         const wanted = { rule: rule.value, ...(list.value && { readList: list.value }) };
         const [parent, agent] = await Promise.all([readReceipt({ file: workspace, digest: otherDigest }), readReceipt({ file, digest })]);
@@ -227,7 +231,7 @@ function startSingle({ byId, element, fill }) {
         return;
       }
       if (target === "task") {
-        const wanted = { readList: list.value, readInputs: inputs.value };
+        const wanted = { readList: list.value, readInputs: inputs.value, ...(together && { issueTogether: true }) };
         const input = await readReceipt({ file, digest });
         if (id !== request) return;
         const result = await verifyMcpOAuthTicketReceipt(input, wanted);
@@ -238,6 +242,7 @@ function startSingle({ byId, element, fill }) {
       if (target === "agent" && local.value) intent.agentRule = local.value;
       if (target === "key") {
         if (once) intent.oncePerTool = true;
+        if (together) intent.issueTogether = true;
         if (grouped) intent.allowGrouped = true;
         else if (inputs.value) intent.readInputs = inputs.value;
         intent.readGrantLimit = grants.value === "none" ? null

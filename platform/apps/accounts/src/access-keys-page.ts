@@ -1,6 +1,7 @@
 import { MCP_ACCESS_KEY_MAX_DAYS, MCP_ACCESS_KEY_SCOPES, SCOPES, mcpAddress } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_PRESETS, ACCESS_KEY_SPEND_SCOPES, keyState, type AccessKey } from "./access-keys.js";
 import { esc, hidden, page } from "./pages.js";
+import { togetherNotice } from "./mcp-read-fields.js";
 import { at, button, callout, emptyState, input, panel, row, rows, select, stateWord, view } from "./ui.js";
 
 /**
@@ -58,7 +59,7 @@ export function accessKeysPage(
     mcpOrigin?: string;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
-    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean; fixedRead?: boolean; readGrantLimit?: number; oncePerTool?: true };
+    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean; fixedRead?: boolean; readGrantLimit?: number; oncePerTool?: true; issueTogether?: true };
     error?: string;
     now?: number;
   },
@@ -75,6 +76,7 @@ export function accessKeysPage(
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
 ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug, opts.mcpOrigin))}</div>
+${opts.minted.issueTogether ? callout(togetherNotice, "warn") : ""}
 ${opts.minted.oncePerTool ? callout("One ticket per selected tool with the exact arguments you reviewed. A lost response can spend the ticket.") : ""}
 ${opts.minted.readGrantLimit ? callout(`Lifetime read grant limit · ${opts.minted.readGrantLimit}. Keep this key private. A grant counts even if delivery fails.`) : ""}
 ${opts.minted.fixedRead ? callout("Only your reviewed reads are eligible. Graph access is off. Revoke and replace this key to change the list.")

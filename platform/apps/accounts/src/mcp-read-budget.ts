@@ -1,5 +1,5 @@
 import {
-  MCP_FIXED_INPUT_TOOLS, MCP_READ_CHECK_LIMIT, MCP_READ_GRANT_MAX, type McpAccess, type McpReadBudget,
+  isMcpReadGroupWidth, MCP_FIXED_INPUT_TOOLS, MCP_READ_CHECK_LIMIT, MCP_READ_GRANT_MAX, type McpAccess, type McpReadBudget,
 } from "@admetos/contracts";
 import { consentTicketUsage } from "./mcp-ticket-receipt.js";
 import { spentReadTickets } from "./mcp-read-slots.js";
@@ -21,6 +21,8 @@ export function readBudget(
   visible: readonly string[], ledger?: ReadLedger,
 ): McpReadBudget {
   const limit = access.readGrantLimit;
+  const together = access.fixedInputs?.issueTogether;
+  if (together && (!ledger || (ledger.kind === "key" && !access.perToolKey))) invalid();
   if (visible.length > MCP_READ_CHECK_LIMIT || new Set(visible).size !== visible.length ||
       !!access.consentTickets !== (ledger?.kind === "oauth") ||
       !!access.perToolRun !== (ledger?.kind === "agent") ||
@@ -52,10 +54,13 @@ export function readBudget(
   }
   if (!width) invalid();
   const seen = new Set<number>();
-  return { mode: "per_tool", spent: visible.filter(name => {
+  const used = visible.filter(name => {
     const index = access.fixedReadPosition(name);
     if (!Number.isSafeInteger(index) || index < 0 || index >= width || seen.has(index)) invalid();
     seen.add(index);
     return spent(index);
-  }) };
+  });
+  if (!together) return { mode: "per_tool", spent: used };
+  if (!isMcpReadGroupWidth(width)) invalid();
+  return { mode: "per_tool", spent: used, requiredGroup: visible.length === width ? width : "incomplete" };
 }

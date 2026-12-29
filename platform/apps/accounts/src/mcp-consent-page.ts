@@ -1,6 +1,7 @@
 import { MCP_GRAPH_SCOPE, MCP_PILOT_READ_SCOPES, MCP_SPEND_SCOPES, SCOPES, type Scope } from "@admetos/contracts";
 import type { McpConsent } from "./mcp-consent.js";
 import { chooseReadForm } from "./mcp-consent-reads-page.js";
+import { togetherNotice } from "./mcp-read-fields.js";
 import { esc, hidden, page } from "./pages.js";
 import { button, callout, panel, stateWord, view } from "./ui.js";
 
@@ -71,6 +72,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
       ${review.ticketed && review.firstEnd ? `<div class="ui-pad ui-sec">
         <strong>One ticket per selected tool · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
         <p>This sign-in keeps the original tools, arguments and deadline. Refresh and sign-in share any remaining tickets. Only previously approved permissions are shown. To approve a new task, disconnect this client in Accounts first.</p>
+        ${review.issueTogether ? callout(togetherNotice, "warn") : ""}
         ${review.changedRegistration || review.firstEnd <= Date.now() / 1000
           ? callout("This task has ended or its registration changed. Deny and check your connection in Accounts.", "warn") : ""}
       </div>` : !signInOnly && review.firstEnd ? `<div class="ui-pad ui-sec">

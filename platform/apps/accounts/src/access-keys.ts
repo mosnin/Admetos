@@ -293,6 +293,7 @@ function checkedUse(row: KeyState, at: number) {
     try { inputs = McpFixedReadInputs.parse(JSON.parse(row.inputReview)); }
     catch { return "invalid fixed read inputs"; }
   }
+  if (inputs?.issueTogether && !state.readMember?.oncePerTool) return "invalid group requirement";
   if (state.readMember?.oncePerTool && (!inputs || inputs.hashes.length !== state.readGrantLimit)) return "invalid per-tool inputs";
   return { userId: row.userId, keyId: row.id, org: state.org,
     ...(state.readMember?.oncePerTool && { oncePerTool: true as const }), scopes: state.scopes, iat, exp,

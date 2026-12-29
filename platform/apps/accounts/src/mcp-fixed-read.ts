@@ -57,11 +57,13 @@ async function prepare(
   const rawLimit = form.get("readGrantLimit");
   const binding = form.get(issue ? "inputReview" : "readInputs");
   const once = form.get("oncePerTool");
+  const together = form.has("issueTogether");
+  if (together && (once !== "yes" || form.get("issueTogether") !== "yes")) return;
   if (once !== null && (once !== "yes" || rawLimit)) return;
   if (rawLimit && (!/^[1-9][0-9]{0,4}$/.test(rawLimit) || Number(rawLimit) > MCP_READ_GRANT_MAX)) return;
   const choices = form.getAll("choice");
   if (choices.length > MCP_READ_LIST_LIMIT || (issue && choices.length) ||
-      form.size !== fields.length + choices.length + Number(rawLimit !== null) + Number(binding !== null) + Number(once !== null) ||
+      form.size !== fields.length + choices.length + Number(rawLimit !== null) + Number(binding !== null) + Number(once !== null) + Number(together) ||
       fields.some(f => form.getAll(f).length !== 1) ||
       (issue ? form.get("confirm") !== "yes" : form.get("intent") !== "preview")) return;
   const id = issue ? form.get("id")! : "mak_" + generateRandomString(24, "a-z", "0-9");
@@ -75,7 +77,7 @@ async function prepare(
       (issue && (form.get("start") !== String(start) || form.get("stamp")!.length > 128))) return;
   const list = requestedReads(form.get("readList")!, choices);
   if (!list) return;
-  const input = await reviewInputs(list, binding, issue);
+  const input = await reviewInputs(list, binding, issue, together || undefined);
   if (!input) return;
   const { fixedReadInputs, displayedInputs } = input;
   if (once && !fixedReadInputs) return;
@@ -111,7 +113,7 @@ async function prepare(
   ]), secret);
   if (issue && !constantTimeEqual(stamp, form.get("stamp")!)) return;
   const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps, readGrantLimit,
-    ...(once && { oncePerTool: true as const }), displayedInputs, inputReview: fixedReadInputs ? canonicalJson(fixedReadInputs) : undefined };
+    ...(once && { oncePerTool: true as const }), ...(together && { issueTogether: true as const }), displayedInputs, inputReview: fixedReadInputs ? canonicalJson(fixedReadInputs) : undefined };
   return { issue, review, boundary, revisions, org, identity: state.identity, viewer };
 }
 
@@ -152,7 +154,7 @@ async function commit(store: Sql, prepared: Prepared, ip: string | null) {
         where coalesce(b.revision,0) <> json_extract(r.value,'$[1]'))
     returning id`.execute(store);
   if (rows.length !== 1 || rows[0]!.id !== id) return;
-  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true, readGrantLimit, oncePerTool: review.oncePerTool };
+  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true, readGrantLimit, oncePerTool: review.oncePerTool, issueTogether: review.issueTogether };
 }
 
 export async function fixedReadKey(

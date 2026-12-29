@@ -673,15 +673,17 @@ it("shows product minima and requires a sufficient grant before signing a review
   }
 });
 
-async function perToolKey(existing?: ReadWorld) {
+async function perToolKey(existing?: ReadWorld, together = false) {
   const w = existing ?? await world(true);
   const { browser, gateway, env, trade, directory } = w;
-  const result = await browser.post(route, { ...setupInputs, readGrantLimit: "", oncePerTool: "yes" });
+  const result = await browser.post(route, { ...setupInputs, readGrantLimit: "", oncePerTool: "yes", ...(together && { issueTogether: "yes" }) });
   expect(result.status).toBe(200);
   const html = await result.text();
   expect(html).toContain("One ticket per selected tool");
   const reviewed = fields(html);
   expect(reviewed.oncePerTool).toBe("yes");
+  expect(reviewed.issueTogether).toBe(together ? "yes" : undefined);
+  expect(html.includes("All tickets must be issued in one request")).toBe(together);
   expect(reviewed.readGrantLimit).toBeUndefined();
   const key = await created(await browser.post(route, { ...reviewed, intent: "issue", confirm: "yes" }));
   const token = String((await trade(key)).json.access_token);
@@ -990,3 +992,46 @@ it("rechecks pooled authority on the primary at each individual or grouped debit
     }));
   } finally { sqlite.close(); }
 }, 600_000);
+
+it("keeps the required group through key redemption, even when the host asks for an individual ticket", async () => {
+  const w = await perToolKey(undefined, true);
+  try {
+    const { env, token, acme, id } = w;
+    expect(decodeJwt(token)).toMatchObject({ admetos_read_inputs: { issueTogether: true } });
+    const before = await w.page();
+    expect(before).toContain("Accounts refuses a request for only part of the group");
+    expect(before).not.toContain(marker);
+    for (const i of [0, 1]) {
+      expect((await w.ask(i, i, true)).status).toBe(200);
+      expect((await w.ask(i)).status).toBe(400);
+    }
+    expect(w.balance()).toEqual({ n: 0, mask: 0, cap: 2 });
+    const state = await exportAccount((await env.auth.$context).adapter, env.auth.security, acme.member.id);
+    expect(state?.mcpKeys).toMatchObject([{ id, oncePerTool: true, issueTogether: true, readGrantsUsed: 0 }]);
+    const file = await (await w.browser.post("/mcp-permissions/receipt", fields(before))).text();
+    expect(JSON.parse(file).boundary).toMatchObject({ oncePerTool: true, fixedReadInputs: { issueTogether: true } });
+  } finally { w.env.sqlite.close(); }
+});
+
+it("binds the group choice to both the key review and the complete input table", async () => {
+  const w = await world(true);
+  try {
+    const { browser } = w;
+    const request = { ...setupInputs, readGrantLimit: "", oncePerTool: "yes", issueTogether: "yes" };
+    for (const form of [{ ...request, issueTogether: "true" }, { ...request, oncePerTool: "" },
+      { ...setupInputs, issueTogether: "yes" }, { ...request, readGrantLimit: "2" },
+      { ...request, readList: list.split("notes_")[0]!, readInputs: JSON.stringify({ agenda_list_items: {} }) }]) {
+      expect((await browser.post(route, form)).status).toBe(400);
+    }
+    const approved = fields(await (await browser.post(route, request)).text());
+    expect(approved.issueTogether).toBe("yes");
+    const changed = { ...approved, intent: "issue", confirm: "yes" } as Form;
+    delete changed.issueTogether;
+    expect((await browser.post(route, changed)).status).toBe(409);
+    const table = JSON.parse(approved.inputReview!);
+    delete table.issueTogether;
+    changed.inputReview = canonicalJson(table);
+    expect((await browser.post(route, changed)).status).toBe(409);
+    expect(w.env.sqlite.prepare("select count(*) from mcpAccessKey").pluck().get()).toBe(0);
+  } finally { w.env.sqlite.close(); }
+});

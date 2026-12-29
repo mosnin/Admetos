@@ -179,6 +179,12 @@ the secrets with `wrangler secret put BETTER_AUTH_SECRET` and
 signature. Without Postmark, a non-localhost issuer refuses to send email, so
 nobody can sign in by code, reset a password or be invited.
 
+### One-time MCP reads
+
+People can restrict a key or first OAuth task to exact inputs with one ticket per selected tool. For two or three independent reads they can [require one complete debit](../../docs/specs/mcp-permissions.md#require-all-tickets-in-one-request). Govern can do the same for a delegated run. Accounts enforces the full-set rule for every exchange path. Each product still checks its own grant and can fail after all tickets have been spent.
+
+See the [0042 rollout and rollback](../../docs/runbooks/mcp.md#required-ticket-group-rollout), [owner evidence](../../packages/conformance/README.md#verify-a-required-ticket-group) and [bounded admission tests](../../docs/testing/mcp-evidence.md#required-ticket-groups).
+
 ## Configuration
 
 | Name | Kind | What |

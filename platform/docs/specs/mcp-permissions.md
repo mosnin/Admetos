@@ -237,6 +237,20 @@ The setting applies to one request for two or three independent reads on a limit
 
 [Host steps](mcp-gateway.md#request-a-whole-group-debit) · [Operator checks](../runbooks/mcp.md#whole-group-debit-rollout)
 
+## Require all tickets in one request
+
+A person can make the [whole-group condition](#require-every-ticket-in-a-group) part of a specific key or OAuth task. For example, you may allow a host to spend one ticket for a Drive list and one for a Candor report only when it asks for both. The host might still receive or use just one answer. If either record must remain hidden until both results arrive, do not approve this use.
+
+1. Confirm the correct workspace, a host that supports grouped reads and a gateway that offers `requireAllTickets`. A host with only individual reads cannot use this approval.
+2. During [first OAuth approval](#choose-one-time-oauth-reads), choose one-time reads. For a [fixed key](#create-a-fixed-read-key), select one ticket per tool and leave the shared grant limit empty.
+3. Select **two or three distinct reads**. Supply the exact arguments for each, including `{}` for a read with no arguments. Select **Require all tickets in one request**. Leave it unchecked if the host may spend individual tickets.
+4. Check every tool, scope, argument and expiry in the preview. Confirm the full set only if a failed delivery could safely cost every ticket. Keep a private copy of the list and arguments. Never put secrets into a read list or chat.
+5. In **MCP permissions**, review the issued tickets and check **View current access**. If a later permission change removes even one companion, the remaining reads cannot run separately. Sign-in and refresh keep the original task. To change the set, revoke the key or disconnect the client and review a new approval.
+
+To check the original approval offline, choose **Fixed reads · all tickets together** or **OAuth task · all tickets together** in the receipt checker. Use [independent evidence](#verify-a-saved-revision) and compare your saved list and arguments. A mismatch can mean the approval allowed independent use. Stop and check with the owner. See [command-line verification](../../packages/conformance/README.md#verify-a-required-ticket-group).
+
+Govern can set this rule for [one approved agent run](../../packages/sdk/README.md#require-a-complete-approved-set). No credential can impose this rule on another connection.
+
 ## Review several ticketed groups
 
 For more than three independent reads, decide whether separate groups are acceptable. Each group spends its own tickets. A later failure cannot restore tickets from an earlier group. If every read must succeed together, stop.

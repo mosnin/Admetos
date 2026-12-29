@@ -107,18 +107,20 @@ function blockingWorkspaces(memberships: Awaited<ReturnType<typeof membershipsOf
 async function keyInventory(db: Security["db"], userId: string) {
   type Key = {
     id: string; organizationId: string; name: string; scopes: string; requiresSelection: number; fixedRead: number;
-    readGrantLimit: number | null; readGrantsUsed: number; readGrantMask: number | null;
+    readGrantLimit: number | null; readGrantsUsed: number; readGrantMask: number | null; together: number | null;
     createdAt: number; expiresAt: number; revokedAt: number | null; lastUsedAt: number | null;
   };
   const { rows } = await sql<Key>`
     select "id", "organizationId", "name", "scopes", "readGrantLimit", "readGrantsUsed", "readGrantMask", "requiresSelection", ("fixedReadDigest" is not null) as "fixedRead",
-      "createdAt", "expiresAt", "revokedAt", "lastUsedAt"
-    from "mcpAccessKey" where "userId" = ${userId} order by "createdAt" desc, "id"`.execute(db);
+      "createdAt", "expiresAt", "revokedAt", "lastUsedAt",
+      (select json_extract(b.boundary,'$.fixedReadInputs.issueTogether') from "mcpBoundary" b
+        where b."organizationId"=k."organizationId" and b.selector=json_array('key',k."userId",k.id)) as together
+    from "mcpAccessKey" k where "userId" = ${userId} order by "createdAt" desc, "id"`.execute(db);
   return rows.map(k => ({
     id: k.id, organizationId: k.organizationId, name: k.name, scopes: words(k.scopes), requiresSelection: k.requiresSelection === 1,
     ...(k.readGrantLimit !== null ? { readGrantLimit: k.readGrantLimit, readGrantsUsed: k.readGrantsUsed } : {}),
     ...(k.readGrantMask !== null && {
-      oncePerTool: true, spentReadTickets: spentReadTickets(k.readGrantMask, k.readGrantLimit!, k.readGrantsUsed),
+      oncePerTool: true, ...(k.together === 1 && { issueTogether: true }), spentReadTickets: spentReadTickets(k.readGrantMask, k.readGrantLimit!, k.readGrantsUsed),
     }),
     fixedRead: k.fixedRead === 1, createdAt: iso(k.createdAt), expiresAt: iso(k.expiresAt),
     revokedAt: k.revokedAt === null ? null : iso(k.revokedAt),

@@ -30,6 +30,8 @@ export interface GatewayReadPlan extends McpReadRunCost, McpReadSchedule {
   /** Each group separately requires a whole-group ticket debit. */
   requireAllTickets?: true;
   ticketMode?: GatewayTicketListReport["ticketMode"];
+  /** This exact group is mandatory in the issuer's approved instructions. */
+  requiredGroup?: 2 | 3;
   /** Original input order. */
   reads: {
     name: string;
@@ -79,7 +81,10 @@ function arrange(input: GatewayReadReview) {
   const ticketed = Object.hasOwn(report, "requireAllTickets");
   if (Object.hasOwn(input, "requireAllTickets") && (!ticketed || input.requireAllTickets !== true)) throw invalid();
   const debit = ticketed ? { requireAllTickets: true as const } : {};
-  const ticket = ticketed && "ticketMode" in report ? { ticketMode: report.ticketMode } : {};
+  const requiredGroup = ticketed && "requiredGroup" in report ? report.requiredGroup : undefined;
+  if (requiredGroup !== undefined && reads.length !== requiredGroup) throw invalid();
+  const ticket = ticketed && "ticketMode" in report
+    ? { ticketMode: report.ticketMode, ...(requiredGroup && { requiredGroup }) } : {};
   const count = dense(reads);
   const items = Array.from({ length: count }, (_, i) => {
     const { name, arguments: args = {} } = fields(own(reads, i) as GatewayRead, ["name", "arguments"]);

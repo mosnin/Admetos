@@ -2231,3 +2231,28 @@ In `pnpm mcp:target:rehearse:records --store "$(pnpm store path)"`, [the local D
 | Last service suspended | 2 | 0 | 0 | 0 |
 
 The full plan used six host requests. Inspecting the complete list and then checking the budget separately before each of four groups uses ten. This saves four host calls at the current wire widths. The latter path also exercises withdrawal at redemption, so this comparison concerns request count only. The run does not estimate a wall-clock speedup or production throughput.
+
+## Required ticket groups
+
+[ADR 0223](../adr/0223-mcp-issue-together.md) lets a person or Govern require the complete two- or three-read debit when approving a request. The [owner guide](../specs/mcp-permissions.md#require-all-tickets-in-one-request) and [rollout](../runbooks/mcp.md#required-ticket-group-rollout) distinguish this from a host voluntarily asking for all grants at issuance.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-read-inputs.test.ts test/mcp-agent-reads.test.ts
+MCP_EVIDENCE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-required-group.test.ts --silent=false
+pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts test/mcp-oauth-tickets.test.ts test/mcp-agent-reads.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-migrations.test.ts test/mcp-ticket-groups.test.ts
+pnpm --filter @admetos/conformance exec vitest run test/mcp-receipts.test.ts
+pnpm mcp:check:browser
+pnpm mcp:workerd
+```
+
+For approval width `k` enumerate all sequences of length 1 through 3 over `k` slots and one missing cell, with the host requirement absent or true. The [admission suite](../../apps/accounts/test/mcp-required-group.test.ts) reports `2 × (3 + 9 + 27 + 4 + 16 + 64) = 246` decisions. Exactly `2! + 3! = 8` succeed. The independent finite model requires the flag, the correct length, every cell authorized and no duplicates. Omitting any one condition admits a counterexample.
+
+For keys, OAuth and agents, enumerate all combinations of visible and spent masks. Of `3 × (4² + 4³) = 240` observations, six fit before routing. Each requires complete visibility and an empty spent mask. Reprojecting a view onto every subset agrees with the direct calculation. Historical partial usage is included even though a valid new mandatory debit writes the complete set.
+
+- [Gateway checks](../../e2e/test/mcp-ticket-groups.test.ts) cover refusals before policy, unsupported routes, suppressed hidden names, ordinary grant paths, an unmarked complete set and a reversed complete SDK plan. Each successful required plan dispatches three product reads and records three marked grants.
+- [Compiled Workers](../../e2e/test/mcp-ticket-workers.test.ts) race two hosts on a pooled comparison, per-tool key, OAuth task and agent run. One complete group per credential gives twelve successful issuer events. Nine are marked when the three eligible authorities require the set. None are marked for ordinary host-selected groups. These runs use local D1 and synthetic identities.
+- [No-script Accounts](../../e2e/test/mcp-permissions-browser.test.ts) checks key and OAuth screens, later sign-in, permissions and current access. [Offline console checks](../../integrations/mcp/test/console.test.mjs) cover a required key and task, mismatched independent expectations, cleared local values and layouts at 390 and 1440 pixels in both themes. [Receipt tests](../../packages/conformance/test/mcp-receipts.test.ts) exercise the same expectations through the CLI and library.
+- [Upgrade tests](../../e2e/test/mcp-migrations.test.ts) apply the real schema suffix, verify rollback, retained balances and immutable approvals, and reject malformed widths and markers.
+
+These finite models do not establish distributed consistency or guarantee product delivery. Verify multi-region behavior and every supported host before release.

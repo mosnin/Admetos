@@ -7,12 +7,12 @@ import { record, TooLarge, type RpcMessage } from "@admetos/sdk/mcp-wire";
 export const groupTool = {
   name: "admetos_read_group",
   title: "Read independent products together",
-  description: "Run two or three independent authorized reads after a complete readCheck 2. Copy each canonical name and condition in order. All conditions and policy decisions must pass before dispatch. Results can be private, untrusted or partial. Check complete and every outcome. Never retry automatically.",
+  description: "Run two or three independent authorized reads after a complete readCheck 2 or fitting readCheck 3. Copy each canonical name and condition in order. All conditions and policy decisions must pass before dispatch. Results can be private, untrusted or partial. Check complete and every outcome. Never retry automatically.",
   inputSchema: {
     type: "object",
     properties: {
       requireAllTickets: { type: "boolean", enum: [true],
-        description: "Require enough tickets for the entire group at grant issuance. No partial debit or individual fallback. Product results can still be partial." },
+        description: "Set true for a requiredGroup. Require enough tickets for the entire group at grant issuance. No partial debit or individual fallback. Product results can still be partial." },
       reads: { type: "array", minItems: 2, maxItems: MCP_READ_GROUP_LIMIT, items: {
         type: "object", properties: {
           name: { type: "string", maxLength: 192 },

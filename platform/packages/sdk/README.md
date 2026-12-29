@@ -104,6 +104,17 @@ For people, the same product can support [one-time OAuth tasks](../../docs/specs
 
 Omit `oncePerTool` to allow repeated approved reads until expiry or revocation. Omitting `readInputs` as well allows fresh values for the approved tools. There is no automatic refresh or general-agent fallback. `verifyAgentReadToken` verifies the signed profile. Actual access also requires private Accounts revalidation and product authorization. See the [wire profile](../../docs/specs/tokens.md#agent-read-tokens) and [agent skill](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md).
 
+### Require a complete approved set
+
+For a delegated Govern run, use `mintAgentReadToken` with `oncePerTool: true`, `issueTogether: true` and `readInputs` for every name in an approved list of two or three reads. The SDK includes the requirement inside the fixed-input commitment and verifies the digest on the returned token. A user can also [require a single debit in Accounts](../../docs/specs/mcp-permissions.md#require-all-tickets-in-one-request) for a personal key or OAuth task.
+
+- With `checkReadBudget`, require a complete, fitting check and the expected `budget.requiredGroup` of 2 or 3. A missing requirement on an expected restricted credential is a mismatch. Stop on `"incomplete"`, `groupUnavailable` or any unsupported feature.
+- Check that `admetos_read_group` offers `requireAllTickets` on the connection. Supply `requireAllTickets: true` for the **entire approved set**. Use the exact original inputs and fresh guards. An ordinary group, partial set or separate call cannot spend a ticket.
+- With [a ticketed plan](#review-a-ticketed-plan), expect `report.requiredGroup` and the same width on the final preview. Require one request and one debit. On `ticketIssue` of `"group_incomplete"` or `"group_unavailable"`, stop. Never discover hidden companions by guessing names.
+- Issuance can succeed before a product fails or the reply disappears. Do not automatically repeat, split or mint a replacement. Refer uncertain delivery to the owner.
+
+Products keep their existing per-call proof and single-use redemption. They cannot verify that another product delivered a result.
+
 ### Interactive OAuth
 
 Use `@admetos/sdk/mcp-oauth` in a trusted application that owns sign-in. It provides an Admetos-specific public client with PKCE, an OpenID nonce, issuer and resource checks, per-request DPoP, signature verification and in-memory refresh rotation. The host provides a trusted browser and exact callback. This module is optional. A host with its own OAuth implementation can use the [lower-level signer](#proof-bound-oauth).

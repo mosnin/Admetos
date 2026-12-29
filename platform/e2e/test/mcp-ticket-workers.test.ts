@@ -3,10 +3,12 @@ import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { readWorkload } from "./mcp-read-workload.js";
 
 const bundles = process.env.MCP_LOCAL_BUNDLES;
-it.skipIf(!bundles)("executes one full three-app ticket set per holder in compiled Workers with disposable D1", async () => {
+for (const required of [false, true]) it.skipIf(!bundles)(
+  "executes one full three-app ticket set per holder in compiled Workers with " +
+  (required ? "mandatory group issuance" : "host-selected group issuance"), async () => {
   const { stack, budgetActors, close } = await readWorkload(bundles!, 1, "grants");
   try {
-    const tokens = await budgetActors(0, true);
+    const tokens = await budgetActors(0, true, required || undefined);
     const { proofs, url } = tokens;
     const combined = await stack.resolution("combined");
     const separate = await stack.resolution("separate");
@@ -18,7 +20,16 @@ it.skipIf(!bundles)("executes one full three-app ticket set per holder in compil
       });
       const a = client(combined), b = client(combined);
       const auth = () => ({ token: tokens[kind]!, signal: AbortSignal.timeout(15_000) });
-      const { prepared, fits } = await a.checkReadBudget({ ...auth(), names });
+      const { prepared, fits, budget } = await a.checkReadBudget({ ...auth(), names });
+      if (required && kind !== "pool") {
+        expect(budget).toMatchObject({ mode: "per_tool", requiredGroup: 3, spent: [] });
+        const split = await b.checkReadBudget({ ...auth(), names: names.slice(1) });
+        expect(split).toMatchObject({ fits: false, budget: { requiredGroup: "incomplete", spent: [] } });
+        const pair = await b.prepareReads({ ...auth(), names: names.slice(1) });
+        expect(await b.readGroup({ ...auth(), prepared: pair, reads: reads.slice(1), requireAllTickets: true }))
+          .toMatchObject({ status: "refused", reason: "tickets" });
+        expect((await b.readGroup({ ...auth(), prepared: prepared!, reads })).complete).toBe(false);
+      } else expect(budget).not.toHaveProperty("requiredGroup");
       expect(fits, kind).toBe(true);
       const run = (api: typeof a) => api.readGroup({ ...auth(), prepared: prepared!, reads, requireAllTickets: true });
       expect(await run(client(separate)), kind).toMatchObject({ status: "refused", reason: "tickets" });
@@ -43,6 +54,9 @@ it.skipIf(!bundles)("executes one full three-app ticket set per holder in compil
       (select count(*) from auditLog where action='token.exchanged' and outcome='success'
         and json_extract(detail,'$.purpose')='call') as issued`).first();
     expect(usage).toEqual({ person: 3, keys: 2, machine: 7, issued: 12 });
+    const together = await accounts.prepare(`select count(*) as n from auditLog where action='token.exchanged'
+      and outcome='success' and json_type(detail,'$.issueTogether')='true'`).first();
+    expect(together).toEqual({ n: required ? 9 : 0 });
     expect(stack.unexpected).toEqual([]);
   } finally { await close(); }
 }, 120_000);

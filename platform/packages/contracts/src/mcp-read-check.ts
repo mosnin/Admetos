@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_READ_GROUP_LIMIT } from "./mcp-read-issuance.js";
 import { Slug } from "./ids.js";
 import { MCP_ACCESS_VERSION, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
 import { McpSearchDetails, splitFederatedToolName } from "./mcp.js";
@@ -98,8 +99,12 @@ export function declaredMcpBudgetReads(reads: readonly string[], apps: readonly 
 export const McpReadBudget = z.discriminatedUnion("mode", [
   z.strictObject({ mode: z.literal("no_ticket_limit") }),
   z.strictObject({ mode: z.literal("shared"), available: z.number().int().min(0).max(MCP_READ_CHECK_LIMIT) }),
-  z.strictObject({ mode: z.literal("per_tool"), spent: z.array(name).max(MCP_READ_CHECK_LIMIT)
-    .refine(names => names.length === new Set(names).size) }),
+  z.strictObject({
+    mode: z.literal("per_tool"),
+    spent: z.array(name).max(MCP_READ_CHECK_LIMIT).refine(names => names.length === new Set(names).size),
+    // Report the exact width only when every required tool is listed.
+    requiredGroup: z.union([z.literal(2), z.literal(MCP_READ_GROUP_LIMIT), z.literal("incomplete")]).optional(),
+  }),
 ]);
 export type McpReadBudget = z.infer<typeof McpReadBudget>;
 export const McpReadBudgetReply = z.strictObject({ request: McpReadGuard, budget: McpReadBudget });
@@ -110,7 +115,11 @@ export const McpReadBudgetReply = z.strictObject({ request: McpReadGuard, budget
 export function projectMcpReadBudget(budget: McpReadBudget, listed: readonly string[]): McpReadBudget {
   switch (budget.mode) {
     case "shared": return { mode: "shared", available: Math.min(budget.available, listed.length) };
-    case "per_tool": return { mode: "per_tool", spent: listed.filter(n => budget.spent.includes(n)) };
+    case "per_tool": {
+      const { requiredGroup } = budget;
+      return { mode: "per_tool", spent: listed.filter(n => budget.spent.includes(n)),
+        ...(requiredGroup && { requiredGroup: listed.length === requiredGroup ? requiredGroup : "incomplete" as const }) };
+    }
     case "no_ticket_limit": return { mode: "no_ticket_limit" };
   }
 }
@@ -119,24 +128,31 @@ export function mcpReadBudgetFits(budget: McpReadBudget, width: number) {
   if (!Number.isSafeInteger(width) || width < 1 || width > MCP_READ_CHECK_LIMIT) return false;
   switch (budget.mode) {
     case "shared": return budget.available === width;
-    case "per_tool": return !budget.spent.length;
+    case "per_tool": return !budget.spent.length && (budget.requiredGroup === undefined || budget.requiredGroup === width);
     case "no_ticket_limit": return true;
   }
 }
 
 /** 'complete' still describes the schema check. 'fits' additionally
- * requires sufficient unspent issuer tickets at that instant. No claim
+ * requires sufficient unspent issuer tickets and a configured route for
+ * any mandatory group at that instant. No claim
  * of input match, future issuance, authorization, delivery or retry safety. */
 export const McpReadBudgetCheck = z.strictObject({
   readCheck: z.literal(MCP_BUDGET_CHECK_VERSION), complete: z.boolean(), fits: z.boolean(),
+  // Public gateway only, after every required name has been listed.
+  groupUnavailable: z.literal(true).optional(),
   budget: McpReadBudget, reads: z.array(prepared).min(1).max(MCP_READ_CHECK_LIMIT),
 }).refine(consistent).refine(result => {
   const listed = result.reads.filter(r => r.state === "listed");
   if (listed.length !== new Set(listed.map(r => r.ifReadMatches)).size) return false;
   const budget = result.budget;
+  if (result.groupUnavailable && (!result.complete || budget.mode !== "per_tool" ||
+      typeof budget.requiredGroup !== "number")) return false;
   if (budget.mode === "shared" && budget.available > listed.length) return false;
   if (budget.mode === "per_tool") {
     const visible = listed.map(r => r.name);
+    if (budget.requiredGroup !== undefined &&
+        (budget.requiredGroup === "incomplete" ? visible.length >= MCP_READ_GROUP_LIMIT : budget.requiredGroup !== visible.length)) return false;
     let last = -1;
     for (const name of budget.spent) {
       const index = visible.indexOf(name);
@@ -144,6 +160,6 @@ export const McpReadBudgetCheck = z.strictObject({
       last = index;
     }
   }
-  return result.fits === (result.complete && mcpReadBudgetFits(budget, result.reads.length));
+  return result.fits === (result.complete && !result.groupUnavailable && mcpReadBudgetFits(budget, result.reads.length));
 });
 export type McpReadBudgetCheck = z.infer<typeof McpReadBudgetCheck>;

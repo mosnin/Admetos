@@ -2,7 +2,7 @@ import { MCP_READ_GRANT_MAX, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_LIMIT,
   MCP_FIXED_INPUT_BYTES, MCP_FIXED_INPUT_TOOLS } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX } from "./access-keys.js";
 import { READ_KEY_MINUTES, type FixedReadChoices, type FixedReadReview } from "./mcp-fixed-read.js";
-import { readListField, readOptions } from "./mcp-read-fields.js";
+import { readListField, readOptions, togetherChoice, togetherNotice } from "./mcp-read-fields.js";
 import { esc, hidden, page } from "./pages.js";
 import { button, callout, emptyState, input, panel, select, stateWord, view } from "./ui.js";
 
@@ -59,6 +59,7 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
           <span class="ui-row-meta">Use each read at most once. Leave the shared limit blank and provide exact arguments for every tool below. Up to ${MCP_FIXED_INPUT_TOOLS} tools.</span></span>
         </label>
         <p>Leave both settings empty for no count limit.</p>`}
+        ${togetherChoice(!e.keyTickets)}
       </div>
       <p class="ui-pad">Select up to ${e.keyTickets ? MCP_FIXED_INPUT_TOOLS : MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
       ${choices || emptyState("No eligible reads on this page. Review workspace client rules, personal limits and app access.")}
@@ -96,6 +97,7 @@ export function readKeyReviewPage(r: FixedReadReview) {
         <p>Expires · <strong>${utc(r.expiresAt)}</strong></p>
         <p>The lifetime starts at preview. Earlier workspace, team or personal limits shorten the key’s lifetime.</p>
         <p>Lifetime read grants · <strong>${r.readGrantLimit ?? "No count limit"}</strong></p>
+        ${r.issueTogether ? callout(togetherNotice, "warn") : ""}
         ${r.oncePerTool ? callout("One ticket per selected tool. Each tool can use only its own ticket. A failed read can spend it. Do not retry without checking the audit.") : ""}
         ${r.readGrantLimit ? "<p>Each approved tool read consumes one grant before delivery. A group can use several and may finish only in part. Failures consume any grants already issued. The count does not limit rows or bytes.</p>" : ""}
         ${stateWord("Graph off", "neutral")}
@@ -113,10 +115,11 @@ export function readKeyReviewPage(r: FixedReadReview) {
         ${hidden("name", r.name)}${hidden("org", r.slug)}${hidden("minutes", String(r.minutes))}
         ${r.oncePerTool ? hidden("oncePerTool", "yes") : r.readGrantLimit ? hidden("readGrantLimit", String(r.readGrantLimit)) : ""}
         ${r.inputReview ? hidden("inputReview", r.inputReview) : ""}
+        ${r.issueTogether ? hidden("issueTogether", "yes") : ""}
         ${hidden("readList", r.readList)}${hidden("id", r.id)}${hidden("start", String(r.start))}${hidden("stamp", r.stamp)}
         <div class="ui-pad"><label class="ui-choice ui-consent rounded-control" data-control>
           <input type="checkbox" required name="confirm" value="yes"><span class="ui-row-main">
-          <span class="ui-row-title">I reviewed these reads${r.inputReview ? ", their exact arguments" : ""} and the expiry${r.oncePerTool ? " and accept one ticket per tool" : r.readGrantLimit ? " and accept the grant limit" : ""}</span>
+          <span class="ui-row-title">I reviewed these reads${r.inputReview ? ", their exact arguments" : ""} and the expiry${r.issueTogether ? " and require all tickets together" : r.oncePerTool ? " and accept one ticket per tool" : r.readGrantLimit ? " and accept the grant limit" : ""}</span>
           <span class="ui-row-meta">Anyone with the key can attempt these reads. Store it in the host’s secret manager.</span></span></label></div>
         <div class="ui-foot">${button("Create fixed read key", 'name="intent" value="issue" data-primary')}
           <a class="ui-btn rounded-control" href="${esc(path + "?org=" + encodeURIComponent(r.slug))}">Start over</a></div>

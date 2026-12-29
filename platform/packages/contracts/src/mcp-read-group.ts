@@ -4,9 +4,9 @@ import { MCP_NATIVE_OPERATION_KEY } from "./mcp.js";
 import { canonicalMcpReadName, McpReadGuard } from "./mcp-read-check.js";
 import { ReceiptId, TaintLabel } from "./policy.js";
 
-/** One admission wave, matching the maximum simultaneous independent
- * reads in the SDK. Each member requires its own previous observation. */
-export const MCP_READ_GROUP_LIMIT = 3;
+import { MCP_READ_GROUP_LIMIT } from "./mcp-read-issuance.js";
+export { MCP_READ_GROUP_LIMIT, isMcpReadGroupWidth } from "./mcp-read-issuance.js";
+
 export const MCP_READ_GROUP_VERSION = 1;
 /** A host that consumes structuredContent can ask for status-only text. */
 export const MCP_READ_GROUP_SUMMARY_META = "com.admetos/read-group-summary";

@@ -27,3 +27,15 @@ export function readListField() {
         placeholder="admetos.read-list/v1 person&#10;drive_list_files drive:read"></textarea></span></div>
       </details>`;
 }
+
+export const togetherNotice = "All tickets must be issued in one request. Accounts refuses a request for only part of the group. A product can still fail after every ticket is spent.";
+
+export function togetherChoice(needsPerTool = false) {
+  return `<label class="ui-choice rounded-control" data-control>
+    <input type="checkbox" name="issueTogether" value="yes">
+    <span class="ui-row-main"><span class="ui-row-title">Require all tickets in one request</span>
+    <span class="ui-row-meta">Choose two or three reads${needsPerTool ? " and one ticket per selected tool" : ""}.
+      Check that your host and gateway support issuing the full group together. Otherwise no read can run.
+      Results can still be partial.</span></span>
+  </label>`;
+}

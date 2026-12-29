@@ -35,8 +35,8 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
        admetos-conformance --check-mcp-mandate-history <file> --expect <capture-digest>
-       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file> [--once-per-tool]|--allow-grouped]]]
-       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target task --inputs <file>
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file> [--once-per-tool [--issue-together]]|--allow-grouped]]]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target task --inputs <file> [--issue-together]
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target agent --agent-rule <inherit|selected|fixed|once>
        admetos-conformance --check-mcp-agent <agent-receipt> --expect <audit-digest> --workspace <workspace-receipt> --expect-workspace <audit-digest> --rule <general|selected|fixed|once|off> [--read-list <file>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
@@ -56,6 +56,8 @@ its independent SHA-256 fingerprint. A missing reply blocks a pass.
 With --read-list it checks the kind, graph off, exact names and scope union
 per app. Only key lists require --grants. Use none to require no ceiling.
 Specify both the grant count and --inputs before --once-per-tool.
+Append --issue-together for a key with one ticket per tool or an OAuth
+task whose complete pair or triple must be issued in one request.
 Key lists require an exact read commitment unless --allow-grouped permits
 an older or editable key. Use --inputs with the original private JSON
 when verifying a key restricted to exact arguments. For an agent list,
@@ -204,7 +206,9 @@ async function mandateHistory(args: string[], io: CliIo) {
   }
 }
 
-async function singleReceipt(args: string[], io: CliIo) {
+async function singleReceipt(raw: string[], io: CliIo) {
+  const together = raw.at(-1) === "--issue-together";
+  const args = together ? raw.slice(0, -1) : raw;
   const target = args[7];
   const agentRule = target === "agent" && args.length === 10 && args[8] === "--agent-rule"
     ? args[9] === "inherit" ? "inherit" : McpAgentRequirement.safeParse(args[9]).data : undefined;
@@ -214,7 +218,8 @@ async function singleReceipt(args: string[], io: CliIo) {
   const inputs = (args.length === 12 || once) && args[10] === "--inputs";
   const match = args.length === 8 || args.length === 10 || grouped || inputs;
   const limit = args[9] === "none" ? null : Number(args[9]);
-  if ((!match && args.length !== 4) || args[2] !== "--expect" ||
+  if ((together && !(task || (target === "key" && inputs && once))) ||
+      (!match && args.length !== 4) || args[2] !== "--expect" ||
       args.some((s, i) => i % 2 === 1 && (!s || s.startsWith("-"))) ||
       (match && (args[4] !== "--read-list" || args[6] !== "--target" ||
         (target === "key"
@@ -230,6 +235,7 @@ async function singleReceipt(args: string[], io: CliIo) {
         .decode(await localBytes(args[i]!, n, true));
       const result = await verifyMcpOAuthTicketReceipt(input, {
         readList: await read(5, MCP_READ_LIST_BYTES), readInputs: await read(9, MCP_FIXED_INPUT_BYTES),
+        ...(together && { issueTogether: true }),
       });
       io.out(JSON.stringify(result, null, 2));
       return result.ok ? 0 : 1;
@@ -241,7 +247,7 @@ async function singleReceipt(args: string[], io: CliIo) {
       const readInputs = inputs ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
         .decode(await localBytes(args[11]!, MCP_FIXED_INPUT_BYTES, true)) : undefined;
       selection = target === "key"
-        ? { target, readList, readGrantLimit: limit, ...(once && { oncePerTool: true }), ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
+        ? { target, readList, readGrantLimit: limit, ...(once && { oncePerTool: true }), ...(together && { issueTogether: true }), ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
         : target === "agent" ? { target, readList, ...(agentRule && { agentRule }) } : { target, readList };
     }
     const result = await verifyMcpReceipt(input, selection);

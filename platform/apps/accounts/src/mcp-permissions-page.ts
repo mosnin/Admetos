@@ -5,6 +5,7 @@ import { limitsUrl } from "./mcp-effective-page.js";
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
 import { approvalLabel } from "./mcp-approval-labels.js";
 import { mcpInputRuleCount, mcpReadInputNames } from "@admetos/contracts";
+import { togetherNotice } from "./mcp-read-fields.js";
 import { inputsUrl } from "./mcp-inputs-page.js";
 import { safetyName, safetyUrl } from "./mcp-safety-page.js";
 import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
@@ -40,6 +41,7 @@ function taskReview(e: PermissionEditor) {
   return `<div id="oauth-tickets" class="ui-sec">
     <h3>OAuth task · One ticket per selected tool</h3>
     <p>${usage.used} of ${usage.limit} tickets issued · Ends ${utc(expiresAt)}</p>
+    ${e.task.issueTogether ? callout(togetherNotice, "warn") : ""}
     <ul class="ui-list">${ticketList(names, usage.spent)}</ul>
     <p>At page load. All sign-ins and refreshes share these tickets. Issued tickets can be spent even if delivery fails. An unused ticket still needs the exact arguments and current access.</p>
     <p>Edits here can narrow the task. Its original tools, arguments and deadline stay fixed. Disconnect the client before starting a new task.</p>
@@ -280,6 +282,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         (e.selected.boundary.mode === "custom" && e.selected.boundary.fixedReadInputs ?
           callout("Only the reviewed arguments can be used. Accounts stores fingerprints. Keep your original selection for private verification.") : "") +
         (e.option.grantUsage ? callout(`${e.option.grantUsage.used} of ${e.option.grantUsage.limit} lifetime read grants used. A grant counts even if delivery fails.`) : "") +
+        (selection.mode === "custom" && selection.fixedReadInputs?.issueTogether ? callout(togetherNotice, "warn") : "") +
         (tickets ? `<div class="ui-pad"><h3>One ticket per selected tool</h3>
           <p>At page load. Issued tickets may have been spent without delivery. An unused ticket still needs current access.</p>
           <ul class="ui-list">${tickets}</ul></div>` : "") +

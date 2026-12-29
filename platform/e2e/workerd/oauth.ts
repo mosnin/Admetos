@@ -9,7 +9,7 @@ import type { start } from "./stack.mjs";
 /** Test-only human review through the same script-free choices. */
 export async function approveReadFields(
   fields: URLSearchParams, firstReads: string, submit: (fields: URLSearchParams) => Promise<Response>,
-  inputs?: string, proofs = true,
+  inputs?: string, proofs = true, issueTogether?: true,
 ) {
   fields.set("readList", firstReads);
   fields.set("minutes", "15");
@@ -18,6 +18,7 @@ export async function approveReadFields(
   if (inputs) {
     fields.set("oncePerTool", "yes");
     fields.set("readInputs", inputs);
+    if (issueTogether) fields.set("issueTogether", "yes");
   }
   const preview = await submit(fields);
   expect(preview.status).toBe(200);
@@ -29,6 +30,7 @@ export async function approveReadFields(
   const form = page.split('aria-label="Confirm read access">')[1]!.split("</form>")[0]!;
   if (inputs) {
     expect(page).toContain("One ticket per selected tool");
+    expect(page.includes('name="issueTogether" value="yes"')).toBe(!!issueTogether);
     fields.delete("readInputs");
   }
   for (const key of ["start", "readReview", ...(inputs ? ["inputReview"] : [])]) {
@@ -45,7 +47,7 @@ export async function approveReadFields(
  * follow an authorization code to a listener or return it to the test. */
 export async function oauthHost(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, slug: string, proofs?: GatewayProofs,
-  firstReads?: string, inputs?: string, permission = "drive:read",
+  firstReads?: string, inputs?: string, permission = "drive:read", issueTogether?: true,
 ) {
   const resource = MCP_ORIGIN + "/" + slug;
   const redirect = "http://127.0.0.1:6274/oauth/callback";
@@ -84,7 +86,7 @@ export async function oauthHost(
       code_challenge: challenge, code_challenge_method: "S256", state: "worker-check", prompt: "consent",
       ...(proofs ? { dpop_jkt: proofs.thumbprint } : {}),
     }).toString();
-    const callback = await approveScopes(stack, browser, url, redirect, scopes, !!proofs, firstReads, inputs);
+    const callback = await approveScopes(stack, browser, url, redirect, scopes, !!proofs, firstReads, inputs, issueTogether);
     return () => token({
       grant_type: "authorization_code", code: callback.searchParams.get("code")!, redirect_uri: redirect,
       code_verifier: verifier,
@@ -107,7 +109,7 @@ export async function oauthHost(
 
 async function approveScopes(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, url: URL, redirect: string,
-  scopes: readonly string[], proofs: boolean, firstReads?: string, inputs?: string,
+  scopes: readonly string[], proofs: boolean, firstReads?: string, inputs?: string, issueTogether?: true,
 ) {
   const form = "application/x-www-form-urlencoded";
   let current = url;
@@ -151,7 +153,7 @@ async function approveScopes(
     body: body.toString(),
   });
   if (firstReads) {
-    await approveReadFields(fields, firstReads, submit, inputs, proofs);
+    await approveReadFields(fields, firstReads, submit, inputs, proofs, issueTogether);
   } else {
     fields.set("accept", "true");
     for (const scope of scopes) fields.append("permission", scope);

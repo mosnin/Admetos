@@ -545,6 +545,7 @@ export async function exportFirstReads(db: Sql, userId: string) {
     const usage = task && consentTicketUsage(task.file.approval.tickets.inputs.hashes.length, row.usedSlots);
     result.push({
       organizationId: row.org, clientId: row.clientId, approvedAt: row.initialAt, boundary,
+      ...(task?.file.approval.tickets.inputs.issueTogether && { issueTogether: true }),
       ...(usage && { oncePerTool: true, readGrantLimit: usage.limit, readGrantsUsed: usage.used, spentReadTickets: usage.spent }),
       appliesToNewSignIns: row.mode === 1, digest: JSON.parse(row.initialReceipt).digest as string,
     });

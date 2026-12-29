@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isMcpReadGroupWidth } from "./mcp-read-issuance.js";
 import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-digest.js";
 import { federatedToolName, splitFederatedToolName } from "./mcp.js";
@@ -17,7 +18,9 @@ export const McpFixedReadInputs = z.strictObject({
   // The nth hash belongs to the nth lexical federated name on the key.
   // Only the chosen hash enters any product credential.
   hashes: z.array(Sha256Ref).min(1).max(MCP_FIXED_INPUT_TOOLS).refine(a => new Set(a).size === a.length),
-});
+  /** Require the entire exact set in one conditional issuer debit. */
+  issueTogether: z.literal(true).optional(),
+}).refine(value => !value.issueTogether || isMcpReadGroupWidth(value.hashes.length));
 export type McpFixedReadInputs = z.infer<typeof McpFixedReadInputs>;
 export const McpFixedReadProof = z.strictObject({
   v: z.literal(1), nonce: Nonce, app: Slug, digest: Sha256Ref,
@@ -110,13 +113,15 @@ export async function mcpFixedReadProof(nonce: string, app: string, name: string
   return { v: 1, nonce, app, digest };
 }
 
-export async function mcpFixedReadInputs(text: string, names: readonly string[], nonce: string): Promise<McpFixedReadInputs | undefined> {
+export async function mcpFixedReadInputs(text: string, names: readonly string[], nonce: string,
+  issueTogether?: true): Promise<McpFixedReadInputs | undefined> {
+  if (issueTogether !== undefined && (issueTogether !== true || !isMcpReadGroupWidth(names.length))) return;
   const inputs = parseMcpReadInputs(text, names);
   if (!inputs) return;
   const proofs = await Promise.all([...names].sort().map(n => {
     const { appId, tool } = splitFederatedToolName(n)!;
     return mcpFixedReadProof(nonce, appId, tool, inputs[n]);
   }));
-  const result = McpFixedReadInputs.safeParse({ v: 1, nonce, hashes: proofs.map(p => p?.digest) });
+  const result = McpFixedReadInputs.safeParse({ v: 1, nonce, hashes: proofs.map(p => p?.digest), ...(issueTogether && { issueTogether }) });
   return result.success ? result.data : undefined;
 }

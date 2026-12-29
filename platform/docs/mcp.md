@@ -13,6 +13,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
 | Check if a group of reads fits its remaining tickets | [User guide](specs/mcp-permissions.md#check-remaining-read-tickets) and [host API](../packages/sdk/README.md#check-read-tickets) |
+| Make two or three tickets usable only together | [Owner choices](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [safe rollout](runbooks/mcp.md#required-ticket-group-rollout) |
 | Run a larger ticketed plan | [Check the limits](specs/mcp-permissions.md#review-several-ticketed-groups) and [review a plan](../packages/sdk/README.md#review-a-ticketed-plan) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
@@ -262,6 +263,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1417–D1430](adr/0220-mcp-fixture-modules.md) | What does a complete local workspace run prove? | [Trusted test setup](runbooks/mcp-owner-targets.md#trusted-test-modules) and [observations](testing/mcp-evidence.md#compiled-workspace) |
 | [D1431–D1448](adr/0221-mcp-service-package.md) | How can one product package a private Worker for admission? | [Scoped handoff](runbooks/mcp-service-package.md) and [verification](testing/mcp-evidence.md#private-service-packaging) |
 | [D1449–D1463](adr/0222-mcp-ticket-plans.md) | How can a host require every ticket in each group of a larger read plan? | [Inspection](specs/mcp-gateway.md#check-tickets-across-a-plan) and [verification](testing/mcp-evidence.md#ticketed-read-plans) |
+| [D1464–D1484](adr/0223-mcp-issue-together.md) | How can an owner require one debit for all approved reads? | [Permissions](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [checks](testing/mcp-evidence.md#required-ticket-groups) |
 
 ## Limits that affect a rollout
 

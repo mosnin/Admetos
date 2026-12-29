@@ -38,10 +38,11 @@ export type GatewayTicketListReport = Observations & {
   plan: Omit<McpReadPlan, "groups"> & { groups: { reads: string[]; includeReadBudget: true }[] };
   requireAllTickets: true;
 } & (
-  | (Prepared & { ticketMode: "per_tool" | "shared"; ticketIssue?: never })
+  | (Prepared & { ticketMode: "per_tool" | "shared"; requiredGroup?: 2 | 3; ticketIssue?: never })
   | (Stopped & {
       ticketMode?: never;
-      ticketIssue: "checks" | "unmetered" | "spent" | "insufficient" | "shared_split" | "mode_changed";
+      ticketIssue: "checks" | "unmetered" | "spent" | "insufficient" | "shared_split" | "mode_changed"
+        | "group_incomplete" | "group_unavailable";
     })
 );
 
@@ -91,6 +92,7 @@ export async function inspectReadList({ list, principal, signal }: Input,
     plan: { ...plan, groups: plan.groups.map(({ reads }) => ({ reads, includeReadBudget: true as const })) },
   } : undefined;
   let ticketMode: GatewayTicketListReport["ticketMode"];
+  let requiredGroup: 2 | 3 | undefined;
   const expected = new Map(parsed.rows.map(row => [row.name, row.scopes]));
   const observations = new Map<string, Observation>();
   for (const [group, { reads }] of plan.groups.entries()) {
@@ -139,6 +141,11 @@ export async function inspectReadList({ list, principal, signal }: Input,
     const { mode } = checked.budget;
     if (ticketMode && mode !== ticketMode) return stop("mode_changed");
     if (mode === "no_ticket_limit") return stop("unmetered");
+    if (checked.budget.mode === "per_tool" && checked.budget.requiredGroup !== undefined) {
+      if (checked.budget.requiredGroup !== reads.length) return stop("group_incomplete");
+      if (checked.groupUnavailable) return stop("group_unavailable");
+      requiredGroup = checked.budget.requiredGroup;
+    }
     if (!checked.fits) return stop(mode === "shared" ? "insufficient" : "spent");
     // Multiple saturated projections can all describe the same shared
     // tickets. Only per-tool checks compose over disjoint canonical names.
@@ -150,7 +157,7 @@ export async function inspectReadList({ list, principal, signal }: Input,
   let report: Report;
   if (tickets) {
     if (!ticketMode) throw new Error("Missing ticket budget");
-    report = freezeReview({ ...result, ...tickets, ticketMode });
+    report = freezeReview({ ...result, ...tickets, ticketMode, ...(requiredGroup && { requiredGroup }) });
   } else {
     report = freezeReview({ ...result, plan });
   }

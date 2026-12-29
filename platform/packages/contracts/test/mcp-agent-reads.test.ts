@@ -61,6 +61,18 @@ it("pins lexical tool positions and maps exact argument approvals by full federa
   }
 });
 
+it("commits the group requirement to the signed agent run without changing a product slot", async () => {
+  const required = { ...inputs, issueTogether: true as const };
+  expect(await bindMcpAgentReads(text, apps, required)).toBeUndefined();
+  const before = (await bindMcpAgentReads(text, apps, inputs, true))!;
+  const after = (await bindMcpAgentReads(text, apps, required, true))!;
+  expect(after.apps).toEqual(before.apps);
+  expect(after.inputs).toEqual(required);
+  expect(after.digest).toEqual(await mcpAgentReadDigest(text, after));
+  expect(after.digest).not.toEqual(before.digest);
+  expect(McpAgentReadGrant.safeParse({ ...after, oncePerTool: undefined }).success).toBe(false);
+});
+
 it("never supplies missing enrollment, changes caller type or grants a sibling read", async () => {
   const required: McpBoundary = { version: 1, mode: "inherit", requireSelection: true };
   const one = access(custom(["b", "b2"]), required);

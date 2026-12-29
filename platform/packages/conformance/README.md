@@ -614,6 +614,19 @@ The `admetos.oauth-tickets/v1` file commits to the original consent. This check 
 
 `admetos.oauth-ticket-check/v1` returns aggregate app and tool counts and the verified constraints. A mismatch returns a problem code. CLI exit codes are 0 for match, 1 for failed verification and 2 for usage or input file errors. A pass establishes no current authority, balance or delivery. Compare the actor, destination, workspace, deadlines and deployment separately.
 
+## Verify a required ticket group
+
+To require that all tickets for a reviewed pair or triple be issued together, append `--issue-together`. Check the correct account and workspace, original exact inputs and fixed list against an independently obtained audit fingerprint. For a key, supply the matching number of grants and `--once-per-tool`. A one-time OAuth task already uses one ticket per tool.
+
+```sh
+admetos-conformance --check-mcp-receipt key.json --expect "$KEY_AUDIT_DIGEST" \
+  --read-list reads.txt --target key --grants 2 --inputs arguments.json --once-per-tool --issue-together
+admetos-conformance --check-mcp-receipt task.json --expect "$TASK_AUDIT_DIGEST" \
+  --read-list reads.txt --target task --inputs arguments.json --issue-together
+```
+
+Pass `issueTogether: true` to `verifyMcpReceipt` or `verifyMcpOAuthTicketReceipt` with the same expectations in TypeScript. Exact checks reject a difference in either direction with `different_group`. Fingerprint-only checks do not test an intended group. The checker cannot reserve tickets, verify current access or prove delivery. `--allow-grouped` addresses a separate read-list comparison and cannot assert this condition.
+
 ## Compare private permission receipts
 
 With [independent approvals](../../docs/specs/mcp-permissions.md#independent-approvals), inspect `changeApproval.changes` for ordinary writes and `changeApproval.irreversible` for higher risk. Each pair counts people including the required admins. A missing pair adds no minimum. The CLI includes a reduction on any axis in `underlying.relaxesSafety`, even under a pause. `--no-expansion` fails in that case. A receipt cannot confirm that any vote occurred.

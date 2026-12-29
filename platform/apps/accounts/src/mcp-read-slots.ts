@@ -1,7 +1,7 @@
 import { sql } from "kysely";
 import { generateRandomString } from "better-auth/crypto";
 import {
-  MCP_FIXED_INPUT_TOOLS, MCP_READ_GROUP_LIMIT, MCP_GATEWAY_APP,
+  isMcpReadGroupWidth, MCP_FIXED_INPUT_TOOLS, MCP_READ_GROUP_LIMIT, MCP_GATEWAY_APP,
   type McpFixedReadInputs, type McpFixedReadProof, type OrgClaim,
 } from "@admetos/contracts";
 import { INSTALLATION_STATUS } from "./installations.js";
@@ -58,11 +58,17 @@ export function readSlots(
     if (selected.has(slot)) return [];
     selected.add(slot);
     return [{ id: "aud_" + generateRandomString(24, "a-z", "A-Z", "0-9"), slot, position, app,
-      detail: { via: MCP_GATEWAY_APP, purpose: "call", tool, scopes } }];
+      detail: { via: MCP_GATEWAY_APP, purpose: "call", tool, scopes,
+        ...(inputs.issueTogether && { issueTogether: true }) } }];
   });
   // Refusing even one cell must never turn a whole-group request into
   // an ordinary reservation of a smaller set.
   if (requireAll && reads.length !== cells.length) reads.length = 0;
+  // A holder can bind the debit shape at issuance. Claims and approvals
+  // fix the slot table. Every submitted cell must map to a different
+  // slot, so equal cardinality proves coverage without trusting order.
+  if (inputs.issueTogether && (requireAll !== true || !isMcpReadGroupWidth(reads.length) ||
+      reads.length !== inputs.hashes.length)) reads.length = 0;
   const mask = requireAll ? reads.reduce((n, r) => n | (1 << r.slot), 0) : 0;
   const checks = reads.length ? readProductChecks(org, current, reads.map(r => r.app)) : [];
   return { reads, mask, checks, accepted(rows: readonly { id: string; slot: number }[]) {

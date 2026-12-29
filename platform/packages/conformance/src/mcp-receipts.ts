@@ -72,6 +72,7 @@ function counts(b: McpBoundary, kind: z.output<typeof Receipt>["target"][0]) {
     selectedScopes: apps.reduce((n, a) => n + a.scopes.length, 0),
     ...(b.mode === "custom" && b.readGrantLimit !== undefined ? { readGrantLimit: b.readGrantLimit } : {}),
     ...(b.mode === "custom" && b.oncePerTool ? { oncePerTool: true as const } : {}),
+    ...(b.mode === "custom" && b.fixedReadInputs?.issueTogether && { issueTogether: true as const }),
     savedReviews: b.clients?.approved.length ?? 0,
     ...(b.clients?.requireOAuthTickets && { requireOAuthTickets: true as const }),
     ...(b.clients?.requireKeyTickets && { requireKeyTickets: true as const }),
@@ -82,7 +83,8 @@ const readList = z.string().min(1).max(MCP_READ_LIST_BYTES);
 const Expectation = z.discriminatedUnion("target", [
   z.strictObject({ target: z.literal("key"), readList, readGrantLimit: z.int().positive().max(MCP_READ_GRANT_MAX).nullable(),
     readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES).optional(),
-    oncePerTool: z.literal(true).optional(), allowGrouped: z.literal(true).optional() })
+    oncePerTool: z.literal(true).optional(), issueTogether: z.literal(true).optional(), allowGrouped: z.literal(true).optional() })
+    .refine(e => !e.issueTogether || e.oncePerTool === true)
     .refine(e => (!e.allowGrouped || !e.readInputs) && (!e.oncePerTool || (!!e.readInputs && !!e.readGrantLimit))),
   z.strictObject({ target: z.literal("client"), readList }),
   z.strictObject({ target: z.literal("agent"), readList, agentRule: McpAgentRequirement.or(z.literal("inherit")).optional() }),
@@ -106,7 +108,9 @@ function sameSelection(list: McpReadList, b: McpOAuthTicketReceipt["approval"]["
   });
 }
 
-const OAuthExpectation = z.strictObject({ readList, readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES) });
+const OAuthExpectation = z.strictObject({
+  readList, readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES), issueTogether: z.literal(true).optional(),
+});
 export type McpOAuthTicketExpectation = z.infer<typeof OAuthExpectation>;
 
 /** The independent reference authenticates the original task. The two
@@ -123,15 +127,17 @@ export async function verifyMcpOAuthTicketReceipt(input: McpReceiptFile, expecte
     if (!list || list.principal !== "person") return { ok: false, problem: "invalid_expectation" } as const;
     const { boundary, tickets } = file.approval;
     if (!sameSelection(list, boundary)) return { ok: false, problem: "different_selection" } as const;
+    if (intent.issueTogether !== tickets.inputs.issueTogether) return { ok: false, problem: "different_group" } as const;
     const nonce = tickets.inputs.nonce;
     const digest = await mcpOAuthReadListDigest(file.organizationId, file.target[1], file.target[2], nonce, list);
     if (digest !== tickets.readListDigest) return { ok: false, problem: "different_assignment" } as const;
-    const table = await mcpFixedReadInputs(intent.readInputs, list.rows.map(row => row.name), nonce);
+    const table = await mcpFixedReadInputs(intent.readInputs, list.rows.map(row => row.name), nonce, intent.issueTogether);
     if (!table) return { ok: false, problem: "invalid_expectation" } as const;
     if (canonicalJson(table) !== canonicalJson(tickets.inputs)) return { ok: false, problem: "different_inputs" } as const;
     return {
       ok: true, format: "admetos.oauth-ticket-check/v1", kind: "task", checked: "audit_and_exact_reads",
       apps: boundary.apps.length, tools: list.rows.length, oncePerTool: true, hasSelectionDeadline: true,
+      ...(intent.issueTogether && { issueTogether: true as const }),
     } as const;
   } catch { return { ok: false, problem: "invalid_expectation" } as const; }
 }
@@ -146,6 +152,7 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
   if (b.mode !== "custom" || b.graph) return "different_selection";
   if (expected.target === "key" && (b.readGrantLimit ?? null) !== expected.readGrantLimit) return "different_limit";
   if (expected.target === "key" && b.oncePerTool !== expected.oncePerTool) return "different_allocation";
+  if (expected.target === "key" && b.fixedReadInputs?.issueTogether !== expected.issueTogether) return "different_group";
   if (!sameSelection(list, b)) return "different_selection";
   if (expected.target === "key" && file.target[0] === "key") {
     if (b.fixedReadListDigest === undefined) {
@@ -155,7 +162,7 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
     }
     if (b.fixedReadInputs) {
       if (!expected.readInputs) return "missing_inputs";
-      const table = await mcpFixedReadInputs(expected.readInputs, list.rows.map(row => row.name), b.fixedReadInputs.nonce);
+      const table = await mcpFixedReadInputs(expected.readInputs, list.rows.map(row => row.name), b.fixedReadInputs.nonce, expected.issueTogether);
       if (!table) return "invalid_expectation";
       if (canonicalJson(table) !== canonicalJson(b.fixedReadInputs)) return "different_inputs";
     } else if (expected.readInputs) return "different_inputs";

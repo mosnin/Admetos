@@ -142,6 +142,8 @@ export async function connectionLimits(
     org: { slug, name: context.org.name }, target: value, label, kind: via.kind, summaries,
     fixedRead: context.directory.option.fixedRead === true,
     grantUsage: live.ticketUsage ?? context.directory.option.grantUsage,
+    issueTogether: via.kind === "key" ? connection.mode === "custom" && !!connection.fixedReadInputs?.issueTogether
+      : via.kind === "oauth" && !!limits.oauthApproval?.tickets.inputs.issueTogether,
     firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
     keyEnd, keySelection, missingSelection, clientBlocked, missingTickets, agentReads, needsGovern, expired, now, safety: access.safety,
     requireChangeReview: access.requireChangeReview,

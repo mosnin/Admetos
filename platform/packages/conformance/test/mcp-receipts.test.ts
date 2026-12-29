@@ -177,12 +177,18 @@ const hashes = Object.entries(inputs).map(([name, args]) => {
 const exactRule = { ...committed, fixedReadInputs: { v: 1, nonce, hashes } };
 const constrained = keyReceipt(exactRule);
 const allocated = keyReceipt({ ...exactRule, oncePerTool: true });
+const together = keyReceipt({ ...exactRule, oncePerTool: true,
+  fixedReadInputs: { ...exactRule.fixedReadInputs, issueTogether: true } });
 
 it("distinguishes independent tickets from an equally sized shared allowance", async () => {
   const exact = { target: "key" as const, readGrantLimit: 3, readList: intended, readInputs: JSON.stringify(inputs) };
   const wanted = { ...exact, oncePerTool: true as const };
   expect(await verifyMcpReceipt(allocated)).toMatchObject({ ok: true, oncePerTool: true, readGrantLimit: 3 });
   expect(await verifyMcpReceipt(allocated, wanted)).toMatchObject({ ok: true, oncePerTool: true, checked: "audit_and_exact_reads" });
+  expect(await verifyMcpReceipt(together, { ...wanted, issueTogether: true })).toMatchObject({ ok: true, issueTogether: true });
+  expect(await verifyMcpReceipt(together, wanted)).toEqual({ ok: false, problem: "different_group" });
+  expect(await verifyMcpReceipt(allocated, { ...wanted, issueTogether: true })).toEqual({ ok: false, problem: "different_group" });
+  expect(await verifyMcpReceipt(together, { ...exact, issueTogether: true })).toEqual({ ok: false, problem: "invalid_expectation" });
   expect(await verifyMcpReceipt(allocated, exact)).toEqual({ ok: false, problem: "different_allocation" });
   expect(await verifyMcpReceipt(constrained, wanted)).toEqual({ ok: false, problem: "different_allocation" });
   for (const patch of [{ allowGrouped: true }, { readInputs: undefined }, { readGrantLimit: null }, { oncePerTool: false }]) {
@@ -337,7 +343,13 @@ it("checks one regular local receipt with optional explicit list intent and no n
     expect(await run(once, path, allocated.expected)).toMatchObject({ exit: 0, text: expect.stringContaining('"oncePerTool": true') });
     expect(await run(precise, path, allocated.expected)).toMatchObject({ exit: 1, text: expect.stringContaining("different_allocation") });
     for (const args of [[...extra, "3", "--once-per-tool"], [...extra, "none", "--inputs", local, "--once-per-tool"],
+      [...precise, "--issue-together"], [...once, "--issue-together", "--issue-together"],
       [...once, "--once-per-tool"]]) expect((await run(args, path, allocated.expected)).exit).toBe(2);
+    const required = [...once, "--issue-together"];
+    expect(await run(required, path, allocated.expected)).toMatchObject({ exit: 1, text: expect.stringContaining("different_group") });
+    await writeFile(path, together.bytes);
+    expect(await run(required, path, together.expected)).toMatchObject({ exit: 0, text: expect.stringContaining('"issueTogether": true') });
+    expect(await run(once, path, together.expected)).toMatchObject({ exit: 1, text: expect.stringContaining("different_group") });
     await writeFile(path, constrained.bytes);
     expect((await run([...precise, "--allow-grouped"], path, constrained.expected)).exit).toBe(2);
     expect((await run([...extra, "3"], path, constrained.expected)).exit).toBe(1);
@@ -711,6 +723,17 @@ it("checks one-time OAuth receipts through the bounded offline CLI and refuses k
     expect(await run(...target, "task")).toBe(2);
     expect(await run(...target, "task", "--grants", "3", "--inputs", args, "--once-per-tool")).toBe(2);
     expect(await run(...target, "task", "--inputs", args)).toBe(0);
+    expect(await run(...target, "task", "--inputs", args, "--issue-together")).toBe(1);
+    const grouped = structuredClone(taskReceipt);
+    Object.assign(grouped.approval.tickets.inputs, { issueTogether: true });
+    const required = file(grouped);
+    await writeFile(path, required.bytes);
+    const selected = ["--check-mcp-receipt", path, "--expect", required.expected,
+      "--read-list", list, "--target", "task", "--inputs", args];
+    expect(await run(...selected)).toBe(1);
+    expect(await run(...selected, "--issue-together")).toBe(0);
+    expect(await run(...selected, "--issue-together", "--issue-together")).toBe(2);
+    await writeFile(path, task.bytes);
     await writeFile(args, taskIntent.readInputs.replace("private-id", "other"));
     expect(await run(...target, "task", "--inputs", args)).toBe(1);
     await writeFile(args, " ".repeat(8193));
