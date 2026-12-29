@@ -54,3 +54,16 @@ export function NewFileAudience({ result, workspace }: { result: Review; workspa
     </>
   );
 }
+
+export function Changes({ list, add }: { list: MoveAccess[]; add: boolean }) {
+  if (!list.length) return null;
+  return (
+    <div className="files-plan-audience">
+      <b>{add ? "Will inherit" : "Will leave"}</b>
+      {" · "}
+      {list
+        .map((a) => a.count + " × " + names[a.kind] + (a.kind === "memory" || a.kind === "shareLock" ? "" : " (" + a.role + ")"))
+        .join(", ")}
+    </div>
+  );
+}

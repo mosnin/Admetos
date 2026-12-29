@@ -3897,6 +3897,8 @@ interface PriorState {
   trashedVia: string | null;
 }
 interface PlanItem {
+  /** One session-bound destination receipt on the root of a folder copy. */
+  drop?: import("@admetos/contracts").DropApproval;
   review?: MoveSeal;
   file: string;
   /** The folder a move or a restore puts it in; null is the root. Unused by trash. */
@@ -4423,11 +4425,16 @@ async function treeOf(d: Drive, root: FolderRow, max: number, what: string): Pro
  * clean file, each made only while what it copies is as it was planned. Files the scan blocked or has not
  * finished are left out and counted. Bounded by DRIVE_COPY_MAX_ITEMS nodes, the folder itself included.
  */
-export async function planCopy(d: Drive, p: Principal, input: { folderId: string; into: { space?: DriveSpace; folderId: string | null } }): Promise<CopyPlan> {
+export async function planCopy(d: Drive, p: Principal, input: { folderId: string; into: { drop?: import("@admetos/contracts").DropApproval; space?: DriveSpace; folderId: string | null } }): Promise<CopyPlan> {
   const { folder } = await folderFor(d, p, input.folderId, VIEWER);
   copyable(p, folder);
   const place = await placeFor(d, p, input.into.space, input.into.folderId);
   copyStays(p, folder, place);
+  const drop = input.into.drop;
+  if (drop) {
+    if (drop.sources || drop.root !== place.folderId) throw new DriveError("invalid", "Review this folder destination");
+    await beginDrop(d,p,place,drop);
+  }
   const above = await ancestors(d, place.folderId);
   if (above.some((f) => f.id === folder.id)) throw new DriveError("invalid", "A folder cannot be copied into itself");
   const tree = await treeOf(d, folder, DRIVE_COPY_MAX_ITEMS, "A copy");
@@ -4442,7 +4449,7 @@ export async function planCopy(d: Drive, p: Principal, input: { folderId: string
     const top = row.id === folder.id;
     made.set(row.id, id);
     const beside = top && place.kind === folder.space_kind && place.ref === folder.space_ref && place.folderId === folder.parent_id;
-    items.push({ file: row.id, to: top ? place.folderId : made.get(row.parent_id!)!, state: { folderId: row.parent_id, revision: 0, trashed: false }, copy: { id, kind: "folder", name: copyName(row.name, beside), space } });
+    items.push({ ...(top && drop ? {drop}:{}), file: row.id, to: top ? place.folderId : made.get(row.parent_id!)!, state: { folderId: row.parent_id, revision: 0, trashed: false }, copy: { id, kind: "folder", name: copyName(row.name, beside), space } });
   }
   let left = 0;
   for (const f of tree.files) {
@@ -4472,6 +4479,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       .bind(row.id, n, source, what, reason, undo ? JSON.stringify(undo) : null, ...(guard?.args ?? []));
   const renew = () => d.db.prepare("UPDATE bulk_plan SET claimed_until = ? WHERE id = ? AND result IS NULL").bind(d.now() + BULK_LEASE_MS, row.id);
   // What lands in a folder this plan makes is taken back with that folder; only what lands elsewhere carries an undo.
+  const drop = items[0]?.drop;
   const making = new Set(items.flatMap((i) => (i.copy?.kind === "folder" ? [i.copy.id] : [])));
   const undoOf = (item: PlanItem, place: { folderId: string | null }): PlanItem | null =>
     item.to !== null && making.has(item.to) ? null : { file: item.copy!.id, to: place.folderId, state: { folderId: place.folderId, revision: 0, trashed: false }, ...(item.copy!.kind === "folder" ? { copyOf: row.id } : {}) };
@@ -4482,15 +4490,20 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       await enforce(d,p,p.orgId,item.file,["copy"]);
       const place = await placeFor(d, p, item.to === null ? spaceOf(c.space.kind, c.space.ref) : undefined, item.to);
       if (place.kind !== c.space.kind || place.ref !== c.space.ref) throw new DriveError("invalid", "moved");
+      // Recheck every child. A new grant on a partially copied branch
+      // must not make the remaining contents visible to new readers.
+      const access = drop ? await beginDrop(d,p,place,drop) : undefined;
+      const guards = access?.guards ?? [];
       const made: Guard = { when: "EXISTS (SELECT 1 FROM file WHERE id = ?) OR EXISTS (SELECT 1 FROM folder WHERE id = ?)", args: [c.id, c.id] };
       if (c.kind === "folder") {
         const { folder } = await folderFor(d, p, item.file, VIEWER);
         copyable(p, folder);
         copyStays(p, folder, place);
         await d.db.batch([
+          ...guards,
           d.db
-            .prepare(`INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL) AND ${notDeletingSql}`)
-            .bind(c.id, p.orgId, place.kind, place.ref, place.folderId, c.name, actor.type, actor.id, d.now(), folder.id, p.orgId),
+            .prepare(`INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at, drop_batch) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM folder WHERE id = ? AND trashed_at IS NULL) AND ${notDeletingSql}`)
+            .bind(c.id, p.orgId, place.kind, place.ref, place.folderId, c.name, actor.type, actor.id, d.now(), access?.batch ?? null, folder.id, p.orgId),
           eventStmt(d, p.orgId, DRIVE_EVENT_TYPES.folderCreated, driveUrn("folder", c.id), { org: p.orgId, folderId: c.id, space: place.kind, by: evActor(actor) }, made),
           auditStmt(d, p.orgId, actor, "folder.copied", c.id, { from: folder.id, plan: row.id }, made),
           outcome(n, item.file, "applied", null, undoOf(item, place), made),
@@ -4505,6 +4518,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       if (file.revision !== item.state.revision) throw new DriveError("conflict", "changed");
       const versionId = newId("ver");
       await d.db.batch([
+        ...guards,
         ...copyStmts(d, { ...file, revision: item.state.revision }, { id: c.id, versionId, kind: place.kind, ref: place.ref, folderId: place.folderId, name: c.name }, actor),
         outcome(n, item.file, "applied", null, undoOf(item, place), made),
         outcome(n, item.file, "skipped", "changed", null),
@@ -4512,6 +4526,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
       ]).catch(e=>{throw budgetError(e)});
       if (await fileRow(d, c.id)) await indexSaved(d, c.id,versionId);
     } catch (err) {
+      if (String(err).includes("upload_target_unavailable")) err = new DriveError("conflict", "changed");
       if (!(err instanceof DriveError)) throw err;
       await d.db.batch([outcome(n, item.file, "skipped", err.message === "changed" || err.message === "moved" ? "changed" : err.code, null), renew()]);
     }

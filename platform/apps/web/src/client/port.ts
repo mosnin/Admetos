@@ -162,7 +162,7 @@ export interface AdmetosClient {
   /** Copy a file; answers the copy, which trashing takes back. */
   driveCopy(id: string, to: DrivePlace,versionId?:string,drop?:import("@admetos/contracts").DropApproval): Promise<{ id: string }>;
   /** A folder's copy is planned first and made only as planned. */
-  drivePlanCopy(id: string, to: DrivePlace): Promise<DriveCopyPlan>;
+  drivePlanCopy(id: string, to: DrivePlace, drop?: import("@admetos/contracts").DropApproval): Promise<DriveCopyPlan>;
   driveApplyPlan(plan: { plan: string; digest: string; count: number }): Promise<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>;
   driveVersionAction(id:string, versionId:string, action:import("@admetos/contracts").VersionAction):Promise<void>;
   driveRestoreVersion(fileId: string, versionId: string): Promise<void>;

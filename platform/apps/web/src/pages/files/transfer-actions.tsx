@@ -1,5 +1,8 @@
+import type { DropReplies, MoveReview } from "@admetos/contracts";
 import { personalAudience, workspaceAudience } from "../../lib/files-destination";
-import {allowed} from "./team-rights";
+import { ClientError } from "../../client/port";
+import { audienceCount, Changes, NewFileAudience } from "./save-audience";
+import { allowed } from "./team-rights";
 import { useEffect, useState } from "react";
 import type { DriveItem, DrivePlace, DriveCopyPlan } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
@@ -15,7 +18,8 @@ export type ClipboardItems = { items: DriveItem[]; cut: boolean };
 export type Delivery =
   | { kind: "share"; items: DriveItem[]; member?: string; role?: Role }
   | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string };
-type Review = { item: DriveItem; reason?: string; note?: string; plan?: DriveCopyPlan };
+type CopyReview = DropReplies["reviewDrop"];
+type Review = { item: DriveItem; reason?: string; note?: string; plan?: DriveCopyPlan; move?: MoveReview };
 type Outcome = { ok: boolean; text: string };
 const roles = { none: "No access", viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
 const score = { none: 0, viewer: 1, commenter: 2, editor: 3 };
@@ -27,14 +31,26 @@ export function canUseFileKeys(e: KeyboardEvent) {
     !e.altKey &&
     (e.metaKey || e.ctrlKey) &&
     !e.isComposing &&
-    !(target instanceof Element && target.closest("input:not([type=checkbox]),select,textarea,[contenteditable=true],[role=menu],dialog")) &&
+    !(
+      target instanceof Element && target.closest("input:not([type=checkbox]),select,textarea,[contenteditable=true],[role=menu],dialog")
+    ) &&
     !document.querySelector("dialog[open],[role=menu]") &&
     !window.getSelection()?.toString()
   );
 }
 /** The clipboard is in memory in one signed-in Files scope. It never stores
  * bearer URLs and cannot carry metadata across sign-out or workspace changes. */
-export function ClipboardBar({ commands, here, label, writable }: { commands: Commands; here: DrivePlace; label: string; writable: boolean }) {
+export function ClipboardBar({
+  commands,
+  here,
+  label,
+  writable,
+}: {
+  commands: Commands;
+  here: DrivePlace;
+  label: string;
+  writable: boolean;
+}) {
   const clip = commands.clip;
   const paste = (shortcut = false) => {
     if (!clip || !writable || commands.busy) return;
@@ -90,10 +106,13 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
     !sharing || personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
   );
   const people = directory.data?.members.filter((m) => m.id.startsWith("usr_") && !m.invited && m.id !== viewer?.person.id) ?? [];
-  const [folderWide, publish]=useState(false);
+  const [folderWide, publish] = useState(false);
   const [member, person] = useState(sharing ? (request.member ?? "") : "");
   const [role, level] = useState<Role>(sharing ? (request.role ?? "viewer") : "viewer");
   const [rows, setRows] = useState<Review[]>();
+  const [destination, setDestination] = useState<CopyReview>();
+  const [issue, report] = useState("");
+  const [attempt, retry] = useState(0);
   const [outcomes, setOutcomes] = useState<Outcome[]>([]);
   const [busy, setBusy] = useState(false);
   const [done, finish] = useState(false);
@@ -102,11 +121,11 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
   const to = request.kind === "share" ? undefined : request.to;
   const verb = verbs[request.kind];
   const items = request.items;
-  const check = async (item: DriveItem): Promise<Review> => {
+  const check = async (item: DriveItem, copy?: CopyReview): Promise<Review> => {
     try {
       if (item.trashedAt) return { item, reason: "In Trash" };
       if (request.kind === "share") {
-        if (!allowed(item,"share")) return { item, reason: "No permission to share" };
+        if (!allowed(item, "share")) return { item, reason: "No permission to share" };
         const result = await client.files({ op: "access", id: item.id, user: member });
         if (score[result.role] >= score[role]) return { item, reason: "Already has access · " + roles[result.role] };
         if (result.sources.some((s) => s.grant)) return { item, reason: "Existing direct grant · edit it in Share" };
@@ -114,40 +133,72 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       }
       if (item.id === request.to.folder) return { item, reason: "This is the destination" };
       if (request.kind === "move") {
-        if (!allowed(item,"arrange") || item.sharedSpace || !item.space) return { item, reason: "No permission to move" };
+        if (!allowed(item, "arrange") || item.sharedSpace || !item.space) return { item, reason: "No permission to move" };
         if (item.space !== request.to.space) return { item, reason: "Choose Copy to move across spaces" };
-        if (item.folder === request.to.folder) return { item, reason: "Already here" };
-        return { item };
+        if ((item.folder ?? null) === request.to.folder) return { item, reason: "Already here" };
+        const move = await client.files({
+          op: "reviewMove",
+          id: item.id,
+          name: item.name,
+          version: item.versionId ?? null,
+          from: item.folder ?? null,
+          ...request.to,
+        });
+        if (request.to.folder && move.name !== request.name) return { item, reason: "The destination changed. Choose it again." };
+        return { item, move };
       }
       if (request.kind === "shortcut") return { item, note: folderWide ? "Folder shortcut" : "Personal shortcut" };
+      if (!copy) return { item, reason: "Check the destination again." };
       if (item.kind === "folder") {
-        const plan = await client.drivePlanCopy(item.id, request.to);
+        const plan = await client.drivePlanCopy(item.id, request.to, copy.approval);
         return {
           item,
           plan,
-          note: plan.files + " files · " + plan.folders + " folders" + (plan.left ? " · " + plan.left + " unavailable" : ""),
+          note:
+            audienceCount(plan.files, "file") +
+            " · " +
+            audienceCount(plan.folders, "folder") +
+            (plan.left ? " · " + plan.left + " unavailable" : ""),
         };
       }
-      return { item, note: "Current version only" };
+      return item.versionId ? { item, note: "Current version only" } : { item, reason: "This version is unavailable." };
     } catch (err) {
       return { item, reason: failed(err, "Review") };
     }
   };
   useEffect(() => {
     setRows(undefined);
+    setDestination(undefined);
+    report("");
     exclude(new Set());
     filter(false);
     if (sharing && !member) return;
     let stopped = false;
     void (async () => {
+      let copy: CopyReview | undefined;
+      if (request.kind === "copy") {
+        try {
+          copy = await client.files({ op: "reviewDrop", ...request.to });
+          if (stopped) return;
+          if (request.to.folder && copy.name !== request.name) {
+            report("The destination changed. Close this review and choose it again.");
+            return;
+          }
+          setDestination(copy);
+        } catch (err) {
+          if (!stopped) report(failed(err, "Checking the destination"));
+          return;
+        }
+      }
       const checked: Review[] = [];
-      for (let i = 0; i < items.length && !stopped; i += 4) checked.push(...(await Promise.all(items.slice(i, i + 4).map(check))));
+      for (let i = 0; i < items.length && !stopped; i += 4)
+        checked.push(...(await Promise.all(items.slice(i, i + 4).map((item) => check(item, copy)))));
       if (!stopped) setRows(checked);
     })();
     return () => {
       stopped = true;
     };
-  }, [member, role, request, folderWide]);
+  }, [member, role, request, folderWide, attempt]);
   const selected = rows?.filter((r) => !r.reason && !excluded.has(r.item.id)) ?? [];
   const undo: (() => Promise<unknown>)[] = [];
   const close = () => {
@@ -161,7 +212,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       outcomes.push({ ok, text });
       setOutcomes([...outcomes]);
     };
-    for (const { item, plan, reason } of rows) {
+    for (const { item, plan, reason, move } of rows) {
       if (reason || excluded.has(item.id)) {
         update(false, reason ?? "Excluded");
         continue;
@@ -180,18 +231,22 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         } else if (request.kind === "shortcut") {
           const location = request.to.folder ?? request.to.space;
           if (folderWide) {
-            const {id} = await client.files({op:"publishShortcut",location,target:item.id,confirm:true});
-            if(id) undo.unshift(()=>client.files({op:"changeShortcut",id,location,revision:0,change:"remove",label:null}));
-            update(!!id,id ? "Added to this folder" : "Already linked");
+            const { id } = await client.files({ op: "publishShortcut", location, target: item.id, confirm: true });
+            if (id) undo.unshift(() => client.files({ op: "changeShortcut", id, location, revision: 0, change: "remove", label: null }));
+            update(!!id, id ? "Added to this folder" : "Already linked");
             continue;
           }
           const result = await client.files({ op: "bookmark", location, ids: [item.id] });
           if (result.changed)
-            undo.unshift(() => client.files({ op: "bookmark", location: request.to.folder ?? request.to.space, ids: [item.id], remove: true }));
+            undo.unshift(() =>
+              client.files({ op: "bookmark", location: request.to.folder ?? request.to.space, ids: [item.id], remove: true }),
+            );
           update(!!result.changed, result.changed ? "Shortcut added" : "Already linked");
         } else if (request.kind === "move") {
-          await client.driveMove(item.id, request.to.folder);
-          undo.unshift(() => client.driveMove(item.id, item.folder ?? null));
+          if (!move) throw new ClientError("conflict");
+          const result = await client.files({ op: "applyMove", receipt: move.receipt });
+          const receipt = result.undo;
+          if (receipt) undo.unshift(() => client.files({ op: "applyMove", receipt }));
           update(true, "Moved");
         } else if (plan) {
           const { count, digest } = plan;
@@ -199,12 +254,18 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
           if (result.applied) undo.unshift(() => client.driveApplyPlan(result.undo));
           update(!!result.applied, result.applied + " copied" + (result.skipped ? " · " + result.skipped + " skipped" : ""));
         } else {
-          const copied = await client.driveCopy(item.id, request.to, item.versionId);
+          if (!destination) throw new ClientError("conflict");
+          const copied = await client.driveCopy(item.id, request.to, item.versionId, destination.approval);
           undo.unshift(() => client.driveTrash(copied.id));
           update(true, "Copied");
         }
       } catch (err) {
-        update(false, failed(err, verb));
+        update(
+          false,
+          err instanceof ClientError && err.code === "conflict" && (request.kind === "copy" || request.kind === "move")
+            ? "The item or access changed. Review it again."
+            : failed(err, verb),
+        );
       }
     }
     if (request.kind === "move" && commands.clip?.items === items) {
@@ -212,6 +273,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
       commands.setClip(left.length ? { items: left, cut: true } : undefined);
     }
     const completed = outcomes.filter((r) => r.ok).length;
+    if (completed && to?.folder && (request.kind === "move" || request.kind === "copy")) commands.rememberDestination(to.folder);
     commands.refresh();
     if (completed)
       commands.setStatus({
@@ -299,26 +361,37 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         ) : (
           <div>
             <b>Destination · {request.name}</b>
-            {request.kind==="shortcut"&&!personal&&(to?.folder||to?.space!=="private")&&(
-              <label className="files-shortcut-choice"><input type="checkbox" disabled={busy||done} checked={folderWide} onChange={e=>publish(e.currentTarget.checked)}/> Show shortcuts to others in this location</label>
+            {request.kind === "shortcut" && !personal && (to?.folder || to?.space !== "private") && (
+              <label className="files-shortcut-choice">
+                <input type="checkbox" disabled={busy || done} checked={folderWide} onChange={(e) => publish(e.currentTarget.checked)} />{" "}
+                Show shortcuts to others in this location
+              </label>
             )}
-            <p>
-              {request.kind === "shortcut"
-                ? folderWide ? "People can use a shortcut if they already have access to both this location and the original. This does not share the original." : "Only you see these shortcuts. Access to originals stays unchanged."
-                : audience +
-                  " " +
-                  (request.kind === "copy"
-                    ? "New copies have their own sharing and history."
-                    : "Inherited permissions may change. Direct grants stay with the originals.")}
-            </p>
+            {request.kind === "copy" ? (
+              <p className="files-copy-review">
+                {destination && <NewFileAudience result={destination} workspace={workspace} />}
+                <span>New copies have their own sharing and history.</span>
+              </p>
+            ) : (
+              <p>
+                {request.kind === "shortcut"
+                  ? folderWide
+                    ? "People can use a shortcut if they already have access to both this location and the original. This does not share the original."
+                    : "Only you see these shortcuts. Access to originals stays unchanged."
+                  : audience +
+                    " Direct grants stay with the originals. " +
+                    (items.some((item) => item.kind === "folder") ? "Moving a folder includes its contents. " : "") +
+                    "Changes below count inherited permissions. People may still have access another way."}
+              </p>
+            )}
           </div>
         )}
         {rows ? (
           <>
             <div className="files-label-line">
               <b>
-                {done ? items.length - skipped + " completed" : busy ? outcomes.length + " of " + items.length : selected.length + " ready"} ·{" "}
-                {skipped} skipped
+                {done ? items.length - skipped + " completed" : busy ? outcomes.length + " of " + items.length : selected.length + " ready"}{" "}
+                · {skipped} skipped
               </b>
               {!!skipped && (
                 <button className="files-link" onClick={() => filter(!showSkipped)}>
@@ -327,7 +400,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
               )}
             </div>
             <ul className="files-outcomes">
-              {rows.map(({ item, note, reason }, index) => {
+              {rows.map(({ item, note, reason, move }, index) => {
                 const result = outcomes[index],
                   ignore = reason || excluded.has(item.id);
                 if (showSkipped && !(result ? !result.ok : ignore)) return null;
@@ -349,7 +422,15 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
                     )}
                     <div>
                       <span dir="auto">{item.name}</span>
-                      <p>{result?.text ?? reason ?? note}</p>
+                      {move && !result && !reason ? (
+                        <>
+                          <Changes list={move.add} add />
+                          <Changes list={move.remove} add={false} />
+                          {!move.add.length && !move.remove.length && <p>No change to inherited permissions</p>}
+                        </>
+                      ) : (
+                        <p>{result?.text ?? reason ?? note}</p>
+                      )}
                     </div>
                     {result?.ok && <SymbolIcon name="check" />}
                   </li>
@@ -357,6 +438,11 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
               })}
             </ul>
           </>
+        ) : issue ? (
+          <div>
+            <p role="alert">{issue}</p>
+            <Button onClick={() => retry((a) => a + 1)}>Check again</Button>
+          </div>
         ) : (
           (!sharing || member) && <p role="status">Checking access and destinations…</p>
         )}

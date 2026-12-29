@@ -599,9 +599,9 @@ export async function driveApi(
         const into = { space: spaceOf(b.space, c), folderId: folder };
         if(b.versionId!==undefined && (typeof b.versionId!=="string"||!idOk(b.versionId,"ver_")))return json({error:"invalid"},400);
         const drop=b.drop===undefined?null:DropApproval.safeParse(b.drop);
-        if(drop&&(!drop.success||drop.data.sources||drop.data.replace||drop.data.tree||!b.versionId||!id.startsWith("fil_")))return json({error:"invalid"},400);
+        if(drop&&(!drop.success||drop.data.sources||drop.data.replace||drop.data.tree||(id.startsWith("fil_")?!b.versionId:b.versionId!==undefined)))return json({error:"invalid"},400);
         if (id.startsWith("fil_")) return answer(await drive.copy(c, id, {...into,...(drop?{drop:drop.data}:{}),...(typeof b.versionId==="string"?{versionId:b.versionId}:{})}), (f) => ({ id: f.id }));
-        return answer(await drive.planCopy(c, id, into), (p) => ({ plan: p.plan, digest: p.digest, count: p.count, folders: p.folders, files: p.files, left: p.left }));
+        return answer(await drive.planCopy(c, id, { ...into, ...(drop ? { drop:drop.data } : {}) }), (p) => ({ plan: p.plan, digest: p.digest, count: p.count, folders: p.folders, files: p.files, left: p.left }));
       }
       case "rename": {
         const name = str(b.name);

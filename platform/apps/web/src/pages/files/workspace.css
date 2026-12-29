@@ -213,6 +213,9 @@
 .files-destinations b{font-weight:520}
 .files-destinations small{font-size:11px;color:var(--file-muted)}
 .files-outcomes li{border-bottom:var(--file-hair)}
+.files-outcomes .files-plan-audience {margin-top:5px;overflow-wrap:anywhere}
+.files-form-stack .files-copy-review {display:grid;gap:4px;margin-top:4px}
+.files-form-stack .files-copy-review small {font-size:12px;color:hsl(var(--foreground));background:var(--file-shade);padding:6px 8px;border-radius:6px}
 .files-outcomes input[type=checkbox]{accent-color:var(--file-brand)}
 .files-clipboard {background:var(--files-mist);border-radius:12px;gap:6px;flex-wrap:wrap;margin:5px 0 13px;font-size:12px}
 .files-clipboard>span {min-width:90px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;flex:1}

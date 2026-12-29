@@ -1,5 +1,6 @@
+import { Changes } from "./save-audience";
 import { useState } from "react";
-import type { FilesLabel, LabelIdea, MoveAccess, MoveIdea } from "@admetos/contracts";
+import type { FilesLabel, LabelIdea, MoveIdea } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useOnline, useResource } from "../../lib/data";
@@ -12,28 +13,6 @@ import "./assist.css";
 
 type Row = { item: DriveItem; idea?: MoveIdea; classification?: LabelIdea; star?: boolean; reason: string; skip: boolean };
 type Outcome = { id: string; ok: boolean; message: string; undo?: () => Promise<boolean> };
-const category: Record<MoveAccess["kind"], string> = {
-  person: "person",
-  team: "team",
-  link: "anyone with a link",
-  guest: "guest",
-  memory: "agent memory",
-  shareLock: "managers control sharing",
-  agent: "agent",
-  workspace: "workspace",
-};
-function Changes({ list, add }: { list: MoveAccess[]; add: boolean }) {
-  if (!list.length) return null;
-  return (
-    <div className="files-plan-audience">
-      <b>{add ? "Will inherit" : "Will leave"}</b>
-      {" · "}
-      {list
-        .map((a) => a.count + " × " + category[a.kind] + (a.kind === "memory" || a.kind === "shareLock" ? "" : " (" + a.role + ")"))
-        .join(", ")}
-    </div>
-  );
-}
 const choices = (label: FilesLabel) =>
   [...label.choices].sort(
     (a, b) => Number(/confidential|sensitive|restricted|private/i.test(b)) - Number(/confidential|sensitive|restricted|private/i.test(a)),

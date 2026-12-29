@@ -144,10 +144,41 @@ try {
   await row(b).waitFor();
   assert.deepEqual(await contents(final), []);
   assert.deepEqual(await contents(from), [b.id, c.id, child.id].sort());
+  step = "new inherited audience";
+  const share = await owner.post("/items/" + child.id + "/shares", { to: { kind: "person", id: "usr_lena" }, role: "viewer" });
+  await start(b);
+  await over(row(child));
+  await release();
+  await modal.getByText(/Will inherit/).waitFor();
+  await modal.getByText(/1 × person \(viewer\)/).waitFor();
+  await snap("gains");
+  await owner.post("/shares/" + share.share.id + "/revoke");
+  await btn("Move 1", modal).click();
+  await modal.getByText(/item or access changed/).waitFor();
+  await btn("Done", modal).click();
+  await modal.waitFor({ state: "hidden" });
+  assert.deepEqual(await contents(child), []);
+  assert((await contents(from)).includes(b.id));
+  step = "folder copy";
+  const note = await upload("Summer " + tag + ".txt", Buffer.from("Fresh copy"), {
+    space: "private",
+    folder: child.id,
+    mediaType: "text/plain",
+  });
+  await start(child);
+  await over(btn("Studio workspace", nav));
+  await release();
+  await modal.getByText(/1 files? · 1 folders?/).waitFor();
+  await review("Studio workspace", "Copy", 1, true);
+  const copies = (await as("member").get("?view=search&q=" + tag)).items;
+  const copy = copies.find((item) => item.name === note.name);
+  assert.ok(copy && copy.id !== note.id);
+  assert.equal(await (await as("member").request("/files/" + copy.id + "/content")).text(), "Fresh copy");
+  await as("member").request("/files/" + note.id, undefined, 404);
   assert.deepEqual(errors, []);
   console.log(
     engine,
-    "row, parent, cross-space copy review, nested tree, hover expansion, multi-move and undo passed. No item data in native drag.",
+    "row, parent, cross-space copy, nested tree, hover expansion, multi-move, undo, inherited grant review and stale approval passed. No item data in native drag.",
   );
 } catch (error) {
   console.error(

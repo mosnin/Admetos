@@ -481,6 +481,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   const descriptions=new Map<string,string>();
   let filesDisplay: import("@admetos/contracts").FilesDisplay = { layout: "list", sort: "name", ascending: true };
   const nodes = new Map<string, DriveNode>();
+  const reviews = new Map<string, string>();
   let seq = 0;
   const id = (prefix: string) => `${prefix}${String(++seq).padStart(4, "0")}`;
   if (scenario !== "new")
@@ -736,6 +737,39 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       if (input.op==="index") return {inspection:"basic",bytes:0,status:"name",max:524288,ocr:false} as never;
       if (input.op==="folderTransfers") return [] as never;
       if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
+      if (input.op === "reviewMove" || input.op === "applyMove") {
+        const request = input.op === "reviewMove" ? input : input.receipt;
+        const {id, space, name, version, from, folder} = request;
+        const undo = input.op === "applyMove" && input.receipt.undo;
+        const target = undo ? from : folder;
+        const node = need(id);
+        if (hidden(node) || node.parent !== (undo ? folder : from) || node.current !== version || node.item.name !== name || node.space !== space)
+          throw new ClientError("conflict");
+        const path = (dir: string|null) => {
+          const trail: DriveNode[] = [];
+          for (let at=dir; at; at=need(at).parent) {
+            const p=need(at);
+            if(at===id || hidden(p) || p.space!==space || p.item.kind!=="folder") throw new ClientError("invalid");
+            trail.push(p);
+          }
+          return trail;
+        };
+        const before=path(from), after=path(folder);
+        const differences = (a:DriveNode[],b:DriveNode[]) => a.filter(x=>!b.includes(x)).flatMap(x=>x.shares.filter(g=>g.role!=="upload").map(g=>({kind:g.kind,role:g.role,count:1})));
+        const state = (ticket: unknown) => JSON.stringify([ticket,...[...before,...after].map(x=>[x.item.name,x.shares])]);
+        const issue = (undo:boolean) => {
+          const proof = (crypto.randomUUID()+crypto.randomUUID()).replaceAll("-","");
+          const receipt = {id,space,name,version,from,folder,undo,expires:Date.now()+1800000,proof};
+          reviews.set(proof,state(receipt));
+          return receipt;
+        };
+        if (input.op==="reviewMove")
+          return {receipt:issue(false),name:after[0]?.item.name,add:differences(after,before),remove:differences(before,after)} as never;
+        if (input.receipt.expires<=Date.now() || state(input.receipt)!==reviews.get(input.receipt.proof)) throw new ClientError("conflict");
+        reviews.delete(input.receipt.proof);
+        node.parent=target;
+        return {moved:true,...(!undo&&{undo:issue(true)})} as never;
+      }
       if (input.op==="reviewDrop"){
         const n=input.folder?need(input.folder):undefined;
         const space=n?.space??input.space;

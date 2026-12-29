@@ -931,7 +931,7 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
    */
   copy(caller: DriveCaller, fileId: string, into: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; folderId: string | null;versionId?:string }): Promise<DriveResult<DriveFile>>;
   /** Plan copying a folder with everything in it: changes nothing; `applyPlan` makes the copies the plan lists. */
-  planCopy(caller: DriveCaller, folderId: string, into: { space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveCopyPlan>>;
+  planCopy(caller: DriveCaller, folderId: string, into: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; folderId: string | null }): Promise<DriveResult<DriveCopyPlan>>;
   /** Apply a plan its caller made, exactly as planned (ADR 0053 decision 17). */
   applyPlan(caller: DriveCaller, plan: { plan: string; digest: string; count: number }): Promise<DriveResult<{ applied: number; skipped: number; reasons: string[]; undo: { plan: string; digest: string; count: number } }>>;
   /** A short-lived URL that downloads a folder as one zip (decision 21): the files the caller may read in it, as they are when it is made. */

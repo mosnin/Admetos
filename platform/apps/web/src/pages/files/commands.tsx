@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useOrganizer } from "./organization";
 import { ReviewDelivery, type Delivery, type ClipboardItems } from "./transfer-actions";
-import type { BulkInput } from "../../client/port";
 import type { DriveItem, DrivePlace } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
@@ -64,22 +63,9 @@ export function useCommands(refresh: () => void) {
       const result = await client.driveApplyPlan(plan);
       if (result.skipped) setError(result.skipped + " changed items were left alone.");
     };
-  const copy = (d: DriveItem, to: DrivePlace) =>
-    act("Copying", async () => {
-      if (d.kind === "folder") {
-        const { plan, digest, count } = await client.drivePlanCopy(d.id, to);
-        const done = await client.driveApplyPlan({ plan, digest, count });
-        setStatus({
-          text: "Copied " + done.applied + " items" + (done.skipped ? " · " + done.skipped + " skipped" : ""),
-          undo: undoPlan(done.undo),
-        });
-      } else {
-        const made = await client.driveCopy(d.id, to, d.versionId);
-        setStatus({ text: "Copied " + d.name, undo: () => client.driveTrash(made.id) });
-      }
-    });
-  const change = (op: BulkInput["op"], items: DriveItem[], target?: { id: string | null; name: string }) =>
-    act(op === "move" ? "Moving" : op === "trash" ? "Moving to trash" : "Restoring", async () => {
+  const rememberDestination = (id:string) => setRecent((r) => withRecent(r,id));
+  const change = (op: "trash" | "restore", items: DriveItem[]) =>
+    act(op === "trash" ? "Moving to trash" : "Restoring", async () => {
       // The Drive journal handles file batches, with one guarded inverse plan.
       // Folders are distinct operations because each affects a whole subtree.
       const undo: Undo[] = [];
@@ -87,11 +73,10 @@ export function useCommands(refresh: () => void) {
         skipped = 0;
       const files = items.filter((d) => d.kind !== "folder");
       const folders = items.filter((d) => d.kind === "folder");
-      const destination = target?.id ?? null;
       for (let i = 0; i < files.length; i += 100) {
         const chunk = files.slice(i, i + 100);
         try {
-          const result = await client.drivePlanBulk({ op, files: chunk.map((d) => d.id), ...(op === "move" ? { folder: destination } : {}) });
+          const result = await client.drivePlanBulk({ op, files: chunk.map((d) => d.id) });
           skipped += result.refused + result.unchanged;
           if (result.count) {
             const { plan, digest, count } = result;
@@ -107,14 +92,7 @@ export function useCommands(refresh: () => void) {
       }
       for (const d of folders) {
         try {
-          if (op === "move") {
-            if (d.id === destination || destination === d.folder) {
-              skipped++;
-              continue;
-            }
-            await client.driveMove(d.id, destination);
-            undo.unshift(() => client.driveMove(d.id, d.folder ?? null));
-          } else if (op === "trash") {
+          if (op === "trash") {
             await client.driveTrash(d.id);
             undo.unshift(() => client.driveRestore(d.id));
           } else {
@@ -127,14 +105,13 @@ export function useCommands(refresh: () => void) {
           skipped++;
         }
       }
-      if (target?.id && applied) setRecent((r) => withRecent(r, target.id!));
       const label = applied === 1 ? "" : " " + applied + " items";
       if (!applied) {
         setError("Nothing changed. Check access and the destination, then try again.");
         return;
       }
       const text =
-        op === "trash" ? "Moved" + label + " to trash" : op === "restore" ? "Restored" + label : "Moved" + label + " to " + target?.name;
+        op === "trash" ? "Moved" + label + " to trash" : "Restored" + label;
       setStatus({
         text: text + (skipped ? " · " + skipped + " skipped" : ""),
         undo: async () => {
@@ -184,9 +161,8 @@ export function useCommands(refresh: () => void) {
         break;
       case "move":
       case "copy":
-        if (to && action === "move" && (to.space === "private" || to.sharedSpace || items.some((item) => item.space !== to.space)))
+        if (to && action === "move")
           setDelivery({ kind: "move", items, to: { space: to.space ?? here.space, folder: to.id }, name: to.name });
-        else if (to && action === "move") void change("move", items, to);
         else setMoving({ items, copy: action === "copy", here });
         break;
       case "trash":
@@ -296,8 +272,7 @@ export function useCommands(refresh: () => void) {
     setPurge,
     moving,
     setMoving,
-    copy,
-    change,
+    rememberDestination,
     refresh,
     coloring,
     setColoring,
@@ -343,21 +318,13 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
           onFolder={c.refresh}
           onTeam={!moving.copy&&!moving.shortcut&&moving.items.length===1&&org.canTransfer(first)?()=>{setMoving(undefined);org.transfer(first)}:undefined}
           onMove={async (folder, name, space) => {
-            if (
-              moving.shortcut ||
-              moving.items.length > 1 ||
-              (moving.copy && first.space !== space) ||
-              (space === "private" && folder !== first.folder)
-            ) {
-              c.setDelivery({
-                kind: moving.shortcut ? "shortcut" : moving.copy ? "copy" : "move",
-                items: moving.items,
-                to: { folder, space },
-                name,
-              });
-              return true;
-            }
-            return moving.copy ? c.copy(first, { space, folder }) : c.change("move", moving.items, { id: folder, name });
+            c.setDelivery({
+              kind: moving.shortcut ? "shortcut" : moving.copy ? "copy" : "move",
+              items: moving.items,
+              to: { folder, space },
+              name,
+            });
+            return true;
           }}
         />
       )}
