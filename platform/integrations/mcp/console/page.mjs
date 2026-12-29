@@ -76,39 +76,53 @@ byId("guide-reset").addEventListener("click", () => {
   refresh();
   guideInputs[0].focus();
 });
-const settings = () => ({
-  ...data.settings, workspace: slug.value,
-  product: guideInputs.filter(node => node.checked).map(node => node.value),
-  surface: document.querySelector('input[name="surface"]:checked').value,
-});
+const settings = () => {
+  const surface = document.querySelector('input[name="surface"]:checked')?.value;
+  const ticketed = surface === "ticketed";
+  return {
+    ...data.settings, workspace: slug.value,
+    product: ticketed ? [] : guideInputs.filter(node => node.checked).map(node => node.value),
+    profile: ticketed ? "ticketed" : "standard", surface: ticketed ? "core" : surface ?? "",
+  };
+};
 const verifyButton = byId("package-verify");
 const packageInput = byId("package-input");
 let pending = "";
 const privateGuides = localGuideControls({ byId, fill, settings, refresh });
 function refresh() {
   const [client, note] = clients.get(selected("client"));
-  const { workspace, issuer, product } = settings();
+  const options = settings();
+  const { workspace, issuer, product, profile } = options;
+  const ticketed = profile === "ticketed";
+  byId("ticket-requirements").hidden = !ticketed;
+  byId("product-guides").hidden = byId("private-guides").hidden = ticketed;
+  if (ticketed) {
+    // Invalidate even a pending file read. Browser form restoration can
+    // also change a selection without firing the normal input events.
+    guideInputs.forEach(node => { node.checked = false; });
+    privateGuides.discard();
+  }
   fill("guide-total", product.length ? "· " + product.length + " selected" : "· Optional");
   byId("guide-reset").disabled = !!pending || !product.length;
   fill("issuer", issuer);
-  fill("client-name", client);
-  fill("installation", note);
+  fill("client-name", ticketed ? client + " · Admetos Tickets" : client);
+  fill("installation", ticketed ? note + " Check that admetos-tickets offers only search, describe, read and read group. Stop if a read can omit its matching guard." : note);
   fill("receipt", "");
   fill("package-match", "");
   delete byId("package-match").dataset.result;
   let address;
   if (workspace) {
-    try { address = target(settings()); } catch { /* explain below */ }
+    try { address = target(options); } catch { /* explain below */ }
   }
   slug.setAttribute("aria-invalid", String(!!workspace && !address));
   fill("slug-help", workspace && !address
     ? "Use 2 to 40 lowercase letters, digits or hyphens. Start with a letter and end with a letter or digit."
     : "Use the slug from your workspace address. Never enter a token or key.");
   const empty = "Enter a valid workspace slug";
-  fill("endpoint", address?.url ?? data.settings.base + "/{workspace}" + (settings().surface === "all" ? "/all" : ""));
+  fill("endpoint", address?.url ?? data.settings.base + "/{workspace}" + (options.surface === "all" ? "/all" : ""));
   fill("permission-url", address ? issuer + "/mcp-permissions?org=" + workspace : empty);
   fill("metadata-url", address?.metadata ?? empty);
-  const needsReview = privateGuides.sync(!!pending, address);
+  const needsReview = privateGuides.sync(!!pending || ticketed, address);
   button.disabled = verifyButton.disabled = !!pending || !address || needsReview;
   verifyButton.textContent = pending === "compare" ? "Comparing ZIP" : "Choose ZIP to verify";
   button.textContent = pending === "build" ? "Preparing ZIP" : "Download " + (selected("client") === "kit" ? "complete kit" : client) + " ZIP";
@@ -129,6 +143,9 @@ async function buildPackage(file) {
   refresh();
   if (button.disabled) return;
   const guides = privateGuides.current();
+  const options = settings(), client = selected("client");
+  const current = () => guides === privateGuides.current() && selected("client") === client &&
+    JSON.stringify(settings()) === JSON.stringify(options);
   const inputs = [...document.querySelectorAll("#packages input, #packages select, #packages textarea")];
   pending = file ? "compare" : "build";
   refresh();
@@ -136,8 +153,8 @@ async function buildPackage(file) {
   let status;
   let matches = false;
   try {
-    const zip = await artifact(globalThis.JSZip, data.assets, settings(), selected("client"), guides);
-    if (guides !== privateGuides.current()) return;
+    const zip = await artifact(globalThis.JSZip, data.assets, options, client, guides);
+    if (!current()) return;
     if (file) {
       // Never parse an input archive or let it specify its own settings.
       if (file.size === zip.bytes.length) {
@@ -163,8 +180,10 @@ async function buildPackage(file) {
     inputs.forEach(node => { node.disabled = false; });
     pending = "";
     refresh();
-    if (file) byId("package-match").dataset.result = matches ? "matched" : "failed";
-    if (status) fill(file ? "package-match" : "receipt", status);
+    if (status && current()) {
+      if (file) byId("package-match").dataset.result = matches ? "matched" : "failed";
+      fill(file ? "package-match" : "receipt", status);
+    }
     if (!byId("packages").hidden) (file ? verifyButton : button).focus({ preventScroll: true });
   }
 }
@@ -336,6 +355,7 @@ const areas = new Map([
   ["0229", "Concurrent ticket checks"],
   ["0230", "Local skill verification"],
   ["0231", "Guarded personal ticket tools"],
+  ["0232", "Personal ticket clients"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

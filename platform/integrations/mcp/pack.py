@@ -77,8 +77,9 @@ def package(source: Path, destination: Path, *, kit: bool = False):
         files["SHA256SUMS"] = (source / "SHA256SUMS").read_bytes()
     destination.mkdir(parents=True, exist_ok=False, mode=0o700)
     hashes = []
+    stem = "admetos-tickets" if json.loads(files["inventory.json"]).get("profile") == "ticketed" else "admetos"
     for plugin in ((*PLUGINS, "kit") if kit else PLUGINS):
-        archive = destination / f"admetos-{plugin}-{version}.zip"
+        archive = destination / f"{stem}-{plugin}-{version}.zip"
         with archive.open("xb") as out:
             out.write(archive_bytes(files, plugin))
         with zipfile.ZipFile(archive) as bundle:

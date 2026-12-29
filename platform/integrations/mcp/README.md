@@ -37,7 +37,7 @@ pnpm mcp:console --out /tmp/admetos-toolkit.html \
 
 The sample uses deliberately unreachable domains. With the same release, frozen toolchain and addresses, build twice into new files and compare their exact bytes. The builder orders embedded assets by path after concurrent reads. Distribute a build obtained from a trusted operator, verify its checksum independently, and compare the server and sign-in issuer with the approved deployment before installing anything. Open as a local file in an up-to-date browser with scripting and Web Crypto available. A restrictive preview, sandbox or enterprise browser policy can block local HTML or downloads. Use the command line below on a trusted workstation when that happens.
 
-- **Client packages** asks only for a slug, a host and the surface. Select a single host for its root-level ZIP, or **Complete kit** for the full directory including HTTP, stdio and xAI examples, checksums and instructions. A ZIP depends on compression and packaging. Compare extracted bytes when comparing different packers.
+- **Client packages** asks for a slug, a host and the tool list. Use [Personal tickets](#personal-ticket-clients) for a dedicated guarded connection. Select a single host for its root-level ZIP, or **Complete kit** for the full directory including HTTP, stdio and xAI examples, checksums and instructions. A ZIP depends on compression and packaging. Compare extracted bytes when comparing different packers.
 - **Product tools** filters the generated inventory by name, scope, application, effect and principal. It shows declared access. Only the signed-in Accounts permission editor changes live access.
 - **Verify a saved receipt** in Product tools checks one file against a separate fingerprint. For a new fixed key, use the original list, exact grant limit and any private argument JSON to verify the approval. [Understand the difference between exact and grouped checks](../../docs/specs/mcp-permissions.md#check-one-receipt).
 - **Agent and workspace rules** in that panel checks two saved levels and the required credential class. Optionally check the [agent read list against both selections](../../docs/specs/mcp-permissions.md#check-an-agent-and-its-workspace).
@@ -72,13 +72,43 @@ Use a lowercase, 2–40 character workspace slug. The base can have an approved 
 
 An administrator can require [reviewed OAuth registrations](../../docs/specs/mcp-permissions.md#review-which-clients-can-connect) for a workspace and separately block keys, specialist sessions or agents. Check the connection in Accounts after sign-in. A client may remain authenticated with no eligible product tools. Never switch to a key to bypass client review.
 
-For stdio or xAI, keep **Choose tools after creation** when creating the key. Save the value in secure storage and use **Choose access** to [select its tools](../../docs/specs/mcp-permissions.md#give-one-key-its-own-selection).
+For ordinary stdio or xAI, keep **Choose tools after creation** when creating the key. Save the value in secure storage and use **Choose access** to [select its tools](../../docs/specs/mcp-permissions.md#give-one-key-its-own-selection).
 
 For a read-only installation, first narrow the actual grant in Accounts. In a host with a positive filter, offer only `admetos_search`, `admetos_describe` and `admetos_read`. If the last is missing, verify the release with the service owner. Enable [`admetos_read_group`](../../docs/specs/mcp-gateway.md#run-a-guarded-read-group) separately for a host that understands partial results and per-read source labels. Never switch a refused read to the action interface.
 
 Choose `core` for twelve tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
 
 The generated `README.md` contains [installation instructions](INSTALL.md) with resolved workspace addresses. `inventory.json` records the endpoint, issuer, protected-resource metadata URL, version and files. Each ZIP starts at the plugin root, including hidden manifest paths. Archive creation checks for changes, added files, symlinks and missing contents. SHA-256 detects drift against a trusted digest. Sign and distribute release hashes using your organization's existing release channel. Tenant names and intended hosts can themselves be sensitive.
+
+## Personal ticket clients
+
+Use this package for a [guarded personal connection](../../docs/specs/mcp-permissions.md#use-a-guarded-personal-connection). It contains one [ticket skill](agents/admetos-ticket-reads/SKILL.md) and uses the core workspace address. Its distinct name, `admetos-tickets`, helps separate host settings. The package itself grants no access.
+
+**Before connecting**, have the operator [deploy the guarded menu](../../docs/runbooks/mcp.md#guarded-menu-rollout) consistently. For a dedicated installation require `requireOAuthTickets` in Accounts and, if personal access keys are enabled, `requireKeyTickets`. Disable unused credential classes. Check existing approvals, clients, registrations, the sign-in return address and proof requirements. A general credential can still expose a wider menu on the same URL. Never reuse an ordinary credential to work around a refusal.
+
+In the offline builder choose **Personal tickets**. This clears any product and private guides, including an outstanding file check. Alternatively, run the following in `platform/integrations/mcp` with new private directories. The example domains cannot serve a live connection.
+
+```sh
+node build.mjs --profile ticketed --surface core --workspace sandbox \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid \
+  --out /tmp/ticket-client
+python3 -B pack.py /tmp/ticket-client /tmp/ticket-zips --kit
+python3 -B verify.py /tmp/ticket-zips/admetos-tickets-chatgpt-0.6.0.zip \
+  --client chatgpt --profile ticketed --surface core --workspace sandbox \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
+```
+
+Select `chatgpt`, `claude`, `cursor`, `grok-build`, `grok-cli`, `gemini`, `portable` or `kit` consistently in the filename and verifier. Use a known-good source and values obtained independently of the archive. The default verifier expects a standard package. Product and private guide flags and the expanded surface are rejected for personal tickets. Omit `--profile` or specify `standard` for an ordinary installation.
+
+1. Follow the [client installation table](agents/TICKET-INSTALL.md) shipped in the complete kit. ChatGPT uses its dedicated Read manifest and OAuth onboarding. Gemini CLI and Codex get positive tool filters. Follow the target host's approval and data handling requirements.
+2. Verify **Guarded personal ticket menu** after authenticating. Check a fresh, single page containing exactly `admetos_search`, `admetos_describe`, `admetos_read` and `admetos_read_group`. A single read and every group member must require `ifReadMatches`. Close the connection if this differs. A host can ignore filters or reuse cached tools.
+3. Keep the approved `http/guides.json` and verify the single Markdown file. Review exact inputs and ticket requirements before any spend. A check does not reserve capacity. Reconcile missing responses in Accounts. Stop when the task ends and disconnect or revoke the credential.
+
+For **local stdio**, the kit requires Node 22 or later and a personal ticket key in protected `ADMETOS_ACCESS_KEY`. Send `tools/list` on every new process before calling tools. An incompatible list or skill closes the adapter to further forwarding. It checks the shape of a guard locally. The server checks the actual value. Optional `ticketReads` and `requireAllTickets` are available only when advertised. The bridge supports the one Markdown skill and inventory prompt. Use direct HTTP for the optional search viewer.
+
+For **xAI Responses**, a trusted server may provide a reviewed per-tool key and a subset of the four names. The adapter defaults to search and describe. Its returned object contains the bearer credential. Send it only within an approved provider integration. Never include it in logs or model-visible content. Direct hosts, including xAI, rely on Accounts and the authenticated gateway for enforcement.
+
+Run `pnpm mcp:verify:ticket-clients` at the platform root. See the [decisions](../../docs/adr/0232-mcp-ticket-clients.md) and [local tests](../../docs/testing/mcp-evidence.md#personal-ticket-clients) for coverage and limits.
 
 ## Verify before installing
 

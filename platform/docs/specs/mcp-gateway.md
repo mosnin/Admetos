@@ -292,6 +292,8 @@ The account review stamp includes the workspace revision. A concurrent workspace
 
 An operator can set `MCP_TICKET_TOOLS=guarded` on the enterprise gateway. The default `standard` preserves existing clients. A guarded deployment narrows the public tools available to a person using a key with a lifetime read limit or one-time OAuth consent. The gateway recognizes these connections from verified issuer claims. Personal access restrictions, approvals, revocation and ledger membership continue to be checked by Accounts. See [D1588–D1609](../adr/0231-mcp-personal-ticket-menu.md).
 
+The optional [ticket client](../../integrations/mcp/README.md#personal-ticket-clients) at the core address includes the dedicated skill and a local bridge that verifies the live menu before calls. Direct HTTP hosts rely on the server. A plugin label, request parameter or client tool list cannot select this mode. Check the issuer and operator settings separately. See [D1610–D1629](../adr/0232-mcp-ticket-clients.md).
+
 | Credential | Standard deployment | Guarded deployment |
 | --- | --- | --- |
 | Personal key with a lifetime limit, including per-tool tickets | Standard | Guarded on both addresses |

@@ -128,7 +128,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1609);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1629);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -843,7 +843,7 @@ async function review(page, view, full) {
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
 }
 
-async function visitToolkit(t, act, perScreen = false) {
+async function visitToolkit(t, act) {
   const { launch } = await import("../../../packages/benchmark/src/browser/playwright.ts");
   const fixture = "https://fixture.example.org/toolkit.html";
   const html = await consoleHtml(config);
@@ -854,7 +854,7 @@ async function visitToolkit(t, act, perScreen = false) {
   const run = async (width, colorScheme, screen) => {
     const context = await engine.newContext({ offline: true, colorScheme, acceptDownloads: true, serviceWorkers: "block",
       viewport: { width, height: width === 390 ? 844 : 900 } });
-    if (screen) screen.after(() => context.close());
+    screen.after(() => context.close());
     const page = await context.newPage();
     const failures = [];
     await context.addInitScript(() => {
@@ -880,18 +880,16 @@ async function visitToolkit(t, act, perScreen = false) {
     };
     await act({ page, view, colorScheme });
     assert.deepEqual(failures, []);
-    if (!screen) await context.close();
   };
   for (const [width, scheme] of [[1440, "light"], [390, "dark"], [1440, "dark"], [390, "light"]]) {
     // Give each end-to-end scenario its own failure report and deadline.
     // Individual actions still time out in eight seconds.
-    if (perScreen) await t.test(width + "px " + scheme, { timeout: 45_000 }, screen => run(width, scheme, screen));
-    else await run(width, scheme);
+    await t.test(width + "px " + scheme, { timeout: 45_000 }, screen => run(width, scheme, screen));
   }
 }
 
 test("a private argument template stays separate from the downloaded read list and is cleared on selection changes", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   await visitToolkit(t, async ({ page, view }) => {
     await page.click("a[href='#tools']");
@@ -930,7 +928,7 @@ test("a private argument template stays separate from the downloaded read list a
 });
 
 test("a single private receipt can be checked against the audit and a separate grouped selection", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   const buffer = Buffer.from(JSON.stringify({
     boundary: { apps: [{ app: "drive", binding: "sha256:" + "e".repeat(64), scopes: ["drive:read"], tools: ["list_files"] }],
@@ -1103,10 +1101,10 @@ test("a single private receipt can be checked against the audit and a separate g
   });
 });
 
-test("an offline operator can build a ZIP, inspect the catalog and review rollout on a phone and desktop", {
+test("an offline operator can build a ZIP and inspect the catalog on a phone and desktop", {
   skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
-  await visitToolkit(t, async ({ page, view, colorScheme }) => {
+  await visitToolkit(t, async ({ page, view }) => {
     assert.ok(await page.isDisabled("#download"));
     await page.fill("#workspace", "acme/other");
     assert.ok(await page.isDisabled("#download"));
@@ -1168,6 +1166,13 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
     assert.equal(await page.locator("#inventory code").count(), 0);
     await readList(page, view);
     await compareReceipts(page, view);
+  });
+});
+
+test("an offline operator can review an app and plan rollout on a phone and desktop", {
+  skip: process.env.MCP_BROWSER_TEST !== "1",
+}, async t => {
+  await visitToolkit(t, async ({ page, view, colorScheme }) => {
     await review(page, view, colorScheme === "light");
     await page.click("a[href='#decisions']");
     for (const [query, expected] of [["d1", "D01"], ["D01", "D01"], ["D210", "D210"], [" d021 ", "D21"], ["d245", "D245"]]) {
@@ -1188,11 +1193,11 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
     await health(page, view, colorScheme === "light");
     await page.reload();
     assert.match(await page.textContent("#progress"), /^0 of /);
-  }, true);
+  });
 });
 
 test("the decision browser covers the entire map and bounds visible rows and private state", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   const { decisions } = await consoleData(config);
   const ids = rows => rows.map(d => d.id);
@@ -1263,7 +1268,7 @@ test("the decision browser covers the entire map and bounds visible rows and pri
 });
 
 test("agent and workspace receipts check the combined and local requirements offline", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 60_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   const list = "admetos.read-list/v1 agent\ndrive_list_files drive:read\n";
   const make = (revision, agentReads, workspace = false) => {
@@ -1352,7 +1357,7 @@ test("agent and workspace receipts check the combined and local requirements off
 });
 
 test("a private receipt must match the original choice to require all tickets together", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   const list = "admetos.read-list/v1 person\ndrive_get_file drive:read\ndrive_list_files drive:read\n";
   const args = { drive_get_file: { file: "private-name" }, drive_list_files: {} };
@@ -1502,5 +1507,102 @@ test("an offline private guide selection requires the independent pin and the sa
     await page.click("#private-clear");
     await disabled(false);
     await verify("failed");
-  }, true);
+  });
+});
+
+test("personal tickets clear prior guide choices and download only the selected host profile", {
+  skip: process.env.MCP_BROWSER_TEST !== "1",
+}, async t => {
+  const source = await mkdtemp(join(tmpdir(), "ticketed-console-"));
+  t.after(() => rm(source, { force: true, recursive: true }));
+  const text = JSON.stringify(privateExample("notes")) + "\n";
+  await writeFile(join(source, "notes.guide.json"), text);
+  const options = { ...config, workspace: "acme", surface: "core" };
+  const privateSet = await collectPrivate({ ...options, source, guide: ["notes=sha256:" + digest(text)] });
+  const ticketed = { ...options, profile: "ticketed" };
+  const canonical = await render(ticketed);
+  const out = join(source, "kit");
+  const archives = join(source, "zip");
+  await build({ ...ticketed, out });
+  const packed = spawnSync("python3", ["-B", fileURLToPath(new URL("../pack.py", import.meta.url)), out, archives, "--kit"]);
+  assert.equal(packed.status, 0, packed.stderr.toString());
+
+  await visitToolkit(t, async ({ page, view }) => {
+    const select = value => page.check('input[name=surface][value="' + value + '"]');
+    const wait = id => page.waitForFunction(id => document.getElementById(id).dataset.result === "matched", id);
+    const pauseFile = () => page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function() {
+        File.prototype.arrayBuffer = read;
+        await new Promise(done => { window.finishFile = done; });
+        return read.call(this);
+      };
+    });
+    const choosePrivate = async () => {
+      await page.setInputFiles("#private-input", { name: "local.json", mimeType: "application/json", buffer: privateSet.bytes });
+      await page.fill("#private-pin", privateSet.expected);
+      await page.click("#private-check");
+    };
+    await page.fill("#workspace", "acme");
+    await page.click("#product-guides summary");
+    await page.check("#guide-choices input[value=drive]");
+    await page.click("#private-guides summary");
+    await choosePrivate();
+    await wait("private-status");
+    await select("ticketed");
+    assert.equal(await page.isVisible("#private-guides"), false);
+    assert.equal(await page.isVisible("#product-guides"), false);
+    assert.equal(await page.isVisible("#ticket-requirements"), true);
+    assert.equal(await page.isDisabled("#download"), false);
+    assert.equal(await page.inputValue("#private-pin"), "");
+    assert.equal(await page.locator("#guide-choices :checked").count(), 0);
+    assert.equal(await page.textContent("#endpoint"), config.base + "/acme");
+    assert.match(await page.textContent("#client-name"), /Admetos Tickets/);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await view("ticketed-packages");
+
+    await select("core");
+    assert.match(await page.textContent("#private-total"), /Optional/);
+    await pauseFile();
+    await choosePrivate();
+    await select("ticketed");
+    await page.evaluate(() => window.finishFile());
+    await select("all");
+    assert.equal(await page.inputValue("#private-pin"), "");
+    assert.equal(await page.isVisible("#ticket-requirements"), false);
+    assert.equal(await page.isDisabled("#download"), false);
+    assert.match(await page.textContent("#endpoint"), /\/acme\/all$/);
+    assert.match(await page.textContent("#private-total"), /Optional/);
+    await select("ticketed");
+
+    let last;
+    for (const client of clients.keys()) {
+      await page.selectOption("#client", client);
+      const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download")]);
+      assert.equal(download.suggestedFilename(), "admetos-tickets-" + client + "-acme-core-" + version + ".zip");
+      last = await readFile(await download.path());
+      const canonicalZip = await readFile(join(archives, "admetos-tickets-" + client + "-" + version + ".zip"));
+      assert.ok(last.equals(canonicalZip), client);
+      await checkZip(last, canonical, client);
+      assert.ok((await page.textContent("#receipt")).includes(digest(last)));
+    }
+    const compare = () => page.setInputFiles("#package-input", { name: "client.zip", mimeType: "application/zip", buffer: last });
+    await page.click("#check-package summary");
+    await compare();
+    await wait("package-match");
+    await pauseFile();
+    await compare();
+    await page.waitForFunction(() => document.getElementById("package-verify").disabled);
+    await page.evaluate(() => {
+      // Model a browser restoring prior form state mid-comparison.
+      document.querySelector('input[name="surface"][value="core"]').checked = true;
+      window.finishFile();
+    });
+    await page.waitForFunction(() => !document.getElementById("package-verify").disabled);
+    assert.equal(await page.textContent("#package-match"), "");
+    assert.doesNotMatch(await page.textContent("#client-name"), /Admetos Tickets/);
+    await compare();
+    await page.waitForFunction(() => document.getElementById("package-match").dataset.result === "failed");
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+  });
 });

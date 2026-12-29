@@ -10,7 +10,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
 | Include local skills for independently maintained products | [Owner export](../packages/conformance/README.md#prepare-a-private-client-guide) and [private client packages](../integrations/mcp/README.md#private-product-guides) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
-| Use only guarded personal reads with tickets | [Four-tool menu](specs/mcp-permissions.md#use-a-guarded-personal-connection) and [deployment guide](runbooks/mcp.md#guarded-menu-rollout) |
+| Use only guarded personal reads with tickets | [Dedicated host packages](../integrations/mcp/README.md#personal-ticket-clients), [four-tool menu](specs/mcp-permissions.md#use-a-guarded-personal-connection) and [deployment guide](runbooks/mcp.md#guarded-menu-rollout) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
@@ -276,6 +276,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1559–D1573](adr/0229-mcp-concurrent-inspections.md) | How much repeated signing can a gateway avoid without waiting on another caller? | [Cold bursts](testing/mcp-evidence.md#simultaneous-ticket-checks) |
 | [D1574–D1587](adr/0230-mcp-skill-installation.md) | How can a host verify its approved local instructions and exclude other skills? | [Installer](../integrations/mcp/README.md#verify-a-skill-selection) |
 | [D1588–D1609](adr/0231-mcp-personal-ticket-menu.md) | How can a deployment enforce guarded reads on personal tickets and keep older hosts working by default? | [Protocol](specs/mcp-gateway.md#guarded-personal-ticket-menu) · [Checks](testing/mcp-evidence.md#guarded-ticket-tools) |
+| [D1610–D1629](adr/0232-mcp-ticket-clients.md) | How do we install just the personal ticket skill and verify a compatible host? | [Client build](../integrations/mcp/README.md#personal-ticket-clients) and [results](testing/mcp-evidence.md#personal-ticket-clients) |
 
 ## Limits that affect a rollout
 

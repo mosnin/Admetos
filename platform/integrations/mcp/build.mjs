@@ -33,13 +33,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const { values, tokens } = parseArgs({ strict: true, tokens: true, options: {
       guides: { type: "string" }, "expect-guides": { type: "string" },
-      product: { type: "string", multiple: true },
+      product: { type: "string", multiple: true }, profile: { type: "string" },
       workspace: { type: "string" }, out: { type: "string" }, base: { type: "string" },
       issuer: { type: "string" }, surface: { type: "string" }, help: { type: "boolean" },
     } });
     const single = tokens.filter(t => t.kind === "option" && t.name !== "product").map(t => t.name);
     if (new Set(single).size !== single.length) throw new Error("Choose each build option once.");
-    if (values.help) console.log("node build.mjs --workspace <slug> --out <new-directory> [--base <https-url>] [--issuer <https-url>] [--surface core|all] [--product drive] [--product ...] [--guides FILE --expect-guides sha256:...]");
+    if (values.help) console.log("node build.mjs --workspace <slug> --out <new-directory> [--base <https-url>] [--issuer <https-url>] [--surface core|all] [--profile standard|ticketed] [--product drive] [--product ...] [--guides FILE --expect-guides sha256:...]");
     else console.log("Wrote Admetos clients to " + await build(values));
   } catch (error) {
     console.error(error.code === "EEXIST" ? "Destination already exists. Choose a new directory." :

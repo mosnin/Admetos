@@ -35,6 +35,7 @@ def verify(args: argparse.Namespace) -> int:
             "node", str(trusted / "build.mjs"), "--out", str(directory),
             "--workspace", args.workspace, "--issuer", args.issuer, "--base", args.base,
             "--surface", args.surface, *guides,
+            *(["--profile", args.profile] if args.profile is not None else []),
             *[flag for name in args.product for flag in ("--product", name)],
         ], cwd=trusted, check=True, capture_output=True, timeout=30)
         files, version = checked_files(directory)
@@ -46,6 +47,7 @@ def verify(args: argparse.Namespace) -> int:
             return 1
         print(json.dumps({
             "verified": True, "client": args.client, "version": version, "surface": args.surface,
+            **({"profile": args.profile} if args.profile else {}),
             "bytes": len(expected), "sha256": hashlib.sha256(expected).hexdigest(),
         }, sort_keys=True))
         return 0
@@ -68,6 +70,7 @@ if __name__ == "__main__":
     parser.add_argument("--guides", action=Once, type=Path, help="Selected private guide set from the trusted record")
     parser.add_argument("--expect-guides", action=Once, help="Independently verified guide set fingerprint")
     parser.add_argument("--product", action="append", default=[], help="One selected product guide per flag")
+    parser.add_argument("--profile", action=Once, choices=("standard", "ticketed"))
     parser.add_argument("--surface", action=Once, choices=("core", "all"), required=True)
     try:
         sys.exit(verify(parser.parse_args()))

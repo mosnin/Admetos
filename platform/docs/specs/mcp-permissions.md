@@ -225,6 +225,8 @@ The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all read
 
 Some deployments give a [key with a read limit](#limit-read-grants) or a [one-time OAuth selection](#choose-one-time-oauth-reads) a smaller menu. Confirm the connection says **Guarded personal ticket menu**. It has four tools, even on the expanded address. Choose your apps, tools, inputs, expiry and ticket limits in Accounts as usual. Only the operator can change the deployment mode.
 
+Choose [Personal tickets](../../integrations/mcp/README.md#personal-ticket-clients) in the offline builder for a dedicated host package. This selection clears local product guides. Check the authenticated tool list and your actual limits in Accounts. The label and included skill alone cannot restrict an existing connection. Stop if the client shows change tools, direct product calls or a single read with an optional guard.
+
 For one approved read, for example a call to `drive_list_files` with an empty argument object, follow these steps.
 
 1. Send `{"reads":["drive_list_files"],"includeReadBudget":true}` to `admetos_search`. Check `readCheck: 3`, the exact name, `complete: true` and `fits: true`. Review the schema. If a whole group is required, stop and follow [the full group procedure](#require-all-tickets-in-one-request).

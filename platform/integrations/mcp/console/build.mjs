@@ -61,7 +61,7 @@ async function references() {
       decisions.push({ id: "D" + number, adr: filename.slice(0,4), question, choice: tags(choice), reason: tags(reason) });
     }
   }
-  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1609) throw Error("Review source inventory and decisions");
+  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1629) throw Error("Review source inventory and decisions");
   const evidence = await text(local(root + "testing/mcp-evidence.md"));
   const measurements = Array.from(evidence.split("### Installation count")[0].matchAll(/^\| ([^|]+) \| ([0-9 /]+) \| ([0-9,]+) \| ([0-9.]+) \| ([0-9.]+) \|$/gm),
     ([, name, requests, bytes, p50, p95]) => ({ name, requests, bytes, p50, p95 }));
@@ -73,11 +73,13 @@ export async function consoleData({ base, issuer } = {}) {
   const pinned = target({ base, issuer, workspace: "sample" });
   const settings = { base: pinned.url.slice(0, -"/sample".length), issuer: pinned.issuer };
   const loaded = new Map();
-  await renderClients({ ...settings, workspace: "sample", product: products }, async path => {
+  const asset = async path => {
     const bytes = await readFile(local("../" + path));
     loaded.set(path, bytes.toString(path.endsWith(".png") ? "base64" : "utf8"));
     return path.endsWith(".png") ? bytes : bytes.toString("utf8");
-  });
+  };
+  await renderClients({ ...settings, workspace: "sample", product: products }, asset);
+  await renderClients({ ...settings, workspace: "sample", profile: "ticketed" }, asset);
   // Parallel guide reads finish in arbitrary order. Only the keys need
   // sorting, so preserve the reviewed asset bytes and keep reads concurrent.
   const assets = Object.create(null);

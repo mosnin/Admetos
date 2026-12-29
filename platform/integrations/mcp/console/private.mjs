@@ -22,11 +22,15 @@ export function localGuideControls({ byId, fill, settings, refresh }) {
     delete status.dataset.result;
   }
 
-  function remove(leaving) {
+  function discard(leaving = false) {
     reset("The private selection was cleared. Recheck the file or remove the selection.");
     file = undefined;
     pin.value = input.value = "";
     selected = leaving;
+  }
+
+  function remove(leaving) {
+    discard(leaving);
     refresh();
   }
 
@@ -99,5 +103,5 @@ export function localGuideControls({ byId, fill, settings, refresh }) {
     }
   });
 
-  return { sync, current: () => accepted?.input };
+  return { discard, sync, current: () => accepted?.input };
 }

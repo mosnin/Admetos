@@ -57,6 +57,7 @@ async function verifyFile(raw, app) {
 }
 
 function selected(options) {
+  ensure(options.profile === undefined || options.profile === "standard");
   const { url, workspace, issuer, surface } = target(options);
   return { url, workspace, issuer, surface };
 }
@@ -88,6 +89,7 @@ export async function addLocalGuides(files, options, input) {
   const targetAddress = selected(options);
   const { expected, files: guides } = await verifyGuideSet(options, input);
   const inventory = JSON.parse(files.get("inventory.json"));
+  ensure(inventory.profile === undefined);
   ensure(equal(targetAddress, {
     url: inventory.url, workspace: inventory.workspace, issuer: inventory.issuer, surface: inventory.surface,
   }));
