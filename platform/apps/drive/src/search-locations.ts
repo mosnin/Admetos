@@ -77,7 +77,7 @@ export class TextMap {
   }
 }
 
-export function pageMap(pages: string[], limit: number) {
+export function pageMap(pages: string[], limit: number, recognized?: ReadonlySet<number>) {
   const out = emptyMap();
   let end = 0;
   for (const [i, str] of pages.entries()) {
@@ -94,7 +94,7 @@ export function pageMap(pages: string[], limit: number) {
     out.text += gap + kept;
     const start = end + gap.length + 1;
     end = start - 1 + characters(kept);
-    if (out.sections.length < 1000) out.sections.push([start, end, "page", i + 1]);
+    if (out.sections.length < 1000) out.sections.push(recognized?.has(i + 1) ? [start, end, "page", i + 1, "recognized"] : [start, end, "page", i + 1]);
   }
   return out;
 }

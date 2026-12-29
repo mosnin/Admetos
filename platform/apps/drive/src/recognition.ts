@@ -1,7 +1,20 @@
-import { actorOf, auditStmt, canRead, canWrite, CONTRIBUTE, DriveError, fileFor, indexStatus, makePreviews, type Drive } from "./drive.js";
+import {
+  actorOf,
+  auditStmt,
+  canRead,
+  canWrite,
+  CONTRIBUTE,
+  VIEWER,
+  DriveError,
+  fileFor,
+  indexStatus,
+  makePreviews,
+  type Drive,
+} from "./drive.js";
 import { currentActor } from "./current.js";
 import { throttle } from "./inbox.js";
-import { PREVIEW_MAX_BYTES } from "./preview.js";
+import { enforce } from "./delivery.js";
+import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey } from "./preview.js";
 import type { Person } from "./guest.js";
 
 export function supportedScan(type: string, bytes: number) {
@@ -81,4 +94,43 @@ export async function requestRecognition(d: Drive, p: Person, id: string, versio
   if (d.defer) d.defer(makePreviews(d, key));
   else await makePreviews(d, key);
   return indexStatus(d, active, id);
+}
+
+/** Existing derived text for the current version only. An ordinary
+ * preview must never cause an OCR request or expose the text of a
+ * different page, version, or workspace. */
+export async function recognizedText(d: Drive, p: Person, id: string, version: string) {
+  const active = await currentActor(d, p);
+  if (!active || active.kind !== "person" || active.guest || active.consent)
+    throw new DriveError("forbidden", "A workspace session is required");
+  const { file } = await fileFor(d, active, id, VIEWER);
+  if (file.org_id !== active.orgId || file.trashed_at !== null || file.scan !== "clean" || file.version_id !== version)
+    throw new DriveError("not_found", "Version unavailable");
+  await enforce(d, active, file.org_id, id, ["download", "copy"]);
+  if (!supportedScan(file.media_type, file.bytes)) return [];
+  const row = await d.db
+    .prepare(
+      `SELECT v.object_key,m.sections,p.text_bytes FROM file_version v
+    JOIN preview p ON p.object_key=v.object_key AND p.org_id=v.org_id
+    JOIN file f ON f.id=v.file_id AND f.version_id=v.id AND f.scan='clean' AND f.trashed_at IS NULL
+    LEFT JOIN files_text_map m ON m.object_key=v.object_key
+    WHERE v.id=? AND v.file_id=? AND v.org_id=? AND v.scan='clean' AND p.state='done'
+      AND p.recognition='done' AND p.recognized_pages>0`,
+    )
+    .bind(version, id, active.orgId)
+    .first<{ object_key: string; sections: string | null; text_bytes: number }>();
+  if (!row?.text_bytes || row.text_bytes > 4 * PREVIEW_TEXT_CHARS) return [];
+  const saved = await d.blobs.get(previewKey(row.object_key, "text"));
+  if (!saved || saved.size !== row.text_bytes) return [];
+  const body = await new Response(saved.body).text();
+  if (file.media_type !== "application/pdf") return [{ number: 1, text: body }];
+  if (!row.sections) return [];
+  // Lookup positions use Unicode code points, the same unit as SQLite.
+  const contents = Array.from(body);
+  const sections = JSON.parse(row.sections) as [number, number, string, number, string?][];
+  return sections.flatMap(([a, b, kind, number, origin]) =>
+    kind === "page" && origin === "recognized" && number >= 1 && number <= 8 && a >= 1 && b >= a && b <= contents.length
+      ? [{ number, text: contents.slice(a - 1, b).join("") }]
+      : [],
+  );
 }

@@ -43,6 +43,15 @@ describe("Workspace and on-demand recognition", () => {
     expect(extract).not.toHaveBeenCalled();
     expect(await recognize(saved)).toMatchObject({ status: "text", recognizedPages: 2 });
     expect(await ids("Nairobi", member)).toEqual([saved.id]);
+    const read = (version = saved.versionId, p = member) => command(d, p, { op: "recognizedText", id: saved.id, version });
+    expect(await read()).toEqual([
+      { number: 2, text: "Nairobi sunrise" },
+      { number: 3, text: "Harbour records" },
+    ]);
+    await expect(read(f.versionId)).rejects.toMatchObject({ code: "not_found" });
+    await command(d, admin, { op: "delivery", id: saved.id, set: { actions: ["copy"], scope: "readers", revision: 0 } });
+    await expect(read()).rejects.toMatchObject({ code: "forbidden" });
+    expect(await read(saved.versionId, admin)).toHaveLength(2);
     await expect(recognize(saved)).rejects.toMatchObject({ code: "conflict" });
     expect(extract).toHaveBeenCalledOnce();
     expect(raw.prepare("SELECT count(*) n FROM audit_log WHERE action='recognition.requested'").get()).toEqual({ n: 1 });
@@ -120,6 +129,9 @@ trailer
     expect(await ids("Unreliable")).toEqual([]);
     expect(await ids("Confirmed")).toEqual([f.id]);
     expect(await ids("Confirmed", member)).toEqual([]);
+    const read = { op: "recognizedText" as const, id: f.id, version: f.versionId };
+    expect(await command(d, admin, read)).toEqual([{ number: 2, text: "Confirmed information" }]);
+    await expect(command(d, member, read)).rejects.toMatchObject({ code: "not_found" });
     const key = (raw.prepare("SELECT object_key FROM preview WHERE org_id=?").get(ORG) as { object_key: string }).object_key;
     const derivative = previewKey(key, "text");
     const copy = await copyFile(d, admin, f.id, { space: mine, folderId: null });
@@ -176,6 +188,9 @@ trailer
     };
     extract.mockResolvedValueOnce("Orchard");
     expect(await recognize(image)).toMatchObject({ recognizedPages: 1, status: "text" });
+    expect(await command(d, admin, { op: "recognizedText", id: image.id, version: image.versionId })).toEqual([
+      { number: 1, text: "Orchard" },
+    ]);
     d.ocr = undefined;
     await expect(policy(true)).rejects.toMatchObject({ code: "unavailable" });
     await expect(recognize(image)).rejects.toMatchObject({ code: "unavailable" });

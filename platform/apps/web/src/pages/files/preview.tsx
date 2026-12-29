@@ -10,6 +10,7 @@ import { displayBytes, extension, format, limits, protectedOffice } from "./form
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
+import { PageText, useRecognizedPages } from "./recognized";
 import { Zoom } from "./zoom";
 import { useSearchParams } from "react-router";
 import { sourcePosition } from "./citation";
@@ -45,10 +46,12 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Picture({ src, name, item, personal }: { src: string; name: string; item: DriveItem; personal:boolean }) {
+function Picture({ src, name, item, personal, canReadText }: { src: string; name: string; item: DriveItem; personal:boolean;canReadText:boolean }) {
   const [params] = useSearchParams();
   const {area}=sourcePosition(params, personal ? item.versionId : undefined) ?? {};
   const [cited,highlight]=useState(!!area);
+  const [plain, showText] = useState(false);
+  const words = useRecognizedPages(item, canReadText && !!item.sizeBytes && item.sizeBytes<=20*1024*1024).pages[1];
   const [failed, setFailed] = useState(false);
   useUnsupported(item, failed);
   const [zoom, setZoom] = useState(1);
@@ -56,7 +59,7 @@ function Picture({ src, name, item, personal }: { src: string; name: string; ite
   const review = useFileReview();
   const [marking, mark] = useState(false);
   useEffect(() => {
-    if (review?.target?.region) setRotation(review.target.region.rotation);
+    if (review?.target?.region) {showText(false);setRotation(review.target.region.rotation);}
   }, [review?.target]);
   const [natural, setNatural] = useState({ w: 0, h: 0 });
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
@@ -81,6 +84,8 @@ function Picture({ src, name, item, personal }: { src: string; name: string; ite
   return (
     <div className="files-reader">
       <div className="files-reader-tools">
+        {words && <Button size="sm" aria-pressed={plain} onClick={()=>{showText(!plain);mark(false);}}>{plain?"Image":"Read text"}</Button>}
+        {(!plain||!words)&&<>
         {natural.w > 0 && (
           <span className="tabular">
             {natural.w} × {natural.h}
@@ -93,8 +98,9 @@ function Picture({ src, name, item, personal }: { src: string; name: string; ite
         <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
           Rotate
         </Button>
+        </>}
       </div>
-      <div className="files-media files-reader-body" ref={setFrame}>
+      {plain && words ? <div className="files-reader-body"><PageText text={words} recognized/></div> : <div className="files-media files-reader-body" ref={setFrame}>
         <div
           style={{ width: w * scale, height: h * scale }}
           className="files-picture"
@@ -110,7 +116,7 @@ function Picture({ src, name, item, personal }: { src: string; name: string; ite
           {area && cited && !rotation && !marking && !review?.target && <SourceRegion area={area}/>}
           <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
         </div>
-      </div>
+      </div>}
     </div>
   );
 }
@@ -343,7 +349,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (
-      <Picture personal={personal} src={src} name={item.name} item={item} />
+      <Picture canReadText={personal && !local && allowCopy} personal={personal} src={src} name={item.name} item={item} />
     ) : (
       <Player
         item={item}

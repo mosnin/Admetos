@@ -1500,13 +1500,15 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
         // Keep embedded text intact. A failed extraction without any
         // readable page cannot contribute speculative native content.
         const merged=text?pages.slice():[];
+        const added=new Set<number>();
         for(const [i,scan] of scans.slice(0,8).entries()){
           if(merged[i]?.trim()||!scan.trim())continue;
           while(merged.length<=i)merged.push("");
           merged[i]=scan;
-          recognized++;
+          added.add(i+1);
         }
-        places=pageMap(merged,PREVIEW_TEXT_CHARS);
+        places=pageMap(merged,PREVIEW_TEXT_CHARS,added);
+        recognized=places.sections.filter(part=>part[4]==='recognized').length;
         if(scans.length>8||pages.slice(8).some(value=>!value.trim())||t.length>=PREVIEW_TEXT_CHARS||pages.length>=500)places.clipped=true;
         text=places.text?new TextEncoder().encode(places.text):null;
       }else if(t?.trim()){

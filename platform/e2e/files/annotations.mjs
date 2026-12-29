@@ -80,6 +80,28 @@ try {
   await click("Close preview");
   await click("Project.pdf");
   await page.locator('.pdf-surface[data-loaded=true] canvas[aria-label="Page 2"]').waitFor();
+  // The transparent text selection layer and canvas share the new viewport.
+  for (const angle of [90, 180, 270, 0]) {
+    await click("Rotate page clockwise");
+    const page2 = page.locator('.pdf-surface[data-loaded=true][data-turn="' + angle + '"]');
+    const words = page2
+      .locator('.pdf-letters[data-main-rotation="' + angle + '"] span')
+      .filter({ hasText: "Workshop" })
+      .first();
+    await words.waitFor();
+    const box = await words.boundingBox(),
+      paper = await page2.boundingBox();
+    assert(box && paper);
+    assert(
+      box.x >= paper.x - 1 &&
+        box.y >= paper.y - 1 &&
+        box.x + box.width <= paper.x + paper.width + 1 &&
+        box.y + box.height <= paper.y + paper.height + 1,
+      JSON.stringify({ angle, box, paper }),
+    );
+    assert.equal(box.width < box.height, angle % 180 !== 0);
+    if (angle === 90) await capture("pdf-rotated");
+  }
   await field("Page number").fill("1");
   await field("Page number").press("Enter");
   await page.locator('.pdf-surface[data-loaded=true] canvas[aria-label="Page 1"]').waitFor();
@@ -135,7 +157,9 @@ try {
   await page.locator(".files-marks span").waitFor();
   await capture("review-older");
   assert.deepEqual(errors, []);
-  console.log("PDF navigation, passage and image annotations, keyboard sheet review, private resume and revision-aware comment links passed");
+  console.log(
+    "PDF navigation, passage and image annotations, keyboard sheet review, private resume and revision-aware comment links passed",
+  );
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-850), errors);
   await capture("annotations-error");

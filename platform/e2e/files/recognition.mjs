@@ -81,7 +81,20 @@ try {
   await page.goto(origin + "/files?q=Cormorant");
   await click(scan.name);
   await page.locator('.pdf-surface[data-loaded=true] canvas[aria-label="Page 3"]').waitFor();
+  await click("Rotate page clockwise");
+  await click("Rotate page clockwise");
+  await page.locator('.pdf-surface[data-loaded=true][data-turn="180"] canvas[aria-label="Page 3"]').waitFor();
   await snap("page");
+  await click("Find");
+  await page.getByLabel("Find in PDF", { exact: true }).fill("Sandpiper");
+  await click("Match on page 4");
+  await page.locator('.pdf-surface[data-loaded=true][data-turn="0"] canvas[aria-label="Page 4"]').waitFor();
+  await click("Text");
+  await page.locator(".files-text mark").filter({ hasText: "Sandpiper" }).first().waitFor();
+  await snap("words");
+  await click("Page");
+  await click("Previous page");
+  await page.locator('.pdf-surface[data-loaded=true][data-turn="180"] canvas[aria-label="Page 3"]').waitFor();
   await page.goto(origin + "/files?q=" + tag);
   await btn(scan.name).waitFor();
   await click("Files settings");
@@ -105,9 +118,16 @@ try {
   console.log("Rotated image", details);
   assert.equal(details.recognizedPages, 1);
   assert.equal((await find(photo, "Wagtail"))?.id, photo.id);
+  await page.goto(origin + "/files?q=" + tag);
+  await click(photo.name);
+  await click("Read text");
+  await page.locator("pre.files-text").filter({ hasText: "Wagtail" }).waitFor();
+  await snap("photo");
+  await click("Image");
+  await page.locator(".files-picture img").waitFor();
   assert.deepEqual(errors, []);
   console.log(
-    "Recognition opt-in, cancellation, private storage, four orientations, PDF deep link, mobile policy, mixed PDF and rotated image passed",
+    "Recognition opt-in, cancellation, private storage, four orientations, PDF deep link, mobile policy, mixed PDF, rotated image, per-page rotation and recognized text in Find and Text passed",
   );
 } catch (e) {
   await snap("error");

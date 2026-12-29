@@ -3,9 +3,11 @@ import { getDocument, PDFWorker, GlobalWorkerOptions, TextLayer, type PDFDocumen
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
-import { useFileMatchLocation,useFileReview } from "../../lib/file-review";
+import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
 import { RegionAction, RegionOverlay } from "./review";
 import { SymbolIcon } from "./symbol";
+import { PageText, useRecognizedPages } from "./recognized";
+import type { FileRegion } from "@admetos/collab/files";
 import { Zoom } from "./zoom";
 import { readFields } from "./pdf-fields";
 import { usePosition } from "./position";
@@ -162,7 +164,19 @@ function Outline({ doc, go }: { doc: Doc; go: (n: number) => void }) {
   );
 }
 type Hit = { n: number; short: string; count: number };
-function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void; query: string; edit: (s: string) => void }) {
+function FindPages({
+  doc,
+  go,
+  query,
+  edit,
+  scans,
+}: {
+  scans: Readonly<Record<number, string>>;
+  doc: Doc;
+  go: (n: number) => void;
+  query: string;
+  edit: (s: string) => void;
+}) {
   const [hits, show] = useState<Hit[]>([]),
     [scanned, progress] = useState(0),
     [failed, skip] = useState(0);
@@ -180,7 +194,7 @@ function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void
         try {
           const page = await doc.getPage(n);
           if (!alive) return;
-          const body = (await words(page)).replace(/\s+/g, " ");
+          const body = ((await words(page)).trim() || scans[n] || "").replace(/\s+/g, " ");
           if (!alive) return;
           const lowered = body.toLocaleLowerCase();
           const pos = lowered.indexOf(term);
@@ -201,7 +215,7 @@ function FindPages({ doc, go, query, edit }: { doc: Doc; go: (n: number) => void
       alive = false;
       clearTimeout(timer);
     };
-  }, [doc, term]);
+  }, [doc, term, scans]);
   const select = (i: number) => {
     if (hits[i]) {
       pick(i);
@@ -291,10 +305,16 @@ export default function Pdf({
     [ready, painted] = useState(0);
   const [locked, lock] = useState<{ unlock: (password: string) => void; again: boolean }>();
   const review = useFileReview();
-  const match=useFileMatchLocation();
+  const match = useFileMatchLocation();
   const position = usePosition(item, "page");
   const manual = useRef(false);
-  const [selection, pick] = useState<{ x: number; y: number; width: number; height: number; rotation: 0 }>();
+  const [selection, pick] = useState<FileRegion>();
+  const [turns, turn] = useState<Record<number, FileRegion["rotation"]>>({});
+  const rotation = turns[page] ?? 0;
+  const scans = useRecognizedPages(
+    !offline && !slides && item?.mediaType === "application/pdf" ? item : undefined,
+    plain || mode === "find",
+  );
   const go = (n: number) => {
     if (!doc || !Number.isInteger(n) || n < 1 || n > doc.numPages) {
       edit("");
@@ -312,15 +332,17 @@ export default function Pdf({
     if (doc && !manual.current && position.saved && position.saved <= doc.numPages) setPage(position.saved);
   }, [doc, position.saved]);
   useEffect(() => {
-    const target = review?.target?.page??(match?.kind===(slides?"slide":"page")?match.number:undefined);
+    const target = review?.target?.page ?? (match?.kind === (slides ? "slide" : "page") ? match.number : undefined);
     if (!doc || !target) return;
     if (target <= doc.numPages) {
       manual.current = true;
       setPage(target);
+      const orientation = review?.target?.region?.rotation;
+      if (orientation !== undefined) turn((current) => (current[target] === orientation ? current : { ...current, [target]: orientation }));
       showText(false);
       panel(undefined);
     }
-  }, [review?.target, doc,match,slides]);
+  }, [review?.target, doc, match, slides]);
   useEffect(() => {
     let alive = true;
     const task = getDocument({
@@ -441,11 +463,12 @@ export default function Pdf({
           surface = paper.current;
         if (plain) {
           const t = await words(p);
-          if (live) write(t || "This page has no text layer.");
+          if (live) write(t.trim() ? t : "");
           return;
         }
         if (!el || !surface || !overlay) return;
-        const raw = p.getViewport({ scale: 1 });
+        const angle = (p.rotate + rotation) % 360;
+        const raw = p.getViewport({ scale: 1, rotation: angle });
         const base = slides || present ? Math.min(width / raw.width, (fit || width) / raw.height) : Math.min(880, width) / raw.width;
         const cssScale = Math.min(3200 / raw.width, 8192 / raw.height, base * zoom);
         const scale = Math.min(
@@ -454,7 +477,7 @@ export default function Pdf({
           8192 / Math.max(raw.width, raw.height),
         );
         if (!(scale > 0) || !Number.isFinite(scale)) throw new Error("Invalid page");
-        const viewport = p.getViewport({ scale });
+        const viewport = p.getViewport({ scale, rotation: angle });
         el.width = Math.ceil(viewport.width);
         el.height = Math.ceil(viewport.height);
         surface.style.width = raw.width * cssScale + "px";
@@ -476,7 +499,11 @@ export default function Pdf({
           clip.style.setProperty("--scale-round-y", "1px");
           clip.className = "pdf-letters";
           overlay.replaceChildren(clip);
-          selectable = new TextLayer({ textContentSource: content, container: clip, viewport: p.getViewport({ scale: cssScale }) });
+          selectable = new TextLayer({
+            textContentSource: content,
+            container: clip,
+            viewport: p.getViewport({ scale: cssScale, rotation: angle }),
+          });
           await selectable.render();
           if (live) painted(-page);
         } catch {
@@ -493,7 +520,7 @@ export default function Pdf({
       selectable?.cancel();
       saved?.replaceChildren();
     };
-  }, [doc, page, width, zoom, plain, slides, present, fit]);
+  }, [doc, page, width, zoom, plain, slides, present, fit, rotation]);
   useEffect(() => {
     if (!layer.current || ready !== -page) return;
     const needle = mode === "find" ? query.trim().toLocaleLowerCase() : "";
@@ -512,7 +539,7 @@ export default function Pdf({
       y = Math.max(0, Math.round((10000 * (rect.top - box.top)) / box.height));
     const w = Math.min(10000 - x, Math.round((10000 * rect.width) / box.width)),
       h = Math.min(10000 - y, Math.round((10000 * rect.height) / box.height));
-    if (w > 0 && h > 0) pick({ x, y, width: w, height: h, rotation: 0 });
+    if (w > 0 && h > 0) pick({ x, y, width: w, height: h, rotation });
   };
   return (
     <div className="files-reader pdf-reader" ref={root} data-presenting={present} data-slides={slides}>
@@ -599,6 +626,21 @@ export default function Pdf({
             </Button>
           )}
           {!plain && <Zoom value={zoom} onChange={setZoom} />}
+          {!plain && !slides && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label="Rotate page clockwise"
+              title="Rotate this page in the preview"
+              onClick={() => {
+                mark(false);
+                pick(undefined);
+                turn((current) => ({ ...current, [page]: ((rotation + 90) % 360) as FileRegion["rotation"] }));
+              }}
+            >
+              Rotate{rotation ? " " + rotation + "°" : ""}
+            </Button>
+          )}
           {!plain && (
             <Button size="sm" variant="ghost" onClick={fullscreen}>
               {slides ? "Present" : "Full screen"}
@@ -637,7 +679,7 @@ export default function Pdf({
             ) : mode === "outline" ? (
               <Outline doc={doc} go={go} />
             ) : (
-              <FindPages doc={doc} go={go} query={query} edit={search} />
+              <FindPages scans={scans.pages} doc={doc} go={go} query={query} edit={search} />
             )}
           </aside>
         )}
@@ -668,12 +710,16 @@ export default function Pdf({
           ) : !doc ? (
             <p role="status">Opening PDF…</p>
           ) : plain ? (
-            <pre className="files-text">{text}</pre>
+            <PageText
+              text={text || scans.pages[page] || (scans.pending ? "Checking for text…" : "This page has no text layer.")}
+              recognized={!text && !!scans.pages[page]}
+              query={mode === "find" ? query : ""}
+            />
           ) : (
-            <div ref={paper} className="pdf-surface" data-loaded={Math.abs(ready) === page}>
+            <div ref={paper} className="pdf-surface" data-turn={rotation} data-loaded={Math.abs(ready) === page}>
               <canvas ref={canvas} aria-label={`Page ${page}`} />
               <div className="pdf-layer" ref={layer} onPointerUp={() => requestAnimationFrame(passage)} onKeyUp={passage} />
-              <RegionOverlay page={page} active={marking} finish={() => mark(false)} />
+              <RegionOverlay key={page + ":" + rotation} page={page} rotation={rotation} active={marking} finish={() => mark(false)} />
             </div>
           )}
         </div>

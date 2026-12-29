@@ -679,6 +679,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         }
         return {changed:input.ids.length,skipped:[]} as never;
       }
+      if (input.op==="recognizedText") return [] as never;
+      if (input.op==="recognition") return {available:false,automatic:false,revision:0} as never;
       if (input.op==="index") return {inspection:"basic",bytes:0,status:"name",max:524288,ocr:false} as never;
       if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
       if (input.op==="reviewDrop"){
