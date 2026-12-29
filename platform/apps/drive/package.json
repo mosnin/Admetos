@@ -7,6 +7,7 @@
     "dev": "wrangler dev",
     "files:config": "node scripts/files-config.mjs",
     "files:health": "node scripts/files-health.mjs",
+    "files:objects": "node scripts/files-verify-store.mjs",
     "files:inventory": "node scripts/files-config.mjs --inventory",
     "typecheck": "tsc -p .",
     "test": "vitest run"

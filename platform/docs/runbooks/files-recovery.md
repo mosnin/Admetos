@@ -4,7 +4,7 @@ Use this alongside the [Files release guide](files.md). Verify the intended Adme
 
 ## Check a deployment
 
-Use the environment identifiers used by `files:config` and an operator shell with `CLOUDFLARE_ACCOUNT_ID` and a scoped `CLOUDFLARE_API_TOKEN`. The check reads Worker configurations and schedules, D1 metadata and query results, and R2 bucket settings. Use the narrowest available credentials and keep them out of shell history, screenshots and reports. It never lists objects or prints identifiers, raw API responses, file names or secret values.
+Use the environment identifiers used by `files:config` and an operator shell with `CLOUDFLARE_ACCOUNT_ID` and a scoped `CLOUDFLARE_API_TOKEN`. The check reads Worker configurations and schedules, D1 metadata and query results, and R2 bucket settings. Use the narrowest available credentials and keep them out of shell history, screenshots and reports. The health command never lists objects or prints identifiers, raw API responses, file names or secret values.
 
 From `platform/` choose the matching command.
 
@@ -19,9 +19,34 @@ pnpm --filter @admetos/drive files:health --production
 
 Add `--reconcile` to check the Files database. This runs read-only SQL through the D1 query endpoint. It scans version, usage, reservation and history tables. Allow for query cost and schedule the scan away from heavy traffic. A timeout or an incomplete response leaves the check unresolved.
 
-The output lists aggregate counts. One unique stored object should have one accounting owner, consistent bytes and one digest. Used bytes must match distinct objects and library totals. Open and completing transfers count as reservations alongside drafts. Library reservations cover uploads. The checker also flags missing current versions, quota conflicts, understated peaks, receipts attached to the wrong outcome, expired work older than 30 minutes, delayed events and older unsettled charges. The cleanup queue may be nonempty during normal activity. Repeat the check after a sweep and investigate any backlog that grows. It cannot inspect the actual R2 body, a missing unreferenced object, an external ledger or a backup.
+The output lists aggregate counts. One unique stored object should have one accounting owner, consistent bytes and one digest. Used bytes must match distinct objects and library totals. Open and completing transfers count as reservations alongside drafts. Library reservations cover uploads. The checker also flags missing current versions, quota conflicts, understated peaks, receipts attached to the wrong outcome, expired work older than 30 minutes, delayed events and older unsettled charges. The cleanup queue may be nonempty during normal activity. Repeat the check after a sweep and investigate any backlog that grows. This SQL check cannot inspect R2 bodies, unreferenced objects, an external ledger or a backup.
 
-The optional [signed-in storage check](../testing/files-proof.md) creates two disposable files and compares their downloads with the precise D1 and R2 records. It runs separately from the read-only inventory command.
+The optional [signed-in storage check](../testing/files-proof.md) creates two disposable files and compares their downloads with the precise D1 and R2 records. It runs separately from the read-only checks.
+
+## Reconcile the private bucket
+
+Use `files:objects` for a release or recovery rehearsal that needs to account for every visible object. It checks the entire selected Files service across organizations. Obtain the appropriate access for that scope, including access to preserved data, and run from a trusted system in an approved processing location. Use a credential scoped to the deployment checks above and R2 object reads. Keep the output protected. It contains counts and checksums of inventories.
+
+1. Let scheduled cleanup finish, then pause writers, processing, background jobs and releases. Use the environment of the service being checked. The command verifies its bindings, bucket privacy, schema and D1 accounting before accessing the inventory.
+2. From `platform/`, start with metadata. For a production rehearsal use `--production` in place of `--preview`.
+
+```sh
+pnpm --filter @admetos/drive files:objects --preview
+```
+
+3. Review `originalBytes`, `uniqueOriginals`, `heldOnlyBytes` and pending transfers. Include request costs, any retrieval fees and the handling of protected contents. A full check reads all distinct immutable originals, including Trash, earlier and blocked versions, and held copies. Supply the approved maximum for the entire run in whole GiB. This example allows 10 GiB.
+
+```sh
+pnpm --filter @admetos/drive files:objects --preview --verify-bytes --max-gib=10
+```
+
+The command pages through D1 and [R2 object metadata](https://developers.cloudflare.com/api/r2/objects/methods/list/). It compares keys, expected lengths, accounting owners, revision references and held copies. A multiply referenced object counts once. Only originals without an active version count toward `heldOnlyBytes`. An unfinished transfer can reserve space without a completed R2 object. Drafts, prepared text, thumbnails and rendered copies have separate records. Thumbnails have an upper bound instead of a stored exact size. Reconcile abandoned multipart parts with the provider independently.
+
+A mismatch during the first comparison or a library above the limit stops all content reads. With byte verification enabled the checker streams the [original bodies](https://developers.cloudflare.com/api/r2/objects/methods/get/) without writing them to disk. It verifies each D1 storage digest, using the ordered 8 MiB part digests for multipart uploads. Drafts, temporary data and derivatives receive metadata checks only. The tool paces requests and compares the listings again at the end. Allow two listings for metadata and three listings plus one request per original for byte verification.
+
+Compare `catalogSha256` and, for full checks, `originalsSha256` between the original and restored deployment. The first covers original keys, sizes, storage digests and active and archived reference counts. The second covers keys, lengths and independent whole-object digests. Matching results cover object contents and counts. Check membership, file names, rights, retention and ledger state separately. The repeated inventory can detect changes during a check. A consistent backup still requires a coordinated recovery point.
+
+A nonzero exit needs investigation. For a changed listing, incomplete response or throttling, pause writers, resolve the cause and repeat. For missing bodies, unexpected objects, checksum or size differences, preserve the evidence and check the protected inventory and backup. Review queued cleanup and outstanding scans before treating an item as unreferenced. The command never removes, repairs or republishes an object. Never clear a key just because it appears on a discrepancy report.
 
 ## Follow a charge
 
@@ -53,6 +78,6 @@ pnpm --filter @admetos/web build
 FILES_TEST_RESTORE=only node e2e/files/run.mjs
 ```
 
-Run after installing dependencies and building shared packages. The full [Files suite](../testing/files.md) includes these tests. The health test uses recorded response shapes and a real local SQLite schema. The settlement test runs the Accounts, Billing and Events handlers with a test wallet. No production credits are used.
+Run after installing dependencies and building shared packages. The full [Files suite](../testing/files.md) includes these tests. The health test uses recorded response shapes and a real local SQLite schema. It checks 965 versions, 17 archived references and 818 distinct originals, including a changed multipart body, a damaged held file and a disappearing object. The signed-in test also verifies the actual local D1 and R2 contents. The settlement test runs the Accounts, Billing and Events handlers with a test wallet. No production credits are used.
 
 The rehearsal stops the local Workers, checksums their private D1 and R2 state, changes only the original synthetic account, rejects a damaged snapshot and starts a separate restored copy. It checks both revisions, a revoked share, a second session, pending parts and reservations, then tests last-copy removal. It proves the local recovery path. It cannot establish the availability or retention of a hosted backup.

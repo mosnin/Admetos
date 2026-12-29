@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { compareObjects } from "../../apps/drive/scripts/files-objects.mjs";
 import { options, browserEnvironment } from "./prove-account.mjs";
 import { cloudReads, verifySamples } from "./storage-provider.mjs";
 
@@ -60,5 +61,44 @@ export async function proofChecks(state, proof) {
   await assert.rejects(verifySamples(proof, { ...reads, read: () => new Response("wrong bytes") }), /does not match/);
   await verifySamples(proof, reads);
   assert.equal(objects, 2);
+  await checkInventory(state.store, bucket);
   console.log("Confirmed private sample identities, D1 records and streamed R2 digests. Rejected tampered evidence.");
+}
+
+async function checkInventory(db, bucket) {
+  // Read the actual persisted R2 objects, including all private versions
+  // across test accounts. Adapt the binding's cursor to the operator API.
+  const provider = {
+    query: async (sql, after) => (await db.prepare(sql).bind(after).all()).results,
+    list: async (cursor) => {
+      const page = await bucket.list({ limit: 3, ...(cursor ? { cursor } : {}) });
+      return {
+        result: page.objects.map((o) => ({ key: o.key, size: o.size, etag: o.etag })),
+        result_info: { is_truncated: page.truncated, cursor: page.cursor },
+      };
+    },
+    read: async (key) => {
+      const object = await bucket.get(key);
+      assert(object);
+      return new Response(object.body, { headers: { etag: object.httpEtag, "content-length": String(object.size) } });
+    },
+  };
+  const result = await compareObjects(provider, { budget: 64 * 1024 ** 2 });
+  assert(result.ok, JSON.stringify(result.issues));
+  const { versions, activeBytes, hashedBytes, hashed, uniqueOriginals } = result.counts;
+  const { n, bytes } = await db.prepare("SELECT count(*) AS n,sum(bytes*counted) AS bytes FROM file_version").first();
+  assert.equal(versions, n);
+  assert.equal(activeBytes, bytes);
+  assert.equal(hashedBytes, bytes);
+  assert.equal(hashed, uniqueOriginals);
+  assert(versions >= 5 && hashed >= 5 && bytes > 8 * 1024 ** 2);
+  console.log(
+    "Read-only inventory reconciled",
+    versions,
+    "versions,",
+    hashed,
+    "unique objects and",
+    hashedBytes,
+    "bytes in the signed-in test stores.",
+  );
 }

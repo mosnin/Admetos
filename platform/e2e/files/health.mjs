@@ -3,6 +3,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync } from "node:fs";
 import assert from "node:assert/strict";
+import { inventoryChecks, operatorChecks } from "./object-inventory.mjs";
+import { verifyStore } from "../../apps/drive/scripts/files-verify-store.mjs";
+import { isCatalogQuery } from "../../apps/drive/scripts/files-catalog.mjs";
 import { verifyTarget, reconcile } from "../../apps/drive/scripts/files-health.mjs";
 
 const db = new DatabaseSync(":memory:");
@@ -35,7 +38,7 @@ const secret = (name) => ({ name, type: "secret_text" });
 const plain = (name, text) => ({ name, type: "plain_text", text });
 const database = (id) => ({ name: "DB", type: "d1", id });
 const home = service("DRIVE", "admetos-drive", "DriveStore");
-async function check(fault = "", stage = "production") {
+async function check(fault = "", stage = "production", inspect) {
   const prod = stage === "production",
     selected = prod ? env.FILES_D1_ID : env.FILES_PREVIEW_D1_ID;
   const suffix = prod ? "" : "-preview",
@@ -82,7 +85,13 @@ async function check(fault = "", stage = "production") {
   const read = async (path, options) => {
     if (path === "/d1/database/" + selected + "/query") {
       assert.equal(options.method, "POST");
-      const { sql } = JSON.parse(options.body);
+      const { sql, params } = JSON.parse(options.body);
+      if (inspect && isCatalogQuery(sql)) {
+        assert.equal(params.length, 1);
+        assert.equal(typeof params[0], "string");
+        assert.doesNotMatch(sql, /\b(?:update|insert|delete|drop|pragma)\b/i);
+        return [{ success: true, results: db.prepare(sql).all(...params), meta: { rows_written: 0 } }];
+      }
       assert.match(sql, /^(?:SELECT name FROM d1_migrations|WITH\n)/);
       assert.doesNotMatch(sql, /\b(?:update|insert|delete|drop|pragma)\b/i);
       const rows = await query(sql);
@@ -101,6 +110,19 @@ async function check(fault = "", stage = "production") {
     const prefix = "https://api.cloudflare.com/client/v4/accounts/" + env.CLOUDFLARE_ACCOUNT_ID;
     assert.ok(url.startsWith(prefix + "/"));
     assert.equal(options.redirect, "error");
+    assert.equal(options.headers.authorization, "Bearer " + env.CLOUDFLARE_API_TOKEN);
+    const objects = prefix + "/r2/buckets/" + store + "/objects";
+    if (inspect && url.startsWith(objects)) {
+      assert.equal(options.method, "GET");
+      assert(!options.body);
+      if (url.startsWith(objects + "/")) {
+        assert.equal(options.headers["accept-encoding"], "identity");
+        return inspect.read(url.slice(objects.length + 1));
+      }
+      const args = new URL(url).searchParams;
+      assert.equal(args.get("per_page"), "500");
+      return Response.json({ success: true, ...(await inspect.list(args.get("cursor"))) });
+    }
     if (fault === "access") return new Response("test-only", { status: 403 });
     return Response.json({ success: true, result: await read(url.slice(prefix.length), options) });
   };
@@ -108,6 +130,7 @@ async function check(fault = "", stage = "production") {
   if (fault==="push-required") target.FILES_VERIFY_PUSH="1";
   if (fault==="vision-unreviewed") delete target.FILES_VISION_SERVICE;
   if (fault==="vision-mixed") target.FILES_PREVIEW_VISION_SERVICE=target.FILES_VISION_SERVICE;
+  if (inspect) return verifyStore({ stage, budget: inspect.budget }, { env: target, transport });
   return verifyTarget({ stage, env: target, deep: true, transport });
 }
 for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
@@ -116,6 +139,8 @@ for (const fault of ["vision-missing", "vision-unreviewed", "vision-mixed", "vis
   await assert.rejects(check(fault), /FILES_(VISION|OCR|RENDERER|SPEECH)/, fault);
 for (const fault of ["push-missing","push-required","push-plain","id", "identity", "bucket", "scanner", "cron", "routing", "schema", "guest", "mail", "public", "domain", "access"])
   await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
+await operatorChecks(db,check);
+await inventoryChecks(db);
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);
 assert.deepEqual(issues.issues, ["usage_mismatches", "reservation_mismatches"]);
