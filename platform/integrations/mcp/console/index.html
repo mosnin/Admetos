@@ -399,13 +399,22 @@
     <!-- Screen: A reviewer asks why a choice was made. Primary: find a decision. Behind a disclosure: consequences. -->
     <section id="decisions" hidden>
       <h1 tabindex="-1">Engineering decisions</h1>
-      <p class="lead">Find the reasoning and trade-offs behind each choice in the global gateway.</p>
+      <p class="lead">Search the design history by topic or decision number. Later decisions can revise earlier choices.</p>
       <div class="filters decision">
         <label>Find a decision<input class="rounded-control" type="search" id="query" placeholder="Approval or D21" autocomplete="off"></label>
         <label>Area<select class="rounded-control" id="area"><option value="">All areas</option></select></label>
       </div>
       <div class="result-bar"><p role="status" id="records"></p><button class="plain-button" type="button" id="clear-decisions">Clear filters</button></div>
+      <div class="decision-pages" id="decision-pages" role="group" aria-label="Decision pages" hidden>
+        <button type="button" class="plain-button" id="decision-prev" aria-controls="choices">Previous</button>
+        <select class="rounded-control" id="decision-page" aria-controls="choices" aria-label="Decision page"></select>
+        <button type="button" class="plain-button" id="decision-next" aria-controls="choices">Next</button>
+      </div>
       <div class="list rounded-surface" id="choices"></div>
+      <div class="decision-foot" id="decision-foot" hidden>
+        <button class="plain-button" type="button" id="decision-filter">Back to filters</button>
+        <button class="plain-button" type="button" id="decision-more" aria-controls="choices">Next page</button>
+      </div>
     </section>
     <!-- Screen: A release engineer asks what still needs verification. Primary: review rollout gates. Behind a disclosure: measurements and notices. -->
     <section id="rollout" hidden>

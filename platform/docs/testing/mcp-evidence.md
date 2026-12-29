@@ -1812,3 +1812,16 @@ The [client writer](../../apps/accounts/test/mcp-clients.test.ts) replays each r
 Separate tests cover the 256 to 257 identity transition, reuse by a different session of the same administrator, proof tampering, expiry at the exact second, older forms and older writers, session deletion before save, and removal of a requirement while an old token remains valid. The mobile flow edits the policy alongside OAuth and sender proof with scripts disabled. These finite checks cannot establish behavior of a live deployment or of arbitrary SQL writers with database administration privileges.
 
 The compiled Worker rehearsal kept an ordinary token, a variable list and an exact list live across selected, fixed, off and general modes. Discovery returned the test read for two, one, zero and three credentials respectively. A group prepared on a separate replica still worked under the exact rule, failed under the block and failed again after revoking the principal. All four client audit records matched the saved setting. The isolated local D1 migration comparison through 0035 matched 11 databases, 96 migrations and 478 explicit objects.
+
+## Offline decision browser
+
+Run `pnpm mcp:bench:console` with the Chromium and Playwright settings used by the browser suite. The [profile](../../integrations/mcp/console/profile.mjs) serves the built console entirely in memory. Each round searches for an exact early ID, a product name, a common letter, the last ID, a keyword and an absent term, then clears the filters. It measures synchronous input handling and layout, excluding startup, network, automation and paint. There is one warm-up and the table gives the median of nine subsequent rounds in local Chromium 156.0.8078.79. Both builds used the same 1,036 decisions from the workspace rules release.
+
+| Viewport | All rows rendered, ms | 24 per page, ms |
+| --- | ---: | ---: |
+| 390 × 844 | 332.1 | 19.2 |
+| 1440 × 900 | 325.2 | 29.5 |
+
+These separate local runs indicate the scale of the change. They do not isolate machine load, cover other browsers or measure remote MCP traffic. Later builds add decisions. The paged version initially materializes zero decision rows, then at most 24 per result page. It retains the full data and a lowercase search index after opening the section. A text search still scans the index. The page picker needs one option per page.
+
+For a filtered sequence of length `n`, page `i` owns positions `24i ≤ j < min(n, 24(i+1))` with zero-based indexes. Each result belongs to exactly one page, `floor(j/24)`. The [test](../../integrations/mcp/test/console.test.mjs) compares the full ordered traversal to the source, repeats for a text filter and area, and checks empty results, first and last IDs, focus, reopening and the storage boundary. Run the browser suite for desktop and mobile in light and dark modes.

@@ -34,6 +34,9 @@ const options = (id, records) => {
 };
 byId("logo").src = "data:image/png;base64," + data.assets["./assets/icon.png"];
 const links = [...document.querySelectorAll("nav a")];
+// Avoid building hidden result lists on every launch. Keep each
+// section's current filters and open rows when switching tabs.
+const initialLists = new Map();
 function navigate(focus) {
   const route = links.find(link => link.hash === location.hash) ?? links[0];
   for (const link of links) {
@@ -41,6 +44,9 @@ function navigate(focus) {
     else link.removeAttribute("aria-current");
     byId(link.hash.slice(1)).hidden = link !== route;
   }
+  const section = route.hash.slice(1);
+  initialLists.get(section)?.();
+  initialLists.delete(section);
   if (focus) {
     byId(route.hash.slice(1)).querySelector("h1").focus({ preventScroll: true });
     window.scrollTo(0, 0);
@@ -288,14 +294,39 @@ const areas = new Map([
   ["0194", "Search requirements"],
   ["0195", "Govern agent reads"],
   ["0196", "Workspace agent rules"],
+  ["0197", "Decision browser"],
 ]);
-options("area", areas);
+const decisionPageSize = 24;
+let decisionText;
+let matches = [];
+const picker = byId("decision-page");
 function decisions() {
+  if (!decisionText) {
+    options("area", areas);
+    decisionText = data.decisions.map(d => Object.values(d).join(" ").toLowerCase());
+  }
   const area = selected("area");
-  const id = /^d([0-9]+)$/i.exec(selected("query").trim());
-  const match = id ? d => Number(d.id.slice(1)) === Number(id[1]) : d => searchable(d, "query");
-  const rows = data.decisions.filter(d => (!area || area === d.adr) && match(d));
-  fill("records", rows.length + " of " + data.decisions.length + " decisions");
+  const query = selected("query").trim().toLowerCase();
+  const id = /^d([0-9]+)$/.exec(query);
+  // build.mjs enforces exactly D01 through DN in numeric order.
+  // Index by number so D1, D01 and d001 all reach the first entry.
+  const subset = id ? [data.decisions[Number(id[1]) - 1]].filter(Boolean) : data.decisions;
+  matches = subset.filter((d, i) => (!area || area === d.adr) && (id || !query || decisionText[i].includes(query)));
+  const pages = Math.ceil(matches.length / decisionPageSize);
+  picker.replaceChildren(...Array.from({ length: pages }, (_, i) => new Option("Page " + (i + 1) + " of " + pages, i)));
+  byId("decision-pages").hidden = byId("decision-foot").hidden = pages <= 1;
+  turnPage(0);
+}
+function turnPage(index) {
+  if (index < 0 || (index && index >= picker.length)) return;
+  const offset = index * decisionPageSize;
+  const rows = matches.slice(offset, offset + decisionPageSize);
+  const end = offset + rows.length;
+  picker.selectedIndex = matches.length ? index : -1;
+  byId("decision-prev").disabled = index === 0;
+  byId("decision-next").disabled = byId("decision-more").hidden = end === matches.length;
+  const range = matches.length > decisionPageSize ? (offset + 1) + "–" + end + " of " : "";
+  fill("records", range + matches.length + (matches.length === 1 ? " decision" : " decisions"));
   const results = rows.map(d => {
     const item = element("details");
     const summary = element("summary");
@@ -309,6 +340,24 @@ function decisions() {
   });
   byId("choices").replaceChildren(...(results.length ? results : [element("p", "No decisions match these filters.", "empty")]));
 }
+picker.addEventListener("change", () => turnPage(picker.selectedIndex));
+for (const direction of [-1, 1]) {
+  const button = byId(direction === 1 ? "decision-next" : "decision-prev");
+  button.addEventListener("click", () => {
+    turnPage(picker.selectedIndex + direction);
+    if (button.disabled) picker.focus({ preventScroll: true });
+  });
+}
+byId("decision-more").addEventListener("click", () => {
+  if (byId("decision-more").hidden) return;
+  turnPage(picker.selectedIndex + 1);
+  byId("choices").querySelector("summary")?.focus();
+  byId("decision-pages").scrollIntoView({ block: "center" });
+});
+byId("decision-filter").addEventListener("click", () => {
+  byId("query").focus();
+  byId("query").scrollIntoView({ block: "center" });
+});
 for (const [page, clear, render] of [["tools", "clear", inventory], ["decisions", "clear-decisions", decisions]]) {
   const section = byId(page);
   section.querySelector(".filters").addEventListener("input", render);
@@ -317,7 +366,7 @@ for (const [page, clear, render] of [["tools", "clear", inventory], ["decisions"
     render();
     section.querySelector(".filters input").focus();
   });
-  render();
+  initialLists.set(page, render);
 }
 
 const checks = [

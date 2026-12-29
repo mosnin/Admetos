@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1036);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1041);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -796,7 +796,7 @@ async function review(page, view, full) {
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
 }
 
-async function visitToolkit(t, act) {
+async function visitToolkit(t, act, perScreen = false) {
   const { launch } = await import("../../../packages/benchmark/src/browser/playwright.ts");
   const fixture = "https://fixture.example.org/toolkit.html";
   const html = await consoleHtml(config);
@@ -804,9 +804,10 @@ async function visitToolkit(t, act) {
   assert.ok(engine, "Chromium and Playwright are required for browser checks");
   t.after(() => engine.close());
   const evidence = process.env.MCP_CONSOLE_PROOFS;
-  for (const [width, colorScheme] of [[1440, "light"], [390, "dark"], [1440, "dark"], [390, "light"]]) {
+  const run = async (width, colorScheme, screen) => {
     const context = await engine.newContext({ offline: true, colorScheme, acceptDownloads: true, serviceWorkers: "block",
       viewport: { width, height: width === 390 ? 844 : 900 } });
+    if (screen) screen.after(() => context.close());
     const page = await context.newPage();
     const failures = [];
     await context.addInitScript(() => {
@@ -832,7 +833,13 @@ async function visitToolkit(t, act) {
     };
     await act({ page, view, colorScheme });
     assert.deepEqual(failures, []);
-    await context.close();
+    if (!screen) await context.close();
+  };
+  for (const [width, scheme] of [[1440, "light"], [390, "dark"], [1440, "dark"], [390, "light"]]) {
+    // Give each end-to-end scenario its own failure report and deadline.
+    // Individual actions still time out in eight seconds.
+    if (perScreen) await t.test(width + "px " + scheme, { timeout: 45_000 }, screen => run(width, scheme, screen));
+    else await run(width, scheme);
   }
 }
 
@@ -1007,7 +1014,7 @@ test("a single private receipt can be checked against the audit and a separate g
 });
 
 test("an offline operator can build a ZIP, inspect the catalog and review rollout on a phone and desktop", {
-  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 90_000,
+  skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {
   await visitToolkit(t, async ({ page, view, colorScheme }) => {
     assert.ok(await page.isDisabled("#download"));
@@ -1073,7 +1080,7 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
     await compareReceipts(page, view);
     await review(page, view, colorScheme === "light");
     await page.click("a[href='#decisions']");
-    for (const [query, expected] of [["D210", "D210"], [" d021 ", "D21"], ["d245", "D245"]]) {
+    for (const [query, expected] of [["d1", "D01"], ["D01", "D01"], ["D210", "D210"], [" d021 ", "D21"], ["d245", "D245"]]) {
       await page.fill("#query", query);
       assert.deepEqual(await page.locator("#choices code").allTextContents(), [expected]);
     }
@@ -1091,5 +1098,76 @@ test("an offline operator can build a ZIP, inspect the catalog and review rollou
     await health(page, view, colorScheme === "light");
     await page.reload();
     assert.match(await page.textContent("#progress"), /^0 of /);
+  }, true);
+});
+
+test("the decision browser covers the entire map and bounds visible rows and private state", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 45_000,
+}, async t => {
+  const { decisions } = await consoleData(config);
+  const ids = rows => rows.map(d => d.id);
+  await visitToolkit(t, async ({ page, view }) => {
+    const visible = () => page.locator("#choices code").allTextContents();
+    assert.deepEqual(await visible(), []);
+    assert.equal(await page.locator("#inventory summary").count(), 0);
+    await page.click("a[href='#decisions']");
+    await page.waitForSelector("#choices summary");
+    const pages = await page.locator("#decision-page option").count();
+    assert.equal(pages, Math.ceil(decisions.length / 24));
+    assert.deepEqual(await visible(), ids(decisions.slice(0, 24)));
+    assert.equal(await page.isDisabled("#decision-prev"), true);
+    await view("decision-list");
+    await page.click("#decision-next");
+    assert.deepEqual(await visible(), ids(decisions.slice(24, 48)));
+    await page.click("#decision-prev");
+    await page.click("#decision-more");
+    assert.equal(await page.evaluate(() => document.activeElement === document.querySelector("#choices summary")), true);
+    await page.click("#choices summary");
+    await page.click("a[href='#tools']");
+    await page.click("a[href='#decisions']");
+    await page.waitForSelector("#choices details[open]");
+    assert.deepEqual(await visible(), ids(decisions.slice(24, 48)));
+    const collect = () => page.evaluate(() => {
+      const picker = document.getElementById("decision-page");
+      return Array.from(picker.options, (_, i) => {
+        picker.selectedIndex = i;
+        picker.dispatchEvent(new Event("change", { bubbles: true }));
+        const rows = document.querySelectorAll("#choices code");
+        if (rows.length < 1 || rows.length > 24) throw Error("Page outside the declared bounds");
+        return Array.from(rows, el => el.textContent);
+      }).flat();
+    });
+    assert.deepEqual(await collect(), ids(decisions));
+    assert.ok(await page.isDisabled("#decision-next"));
+    assert.ok(await page.isHidden("#decision-more"));
+    await page.click("#decision-filter");
+    assert.ok(await page.evaluate(() => document.activeElement.id === "query"));
+    await page.fill("#query", "  ApproVal ");
+    assert.equal(await page.inputValue("#decision-page"), "0");
+    assert.deepEqual(await collect(), ids(decisions.filter(d => Object.values(d).join(" ").toLowerCase().includes("approval"))));
+    await page.fill("#query", "no-such-match-657");
+    assert.ok(await page.isHidden("#decision-pages"));
+    assert.ok(await page.isHidden("#decision-foot"));
+    assert.deepEqual(await visible(), []);
+    assert.match(await page.textContent("#records"), /^0 decisions$/);
+    await page.click("#clear-decisions");
+    const tail = decisions.at(-1);
+    for (const term of ["D1", "D01", "d0001", "D0", "D" + (decisions.length + 1)]) {
+      await page.fill("#query", term);
+      assert.deepEqual(await visible(), Number(term.slice(1)) === 1 ? ["D01"] : []);
+    }
+    await page.click("#clear-decisions");
+    await page.selectOption("#decision-page", String(pages - 1));
+    assert.deepEqual(await visible(), ids(decisions.slice(24 * (pages - 1))));
+    await page.selectOption("#area", tail.adr);
+    assert.deepEqual(await collect(), ids(decisions.filter(d => d.adr === tail.adr)));
+    await page.fill("#query", "d000" + tail.id.slice(1));
+    assert.deepEqual(await visible(), [tail.id]);
+    await page.fill("#query", "D1");
+    assert.deepEqual(await visible(), []);
+    assert.equal(await page.evaluate(() => location.hash), "#decisions");
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
+    await page.click("#clear-decisions");
+    assert.deepEqual(await visible(), ids(decisions.slice(0, 24)));
   });
 });

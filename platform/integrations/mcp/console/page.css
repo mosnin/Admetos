@@ -99,6 +99,12 @@ summary::marker {color:var(--second)}
 .tool-row,.decision-row {display:flex; flex:1; align-items:center; gap:1rem; min-width:0}
 .tool-row {justify-content:space-between}
 .tool-row .small {display:block; margin-top:.125rem}
+.decision-pages:not([hidden]) {display:grid; grid-template-columns:1fr minmax(0,10rem) 1fr; gap:.75rem; align-items:center; margin-bottom:1rem}
+.decision-pages select {margin:0; text-align:center}
+#decision-prev {text-align:left}
+#decision-next {text-align:right}
+.decision-foot:not([hidden]) {display:flex; justify-content:space-between; gap:.75rem; margin-top:1rem}
+.decision-pages :disabled {color:var(--second); text-decoration:none; cursor:default}
 .decision-row {align-items:baseline}
 .decision-row code {flex:none; white-space:nowrap; color:var(--second)}
 .effect {font-size:.8125rem; color:var(--second); flex:none}

@@ -227,6 +227,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D989–D994](adr/0194-mcp-review-view.md) | How can a host display connection-specific requirements without acquiring authority? | [Search view](specs/mcp-gateway.md#optional-search-view) and [browser checks](testing/mcp-evidence.md#review-requirements-in-search) |
 | [D995–D1016](adr/0195-mcp-agent-reads.md) | How can Govern give one agent a short list of exact reads and optional input commitments? | [Agent reads](specs/mcp-gateway.md#govern-agent-reads) and [verification](testing/mcp-evidence.md#agent-read-grants) |
 | [D1017–D1036](adr/0196-mcp-agent-policy.md) | How can a workspace require a read list or fixed inputs for every MCP agent? | [Workspace rules](specs/mcp-permissions.md#choose-which-agent-runs-to-allow) and [verification](testing/mcp-evidence.md#agent-client-policy) |
+| [D1037–D1041](adr/0197-mcp-decision-browser.md) | How can operators search the entire decision history on a phone? | [Toolkit](../integrations/mcp/README.md#build-an-offline-toolkit) and [measurements](testing/mcp-evidence.md#offline-decision-browser) |
 
 ## Limits that affect a rollout
 
