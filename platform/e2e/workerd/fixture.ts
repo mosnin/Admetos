@@ -9,7 +9,7 @@ import { start } from "./stack.mjs";
 
 /** Real Worker code and ephemeral Accounts credentials. The policy floor
  * replaces the separately operated service and still verifies its caller. */
-export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution" | "grants", rehearsal?: string) {
+export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution" | "grants", rehearsal?: string, recordWorkers = false) {
   const ISSUER = env.config.ISSUER;
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
   const policy = memoryPolicy(), approvals = memoryApprovals();
@@ -19,7 +19,7 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
   }
   let available = true;
   const stack = await start({
-    bundles, compare, rehearsal, sqlite: env.sqlite, issuer: { BETTER_AUTH_SECRET: env.config.BETTER_AUTH_SECRET },
+    bundles, compare, rehearsal, recordWorkers, sqlite: env.sqlite, issuer: { BETTER_AUTH_SECRET: env.config.BETTER_AUTH_SECRET },
     gateway: { MCP_CLIENT_ID: client.clientId, MCP_CLIENT_SECRET: client.clientSecret! },
     async approval(token, action) {
       await authenticate(token);

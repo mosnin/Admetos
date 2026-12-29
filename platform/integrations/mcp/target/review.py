@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import preflight
-from target import workers
+from target import records, workers
 from target.inputs import (
     ADAPTERS,
     FILE_LIMIT,
@@ -39,6 +39,9 @@ def sources(apps: list[str]) -> dict[str, str]:
             "e2e/workerd/components.mjs", "apps/candor/scripts/licences.ts", "packages/site-kit/ecosystem.json",
         )
     }
+    # The profile emits only these trusted repository templates.
+    for name in ("worker-read", "local-read"):
+        files.update((SOURCE / "packages/conformance/templates" / name).glob("*"))
     files.update(HERE.glob("*.py"))
     files.update(HERE.glob("*.mjs"))
     for app in set(apps) | ADAPTERS:
@@ -64,10 +67,12 @@ def sources(apps: list[str]) -> dict[str, str]:
     return {p.relative_to(SOURCE).as_posix(): digest(read_local(p, 16 * 1024 * 1024)) for p in sorted(files)}
 
 
-def registrations(target: dict, gateway: dict, registry: dict, apps: list[str]) -> tuple[dict, list]:
+def registrations(target: dict, gateway: dict, registry: dict, apps: list[str],
+                  additional: list | None = None) -> tuple[dict, list]:
     payload = {
         "origins": target["origins"], "clientIds": target["clientIds"], "gateway": gateway["vars"],
         "bindings": workers.bindings(gateway), "suspended": target["suspended"], "registry": registry,
+        "records": additional or [],
     }
     # Only trusted workspace code is run. No inherited .env, preloads,
     # Cloudflare credentials, client secrets or private dependency settings.
@@ -101,6 +106,20 @@ def stage_files(root: Path, files: dict[str, bytes]) -> None:
             handle.write(value)
 
 
+def prepare_records(source: bytes, root: Path) -> dict:
+    apps = products()
+    target = preflight.document(source.decode(), FILE_LIMIT)
+    validate(target, apps, preparing=True)
+    before = sources(apps)
+    base, _ = workers.target_registry(preflight.definitions(SOURCE), target)
+    files = records.proposed(target, base)
+    require(before == sources(apps), "source changed during preparation")
+    publish_local(root, files)
+    return {"format": "admetos.mcp-record-review-inputs/v1", "ok": True, "inputDigest": digest(source),
+            "recordWorkers": len(target["recordServices"]["workers"]), "files": len(files),
+            "approved": False, "deployed": False, "verifiedLive": False}
+
+
 def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
     apps = products()
     require(0 < len(source) <= FILE_LIMIT, "input size")
@@ -109,9 +128,14 @@ def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
     before = sources(apps)
     registry, routes = workers.target_registry(preflight.definitions(SOURCE), target)
     configs = workers.worker_configs(target, apps, routes)
-    files = workers.paths(configs)
+    additional, files = [], {}
+    if "recordServices" in target:
+        registry, files, additional, suspended = records.materialize(target, registry, configs)
+        target = {**target, "suspended": suspended}
+    files.update(workers.paths(configs))
     files["apps/mcp/definitions.json"] = pretty(registry)
-    manifests, releases = registrations(target, configs["mcp"], registry, apps)
+    manifests, releases = registrations(target, configs["mcp"], registry,
+                                        sorted([*apps, *(row["app"] for row in additional)]), additional)
     files.update(manifests)
     with TemporaryDirectory() as stage:
         root = Path(stage)
@@ -125,13 +149,16 @@ def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
         "sourceDigest": digest(canonical(before)), "sourceFiles": len(before),
         "outputs": {name: digest(content) for name, content in files.items()},
         "releases": releases, "suspended": sorted(target["suspended"]),
-        "services": len(configs), "databases": len(target["databaseIds"]),
+        "services": len(configs), "databases": len(target["databaseIds"]) + len(additional),
         "activeProducts": checks["privateProducts"], "activeTools": checks["reviewedTools"],
         "browserOrigins": checks["browserOrigins"], "providerInputs": checks["providerInputs"],
         "links": {key: sorted(apps) for key, apps in target["links"].items()},
         "externalBindings": {app: sorted(names) for app, names in workers.EXTERNAL.items()},
         "approved": False, "deployed": False, "verifiedLive": False,
     }
+    if additional:
+        review["recordServices"] = {"apps": [item["app"] for item in additional],
+                                    "proposalId": target["recordServices"]["review"]["proposalId"]}
     review["id"] = digest(canonical(review))
     files[RECORD] = pretty(review)
     return review, files, checks
@@ -167,7 +194,8 @@ def publish_local(root: Path, files: dict[str, bytes]) -> None:
     root.mkdir(mode=0o700)
     stage_files(root, {k: v for k, v in files.items() if k != RECORD})
     verify(root, {k: v for k, v in files.items() if k != RECORD})
-    stage_files(root, {RECORD: files[RECORD]})
+    if RECORD in files:
+        stage_files(root, {RECORD: files[RECORD]})
     verify(root, files)
 
 
@@ -175,9 +203,14 @@ def summary(review: dict, checks: dict, mode: str) -> dict:
     fields = ("id", "tier", "inputDigest", "sourceDigest", "sourceFiles", "services", "databases",
               "activeProducts", "activeTools", "suspended", "browserOrigins", "providerInputs",
               "links", "externalBindings", "approved", "deployed", "verifiedLive")
+    names = set(review.get("recordServices", {}).get("apps", []))
+    records_summary = {
+        "recordWorkers": len(names), "suspendedRecords": len(names.intersection(review["suspended"])),
+        "suspended": sorted(set(review["suspended"]) - names),
+    } if names else {}
     return {
         "format": FORMAT, "ok": True, "mode": mode,
-        **{name: review[name] for name in fields}, "overlayFiles": len(review["outputs"]),
+        **{name: review[name] for name in fields}, **records_summary, "overlayFiles": len(review["outputs"]),
         "manualReview": [
             *checks["manualReview"],
             "Confirm account, clients, protected settings, mail, Edge routes and separate provider credentials.",

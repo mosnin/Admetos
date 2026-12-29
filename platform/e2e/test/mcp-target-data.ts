@@ -22,6 +22,7 @@ interface Inputs {
   bindings: string[];
   suspended: string[];
   registry: unknown;
+  records?: { app: string; manifest: unknown; listing: { tools: Record<string, unknown>[] } }[];
 }
 
 function check(ok: unknown): asserts ok {
@@ -94,7 +95,8 @@ export async function targetData(input: Inputs) {
   const registry = McpDefinitionPolicy.parse(input.registry);
   const routes = productRoutes(vars.MCP_ROUTES!, ports, registry);
   const { products } = await reviewedProducts(original, pins);
-  check(products.length === registry.products.length && routes.bindingsCurrent(ports));
+  const records = input.records ?? [];
+  check(products.length + records.length === registry.products.length && routes.bindingsCurrent(ports));
   const manifests: Record<string, unknown> = {
     mcp: move(gateway, "mcp", gateway.homepage, base, issuer),
     web: move(web, "admetos", web.homepage, origins.web!, issuer),
@@ -120,6 +122,21 @@ export async function targetData(input: Inputs) {
     }
     manifests[id] = target;
     releases.push({ ...verified.report, enabled, sourceRelease: release, tools: row.tools.length });
+  }
+  for (const { app, manifest, listing } of records) {
+    const parsed = AppManifest.parse(manifest);
+    check(!Object.hasOwn(manifests, app) && parsed.id === app && !parsed.publisher.firstParty);
+    const row = registry.products.find(r => r.app === app);
+    check(row && row.transport === "service" && row.url === parsed.homepage + "/mcp");
+    check(row.tools.length === 1 && row.tools[0]!.name === "get_record" &&
+      row.tools[0]!.readTicket === "fixed-single-use" && !row.tools[0]!.providerInput);
+    const verified = await recordMcpRelease(manifest, { registry, listing });
+    check(verified.ok);
+    const enabled = !suspended.includes(app);
+    check(routes.accepts(app, row.url) === enabled);
+    if (enabled) await routes.checkDefinition!(app, row.url)(listing.tools[0]!);
+    manifests[app] = manifest;
+    releases.push({ ...verified.report, enabled, sourceRelease: verified.report.releaseId, tools: row.tools.length });
   }
   return { manifests, releases };
 }

@@ -19,7 +19,18 @@ def main() -> None:
     # Prove the input has only the fixed local values. Retain the original
     # exact ordering and whitespace for the target review.
     source = inputs.read_local(root / "full.json", inputs.FILE_LIMIT)
-    inputs.require(json.loads(source) == fixture, "synthetic rehearsal values")
+    values = json.loads(source)
+    if "recordServices" in values:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from target_records import rehearsal
+        fixture = rehearsal()
+        # Only the verified proposal fingerprints may vary with changes
+        # to built-in definitions. Check all constructor inputs locally.
+        for row in fixture["recordServices"]["workers"]:
+            row["enabled"] = True
+        fixture["recordServices"]["review"] = values["recordServices"]["review"]
+        inputs.validate(values, inputs.products())
+    inputs.require(values == fixture, "synthetic rehearsal values")
     record, files, _ = review.candidate(source)
     inputs.require(record["id"] == sys.argv[3] and record["tier"] == "rehearsal", "synthetic review")
     review.verify(root / "full", files)

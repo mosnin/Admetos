@@ -42,18 +42,20 @@ it.skipIf(!fixture)("requires the measured Workers and every active owner, and s
     planId, previous: null, observations: await Promise.all(names.slice(1).map(kid => sign(kid, null))),
   }, keeper);
   expect(await verifyMcpEvidence(plan, { planId, ...initial })).toMatchObject({
-    state: "current", observations: 10, approved: false, verifiedLive: false, deployed: false,
+    state: "current", observations: names.length - 1, approved: false, verifiedLive: false, deployed: false,
   });
+  const member = full.recordServices ? "lab-l" : "drive";
   const withdrawn = await sealMcpEvidence(plan, {
-    planId, previous: initial, observations: [await sign("owner-drive", initial.head)],
+    planId, previous: initial, observations: [await sign("owner-" + member, initial.head)],
   }, keeper);
   const next = await verifyMcpEvidence(plan, { planId, ...withdrawn, anchor: initial.head });
   if (next.state !== "incomplete") throw Error("Withdrawal did not suspend coverage");
-  expect(next.products.filter(p => p.until === null).map(p => p.app)).toEqual(["drive"]);
+  expect(next.products.filter(p => p.until === null).map(p => p.app)).toEqual([member]);
   expect(next.ok).toBe(false);
   const smaller = { ...subject, targetId: paused.id, products: products(paused.releases) };
   await expect(createMcpEvidencePlan(smaller, policy)).rejects.toThrow();
-  const alternative = await createMcpEvidencePlan(smaller, { ...policy, products: policy.products.filter(p => p.app !== "drive") });
+  const retained = new Set(products(paused.releases).map(r => r.app));
+  const alternative = await createMcpEvidencePlan(smaller, { ...policy, products: policy.products.filter(p => retained.has(p.app)) });
   expect(await verifyMcpEvidence(alternative, { planId: alternative.planId, ...initial })).toMatchObject({ state: "invalid" });
   expect(await verifyMcpEvidence(plan, { planId, journal: initial.journal, head: withdrawn.head })).toMatchObject({ state: "invalid" });
 }, 15_000);

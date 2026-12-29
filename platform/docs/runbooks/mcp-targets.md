@@ -2,6 +2,8 @@
 
 Use this procedure in `platform` for the eight product Workers covered by this release. One public configuration document determines the 13 Worker configs, ten registration documents, reviewed definition registry and a separate review file. The tools work locally. They make no API calls to Cloudflare, Accounts, a provider or a deployment service. Keep the consoles closed to traffic until [the deployment procedure](mcp.md) is complete. Read [the decisions and comparison rules](../adr/0150-mcp-targets.md) for the proof boundary.
 
+You can add one through twelve [private D1 record Workers](mcp-record-targets.md) without editing the compiler. Prepare those release inputs before running the plan. Each addition supplies a registration, one Worker and one D1 target. The counts here describe the base configuration.
+
 ## Try a disposable rehearsal
 
 Start from a trusted checkout with frozen dependencies, Python 3.11+ and Node.js 22 or 24. Use a private directory outside the platform tree, on a local filesystem you control. The commands assume a POSIX shell. Use physical paths without links. Run the rehearsal without cloud credentials.
@@ -99,7 +101,7 @@ cmp "$evidence/subject.json" "$evidence/reproduced.json"
 
 Both commands reconstruct the source in a disposable tree, install offline with scripts disabled and run Wrangler in dry-run mode only. The supplied overlay is checked for byte equality and never executed. Keep the controller isolated from the network as an independent safeguard. Failures return a nonzero status with bounded diagnostics. Discard interrupted files and investigate before retrying in a new directory.
 
-All 13 Worker JavaScript entries are measured, including suspended products. The subject's `products` array contains only enabled releases. The target inventory includes the review ID, which also binds the configuration. It does not include deployed Web assets, Accounts skin, storage contents, live settings or secrets. The Web assets folder is deliberately empty. A JavaScript digest match is only one prerequisite. Separately reproduce the [default stack tests](mcp.md#build-materials), [rehearsal](#try-a-disposable-rehearsal) and applicable deployment, identity, policy, asset and product checks.
+All 13 base Worker JavaScript entries and any generated record Workers are measured, including suspended products. The subject's `products` array contains only enabled releases. The target inventory includes the review ID, which also binds the configuration. It does not include deployed Web assets, Accounts skin, storage contents, live settings or secrets. The Web assets folder is deliberately empty. A JavaScript digest match is only one prerequisite. Separately reproduce the [default stack tests](mcp.md#build-materials), [rehearsal](#try-a-disposable-rehearsal) and applicable deployment, identity, policy, asset and product checks.
 
 Use [signed release evidence](mcp-release-evidence.md) to verify support from security, platform and the owner of each enabled release against a current authenticated checkpoint.
 
@@ -137,5 +139,7 @@ A collision test sees the declared identities only. Two hostnames can resolve to
 - Use [dependency order and recovery](mcp.md#dependency-order) to decide the actual rollout. Re-test discovery, permissions, revocation, approval, reconciliation and failure handling with a disposable workspace first. Preserve the prior ID, release files, protected binding versions and recovery points. Restoring an older gateway cannot undo provider effects or a schema migration.
 
 ## Extend the target
+
+For the [fixed record profile](mcp-record-targets.md), keep the source checkout unchanged and use the optional `recordServices` input. Reproduce the complete proposed service set against the target registry. The compiler generates each managed Worker and its migrations from the trusted release.
 
 Admit a product through [the existing product workflow](../specs/mcp-product-guide.md). Confirm private service ownership, new Worker and storage topology, manifest filename and endpoint mappings, service dependencies, credential ownership, migrations and limits. Extend the local [compiler](../../integrations/mcp/target/workers.py) and [registration checks](../../e2e/test/mcp-target-data.ts) for new types. Re-run all gates, compare authority and publish evidence through the normal change process. The compiler refuses to promote a public or disabled entry to a local service. An independently hosted product uses [its own adoption evidence](../specs/mcp-ecosystem.md) and [the rendered preflight](mcp.md) until that deployment is explicitly reviewed.

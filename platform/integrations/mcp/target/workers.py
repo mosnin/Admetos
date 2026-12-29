@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 import preflight
-from target.inputs import ADAPTERS, LINKS, SOURCE, canonical, require, shape
+from target.inputs import ADAPTERS, LINKS, SOURCE, canonical, record_workers, require, shape
 
 # Closed list of non-secret source settings. Validate even those removed.
 # Every endpoint field is replaced explicitly. A new kind of binding,
@@ -188,7 +188,14 @@ def check_rendered(root: Path, target: dict, configs: dict) -> dict:
     # storage checks to active services, so compare all target identities.
     for app, cfg in configs.items():
         require(preflight.load(root, app) == cfg, "rendered configuration")
+    identities = {**target["databaseIds"], **{w["app"]: w["databaseId"] for w in record_workers(target)}}
+    rendered = {app: [db["database_id"] for db in cfg["d1_databases"]]
+                for app, cfg in configs.items() if cfg.get("d1_databases")}
+    require(rendered == {app: [ident] for app, ident in identities.items()} and
+            len(set(identities.values())) == len(identities), "target database identities")
     report = preflight.inspect(root, False, target["suspended"])
     require(report["passed"] and report["configurationComplete"] and report["publicProducts"] == 0,
             "gateway preflight")
+    require(report["distinctDatabases"] == len(identities.keys() - set(target["suspended"])),
+            "active database coverage")
     return report

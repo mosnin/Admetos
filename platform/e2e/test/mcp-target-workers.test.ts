@@ -10,6 +10,7 @@ import { getConnection, insertConnection, putGrantStatement, setStatusStatement 
 import inventory from "../../integrations/mcp/inventory.json";
 import { fixture } from "../workerd/fixture.js";
 import { apps } from "../workerd/stack.mjs";
+import { exerciseRecordWorkers, installRecordWorkers } from "./mcp-target-records.js";
 
 const root = process.env.MCP_TARGET_REHEARSAL;
 const issuer = "https://accounts.admetos.invalid";
@@ -35,8 +36,11 @@ for (const paused of [false, true]) {
       await register(env, registration(id));
       await install(id); // Keep the suspended app installed to test the gateway boundary.
     }
-    const stack = await fixture(join(root!, "bundles"), env, client, undefined, path);
+    const records = process.env.MCP_TARGET_RECORDS === "1";
+    if (records) await installRecordWorkers(env, acme, registration);
+    const stack = await fixture(join(root!, "bundles"), env, client, undefined, path, records);
     try {
+      if (records) await exerciseRecordWorkers(stack, acme, env, gateway, paused);
       const key = await stack.issue(acme.owner.browser, "acme", MCP_SCOPES);
       const agent = { id: "agt_rendered12345", name: "Scout" };
       const machine = (await mintAgentToken({

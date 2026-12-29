@@ -72,12 +72,14 @@ function database(t, client = MCP_ACCESS_KEY_CLIENT) {
 
 test("a private POST requires the reviewed issuer and a delegated token before product reads", async t => {
   const { db, reads } = database(t);
-  const env = { DB: db, ISSUER: pin };
+  const env = { DB: db, ISSUER: pin, PUBLIC_URL: manifest.homepage };
   const run = (origin, init, bindings = env) => worker.fetch(new Request(origin, init), bindings);
   const url = manifest.mcp.url;
   const post = { method: "POST" };
   assert.equal((await run(url, post, { ...env, ISSUER: pin + "/" })).status, 503);
-  assert.equal((await run(url, post, { ISSUER: pin })).status, 503);
+  assert.equal((await run(url, post, { ...env, PUBLIC_URL: pin })).status, 503);
+  assert.equal((await run(url, post, { ...env, PUBLIC_URL: undefined })).status, 503);
+  assert.equal((await run(url, post, { ...env, DB: undefined })).status, 503);
   assert.equal((await run(url + "?id=1", post)).status, 404);
   assert.equal((await run(url, {})).status, 405);
   assert.equal((await run(url, { ...post, headers: { origin: manifest.homepage } })).status, 403);

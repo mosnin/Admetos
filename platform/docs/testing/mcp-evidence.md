@@ -2146,3 +2146,20 @@ The packed consumer test generated two local Worker projects and reproduced the 
 | 2,036 | 109,944 | 16,336,745 | 7,539.40 | 1,358.02 |
 
 The combined path finished first in all 16 pairs. This small, single-process check excludes disk, remote access, CI scheduling, live traffic and deployment. A successful 2,048-row registry check establishes no claim that one Worker can bind that many products. Confirm the actual service binding limits, account quotas and routing topology separately.
+
+## Record service targets
+
+29 December 2026. `pnpm mcp:verify:record-routes` checked the [target activation calculation](../runbooks/mcp-record-targets.md) for every subset of eight installed products and twelve generated record services. It reused the 256 built-in binding configurations and the single verified 20-product registry. The test checked service bindings, exact URLs, enabled routes, suspension and retention of the Accounts and Events ports across 1,048,576 assignments. This exercised the actual route calculation. Only the two runtime cases below started local Workers.
+
+Across all assignments the totals were 10,485,760 active product bindings and 71,827,456 tool appearances. The independent /pro replay matched the transcript using the checked-in product inventory and one read per generated service. Product and tool counts alone identify only 108 individual assignments. The 1,404 possible count pairs include 4,224 distinct assignments with nine products and 32 tools. Admission therefore checks the exact IDs.
+
+Both the ordinary and measured runs of `pnpm mcp:target:rehearse:records` produced these results. Each used 25 service configurations and started 23 application and platform Workers locally, plus the test harness's replicas and supporting services. The measured run also used a disposable offline install, 25 measured Worker outputs with a CycloneDX inventory, and a custody check for every active product that rejected a retracted decision.
+
+| Active services | Tools on owner credential | Tools on agent credential | Products installed for ticket exercise | Ticket debits | Records returned | Withheld after debit |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Eight built-ins and twelve record services | 67 | 60 | 12 | 12 | 11 | 1 |
+| Drive and the last record service suspended | 46 | 41 | 12 | 11 | 10 | 1 |
+
+A separate restricted credential exposed 13 tools and a disabled one exposed 12 in each configuration. The member holding record tickets used the same record ID across products. Data remained local to the selected tenant and product. An access change during the last enabled read prevented delivery after debit. The used masks were 4,095 and 2,047. The /pro replay reproduced both runs' observations including ten grouped requests per configuration. These are synthetic cases and do not establish remote runtime identity or performance.
+
+The release preflight checks declared D1 identities on active independent services even when an owner calls the binding something else. A service may use a different storage system. The target compiler also checks exact database identity for suspended Workers. Comparison rejects a mislabeled Worker entrypoint or component identity even if the pinned file hashes agree.

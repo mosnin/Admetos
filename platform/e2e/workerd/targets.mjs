@@ -10,11 +10,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig as config } from "wrangler";
-import { apps } from "./stack.mjs";
+import { apps, recordApps } from "./stack.mjs";
 import { workerMaterials } from "./components.mjs";
 
-const store = process.argv[2] === "--store" ? process.argv[3] : undefined;
-assert(process.argv.length === 2 || (process.argv.length === 4 && store), "Only --store <local v10 cache> is accepted");
+const args = process.argv.slice(2);
+const records = args[0] === "--records";
+if (records) args.shift();
+const store = args[0] === "--store" ? args[1] : undefined;
+assert(!args.length || (args.length === 2 && store), "Use [--records] [--store <local v10 cache>]");
+const additional = records ? recordApps : [];
+const runtime = [...apps, ...additional];
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const compiler = join(root, "integrations/mcp/target/compile.py");
 const wrangler = join(dirname(fileURLToPath(import.meta.resolve("wrangler/package.json"))), "bin/wrangler.js");
@@ -40,11 +45,19 @@ function run(cmd, args, cwd, env = {}, output = false, timeout = 180_000) {
 }
 const compile = (...args) => JSON.parse(run("python3", ["-I", "-B", "-S", compiler, ...args], root));
 
+const reviewed = records ? JSON.parse(run("python3", ["-I", "-B", "-S",
+  join(root, "integrations/mcp/test/target_records.py")], root)) : undefined;
+
 function overlay(paused) {
-  const record = compile("--template");
-  record.origins.mcp += "/tools/mcp";
-  record.links.billingClients = ["connections", "drive"];
-  record.links.eventPublishers = ["billing", "cards", "connections", "drive", "messaging"];
+  const record = records ? structuredClone(reviewed) : compile("--template");
+  if (records) {
+    assert.deepEqual(record.recordServices.workers.map(w => w.app), recordApps);
+    for (const worker of record.recordServices.workers) worker.enabled = !paused || worker.app !== recordApps.at(-1);
+  } else {
+    record.origins.mcp += "/tools/mcp";
+    record.links.billingClients = ["connections", "drive"];
+    record.links.eventPublishers = ["billing", "cards", "connections", "drive", "messaging"];
+  }
   if (paused) record.suspended = ["drive"];
   const name = paused ? "paused" : "full";
   const path = join(temp, name + ".json");
@@ -54,14 +67,16 @@ function overlay(paused) {
   const plan = compile(...args, "--plan");
   assert.equal(plan.tier, "rehearsal");
   assert.equal(plan.approved, false);
-  assert.equal(plan.activeProducts, paused ? 7 : 8);
-  assert.equal(plan.activeTools, paused ? 104 : 125);
+  const extra = additional.length - Number(records && paused);
+  assert.equal(plan.activeProducts, (paused ? 7 : 8) + extra);
+  assert.equal(plan.activeTools, (paused ? 104 : 125) + extra);
+  if (records) assert.equal(plan.suspendedRecords, Number(paused));
   args.push("--expect", plan.id);
   compile(...args, "--render", dir);
   const reproduced = compile(...args, "--check", dir);
   assert.equal(reproduced.reproduced, true);
   const receipt = JSON.parse(readFileSync(join(dir, "target-review.json")));
-  const names = [...apps, "web", "edge"].sort();
+  const names = [...runtime, "web", "edge"].sort();
   assert.deepEqual(readdirSync(join(dir, "apps")).sort(), names);
   // Exercise the actual bundled version of Wrangler's parser, including
   // services outside the eleven Workers started in the local harness.
@@ -75,9 +90,18 @@ function overlay(paused) {
     if (record.links.billingClients.includes(app)) assert.equal(cfg.vars.BILLING_URL, record.origins.billing);
     if (record.links.eventPublishers.includes(app)) assert.equal(cfg.vars.EVENTS_URL, record.origins.events);
     if (apps.includes(app)) assert.equal(cfg.d1_databases[0].database_id, record.databaseIds[app]);
+    if (additional.includes(app)) {
+      const worker = record.recordServices.workers.find(w => w.app === app);
+      assert.equal(cfg.d1_databases[0].database_id, worker.databaseId);
+      assert.equal(cfg.vars.PUBLIC_URL, worker.origin);
+      assert.deepEqual(cfg.routes, []);
+    }
     if (app === "collab") assert.equal(cfg.services.find(s => s.binding === "DRIVE").service, "admetos-rehearsal-drive");
     if (app === "mcp") {
       assert.equal(cfg.vars.PUBLIC_ORIGIN, record.origins.mcp);
+      if (records) for (const { app, enabled } of record.recordServices.workers) {
+        assert.equal(cfg.services.some(s => s.service === record.namespace + "-" + app), enabled);
+      }
       assert.equal(cfg.services.some(s => s.binding === "MCP_PRODUCT_DRIVE"), !paused);
     }
   }
@@ -97,6 +121,7 @@ function copyWorktree(dir) {
     symlinkSync(join(from, "node_modules"), join(to, "node_modules"), "dir");
   }
   cpSync(join(root, "packages/collab/migrations"), join(dir, "packages/collab/migrations"), { recursive: true });
+  if (records) symlinkSync(join(root, "packages/sdk"), join(dir, "packages/sdk"), "dir");
   symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
 }
 
@@ -106,7 +131,7 @@ try {
     "--mode", "rollout", "--before", active.dir, "--before-id", active.id,
     "--after", suspended.dir, "--after-id", suspended.id], root));
   assert(diff.ok && diff.manualReviewRequired && !diff.approved && diff.sameAccount && diff.sameSource);
-  assert.equal(diff.removedOrPaused, 1);
+  assert.equal(diff.removedOrPaused, records ? 2 : 1);
   assert.equal(diff.newlyEnabled, 0);
   assert.equal(diff.changed.workerBindings, 1);
   assert.equal(diff.changed.productAuthority, 0);
@@ -119,14 +144,14 @@ try {
     measured = JSON.parse(run("python3", ["-I", "-B", "-S", join(root, "integrations/mcp/test/target_bundle.py"),
       temp, store, active.id], root, {}, false, 960_000));
     assert.equal(measured.targetId, active.id);
-    assert.equal(measured.products.length, 8);
+    assert.equal(measured.products.length, 8 + additional.length);
     assert.equal(measured.tier, "rehearsal");
     writeFileSync(join(temp, "subject.json"), JSON.stringify(measured), { flag: "wx", mode: 0o600 });
   } else mkdirSync(bundles);
   copyWorktree(active.dir);
   copyWorktree(suspended.dir);
   const output = {};
-  for (const app of apps) {
+  for (const app of runtime) {
     const cwd = join(active.dir, "apps", app);
     const folder = join(bundles, app);
     if (!measured) run(process.execPath, [wrangler, "deploy", "--dry-run", "--env", "", "--outdir", folder], cwd);
@@ -138,23 +163,23 @@ try {
     if (!measured) return;
     const inventory = readFileSync(join(temp, "inventory.json"), "utf8");
     const result = workerMaterials({
-      platform: join(temp, "workspace"), bundles, apps: [...apps, "edge", "web"], targetId: active.id,
+      platform: join(temp, "workspace"), bundles, apps: [...runtime, "edge", "web"], targetId: active.id,
       compiler: JSON.parse(readFileSync(join(temp, "workspace/e2e/node_modules/wrangler/package.json"))).version,
     });
     assert.equal(result.id, measured.buildId);
     assert(result.json === inventory);
-    assert.equal(result.workers, 13);
+    assert.equal(result.workers, 13 + additional.length);
   }
   verifyInventory();
   run(process.execPath, [vitest, "run", "test/mcp-target-workers.test.ts",
     ...(measured ? ["test/mcp-target-evidence.test.ts"] : []), "--reporter=verbose", "--silent=false"], join(root, "e2e"),
-    { MCP_TARGET_REHEARSAL: temp, ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
+    { MCP_TARGET_REHEARSAL: temp, ...(records ? { MCP_TARGET_RECORDS: "1" } : {}), ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
   verifyInventory();
   for (const { dir, outputs } of [active, suspended]) {
     for (const [path, expected] of Object.entries(outputs)) assert.equal(hash(readFileSync(join(dir, path))), expected);
   }
   console.log("MCP_TARGETS", JSON.stringify({
-    configurations: 13, workers: apps.length, full: active.id, paused: suspended.id,
+    configurations: 13 + additional.length, workers: runtime.length, full: active.id, paused: suspended.id,
     bundles: hash(JSON.stringify(output)), measured: measured?.buildId, approved: false, deployed: false,
   }));
 } finally {

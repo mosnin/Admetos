@@ -47,6 +47,7 @@ routes = []
 
 [vars]
 ISSUER = ${pin}
+PUBLIC_URL = ${JSON.stringify(origin)}
 
 [[d1_databases]]
 binding = "DB"

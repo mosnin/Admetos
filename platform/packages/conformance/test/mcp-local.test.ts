@@ -124,7 +124,7 @@ it("pins a private Worker to a distinct issuer and exports no grants, routes or 
     }] });
     const toml = await text("wrangler.toml");
     for (const line of ['workers_dev = false', 'preview_urls = false', 'routes = []', 'binding = "DB"',
-      'database_id = "REPLACE_WITH_D1_ID"', 'ISSUER = "' + issuer + '"']) expect(toml.split("\n")).toContain(line);
+      'database_id = "REPLACE_WITH_D1_ID"', 'ISSUER = "' + issuer + '"', 'PUBLIC_URL = "' + origin + '"']) expect(toml.split("\n")).toContain(line);
     expect(toml).not.toMatch(/secrets|services|entrypoint/i);
     expect(await text("issuer.mjs")).toBe("export const issuer = " + JSON.stringify(issuer) + ";\n");
     for (const file of ["0001_records", "0002_redemptions"]) {

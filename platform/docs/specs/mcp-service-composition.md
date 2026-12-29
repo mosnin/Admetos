@@ -70,6 +70,8 @@ Library callers with already parsed, private JSON inputs can use `McpServicePins
 
 ## 4. Review deployment and user permissions
 
+For generated D1 records, the [target compiler](../runbooks/mcp-record-targets.md) reproduces this exact set against the intended deployment base.
+
 - Keep `runtimeChecked`, `approved` and `applied` false in both records. They report what the tool did. A separate service owner verifies each compiled Worker, issuer, D1 or equivalent durable storage, dependency lock, ACL and supported route. Follow [deployment and rollback](mcp-product-guide.md#6-mount-approve-and-verify). Condition the controller write on the exact base revision and candidate reviewed. The command has no cloud credentials or deployment step.
 - The `readList` is a proposed selection of qualified names and minimum scopes. [Review and narrow it](mcp-permissions.md#prepare-a-read-list) for the actual task. Never import a whole release into a grant by default. Each caller still needs an installation, current workspace access and an independent [exact-input ticket](mcp-permissions.md#when-a-product-requires-a-ticket). No arguments, subjects, credentials or ACLs belong in the set file.
 - Stop new access before rollback. Review outstanding delegations and already redeemed tickets. Restoring old grant counters or stale copies of product ledgers can re-enable spent access. Recheck the full registry and tenant behavior after rollback.

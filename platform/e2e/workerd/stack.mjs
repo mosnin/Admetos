@@ -12,6 +12,8 @@ import { unstable_readConfig as readConfig, unstable_splitSqlQuery as split } fr
 export const apps = ["mcp", "accounts", "events", "billing", "candor", "cards",
   "collab", "connections", "drive", "messaging", "research"];
 
+export const recordApps = Object.freeze(Array.from({ length: 12 }, (_, i) => "lab-" + String.fromCharCode(97 + i)));
+
 const dir = name => fileURLToPath(new URL("../../apps/" + name + "/", import.meta.url));
 const pairs = (rows, make) => Object.fromEntries((rows ?? []).map(make));
 
@@ -45,7 +47,7 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal }) {
+export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers }) {
   // The optional tree is generated for an isolated target. Treat even
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
@@ -118,7 +120,8 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
     cards: { CARDS_ALLOW_FAKE: "1" },
     drive: { DRIVE_URL_SECRET: randomBytes(32).toString("base64url") },
   };
-  const workers = apps.map(app => {
+  assert(!recordWorkers || rehearsal);
+  const workers = [...apps, ...(recordWorkers ? recordApps : [])].map(app => {
     const root = rehearsal ? resolve(rehearsal, "apps", app) : dir(app);
     const cfg = readConfig({ config: resolve(root, "wrangler.toml") });
     assert.equal(cfg.name, worker(app));

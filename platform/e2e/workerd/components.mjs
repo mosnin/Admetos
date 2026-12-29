@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { licenceOf, sbom } from "../../apps/candor/scripts/licences.ts";
 
@@ -19,7 +19,7 @@ function inside(root, path) {
 
 // Resolve the actual package root reached by esbuild. A nearest ancestor
 // search would misidentify libraries with nested ESM package.json files.
-function resolver(root) {
+function resolver(root, target) {
   const cache = new Map();
   return (cwd, path) => {
     const parts = inside(root, resolve(cwd, path));
@@ -36,17 +36,26 @@ function resolver(root) {
       expected = parts.slice(index + 1, end).join("/");
     }
     if (!cache.has(dir)) {
-      const path = join(dir, "package.json");
+      // A target-generated record Worker uses the existing workspace
+      // SDK. Never invent metadata for an unrecognized workspace or npm
+      // input. Only its own directory may use this closed profile.
+      const generated = target && workspace && parts[0] === "apps" && dir === cwd && !existsSync(join(dir, "package.json"));
+      const path = join(dir, generated ? "worker-component.json" : "package.json");
       requireFact(join(root, ...inside(root, path)) === path, "Package manifest must belong to its package");
       const pkg = JSON.parse(readFileSync(path, "utf8"));
+      if (generated) requireFact(Object.keys(pkg).sort().join() === "format,name,version" &&
+        pkg.format === "admetos.mcp-record-component/v1" && pkg.version === "1.0.0" &&
+        pkg.name === "@admetos-records/" + parts[1], "Unverified record component");
       const { name, version } = pkg;
       requireFact(typeof name === "string" && validName.test(name) && (workspace || name === expected) &&
         typeof version === "string" && validVersion.test(version), "Invalid component identity");
       const licence = licenceOf(pkg);
       requireFact(!licence || (licence.length <= 512 && /^[() A-Za-z0-9.+-]+$/.test(licence)), "Review package licence metadata");
-      cache.set(dir, { name, version, licence, workspace });
+      cache.set(dir, { name, version, licence, workspace, generated });
     }
-    return cache.get(dir);
+    const metadata = cache.get(dir);
+    requireFact(!metadata.generated || dir === cwd, "Record code must belong to the current Worker");
+    return metadata;
   };
 }
 
@@ -79,7 +88,7 @@ function entry(bundles, app, cwd) {
 export function workerMaterials({ platform, bundles, apps, compiler, targetId }) {
   const root = realpathSync.native(platform);
   const output = realpathSync.native(bundles);
-  const lookup = resolver(root);
+  const lookup = resolver(root, targetId !== undefined);
   const ids = [...new Set(apps)].sort();
   requireFact(ids.length && ids.length === apps.length && ids.every(id => /^[a-z][a-z0-9-]*$/.test(id)),
     "Expected distinct Worker ids");

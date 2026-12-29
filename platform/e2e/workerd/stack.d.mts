@@ -2,9 +2,11 @@ import type { PolicyDecision, PolicyRequest } from "@admetos/contracts";
 import type { setup } from "@admetos/accounts/test/helpers.js";
 
 export declare const apps: readonly string[];
+export declare const recordApps: readonly string[];
 export declare function start(input: {
   bundles: string;
   rehearsal?: string;
+  recordWorkers?: boolean;
   compare?: "keys" | "public" | "resolution" | "grants";
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };

@@ -38,6 +38,7 @@ export async function startWorkerExample(root, issuer, publicKeys, comparison = 
   assert.equal(cfg.d1_databases.length, 1);
   assert.equal(cfg.d1_databases[0].binding, "DB");
   assert.equal(cfg.vars.ISSUER, issuer);
+  assert.equal(cfg.vars.PUBLIC_URL + "/mcp", mcp.url);
   const files = readdirSync(bundle).filter(file => /\.m?js$/.test(file));
   assert.equal(files.length, 1);
   const control = join(root, "control");

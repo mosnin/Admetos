@@ -25,7 +25,8 @@ REQUIRED_OBJECTS = {
 # render cannot accidentally omit an existing local product from the check.
 SOURCE = Path(__file__).resolve().parents[2]
 # A service binding says nothing about a product's storage technology.
-# Validate D1 and local counter migrations only for these implementations.
+# Require a specific D1 binding and local counter migrations for these
+# implementations. Also check any explicitly configured D1 identities.
 LOCAL_STORAGE = {"mcp", "accounts", "events", "collab", "research", "drive",
                  "messaging", "connections", "candor", "billing", "cards"}
 
@@ -159,7 +160,7 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     reviewed = definitions(SOURCE)
     expected = {app for app, entry in reviewed.items() if entry["transport"] == "service"}
     excluded = set(suspended)
-    require(len(excluded) == len(suspended) and excluded <= expected, "invalid suspension list")
+    require(len(excluded) == len(suspended), "invalid suspension list")
     gateway = load(root, "mcp")
     vars_ = gateway["vars"]
     require(vars_.get("MCP_PROFILE") == "enterprise", "mcp.MCP_PROFILE")
@@ -180,6 +181,10 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     if origins:
         review.append("Verify each direct browser origin against the client owner list.")
     deployed = definitions(root)
+    # An additional suspended service still needs a reviewed registry
+    # row. Public or disabled transports cannot masquerade as suspensions.
+    private = {app for app, row in deployed.items() if row["transport"] == "service"}
+    require(excluded <= private, "invalid suspension list")
     routes = configured_routes(vars_["MCP_ROUTES"], deployed)
     require(len(routes) <= 2048 and len({row["url"] for row in routes.values()}) == len(routes), "mcp.MCP_ROUTES")
     local = {name for name, row in routes.items() if "binding" in row}
@@ -248,21 +253,25 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
             target = bindings.get(binding, {})
             correct = target.get("entrypoint") == "McpIssuer" if name == "accounts" else "entrypoint" not in target
             require(target.get("service") == worker and correct, label + ".service")
+        database = {"mcp": "METERS", "collab": "COLLAB_DB"}.get(name, "DB")
+        databases = unique(cfg.get("d1_databases", []), "binding")
+        if name in LOCAL_STORAGE:
+            require(database in databases, label + "." + database + ".database_id")
+        for slot, db in databases.items():
+            field = database if name in LOCAL_STORAGE and slot == database else "D1"
+            ident = db.get("database_id")
+            if ident == "REPLACE_WITH_D1_ID":
+                pending.append(label + "." + field + ".database_id")
+                continue
+            try:
+                uuid = UUID(ident)
+                require(str(uuid) == ident and uuid.int and uuid not in ids, label + "." + field + ".database_id")
+                ids.add(uuid)
+            except (ValueError, TypeError, AttributeError):
+                failures.append(label + "." + field + ".database_id")
         if name not in LOCAL_STORAGE:
             review.append("Confirm additional product storage, rate limits and recovery with its operator.")
             continue
-        database = {"mcp": "METERS", "collab": "COLLAB_DB"}.get(name, "DB")
-        db = unique(cfg.get("d1_databases", []), "binding").get(database, {})
-        ident = db.get("database_id")
-        if ident == "REPLACE_WITH_D1_ID":
-            pending.append(label + "." + database + ".database_id")
-        else:
-            try:
-                uuid = UUID(ident)
-                require(str(uuid) == ident and uuid.int and uuid not in ids, label + "." + database + ".database_id")
-                ids.add(uuid)
-            except (ValueError, TypeError, AttributeError):
-                failures.append(label + "." + database + ".database_id")
         if name != "accounts":
             objects = unique(cfg.get("durable_objects", {}).get("bindings", []), "name")
             migrations = cfg.get("migrations", [])
@@ -295,7 +304,7 @@ def main() -> int:
     parser.add_argument("--root", type=Path, default=SOURCE, help="Rendered platform directory containing apps/<id>/wrangler.toml")
     parser.add_argument("--source", action="store_true", help="CI only. Report checked-in placeholders without failing.")
     parser.add_argument("--suspend", action="append", metavar="APP", default=[],
-                        help="Expect this built-in product route and binding to be absent. Repeat for multiple suspensions.")
+                        help="Expect this reviewed private product route and binding to be absent. Repeat for multiple suspensions.")
     args = parser.parse_args()
     try:
         report = inspect(args.root, args.source, args.suspend)

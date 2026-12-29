@@ -73,7 +73,7 @@ def execute(command: list[str], root: Path, home: Path, timeout: int, problem: s
 
 def measure(record: dict, files: dict[str, bytes], store: Path, base: Path) -> bytes:
     apps = products()
-    workers = sorted(set(apps) | ADAPTERS)
+    workers = sorted(set(apps) | ADAPTERS | set(record.get("recordServices", {}).get("apps", [])))
     pinned = review.sources(apps)
     require(record["sourceDigest"] == digest(canonical(pinned)), "reviewed source changed")
     root, home, bundles = (base / name for name in ("workspace", "home", "bundles"))

@@ -160,6 +160,17 @@ class Preflight(unittest.TestCase):
                 self.assertTrue(any("shared redemption store" in line for line in report["manualReview"]))
         del tool["readTicket"]
         self.policy.write_text(json.dumps(policy))
+        source = extra.read_text()
+        first = (self.root / "apps/mcp/wrangler.toml").read_text()
+        duplicate = re.search(r'^database_id\s*=\s*"([^"]+)"', first, re.MULTILINE)[1]
+        for ident, passed in [(str(uuid.uuid4()), True), (duplicate, False), ("private-test-value", False),
+                              ("REPLACE_WITH_D1_ID", False)]:
+            extra.write_text(source + '\n[[d1_databases]]\nbinding = "private-test-value"\n'
+                             f'database_id = "{ident}"\n')
+            report = self.check(passed)
+            if passed:
+                self.assertEqual(report["distinctDatabases"], result["distinctDatabases"] + 1)
+        extra.write_text(source)
         extra.write_text(extra.read_text().replace("notes-svc", "wrong-worker"))
         self.check(False)
 

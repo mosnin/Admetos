@@ -24,6 +24,10 @@ ID = r"[A-Za-z0-9][A-Za-z0-9_-]{7,127}"
 ACCOUNT = r"[a-f0-9]{32}"
 NAMESPACE = r"[a-z][a-z0-9]{1,15}(?:-[a-z0-9]{1,15})*"
 DATABASE = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
+RECORDS = "admetos.mcp-record-workers/v1"
+SERVICE_PINS = "admetos.mcp-service-pins/v1"
+APP = r"[a-z][a-z0-9-]{0,38}[a-z0-9]"
+FINGERPRINT = r"sha256:[0-9a-f]{64}"
 # Off unless explicitly selected. These existing Worker ports can trigger
 # real work (billing, approval prompts, pending events) with live credentials.
 LINKS = {
@@ -101,8 +105,8 @@ def databases(apps: list[str]) -> list[str]:
     return sorted((set(apps) | ADAPTERS) & preflight.LOCAL_STORAGE)
 
 
-def example(apps: list[str]) -> dict:
-    return {
+def example(apps: list[str], records: list[str] | None = None) -> dict:
+    target = {
         "format": FORMAT, "tier": "rehearsal", "accountId": EXAMPLE_ACCOUNT, "namespace": EXAMPLE_NAMESPACE,
         "clientIds": {"mcp": "rehearsal_gateway", "web": "rehearsal_web"},
         "databaseIds": {app: SYNTHETIC + f"{i:012d}" for i, app in enumerate(databases(apps), 1)},
@@ -111,6 +115,14 @@ def example(apps: list[str]) -> dict:
         "links": {k: [] for k in LINKS},
         "suspended": [],
     }
+    if records is not None:
+        target["recordServices"] = {
+            "format": RECORDS, "review": None,
+            "workers": [{"app": app, "origin": "https://" + app + ".admetos.invalid", "enabled": False,
+                         "databaseId": SYNTHETIC + f"{i:012d}"} for i, app in enumerate(sorted(records), 1001)],
+        }
+        validate(target, apps, preparing=True)
+    return target
 
 
 def schema(apps: list[str]) -> dict:
@@ -127,7 +139,20 @@ def schema(apps: list[str]) -> dict:
     gateway = obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)})
     gateway["required"].remove("groupGrants")
     gateway["properties"]["groupGrants"]["default"] = "separate"
-    return {
+    app = string(APP, 40)
+    fingerprint = string(FINGERPRINT, 71)
+
+    def members(item):
+        return {**array(item, 12), "minItems": 1}
+
+    pin = obj({"app": app, "firstParty": {"const": False}, "proposalId": fingerprint})
+    pins = obj({"format": {"const": SERVICE_PINS}, "baseDigest": fingerprint, "services": members(pin)})
+    worker = obj({"app": app, "origin": host, "enabled": {"type": "boolean"}, "databaseId": string(DATABASE, 36)})
+    record = obj({
+        "format": {"const": RECORDS}, "workers": members(worker),
+        "review": {"oneOf": [{"type": "null"}, obj({"pins": pins, "proposalId": fingerprint})]},
+    })
+    document = {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Admetos MCP deployment target",
         "description": "Public inputs only. Run the target compiler for identity, isolation, route and authority checks.",
@@ -143,6 +168,8 @@ def schema(apps: list[str]) -> dict:
             "suspended": array({"enum": apps}, len(apps)),
         }),
     }
+    document["properties"]["recordServices"] = record
+    return document
 
 
 def valid_host(url: object, tier: str, mount: bool = False) -> bool:
@@ -159,8 +186,12 @@ def valid_host(url: object, tier: str, mount: bool = False) -> bool:
     return not any(host == h or host.endswith("." + h) for h in ("example.com", "example.net", "example.org"))
 
 
-def validate(target: dict, apps: list[str]) -> None:
+def validate(target: dict, apps: list[str], *, preparing: bool = False) -> None:
     fixture = example(apps)
+    if isinstance(target, dict) and "recordServices" in target:
+        fixture["recordServices"] = None
+    else:
+        require(not preparing, "record services required")
     shape(target, fixture, "target fields")
     require(target["format"] == FORMAT, "target format")
     tier = target["tier"]
@@ -204,10 +235,13 @@ def validate(target: dict, apps: list[str]) -> None:
     current = target["origins"]
     for app, url in current.items():
         require(valid_host(url, tier, app == "mcp"), "origins." + app)
+    if "recordServices" in target:
+        validate_records(target, apps, preparing)
     # The documented shared-host layout reserves /mcp and /mcp/apps for
     # Accounts. A new shared mount needs an ingress review. Dedicated
     # hosts can still use any canonical mcpMount path.
     hosts = [urlsplit(v).hostname for k, v in current.items() if k != "mcp"]
+    hosts.extend(urlsplit(w["origin"]).hostname for w in record_workers(target))
     address = urlsplit(current["mcp"])
     require(unique(hosts) and (address.hostname not in hosts or
             (address.path == "/mcp/workspaces" and address.hostname == urlsplit(current["accounts"]).hostname)),
@@ -220,3 +254,48 @@ def validate(target: dict, apps: list[str]) -> None:
                     live.add(urlsplit(value).hostname)
         require(not live.intersection([*hosts, address.hostname, *(urlsplit(s).hostname for s in browser)]),
                 "stage origin or browser trust")
+
+def record_workers(target: dict) -> list[dict]:
+    """Only after validating the target. Preserve operator choices, sort by product ID."""
+    return sorted(target.get("recordServices", {}).get("workers", []), key=lambda row: row["app"])
+
+
+def validate_records(target: dict, apps: list[str], preparing: bool) -> None:
+    records = target["recordServices"]
+    shape(records, ["format", "workers", "review"], "record service fields")
+    rows = records["workers"]
+    require(records["format"] == RECORDS and isinstance(rows, list) and 1 <= len(rows) <= 12, "record worker set")
+    reserved = (ADAPTERS | set(apps) | set(origins(apps)) |
+                {"admetos", "agents", "console", "govern", "constructor", "prototype", "node-modules"})
+    ids = set(target["databaseIds"].values())
+    names = set()
+    for row in rows:
+        shape(row, ["app", "origin", "databaseId", "enabled"], "record worker fields")
+        name, ident = row["app"], row["databaseId"]
+        require(isinstance(name, str) and re.fullmatch(APP, name) and name not in reserved and name not in names
+                and len(target["namespace"]) + 1 + len(name) <= 63, "record worker identity")
+        location = SOURCE / "apps" / name
+        require(not location.exists() and not location.is_symlink(), "record worker source collision")
+        require(type(row["enabled"]) is bool and valid_host(row["origin"], target["tier"])
+                and row["origin"] not in target["gateway"]["browserOrigins"], "record worker origin or activation")
+        require(isinstance(ident, str) and re.fullmatch(DATABASE, ident) and UUID(ident).int != 0 and ident not in ids
+                and ident.startswith(SYNTHETIC) == (target["tier"] == "rehearsal"), "record database identity")
+        ids.add(ident)
+        names.add(name)
+    review = records["review"]
+    if preparing:
+        require(review is None, "prepare without prior record approval")
+        return
+    shape(review, ["pins", "proposalId"], "record review required")
+    pins = review["pins"]
+    shape(pins, ["format", "baseDigest", "services"], "record review pins")
+    require(pins["format"] == SERVICE_PINS and isinstance(pins["services"], list)
+            and len(pins["services"]) == len(rows), "record pin set")
+    for pin in pins["services"]:
+        shape(pin, ["app", "firstParty", "proposalId"], "record pin fields")
+        require(pin["firstParty"] is False and isinstance(pin["app"], str) and pin["app"] in names,
+                "record pin identity")
+        names.remove(pin["app"])
+    fingerprints = [pins["baseDigest"], review["proposalId"], *[p["proposalId"] for p in pins["services"]]]
+    require(all(isinstance(v, str) and re.fullmatch(FINGERPRINT, v) for v in fingerprints)
+            and unique(fingerprints), "record review identities")

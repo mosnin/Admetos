@@ -127,3 +127,26 @@ test("a measured target carries its own review id even when the JavaScript is un
   assert.deepEqual(a.metadata.properties[0], { name: "com.admetos.mcp:targetReviewId", value: target });
   for (const wrong of ["", target + "1", null, [target]]) assert.throws(() => measure(wrong), /target review/);
 });
+
+test("a target-only Worker has one exact component identity and cannot supply metadata for another app", t => {
+  const f = fixture(t);
+  const root = join(f.platform, "apps/notes");
+  const id = "sha256:" + "a".repeat(64);
+  const name = "worker-component.json";
+  const component = { format: "admetos.mcp-record-component/v1", name: "@admetos-records/notes", version: "1.0.0" };
+  rmSync(join(root, "package.json"));
+  assert.throws(() => f.measure(id));
+  for (const broken of [
+    { ...component, format: "incorrect" }, { ...component, name: "@admetos-records/tasks" },
+    { ...component, version: "0.1.0" }, { ...component, license: "MIT" },
+  ]) {
+    f.put(root, name, broken);
+    assert.throws(() => f.measure(id), /Unverified record component/);
+  }
+  f.put(root, name, component);
+  assert.throws(() => f.measure());
+  const report = JSON.parse(f.measure(id).json);
+  assert.equal(report.components.filter(c => c.name === component.name && c.version === component.version).length, 1);
+  f.meta.tasks.inputs["../notes/src/index.ts"] = { bytesInOutput: 1 };
+  assert.throws(() => f.measure(id));
+});

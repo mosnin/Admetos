@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import preflight
-from target import review
+from target import records, review
 from target.inputs import (
     ACCOUNT,
     ADAPTERS,
@@ -70,6 +70,15 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
         match = allowed.intersection(outputs)
         require(len(match) == 1, "registration path")
         names.update(match)
+    extra = []
+    if "recordServices" in record:
+        extension = record["recordServices"]
+        require(isinstance(extension, dict) and extension.keys() == {"apps", "proposalId"} and
+                re.fullmatch(ID, extension["proposalId"]), "record service review")
+        extra = extension["apps"]
+        require(isinstance(extra, list) and 1 <= len(extra) <= 12 and extra == sorted(set(extra))
+                and set(extra) <= set(products), "record service set")
+        names.update(f"apps/{app}/{name}" for app in extra for name in records.OUTPUTS)
     require(isinstance(outputs, dict) and outputs.keys() == names, "overlay paths")
     files = {review.RECORD: raw}
     remaining = 64 * 1024 * 1024
@@ -78,6 +87,14 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
         require(digest(data) == outputs[path], "pinned output")
         files[path] = data
         remaining -= len(data)
+    # Use each pinned release's own entrypoints. An app can change
+    # profile across revisions, including becoming a built-in service.
+    generated = {app for app in products if
+                 tomllib.loads(files[f"apps/{app}/wrangler.toml"].decode())["main"] == "worker.mjs"}
+    require(set(extra) == generated, "record Worker coverage")
+    for app in generated:
+        require(files[f"apps/{app}/worker-component.json"] == pretty(records.component(app)),
+                "record Worker identity")
     review.verify(root, files)
     return record, files
 
@@ -111,8 +128,11 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
             elif setting.endswith("_URL") or setting in ("PUBLIC_ORIGIN", "MCP_ORIGIN", "ISSUER", "APP_ORIGIN"):
                 resources["services"][(app, setting)] = value
         services[app] = canonical(cfg.get("services", []))
-        migrations[app] = canonical([cfg.get("migrations", []), cfg.get("durable_objects", {})])
-    require(len(resources["databases"]) == record["databases"] and len(resources["workers"]) == record["services"]
+        local = [digest(files[f"apps/{app}/{part}"]) for part in records.MIGRATIONS
+                 if f"apps/{app}/{part}" in files]
+        migrations[app] = canonical([cfg.get("migrations", []), cfg.get("durable_objects", {}), local])
+    require(len(set(resources["databases"].values())) == len(resources["databases"]) == record["databases"]
+            and len(set(resources["workers"].values())) == len(resources["workers"]) == record["services"]
             and len(resources["clients"]) == 2, "resource set")
     hosts = {urlsplit(value).hostname for value in resources["services"].values()}
     require(None not in hosts, "service host")

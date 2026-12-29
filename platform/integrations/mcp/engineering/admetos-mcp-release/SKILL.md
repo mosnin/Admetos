@@ -15,6 +15,8 @@ Use the target deployment's change process. Local verification is independent of
 
 ## Reproduce a first-party deployment
 
+For generated record services, follow `docs/runbooks/mcp-record-targets.md`. Prepare the intended base and service exports with `--prepare-records`. Keep every addition suspended until reviewed. Verify independent proposal pins, the combined ID, each distinct D1 identity, reviewed record ACLs, the mounted issuer, service bindings and the named owner. Run `pnpm mcp:target:records:test` and the isolated measured `pnpm mcp:target:rehearse:records --store "$(pnpm store path)"`. Include the inventory of suspended Workers and evidence from every active owner. Never treat generated exports as approval or an installation.
+
 Follow `docs/runbooks/mcp-targets.md`. Run `pnpm mcp:target:test` and `pnpm mcp:target:rehearse` in an isolated checkout. Use `mcp:target --plan` on a private file containing only public configuration. Have a second reviewer reproduce the ID. Use the approved ID with `--render` in a new directory and `--check` before building. Compare pinned trees with `mcp:target:compare` for staging isolation and rollout changes. Pause on shared resources, moved state, ownership or migration changes, unexplained optional links or stale IDs. Check protected operator settings, domain routes, actual deployed bindings and startup separately. A generated review grants no permission to deploy. Never infer approval from a file's own digest.
 
 With a verified offline pnpm store, run `pnpm mcp:target:rehearse --store "$(pnpm store path)"` for the synthetic target and `mcp:target:build` for the reviewed inventory. Compare `--expect-sbom` with a digest from independent change control. Check actual assets and deployment materials separately.

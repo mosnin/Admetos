@@ -2,6 +2,7 @@ import { issuerKeys } from "@admetos/sdk/auth";
 import { readJson } from "@admetos/sdk/mcp-wire";
 import { service } from "./product.mjs";
 import { issuer } from "./issuer.mjs";
+import manifest from "./admetos.app.json" with { type: "json" };
 
 // Pin an independent public issuer in the reviewed build. Only fetch its
 // public keys. Never forward caller headers, follow redirects or use a
@@ -28,8 +29,8 @@ const unavailable = () => new Response(null, { status: 503, headers: { "cache-co
 export default {
   async fetch(request, env) {
     try {
-      if (env.ISSUER !== issuer || !env.DB || typeof env.DB.prepare !== "function" ||
-          typeof env.DB.withSession !== "function") return unavailable();
+      if (env.ISSUER !== issuer || env.PUBLIC_URL !== manifest.homepage || manifest.mcp.url !== env.PUBLIC_URL + "/mcp" ||
+          !env.DB || typeof env.DB.prepare !== "function" || typeof env.DB.withSession !== "function") return unavailable();
       let app = services.get(env.DB);
       if (!app) {
         app = service({ db: env.DB, issuer, jwks });
