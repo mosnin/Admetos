@@ -187,6 +187,7 @@ export function evaluate(deployment, release, now = Date.now()) {
     ['catalog', 'records', 'tools', 'files', 'skills', 'operations', 'paths'].every((k) =>
       positive(release[k]),
     ) &&
+    sha(release.manifest) &&
     sha(release.kit) &&
     sha(release.map)
   const values = Object.fromEntries(
@@ -227,7 +228,17 @@ export function evaluate(deployment, release, now = Date.now()) {
   })
   const next = remediation.flatMap(([list, owner, action]) => {
     const missing = list.split(' ').filter((k) => values[k] !== true)
-    return missing.length ? [{ owner, action, missing }] : []
+    if (!missing.length) return []
+    const item = { owner, action, missing }
+    if (
+      missing.includes('app_registration') &&
+      values.same_release &&
+      values.project_stable &&
+      recent &&
+      values.telemetry
+    )
+      item.review = 'https://admetos.si/operator/apps?product=poggle&pin=' + release.manifest
+    return [item]
   })
   return {
     schema: 'poggle.readiness/1',
@@ -236,7 +247,9 @@ export function evaluate(deployment, release, now = Date.now()) {
     identityMinute: values.telemetry ? slot : null,
     expiresAt: values.telemetry && recent ? Math.min(since, release.verifiedAt, slot) + lifetime : null,
     versions,
-    release: published ? { revision: release.catalog, kit: release.kit, map: release.map } : null,
+    release: published
+      ? { revision: release.catalog, manifest: release.manifest, kit: release.kit, map: release.map }
+      : null,
     decisions,
     next,
     rows,

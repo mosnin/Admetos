@@ -3,6 +3,7 @@ import type { RegisteredApp } from "./clients.js";
 import { shell } from "./dashboard.js";
 import type { Db } from "./org.js";
 import { catalog } from "./products.js";
+import { pogglePath } from "./poggle-service.js";
 import { esc, hidden } from "./pages.js";
 import { button, callout, facts, formRow, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
@@ -33,12 +34,11 @@ export const signInApps: readonly Product[] = [
 
 // Keep every product visible as the catalog grows. An entry alone cannot authorize registration.
 const preparation: Record<string, string> = {
-  poggle: "Restore database access and publish the client routes.",
   companyos: "Confirm the Convex callback address and logout delivery.",
   stored: "Confirm the callback handler and return address after logout.",
   cadre: "Restore the application manifest.",
 };
-const pending = catalog.filter(product => !signInApps.some(app => app.id === product.id));
+const pending = catalog.filter(product => product.id !== "poggle" && !signInApps.some(app => app.id === product.id));
 
 export function signInManifest(app: Product) {
   const scopes: Scope[] = ["openid", "profile", "email", "org:read"];
@@ -122,6 +122,10 @@ export async function signInAppsPage(db: Db, owner: boolean, issuer: string, id?
       return row({ title: item.name, href: signInPath + "?app=" + item.id, metaHtml: [esc(new URL(item.origin).hostname)],
         valueHtml: client?.disabled ? stateWord("Disabled", "warn") : client ? stateWord("Registered") : stateWord("Review", "accent") });
     }).join("")) }) +
+    panel({ id: "service-apps", label: "Product services", bodyHtml: rows(
+      row({ title: "Poggle", href: pogglePath, metaHtml: ["Separate browser sign-in and service registration"],
+        valueHtml: stateWord("Review", "accent") }),
+    ) }) +
     panel({ id: "pending", label: "Needs preparation", note: String(pending.length), bodyHtml: rows(pending.map(item => {
       const client = clientFor(item);
       const note = client ? "Review the existing client and test sign in." :

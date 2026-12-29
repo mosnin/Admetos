@@ -129,6 +129,7 @@ async function exercise({ bindings = make(), roll = false, missing = false } = {
     paths: 38,
     startedAt: minute + 12_000,
     verifiedAt: minute + 24_000,
+    manifest: 'c'.repeat(64),
     kit: 'a'.repeat(64),
     map: 'b'.repeat(64),
   }
@@ -159,12 +160,41 @@ test('operator collection keeps only known facts and read-only aggregate evidenc
   assert.doesNotMatch(report(result), /<script|src=/i)
 })
 
+test('the offline handoff includes only the verified public manifest for a fresh deployed version', async () => {
+  const { snapshot, release } = await exercise()
+  snapshot.evidence.app_registration = false
+  const current = evaluate(snapshot, release)
+  const target = 'https://admetos.si/operator/apps?product=poggle&pin=' + release.manifest
+  assert.deepEqual(
+    current.next.map((a) => a.review),
+    [target],
+  )
+  const html = report(current)
+  assert.ok(html.includes(target.replace('&', '&amp;')))
+  assert.ok(html.includes('Service manifest SHA-256'))
+  assert.doesNotMatch(html, /<script|src=/i)
+  for (const item of [
+    evaluate(snapshot, { ...release, manifest: undefined }),
+    evaluate(snapshot, { ...release, manifest: 'a'.repeat(64) + '&private' }),
+    evaluate(snapshot, { ...release, version: randomUUID() }),
+    evaluate({ ...snapshot, lastIdentityMinute: null }, release),
+    evaluate(snapshot, release, Date.now() + lifetime),
+  ]) {
+    assert.ok(!item.next.some((a) => a.review))
+    assert.ok(!report(item).includes('Review in Admetos'))
+  }
+  current.next[0].review = 'https://example.com'
+  assert.ok(!report(current).includes('Review in Admetos'))
+})
+
 test('mixed versions and stale evidence hold release, independently for every path', async () => {
   const { snapshot, release } = await exercise()
   const now = Date.now()
   for (const [dep, pub, time] of [
     [(await exercise({ roll: true })).snapshot, release, now],
     [snapshot, { ...release, site: 'loopback' }, now],
+    [snapshot, { ...release, manifest: undefined }, now],
+    [snapshot, { ...release, manifest: '1' }, now],
     [snapshot, { ...release, version: randomUUID() }, now],
     [snapshot, { ...release, productionPKCE: false }, now],
     [snapshot, { ...release, verifiedAt: now + 10000 }, now],

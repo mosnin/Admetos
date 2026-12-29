@@ -5,7 +5,7 @@ import { dispatch as apex } from '../../edge/src/apex.js'
 import Database from 'better-sqlite3'
 import { createLocalJWKSet, type JSONWebKeySet } from 'jose'
 import { AGENT_TOKEN_GRANT, EventObjectData, MCP_AUDIENCE } from '@admetos/contracts'
-import { register, manifest, tokenRequest } from '../../accounts/test/helpers.js'
+import { register, manifest, tokenRequest, operatorBrowser, textById } from '../../accounts/test/helpers.js'
 import { installFirstPartyApp } from '../../accounts/src/clients.js'
 import { createGateway, gatewayTokenVerifier } from '../../mcp/src/gateway.js'
 import { httpAccounts } from '../../mcp/src/accounts.js'
@@ -35,7 +35,20 @@ it.skipIf(!project)(
     personalDB.exec(
       readFileSync(new URL('../../accounts/scripts/poggle-library.sql', import.meta.url), 'utf-8'),
     )
+    const operatorReview = process.env.POGGLE_OPERATOR_E2E === '1'
+    let fetchPoggle: (target: string) => Promise<Response> = async () => new Response(null, { status: 503 })
     const auth = await setup({
+      ...(operatorReview
+        ? {
+            manifestFetcher: {
+              resolve: async (host: string) => (host === 'poggle.admetos.si' ? ['93.184.216.34'] : []),
+              fetch: (async (url: RequestInfo | URL, init?: RequestInit) => {
+                expect(init?.redirect).toBe('manual')
+                return fetchPoggle(String(url))
+              }) as typeof fetch,
+            },
+          }
+        : {}),
       passwordHasher: cheapPasswordHasher,
       library: d1(personalDB),
       mcpOrigin: 'https://admetos.si/mcp',
@@ -66,9 +79,52 @@ it.skipIf(!project)(
     const { runtime, http, origin } = await import(/* @vite-ignore */ path)
     const root = process.cwd()
     const discovery = await runtime({ artifact: resolve(project!, 'dist/index.js') })
-    const exposed = await (await discovery.dispatchFetch(origin + '/.well-known/admetos-app.json')).json()
-    await discovery.dispose()
-    const machine = await register(auth, exposed)
+    const manifestUrl = origin + '/.well-known/admetos-app.json'
+    const wire = await discovery.dispatchFetch(manifestUrl)
+    const pin = wire.headers.get('x-poggle-manifest-sha256')
+    const exposed = await wire.json()
+    const machine = await (async () => {
+      try {
+        if (!operatorReview) return await register(auth, exposed)
+        expect(pin).toMatch(/^[0-9a-f]{64}$/)
+        let reads = 0
+        fetchPoggle = async (target) => {
+          expect(target).toBe('https://poggle.admetos.si/.well-known/admetos-app.json')
+          const r = await discovery.dispatchFetch(manifestUrl)
+          expect(r.status).toBe(200)
+          expect(r.headers.get('x-poggle-manifest-sha256')).toBe(pin)
+          reads++
+          return new Response(await r.text(), { headers: { 'content-type': 'application/json' } })
+        }
+        const op = await operatorBrowser(auth)
+        const start = await op.fetch('/operator/apps?product=poggle&pin=' + pin)
+        expect(start.status).toBe(200)
+        expect(textById(await start.text(), 'manifest-fingerprint')).toBe(pin)
+        expect(reads).toBe(0)
+        const reviewed = await op.post('/operator/apps/review', { guided: 'poggle', pin: pin! })
+        expect(reviewed.status).toBe(200)
+        const fields = Object.fromEntries(
+          Array.from(
+            (await reviewed.text()).matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g),
+            (m) => [m[1]!, m[2]!],
+          ),
+        )
+        expect(fields.pin).toBe(pin)
+        const done = await op.post('/operator/apps', { ...fields, confirmed: 'yes' })
+        expect(done.status).toBe(200)
+        expect(done.headers.get('cache-control')).toContain('no-store')
+        expect(reads).toBe(2)
+        const page = await done.text()
+        const clientId = textById(page, 'client-id')
+        const clientSecret = textById(page, 'client-secret')
+        if (!clientId || !clientSecret)
+          throw new Error('Fresh registration did not issue service credentials')
+        expect(auth.sqlite.prepare('SELECT count(*) n FROM appInstallation').get()).toEqual({ n: 0 })
+        return { clientId, clientSecret }
+      } finally {
+        await discovery.dispose()
+      }
+    })()
     const bus = await localBus(auth)
     const fixture = async (req: Request) => {
       const headers = new Headers(req.headers)
@@ -216,6 +272,7 @@ it.skipIf(!project)(
         return report
       }
       const before = await activation()
+      if (operatorReview) expect(before.manifestPin).toBe(pin)
       expect(before).toMatchObject({
         version: 1,
         registration: 'current',

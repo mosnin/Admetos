@@ -13,6 +13,7 @@ import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { platformStyle } from "./platform-style.js";
 import { geist } from "./geist.js";
+import { confirmPoggle, poggleRegistered, pogglePath, poggleServicePage, reviewPoggle } from "./poggle-service.js";
 import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
 import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
@@ -1615,7 +1616,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
     if (url.pathname.startsWith("/dashboard/products")) {
       if (product && options.operators && isOperator(options.operators, user.id)) {
-        const signInSetup = signInApps.some(app => app.id === product)
+        const signInSetup = product === "poggle" ? pogglePath : signInApps.some(app => app.id === product)
           ? signInPath + "?app=" + encodeURIComponent(product) : signInPath + "#pending";
         return productPage({ ...common, signInSetup }, product, c.req.query("category"));
       }
@@ -1697,9 +1698,20 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   app.get("/operator/apps", async (c) => {
-    const user = await operator(c);
-    return user instanceof Response ? user : operatorAppsPage();
+    const guided = c.req.query("product") === "poggle";
+    const pin = c.req.query("pin");
+    const target = guided ? pogglePath + (pin === undefined ? "" : "&pin=" + encodeURIComponent(pin)) : "/operator/apps";
+    const user = await operator(c, target);
+    if (user instanceof Response) return user;
+    if (!guided) return operatorAppsPage();
+    return poggleServicePage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), pin);
   });
+
+  async function poggleReviewContext(id: string) {
+    const context = await auth.$context;
+    return { db: context.adapter, owner: isPlatformOwner(options.operators, id), operator: id,
+      secret: context.secret, network: options.manifestFetcher ?? defaultManifestFetcher() };
+  }
 
   // Fetch or take the pasted manifest, check it as the conformance suite would offline, and show what would be registered.
   /**
@@ -1732,6 +1744,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await operator(c);
     if (user instanceof Response) return user;
     const f = await form(c);
+    if (f.guided !== undefined) return reviewPoggle(await poggleReviewContext(user.id), f);
     const pasted = f.manifest?.trim();
     let json: unknown;
     if (pasted) {
@@ -1766,10 +1779,16 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return c.text("Review the application addresses before registering.", 400);
     }
     let json: unknown;
-    try {
-      json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
-    } catch {
-      return operatorAppsPage({ problems: ["Not JSON"] }, 400);
+    if (f.guided !== undefined) {
+      const current = await confirmPoggle(await poggleReviewContext(user.id), f);
+      if (current instanceof Response) return current;
+      json = current;
+    } else {
+      try {
+        json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
+      } catch {
+        return operatorAppsPage({ problems: ["Not JSON"] }, 400);
+      }
     }
     const rotateSecret = f.rotate === "true";
     const claimed = json as { id?: unknown; homepage?: unknown } | null;
@@ -1809,6 +1828,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (preset) {
       return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);
     }
+    if (f.guided === "poggle") return poggleRegistered(isPlatformOwner(options.operators, user.id), registered);
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({
       name,

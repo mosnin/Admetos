@@ -20,6 +20,7 @@ const release = {
   tools: 14,
   operations: 625,
   paths: 38,
+  manifest: '3'.repeat(64),
   kit: '1'.repeat(64),
   map: '2'.repeat(64),
   startedAt: slot + 111,
@@ -85,6 +86,12 @@ const checks = [
     },
   },
   {
+    id: 'manifest',
+    mutate: (d, r) => {
+      delete r.manifest
+    },
+  },
+  {
     id: 'drift',
     mutate: (d) => {
       d.versions.project = versions.access
@@ -135,7 +142,7 @@ for (let mask = 0; mask < scenarios; mask++) {
       else d.evidence[c.id] = mask % 3 === 0 ? false : mask % 3 === 1 ? null : undefined
     }
   const passes = (...list) => list.every((id) => !bad.has(id))
-  const base = passes('build', 'drift', 'stale', 'split', 'storage_boundary', 'version_binding')
+  const base = passes('build', 'manifest', 'drift', 'stale', 'split', 'storage_boundary', 'version_binding')
   const app = base && passes('app_registration')
   const events = app && passes('events_service', 'events_identity')
   const expected = {
@@ -147,6 +154,13 @@ for (let mask = 0; mask < scenarios; mask++) {
     operate: events && passes('operate_identity'),
   }
   const result = evaluate(d, r, now)
+  const review = result.next.find((a) => a.review)
+  const expectedReview = bad.has('app_registration') && passes('build', 'manifest', 'stale', 'drift')
+  if (
+    !!review !== expectedReview ||
+    (review && review.review !== 'https://admetos.si/operator/apps?product=poggle&pin=' + release.manifest)
+  )
+    throw Error('Inconsistent release handoff on scenario ' + mask)
   const planned = new Set(result.next.flatMap((v) => v.missing))
   const assessed = new Set()
   for (const v of result.decisions) {

@@ -16,6 +16,14 @@ const date = (ms) =>
 const item = (state, caption) => `<span class="state ${state}">${text(caption)}</span>`
 export function report(r) {
   const ok = r.rows.filter((c) => c.status === 'confirmed').length
+  function review(item) {
+    if (!/^[a-f0-9]{64}$/.test(r.release?.manifest ?? '') || !item.missing.includes('app_registration'))
+      return ''
+    const target = 'https://admetos.si/operator/apps?product=poggle&pin=' + r.release.manifest
+    return item.review === target
+      ? `<br><a href="${text(target)}" rel="noopener noreferrer" target="_blank">Review in Admetos</a>`
+      : ''
+  }
   const checks = Object.fromEntries(r.rows.map((c) => [c.id, c.requirement]))
   return `<!doctype html>
 <html lang="en">
@@ -74,7 +82,7 @@ ${r.decisions
   )
   .join('')}</section>
 <section id="actions"><div class="head"><h2>Next actions</h2><span>${r.next.length} configuration steps</span></div>
-${r.next.map((a) => `<div class="action"><strong>${text(a.owner)}</strong><p>${text(a.action)}</p></div>`).join('') || '<p>Continue with the workspace acceptance tests above.</p>'}</section>
+${r.next.map((a) => `<div class="action"><strong>${text(a.owner)}</strong><p>${text(a.action)}${review(a)}</p></div>`).join('') || '<p>Continue with the workspace acceptance tests above.</p>'}</section>
 <section id="controls"><div class="head"><h2>Release checks</h2><span>${ok} confirmed</span></div>
 ${r.rows.map((x) => `<div class="check"><span>${text(x.requirement)}</span>${item(x.status, { confirmed: 'Confirmed', hold: 'Hold', unknown: 'Unknown' }[x.status])}</div>`).join('')}</section>
 <section id="sources"><div class="head"><h2>Evidence</h2><span>Read-only snapshot</span></div>
@@ -86,7 +94,7 @@ ${Object.entries(r.versions)
       `<div class="action"><strong>${text(name[0].toUpperCase() + name.slice(1))}</strong><code>${text(v ?? 'Unconfirmed')}</code></div>`,
   )
   .join('')}
-${r.release ? ['kit', 'map'].map((k) => `<div class="action"><strong>${k === 'kit' ? 'Agent kit' : 'Product map'} SHA-256</strong><code>${text(r.release[k])}</code></div>`).join('') : ''}
+${r.release ? ['manifest', 'kit', 'map'].map((k) => `<div class="action"><strong>${{ manifest: 'Service manifest', kit: 'Agent kit', map: 'Product map' }[k]} SHA-256</strong><code>${text(r.release[k])}</code></div>`).join('') : ''}
 </section>
 <aside>Internal operations. Evidence covers the observed versions and a recent service aggregate. An aggregate cannot identify a specific person or prove a completed sign-in. Rerun checks on changes and before enabling additional work.</aside>
 </main>

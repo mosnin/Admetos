@@ -5,12 +5,12 @@ import type { Sql } from "./limits.js";
 import { esc, FEEDBACK, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
-export function shell(title: string, body: string, opts: { org?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
+export function shell(title: string, body: string, opts: { org?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number; sensitive?: boolean } = {}) {
   const admin = !!opts.admin;
   const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png">
-    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${navigationStyle}${opts.overview ? '<link rel="stylesheet" href="/assets/floor.css">' : ""}${FEEDBACK}</head>
+    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${navigationStyle}${opts.overview ? '<link rel="stylesheet" href="/assets/floor.css">' : ""}${opts.sensitive ? "" : FEEDBACK}</head>
     <body class="ac platform"${opts.overview ? " data-overview" : ""}><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
     ${body}</main>${edges}</body></html>`;
@@ -19,7 +19,8 @@ export function shell(title: string, body: string, opts: { org?: string; current
   const media = opts.overview
     ? "img-src 'self' data:; connect-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-aqNNdDLnnrDOnTNdkJpYlAxKVJtLt9CtFLklmInuUAE=';"
     : "img-src 'self';";
-  const policy = "default-src 'none'; script-src 'self'; " + media + " style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+  const scriptPolicy = opts.sensitive ? "script-src 'none'; " : "script-src 'self'; ";
+  const policy = "default-src 'none'; " + scriptPolicy + media + " style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 

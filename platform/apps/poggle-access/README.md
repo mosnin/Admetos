@@ -111,7 +111,9 @@ Deploy the private receiver before exposing the UI. No schema or secret change i
 With the compiled Poggle Worker and the kit from the same build, run the full team route locally.
 
 ~~~sh
-POGGLE_RUNTIME=/path/to/markdown/workers/platform POGGLE_PRODUCT_CONTRACTS=1 POGGLE_SOURCE_E2E=1 POGGLE_FLEET_E2E=1 pnpm exec vitest run test/worker.test.ts
+POGGLE_RUNTIME=/path/to/markdown/workers/platform POGGLE_PRODUCT_CONTRACTS=1 POGGLE_SOURCE_E2E=1 POGGLE_FLEET_E2E=1 POGGLE_OPERATOR_E2E=1 pnpm exec vitest run test/worker.test.ts
 ~~~
+
+With `POGGLE_OPERATOR_E2E=1`, the fixture starts at the Poggle release fingerprint, loads the Accounts operator page, reviews and confirms the manifest and passes the resulting local client to the private Worker. The test checks that both manifest reads hit the compiled release, registration creates no installation, and the workspace manager sees the same fingerprint. The live review requires an authorized operator. Installation and consent remain separate decisions.
 
 Two synthetic jobs cross Accounts, the team gateway, the project grant and both Workers. The check requires a preview that leaves both jobs queued, rejects a changed profile, processes both skill groups, verifies signed submissions and leaves both for a human decision. Revoking the project grant must stop the next check. The fixture uses temporary local storage. No live installation or provider account is needed.

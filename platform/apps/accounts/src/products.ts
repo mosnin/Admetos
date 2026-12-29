@@ -55,13 +55,19 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       title:"Set up agents", href:openWorkspace + "&next=%2Fapp%2Fsettings%2Fagents",
       metaHtml:["Connect through MCP or use the client with a project grant."],
     }) + row({
+      title:"Plan a mixed fleet", href:openWorkspace + "&next=%2Fapp%2Fsettings%2Fagents%3Ftab%3Dfleet",
+      metaHtml:["Check skills and preview the first group of tasks."],
+    }) + (manager ? row({
+      title:"Check service access", href:openWorkspace + "&next=%2Fapp%2Fsettings%2Factivation",
+      metaHtml:["Review workspace installation, scopes and project grants."],
+    }) : "") + row({
       title:"Poggle documentation", href:"https://docs.admetos.si/poggle",
     }) : product.domain ? row({title:"Visit " + product.name, href:"https://" + product.domain, metaHtml:[esc(product.domain)]}) : "";
     const links = launch + (id === "poggle" && hasPoggle ? row({
       title:"Open build context", href:base + "/poggle?org=" + org + "&view=context",
       metaHtml:["Search your private snapshot or download it for Poggle. Live verification is separate."],
     }) : "") +
-      (signInSetup ? row({title:"Application sign in",href:signInSetup,metaHtml:["Review platform settings"]}) : "") +
+      (signInSetup ? row({title:id==="poggle"?"Review Poggle service":"Application sign in",href:signInSetup,metaHtml:["Review platform settings"]}) : "") +
       row({title:"View workspace activity",href:"/dashboard/activity?org="+org}) +
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({

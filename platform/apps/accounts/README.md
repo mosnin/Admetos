@@ -100,6 +100,14 @@ Tokens:
   `specs/mcp-gateway.md`. Register the gateway's manifest to give its client
   the grant.
 
+## Poggle service review
+
+A verified platform operator can open `/operator/apps?product=poggle` or use the link from Poggle’s Service access page with the independent `pin`. The page shows the confidential service, separate from the existing PKCE browser client and any workspace installations. Only the canonical Poggle origin is fetched. Review the return addresses, service and agent scopes, event types and tool policy changes. Confirm explicitly within ten minutes. The server compares the fetched declaration again and checks the previous registration. A changed, disabled or duplicate client requires a fresh review or resolution by the platform owner. A matching client requires no write.
+
+Handle the first secret only in the secret store for `admetos-poggle-access`. Keep it out of tickets, agent prompts, CLI arguments and reports. Leave both browser sign-in and existing service credentials intact during an update. Each organization still decides whether to install or approve changed tools. See the [operator procedure](https://docs.admetos.si/poggle/registration).
+
+With the workspace packages built, run `pnpm run test:release` here to generate the actual shared login assets and run the full Accounts suite. Set `POGGLE_MANIFEST_JSON` to the absolute path of the reviewed Worker manifest for the optional release fixture. Use `POGGLE_OPERATOR_E2E=1` with the [private integration test](../poggle-access/README.md) for the full local registration and gateway flow.
+
 ## Installations
 
 A manifest declares; an installation grants (ADR 0010). One row per org and
