@@ -893,6 +893,55 @@ it.skipIf(!project)(
       const recheckFleet = process.env.POGGLE_FLEET_E2E
         ? await confirmFleet(command, pinned, script)
         : undefined
+      if (process.env.POGGLE_FLEET_E2E) {
+        // A direct host is a different explicitly issued grant. It must
+        // never inherit the delegated team's identity or credentials.
+        await expect(pinned.reportMany([], { observe: 'attached' })).rejects.toHaveProperty(
+          'code',
+          'invalid_transport',
+        )
+        const direct = await api.post(
+          '/api/v1/grants',
+          {
+            action: 'create',
+            key: crypto.randomUUID(),
+            name: 'Evidence host',
+            project: selected.project,
+            permissions: ['read', 'work'],
+            hours: 1,
+          },
+          null,
+          team.id,
+          headers,
+        )
+        expect(direct.status).toBe(200)
+        const issued = direct.body.data
+        const client = new Poggle({
+          transport: 'api',
+          org: team.id,
+          project: selected.project,
+          actor: issued.grant.actor,
+          token: issued.secret,
+          pin: key.kid,
+          attempts: 1,
+          fetch: (url: string, opts: RequestInit) => {
+            expect(new URL(url).origin).toBe(origin)
+            expect(new URL(url).pathname).toMatch(/^\/api\/v1\/(command|batch|reports)$/)
+            return m.dispatchFetch(url, { ...opts, redirect: 'manual' })
+          },
+        })
+        const recheck = await confirmDirectReports(command, review, client)
+        const revoked = await api.post(
+          '/api/v1/grants',
+          { action: 'revoke', id: issued.grant.id },
+          null,
+          team.id,
+          headers,
+        )
+        expect(revoked.status).toBe(200)
+        expect((await recheck())[0]).toMatchObject({ status: 'rejected', reason: { status: 401 } })
+        await expect(client.doctor()).rejects.toHaveProperty('status', 401)
+      }
       if (process.env.POGGLE_SOURCE_E2E) {
         const { sourcePlanDigest, runCommand } = await import(/* @vite-ignore */ script)
         const plan = {
@@ -1494,5 +1543,81 @@ async function confirmFleet(command: WebCommand, pinned: any, script: string) {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+  return check
+}
+
+// The API report and a subsequent human decision remain distinguishable
+// through the real Accounts directory, access service and signed-in review.
+async function confirmDirectReports(command: WebCommand, review: WebCommand, client: any) {
+  const { project } = client
+  const ok = async (op: string, input: object, run = command) => {
+    const r = await run(op, input)
+    expect(r.status, op + ' ' + JSON.stringify(r.body?.error)).toBe(200)
+    return r.body.data
+  }
+  const slug = 'directreport'
+  const { digest } = await ok('suite.publish', {
+    slug,
+    project,
+    name: 'Direct totals',
+    expected: 0,
+    cases: [{ key: 'total', expected: 42 }],
+  })
+  const { tasks } = await ok('work.plan', {
+    project,
+    tasks: [
+      { title: 'Compare total', acceptance: 'Review the sum', suite: slug, skill: slug, review: true },
+    ],
+  })
+  const doctor = await client.doctor()
+  expect(doctor).toMatchObject({ transport: 'api', reportEvidence: true, pinned: true })
+  const { leases } = await client.claim(
+    { slots: [{ skills: [slug] }], match: { suites: [{ slug, digest }] } },
+    { key: crypto.randomUUID() },
+  )
+  expect(leases).toHaveLength(1)
+  const { task, session } = leases[0]
+  expect(task).toBe(tasks[0].id)
+  const report = {
+    key: crypto.randomUUID(),
+    input: {
+      task,
+      session,
+      action: 'submit',
+      progress: 'Total ready',
+      artifact: { output: 42 },
+      usage: { tokens: 1, cents: 0 },
+    },
+    expect: { suite: slug, suite_digest: digest },
+  }
+  const check = () => client.reportMany([report], { observe: 'attached' })
+  const first = (await check())[0]
+  expect(first).toMatchObject({
+    status: 'fulfilled',
+    value: { state: 'review' },
+    claims: { task, assignment: session, agent: client.actor, current: true, accepted: false },
+  })
+  const { run, version: expected } = first.value
+  const decision = {
+    task,
+    run,
+    expected,
+    decision: 'accept',
+    reason: 'Recomputed and inspected the total.',
+  }
+  expect((await command('work.review', decision)).body.error?.code).toBe('independent_required')
+  await ok('work.review', decision, review)
+  const next = (await check())[0]
+  expect(next.value).toEqual(first.value)
+  expect(next.claims).toMatchObject({
+    task,
+    run,
+    assignment: session,
+    agent: client.actor,
+    accepted: true,
+    current: true,
+    independent: true,
+  })
+  expect((await client.receipt(report.key)).result).toEqual(first.value)
   return check
 }
