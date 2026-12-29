@@ -1,6 +1,7 @@
 // Read-only Cloudflare preflight and optional local Wrangler configuration.
 // Takes only non-secret resource identifiers. Never creates, migrates or
 // deploys resources. Run through the Files package's files:config script.
+import {checkLocation,coverage,locationReview,verifyLocation,withLocation} from "./files-location.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -134,7 +135,7 @@ function withInspection(template, bindings) {
   }
   return template;
 }
-function writeFiles(entries) {
+function writeFiles(entries,review) {
   for (const [app, content] of entries) {
     const file = target(app);
     if (existsSync(file))
@@ -151,6 +152,7 @@ function writeFiles(entries) {
     }
     const config = read("drive", preview ? "preview" : undefined, true);
     const db = resources(config, store);
+    checkLocation(config,db,one(config.r2_buckets,"FILES")[0],review);
     check(config.vars.FILES_PRESERVATION_ORGS === preservationScope(), "Invalid preservation configuration");
     check(config.vars.FILES_SCAN_LIMIT_MIB === inspectionLimit(inspectors()), "Invalid inspection limit");
     for (const { binding, service } of inspectors()) {
@@ -174,7 +176,7 @@ function writeFiles(entries) {
   }
 }
 async function run() {
-  for (const arg of args) check(["--preview", "--discover", "--write", "--require-ready"].includes(arg), "Unknown option " + arg);
+  for (const arg of args) check(["--preview", "--discover", "--write", "--require-ready", "--inventory"].includes(arg), "Unknown option " + arg);
   const prod = resources(read("drive"), "admetos-drive");
   const test = resources(read("drive", "preview"), "admetos-drive-preview");
   const accounts = read("accounts"),
@@ -184,6 +186,13 @@ async function run() {
   const auth = one(accounts.d1_databases, "DB");
   check(auth.length === 1 && auth[0].database_name === "admetos-accounts", "Unexpected Accounts database target");
   console.log("Validated separate Files R2/D1 bindings, scheduled cleanup and the Web and Accounts service bindings.");
+  if(args.has("--inventory")){
+    for(const [name,provider,info] of coverage)console.log(name+" ("+provider+")  "+info);
+    console.log("Inventory covers potential data flows. Check the active environment and the applicable contracts before use.");
+  }
+  const review=locationReview({preview,store,stage,env:process.env});
+  if(review)check(args.has("--discover"),"Run with --discover to confirm the reviewed jurisdiction. No resources will be changed.");
+  else if(args.has("--inventory"))console.log("No specific storage jurisdiction has been verified by this preflight.");
   let inventory;
   if (args.has("--discover")) {
     check(process.env.CLOUDFLARE_ACCOUNT_ID, "Choose a Cloudflare account with CLOUDFLARE_ACCOUNT_ID before discovery.");
@@ -194,11 +203,17 @@ async function run() {
       throw new Error("Wrangler did not return a D1 inventory");
     }
     check(Array.isArray(inventory), "Expected a list of Cloudflare D1 databases");
-    wrangler(["r2", "bucket", "info", store]);
-    console.log("Found the " + stage + " R2 bucket " + store + ".");
+    if(!review){
+      wrangler(["r2", "bucket", "info", store]);
+      console.log("Found the " + stage + " R2 bucket " + store + ".");
+    }
   }
   const key = preview ? "FILES_PREVIEW_D1_ID" : "FILES_D1_ID";
   const filesId = resolveId(store, key, (preview ? test : prod).database_id, inventory);
+  if(review){
+    verifyLocation({review,store,filesId,inventory,wrangler});
+    console.log("Verified the reviewed EU R2 and D1 storage resources. Separate review applies to processing, logs and backups.");
+  }
   const other = preview ? process.env.FILES_D1_ID || prod.database_id : process.env.FILES_PREVIEW_D1_ID || test.database_id;
   const accountsId = preview ? undefined : resolveId("admetos-accounts", "ACCOUNTS_D1_ID", auth[0].database_id, inventory);
   const client = process.env.FILES_WEB_CLIENT_ID || (web.vars.CLIENT_ID === "REPLACE_WITH_CLIENT_ID" ? undefined : web.vars.CLIENT_ID);
@@ -231,12 +246,12 @@ async function run() {
     return;
   }
   const template = (app) => readFileSync(source(app), "utf8");
-  const entries = [["drive", withInspection(substituteDatabase(template("drive"), store, filesId), bindings)]];
+  const entries = [["drive", withLocation(withInspection(substituteDatabase(template("drive"), store, filesId), bindings),store,preview,review)]];
   if (!preview) {
     entries.push(["accounts", substituteDatabase(template("accounts"), "admetos-accounts", accountsId)]);
     entries.push(["web", template("web").replace(/^CLIENT_ID\s*=\s*"[^"]*"/m, "CLIENT_ID = " + JSON.stringify(client))]);
   }
-  writeFiles(entries);
+  writeFiles(entries,review);
   console.log("Prepared local " + filename + " in " + entries.map(([app]) => "apps/" + app).join(", ") + ". No remote changes.");
   if (preview) console.log("Pass --env preview with the preview config. The shared Web and Accounts templates are production only.");
 }

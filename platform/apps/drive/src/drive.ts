@@ -89,6 +89,7 @@ import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
+  storageLocation?:Omit<NonNullable<DriveUsage["storageLocation"]>,"current">|undefined;
   preservationOrgs?: readonly string[] | undefined;
   live?:import("./live-session.js").LiveSpace|undefined;
   fileTemplates?:((orgId:string)=>Promise<import("@admetos/contracts").FileTemplateOption[]>)|undefined;
@@ -2604,7 +2605,8 @@ export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   const u = (await d.db.prepare(`SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today, ${alerts} alerts FROM org_usage WHERE org_id = ?1`).bind(p.orgId,utcDay(d.now())).first<{alerts:number; peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
-  return { ...(u.alerts?{budgetAlerts:u.alerts}:{}),...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  const scope=d.storageLocation;
+  return { ...(scope?{storageLocation:{...scope,current:scope.validThrough>=new Date(d.now()).toISOString().slice(0,10)}}:{}),...(u.alerts?{budgetAlerts:u.alerts}:{}),...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** Count shared objects once, in the live category that will retain them longest.

@@ -87,6 +87,9 @@
   margin: 0 0 24px;
   border: var(--file-hair); border-radius: 18px;
 }
+.files-storage-location { margin-block-start: 10px; line-height: 1.5; max-width: 62ch; }
+.files-storage-location summary { cursor: pointer; font-weight: 500; color: var(--file-brand); }
+.files-storage-location p { font-size: 13px; }
 .files-storage-summary h2, .files-storage-summary h3 { font-weight: 550; overflow-wrap: anywhere; }
 .files-storage-summary p { color: var(--file-muted); margin: 4px 0; line-height: 1.6; }
 .files-storage-summary strong { color: hsl(var(--foreground)); font-size: 22px; font-weight: 500; letter-spacing: -.03em; }

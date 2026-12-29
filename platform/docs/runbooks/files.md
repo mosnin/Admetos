@@ -18,6 +18,8 @@ Treat `/r/*`, `/api/requests/*`, `/l/*`, signed content URLs, download tickets a
 
 ## Bind the right environment
 
+Review the [data location inventory and optional EU storage setup](files-location.md) before provisioning.
+
 | Environment | Storage Worker | D1 database | Private R2 bucket |
 | --- | --- | --- | --- |
 | Production | `admetos-drive` | `admetos-drive` | `admetos-drive` |

@@ -732,7 +732,10 @@ export interface DriveStorage {
   maxQuota: number;
 }
 
+/** Deployment scope of the primary Files stores, excluding edge processing and downstream services. */
+export type FilesStorageLocation={jurisdiction:"eu";validThrough:string;current:boolean};
 export interface DriveUsage {
+  storageLocation?:FilesStorageLocation;
   budgetAlerts?:number;
   renderer?:boolean;
   ocr?:boolean;

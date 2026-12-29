@@ -1,3 +1,4 @@
+import {locationFor,namespaceFor,type LocationEnv} from "./location.js";
 import {TextSession,type LiveRequest,type LiveResponse} from "./live-session.js";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import { ADMETOS_ISSUER, DRIVE_AUDIENCE, type DriveCaller, type DriveReadOptions, type ResumeTransfer, type FilesDisplay, type FilePreferenceAction, type FilesCommand, type FilesContext, type VersionAction, type FilesDirectory, type FilesQuery, type DriveRequestAt, type DriveRequestInput, type DriveRoomCaller, type DriveGrantee, type DriveRole, type DriveSpace } from "@admetos/contracts";
@@ -40,7 +41,7 @@ export class FilesTextRoom extends DurableObject {
   }
 }
 
-export interface Env extends TracingEnv {
+export interface Env extends TracingEnv,LocationEnv {
   LIVE_TEXT?: DurableObjectNamespace<FilesTextRoom>;
   DB: D1Database;
   FILES?: R2Bucket;
@@ -82,11 +83,15 @@ function semanticFor(env: Env): SemanticIndex | undefined {
 }
 
 function driveFor(env: Env, ctx?: { waitUntil(p: Promise<unknown>): void }): Drive | null {
+  const storageLocation=locationFor(env);
+  if(storageLocation===null||(storageLocation&&(!env.LIVE_TEXT||!env.RATE_LIMITER||!env.FILES)))return null;
+  const live=env.LIVE_TEXT?namespaceFor(env,env.LIVE_TEXT):undefined;
   const blobs = blobsFor(env);
   if (!blobs || !env.DRIVE_URL_SECRET) return null;
   return {
     db: env.DB,
-    live: env.LIVE_TEXT ? key=>env.LIVE_TEXT!.get(env.LIVE_TEXT!.idFromName(key)):undefined,
+    storageLocation,
+    live: live ? key=>live.get(live.idFromName(key)):undefined,
     fileTemplates:env.FILES_ACCOUNTS ? org=>env.FILES_ACCOUNTS!.fileTemplates(org):undefined,
     fileTarget:env.FILES_ACCOUNTS ? (org,urn)=>env.FILES_ACCOUNTS!.fileTarget(org,urn):undefined,
     fileInstallation:env.FILES_ACCOUNTS ? (org,app,origin)=>env.FILES_ACCOUNTS!.fileInstallation(org,app,origin):undefined,
@@ -113,9 +118,11 @@ function accessVerifier(env: Env) {
   if (verifier?.issuer !== env.ISSUER) verifier = { issuer: env.ISSUER, v: admetosVerifier({ issuer: env.ISSUER, audience: DRIVE_AUDIENCE }) };
   return verifier.v;
 }
-let limiter: { bound: boolean; l: RateLimiter } | undefined;
+let limiter: { source:Env["RATE_LIMITER"]; area: string|undefined; l: RateLimiter } | undefined;
 function limiterFor(env: Env): RateLimiter {
-  if (!limiter || limiter.bound !== Boolean(env.RATE_LIMITER)) limiter = { bound: Boolean(env.RATE_LIMITER), l: env.RATE_LIMITER ? durableObjectLimiter(env.RATE_LIMITER) : memoryLimiter() };
+  const source=env.RATE_LIMITER,area=env.FILES_STORAGE_JURISDICTION;
+  if(!limiter||limiter.source!==source||limiter.area!==area)
+    limiter={source,area,l:source?durableObjectLimiter(namespaceFor(env,source)):memoryLimiter()};
   return limiter.l;
 }
 

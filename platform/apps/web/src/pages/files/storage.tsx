@@ -60,6 +60,19 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
   );
 }
 
+export function StorageLocation({usage}:{usage:DriveUsageView}) {
+  const location=usage.storageLocation;
+  return <details className="files-storage-location">
+    <summary>Where is my data stored?</summary>
+    {location?.jurisdiction==="eu"?<>
+     <p>Files is configured for European Union storage of originals, versions, generated previews and Files metadata. Live text rooms and Files rate limits use the EU namespace.</p>
+     <p>{location.current?"Storage review valid through ":"Storage review expired on "}{location.validThrough} (UTC).</p>
+    </>:<p>No specific storage region has been verified for this workspace.</p>}
+    <p>Files uses Cloudflare R2 for file bytes and D1 for metadata and search. Backups, processing, logs, comments, linked apps and copies on other devices have separate location rules.</p>
+    <p>Contact your administrator before storing anything that must stay in a specific region.</p>
+  </details>;
+}
+
 export function StorageSummary({
   usage,
   name,
@@ -113,6 +126,7 @@ export function StorageSummary({
         </button>
         <span aria-hidden> · </span>
         <FormatsButton usage={usage} />
+        <StorageLocation usage={usage} />
       </div>
     </section>
   );

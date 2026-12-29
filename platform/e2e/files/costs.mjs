@@ -21,6 +21,11 @@ try {
       if (process.env.FILES_CAPTURE_DIR) await page.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/costs-" + name + ".png" });
     };
     await page.goto(origin + "/files?view=storage");
+    const location=page.getByText("Where is my data stored?",{exact:true});
+    await location.click();
+    await page.getByText(/No specific storage region has been verified/).waitFor();
+    if(user==="personal")await capture("storage-location");
+    await location.click();
     await button("Storage costs").click();
     const dialog = page.getByRole("dialog", { name: "Storage costs" });
     await dialog.getByText("Today’s peak", { exact: true }).waitFor();
