@@ -163,3 +163,67 @@ fn concurrent_acquisition_is_bounded_even_before_identification() {
     );
     assert_eq!(gate.usage().unwrap().total, 0);
 }
+
+#[test]
+fn refusal_and_split_have_one_common_order() {
+    // A root with two live records is full. A proposed split separates
+    // them. A third request for A must either lose before the split, or
+    // win after it. No observer may see a failed reservation in between.
+    const SECOND: &str = "org_example2";
+    for i in 0..64 {
+        let gate = Gate::new(3, 3, 2, Geometry::default()).unwrap();
+        let a = gate.enter(SECOND, FIRST).unwrap();
+        let b = gate.enter(ORG, FIRST).unwrap();
+        let c = gate.prepare().unwrap().identify(SECOND).unwrap();
+        let layout = Geometry::new(2, 2, &[]).unwrap();
+        let start = Barrier::new(2);
+        let (adoption, result) = thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                start.wait();
+                if i % 2 == 0 {
+                    thread::yield_now();
+                }
+                c.enter(FIRST)
+            });
+            start.wait();
+            if i % 2 != 0 {
+                thread::yield_now();
+            }
+            let adopted = gate.regroup(1, layout).unwrap();
+            (adopted, worker.join().unwrap())
+        });
+        assert_eq!(adoption.revision, 2);
+        assert_eq!(adoption.regrouped, 2);
+        assert_eq!(a.route().revision(), 1);
+        assert_eq!(b.route().revision(), 1);
+        match result {
+            Err(Hold::Cell) => assert_eq!(adoption.active, 2),
+            Ok(permit) => {
+                assert_eq!(adoption.active, 3);
+                assert_eq!(permit.route().revision(), 2);
+                assert_eq!(gate.usage().unwrap().routed, 3);
+            }
+            Err(reason) => panic!("unexpected outcome {reason:?}"),
+        }
+        assert_eq!(gate.usage().unwrap().total, 2);
+        drop((a, b));
+        assert_eq!(gate.usage().unwrap().total, 0);
+    }
+}
+
+#[test]
+fn direct_entry_preserves_stage_order_and_never_leaves_partial_charges() {
+    let gate = Gate::new(2, 1, 1, Geometry::default()).unwrap();
+    let active = gate.enter(ORG, FIRST).unwrap();
+    let before = gate.usage().unwrap();
+    let wait = gate.prepare().unwrap();
+    assert!(matches!(gate.enter("", ""), Err(Hold::Total)));
+    drop(wait);
+    assert!(matches!(gate.enter("", FIRST), Err(Hold::Invalid)));
+    assert!(matches!(gate.enter(ORG, ""), Err(Hold::Workspace)));
+    assert!(matches!(gate.enter("org_example2", ""), Err(Hold::Invalid)));
+    assert!(matches!(gate.enter("org_example2", FIRST), Err(Hold::Cell)));
+    assert_eq!(gate.usage().unwrap(), before);
+    drop(active);
+    assert_eq!(gate.usage().unwrap().total, 0);
+}
