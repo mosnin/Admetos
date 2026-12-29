@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { MCP_CATALOG_PAGE_SIZE, mcpAccess, mcpBinding } from "@admetos/contracts";
+import { MCP_CATALOG_PAGE_SIZE, MCP_STATELESS_VERSION, mcpAccess, mcpBinding } from "@admetos/contracts";
 import { catalogWindow, mcpCatalog, mcpCatalogPage, permitted, productsFor } from "../src/mcp-directory.js";
 import type { Subject } from "../src/mcp.js";
 import { installedAppNames, listInstallations } from "../src/installations.js";
@@ -333,3 +333,58 @@ it("matches the exact two-scope intersection across installations, registrations
   }
   expect(checked).toBe(2048);
 });
+
+it("bounds private discovery by whole authorized grants before effect projection", async () => {
+  const env = await setup();
+  try {
+    const acme = await org(env, "acme");
+    const db = env.auth.security.db;
+    const subject: Subject = {
+      kind: "person", org: { id: acme.id, name: "Acme", slug: "acme", role: "owner" }, userId: acme.owner.id,
+      scopes: ["context:read"], clientId: "fixture", exp: 2_000_000_000,
+    };
+    const counts = [500, 500, 500, 500, 48, 1, 500];
+    const install = env.sqlite.prepare(`insert into "appInstallation"
+      ("id","organizationId","appId","scopes","status","installedBy","createdAt","updatedAt","tools","mcpGrant")
+      values (?,?,?,?,'active',?,?,?,?,?)`);
+    const register = env.sqlite.prepare(`insert into "oauthClient"
+      ("id","clientId","softwareId","applicationType","redirectUris","name","metadata","scopes","disabled")
+      values (?,?,?,'web','[]',?,?,?,0)`);
+    const scopes = JSON.stringify(["context:read"]);
+    for (const [i, count] of counts.entries()) {
+      const id = "notes-" + i;
+      const url = "https://" + id + ".example.org/mcp";
+      const at = Date.now();
+      const tools = Array.from({ length: count }, (_, pos) => ({
+        name: "get_" + pos, effect: "read", output: "untrusted",
+        access: { scopes: ["context:read"], principals: ["person"] },
+      }));
+      const meta = { admetos: { appId: id, firstParty: true, mcpUrl: url,
+        mcpProtocolVersion: MCP_STATELESS_VERSION, mcpTools: tools } };
+      register.run("cl-row-" + i, "cl-" + i, id, "Notes " + i, JSON.stringify(meta), scopes);
+      install.run("ins-" + i, acme.id, id, scopes, acme.owner.id, at, at, JSON.stringify(tools),
+        JSON.stringify({ agents: [], protocolVersion: MCP_STATELESS_VERSION, url, v: 1 }));
+    }
+    const full = mcpAccess([]);
+    const sizes = (page: Awaited<ReturnType<typeof mcpCatalogPage>>) => page.apps.map(app => app.tools.length);
+    const first = await mcpCatalogPage(db, subject, full, undefined, "private");
+    expect(sizes(first)).toEqual(counts.slice(0, 5));
+    expect(first.next).toBe("notes-4");
+    const last = await mcpCatalogPage(db, subject, full, first.next, "private");
+    expect(sizes(last)).toEqual([1, 500]);
+    expect(last.next).toBeUndefined();
+    for (const mode of ["browse", "public"] as const) {
+      const page = await mcpCatalogPage(db, subject, full, undefined, mode);
+      expect(sizes(page)).toEqual(counts);
+      expect(page.next).toBeUndefined();
+    }
+    // The visible position is a lower bound, even if the anchor and
+    // the next grant disappear before continuing.
+    env.sqlite.exec("update oauthClient set disabled=1 where softwareId in ('notes-4','notes-5')");
+    expect(sizes(await mcpCatalogPage(db, subject, full, first.next, "private"))).toEqual([500]);
+    const reduced = await mcpCatalogPage(db, subject, full, undefined, "private");
+    expect(reduced.next).toBe("notes-3");
+    const denied = mcpAccess([{ mode: "off", version: 1 }]);
+    expect(sizes(await mcpCatalogPage(db, subject, denied, first.next, "private"))).toEqual([]);
+  } finally { env.sqlite.close(); }
+}, 30_000);

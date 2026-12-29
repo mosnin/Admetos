@@ -2577,3 +2577,23 @@ For the menu, p99 and maximum were 485.061 / 675.727 ms with reuse disabled and 
 All 48 workspace × task clusters had positive median savings. The scoped instance was faster on 188 occasions when it ran first and 191 when it ran second. The independent /pro replay recovered the same figures. Scoped reuse had lower p50, p95 and maximum in each of the 12 task × process × order cells. Removing one cell at a time withheld that conclusion in all 36 incomplete comparisons.
 
 All results are local. This experiment measured real signed listing traffic under a specific synthetic mix with warm isolates and one live product. An infrequent caller, a smaller selection, a busy product, expiry or geographic separation will change the balance. The test does not establish that any real product is safe to retain. Keep the existing deployment choice until each product passes the [operator review](../runbooks/mcp.md#choose-products-for-metadata-reuse).
+
+## Signed catalog capacity
+
+29 December 2026. [Reproduce](../specs/mcp-ecosystem.md#rehearse-the-size-of-a-catalog) with the TypeScript SDK and local Accounts, gateway, provider fixture and signed product handlers. Eight integrated applications were installed, seven available to this agent. The base native menu contained 12 core and 49 product tools. The issuer admitted 113 base declarations before product checks. Every added tool here is a generated agent-only read. The two size mirrors exercise counts from separate owner inventories. They make no claim about running those owners' code.
+
+| Added products | Extra reads | Dotted | Product listings / access checks | Issuer windows per search | Native pages / names | JSON bytes | Compact bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 500, 2 and ten × 25 | 752 | 241 | 16 / 768 | 1 | 9 / 813 | 923,308 | 201,122 |
+| 24 × 65 | 1,560 | 72 | 24 / 1,560 | 2 | 17 / 1,621 | 2,183,044 | 424,124 |
+| 64 × 4 | 256 | 64 | 64 / 256 | 3 | 4 / 317 | 202,906 | 112,365 |
+| 20 × 500 | 10,000 | 2,500 | 100 / 10,320 | 6 | first 2 / 200 | 3,024,931 | 502,981 |
+| 12 size mirrors | 619 | 111 | 14 / 625 | 1 | 7 / 680 | 595,402 | 144,790 |
+| 12 alternate sizes | 659 | 111 | 14 / 665 | 1 | 8 / 720 | 637,624 | 152,311 |
+
+- Listings and checks count cold work at the added services. Product page boundaries require lookahead, with authorization in waves of eight. A 500-tool product performs 516 checks across five requests. The repeated search used no new synthetic listings. Connections remained live.
+- Both searches returned the exact match count, no unavailable products and identical ranked results. The repeat allowed three windows per host request. Each native page had at most 100 names. The dense sample contained the base menu and the first 139 additional tools. Exact preparation checked the first and last generated read and Drive. The last read returned a receipt and a labelled result, then failed after withdrawal without executing again.
+- Bytes count only `/mcp/apps` response bodies for both searches, native pages and exact preparation. They exclude HTTP framing, product traffic and the subsequent action. Compact transfer used fewer bytes for cold search, repeat search and the native walk in all four standard shapes. [Timing results](#directory-latency) justify separate latency tests.
+- Before the [declaration bound](../specs/mcp-gateway.md#private-catalog-window), the dense shape used two windows, with 8,613 declarations in the first. Six windows now divide it into 1,613, four × 2,000 and 500. A complete cold search rose from 1,226,806 to 1,227,346 JSON bytes and 199,787 to 200,343 compact bytes. The two native pages fell from 2,249,203 to 444,991 JSON bytes and 356,833 to 79,711 compact bytes.
+- A separate dynamic program enumerating valid first cuts found 1, 2, 3 and 6 pages optimal for these ordered shapes, with 1, 18, 3 and 59 optimal partitions respectively. It matched longest-prefix packing on all 87,380 sequences of length one through eight with sizes drawn from 1, 49, 499 and 500. The byte ceiling was nonbinding in this comparison.
+- An early run under concurrent local work reported six unavailable products. Isolated repeats completed. The cause of the first failure was unresolved. This is a functional and transfer exercise. It establishes no production latency, availability or sustained concurrency target.

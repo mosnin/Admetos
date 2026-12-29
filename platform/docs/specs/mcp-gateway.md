@@ -242,9 +242,23 @@ The enterprise gateway [checks both the organization ID and slug](../adr/0122-mc
 
 On the private binding, Accounts can [confirm the public signing key](../adr/0138-mcp-public-key.md) in the primary statement that reads the principal. It still checks every signature. An unconfirmed key takes the current issuer path, including the issuer's rotation and immediate retirement rules. The public endpoint continues to read the live issuer publication.
 
+### Private catalog window
+
+A paged request on the authenticated private binding uses the following limits for a full page or a specific effect. Accounts counts the authorized grants before choosing an effect projection or JSON encoding.
+
+- 24 products, at most 500 declarations each.
+- 2,048 declarations across the page, including other effects in the same authorized grants.
+- 3 MiB for the sum of each grant's UTF-8 JSON size plus one byte per grant. Oversized registrations fail.
+
+The public endpoint and browse pages retain the product and byte bounds. A query parameter cannot opt a public caller into a private grant. Named selections, plan checks, token exchange and execution keep their own limits. The page bound applies to returned grants. SQL can load 25 candidate rows per block, and sparse access can require multiple blocks. Service deadlines, policy, input limits and the host's own page budgets still apply. Review [measurements](../testing/mcp-evidence.md#signed-catalog-capacity) before setting a deployment budget.
+
+For fixed grants each cost vector is nonnegative. Every single grant fits or discovery fails. Move the first boundary in any valid consecutive partition forward to the end of the longest fitting prefix. Remove any pages it consumes. The surviving pages are unchanged or lose a prefix, so they still fit. Apply the same argument to the remaining suffix by induction. This proves minimum page count for that order and those limits. Choosing 2,048 is an engineering judgment. Minimum page count gives no guarantee of minimum latency, particularly with varying product load.
+
+Each continuation resumes strictly after the last admitted ID. The row itself need no longer exist. Older issuers may return wider pages. Consume the actual continuation and start a new walk on policy changes, rollout or rollback. Moving data has no snapshot guarantee across requests.
+
 ### Directory views
 
-An enterprise gateway with a reviewed route table may send `view=browse` or an exact effect (`read`, `write`, `destructive`, `external`) with `access=1&page=1`. This private issuer option selects a representation of the same authorized page. Unknown or repeated view values are rejected on this endpoint.
+An enterprise gateway with a reviewed route table may send `view=browse` or an exact effect (`read`, `write`, `destructive`, `external`) with `access=1&page=1`. Each view uses the same authority. Browse can cover more products per page. Unknown or repeated view values are rejected on this endpoint.
 
 - The projected response replaces `apps` with `projection: 1`, the requested `view` and ordered `entries`. All other paging rules apply. A single-field `{"id":"<app>"}` preserves an already-visible position that cannot contribute a result. Even a page of positions alone can have a valid `next`. No new unauthorized app IDs are included.
 - Browse rows contain only `id`, `name`, `mcp` and `protocolVersion` for current products with explicit tool access. The gateway still checks its own routing table and returns only `id` and `name`. Browse rows cannot be consumed by token exchange, tool discovery or execution.

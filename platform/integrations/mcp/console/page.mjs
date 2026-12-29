@@ -360,6 +360,7 @@ const areas = new Map([
   ["0234", "Application calls by role"],
   ["0235", "Private directory transfer"],
   ["0236", "Product-scoped metadata reuse"],
+  ["0237", "Signed catalog capacity"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

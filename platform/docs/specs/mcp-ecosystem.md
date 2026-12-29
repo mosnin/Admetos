@@ -68,3 +68,16 @@ When the proposed product has a signed, ticketed read, run it alongside installe
 
 3. Complete the [product guide](mcp-product-guide.md), capture the declaration and listing diff, verify actual signatures, tenant and record checks and recover a simulated interrupted write. Run the [release checks](../testing/mcp.md) and require human owner review of scopes, effects and destinations.
 4. Verify that an unreviewed app is unreachable. Add the exact operator-owned route, review the install in Accounts, configure a narrow connection and start with a controlled read. Test revocation before allowing writes. Pause by withdrawing its route, preserving receipts and reconciling pending actions.
+
+## Rehearse the size of a catalog
+
+From the platform workspace on an idle machine with development dependencies installed, run the standard signed scenarios or supply the two counts per proposed product. For example, a 150-tool service with two dotted names and a 12-tool service with none can be exercised together.
+
+```sh
+pnpm mcp:verify:capacity
+MCP_CATALOG_SHAPE='[[150,2],[12,0]]' pnpm mcp:verify:capacity
+```
+
+Use only numbers. The array allows 1–64 products, 1–500 tools per product and 10,000 tools total. The second count must be an integer from zero through that product's size. The environment value must fit 2,048 characters. Product names, code, scopes, URLs, credentials and tenant data stay out of the input. The fixture adds generated agent reads to a local workspace with the eight integrated products and a synthetic provider. It uses real local signatures and a small schema. It exercises both private encodings with approved static listings and live provider discovery.
+
+Compare `MCP_SIGNED_CAPACITY` lines for identical dimensions. Check `cold.checked` against the population, `warm.pages` for extra listing work, `windows` for host budgeting and `menuBytes` for native menu cost. A false `fullMenu` means only the first two pages were exercised. For tooling beyond the host menu use ranked search and exact preparation. Investigate any unavailable product or deadline failure before increasing load. Retain the owner-specific permission, execution, output and revocation tests and rehearse cold deployment separately. [Recorded cases](../testing/mcp-evidence.md#signed-catalog-capacity) define the measurements.

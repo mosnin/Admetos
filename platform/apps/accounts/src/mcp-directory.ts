@@ -207,16 +207,25 @@ async function projected(products: InstalledProduct[], subject: Audience, projec
   return entries.filter((entry): entry is CatalogEntry => !!entry).sort((a, b) => a.id.localeCompare(b.id));
 }
 
+// A full grant participates in visibility checks even if the requested
+// effect omits it from the wire. Bound that work independently of the
+// transport size. One product has at most 500 declarations.
+const PRIVATE_PAGE_TOOLS = 2048;
+
 /** Keyset page for discovery. Return the last visible id as the position.
  * A sparse page scans forward past ineligible apps without revealing their
  * ids. One extra visible app is sufficient to establish a continuation.
  * Real authorization is recomputed on every page and again at exchange. */
-export async function mcpCatalogPage(db: Sql, subject: Subject, access: McpAccess, after?: string, privateInputs = false) {
+export async function mcpCatalogPage(db: Sql, subject: Subject, access: McpAccess, after?: string,
+  surface: "public" | "browse" | "private" = "public") {
   const page = await catalogWindow(db, subject.org.id, access.candidates, after, MCP_CATALOG_PAGE_SIZE,
     async products => {
       const entries = await permitted(products, subject, access);
-      return privateInputs ? entries : entries.filter(app => !app.inputLimits);
-    }, { reach: { scopes: subject.scopes, agent: subject.kind === "agent" } });
+      return surface === "private" || surface === "browse" ? entries : entries.filter(app => !app.inputLimits);
+    }, {
+      maxTools: surface === "private" ? PRIVATE_PAGE_TOOLS : undefined,
+      reach: { scopes: subject.scopes, agent: subject.kind === "agent" },
+    });
   return access.expired ? { apps: [], next: undefined } : page;
 }
 

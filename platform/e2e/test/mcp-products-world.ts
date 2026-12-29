@@ -1,4 +1,5 @@
 import { MCP_ACCESS_KEY_CLIENT, RECEIPT_ID_HEADER, isMcpPilotRead, mcpListCatalog } from "@admetos/contracts";
+import { syntheticCatalogs, type Dimensions } from "./mcp-catalog-capacity.js";
 import type { ReadNetworkIdentity } from "./mcp-read-network.js";
 import type { AdapterExample } from "./mcp-adapter-fixture.js";
 import { composeMcpServices, stageMcpProduct, verifyMcpServices, type McpServiceReview } from "@admetos/conformance";
@@ -50,14 +51,14 @@ export type Json = Record<string, unknown>;
 type Additional = (identity: ReadNetworkIdentity) => Promise<AdapterExample[]>;
 export type InvocationFixture = { compact?: boolean; admin?: boolean; direct: string[]; expected?: { app: string; tool: string } };
 type Mode = "standard" | "approvals" | InvocationFixture;
-export async function world(benchmark = false, privateSubjects = false, mode: Mode = "standard", additional?: Additional) {
+export async function world(benchmark = false, privateSubjects = false, mode: Mode = "standard", additional?: Additional | Dimensions) {
   const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
   try { return await start(env, benchmark, privateSubjects, mode, additional); }
   catch (error) { env.sqlite.close(); throw error; }
 }
 
 async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean, privateSubjects: boolean, mode: Mode,
-  additional?: Additional) {
+  additional?: Additional | Dimensions) {
   const counts = { directory: 0, exchanges: 0, product: 0 };
   const acme = await org(env, "acme");
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
@@ -68,7 +69,27 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   const extra: [unknown, { request(req: Request): Promise<Response> }][] = [];
   let registry = McpDefinitionPolicy.parse(definitions);
   let combinedReads: string | undefined;
-  if (additional) {
+  // Only generated counts can select the capacity fixture. The independent
+  // product path below still requires one fixed read per service.
+  const capacity = Array.isArray(additional) ? syntheticCatalogs(additional, {
+    ...mcpIssuer, org: acme.id, agent: AGENT.id,
+  }) : undefined;
+  if (capacity) {
+    for (const { catalog, handler } of capacity.products) {
+      const { appId: id, auth, mcp } = catalog;
+      const product = {
+        ...manifest({ id, firstParty: true, scopes: auth.scopes, agentScopes: auth.agents?.scopes }) as object,
+        name: "P-" + id.slice(-3), mcp,
+      };
+      extra.push([product, { request: req => handler.fetch(req) }]);
+      registry.products.push({
+        app: id, url: mcp.url, transport: "service",
+        tools: await Promise.all(catalog.tools.map(async t => ({ name: t.declaration.name, digest: await mcpDefinitionDigest(t.wire) }))),
+      });
+    }
+    registry = McpDefinitionPolicy.parse(registry);
+  }
+  if (typeof additional === "function") {
     const member = acme.member.id;
     const version = env.sqlite.prepare(
       'select version from "membershipVersion" where "organizationId"=? and "userId"=?',
@@ -245,14 +266,14 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
   const fresh = (batchDiscovery = true, metadataCache: MetadataCache = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore,
-      grouped = false, ticketTools?: "standard" | "guarded") => createGateway({
+      grouped = false, ticketTools?: "standard" | "guarded", directoryEncoding?: "json" | "compact") => createGateway({
     proofs, ticketTools,
     // Only this local fixture traverses the entire menu in a single window.
     ...(exercise && { limits: { ...DEFAULT_GATEWAY_LIMITS, defaults: {
       ...DEFAULT_GATEWAY_LIMITS.defaults, call: { principal: 800, org: 2400 },
     } } }),
     origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier(mcpIssuer),
-    metadataCache, accounts: directory(batchDiscovery, send, resolve, grouped),
+    metadataCache, accounts: directory(batchDiscovery, send, resolve, grouped, directoryEncoding),
     fetch: async () => { throw new Error("unexpected network access"); },
     routes: routing,
     resolve: async (name) => { if (additional || name !== "notes.example.com") throw new Error("unexpected public DNS"); return ["93.184.216.34"]; },
@@ -348,5 +369,5 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     for (const store of [finance, collab, links, database, vault, evidence, paid, messages]) store.raw.close();
     env.sqlite.close();
   };
-  return { close, admin, vault, links, combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { close, capacity, admin, vault, links, combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

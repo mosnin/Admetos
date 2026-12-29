@@ -1380,7 +1380,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
             c.req.query("app") !== undefined || (after !== undefined && !Slug.safeParse(after).success)) {
           return c.json({ error: "invalid_request" }, 400, { "cache-control": "no-store" });
         }
-        const page = await mcpCatalogPage(auth.security.db, subject, access, after, privateInputs);
+        const surface = !privateInputs ? "public" : view.data === "browse" ? "browse" : "private";
+        const page = await mcpCatalogPage(auth.security.db, subject, access, after, surface);
         const contents = view.data === undefined ? page : {
           ...projectMcpDirectory(page.apps, view.data), next: page.next,
         };
