@@ -24,6 +24,7 @@ export async function world() {
   const acme = await org(auth, 'acme')
   const db = new Database(':memory:')
   db.exec(readFileSync(new URL('../migrations/0001_access.sql', import.meta.url), 'utf-8'))
+  db.exec(readFileSync(new URL('../migrations/0002_grant_reads.sql', import.meta.url), 'utf-8'))
   const env = {
     ACCOUNTS: {
       fetch: async (url: string, init: RequestInit) =>
@@ -129,12 +130,20 @@ it('rechecks the membership epoch before each delegated action', async () => {
   const { env, identity, auth } = await world()
   const result = await control(env, identity, request)
   if (!('secret' in result && result.secret)) throw new Error('No secret')
+  const check = {
+    action: 'runners' as const,
+    connection: 'direct' as const,
+    project: request.project,
+    id: result.grant.id,
+  }
+  expect((await control(env, identity, check)).items?.length).toBe(1)
   auth.sqlite
     .prepare(
       'INSERT INTO membershipVersion VALUES(?,?,?) ON CONFLICT(organizationId,userId) DO UPDATE SET version=version+1',
     )
     .run(identity.actor.org, identity.user, 1)
   await expect(resolveToken(env, result.secret)).rejects.toThrow('reauthorize')
+  await expect(control(env, identity, check)).rejects.toThrow('reauthorize')
 }, 20000)
 
 import {
@@ -214,8 +223,26 @@ it('accepts Admetos MCP exchange only after installation and explicit project as
   expect(current.project).toBe(request.project)
   expect(current.permissions).toEqual(['read', 'work'])
   expect((await resolveToken(env, await redeem('context:read'))).permissions).toEqual(['read'])
+  const check = {
+    action: 'runners' as const,
+    connection: 'agent' as const,
+    project: request.project,
+    id: enrolled.grant?.id,
+  }
+  const fresh = await control(env, identity, check)
+  expect(fresh.items).toEqual([
+    {
+      actor: current.actor,
+      id: enrolled.grant?.id,
+      name: request.name,
+      expires: enrolled.grant?.expires,
+      permissions: request.permissions,
+    },
+  ])
+  await expect(control(env, identity, { ...check, connection: 'user' })).rejects.toThrow('grant_not_found')
   auth.sqlite.prepare("UPDATE agentPrincipal SET status='revoked' WHERE agentId=?").run(id)
   await expect(resolveToken(env, token)).rejects.toThrow('reauthorize')
+  await expect(control(env, identity, check)).rejects.toThrow('reauthorize')
 }, 20000)
 
 it('preserves the old identity and audit trail when renewing one expired subject', async () => {
@@ -279,3 +306,37 @@ it('grants permission to stage proposals separately from execution and witness a
   await control(env, identity, { action: 'revoke', id: result.grant!.id })
   await expect(resolveToken(env, result.secret)).rejects.toThrow('reauthorize')
 })
+
+it('paginates only the selected project and connection for a manager, then rechecks the exact runner', async () => {
+  const { env, identity } = await world()
+  const now = Date.now()
+  const query = { action: 'runners' as const, connection: 'direct' as const, project: request.project }
+  const ids = []
+  for (let i = 0; i < 57; i++) {
+    const grant = await control(env, identity, { ...request, key: 'fleet-issue-' + i }, now)
+    ids.unshift(grant.grant!.id)
+  }
+  await control(env, identity, { ...request, key: 'other-project', project: 'prj_' + 'b'.repeat(32) }, now)
+  await control(env, identity, { ...request, key: 'witness-only', permissions: ['witness'] }, now)
+  await control(env, identity, { ...request, key: 'user-only', subject: 'user:' + identity.user }, now)
+  const first = await control(env, identity, query, now)
+  const next = (first as { next: number }).next
+  expect(next).toBeGreaterThan(0)
+  const tail = await control(env, identity, { ...query, before: next }, now)
+  expect([...(first.items || []), ...(tail.items || [])].map((x: any) => x.id)).toEqual(ids)
+  expect(tail.items).toHaveLength(7)
+  expect(JSON.stringify(first)).not.toContain(identity.user)
+  await expect(
+    control(env, { ...identity, actor: { ...identity.actor, role: 'member' } }, query),
+  ).rejects.toThrow('manager_required')
+  expect((await control(env, identity, { ...query, connection: 'user' })).items).toHaveLength(1)
+  expect((await control(env, identity, { ...query, connection: 'agent' })).items).toHaveLength(0)
+  await expect(control(env, identity, { ...query, id: ids[0] }, now + 86400000)).rejects.toThrow(
+    'grant_not_found',
+  )
+  await control(env, identity, { action: 'revoke', id: ids[0] })
+  await expect(control(env, identity, { ...query, id: ids[0] })).rejects.toThrow('grant_not_found')
+  await expect(control(env, identity, { ...query, id: ids[1], before: next })).rejects.toThrow(
+    'invalid_grant',
+  )
+}, 20000)

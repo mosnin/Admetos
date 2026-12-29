@@ -1,3 +1,4 @@
+import { runnerQuery, grantsQuery, organizationCount } from './grant-queries.js'
 import { jwtVerify } from 'jose'
 import { AgentTokenClaims } from '@admetos/contracts'
 import { keys, member, role, type BrowserIdentity } from './accounts.js'
@@ -30,7 +31,8 @@ interface Grant {
   revoked: number | null
 }
 export type GrantAction = {
-  action: 'list' | 'create' | 'revoke' | 'audit'
+  action: 'list' | 'create' | 'revoke' | 'audit' | 'runners'
+  connection?: 'direct' | 'agent' | 'user'
   id?: string
   project?: string
   name?: string
@@ -70,6 +72,56 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
     user = identity.user
   const db = env.CONTROL
   allow(!a.before || (Number.isSafeInteger(a.before) && a.before > 0), 400, 'invalid_cursor')
+  // Select a grant without sending its subject or sponsor to a runner. A page
+  // is a list of candidates. An exact check re-reads live membership and the
+  // relevant consent, both when issuing a challenge and on its return.
+  if (a.action === 'runners') {
+    const kind = a.connection
+    allow(kind === 'direct' || kind === 'agent' || kind === 'user', 400, 'invalid_connection')
+    allow(typeof a.project === 'string' && /^prj_[a-f0-9]{32}$/.test(a.project), 400, 'invalid_project')
+    allow(
+      a.id === undefined ||
+        (typeof a.id === 'string' && /^pga_[a-f0-9]{32}$/.test(a.id) && a.before === undefined),
+      400,
+      'invalid_grant',
+    )
+    const { results } = await db
+      .prepare(runnerQuery(kind, !!a.id))
+      .bind(
+        org,
+        a.project,
+        now,
+        ...(kind === 'user' ? ['user:' + user] : []),
+        a.id ?? a.before ?? Number.MAX_SAFE_INTEGER,
+      )
+      .all<Grant & { seq: number }>()
+    if (a.id) {
+      const g = results[0]
+      allow(g, 404, 'grant_not_found')
+      await sponsor(env, g)
+      if (kind !== 'direct') {
+        const granted = await installation(env, org, 'poggle')
+        const needsWrite = (JSON.parse(g.permissions) as string[]).some((p) => p !== 'read')
+        allow(
+          granted.has('context:read') && (!needsWrite || granted.has('context:write')),
+          403,
+          'scope_required',
+        )
+        if (kind === 'agent') await governAgent(env, org, g.subject!.slice(6))
+        if (kind === 'user') allow(g.issuer === user, 403, 'subject_not_self')
+      }
+    }
+    return {
+      items: results.slice(0, 50).map((g) => ({
+        id: g.id,
+        name: g.name,
+        actor: 'agent:' + g.id,
+        expires: g.expires,
+        permissions: JSON.parse(g.permissions) as Capability[],
+      })),
+      next: results.length > 50 ? results[49]!.seq : null,
+    }
+  }
   if (a.action === 'audit') {
     const { results } = await db
       .prepare(
@@ -87,10 +139,7 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
       'invalid_project',
     )
     const { results } = await db
-      .prepare(
-        `SELECT rowid seq,id,project,name,permissions,created,issuer,subject,expires,revoked FROM project_grants
-   WHERE org=? AND rowid<? ${filtered ? `AND project=? AND revoked IS NULL AND expires>? AND instr(permissions,'"deliver"')>0` : ''} ORDER BY rowid DESC LIMIT 101`,
-      )
+      .prepare(grantsQuery(filtered))
       .bind(org, a.before ?? Number.MAX_SAFE_INTEGER, ...(filtered ? [a.project!, now] : []))
       .all<Grant & { seq: number }>()
     return {
@@ -171,7 +220,7 @@ export async function control(env: Env, identity: BrowserIdentity, a: GrantActio
   const saved = await db
     .prepare(
       `INSERT INTO project_grants(id,org,project,name,issuer,member,membership_version,token_hash,subject,permissions,created,expires,operation)
-  SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM project_grants WHERE org=? AND revoked IS NULL AND expires>?)<5000
+  SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE (${organizationCount})<5000
   ON CONFLICT DO NOTHING RETURNING id`,
     )
     .bind(
@@ -220,6 +269,26 @@ async function installation(env: Env, org: string, app: string) {
   allow(Array.isArray(list), 403, 'install_required')
   return new Set(list)
 }
+async function sponsor(env: Env, grant: Grant) {
+  const current = await member(env, grant.issuer, grant.org)
+  allow(
+    current.member === grant.member &&
+      current.version === grant.membership_version &&
+      role(current) !== 'member',
+  )
+  return current
+}
+async function governAgent(env: Env, org: string, id: string) {
+  const authority = await installation(env, org, 'govern')
+  allow(authority.has('agents:act'), 403, 'agent_disabled')
+  allow(
+    await env.DIRECTORY.prepare(
+      "SELECT agentId FROM agentPrincipal WHERE agentId=? AND organizationId=? AND status='active' AND appId='govern'",
+    )
+      .bind(id, org)
+      .first(),
+  )
+}
 // An app-audience token from the Admetos MCP gateway or Govern is still a
 // machine action. A live installation AND a project assignment are required.
 async function federated(env: Env, token: string) {
@@ -245,15 +314,7 @@ async function federated(env: Env, token: string) {
     const agent = AgentTokenClaims.safeParse(claim)
     allow(agent.success && agent.data.app === 'govern')
     const id = agent.data.agent.id
-    const authority = await installation(env, org.id, 'govern')
-    allow(authority.has('agents:act'), 403, 'agent_disabled')
-    allow(
-      await env.DIRECTORY.prepare(
-        "SELECT agentId FROM agentPrincipal WHERE agentId=? AND organizationId=? AND status='active' AND appId='govern'",
-      )
-        .bind(id, org.id)
-        .first(),
-    )
+    await governAgent(env, org.id, id)
     subject = 'agent:' + id
   } else {
     allow(org.role && ['member', 'owner', 'admin'].includes(org.role) && validId(claim.sub) && !claim.agent)
@@ -298,12 +359,7 @@ export async function resolveToken(env: Env, token: string, now = Date.now()): P
     allow(grant, 403, 'project_grant_required')
   } else throw new Denied(401, 'invalid_token')
   allow(grant)
-  const current = await member(env, grant.issuer, grant.org)
-  allow(
-    current.member === grant.member &&
-      current.version === grant.membership_version &&
-      role(current) !== 'member',
-  )
+  const current = await sponsor(env, grant)
   const permitted = JSON.parse(grant.permissions) as Capability[]
   // A blind check may see only pinned inputs. Never downgrade this grant
   // into general read access when consent is narrowed to context:read.

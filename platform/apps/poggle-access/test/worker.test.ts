@@ -123,6 +123,7 @@ it.skipIf(!project)(
         for (const stmt of lines) if (stmt.trim()) await db.prepare(stmt.trim()).run()
       }
       await provision('CONTROL', '../migrations/0001_access.sql')
+      await provision('CONTROL', '../migrations/0002_grant_reads.sql')
       await provision('METRICS', '../telemetry/0001_poggle_windows.sql')
       await provision('METRICS', '../telemetry/0002_poggle_receipts.sql')
       const dir = await database('DIRECTORY')
@@ -583,7 +584,8 @@ it.skipIf(!project)(
       const script = pathToFileURL(
         resolve(project!, 'generated/site/skills/poggle/scripts/poggle.mjs'),
       ).href
-      const { Poggle, runWave, AdmetosSources } = await import(/* @vite-ignore */ script)
+      const { Poggle, runWave, AdmetosSources, connectionRequest, verifyConnection, checkAttestation } =
+        await import(/* @vite-ignore */ script)
       const sdk = new Poggle({
         transport: 'admetos',
         team: team.slug,
@@ -611,6 +613,81 @@ it.skipIf(!project)(
         project: projects.body.data.id,
         actor: bind.body.data.grant.actor,
       })
+      // An administrator checks the actual delegated connection. The kit
+      // supplies its own pins. Neither side transfers a bearer or work content.
+      const selected = {
+        action: 'runners',
+        project: projects.body.data.id,
+        connection: 'agent',
+        id: bind.body.data.grant.id,
+      }
+      const fresh = async () => {
+        const r = await api.post('/api/v1/grants', selected, null, team.id, headers)
+        expect(r.status).toBe(200)
+        return r.body.data.items[0]
+      }
+      const selectedRunner = await fresh()
+      expect(Object.keys(selectedRunner).sort()).toEqual(['actor', 'expires', 'id', 'name', 'permissions'])
+      const workspaceKeys = (await command('proof.key')).body.data
+      const key = workspaceKeys.keys[0]
+      const scope = {
+        org: team.id,
+        project: selected.project,
+        actor: selectedRunner.actor,
+        permissions: selectedRunner.permissions,
+        via: 'agent',
+        wire: 'mcp',
+        version: workspaceKeys.version,
+      }
+      const request = await connectionRequest(scope)
+      const pinned = new Poggle({
+        transport: 'admetos',
+        team: team.slug,
+        org: team.id,
+        project: selected.project,
+        actor: selectedRunner.actor,
+        pin: key.kid,
+        gatewayToken: String(ticket.json.access_token),
+        fetch: (url: string, options: RequestInit) => mounted(new Request(url, options)),
+      })
+      const proof = await pinned.checkAccess(request)
+      expect(JSON.stringify(proof)).not.toContain(String(ticket.json.access_token))
+      expect(await fresh()).toEqual(selectedRunner)
+      expect((await verifyConnection(proof.receipt, key, key.kid, request, scope)).until).toBeGreaterThan(
+        Date.now(),
+      )
+      const runView = (await command('task', { id: task })).body.data.result
+      const [signed] = await pinned.evidenceMany(
+        [{ run: runView, expect: { current: true, accepted: false } }],
+        { pin: key.kid },
+      )
+      expect(signed.status).toBe('fulfilled')
+      expect(JSON.parse(signed.value.receipt.payload)).toMatchObject({
+        org: team.id,
+        project: selected.project,
+        run: runView,
+      })
+      const checkedRun = { org: team.id, project: selected.project, run: runView, pin: key.kid }
+      const document = signed.value.receipt
+      const checkedClaims = await checkAttestation(document, [key], checkedRun, signed.value.record)
+      expect(checkedClaims.accepted).toBe(false)
+      await expect(
+        checkAttestation(
+          document,
+          [key],
+          checkedRun,
+          signed.value.record,
+          new Date(checkedClaims.exp * 1000),
+        ),
+      ).rejects.toThrow()
+      await expect(
+        checkAttestation(document, [key], { ...checkedRun, run: 'run_other' }, signed.value.record),
+      ).rejects.toThrow()
+      await expect(
+        checkAttestation(document, [key], checkedRun, { ...signed.value.record, current: false }),
+      ).rejects.toThrow()
+      await expect(checkAttestation(proof.receipt, [key], checkedRun)).rejects.toThrow()
+      await expect(verifyConnection(document, key, key.kid, request, scope)).rejects.toThrow()
       const [gatewayTask, gatewayReceipt] = await sdk.readMany([
         { op: 'task', input: { id: task } },
         { op: 'receipt', input: { key: args.key } },
@@ -674,6 +751,26 @@ it.skipIf(!project)(
       expect(waitpoints.calls.get(stopped.approval)?.status).toBe('held')
       expect(policy.requests.length).toBeGreaterThanOrEqual(8)
       expect([...requestHosts]).toEqual([origin + '/api/mcp'])
+      // Review through a separate real browser identity. The grant sponsor
+      // cannot review their agent's work. No change to workspace policy.
+      const memberStart = await open(origin + '/auth/start?workspace=' + team.id)
+      const memberStep = await follow(team.member.browser, memberStart.headers.get('location'))
+      const memberCallback =
+        new URL(memberStep.url).pathname === '/consent'
+          ? await consent(team.member.browser, memberStep.url)
+          : memberStep.url
+      const memberLogin = await open(memberCallback, memberStart.headers.get('set-cookie').split(';')[0])
+      const memberSession = memberLogin.headers
+        .getSetCookie()
+        .find((s: string) => s.startsWith('__Host-poggle-session='))
+        .split(';')[0]
+      const review = async (op: string, input: object = {}) =>
+        api.post('/api/v1/command', { op, input, key: crypto.randomUUID() }, null, team.id, {
+          ...headers,
+          cookie: memberSession,
+        })
+      expect((await review('workspace')).body.data.actor.role).toBe('member')
+      await confirmTeamEvidence(command, review, pinned, selected.project, key.kid)
       await api.post(
         '/api/v1/grants',
         { action: 'revoke', id: bind.body.data.grant.id },
@@ -1008,4 +1105,107 @@ async function verifyEventRoundTrip(
   const snapshot = await ok('effect.check', { id: page.id, digest: page.digest })
   expect(snapshot.result).toBe('verified')
   return run
+}
+
+type WebCommand = (op: string, input?: object) => Promise<{ status: number; body: any }>
+
+// Cross both Workers, Accounts, Govern and the team's real MCP dispatcher.
+// Only the public verification documents go through the kit's offline reader.
+async function confirmTeamEvidence(
+  command: WebCommand,
+  review: WebCommand,
+  pinned: any,
+  project: string,
+  pin: string,
+) {
+  const ok = async (op: string, input: object, send = command) => {
+    const r = await send(op, input)
+    expect(r.status, op + ' ' + JSON.stringify(r.body?.error)).toBe(200)
+    return r.body.data
+  }
+  const page = await ok('effect.save', {
+    action: 'create',
+    project,
+    name: 'Issuer available',
+    condition: {
+      effect: 'url_serves',
+      target: 'issuer',
+      contains: 'https://admetos.si/oauth2/authorize',
+    },
+  })
+  const proof = await ok('effect.check', { id: page.id, digest: page.digest })
+  expect((await pinned.checkEffect(proof.id, { rule: page.id, digest: page.digest, pin })).current).toBe(
+    true,
+  )
+  await ok('suite.publish', {
+    project,
+    name: 'Route confirmation',
+    slug: 'readytest',
+    expected: 0,
+    cases: [{ key: 'ready', expected: 'complete' }],
+  })
+  const d = await ok('workflow.save', {
+    project,
+    expected: 0,
+    definition: {
+      name: 'Verify connection',
+      limit: 2,
+      trigger: { kind: 'manual' },
+      steps: [
+        {
+          title: 'Confirm deployment',
+          ref: 'release',
+          acceptance: 'Return a completion record.',
+          suite: 'readytest',
+          tokens: 200,
+          cents: 5,
+          review: true,
+        },
+      ],
+    },
+  })
+  await ok('workflow.state', { id: d.id, expected: d.version, action: 'activate', confirm: d.digest })
+  const scenario = { workers: 2, witnesses: 1, reviewers: 1, withinMinutes: 15 }
+  const preview = await pinned.capacity(d.id, d.revision, scenario)
+  expect(preview.holds).toContain('workflow_forbidden')
+  expect(preview.stamp).toBeNull()
+  const { stamp, at } = await ok('workflow.capacity', { id: d.id, revision: d.revision, scenario })
+  const start = await ok('workflow.start', {
+    id: d.id,
+    revision: d.revision,
+    occurrence: 'release.check.01',
+    capacity: { stamp, at, scenario },
+  })
+  expect((await pinned.checkCapacity(start.id, { digest: d.digest, stamp, pin })).status).toBe('historical')
+  const key = () => ({ key: crypto.randomUUID() })
+  const { task, session } = (await pinned.claim({ workflow: { id: start.id, digest: d.digest } }, key()))
+    .leases[0]
+  const { state, run, version } = await pinned.report(
+    {
+      task,
+      session,
+      progress: 'Checked',
+      action: 'submit',
+      artifact: { output: 'complete' },
+      usage: { tokens: 10, cents: 1 },
+    },
+    key(),
+  )
+  expect(state).toBe('review')
+  const decision = {
+    task,
+    run,
+    expected: version,
+    decision: 'accept',
+    reason: 'Compared against the release suite.',
+  }
+  expect((await command('work.review', decision)).body.error?.code).toBe('independent_required')
+  await ok('work.review', decision, review)
+  const { file, report } = await pinned.exportResults(task, { run, pin })
+  expect(report).toMatchObject({ status: 'historical', checked: 1, passed: 1 })
+  expect(typeof file.pages[0].payload).toBe('string')
+  const modified = { ...file, pages: [{ ...file.pages[0], payload: file.pages[0].payload + ' ' }] }
+  await expect(pinned.recheckResults(modified, task, { run, pin })).rejects.toThrow()
+  const checked = await pinned.recheckResults(file, task, { run, pin })
+  expect(checked).toMatchObject({ status: 'confirmed', digest: report.digest })
 }

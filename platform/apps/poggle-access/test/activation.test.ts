@@ -136,6 +136,7 @@ it('distinguishes registration, installation, current catalog, permissions and i
   ) => activation(env, value, org, release, scope, null)
   try {
     db.exec(readFileSync(new URL('../migrations/0001_access.sql', import.meta.url), 'utf8'))
+    db.exec(readFileSync(new URL('../migrations/0002_grant_reads.sql', import.meta.url), 'utf8'))
     db.exec(
       'CREATE TABLE oauthClient(softwareId,applicationType,clientId,disabled,uri,scopes,redirectUris,postLogoutRedirectUris,metadata);CREATE TABLE appInstallation(organizationId,appId,status,scopes,tools)',
     )

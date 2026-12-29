@@ -8,6 +8,7 @@ import {
   toolChanges,
   toolsDigest,
 } from '@admetos/contracts'
+import { grantCounts } from './grant-queries.js'
 import { clientAppMetadata } from '../../accounts/src/apps.js'
 import { readCapped } from '../../accounts/src/operator.js'
 import type { BrowserIdentity } from './accounts.js'
@@ -147,14 +148,7 @@ export async function activation(
       .bind(org)
       .first<{ scopes: string }>(),
     project
-      ? env.CONTROL.prepare(
-          `SELECT
-    count(*) FILTER (WHERE subject IS NULL AND instr(permissions,'"work"')>0) AS direct,
-    count(*) FILTER (WHERE subject=? AND membership_version=? AND member=? AND issuer=? AND instr(permissions,'"work"')>0) AS user,
-    count(*) FILTER (WHERE subject LIKE 'agent:%' AND instr(permissions,'"work"')>0) AS agent,
-    count(*) FILTER (WHERE permissions = '["witness"]') AS witness
-    FROM project_grants WHERE org=? AND project=? AND revoked IS NULL AND expires>?`,
-        )
+      ? env.CONTROL.prepare(grantCounts)
           .bind(
             actor.actor,
             identity.member.version,

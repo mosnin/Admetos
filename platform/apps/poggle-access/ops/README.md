@@ -1,0 +1,21 @@
+# Review a Poggle deployment
+
+Use a trusted build of both repositories, Node 24 or newer and the approved Cloudflare account. Keep the report inside operations. No application role, project, signed-in identity or secret value is needed for the read-only collection.
+
+1. From `markdown/workers/platform` build the release. Run `node --import tsx scripts/verify-release.mjs --production > release.json`. This verifies the served map, agent kit, manifest, protected routes and Admetos authorization redirect. It starts a login but does not sign anyone in.
+2. Let the minute close so the system outbox can deliver the identity aggregate. From this directory’s parent, run `node ops/check.mjs --program`. Run that exact program with the Cloudflare code-mode connector on the approved account. Save only its returned JSON as `deployment.json`. Confirm the branch and release source independently. Do not pass arbitrary code or a user-provided snapshot into release automation.
+3. Use `node ops/check.mjs --deployment deployment.json --release release.json --html report.html > review.json`. Use an unused file name for each review. The optional HTML copy works offline and contains no active code. Collect again after a deployment, changed setting or expired snapshot.
+4. A host with an approved read-only Cloudflare integration can replace `--deployment deployment.json` with `--live`. Bind `CLOUDFLARE_ACCOUNT_ID` and a narrowly scoped `CLOUDFLARE_API_TOKEN` with account Workers Scripts and D1 read permissions on the operator host. Neither belongs in the Worker or the agent kit. The collector reads fixed Worker settings, subdomain flags, current versions and database metadata. D1 uses POST only to execute three fixed aggregate SELECT queries. A D1 read permission can cover other databases on the account. Use an existing operator integration only.
+5. For a low-volume release check select `--scope platform --compact`. Use `fleet`, `hosted`, `team`, `events` or `operate` for additional paths. Omission checks every path. Exit 0 means the selected deployment prerequisites were observed. Exit 2 means hold and exit 1 indicates an input, credential or file error. A stale or partial read, version change or failed API call cannot return a positive check for an affected path.
+
+The deployment ID must match the public Worker. The telemetry observation must come from the service partition and the same or a later minute than the release check. A minute aggregate does not prove a specific request, user login or issued credential. Ten minutes is the maximum evidence age. A successful check never implies a workspace can use the service.
+
+For customer acceptance use **Settings → Service access** in the actual organization. Confirm the subject, pinned workspace key, current grant, approved tool declarations and live receipts there. Exercise the approved work with one runner first. Check the resulting task, each required review, destination state and Admetos acknowledgement before admitting a larger team. Keep customer identifiers and approval evidence out of the general deployment report.
+
+For rollback, pause new dispatches, preserve receipts and in-flight keys, withdraw only the affected route and restore the last compatible public Worker before any private receiver rollback. Keep all stores and keys. Recheck a closed activity minute, the restored public build and the customer’s current access. Resolve any unknown side effect at its source before a retry.
+
+Run `node --test ops/*.specs.mjs` locally. The synthetic fixtures never contact a provider.
+
+Run `node ops/simulate.mjs` to compare the six rollout decisions against an independent set of acceptance rules over all 131,072 combinations of 17 representative conditions. The simulation also checks for missing remediation steps and the expiry boundary. It uses synthetic inputs and cannot assess a production workspace.
+
+Run `node ops/grant-scale.mjs` with the repository dependencies. It loads 150,000 historical records and 4,999 unexpired grants in an isolated SQLite database. It compares results before the read migration, after two applications and after ANALYZE. Query plans and results are checked independently of local timings. These measurements do not estimate Cloudflare request latency.
