@@ -7,7 +7,7 @@ Expose a reviewed set of reads on a product's HTTPS route. The global gateway au
 Use Python 3.11 or newer. Install the wheel from a controlled release together with your application's reviewed dependency lock. This source tree does not imply publication to a package index.
 
 ```sh
-python -m pip install --no-index --find-links ./approved-wheels ./admetos_mcp-0.9.0rc7-py3-none-any.whl
+python -m pip install --no-index --find-links ./approved-wheels ./admetos_mcp-0.9.0rc8-py3-none-any.whl
 ```
 
 For development, start from the platform checkout with the frozen Node workspace installed. This builds the wheel in a temporary environment and runs both Python and actual Accounts-to-gateway integration tests before copying the artifact to a **new** directory.
@@ -39,7 +39,7 @@ An existing FastMCP deployment can share its internal read functions with this r
 
 ## Bind product accounts
 
-When Accounts and your application use different identities, install rc7 and start with [the SQLite adapter](examples/local_notes.py) and [its schema](examples/local_notes.sql). It exposes the same single person-only Notes read. It uses the product primary to translate identity and check the exact row. The service needs no outbound connection to an existing MCP or desktop session.
+When Accounts and your application use different identities, install rc8 and start with [the SQLite adapter](examples/local_notes.py) and [its schema](examples/local_notes.sql). It exposes the same single person-only Notes read. It uses the product primary to translate identity and check the exact row. The service needs no outbound connection to an existing MCP or desktop session.
 
 1. Apply the schema and `READ_REDEMPTIONS_SQL` to one disposable SQLite primary. Require foreign keys on every administrative connection. Publish `note_links` and `note_acl` only through trusted application code after the user and client have been approved. Retire a link by setting `active = 0` and incrementing `revision` in the same update. Prohibit replacement inserts, id reuse, filesystem access by clients and restores that roll back acknowledged grants. Use a new grant identity and assignments on identity changes.
 2. Mount `local_notes.build(primary, load_public_keys, redeem=sqlite_read_redemptions(primary))` with an absolute `Path`. The link lookup matches issuer, product, workspace, principal kind, subject and client id verbatim. Personal access keys may share a client id. This mapping cannot distinguish individual keys. Keep credential restrictions and revocations in Accounts.
@@ -63,7 +63,7 @@ Keep `principals=("person",)` for the example. A product that grants agents must
 
 The inputs bind a complete argument object. For this example choose `notes_get_note context:read` in the personal fixed read list, a limit of `1` and `{"notes_get_note":{"note_id":"visible"}}` in the reviewed inputs for a disposable test note. The note id is illustrative. Each issuance can spend one unit from the key's allowance. A limit larger than one permits several distinct tickets, each redeemable once. For agents, one per selected tool is per run. Start a new review for new work.
 
-Install rc7 and the current Accounts, gateway and contracts together before admitting ticketed products. The listing selection commits to all sorted names and their minima whenever any tool requires tickets. A policy change requires new installation and definition review. Unchanged catalogs without a minimum keep the previous listing digest. Retire older replicas before routing any reads with a new requirement.
+Install rc8 and the current Accounts, gateway and contracts together before admitting ticketed products. The listing selection commits to all sorted names and their minima whenever any tool requires tickets. A policy change requires new installation and definition review. Unchanged catalogs without a minimum keep the previous listing digest. Retire older replicas before routing any reads with a new requirement.
 
 ## Budgeted fixed keys
 
@@ -85,6 +85,16 @@ app = build(notes, load_public_keys, redeem=sqlite_read_redemptions(path))
 ```
 
 An application using a different primary supplies an async `redeem(ticket, expires)` callback. Return exactly `True` only after one atomic, durable insert of a previously absent ticket. The arguments are a fingerprint and an expiry in Unix seconds. Check expiry at the primary and retain rows for at least ten minutes past expiry. Both supplied adapters reclaim at most eight expired rows per claim statement. Use synchronized clocks, durable commits and a primary that cannot lose acknowledged writes during failover. An independent database per process would allow multiple admissions. A crash can consume the grant without producing any data.
+
+### Handle SQLite bursts
+
+The adapter shares a bounded queue across handles for the same resolved file and event loop. There is no fill timer. A quiet service submits one claim in autocommit. When requests arrive together, up to 32 SQL statements share a transaction. Each statement checks its own ticket and deadline. No success is returned until the commit completes. If the database fails, all requests in that transaction lose their replies. A later transaction may still proceed.
+
+The queue counts both active and waiting claims and refuses new work at 512. Use upstream concurrency limits and a separate service budget per product. A cancelled request waiting for dispatch is skipped. A cancellation after dispatch can still spend its ticket. A worker owns a short-lived connection and can outlive the caller. Never refund or replay after cancellation or an unknown result.
+
+Distinct event loops and processes still compete for the primary. The queue is a local optimization. Correctness across replicas still requires the shared unique index, writer clock, a durable file and honest commit acknowledgements. A distributed fleet should use a shared transactional primary with a tested failover policy.
+
+For a local comparison, set `MCP_PYTHON` to an absolute interpreter path with the reviewed wheel installed. Run `pnpm --silent mcp:bench:python` in the platform checkout. The comparison uses disposable synthetic databases, 100 individual pairs and eight rounds of bursts at five widths. It alternates the order and records stored rows as well as times. Recheck on a representative volume. Saturation, file locks and durability settings affect the result.
 
 ### Use PostgreSQL
 
@@ -132,7 +142,7 @@ Only public ES256 P-256 keys with a unique `kid` are accepted. Use one loader pe
 - Preserve the configured HTTPS host, path, HTTP method, MCP headers, JSON parameters, `Authorization` and any `admetos-receipt-id` through trusted ingress. Strip untrusted forwarding headers at the edge. Configure the ASGI server's scheme through trusted infrastructure. No browser origin, wildcard route, URL rewriting, compression, redirect or session cookie is needed.
 - Upgrade Accounts first. Delegated lists require the signed `admetos_mcp_selection` claim. Keep every declared name in the catalog even when permissions suppress its listing. An old issuer, changed name set or missing claim stops discovery. The ASGI handler passes only selected and eligible names to the live ACL callback.
 - The verifier checks the issuer, the single `urn:admetos:app:<id>` audience, `at+jwt` type, time bounds, principal form, destination, signed purpose and method. For a call it also checks the read effect, exact tool and canonical digest of the complete parameters and receipt. Accounts checks the installed authority when exchanging the grant. Keep the gateway definition lock and the product authorization checks active.
-- Install rc7 on the product before enabling one-time OAuth reads, fixed agent inputs or ticket minima. The original argument commitment and the current receipt-bound call must both match. Fixed keys for people, one-time OAuth reads and exact Govern approvals can use this form. Preserve the exact compact UTF-8 body from the trusted gateway. A constrained call is limited to 16 KiB including protocol metadata. Argument numbers must be safe integers. Use NFC strings and test the product runtime's Unicode version for non-ASCII values. Unsupported values fail closed. A pinned identifier may refer to changing data, so continue to authorize the record on every call.
+- Install rc8 on the product before enabling one-time OAuth reads, fixed agent inputs or ticket minima. The original argument commitment and the current receipt-bound call must both match. Fixed keys for people, one-time OAuth reads and exact Govern approvals can use this form. Preserve the exact compact UTF-8 body from the trusted gateway. A constrained call is limited to 16 KiB including protocol metadata. Argument numbers must be safe integers. Use NFC strings and test the product runtime's Unicode version for non-ASCII values. Unsupported values fail closed. A pinned identifier may refer to changing data, so continue to authorize the record on every call.
 - A list token lasts at most 300 seconds. A call token lasts at most 60 seconds. There is no general OAuth access-token or client-credential fallback. The request deadline defaults to five seconds and cannot exceed 30. Use non-blocking application code, bounded driver timeouts and cancellation-aware queries.
 - Only the eleven pilot read scopes are eligible. The interface has no writer, cost-bearing request, credential issuer or automatic registration. The handler must still be a true read. The adapter never treats returned text as instructions.
 - Limits are 1 MiB per request, 64 KiB per tool, 2 MiB of definitions, at most 500 tools, at most 100 tools per page and a 4 MiB response. Use finite JSON numbers and interoperable integers up to `2⁵³ − 1` in magnitude. Use strings for larger identifiers.

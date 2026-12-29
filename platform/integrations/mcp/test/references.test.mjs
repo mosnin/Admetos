@@ -167,6 +167,7 @@ const adrs = [
   "docs/adr/0242-mcp-browser-source-comparison.md",
   "docs/adr/0243-mcp-python-local-reads.md",
   "docs/adr/0244-mcp-postgres-python.md",
+  "docs/adr/0245-mcp-sqlite-claims.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -200,7 +201,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1815);
+  assert.ok(decisions.length >= 1828);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -675,5 +676,28 @@ test("replays ordered page work trials and rejects malformed projections, timing
   assert.deepEqual(collectPageRun(source + done), data.runs[0]);
   for (const invalid of [source, source + done + done, done + source, source + "\n" + source + done, source + done.replace("4", "5")]) {
     assert.throws(() => collectPageRun(invalid));
+  }
+});
+
+test("SQLite timing pairs preserve width, order and durable admission counts", () => {
+  const data = JSON.parse(read("docs/testing/mcp-sqlite-trials.json"));
+  assert.deepEqual(Object.keys(data).sort(), ["approved","chunk","fields","format","package","pairs","python","sqlite"]);
+  assert.equal(data.format, "admetos.mcp-sqlite-trials/v1");
+  assert.equal(data.approved, false);
+  assert.equal(data.chunk, 32);
+  assert.equal(data.package, "0.9.0rc8");
+  for (const key of ["python", "sqlite"]) assert.match(data[key], /^\d+\.\d+\.\d+$/);
+  assert.deepEqual(data.fields, ["width", "first", "independentUs", "queuedUs", "independentRows", "queuedRows"]);
+  assert.equal(data.pairs.length, 140);
+  const widths = [1,8,32,64,128];
+  for (const [i, pair] of data.pairs.entries()) {
+    const [width, first, before, after, independentRows, queuedRows] = pair;
+    const offset = i - 100;
+    assert.equal(pair.length, 6);
+    assert.equal(width, i < 100 ? 1 : widths[offset % 10 < 5 ? offset % 5 : 4 - offset % 5]);
+    assert.equal(first, i % 2 === 0 ? "independent" : "queued");
+    assert([before, after].every(n => Number.isSafeInteger(n) && n > 0 && n <= 60_000_000));
+    assert(Number.isInteger(independentRows) && independentRows >= 0 && independentRows <= width);
+    assert.equal(queuedRows, width);
   }
 });

@@ -1,6 +1,6 @@
 # TLA+ models
 
-Six protocols where at-least-once delivery, concurrency and reordering decide
+Eight protocols where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -227,6 +227,22 @@ Two request identities compete for one credential. The first needs slots 1 and 2
 The five reachability checks require a contested refusal, a lost paid issuance, a lost request with no debit, a partial product release and an authority withdrawal. In particular a host can observe the same missing response with and without a committed debit. A fresh ticket decision never proves delivery.
 
 The model bounds the ledger to three positions, a single revocation and the loss of one link. Each committed member has a distinct redemption identity. The final authorized record query is the release point. A later network failure, time delays, cryptographic implementation, input validation, isolation between tenants, proof replay across gateways, and actual SQL transaction semantics require their separate tests. The model makes no progress or availability guarantee.
+
+## McpWriter
+
+[Model](McpWriter.tla) · [Implementation](../../integrations/mcp/python/src/admetos_mcp/redemptions.py) · [Tests](../../integrations/mcp/python/tests/test_sqlite.py)
+
+Run `MCP_EVIDENCE=1 bash specs/tla/run.sh McpWriter`. Two writers share one primary. One has three claims in input order, including two for one ticket. The competing writer claims that same ticket. Both writers can dispatch, roll back, lose a successful acknowledgement or confirm a commit. Each request can stop before selection or before receiving a result. The primary can omit a stopped item that expired while queued. Publishing a result here means reporting a successful claim to the caller. The final product read still requires its own authorization.
+
+| Check | Meaning |
+| --- | --- |
+| `Unique` | Neither duplicates in the current transaction nor an earlier committed claim can win twice. |
+| `Committed`, `Acknowledged` and `Scoped` | Each positive reply belongs to its own selected and confirmed row. A rollback or lost acknowledgement cannot release it. |
+| `Current` and `Complete` | No stopped caller receives a positive reply. Every still-active confirmed caller gets its result at release. |
+| Six omitted guards | Suppress global uniqueness, earlier writes in the same transaction, commit, acknowledgement, result position or the final deadline check. Each modification must violate the indicated invariant. |
+| Four witnesses | Both writers can win distinct claims. Committed work can lose its acknowledgement. A request can stop while another succeeds. A transaction can abort while the other writer succeeds. |
+
+The guarded configuration reached 6,351 states. This finite model assumes a serial order of durable database commits. It abstracts the queue size, actual timing, driver, cleanup and service lifecycle. The implementation checks those separately.
 
 ## Changing a model
 

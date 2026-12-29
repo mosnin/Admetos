@@ -2683,3 +2683,26 @@ On 29 December, PostgreSQL 18.7 recorded both clients waiting for the disposable
 The [pool test](../../integrations/mcp/python/tests/test_postgres.py) separately varied remaining lifetime at entry, connection acquisition and release over 0, 1, 65 and 66 seconds. Each stage can disagree with the others. Two transaction checks, a clean or failed release and six acknowledgement outcomes give `4³ × 2³ × 6 = 3,072` cases. There were 1,536 acquisitions, 384 statements and eight successful replies. A separate `/pro` reconstruction matched the complete ordered sequence. For each of the seven observations there exists a pair requiring different decisions when all other observations coincide. This finite result covers the chosen clock boundaries and driver outcomes.
 
 Two clean rc7 builds produced `sha256:63094ec4695058c9079c0efe5bd0a046aadbdb275e37595de9ac934f63bae34f`. All 39 Python checks, six gateway checks and the database test passed together. In a separate run under competing load the existing SQLite fixture refused an independent claim. The PostgreSQL results provide no assurance about single-file contention.
+
+## SQLite writer queue
+
+The [rc8 change](../adr/0245-mcp-sqlite-claims.md) uses a local bounded queue with the same durable claim table. The two clean builds produced `sha256:90db88cfe912296317b4596d03e29ff1a8b5444ce2d427dd8c52111158f4fda6`. The same wheel passed 46 Python cases, six cross-runtime gateway cases and the mixed PostgreSQL check on Python 3.11.18 with Node 22.24.0, plus Python 3.12.14 and 3.13.5 with Node 24.22.3. Run the [Python release test](mcp.md#python-product-reads) and the [writer tests](../../integrations/mcp/python/tests/test_sqlite.py) against the installed wheel. The latter include a rollback on the 31st insert, lost acknowledgement, cancellation on either side of dispatch, expiry, an interrupted executor, separate files and independent event loops. In a 530-entry burst, the queue took 512 entries in 16 groups of 32. There were 129 distinct fingerprints among the admitted entries. Only the first eligible occurrence of each released a positive result. The remaining 18 excess entries never reached SQLite.
+
+`MCP_EVIDENCE=1 bash specs/tla/run.sh McpWriter` passed the [guarded model](../../specs/tla/McpWriter.tla), six expected guard failures and four reachability checks. A separate bit-mask search using `/pro` reproduced 6,351 states and counted 22,266 transitions, including alternatives with the same successor. It also confirmed that a row count cannot identify an individual winner among four ticket outcomes.
+
+### Paired measurements
+
+From the platform directory, set `MCP_PYTHON` to an isolated interpreter with the approved wheel. Run `pnpm --silent mcp:bench:python > /tmp/new-sqlite-trials.json`. Use a fresh private destination. The [benchmark](../../integrations/mcp/python/bench_sqlite.py) compares the former independent connection pattern and the new implementation. Each observation measures wall time for all claims in a burst on a new synthetic primary. Setup and the final check against durable rows are outside the clock. It alternates the order of implementations, then reverses the order of widths on the next sweep.
+
+[Recorded observations](mcp-sqlite-trials.json) on 29 December used Python 3.12.14 and SQLite 3.53.1. All times below are medians in milliseconds. The isolated single-request series and the single-request rounds interleaved with bursts are separate samples.
+
+| Width | Pairs | Independent | Queued | Queued faster | Independent refusals | Queued refusals |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1, isolated | 100 | 7.09 | 7.89 | 43 | 0 | 0 |
+| 1, interleaved | 8 | 4.38 | 7.65 | 4 | 0 | 0 |
+| 8 | 8 | 121.66 | 7.04 | 8 | 0 | 0 |
+| 32 | 8 | 413.42 | 8.22 | 8 | 0 | 0 |
+| 64 | 8 | 730.78 | 28.88 | 8 | 0 | 0 |
+| 128 | 8 | 1,047.70 | 45.89 | 8 | 11 | 0 |
+
+The queued writer returned success for all 1,964 independent submissions. Three of the eight original 128-write rounds refused some work. The queued writer also finished sooner in all five 128-write pairs with equal completion. Individual reads had higher median latency here. These timings depend on filesystem contention, durability settings and the host. They exclude token verification, networking, service authorization and the product query. Use the [rollout procedure](../runbooks/mcp.md#single-use-read-rollout) and repeat the test under representative load.

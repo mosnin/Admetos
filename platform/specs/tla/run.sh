@@ -54,6 +54,9 @@ check() {
       if [ "${MCP_EVIDENCE:-}" = 1 ] && [ "$module" = McpTickets ] && [ "$cfg" = McpTickets.cfg ]; then
         printf 'MCP_TICKET_MODEL {"states":%s}\n' "${states//,/}"
       fi
+      if [ "${MCP_EVIDENCE:-}" = 1 ] && [ "$module" = McpWriter ] && [ "$cfg" = McpWriter.cfg ]; then
+        printf 'MCP_WRITER_MODEL {"states":%s}\n' "${states//,/}"
+      fi
       return 0
     fi
   else
@@ -131,6 +134,18 @@ reach McpTickets McpTickets.cfg NeverLost
 reach McpTickets McpTickets.cfg NeverUnpaid
 reach McpTickets McpTickets.cfg NeverPartial
 reach McpTickets McpTickets.cfg NeverRevoked
+
+check McpWriter McpWriter.cfg pass
+check McpWriter McpWriter_no_primary.cfg violate:Unique
+check McpWriter McpWriter_no_local.cfg violate:Unique
+check McpWriter McpWriter_no_commit.cfg violate:Committed
+check McpWriter McpWriter_no_ack.cfg violate:Acknowledged
+check McpWriter McpWriter_no_position.cfg violate:Committed
+check McpWriter McpWriter_no_fresh.cfg violate:Current
+reach McpWriter McpWriter.cfg NeverSplit
+reach McpWriter McpWriter.cfg NeverLost
+reach McpWriter McpWriter.cfg NeverPartial
+reach McpWriter McpWriter.cfg NeverRolledBack
 
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass

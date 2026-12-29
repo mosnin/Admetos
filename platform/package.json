@@ -9,6 +9,7 @@
     "build:packages": "pnpm --filter @admetos/contracts --filter @admetos/sdk --filter @admetos/conformance run build",
     "benchmark": "node packages/benchmark/src/cli.ts",
     "mcp:conformance": "node packages/conformance/workspace.mjs",
+    "mcp:bench:python": "\"$MCP_PYTHON\" -I -B integrations/mcp/python/bench_sqlite.py --record",
     "mcp:check:python": "python3 -I -B integrations/mcp/python/check.py",
     "mcp:check:convex": "test -x \"$MCP_CONVEX_BIN\" && pnpm --filter @admetos/conformance exec vitest run test/mcp-convex-backend.test.ts",
     "mcp:check:postgres": "MCP_PG_BIN=\"${MCP_PG_BIN:-$(pg_config --bindir)}\" && export MCP_PG_BIN && test -x \"$MCP_PG_BIN/initdb\" && pnpm --filter @admetos/conformance exec vitest run test/mcp-postgres.test.ts",

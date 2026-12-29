@@ -292,6 +292,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1785–D1791](adr/0242-mcp-browser-source-comparison.md) | How can an owner check revisions without a terminal? | [Offline review](../integrations/mcp/README.md#build-an-offline-toolkit) |
 | [D1792–D1805](adr/0243-mcp-python-local-reads.md) | How do Python products bind a read to an existing account and assignment? | [Service guide](../integrations/mcp/python/README.md#bind-product-accounts) and [primary check](testing/mcp-evidence.md#python-local-grants) |
 | [D1806–D1815](adr/0244-mcp-postgres-python.md) | How do Node and Python workers agree on a single ticket during a rollout? | [Primary setup](../integrations/mcp/python/README.md#use-postgresql) and [competing claims](testing/mcp-evidence.md#python-postgresql-tickets) |
+| [D1816–D1828](adr/0245-mcp-sqlite-claims.md) | How do simultaneous Python reads share SQLite commits safely? | [Writer contract](../integrations/mcp/python/README.md#handle-sqlite-bursts), [model](../specs/tla/README.md#mcpwriter) and [paired timings](testing/mcp-evidence.md#sqlite-writer-queue) |
 
 ## Limits that affect a rollout
 
