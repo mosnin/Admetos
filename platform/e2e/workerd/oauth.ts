@@ -13,7 +13,6 @@ export async function approveReadFields(
 ) {
   fields.set("readList", firstReads);
   fields.set("minutes", "15");
-  fields.set("stay", "yes");
   fields.set("step", "preview");
   if (inputs) {
     fields.set("oncePerTool", "yes");
@@ -153,6 +152,7 @@ export async function approveScopes(
     body: body.toString(),
   });
   if (firstReads) {
+    fields.set("stay", "yes");
     await approveReadFields(fields, firstReads, submit, inputs, proofs, issueTogether);
   } else {
     fields.set("accept", "true");

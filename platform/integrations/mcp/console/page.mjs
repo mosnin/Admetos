@@ -356,6 +356,7 @@ const areas = new Map([
   ["0230", "Local skill verification"],
   ["0231", "Guarded personal ticket tools"],
   ["0232", "Personal ticket clients"],
+  ["0233", "Ticketed desktop OAuth"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

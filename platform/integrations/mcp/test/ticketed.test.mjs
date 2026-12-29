@@ -466,3 +466,47 @@ test("does not replay a tool after an interrupted response, refusal or rate limi
     } finally { await s.close(); }
   }
 });
+
+test("local OAuth read lists admit only contained requests for every subset of eight names", {
+  skip: process.env.MCP_EVIDENCE !== "1",
+}, async () => {
+  const { ticketGuard } = await import("../runtime/ticket-guard.mjs");
+  const guide = JSON.parse((await render(site)).get("http/guides.json")).skills[0];
+  const all = Array.from({ length: 8 }, (_, n) => "drive_record_" + n);
+  const subsets = Array.from({ length: 255 }, (_, bits) => all.filter((_, i) => (bits + 1) & (1 << i)));
+  const requests = [];
+  for (const selection of subsets) {
+    const size = selection.length;
+    requests.push([selection, menu[0], size < 7 ? { reads: selection, includeReadBudget: true } : { ticketReads: selection }]);
+    if (size === 1) {
+      requests.push([selection, menu[1], { name: selection[0] }], [selection, menu[2], { name: selection[0], ifReadMatches: guard }]);
+    }
+    if (size === 2 || size === 3) requests.push([selection, menu[3],
+      { reads: selection.map(name => ({ name, ifReadMatches: guard })), requireAllTickets: true }]);
+  }
+  const decisions = [];
+  const counts = [0, 0, 0, 0];
+  for (const selection of subsets) {
+    const held = new Set(selection);
+    const marker = reply(1, { content: [] });
+    const send = ticketGuard({ names: menu, guide, selection }, async (_, msg) =>
+      msg.method === "tools/list" ? reply(msg.id, catalogue()) : marker);
+    const ask = (method, params) => {
+      const msg = { jsonrpc: "2.0", id: 1, method, params };
+      return send({ body: JSON.stringify(msg) }, msg);
+    };
+    const list = await (await ask("tools/list", {})).json();
+    assert.equal(list.result.tools.length, 4);
+    for (const [chosen, name, args] of requests) {
+      const forwarded = await ask("tools/call", { name, arguments: args }) === marker;
+      assert.equal(forwarded, chosen.every(n => held.has(n)));
+      if (forwarded) counts[menu.indexOf(name)]++;
+      decisions.push(Number(forwarded));
+    }
+  }
+  assert.equal(decisions.length, 90_525);
+  console.log("MCP_TICKET_DESKTOP_SETS " + JSON.stringify({
+    width: all.length, selected: subsets.length, perList: requests.length, counts,
+    decisions: decisions.length, digest: sha(Buffer.from(decisions)),
+  }));
+});

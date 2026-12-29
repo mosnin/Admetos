@@ -227,6 +227,8 @@ Some deployments give a [key with a read limit](#limit-read-grants) or a [one-ti
 
 Choose [Personal tickets](../../integrations/mcp/README.md#personal-ticket-clients) in the offline builder for a dedicated host package. This selection clears local product guides. Check the authenticated tool list and your actual limits in Accounts. The label and included skill alone cannot restrict an existing connection. Stop if the client shows change tools, direct product calls or a single read with an optional guard.
 
+On a trusted desktop you can also use [guarded desktop OAuth](../../integrations/mcp/README.md#guarded-desktop-oauth). It asks for a new proof-bound sign-in on each process. A private read list can narrow what the desktop sends. It cannot add a read that Accounts has excluded. For that mode skip open-ended searches. Check the exact approved names and keep ticket balances private. A new sign-in can share the earlier approval and remaining tickets.
+
 For one approved read, for example a call to `drive_list_files` with an empty argument object, follow these steps.
 
 1. Send `{"reads":["drive_list_files"],"includeReadBudget":true}` to `admetos_search`. Check `readCheck: 3`, the exact name, `complete: true` and `fits: true`. Review the schema. If a whole group is required, stop and follow [the full group procedure](#require-all-tickets-in-one-request).

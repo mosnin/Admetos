@@ -26,6 +26,25 @@ node /tmp/admetos-host/admetos-stdio.mjs --help
 
 The addresses above are offline examples. Rebuild with the target's canonical HTTPS gateway, including any mount, and an HTTPS issuer origin. The build and help commands stay offline. Registration creates an issuer record. Serving opens a fresh browser sign-in for the first gateway request. Neither the ordinary plugin ZIPs nor the access-key bridge contain this executable. Local protocol discovery makes no network request and proves no permissions. Confirm the first authenticated request explicitly.
 
+### Guarded desktop OAuth
+
+Use this separate executable for proof-bound personal tickets on a trusted desktop. Build from `platform` with the frozen dependencies and approved HTTPS addresses. These examples are offline placeholders.
+
+```sh
+pnpm mcp:stdio --profile ticketed --out /tmp/admetos-ticket-host \
+  --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
+(cd /tmp/admetos-ticket-host && sha256sum -c SHA256SUMS)
+node /tmp/admetos-ticket-host/admetos-stdio.mjs --help
+```
+
+The sign-in executable uses a fresh proof key, one interactive authorization per process, a loopback return address and no refresh token. It requires a signed one-time read grant, a fresh guarded tool menu and the single release-pinned guide. It cannot switch to a personal key. Review the [desktop instructions](stdio/TICKETS.md) before registration. Registration changes Accounts.
+
+Choose one registration mode. A private `--reads /absolute/path/reads.txt` accepts the personal list from the offline builder. The host derives the required scopes and limits every named request to that list. It also blocks open-ended discovery. Alternatively repeat `--scope` for the approved read scopes and let Accounts govern all available names. In both modes the user chooses the actual tools, arguments and deadline in Accounts. Review the private `profile.json` and the matching SHA-256 supplied through `--expect-profile` in the generated `mcp.json`. Keep the launcher in protected local settings.
+
+The build's `--profile ticketed` selects a distinct executable role. The generated runtime command's `--profile /absolute/path/profile.json` points to one enrolled client. The executable checks the role in that file. Use a dedicated registration. Signing in again can retain the original approved names, arguments, deadline and remaining tickets.
+
+Run `pnpm mcp:verify:ticket-desktop` for the [desktop checks](../../docs/testing/mcp-evidence.md#desktop-ticket-authorization). The [host SDK](../../packages/sdk/README.md#require-one-time-oauth-reads) can also require a verified ticket grant.
+
 ## Build an offline toolkit
 
 From the `platform` folder with the frozen workspace install, generate one private HTML file. Select the canonical gateway and issuer for the target environment. The page fixes both addresses at build time. Without flags it uses the source defaults.

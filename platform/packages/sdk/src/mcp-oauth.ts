@@ -2,7 +2,7 @@ import * as oauth from "oauth4webapi";
 import { jwtVerify } from "jose";
 import {
   ACCEPT_CREDENTIAL_META, AccessTokenClaims, MemberRole, MCP_AUDIENCE, MCP_CLIENT_SCOPES, MCP_CORS_REQUEST_HEADERS,
-  MCP_DPOP_ALGORITHMS, Slug, mcpGatewayAudience, mcpGrantKind, mcpMount, type Scope,
+  MCP_DPOP_ALGORITHMS, Slug, hasMcpProductClaims, mcpGatewayAudience, mcpGrantKind, mcpMount, type Scope,
 } from "@admetos/contracts";
 import { issuerKeys } from "./jwks.js";
 import { createChangeScope } from "./mcp-change.js";
@@ -26,6 +26,9 @@ export interface GatewayOAuthOptions {
   clientId?: string;
   /** Optional pins for a host linking an already identified account. */
   expected?: { organizationId: string; subject: string };
+  /** Return a session only for verified one-time personal read tickets.
+   * This cannot select a consent mode for the person or issue a ticket. */
+  requireTickets?: true;
   /** An exact HTTPS callback or HTTP loopback IP and explicit port. */
   redirectUri: string;
   /** Explicit optional permissions. openid is always included. No implicit refresh. */
@@ -40,7 +43,7 @@ export interface GatewayOAuthOptions {
 }
 
 type Stage = "configuration" | "discovery" | "registration" | "authorization" | "callback" |
-  "token" | "refresh" | "not_refreshable" | "expired" | "closed" | "revocation" | "cancelled";
+  "token" | "tickets" | "refresh" | "not_refreshable" | "expired" | "closed" | "revocation" | "cancelled";
 export class GatewayOAuthError extends Error {
   constructor(readonly stage: Stage) {
     // Library exceptions may carry a redirect or token endpoint body.
@@ -59,7 +62,7 @@ function check(ok: unknown): asserts ok {
   if (!ok) throw new TypeError("Unexpected Admetos authorization data");
 }
 
-export type GatewayRegistrationOptions = Omit<GatewayOAuthOptions, "clientId" | "expected" | "keys" | "authorize">;
+export type GatewayRegistrationOptions = Omit<GatewayOAuthOptions, "clientId" | "expected" | "keys" | "authorize" | "requireTickets">;
 
 function configuration(o: GatewayRegistrationOptions) {
   const base = mcpMount(o.gatewayBase);
@@ -227,7 +230,7 @@ function issuer(o: Enrollment, as: oauth.AuthorizationServer, clientId: string, 
     const c = AccessTokenClaims.parse(payload);
     check(mcpGatewayAudience(c.aud, o.issuer) && MemberRole.safeParse(c.org.role).success &&
       c.org.slug === o.workspace && c.client_id === clientId && c.exp > c.iat && c.exp - c.iat <= 900 &&
-      !["app", "agent", "key", "act", "admetos_mcp"].some(k => k in payload));
+      !hasMcpProductClaims(payload) && !["app", "agent", "key", "act"].some(k => k in payload));
     if (o.expected) check(c.sub === o.expected.subject && c.org.id === o.expected.organizationId);
     check(record(payload.cnf) && Object.keys(payload.cnf).length === 1 && payload.cnf.jkt === thumbprint);
     check(typeof payload.mcpGrant === "string" && mcpGrantKind(payload.mcpGrant) !== undefined);
@@ -484,7 +487,8 @@ export type GatewayOAuthSession = ReturnType<typeof session>;
 export async function connectGatewayOAuth(options: GatewayOAuthOptions): Promise<GatewayOAuthSession> {
   let stage: Stage = "configuration";
   try {
-    const { clientId, authorize, expected, keys: existing } = options;
+    const { clientId, authorize, expected, keys: existing, requireTickets } = options;
+    check(requireTickets === undefined || requireTickets === true);
     check(typeof authorize === "function" && (clientId === undefined || publicId(clientId)));
     check(!expected || (publicId(expected.organizationId) && publicId(expected.subject)));
     const o = { ...configuration(options), authorize, expected: expected && { ...expected } };
@@ -498,6 +502,17 @@ export async function connectGatewayOAuth(options: GatewayOAuthOptions): Promise
     const manager = issuer(o, as, id, keys, proofs.thumbprint);
     stage = "authorization";
     const signedIn = await manager.signIn(value => { stage = value; });
+    // Evaluate only a verified response. An ordinary sign-in or a fixed
+    // read list cannot substitute for the one-time issuer lineage.
+    // Rotation independently requires the entire original grant id.
+    if (requireTickets && mcpGrantKind(signedIn.grant) !== "tickets") {
+      if (signedIn.refresh) {
+        stage = "revocation";
+        await manager.revoke(signedIn.refresh, AbortSignal.timeout(TIMEOUT));
+      }
+      stage = "tickets";
+      throw new GatewayOAuthError(stage);
+    }
     o.signal.throwIfAborted();
     return session(o, id, manager, proofs, signedIn);
   } catch {

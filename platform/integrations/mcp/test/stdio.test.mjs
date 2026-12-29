@@ -91,11 +91,11 @@ test("closing, cancelling, or a browser-launch error releases the listener and w
   }
 });
 
-async function installed(t) {
+async function installed(t, profile) {
   const directory = await mkdtemp(join(tmpdir(), "admetos-stdio-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const out = join(directory, "stable path with spaces");
-  await bundle({ out, base, issuer });
+  await bundle({ out, base, issuer, profile });
   const host = join(out, "admetos-stdio.mjs");
   const file = join(directory, "profile.json");
   const command = ["serve", "--profile", file, "--browser"];
@@ -202,4 +202,148 @@ test("version probes and pre-login notifications run without a browser, secret o
   assert.equal(responses[1].error.code, -32022);
   assert.equal(responses[2].error.code, -32601);
   assert.doesNotMatch(stdout, /public-client|acme|61231|drive:read/);
+});
+
+const sum = value => "sha256:" + createHash("sha256").update(value).digest("hex");
+const encoded = value => JSON.stringify(value, null, 2) + "\n";
+const released = {
+  format: "admetos.stdio.tickets/v1", issuer, gatewayBase: base, workspace: "acme", surface: "core",
+  scopes: ["drive:read"], clientId: profile.clientId, redirectUri: profile.redirectUri,
+};
+const reads = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+
+test("the ticketed OAuth build binds its approved guide and local probes do not authenticate", async t => {
+  const { out, host, file, run, command } = await installed(t, "ticketed");
+  const second = await compile({ base, issuer, profile: "ticketed" });
+  const name = "skills/admetos-ticket-reads/SKILL.md";
+  assert.equal(second.get(name), await readFile(new URL("../agents/admetos-ticket-reads/SKILL.md", import.meta.url), "utf8"));
+  for (const [path, text] of second) assert.equal(await readFile(join(out, path), "utf8"), text);
+  assert.ok(!second.get("admetos-stdio.mjs").includes("__ADMETOS_TICKETS__"));
+  await assert.rejects(compile({ profile: "typo" }));
+  const cli = spawnSync(process.execPath, [host, "--help"], { encoding: "utf8" });
+  assert.equal(cli.status, 0);
+  assert.match(cli.stdout, /Admetos Tickets/);
+  assert.doesNotMatch(cli.stdout, /offline_access|drive:write/);
+  const actions = [];
+  const options = {
+    fetch: async () => { actions.push("fetch"); throw Error(); },
+    open: async () => { actions.push("browser"); throw Error(); },
+  };
+  const probe = (id, version) => ({
+    jsonrpc: "2.0", id, method: "server/discover", params: { _meta: {
+      "io.modelcontextprotocol/protocolVersion": version,
+      "io.modelcontextprotocol/clientCapabilities": {},
+    } },
+  });
+  const rows = [
+    { jsonrpc: "2.0", method: "notifications/initialized" }, probe(1, "2026-07-28"), probe(2, "2030-01-01"),
+    { jsonrpc: "2.0", id: 3, method: "server/discover" },
+    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "admetos_read" } },
+    { jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "admetos_search" } },
+    { jsonrpc: "2.0", id: 6, method: "resources/read", params: { uri: "admetos://skills/admetos-change/SKILL.md" } },
+  ];
+  const data = encoded(released);
+  await writeFile(file, data, { mode: 0o600 });
+  const input = Readable.from(rows.map(row => Buffer.from(JSON.stringify(row) + "\n")));
+  let stdout = "";
+  const output = new Writable({ write(bytes, _, done) { stdout += bytes; done(); } });
+  await run([...command, "--expect-profile", sum(data)], { ...options, input, output });
+  assert.deepEqual(actions, []);
+  const replies = stdout.trim().split("\n").map(line => JSON.parse(line)).sort((a, b) => a.id - b.id);
+  assert.equal(replies.length, 6);
+  assert.equal(replies[0].result.ttlMs, 0);
+  assert.match(replies[0].result.instructions, /local protocol declaration/i);
+  assert.ok(replies[0].result.capabilities.extensions["io.modelcontextprotocol/skills"]);
+  assert.deepEqual(replies.slice(1).map(row => row.error.code), [-32022, -32601, -32602, -32602, -32602]);
+  assert.doesNotMatch(stdout, /public-client|admetos_change|admetos_call|acme|61231|drive:read/);
+});
+
+test("desktop launch requires the exact release role, reviewed bytes and a coherent scope union", async t => {
+  const { run, file, command } = await installed(t, "ticketed");
+  const standard = await installed(t);
+  const actions = [];
+  const options = () => ({
+    input: Readable.from([]),
+    fetch: async () => { actions.push("fetch"); throw Error(); },
+    open: async () => { actions.push("browser"); throw Error(); },
+  });
+  const named = {
+    format: released.format, issuer, gatewayBase: base, workspace: "acme", surface: "core", scopes: ["drive:read"],
+    reads, clientId: released.clientId, redirectUri: released.redirectUri,
+  };
+  const pin = sum(encoded(named));
+  const args = token => [...command, "--expect-profile", token];
+  const save = raw => writeFile(file, raw, { mode: 0o600 });
+  await save(encoded(named));
+  await run(args(pin), options());
+  await assert.rejects(run(command, options()));
+  await assert.rejects(run(args(""), options()));
+  await assert.rejects(run([...args(pin), "--profile", file], options()));
+  await assert.rejects(run([...args(pin), "--expect-profile", pin], options()));
+  await assert.rejects(standard.run(command, options()));
+  const compatible = [];
+  for (let mask = 0; mask < 64; mask++) {
+    const record = {
+      ...named,
+      ...(mask & 1 && { workspace: "other" }),
+      ...(mask & 2 && { clientId: "other" }),
+      ...(mask & 4 && { redirectUri: named.redirectUri.replace("61231", "61232") }),
+      ...(mask & 8 && { reads: reads.replace("list_files", "other") }),
+      ...(mask & 16 && { issuer: issuer + "/other" }),
+      ...(mask & 32 && { gatewayBase: base + "/other" }),
+    };
+    await save(encoded(record));
+    try { await run(args(pin), options()); compatible.push(mask); }
+    catch (error) { assert.match(error.message, /fingerprint/); }
+  }
+  assert.deepEqual(compatible, [0]);
+  // Independently supplying a matching pin must not authorize a bad role,
+  // shape, credential class, list or a surplus or omitted scope.
+  for (const fields of [
+    { clientSecret: "unused" }, { surface: "all" }, { format: profile.format }, { reads: null },
+    { reads: reads.replace("person", "agent") }, { reads: reads.trim() },
+    { reads: reads + "drive_list_files drive:read\n" },
+    { reads: reads.replace("drive:read","events:read") },
+    { scopes: [] }, { scopes: ["drive:write"] }, { scopes: ["drive:read", "offline_access"] },
+    { scopes: ["drive:read", "events:read"] }, { scopes: ["drive:read", "drive:read"] },
+  ]) {
+    const raw = encoded({ ...named, ...fields });
+    await save(raw);
+    await assert.rejects(run(args(sum(raw)), options()));
+  }
+  assert.deepEqual(actions, []);
+  if (process.env.MCP_EVIDENCE) console.log("MCP_TICKET_DESKTOP " + JSON.stringify({ profiles: 64, compatible, actions }));
+});
+
+test("desktop registration drops malformed selections before issuer discovery", async t => {
+  const { run, directory, file } = await installed(t, "ticketed");
+  const actions = [];
+  const options = {
+    fetch: async () => { actions.push("fetch"); throw Error(); },
+    open: async () => { actions.push("browser"); throw Error(); },
+  };
+  const path = join(directory, "not-registered");
+  const register = ["register", "--out", path, "--workspace", "acme"];
+  await writeFile(file, reads, { mode: 0o600 });
+  const scoped = ["--scope", "drive:read"];
+  for (const invalid of [
+    [], [...scoped, "--surface", "all"], [...scoped, ...scoped], ["--scope", "drive:write"],
+    ["--scope", "offline_access"], ["--scope", "research:read"], ["--scope", "wallet:charge"],
+    ["--reads", "relative"], ["--reads", file, ...scoped], ["--reads", file, "--reads", file],
+    [...scoped, "--workspace", "other"],
+  ]) await assert.rejects(run([...register, ...invalid], options));
+  for (const invalid of [
+    "", reads + "drive_list_files drive:read\n", reads.replace("person", "agent"), reads.replace("read\n", "write\n"),
+    reads + "x".repeat(24 * 1024), "\uFEFF" + reads, Buffer.from([0xfe]),
+  ]) {
+    await writeFile(file, invalid);
+    await assert.rejects(run([...register, "--reads", file], options));
+  }
+  if (process.platform !== "win32") {
+    await writeFile(file, reads);
+    await chmod(file, 0o644);
+    await assert.rejects(run([...register, "--reads", file], options));
+  }
+  await assert.rejects(readdir(path), { code: "ENOENT" });
+  assert.deepEqual(actions, []);
 });

@@ -4,7 +4,8 @@ import { StdioClientTransport as Process } from "@modelcontextprotocol/client/st
 import { StdioClientTransport as LegacyProcess } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +17,7 @@ import { Client as Legacy } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport as LegacyHttp } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { describe, expect, it, vi } from "vitest";
-import { MCP_CORE_TOOL_NAMES, MCP_ORIGIN } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_ORIGIN, McpReadBudgetCheck } from "@admetos/contracts";
 import { connectGatewayOAuth, type GatewayOAuthOptions } from "@admetos/sdk/mcp-oauth";
 import { ISSUER, consent, follow, manifest, org, queryOf, register, setup } from "@admetos/accounts/test/helpers.js";
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
@@ -35,7 +36,7 @@ const redirectUri = "http://127.0.0.1:61231/oauth/callback";
 const url = MCP_ORIGIN + "/acme";
 const signal = () => AbortSignal.timeout(15_000);
 
-async function world(installDrive = false, grouped = false) {
+async function world(installDrive = false, grouped = false, guarded = false) {
   const env = await setup({ publicRecheck: "compare" });
   const { owner } = await org(env, "acme");
   const service = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -57,6 +58,7 @@ async function world(installDrive = false, grouped = false) {
   const routes = installDrive ? await product() : undefined;
   const store = new Set<string>();
   const gateway = createGateway({
+    ticketTools: guarded ? "guarded" : "standard",
     origin: MCP_ORIGIN, issuer: ISSUER, enterprise: true, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
     ...(routes ? { routes, policy: memoryPolicy(), operations: memoryOperations() } : {}),
     proofs: { reserve({ key }) { if (store.has(key)) return false; store.add(key); return true; } },
@@ -104,6 +106,7 @@ async function world(installDrive = false, grouped = false) {
       method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
       body: body.toString(),
     });
+    if (new URL(url).searchParams.get("scope")?.split(" ").includes("offline_access")) fields.set("stay", "yes");
     await approveReadFields(fields, list, post, inputs);
     const response = await post(fields);
     expect(response.status).toBe(303);
@@ -114,6 +117,66 @@ async function world(installDrive = false, grouped = false) {
 }
 
 describe("a proof-bound Admetos OAuth client", () => {
+  it("requires a signed ticket lineage before returning a session and closes broader refresh grants", async () => {
+    const w = await world(true, true);
+    const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+    const inputs = JSON.stringify({ drive_list_files: {} });
+    const paths = () => w.paths.filter(path => path === "/acme").length;
+    try {
+      const results = [];
+      for (const invalid of [false, null, "true", 1]) {
+        await expect(w.login({ requireTickets: invalid as unknown as true })).rejects.toMatchObject({ stage: "configuration" });
+      }
+      expect(w.paths).toHaveLength(0);
+      for (const refresh of [false, true]) {
+        for (const kind of ["ordinary", "firstReads", "tickets"] as const) {
+          const at = paths(), start = w.paths.length;
+          const login = w.login({
+            signal: signal(), scopes: refresh ? ["drive:read", "offline_access"] : ["drive:read"],
+            requireTickets: true,
+            authorize: kind === "ordinary" ? w.approve : w.readConsent(list, kind === "tickets" ? inputs : undefined),
+          });
+          if (kind === "tickets") {
+            const session = await login;
+            expect(paths()).toBe(at);
+            expect(session.info().refreshable).toBe(refresh);
+            if (refresh) await session.refresh(signal());
+            const check = await session.checkReadBudget({ signal: signal(), names: ["drive_list_files"] });
+            expect(check).toMatchObject({ complete: true, fits: true });
+            await session.disconnect(signal());
+          } else await expect(login).rejects.toMatchObject({ stage: "tickets" });
+          const revoked = w.paths.slice(start).filter(path => path === "/oauth2/revoke").length;
+          expect(revoked).toBe(Number(refresh));
+          const forwarded = paths() - at;
+          expect(forwarded).toBe(Number(kind === "tickets"));
+          results.push({ kind, refresh, revoked, forwarded });
+        }
+      }
+      expect(w.calls.filter(method => method === "tools/call")).toHaveLength(0);
+      expect(w.env.sqlite.prepare("select id from oauthRefreshToken where revoked is null").all()).toEqual([]);
+      if (process.env.MCP_EVIDENCE) console.log("MCP_TICKET_OAUTH_GRANTS " + JSON.stringify({ results }));
+    } finally { w.env.sqlite.close(); }
+  }, 30_000);
+
+  it("reports a failed refresh revocation after an incompatible approved consent", async () => {
+    const w = await world();
+    try {
+      let revoked = 0;
+      await expect(w.login({
+        requireTickets: true,
+        fetch: async (input, init) => {
+          if (new URL(new Request(input, init).url).pathname === "/oauth2/revoke") {
+            revoked++;
+            return new Response(null, { status: 503 });
+          }
+          return w.network(input, init);
+        },
+      })).rejects.toMatchObject({ stage: "revocation" });
+      expect(revoked).toBe(1);
+      expect(w.paths.includes("/acme")).toBe(false);
+    } finally { w.env.sqlite.close(); }
+  });
+
   it("accepts a limited lineage, preserves read guards on refresh and never assumes a wider scope grant", async () => {
     const w = await world(true);
     const name = "drive_list_files";
@@ -655,8 +718,14 @@ describe("authorization boundaries", () => {
   });
 });
 describe("distributed OAuth stdio host", () => {
-  it("enrolls once, opens a one-shot loopback callback and carries both official SDKs", async () => {
-    const w = await world();
+  it.each(["standard", "ticketed", "selected"] as const)(
+    "enrolls once, opens a one-shot loopback callback and carries both official SDKs for %s", async mode => {
+    const ticketed = mode !== "standard";
+    const named = mode === "selected";
+    const local = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+    const list = local + "drive_search_files drive:read\n";
+    const inputs = JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "approved" } });
+    const w = await world(ticketed, ticketed, ticketed);
     const root = await mkdtemp(join(tmpdir(), "admetos-oauth-"));
     const install = join(root, "standalone");
     const profile = join(root, "profile");
@@ -681,9 +750,17 @@ describe("distributed OAuth stdio host", () => {
               link.searchParams.get("redirect_uri") !== loopback) throw Error();
           states.add(link.searchParams.get("state")!);
           keys.add(link.searchParams.get("dpop_jkt")!);
-          const page = await follow(w.owner.browser, link.href);
-          if (new URL(page.url).pathname !== "/consent") throw Error();
-          const callback = await consent(w.owner.browser, page.url, allow);
+          let callback: string;
+          if (ticketed && link.searchParams.get("scope") !== "openid drive:read") throw Error("Unexpected scope union");
+          // The second approved sign-in shares the original selection
+          // and deadline. Accounts cannot mint replacement tickets here.
+          if (ticketed && allow && !callbacks.length) {
+            callback = await w.readConsent(list, inputs)({ url: link.href, redirectUri: loopback, signal: signal() });
+          } else {
+            const page = await follow(w.owner.browser, link.href);
+            if (new URL(page.url).pathname !== "/consent") throw Error();
+            callback = await consent(w.owner.browser, page.url, allow);
+          }
           if (!callback.startsWith(loopback + "?")) throw Error();
           const result = await fetch(callback, { redirect: "manual", signal: signal() });
           callbacks.push(result.status);
@@ -706,40 +783,90 @@ describe("distributed OAuth stdio host", () => {
     });
     try {
       const builder = fileURLToPath(new URL("../../integrations/mcp/stdio/build.mjs", import.meta.url));
-      execFileSync(process.execPath, [builder, "--out", install, "--base", MCP_ORIGIN, "--issuer", ISSUER]);
+      execFileSync(process.execPath, [builder, "--out", install, "--base", MCP_ORIGIN, "--issuer", ISSUER,
+        ...(ticketed ? ["--profile", "ticketed"] : [])]);
       server.listen(0, "127.0.0.1");
       await once(server, "listening");
       const address = server.address();
       if (!address || typeof address === "string") throw Error("Missing loopback address");
       const args = [fixture, bundle, "http://127.0.0.1:" + address.port];
       const invoke = (...argv: string[]) => promisify(execFile)(process.execPath, [...args, ...argv], { timeout: 10_000 });
+      const source = join(root, "review.txt");
+      if (named) await writeFile(source, local.replaceAll("\n", "\r\n"), { mode: 0o600 });
       const registration = await invoke("register", "--workspace", "acme", "--out", profile,
-        "--scope", "drive:read", "--scope", "offline_access");
+        ...(named ? ["--reads", source] : ["--scope", "drive:read"]),
+        ...(ticketed ? [] : ["--scope", "offline_access"]));
       expect(registration).toMatchObject({ stdout: "", stderr: "" });
       expect(w.paths).not.toContain("/oauth2/token");
       const saved = await readFile(file, "utf8");
       const settings = JSON.parse(saved);
       expect(Object.keys(settings).sort()).toEqual([
-        "clientId", "format", "gatewayBase", "issuer", "redirectUri", "scopes", "surface", "workspace",
+        "clientId", "format", "gatewayBase", "issuer", ...(named ? ["reads"] : []), "redirectUri", "scopes", "surface", "workspace",
       ]);
+      expect(settings.format).toBe(ticketed ? "admetos.stdio.tickets/v1" : "admetos.stdio/v1");
+      expect(settings.scopes).toEqual(ticketed ? ["drive:read"] : ["drive:read", "offline_access"]);
+      expect(settings.reads).toBe(named ? local : undefined);
       expect(settings.redirectUri).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/oauth\/callback$/);
       loopback = settings.redirectUri;
-      const command = JSON.parse(await readFile(join(profile, "mcp.json"), "utf8")).mcpServers.admetos;
-      expect(command).toEqual({ command: process.execPath, args: [bundle, "serve", "--profile", file, "--browser"] });
+      const launch = await readFile(join(profile, "mcp.json"), "utf8");
+      const label = ticketed ? "admetos-tickets" : "admetos";
+      const servers = JSON.parse(launch).mcpServers;
+      expect(Object.keys(servers)).toEqual([label]);
+      expect(launch).not.toContain("drive_list_files");
+      const command = servers[label];
+      const pin = ticketed ? ["--expect-profile", "sha256:" + createHash("sha256").update(saved).digest("hex")] : [];
+      expect(command).toEqual({ command: process.execPath, args: [bundle, "serve", "--profile", file, ...pin, "--browser"] });
       const serve = command.args.slice(1);
       const cmd = { command: process.execPath, args: [...args, ...serve] };
       const legacy = new Legacy({ name: "stdio-reader", version: "1" });
       try {
         await legacy.connect(new LegacyProcess(cmd));
-        expect((await legacy.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+        expect((await legacy.listTools()).tools).toHaveLength(ticketed ? 4 : MCP_CORE_TOOL_NAMES.length);
+        if (ticketed) {
+          expect((await legacy.listPrompts()).prompts).toHaveLength(named ? 0 : 1);
+          const before = w.paths.length;
+          await expect(legacy.callTool({ name: "admetos_read", arguments: { name: "drive_list_files" } }))
+            .rejects.toThrow(/Request not sent/);
+          if (named) await expect(legacy.callTool({ name: "admetos_search", arguments: {} })).rejects.toThrow(/Request not sent/);
+          expect(w.paths.length).toBe(before);
+        }
         await expect(fetch(loopback, { signal: signal() })).rejects.toThrow();
       } finally { await legacy.close(); }
       const modern = new Modern({ name: "stdio-reader", version: "2" }, { versionNegotiation: { mode: "auto" } });
       try {
         await modern.connect(new Process(cmd));
         expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
-        expect((await new SkillsClient(modern).list()).skills).toHaveLength(7);
-        expect((await modern.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
+        const skills = new SkillsClient(modern);
+        const listed = await skills.list();
+        expect(listed.skills).toHaveLength(ticketed ? 1 : 7);
+        expect((await modern.listTools()).tools).toHaveLength(ticketed ? 4 : MCP_CORE_TOOL_NAMES.length);
+        if (ticketed) {
+          const guide = await skills.read(listed.skills[0]!);
+          expect(guide.verified).toBe(true);
+          expect(Buffer.from(guide.bytes)).toEqual(await readFile(join(install, "skills/admetos-ticket-reads/SKILL.md")));
+          const call = (name: string, args: Record<string, unknown>) => modern.callTool({ name, arguments: args });
+          const one = "drive_list_files", second = "drive_search_files";
+          const guard = "sha256:" + "0".repeat(64);
+          const before = w.paths.length;
+          if (named) {
+            const pair = [one, second].map(name => ({ name, ifReadMatches: guard }));
+            for (const { name, args } of [
+              { name: "admetos_search", args: { reads: [second], includeReadBudget: true } },
+              { name: "admetos_describe", args: { name: second } },
+              { name: "admetos_read", args: pair[1]! },
+              { name: "admetos_read_group", args: { reads: pair, requireAllTickets: true } },
+            ]) await expect(call(name, args)).rejects.toThrow(/Request not sent/);
+            expect(w.paths.length).toBe(before);
+          }
+          const inspect = await call("admetos_search", { reads: named ? [one] : [one, second], includeReadBudget: true });
+          const report = McpReadBudgetCheck.parse(inspect.structuredContent);
+          expect(report).toMatchObject({ complete: true, fits: true });
+          const first = report.reads[0];
+          if (first?.state !== "listed" || first.name !== one) throw Error("Expected approved read");
+          expect((await call("admetos_read", { name: one, ifReadMatches: first.ifReadMatches })).isError).not.toBe(true);
+          expect(w.calls.filter(method => method === "tools/call")).toHaveLength(1);
+          expect(w.paths.length - before).toBe(2);
+        }
       } finally { await modern.close(); }
       allow = false;
       const denied = new Promise<{ stdout: string; stderr: string; refused: boolean }>(done => {
@@ -757,7 +884,12 @@ describe("distributed OAuth stdio host", () => {
       expect(keys.size).toBe(3);
       expect(w.paths.filter(path => path === "/oauth2/register")).toHaveLength(1);
       expect(w.paths.filter(path => path === "/oauth2/token")).toHaveLength(2);
-      expect(w.paths.filter(path => path === "/oauth2/revoke")).toHaveLength(2);
+      const revocations = w.paths.filter(path => path === "/oauth2/revoke").length;
+      expect(revocations).toBe(ticketed ? 0 : 2);
+      if (process.env.MCP_EVIDENCE) console.log("MCP_TICKET_DESKTOP_HOST " + JSON.stringify({
+        mode, states: states.size, keys: keys.size, callbacks, revocations,
+        results: w.calls.filter(m => m === "tools/call").length, profilePin: pin.length === 2,
+      }));
       expect(w.rejected.size).toBe(0);
       expect(await readFile(file, "utf8")).toBe(saved);
       expect((await readdir(profile)).sort()).toEqual(["mcp.json", "profile.json"]);
@@ -766,6 +898,7 @@ describe("distributed OAuth stdio host", () => {
     } finally {
       server.close();
       server.closeAllConnections();
+      w.env.sqlite.close();
       await rm(root, { recursive: true, force: true });
     }
   }, 45_000);

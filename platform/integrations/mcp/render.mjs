@@ -185,6 +185,7 @@ export async function renderClients(options, source) {
     add(dir + "/" + name + ".mjs", module.replace('"__ADMETOS_URL__"', JSON.stringify(url)));
   }
   add("stdio/frames.mjs", await source("./runtime/frames.mjs"));
+  if (ticketed) add("stdio/ticket-guard.mjs", await source("./runtime/ticket-guard.mjs"));
   add("stdio/mcp.json", { mcpServers: servers({ command: "node", args: ["/absolute/path/to/stdio/bridge.mjs"] }) });
   add("README.md", (await source(ticketed ? "./agents/TICKET-INSTALL.md" : "./INSTALL.md")).replaceAll("{{url}}", url).replaceAll("{{issuer}}", issuer).replaceAll("{{workspace}}", workspace));
   add("inventory.json", { version, ...address, ...(ticketed && { profile }), skills: included, files: [...files.keys()].sort() });

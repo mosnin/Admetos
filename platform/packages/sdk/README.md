@@ -151,6 +151,34 @@ The example domains are placeholders. Set up the exact callback before sign-in. 
 - `disconnect(signal)` closes locally and attempts one revocation of the current refresh credential. A concurrent caller can wait for the same revocation. `close()` alone drops local access. After a crash, failed rotation or uncertain revocation, check and revoke the connection in Accounts. Removal of consent is a separate action.
 - Observe `GatewayOAuthError.stage` for sign-in and session failures. Never log a raw callback or provider reply. A lost response after dispatch is ambiguous. Reconcile using the original operation key before doing anything else.
 
+#### Require one-time OAuth reads
+
+Pass `requireTickets: true` to `connectGatewayOAuth` to require a verified personal one-time read grant. This option belongs to sign-in. Keep registration, return address and the user's authorization choices under separate review. The caller supplies the reviewed registration, sign-in callback and an explicit authorization signal.
+
+```ts
+import { connectGatewayOAuth, type GatewayOAuthOptions } from "@admetos/sdk/mcp-oauth";
+
+export async function inspectTask(settings: GatewayOAuthOptions & { clientId: string }) {
+  const session = await connectGatewayOAuth({
+    ...settings, requireTickets: true, scopes: ["drive:read"],
+  });
+  try {
+    const report = await session.checkReadBudget({
+      names: ["drive_list_files"], signal: AbortSignal.timeout(5_000),
+    });
+    // Review the exact returned name, schema, current guard and available
+    // tickets before a user-approved call. Keep the report private.
+    if (!report.complete || !report.fits) throw new Error("Read unavailable");
+  } finally {
+    await session.disconnect(AbortSignal.timeout(5_000));
+  }
+}
+```
+
+The SDK verifies the access token, proof binding and issuer grant type before returning a session. A reusable selection or ordinary approval produces a `tickets` error without a protected RPC. If a different verified grant came with a refresh credential, the SDK first attempts revocation. A `revocation` error means that cleanup was unconfirmed. Check Accounts for surviving consents. Never reattempt the login with a weaker setting. Renewal of an accepted grant requires the original full lineage.
+
+This condition establishes the kind of approval. It cannot show that a specific request is still permitted or that the gateway enforces a smaller menu. Check live availability and the approved arguments independently. The optional desktop client also verifies that the gateway requires matching guards for every read.
+
 ### Proof-bound OAuth
 
 A host that controls its OAuth client and HTTP requests can opt into RFC 9449 on a compatible gateway. Register `dpop_bound_access_tokens: true`. Check for ES256 in both discovery documents. The host owns PKCE, user consent, redirect and issuer checks, token validation, secure storage and refresh rotation. Never take the server, issuer, proof mode or private key from a tool argument.
