@@ -91,12 +91,19 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
 | CSV and TSV | Grid, search, editing, paste, row and column operations, sorting and personal analysis. | 8 MiB, 10,000 rows, 256 columns and 150,000 cells for the grid. Larger text files open in sections. |
+| Pages, Numbers and Keynote | Saved Quick Look PDF or one preview image, when included. | PDF up to 16 MiB or JPEG or PNG up to 8 MiB and 32 megapixels. |
 | Saved email | Inspect senders, recipients and the message text. Find a word, browse attachments and save selected copies privately. | EML up to 16 MiB with up to 100 attachments. Text preview up to 1,048,576 characters. |
 | Word and related documents | Text and tables, document editor, headings, lists, images, page breaks and DOCX output. | Reader up to 24 MiB. Optional page layout. |
 | Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 | TAR and gzip | Browse, search and extract regular files and folders. Inspect a ZIP inside a TAR or a TAR inside a ZIP. | TAR up to 64 MiB. TGZ, TAR.GZ or GZ up to 32 MiB compressed and 64 MiB expanded. |
+
+### Inspect a Pages, Numbers or Keynote document
+
+Open a single `.pages`, `.numbers` or `.key` package in Files. **Saved PDF preview** supports pages, zoom, text and Find. A presentation can also use **Present**. **Saved image preview** displays one picture with zoom controls. The preview can be incomplete or older than the document. Open the original in its authoring app before relying on it.
+
+This reader looks only for a recognized embedded preview. It cannot edit Apple documents, follow external references or unlock protected packages. Other images and attachments stay inside the package. For a versioned upload above 8 MiB, Files reads the ZIP directory and the preview in parts. Public reads without a version identifier are limited to 64 MiB. The normal offline limits apply.
 
 ### Read a saved email
 

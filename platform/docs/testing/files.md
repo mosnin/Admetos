@@ -83,6 +83,8 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 `e2e/files/integrity.mjs` uses a two-part file and a new, small revision. It compares against Node’s independent whole-file SHA-256, checks for unexpected uploads, changes one byte in a response, cancels a read, revokes access between a real read and verification, and exercises version history on a phone. `apps/web/test/storage-digest.test.ts` checks the empty, exact-part and partial-part cases against Web Crypto.
 
+`e2e/files/iwork.mjs` checks synthetic Pages, Numbers and Keynote packages. It verifies a two-page PDF, saved JPEG, spreadsheet search, mobile zoom, nested archive, offline page reading and withdrawal of access during a range read. It rejects disguised SVG content. This exercises embedded previews independently of Apple’s native applications.
+
 `e2e/files/messages.mjs` opens a saved email with remote markup and an unsafe attachment path. It checks the rendered text, local Find, four accessibility states, attachment bytes, private extraction, nested message reading, offline preparation, a revoked grant and the absence of requests to the tracking origin.
 
 `e2e/files/version-review.mjs` opens Storage with an owner and a member. It filters private revisions, distinguishes shared from unique bytes, opens the chosen version, keeps a milestone and deletes a different revision after confirmation. It verifies the current version, surviving copy, keyboard focus, revocation, narrow layouts and axe results in Chromium. The corresponding Worker tests cover an expired grant, literal search, limited folders and a page boundary between equal-sized revisions.

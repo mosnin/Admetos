@@ -25,6 +25,7 @@ import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
 import { FileMatchLocation, FileReview, useFileReview } from "../../lib/file-review";
 
+const IworkView = lazy(() => import("./iwork-view"));
 const Message = lazy(() => import("./message"));
 const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
@@ -144,6 +145,7 @@ type Opened =
   | { kind: "pdf"; bytes: ArrayBuffer }
   | { kind: "text" | "code" | "markdown"; text: string }
   | { kind: "table"; text: string; table: ReturnType<typeof readDelimited> }
+  | { kind: "iwork"; preview: import("./iwork").SavedPreview | null }
   | { kind: "office"; doc: OfficeDocument }
   | { kind: "protected"; bytes: ArrayBuffer }
   | { kind: "zip"; archive: Archive }
@@ -160,6 +162,7 @@ async function decodeDocument(
   mediaType?: string,
   offline?: import("../../lib/offline-files").OfflineFiles,
 ): Promise<Opened> {
+  if (reader === "iwork") return { kind: "iwork", preview: await (await import("./iwork")).readIwork(bytes, signal) };
   if (reader === "message") {
     const { readMessage, attachmentArchive } = await import("./message-reader");
     const message = await readMessage(bytes, signal, offline);
@@ -367,7 +370,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const { reader } = format(item);
   const ext = extension(item.name);
   const archiveCap = reader === "zip" ? streamLimit(item.name) : undefined;
-  const max = archiveCap ?? (reader === "zip" && !item.versionId ? 64 * MiB : limits[reader]);
+  const max = archiveCap ?? ((reader === "zip" || reader === "iwork") && !item.versionId ? 64 * MiB : limits[reader]);
   const lost = archiveCap ? "Access to this " + streamType(item.name) + " has changed. Check your permissions and reopen the file." : lostArchive;
   const size = item.sizeBytes ?? 0;
   const onlinePdf = reader==="pdf" && !local && !!item.versionId && size>limits.pdf!;
@@ -379,7 +382,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
-  useUnsupported(item, reader === "download" || (!!max && size > max && !paged && !pdfPages) || (opened?.kind === "error" && opened.message === unable));
+  useUnsupported(item, reader === "download" || (opened?.kind === "iwork" && !opened.preview) || (!!max && size > max && !paged && !pdfPages) || (opened?.kind === "error" && opened.message === unable));
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
   useEffect(() => {
     if (!max || paged || size > max) return;
@@ -387,6 +390,17 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     const controller = new AbortController();
     const { signal } = controller;
     async function read(): Promise<Opened> {
+      if (reader === "iwork" && !local && item.versionId && size > 8 * MiB) {
+        const version = item.versionId;
+        const { readIwork } = await import("./iwork");
+        const preview = await readIwork({
+          size,
+          read: (offset, length, request) => client.driveRead(item.id, {
+            version, folderToken, limit: length, signal: request ?? signal, range: { offset, length, total: size },
+          }),
+        }, signal);
+        return { kind: "iwork", preview };
+      }
       if (reader === "zip") {
         const zip = await import("./archive");
         const version = item.versionId;
@@ -410,7 +424,8 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
       }
-      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
+      const limit = reader === "iwork" && item.versionId ? 8 * MiB : max!;
+      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit, signal }));
       signal.throwIfAborted();
       if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
       return decodeDocument(bytes,reader,ext,signal,item.mediaType,local?.manager);
@@ -485,6 +500,15 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         annotate={!local && ext === "pdf" ? onMarkup : undefined}
         item={personal ? item : undefined}
       />
+    );
+  if (opened.kind === "iwork")
+    return opened.preview ? (
+      <IworkView preview={opened.preview} name={item.name} slides={ext === "key"} offline={local?.manager} />
+    ) : (
+      <div className="files-message">
+        <p>No supported preview is saved in this file. Open the original in Pages, Numbers or Keynote.</p>
+        {guide}
+      </div>
     );
   if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} allowCopy={allowCopy} />;
   if (opened.kind === "zip" || opened.kind === "message") {
@@ -745,6 +769,8 @@ function ArchiveContent({
       </div>
     );
   }
+  if (opened.kind === "iwork" && opened.preview)
+    return <IworkView preview={opened.preview} name={name} slides={ext === "key"} offline={offline} />;
   if (opened.kind === "message") return <Message message={opened.message} />;
   if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} allowCopy={allowCopy} />;
   if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} offline={offline} />;

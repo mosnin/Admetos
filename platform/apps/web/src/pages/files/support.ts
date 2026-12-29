@@ -82,6 +82,13 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Edit simple PPTX text or a copy. Files presentations support editable layers, pictures and speaker notes.",
       "Original · PPTX · Text" + pdf,
     ),
+    iwork: legend(
+      "Apple documents",
+      "PAGES, NUMBERS, KEY",
+      "Saved preview in a single package · PDF up to 16 MiB or one JPEG or PNG up to 8 MiB. Larger originals load in parts.",
+      names,
+      "Read only. Open the original in Pages, Numbers or Keynote for the complete document.",
+    ),
     message: legend(
       "Saved email",
       "EML, message/rfc822",
@@ -153,7 +160,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     other: legend(
       "Other files",
-      "7Z, RAR, DMG, PAGES, KEY, BIN and other formats",
+      "7Z, RAR, DMG, BIN and other formats",
       "Download to open",
       names,
       "In a compatible app",
@@ -191,6 +198,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
     : "Download to open. The PDF preview limit is " + displayBytes(pdfViewLimit) + ".";
   if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
+  if (reader === "iwork") return "Opens the saved PDF or image preview if included. Use the original for the full document.";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
   if (usage.renderer && file.size <= 24 * MiB && reader === "image" && /^(heic|heif|avif|tiff?)$/.test(extension(file.name)))
     return "A converted preview may be available on this device. Only the first image is converted.";

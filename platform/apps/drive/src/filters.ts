@@ -48,7 +48,7 @@ function shareFilter(filters: FilesFilters, bind: (v: string) => string) {
 // values, including extensions chosen by the user, always use bindings.
 const extensions = {
   document: "md markdown mdx txt text readme doc docx docm dotx pages rtf odt epub eml srt vtt",
-  sheet: "xls xlsx xlsm xltx csv tsv ods",
+  sheet: "xls xlsx xlsm xltx csv tsv ods numbers",
   slides: "ppt pptm pptx odp key",
   pdf: "pdf",
   image: "png jpeg jpg webp gif avif bmp ico heic heif tif tiff psd",
