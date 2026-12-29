@@ -1,0 +1,7 @@
+/target/
+/starter/target/
+/starter/job-desk.contract.json
+/.cache/
+*.db
+*.db-*
+*.sqlite*

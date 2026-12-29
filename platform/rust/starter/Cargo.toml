@@ -1,0 +1,21 @@
+[package]
+name = "admetos-job-desk"
+description = "Read one job by its exact Admetos record key"
+edition = "2024"
+rust-version = "1.89"
+version = "0.1.0"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+admetos-sdk = { version = "=0.1.0-preview.1", path = "../sdk" }
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+missing_docs = "deny"
+
+[profile.release]
+overflow-checks = true

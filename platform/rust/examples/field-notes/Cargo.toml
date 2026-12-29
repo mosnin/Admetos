@@ -1,0 +1,32 @@
+[package]
+name = "field-notes-host"
+description = "Local Admetos writer example for people and agents"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+# Private, bounded stdin driver for the companion access tests.
+access-review = []
+
+# Private, network-isolated test fixture. Never include it in a deployment.
+[[example]]
+name = "gateway-check"
+required-features = ["access-review"]
+
+[lints]
+workspace = true
+
+[dependencies]
+admetos-sdk.workspace = true
+rusqlite.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+time.workspace = true
+p256 = { workspace = true, features = ["getrandom"] }
+base64.workspace = true
+zeroize.workspace = true
+getrandom.workspace = true
+hmac.workspace = true
+sha2.workspace = true
