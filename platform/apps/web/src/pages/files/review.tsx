@@ -154,11 +154,13 @@ export function RegionOverlay({
   active,
   finish,
   page,
+  surface,
   rotation = 0,
 }: {
   active: boolean;
   finish: () => void;
   page?: number;
+  surface?: FilePosition["surface"];
   rotation?: number;
 }) {
   const review = useFileReview(),
@@ -170,7 +172,7 @@ export function RegionOverlay({
     if (selected) focus.current?.scrollIntoView({ block: "center", inline: "center" });
   }, [selected, page, rotation]);
   if (!review) return null;
-  const highlighted = selected && selected.rotation === rotation && review.target?.page === page;
+  const highlighted = selected && review.target?.surface === surface && selected.rotation === rotation && review.target?.page === page;
   return (
     <div
       className="files-marks"
@@ -196,12 +198,12 @@ export function RegionOverlay({
         draw(undefined);
         if (area.width >= 35 && area.height >= 35) {
           finish();
-          review.comment({ page, region: area });
+          review.comment({ page, region: area, surface });
         }
       }}
     >
       {review.points.map(({ thread, at }) =>
-        at.region && at.region.rotation === rotation && at.page === page && thread.id !== review.active ? (
+        at.region && at.surface === surface && at.region.rotation === rotation && at.page === page && thread.id !== review.active ? (
           <button
             type="button"
             aria-label={"Open comment · " + review.label(thread.anchor!)}

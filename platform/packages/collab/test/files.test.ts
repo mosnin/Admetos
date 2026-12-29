@@ -46,6 +46,8 @@ describe("file room ids", () => {
     const v = "ver_0123456789abcdefABCD";
     for (const location of [
       { page: 17, region: { x: 1500, y: 0, width: 8500, height: 5000, rotation: 90 as const } },
+      { page: 2, surface: "slide" as const, region: { x: 10, y: 7, width: 250, height: 3000, rotation: 0 as const } },
+      { page: 2, surface: "slide" as const },
       { timeMs: 0 },
       { timeMs: 37005 },
       { cell: { tab: 0, row: 131, column: 10 } },
@@ -60,6 +62,11 @@ describe("file room ids", () => {
       "time:604800001",
       "region:9999,0,2,2,0",
       "region:0,0,1,1,50",
+      "slide:0,0,1,1,0",
+      "slide:4/region:0,0,1,1,90",
+      "slide:0",
+      "page:1/slide:2",
+      "slide:2/time:100",
       "paragraph:0",
       "page:1/cell:0,1,1",
       "region:0,0,0,0,0",

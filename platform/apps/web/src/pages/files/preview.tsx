@@ -441,7 +441,10 @@ function OfficePreview(props: Props) {
   const [pages, select] = useState((kind !== "sheet" && item.textLocation?.kind!=="paragraph") || format(item).reader === "download");
   const { state, source, retry } = useRendition(item, "paper", pages);
   useEffect(() => {
-    if (review?.target?.page) select(true);
+    // Only following an existing thread can switch readers. Rechecking an
+    // unavailable renderer while composing would reset the slide and notes.
+    if (!review?.active || state === "disabled") return;
+    if (review.target?.page) select(review.target.surface !== "slide");
     else if (review?.target?.paragraph || review?.target?.cell) select(false);
   }, [review?.target]);
   if (state === "disabled") return <PreviewBody {...props} />;

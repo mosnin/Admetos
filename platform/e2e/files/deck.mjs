@@ -149,6 +149,36 @@ try {
   await click("Notes");
   await page.getByText("Discuss the new count station.").waitFor();
   await btn("Comment on slide").waitFor();
+  await click("Mark area");
+  const box = await stage.locator(".files-marks[data-active=true]").boundingBox();
+  assert.ok(box && box.height > 10);
+  const point = (x, y) => page.mouse.move(box.x + box.width * x, box.y + box.height * y, { steps: 4 });
+  await point(0.06, 0.18);
+  await page.mouse.down();
+  await point(0.44, 0.76);
+  await page.mouse.up();
+  await page
+    .locator(".files-review-selected")
+    .filter({ hasText: /Slide 2 · Marked area/ })
+    .waitFor();
+  const input = page.locator(".disc > .disc-compose textarea");
+  await input.fill("Confirm this visitor count");
+  await input.press("Enter");
+  const comment = page.locator("[data-file-thread]").filter({ hasText: "Confirm this visitor count" });
+  await comment.waitFor();
+  const thread = await comment.getAttribute("data-file-thread");
+  await stage.getByText("81", { exact: true }).waitFor();
+  await page.getByText("Discuss the new count station.").waitFor();
+  await click("Previous slide");
+  assert.equal(await stage.locator(".files-marks span").count(), 0);
+  await comment.locator(".files-review-jump").click();
+  const area = stage.locator(".files-marks span");
+  await area.waitFor();
+  const bounds = await stage.boundingBox(),
+    selected = await area.boundingBox();
+  assert.ok(Math.abs(selected.width / bounds.width - 0.38) < 0.01);
+  assert.ok(Math.abs(selected.height / bounds.height - 0.58) < 0.01);
+  await snap("slides-region");
   await page.evaluate(() => {
     window.print = () => {
       document.body.dataset.printed = "y";
@@ -158,6 +188,7 @@ try {
   const print = page.locator('body[data-printed="y"] .files-print-page .deck-stage');
   await print.waitFor({ state: "attached" });
   assert.match(await print.textContent(), /Peak morning/);
+  assert.equal(await print.locator(".files-marks").count(), 0);
   assert.doesNotMatch(await print.textContent(), /count station|North Shore/);
   if (process.env.FILES_OFFICE_DIR)
     await writeFile(process.env.FILES_OFFICE_DIR + "/Slide print.pdf", await page.pdf({ landscape: true, printBackground: true }));
@@ -179,9 +210,21 @@ try {
   await stage.getByText("86", { exact: true }).waitFor();
   const next = await owner.get("/files/" + result.id);
   assert.equal(next.versions.length, 2);
+  await page.setViewportSize({ width: 1390, height: 900 });
+  await page.goto(origin + "/files?item=" + encodeURIComponent(result.urn) + "&details=1&thread=" + thread);
+  await page
+    .locator(".files-review-jump")
+    .filter({ hasText: /older · Slide 2 · Marked area/ })
+    .waitFor();
+  await stage.getByText("81", { exact: true }).waitFor();
+  await area.waitFor();
+  assert.equal(await stage.getByText("86", { exact: true }).count(), 0);
+  await snap("slides-region-older");
   if (process.env.FILES_OFFICE_DIR) await writeFile(process.env.FILES_OFFICE_DIR + "/Updated deck.pptx", await bytes(next.item.versionId));
   assert.deepEqual(errors, []);
-  console.log("Slides, editable objects, image and notes, touch, keyboard, private recovery, mobile and PPTX revisions passed");
+  console.log(
+    "Slides, revision-specific regions, editable objects, image and notes, touch, keyboard, private recovery, mobile and PPTX revisions passed",
+  );
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-1050));
   console.error(errors);

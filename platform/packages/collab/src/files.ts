@@ -64,6 +64,8 @@ const VERSION_ID = /^ver_[A-Za-z0-9]{16,40}$/;
 export type FileRegion = { x: number; y: number; width: number; height: number; rotation: 0 | 90 | 180 | 270 };
 export type FilePosition = {
   page?: number;
+  /** A native slide and a converted page can put the same text in different places. */
+  surface?: "slide";
   region?: FileRegion;
   timeMs?: number;
   cell?: { tab: number; row: number; column: number };
@@ -82,7 +84,9 @@ export function fileAnchor(versionId: string, at?: number | FilePosition): strin
   const { page, region, timeMs, cell, paragraph } = p;
   if ([timeMs, cell, paragraph, region ?? page].filter((x) => x !== undefined).length > 1) throw new Error("Choose a single location");
   let out = `version:${versionId}`;
-  if (page !== undefined) out += "/page:" + bounded(page, 1, 999999);
+  if (p.surface !== undefined && (p.surface !== "slide" || page === undefined || (region && region.rotation !== 0)))
+    throw new Error("Invalid slide location");
+  if (page !== undefined) out += (p.surface === "slide" ? "/slide:" : "/page:") + bounded(page, 1, 999999);
   if (region) {
     const { x, y, width, height, rotation } = region;
     bounded(x, 0, 9999);
@@ -102,16 +106,17 @@ export function fileAnchor(versionId: string, at?: number | FilePosition): strin
  * for a jump, playing media or storing it on a thread. */
 export function parseFileAnchor(anchor: string): ParsedFileAnchor | null {
   if (typeof anchor !== "string" || anchor.length > 160) return null;
-  const result = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/page:(\d+))?(?:\/(region|time|cell|paragraph):([\d,]+))?$/.exec(anchor);
+  const result = /^version:(ver_[A-Za-z0-9]{16,40})(?:\/(page|slide):(\d+))?(?:\/(region|time|cell|paragraph):([\d,]+))?$/.exec(anchor);
   if (!result) return null;
   const versionId = result[1]!;
   const at: ParsedFileAnchor = { versionId };
-  if (result[2]) at.page = Number(result[2]);
-  const [x, y, w, h, angle] = (result[4] ?? "").split(",").map(Number);
-  if (result[3] === "region") at.region = { x: x!, y: y!, width: w!, height: h!, rotation: angle as FileRegion["rotation"] };
-  if (result[3] === "time") at.timeMs = x;
-  if (result[3] === "cell") at.cell = { tab: x!, row: y!, column: w! };
-  if (result[3] === "paragraph") at.paragraph = x;
+  if (result[2] === "slide") at.surface = "slide";
+  if (result[3]) at.page = Number(result[3]);
+  const [x, y, w, h, angle] = (result[5] ?? "").split(",").map(Number);
+  if (result[4] === "region") at.region = { x: x!, y: y!, width: w!, height: h!, rotation: angle as FileRegion["rotation"] };
+  if (result[4] === "time") at.timeMs = x;
+  if (result[4] === "cell") at.cell = { tab: x!, row: y!, column: w! };
+  if (result[4] === "paragraph") at.paragraph = x;
   try {
     return fileAnchor(versionId, at) === anchor ? at : null;
   } catch {

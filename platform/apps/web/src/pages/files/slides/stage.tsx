@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent, type CSSPr
 import { bound, color, H, W, title, type Slide, type Deck, type Layer } from "./model";
 import { Button } from "../../../components/ui";
 import { useFileMatchLocation,useFileReview } from "../../../lib/file-review";
+import { RegionAction, RegionOverlay } from "../review";
 import "./slides.css";
 
 type Edit = {
@@ -32,7 +33,7 @@ export const describe = (box: Layer, i: number) =>
 function geometry(b: Layer): CSSProperties {
   return { left: (b.x / W) * 100 + "%", top: (b.y / H) * 100 + "%", width: (b.w / W) * 100 + "%", height: (b.h / H) * 100 + "%" };
 }
-export function Stage({ slide, edit, hints = false }: { slide: Slide; edit?: Edit; hints?: boolean }) {
+export function Stage({ slide, edit, hints = false, children }: { slide: Slide; edit?: Edit; hints?: boolean; children?: React.ReactNode }) {
   const [drag, place] = useState<Drag>();
   const canvas = useRef<HTMLDivElement>(null);
   const begin = (e: PointerEvent<HTMLDivElement>, i: number, b: Layer) => {
@@ -147,6 +148,7 @@ export function Stage({ slide, edit, hints = false }: { slide: Slide; edit?: Edi
           </div>
         );
       })}
+      {children}
     </div>
   );
 }
@@ -286,7 +288,9 @@ export function printSlide(from: HTMLElement, into: HTMLElement) {
 export default function DeckReader({ deck }: { deck: Deck }) {
   const [index, go] = useState(0),
     [show, present] = useState(false),
-    [notes, read] = useState(false);
+    [notes, read] = useState(false),
+    [marking, mark] = useState(false);
+  useEffect(() => mark(false), [index, show]);
   const review = useFileReview();
   const match=useFileMatchLocation();
   const root = useRef<HTMLDivElement>(null);
@@ -345,16 +349,20 @@ export default function DeckReader({ deck }: { deck: Deck }) {
           Present
         </Button>
         {review?.canComment && (
-          <Button size="sm" onClick={() => review.comment({ page: index + 1 })}>
+          <Button size="sm" onClick={() => review.comment({ page: index + 1, surface: "slide" })}>
             Comment on slide
           </Button>
         )}
+        <RegionAction active={marking} set={mark} />
+        {marking && <span role="status">Drag to mark an area</span>}
       </div>
       <div className="deck-reader-body">
         <Filmstrip deck={deck} index={index} go={go} />
         <div className="deck-main">
           <div className="deck-holder" ref={register}>
-            <Stage slide={slide} />
+            <Stage slide={slide}>
+              <RegionOverlay key={index} page={index + 1} surface="slide" active={marking} finish={() => mark(false)} />
+            </Stage>
           </div>
           {notes && <p className="deck-notes">{slide.notes || "No speaker notes"}</p>}
         </div>
