@@ -50,6 +50,8 @@ Have the change controller retain each accepted `proposalId` and the common `bas
 }
 ```
 
+For legacy apps, [generate a fixed ticket pilot](mcp-product-guide.md#prepare-a-fixed-ticket-pilot) before staging. Read `explicitUntrusted` in its report. Group review still requires the literal output label in each submitted declaration. Regenerate any affected proposal and renew the pins before the following step.
+
 ## 3. Propose and check the complete set
 
 ```sh

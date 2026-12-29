@@ -20,7 +20,8 @@ export async function buildMcpPilotListing(input: unknown, plan: unknown, bindin
     return {
       ok: true as const, listing: { tools },
       report: {
-        app: catalog.appId, selected, deferred, source, ...(readTicket && { readTicket }), listingDigest: await reviewedListingDigest(tools),
+        app: catalog.appId, selected, deferred, source, ...(readTicket && { readTicket, explicitUntrusted: selection.explicitUntrusted }),
+        listingDigest: await reviewedListingDigest(tools),
         runtimeChecked: false as const, approved: false as const,
       },
     };

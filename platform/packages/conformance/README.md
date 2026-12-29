@@ -48,6 +48,8 @@ admetos-conformance --mcp pilot.json --previous current.json --listing pilot-lis
 
 Use `--previous-listing` only when the previous product already passed a complete release review. A legacy manifest cannot supply that baseline.
 
+For a new private service pilot, pass `--read-ticket fixed-single-use` and review `explicitUntrusted`. This names the selected reads whose existing untrusted default became an explicit output label. Use the same ticket mode for `buildMcpPilotListing` and `prepareMcpPilot`. A trusted read remains ineligible. Rebuild the pilot, review the bytes and renew pins for any earlier unlabeled proposals.
+
 When a complete listing passes, `definitions` is the metadata proposal for the gateway operator. Choosing network transport requires a separate deployment decision. Default digests cover the entire canonical tool. The API allows a separately approved `providerInputs` array only for individually named, non-credential tools with provider-supplied inputs. All other metadata remains covered. Neither a successful local report nor a digest approves an installation. With both full listings and manifests, `definitionChanges` reports the changed field categories as well as added and removed names.
 
 For a subsequent review add `--previous review-1/admetos.app.json` to the check on the new files. Require a successful exit and `ok` and `listingChecked` in the JSON. The equivalent API is `reviewMcpProduct(manifest, { listing, previous })`. Supply the complete deduplicated tool union under controlled identities, without live credentials or result payloads. Test each narrower caller under its own grants too.

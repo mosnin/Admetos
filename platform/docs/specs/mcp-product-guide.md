@@ -84,6 +84,12 @@ admetos-conformance --mcp pilot.json --previous current.json --listing pilot-lis
 
 Confirm the selected and deferred sets. Preserve the report and both digests with the release record. The candidate retains the original non-MCP configuration, including OAuth scopes. Review those separately. A new gateway candidate still needs signed discovery tests, live per-record checks, independent release review and installation. To expand it later, build the complete next manifest and compare it with the approved pilot, including both listings. Revisit any affected permissions.
 
+### Prepare a fixed ticket pilot
+
+For [private service composition](mcp-service-composition.md), review each selected read for a person, use `"fixed-single-use"` as the last argument of `buildMcpPilotListing` and `prepareMcpPilot`, and add `--read-ticket fixed-single-use` to the CLI pilot command. The product needs durable ticket redemption and the user must authorize the exact arguments. A listing alone cannot demonstrate either control.
+
+Compare `explicitUntrusted` in the two reports. It records only the selected reads where the generator made the SDK's implicit untrusted result label explicit. An empty array means that no label was added. Trusted output is ineligible. Earlier candidates that lack labels must be regenerated, staged and reviewed again, with fresh pins for changed bytes. Retain the original worksheet and source in that review.
+
 ### Map a signed identity to a local account
 
 If your product maintains its own tenant, actor and record permissions, use the [local adapter](mcp-local.md) with `defineMcpLocalRead` and `createMcpReadAdapter`. Keep one exact, current link per issuer, app, organization, caller kind, subject and client. Check the local record before execution and again in the query that returns data. Use `admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot` for a tested SQLite example. The source projection must come from authorized storage. Never forward a gateway token to a legacy service.

@@ -256,6 +256,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1341–D1362](adr/0215-mcp-record-targets.md) | How do new services join a target without loading product submissions? | [Operator runbook](runbooks/mcp-record-targets.md) and [runtime checks](testing/mcp-evidence.md#record-service-targets) |
 | [D1363–D1384](adr/0216-mcp-owner-targets.md) | How can an application with its own backend join a target? | [Owner workflow](runbooks/mcp-owner-targets.md) and [checks](testing/mcp-evidence.md#independent-service-targets) |
 | [D1385–D1398](adr/0217-mcp-owner-runtime.md) | Can two private services with different contracts complete a real gateway read? | [Rehearsal](runbooks/mcp-owner-targets.md#local-runtime-check) and [evidence](testing/mcp-evidence.md#independent-worker-runtime) |
+| [D1399–D1408](adr/0218-mcp-pilot-outputs.md) | How do legacy read pilots meet the explicit output rule? | [Pilot preparation](specs/mcp-product-guide.md#prepare-a-fixed-ticket-pilot) and [checks](testing/mcp-evidence.md#pilot-output-labels) |
 
 ## Limits that affect a rollout
 

@@ -225,9 +225,11 @@ describe("a separate first read-only pilot", () => {
         "--read-ticket", name, "--listing", list, "--out", join(dir, "guarded")], io);
       expect(await guarded("all")).toBe(2);
       expect(await guarded("fixed-single-use")).toBe(0);
-      expect(JSON.parse(log.at(-1)!)).toMatchObject({ readTicket: "fixed-single-use", approved: false });
+      expect(JSON.parse(log.at(-1)!)).toMatchObject({
+        readTicket: "fixed-single-use", explicitUntrusted: ["get.note", "find"], approved: false,
+      });
       expect(JSON.parse(await readFile(join(dir, "guarded"), "utf8")).mcp.tools)
-        .toMatchObject([{ readTicket: "fixed-single-use" }, { readTicket: "fixed-single-use" }]);
+        .toMatchObject(Array(2).fill({ readTicket: "fixed-single-use", output: "untrusted" }));
       expect(await cli("")).toBe(2);
       expect(await readdir(dir)).not.toContain("proposed");
       expect(await cli("find,get.note")).toBe(0);

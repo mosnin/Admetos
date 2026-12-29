@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { bindMcpReadCatalog, createMcpProduct, defineMcpRead, type McpReadBindings } from "@admetos/sdk/mcp";
-import { buildMcpPilotListing, planMcpAdoption, prepareMcpPilot, verifyMcpDiscovery } from "../src/index.js";
+import { mcpDigest } from "@admetos/contracts";
+import {
+  buildMcpPilotListing, composeMcpServices, planMcpAdoption, prepareMcpPilot, stageMcpProduct,
+  verifyMcpDiscovery, verifyMcpServices,
+} from "../src/index.js";
 import fixture from "./fixtures/mcp-app.json";
 
 const original = {
@@ -89,7 +93,12 @@ it.each(["single-use", "fixed-single-use"] as const)("stages and checks the sign
   const result = await prepareMcpPilot(original, draft, preview.listing, names, ticket);
   const plain = await prepareMcpPilot(original, draft, preview.listing, names);
   if (!result.ok || !plain.ok) throw Error("Missing candidates");
-  expect(result.report).toMatchObject({ readTicket: ticket, approved: false });
+  expect(result.report).toMatchObject({
+    readTicket: ticket, approved: false, explicitUntrusted: ticket === "fixed-single-use" ? names : [],
+  });
+  expect(plain.report).not.toHaveProperty("explicitUntrusted");
+  for (const tool of plain.candidate.mcp.tools) expect(tool).not.toHaveProperty("output");
+  if (ticket === "single-use") for (const tool of result.candidate.mcp.tools) expect(tool).not.toHaveProperty("output");
   expect(result.report.definitionDigest).not.toBe(plain.report.definitionDigest);
   expect(result.report.registeredBinding).not.toBe(plain.report.registeredBinding);
   const catalog = bindMcpReadCatalog(result.candidate, handlers);
@@ -106,4 +115,73 @@ it.each(["single-use", "fixed-single-use"] as const)("stages and checks the sign
     expect(await buildMcpPilotListing(original, draft, handlers, wrong as never)).toMatchObject({ ok: false });
     expect(await prepareMcpPilot(original, draft, preview.listing, names, wrong as never)).toMatchObject({ ok: false });
   }
+});
+
+it("makes only omitted untrusted defaults explicit and preserves the strict service review", async () => {
+  const registry = {
+    format: "admetos.mcp-definitions/v2",
+    products: [{ app: "books", url: "https://books.example.org/mcp", transport: "service",
+      tools: [{ name: "lookup", digest: "sha256:" + "1".repeat(64) }] }],
+  };
+  const names = ["get.note", "find"];
+  const ticket = "fixed-single-use";
+  const proposals = new Set<string>();
+  for (let mask = 0; mask < 4; mask++) {
+    const input = { ...original, mcp: { ...original.mcp, tools: original.mcp.tools.map((d, i) =>
+      mask & (1 << i) ? { ...d, output: "untrusted" } : d) } };
+    const planned = await planMcpAdoption(input);
+    if (!planned.ok) throw Error("Bad legacy fixture");
+    const { plan } = planned;
+    for (const entry of plan.tools.slice(0, 2)) entry.access = { principals: ["person"], scopes: ["context:read"] };
+    const before = structuredClone({ input, plan });
+    const preview = await buildMcpPilotListing(input, plan, handlers, ticket);
+    if (!preview.ok) throw Error(preview.problems.join());
+    const { listing } = preview;
+    const prepared = await prepareMcpPilot(input, plan, listing, [...names].reverse(), ticket);
+    if (!prepared.ok) throw Error(prepared.problems.join());
+    const changes = names.filter((_, i) => !(mask & (1 << i)));
+    for (const report of [preview.report, prepared.report]) expect(report).toMatchObject({
+      readTicket: ticket, explicitUntrusted: changes, approved: false, runtimeChecked: false,
+    });
+    expect(prepared.candidate.mcp.tools).toEqual(names.map((_, i) => ({
+      ...original.mcp.tools[i], output: "untrusted", access: plan.tools[i]!.access, readTicket: ticket,
+    })));
+    for (const strip of [false, true]) {
+      const manifest = structuredClone(prepared.candidate);
+      if (strip) delete manifest.mcp.tools[0]!.output;
+      const staged = await stageMcpProduct(manifest, { registry, listing, transport: "service" });
+      if (!staged.ok) throw Error(staged.problems.join());
+      const pins = {
+        format: "admetos.mcp-service-pins/v1", baseDigest: await mcpDigest(registry),
+        services: [{ app: input.id, firstParty: false, proposalId: staged.report.proposalId }],
+      };
+      const options = { registry, reviews: [{ manifest, listing }] };
+      const group = await composeMcpServices(pins, options);
+      if (strip) {
+        expect(group.ok).toBe(false);
+        continue;
+      }
+      if (!group.ok) throw Error(group.problems.join());
+      proposals.add(group.report.proposalId);
+      expect(await verifyMcpServices(pins, {
+        ...options, candidate: group.candidate, expect: group.report.proposalId,
+      })).toMatchObject({ ok: true, report: { reproduced: true, approved: false } });
+    }
+    expect({ input, plan }).toEqual(before);
+  }
+  expect(proposals.size).toBe(1);
+  expect(execute).not.toHaveBeenCalled();
+});
+
+it.each([0, 1])("never changes an explicit trust decision on selected read %i", async index => {
+  const input = { ...original, mcp: { ...original.mcp, tools: original.mcp.tools.map((d, i) =>
+    index === i ? { ...d, output: "trusted" } : d) } };
+  const draft = await planMcpAdoption(input);
+  if (!draft.ok) throw Error("Bad fixture");
+  for (const entry of draft.plan.tools.slice(0, 2)) entry.access = { principals: ["person"], scopes: ["context:read"] };
+  const ticket = "fixed-single-use";
+  const preview = await buildMcpPilotListing(original, await worksheet(), handlers, ticket);
+  if (!preview.ok) throw Error("Bad fixture");
+  expect(await buildMcpPilotListing(input, draft.plan, handlers, ticket)).toMatchObject({ ok: false });
+  expect(await prepareMcpPilot(input, draft.plan, preview.listing, ["find", "get.note"], ticket)).toMatchObject({ ok: false });
 });

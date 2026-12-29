@@ -2189,3 +2189,7 @@ The synthetic applications served two distinct paths, `/api/mcp` and `/api/mcp/m
 | Drive and Projects paused | Refused before debit | 2 | 2 and 0 | 3 | Refused, key still valid |
 
 The client alternated gateway replicas across seven requests per case. The independent /pro replay matched all discovery counts, debit masks, product ledgers, denials and request totals. In the exercised states, matching inputs and availability of **every requested ticket** were jointly sufficient to distinguish group admission. A valid key alone could not predict the result. This finite check says nothing about the truth of real operator evidence or the behavior of unrelated data stores.
+
+## Pilot output labels
+
+On 29 December, the focused conformance run passed 21 tests in `mcp-adoption`, `mcp-pilot` and `mcp-services`. The two optional service sweeps were outside this run. The new matrix starts with all four combinations of explicit and omitted labels across two reads. It proves they produce the same group proposal under the same access decisions, preserve the original inputs and pass independent verification. Removing a required label and recomputing the individual proposal still fails group review. Each trusted variant fails before candidate generation. The CLI fixture checks report order and both emitted labels.

@@ -97,6 +97,7 @@ export async function selectMcpTools(input: unknown, plan: unknown, names: reado
   }
   const tools = [];
   const selected: string[] = [];
+  const explicitUntrusted: string[] = [];
   const deferred: string[] = [];
   for (const [index, entry] of resumed.plan.tools.entries()) {
     if (only && !only.has(entry.tool)) {
@@ -107,11 +108,18 @@ export async function selectMcpTools(input: unknown, plan: unknown, names: reado
     if (!record(original) || !entry.access) return problem("Review scopes and principals for " + entry.tool + ".");
     if (only && !pilotRead(entry, original)) return problem(entry.tool + " is outside the read-only pilot rules.");
     selected.push(entry.tool);
-    tools.push({ ...original, access: entry.access, ...(readTicket && { readTicket }) });
+    // Annotate the existing SDK default only on a new opt-in, fixed-ticket pilot.
+    // pilotRead rejects trusted output before this projection.
+    const annotate = readTicket === "fixed-single-use" && original.output === undefined;
+    if (annotate) explicitUntrusted.push(entry.tool);
+    tools.push({
+      ...original, access: entry.access, ...(readTicket && { readTicket }),
+      ...(annotate && { output: "untrusted" as const }),
+    });
   }
   if (only && selected.length !== only.size) return problem("Choose exact local tool names from this worksheet.");
   const candidate = { ...input, mcp: { ...input.mcp, protocolVersion: MCP_STATELESS_VERSION, tools } };
-  return { ok: true as const, candidate, selected, deferred, source: resumed.plan.source };
+  return { ok: true as const, candidate, selected, deferred, explicitUntrusted, source: resumed.plan.source };
 }
 
 async function prepare(input: unknown, plan: unknown, listing: unknown, only: readonly string[] | null, readTicket?: McpReadTicket) {
@@ -134,7 +142,7 @@ async function prepare(input: unknown, plan: unknown, listing: unknown, only: re
     app: result.app, toolCount: result.toolCount, listingChecked: result.listingChecked,
     registeredBinding: result.registeredBinding, runtimeChecked: false as const, approved: false as const,
     ...(only ? {
-      mode: "read-pilot" as const, selected, deferred, source, ...(readTicket && { readTicket }),
+      mode: "read-pilot" as const, selected, deferred, source, ...(readTicket && { readTicket, explicitUntrusted: selection.explicitUntrusted }),
       candidateDigest: await mcpDigest(candidate), definitionDigest: await mcpDigest(result.definitions),
     } : {}),
   } };
