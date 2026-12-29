@@ -1048,6 +1048,9 @@ export function createGateway(deps: GatewayDeps) {
     if (meta[MANDATE_META] !== undefined) {
       const parsed = MandateId.safeParse(meta[MANDATE_META]);
       if (!parsed.success) return { error: { code: -32602, message: `${MANDATE_META} must be a mandate id (mnd_…).` } };
+      if (deps.enterprise && approved && mcpApprovalFor(app.changeApproval, approved)) {
+        return { error: { code: -32602, message: "This change requires independent approval. Remove the mandate and review a new intent." } };
+      }
       mandate = parsed.data;
     }
     // An idempotency key the caller names (ADR 0054): passed on to the app as it came, so an app can tell a repeat.
@@ -1890,8 +1893,9 @@ export function createGateway(deps: GatewayDeps) {
     try {
       // An inverse held on an undo is re-checked as taking back the same call.
       const compensates = held.request.context.compensates;
-      const mandate = held.request.context.mandate;
-      request = await policyRequest(caller, app, held.tool, stored, { approval: handle, ...(mandate ? { mandate } : {}), ...(compensates ? { compensates } : {}) });
+      // A hold never consumes a mandate. On recheck, require the votes
+      // to cover the fresh decision without requesting any budget.
+      request = await policyRequest(caller, app, held.tool, stored, { approval: handle, ...(compensates ? { compensates } : {}) });
     } catch (err) {
       setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: `taint label unreadable: ${reason(err)}` });
@@ -2626,6 +2630,9 @@ export function createGateway(deps: GatewayDeps) {
     const app = (await catalog(caller, token, split.appId)).find(a => a.id === split.appId);
     const approved = app && declaration(app, split.tool);
     if (!app || !eligibleChange(caller, app, approved)) return fail("This connection does not offer that change.");
+    if ("mandate" in proposal && proposal.mandate && mcpApprovalFor(app.changeApproval, approved)) {
+      return fail("This change requires independent approval. Remove the mandate and review a new intent.");
+    }
     const tools = await appTools(token, app, { changeName: split.tool }).catch(() => undefined);
     const tool = tools?.find(t => t.name === split.tool);
     const review = tools && tool && await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, tool, tools, key);

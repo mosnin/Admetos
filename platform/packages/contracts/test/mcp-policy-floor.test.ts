@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
   FLOOR_RULES, POLICY_VERSION, PolicyRequest, floorRules, isTainted, mcpPolicyDecisionMatches,
-  mcpPolicyFloor, type FloorOutcome, type PolicyDecision, type PolicyPrincipal,
+  Mandate, NO_USE, mandateProblems, mcpPolicyFloor, type FloorOutcome, type PolicyDecision, type PolicyPrincipal,
 } from "../src/index.js";
 
 const clock = Date.parse("2026-12-29T10:00:00Z");
@@ -58,12 +58,42 @@ function code(result: FloorOutcome) {
 const actors: PolicyPrincipal[] = [
   ...(["member", "admin", "owner"] as const).map(role => ({ ...original.principal, role })),
   { ...original.principal, delegation: [{ kind: "client", id: "client" }, { kind: "agent", id: "agt_a" }] },
-  { ...original.principal, kind: "agent", role: "agent", id: "agt_a" },
+  { ...original.principal, kind: "agent", role: "agent", id: "agt_operator01" },
 ];
+
+const grant = Mandate.parse({
+  version: 1, id: "mnd_" + "a".repeat(26), org: "org_a", app: "bridge", tools: ["save"],
+  grantee: { agent: "agt_operator01", version: "test/1" }, grantedAt: at, grantedBy: "usr_fixture1",
+  expiresAt: new Date(clock + 300_000).toISOString(), purpose: "Fixture", constraints: "", budget: { calls: 1 }, status: "granted",
+});
+const applied: PolicyDecision = { ...allow, reasons: [{ code: "mandate.applied" }] };
+
+it("requires evidence before a mandate lifts a rule and never permits incompatible uses", () => {
+  const req: PolicyRequest = { ...original, principal: actors[4]!, action: { ...original.action, areas: [] },
+    context: { ...original.context, mandate: grant.id } };
+  expect(mcpPolicyDecisionMatches(req, allow)).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, applied)).toBe(true);
+  expect(mcpPolicyDecisionMatches(req, { ...applied, maxAgeSeconds: 1 })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...deny, maxAgeSeconds: 1 })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...applied, reasons: [...applied.reasons, ...applied.reasons] })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...applied, reasons: [...applied.reasons, { code: "mandate.unusable" }] })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...deny, reasons: applied.reasons })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...decision(floorRules(req)), reasons: applied.reasons })).toBe(false);
+  expect(mcpPolicyDecisionMatches(req, { ...decision(floorRules(req)), reasons: [{ code: "mandate.unusable" }] })).toBe(true);
+  expect(mcpPolicyDecisionMatches({ ...req, context: original.context }, applied)).toBe(false);
+  expect(mcpPolicyDecisionMatches({ ...req, principal: actors[3]! }, applied)).toBe(false);
+  expect(mcpPolicyDecisionMatches({ ...req, context: { ...req.context, approval: "apr_" + "a".repeat(26) } }, applied)).toBe(false);
+  for (const area of ["billing", "secrets", "auth"] as const) {
+    const scoped = { ...req, action: { ...req.action, areas: [area] } };
+    expect(mcpPolicyDecisionMatches(scoped, applied)).toBe(false);
+    const partial = decision(floorRules(scoped, { mandate: true }));
+    expect(mcpPolicyDecisionMatches(scoped, partial)).toBe(area !== "billing");
+  }
+});
 
 it.skipIf(process.env.MCP_POLICY_FLOOR !== "1")("matches the intersection of every possible decision service situation", () => {
   const results: number[] = [];
-  let exact = 0, remote = 0;
+  let exact = 0, remote = 0, withoutProof = 0, applications = 0;
   const counts = Array<number>(9).fill(0);
   for (const principal of actors) {
     const compensations = [undefined, { id: principal.id, kind: principal.kind }, { id: "usr_b", kind: "person" },
@@ -88,10 +118,16 @@ it.skipIf(process.env.MCP_POLICY_FLOOR !== "1")("matches the intersection of eve
             };
             const local = mcpPolicyFloor(req);
             const possible = new Set<number>();
-            for (const ownsAgent of source ? [false, true] : [false]) for (const mandate of claim ? [false, true] : [false]) {
+            const eligible = claim && !resume &&
+              !mandateProblems(grant, req, { used: NO_USE, agentVersion: grant.grantee.version }).length;
+            let bare = false;
+            for (const ownsAgent of source ? [false, true] : [false]) for (const mandate of eligible ? [false, true] : [false]) {
               for (const window of [60, 900, 86_400]) {
                 const result = floorRules(req, { mandate, ownsAgent, tainted: isTainted(req.context, window) });
-                if (!mcpPolicyDecisionMatches(req, decision(result))) throw Error("Refused a possible decision");
+                if (mandate && result.decision !== "allow") continue;
+                if (!mcpPolicyDecisionMatches(req, mandate ? applied : decision(result))) throw Error("Refused a possible decision");
+                if (!mandate && result.decision === "allow") bare = true;
+                if (mandate) applications++;
                 possible.add(code(result));
                 remote++;
               }
@@ -100,7 +136,8 @@ it.skipIf(process.env.MCP_POLICY_FLOOR !== "1")("matches the intersection of eve
             for (const n of possible) if (n !== 8) intersection &= n;
             const expected = possible.size === 1 && possible.has(8) ? 8 : intersection;
             if (code(local) !== expected || !possible.has(expected)) throw Error("Incorrect common rule");
-            if (mcpPolicyDecisionMatches(req, allow) !== (expected === 0)) throw Error("Incorrect admission");
+            if (mcpPolicyDecisionMatches(req, allow) !== bare) throw Error("Incorrect admission");
+            if (bare) withoutProof++;
             if (possible.size === 1) exact++;
             counts[expected] = counts[expected]! + 1;
             results.push(expected);
@@ -111,6 +148,7 @@ it.skipIf(process.env.MCP_POLICY_FLOOR !== "1")("matches the intersection of eve
   }
   expect(results).toHaveLength(112000);
   console.log("MCP_POLICY_FLOOR " + JSON.stringify({
-    requests: results.length, remote, exact, counts, digest: createHash("sha256").update(Uint8Array.from(results)).digest("hex"),
+    requests: results.length, remote, applications, withoutProof, exact, counts,
+    digest: createHash("sha256").update(Uint8Array.from(results)).digest("hex"),
   }));
 }, 60_000);

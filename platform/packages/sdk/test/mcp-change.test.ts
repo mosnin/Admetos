@@ -153,6 +153,12 @@ it("rejects a different client, copied or expired review, token change, cancella
   expect(w.seen.every(v => v.name === "admetos_describe")).toBe(true);
 });
 
+it("never arms a change with both a mandate and a mandatory Accounts approval", async () => {
+  const w = fixture({ inspect(data) { data.requiresApproval = { people: 2, admins: 1 }; } });
+  await expect(w.review()).rejects.toThrow(/mandate/);
+  expect(w.seen.map(v => v.name)).toEqual(["admetos_describe"]);
+});
+
 it("admits only checked data properties, bounded plain JSON and one canonical operation", async () => {
   const w = fixture();
   const getter = vi.fn(() => "private title");

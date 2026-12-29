@@ -12,6 +12,7 @@ import {
   floorRules,
   isIrreversibleEffect,
   isTainted,
+  mcpMandateCandidate,
   type PolicyAction,
   type PolicyReason,
   type PolicyRequest,
@@ -102,11 +103,11 @@ export function memoryPolicy(
     requests,
     async decide(request) {
       requests.push(request);
-      const floor = floorRules(request, {
+      const situation = {
         tainted: isTainted(request.context),
-        mandate: Boolean(request.context.mandate) && opts.mandate?.(request) === true,
         ownsAgent: Boolean(request.context.compensates) && opts.owns?.(request) === true,
-      });
+      };
+      const floor = floorRules(request, situation);
       const extra = floor.decision === "deny" ? undefined : opts.rule?.(request);
       let { decision, reasons, obligations } = floor;
       if (extra?.decision === "deny") ({ decision, reasons, obligations } = { decision: "deny", reasons: extra.reasons, obligations: [] });
@@ -117,6 +118,11 @@ export function memoryPolicy(
           ...floor.obligations,
           { type: "approval", reason: "policy.requires_approval", count: 1, approvers: ["person"], role: "admin", distinctRoles: false, excludeRequester: true, argumentsHash: request.action.argumentsHash },
         ];
+      } else if (mcpMandateCandidate(request) && floorRules(request, { ...situation, mandate: true }).decision === "allow" &&
+          opts.mandate?.(request) === true) {
+        decision = "allow";
+        reasons = [{ code: "mandate.applied" }];
+        obligations = [];
       }
       return PolicyDecision.parse({
         version: POLICY_VERSION,
@@ -125,7 +131,7 @@ export function memoryPolicy(
         obligations,
         receipt: { id: `pdr_memory_${++seq}`, at: new Date(opts.now?.() ?? Date.now()).toISOString() },
         traceId: request.context.traceId,
-        maxAgeSeconds: POLICY_CACHE_CEILING_SECONDS[decision],
+        maxAgeSeconds: request.context.mandate ? 0 : POLICY_CACHE_CEILING_SECONDS[decision],
       });
     },
   };
@@ -169,7 +175,7 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 
 /**
  * Decisions reused for the identical request (same principal, scopes, chain,
- * tool, facts and arguments hash, the same mandate named, a taint label
+ * tool, facts and arguments hash, no mandate named, a taint label
  * present or not, ADR 0040, and the same journaled call taken back, ADR 0032), for at most the decision's own
  * `maxAgeSeconds` and the ceiling for its kind: an approval never, a deny
  * never longer than an allow.
@@ -177,9 +183,10 @@ export async function toolAction(app: string, tool: string, declared: ToolPolicy
 export function decisionCache(opts: { now: () => number; max?: number }) {
   const max = opts.max ?? 1000;
   const entries = new Map<string, { expires: number; decision: PolicyDecision }>();
-  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.mandate ?? null, r.context.taint ?? null, r.context.compensates ?? null]);
+  const keyOf = (r: PolicyRequest) => canonicalJson([r.principal, r.action, r.context.taint ?? null, r.context.compensates ?? null]);
   return {
     get(r: PolicyRequest): PolicyDecision | undefined {
+      if (r.context.mandate || r.context.approval) return;
       const key = keyOf(r);
       const hit = entries.get(key);
       if (!hit) return undefined;
@@ -190,6 +197,7 @@ export function decisionCache(opts: { now: () => number; max?: number }) {
       return hit.decision;
     },
     set(r: PolicyRequest, d: PolicyDecision): void {
+      if (r.context.mandate || r.context.approval) return;
       const seconds = Math.min(d.maxAgeSeconds, POLICY_CACHE_CEILING_SECONDS[d.decision]);
       if (seconds <= 0) return;
       if (entries.size >= max) entries.delete(entries.keys().next().value!);

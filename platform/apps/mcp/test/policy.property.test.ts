@@ -150,6 +150,22 @@ describe("property: what the gateway sends is built from the manifest, worst cas
 });
 
 describe("property: the decision cache", () => {
+  it("never stores a mandate decision even if a service asks for reuse", async () => {
+    const cache = decisionCache({ now: () => 1 });
+    const req = await request({
+      kind: "agent", id: "agt_bounded01", org: { id: "org_acme0001", slug: "acme" }, role: "agent",
+      scopes: ["context:write"], delegation: [],
+    }, { name: "a_tool", effect: "external" }, {});
+    const claimed = { ...req, context: { ...req.context, mandate: "mnd_" + "a".repeat(26) } };
+    const point = memoryPolicy({ mandate: () => true });
+    const answer = await point.decide(claimed, new AbortController().signal);
+    expect(answer.decision).toBe("allow");
+    expect(answer.maxAgeSeconds).toBe(0);
+    cache.set(claimed, { ...answer, maxAgeSeconds: 10 });
+    expect(cache.get(claimed)).toBeUndefined();
+    expect(cache.get(req)).toBeUndefined();
+  });
+
   it("never serves an approval, never serves past the ceiling, and never holds a deny longer than an allow", async () => {
     await fc.assert(
       fc.asyncProperty(principal, declaration, args, rule, fc.integer({ min: 0, max: 60 }), fc.integer({ min: 0, max: 70_000 }), async (p, d, a, r, maxAge, later) => {

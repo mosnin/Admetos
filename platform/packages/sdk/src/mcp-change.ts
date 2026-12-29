@@ -198,6 +198,9 @@ export function createChangeScope(server: string, send: Send, session?: AbortSig
       check(context.signal);
       const { check: observed, ifChangeMatches, args } = inspect(reply, change, intentId);
       if (observed.requiresApprovalCheck !== copy.requireApprovalCheck) throw new Error("Unconfirmed approval mode");
+      if (observed.requiresApproval && change.mandate) {
+        throw new Error("Independent approval required. Remove the mandate and review a new intent.");
+      }
       const request = McpChangeRequest.parse({ ...change, ...options, ifChangeMatches, privateNonce: nonce });
       const [response, argumentsHash] = await Promise.all([mcpChangeResponseId(request), mcpDigest(args)]);
       check(context.signal);

@@ -32,6 +32,7 @@ const caller = (): Caller => ({
 type Reply = { isError?: boolean; content: { text: string }[]; _meta?: Record<string, unknown>; structuredContent?: Record<string, unknown> };
 async function fixture(options: {
   audit?: boolean; native?: boolean; issuer?: string; origin?: string; title?: string; url?: string; approval?: boolean;
+  mandate?: () => boolean;
 } = {}) {
   const server = options.origin ?? origin;
   const url = options.url ?? "https://notes.example.org/mcp";
@@ -74,7 +75,7 @@ async function fixture(options: {
   const directory = async () => { live.lookups++; return [structuredClone(app)]; };
   const unexpected = async (): Promise<never> => { throw Error("Unexpected network call"); };
   const now = () => live.now;
-  const policy = memoryPolicy({ now, rule: () => live.decision === "allow" ? undefined : ({ decision: live.decision,
+  const policy = memoryPolicy({ now, ...(options.mandate && { mandate: options.mandate }), rule: () => live.decision === "allow" ? undefined : ({ decision: live.decision,
     reasons: [{ code: live.decision === "deny" ? "policy.denied" : "policy.requires_approval" }] }) });
   const operations = memoryOperations(), approvals = memoryApprovals({ now }), waitpoints = memoryWaitpoints();
   const gateway = createGateway({
@@ -617,6 +618,70 @@ async function withMinimum(approval = false) {
   }
   return { ...w, hold };
 }
+
+function agent(w: Awaited<ReturnType<typeof fixture>>) {
+  const { org, scope } = w.live.caller;
+  w.live.caller = { kind: "agent", sub: "agent:agt_bounded01", org: { ...org, role: "agent" }, scope, connection: { client: "cl_govern" } };
+}
+
+it("never asks to spend a mandate on a change that must wait for an Accounts approval", async () => {
+  const w = await withMinimum();
+  agent(w);
+  const change = { ...payload, mandate: "mnd_" + "a".repeat(26) };
+  const inline = await w.rpc({ ...base, previewChange: change }, "admetos_describe");
+  expect(inline.isError).toBe(true);
+  // An opaque commitment cannot expose the conflict until submission.
+  const check = await w.preview({ commitment: await mcpChangeCommitment(change, nonce) });
+  expect(check.requiresApproval).toEqual(two);
+  const result = await w.rpc({ ...base, ...change, privateNonce: nonce, ifChangeMatches: check.ifChangeMatches });
+  expect(result).toMatchObject({ isError: true, structuredContent: { error: { code: -32602 } } });
+  expect(w.calls.length + w.policy.requests.length + w.approvals.opened.length).toBe(0);
+  expect(w.permits.every(p => p.purpose === "list")).toBe(true);
+});
+
+it("rechecks approved work without asking for another mandate decision", async () => {
+  let charged = 0;
+  const w = await fixture({ approval: true, mandate: () => { charged++; return true; } });
+  agent(w);
+  const change = { ...payload, mandate: "mnd_" + "a".repeat(26) };
+  const preview = await w.preview(change);
+  const opening = await w.rpc({ ...base, ...change, ifChangeMatches: preview.ifChangeMatches });
+  const id = PendingApproval.parse(opening.structuredContent).approval!.id;
+  expect(w.policy.requests[0]?.context.mandate).toBe(change.mandate);
+  expect(w.approvals.vote(id, { principal: { kind: "person", id: "usr_another01", role: "admin" },
+    decision: "approve", at: new Date(w.live.now).toISOString() })).toBe("approved");
+  await w.rpc({ id, mode: "execute" }, "admetos_approval");
+  expect(w.policy.requests).toHaveLength(2);
+  expect(w.policy.requests[1]?.context.approval).toBe(id);
+  expect(w.policy.requests[1]?.context).not.toHaveProperty("mandate");
+  expect(w.calls).toHaveLength(1);
+  expect(charged).toBe(0);
+});
+
+it("requires fresh, non-cacheable evidence before a mandate lifts an irreversible change", async () => {
+  for (const variant of ["ok", "omitted", "reusable", "blocked"] as const) {
+    let charged = 0;
+    const w = await fixture({ mandate: () => { charged++; return true; } });
+    agent(w);
+    w.declared.irreversible = true;
+    if (variant === "blocked") w.live.decision = "deny";
+    const decide = w.policy.decide;
+    w.policy.decide = async (req, signal) => {
+      const reply = await decide(req, signal);
+      if (variant === "omitted") reply.reasons = [{ code: "policy.allowed" }];
+      if (variant === "reusable") reply.maxAgeSeconds = 1;
+      return reply;
+    };
+    const change = { ...payload, mandate: "mnd_" + "a".repeat(26) };
+    const result = await w.rpc({ ...base, ...change, ifChangeMatches: (await w.preview(change)).ifChangeMatches });
+    expect(w.policy.requests).toHaveLength(1);
+    expect(w.policy.requests[0]?.principal.id).toBe("agt_bounded01");
+    expect(charged).toBe(variant === "blocked" ? 0 : 1);
+    expect(w.calls, variant).toHaveLength(variant === "ok" ? 1 : 0);
+    if (variant !== "ok") expect(result.isError).toBe(true);
+    expect(w.approvals.opened).toHaveLength(0);
+  }
+});
 
 it("projects the minima on search, description and preview, including irreversible writes", async () => {
   const w = await withMinimum();

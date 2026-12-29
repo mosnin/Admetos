@@ -217,6 +217,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D852–D867](adr/0186-mcp-approval-checks.md) | How can the original host inspect a hold, verify the votes have stayed the same and resume once? | [Protocol](specs/mcp-gateway.md#private-approval-checks), [SDK](../packages/sdk/README.md#resume-a-private-hold) and [evidence](testing/mcp-evidence.md#private-approval-replies) |
 | [D868–D886](adr/0187-mcp-group-grants.md) | How can two or three approved reads share an issuer request and keep independent authority, accounting and replay limits? | [Protocol](specs/mcp-gateway.md#private-grouped-read-grants), [measurements](testing/mcp-evidence.md#private-grouped-read-grants) and [rollout](runbooks/mcp.md#rolling-out-private-grouped-read-grants) |
 | [D887–D905](adr/0188-mcp-policy-floor.md) | How does the gateway independently reject inconsistent decisions and preserve everyone’s veto? | [Minimum rules](specs/mcp-gateway.md#independent-policy-check), [proof and tests](testing/mcp-evidence.md#independent-policy-check) and [operator checks](runbooks/mcp.md#verify-the-policy-service) |
+| [D906–D919](adr/0189-mcp-mandate-evidence.md) | When can a mandate lift an approval requirement? | [gateway rules](specs/mcp-gateway.md#taint-labels-and-mandates) and [verification](testing/mcp-evidence.md#independent-policy-check) |
 
 ## Limits that affect a rollout
 

@@ -101,6 +101,16 @@ export const MANDATE_LIMITS = [
 ] as const;
 export type MandateLimit = (typeof MANDATE_LIMITS)[number];
 
+/** Disqualifications visible from the verified action alone. */
+export function mandateActionProblems(action: PolicyRequest["action"]): MandateLimit[] {
+  const out: MandateLimit[] = [];
+  if (action.areas.some(a => (CREDENTIAL_AREAS as readonly string[]).includes(a))) out.push("credential_area");
+  // No metered credit budget exists in the current policy version.
+  if (action.areas.includes("billing")) out.push("billing");
+  if (action.environment === "production" && action.effect !== "read") out.push("production");
+  return out;
+}
+
 /** What one covered call uses: one call, and the records and recipients its declared cardinality counts. */
 export function mandateCost(req: Pick<PolicyRequest, "action">): MandateUse {
   return { calls: 1, records: req.action.cardinality?.records ?? 0, recipients: req.action.cardinality?.recipients ?? 0, credits: 0 };
@@ -127,10 +137,7 @@ export function mandateProblems(
   else if (opts.agentVersion !== m.grantee.version) out.push("version_changed");
   if (action.app !== m.app) out.push("app");
   if (!m.tools.includes(action.tool)) out.push("tool");
-  if (action.areas.some((a) => (CREDENTIAL_AREAS as readonly string[]).includes(a))) out.push("credential_area");
-  // ADR 0031 decision 6 lets a mandate with `budget.credits` cover billing; credits are not metered yet (ADR 0040), so none does.
-  if (action.areas.includes("billing")) out.push("billing");
-  if (action.environment === "production" && action.effect !== "read") out.push("production");
+  out.push(...mandateActionProblems(action));
   const cost = mandateCost(req);
   const card = action.cardinality ?? {};
   if (m.budget.calls !== undefined && opts.used.calls + cost.calls > m.budget.calls) out.push("budget.calls");
