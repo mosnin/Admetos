@@ -25,7 +25,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "labelWatch" | "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),

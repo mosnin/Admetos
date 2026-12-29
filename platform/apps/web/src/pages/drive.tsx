@@ -31,6 +31,7 @@ import { ClosedWorkspace, WorkspaceMismatch, useFilesTab } from "./files/workspa
 import { SymbolIcon } from "./files/symbol";
 import { useIntake } from "./files/intake";
 import { useDrafts } from "./files/working-drafts";
+import { LabelChecks } from "./files/label-checks";
 import { useUploads } from "../components/file-transfers";
 import { Viewer } from "./files/viewer";
 import "./files/files.css";
@@ -258,6 +259,7 @@ function Files() {
     { label: "Switch workspace", onSelect: () => org.show("workspaces") },
     { label:"Devices and transfers",onSelect:()=>org.show("devices")},
     { label: "Private drafts", onSelect:drafts.show },
+    { label:"Label suggestions",onSelect:()=>org.show("labelWatch")},
     { label: "File recovery", onSelect:()=>commands.showRestore([]) },
     { label: "Keyboard shortcuts", onSelect: () => org.show("keys") },
     ...(org.manager
@@ -335,6 +337,7 @@ function Files() {
             )}
             {view === "shared" && <Inbox shared open={openIncoming} />}
             {overview&&!picker.choose&&drafts.notice}
+            {(org.profile.labelWatch||org.panel==="labelWatch")&&<LabelChecks key={org.profile.labelWatch?.id??"off"} openFile={openIncoming} notice={!!overview&&!picker.choose}/>}
             {inInbox ? (
               <Inbox open={openIncoming} storage={usage.data} />
             ) : !bare || org.ready ? (

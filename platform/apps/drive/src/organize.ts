@@ -34,7 +34,7 @@ async function profile(d: Drive, p: Person, value?: FilesSettings): Promise<File
       .bind(...own, JSON.stringify(value))
       .run();
   }
-  const [row, groups, options] = await Promise.all([
+  const [row, groups, options, labelWatch] = await Promise.all([
     d.db
       .prepare("SELECT settings FROM files_personal WHERE org_id=? AND user_id=?")
       .bind(...own)
@@ -50,9 +50,10 @@ async function profile(d: Drive, p: Person, value?: FilesSettings): Promise<File
       .prepare("SELECT id,name,choices FROM files_label WHERE org_id=? ORDER BY name")
       .bind(p.orgId)
       .all<{ id: string; name: string; choices: string }>(),
+    d.db.prepare("SELECT id,label_id label,suggested value FROM files_label_watch WHERE org_id=? AND user_id=?").bind(...own).first<{id:string;label:string;value:string}>(),
   ]);
   const settings = row ? (FilesSettings.safeParse({ ...defaults, ...JSON.parse(row.settings) }).data ?? defaults) : defaults;
-  return { settings, collections: groups.results, labels: options.results.map(parseLabel) };
+  return { ...(labelWatch?{labelWatch}:{}),settings, collections: groups.results, labels: options.results.map(parseLabel) };
 }
 
 export async function organize(d: Drive, p: Person, a: Organize): Promise<FilesReply> {

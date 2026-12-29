@@ -161,6 +161,9 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "libraryRoles":
     case "setLibraryRole":
       return handleLibraryRoles(d,p,request,context);
+    case "startLabelChecks":
+    case "stopLabelChecks":
+    case "checkLabels":
     case "suggestMoves":
     case "suggestLabels":
     case "reviewLabel":

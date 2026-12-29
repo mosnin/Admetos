@@ -79,6 +79,7 @@ import { isImage, isText, sniff } from "./sniff.js";
 import { PREVIEW_STAMP, type FullTextIndex, type SemanticIndex } from "./search.js";
 import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
+import {expireChecks} from "./label-checks.js";
 import { checkRelocation,enforce, enforceTree, permissions, restricted } from "./delivery.js";
 import { appMayFinish } from "./connections.js";
 import { budgetAlerts } from "./budgets.js";
@@ -4688,6 +4689,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   ]);
   const out = { aborted: 0, finished: 0, purged: 0, previews: 0 };
   await sweepHolds(d,pruneVersions);
+  await expireChecks(d);
   const expiredVersions=await d.db.prepare(`SELECT id,file_id,org_id,created_by_type FROM file_version
     WHERE retain_until<=? OR undo_until<=? LIMIT 24`).bind(now,now).all<{id:string;file_id:string;org_id:string;created_by_type:string}>();
   for(const v of expiredVersions.results){

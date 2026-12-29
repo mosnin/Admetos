@@ -2,6 +2,8 @@ import type { AssistCommand, AssistReplies, DriveFile, LabelIdea, MoveIdea } fro
 import { actorOf, auditStmt, canRead, canWrite, DriveError, planBulk, textOf, visibleItem, visiblePage, type Drive } from "./drive.js";
 import { restricted, permissions } from "./delivery.js";
 import type { Person } from "./guest.js";
+import { labelChecks } from "./label-checks.js";
+import { currentActor } from "./current.js";
 import { reviewMove } from "./move-review.js";
 import { isText } from "./sniff.js";
 
@@ -44,7 +46,8 @@ function match(file: DriveFile, folder: string, requested?: string) {
   const shared = topic.filter((t) => name.includes(t));
   if (shared.length && shared.length === topic.length && shared.some((s) => s.length >= 3 && !/^\d+$/.test(s)))
     return { score: 50 + Math.min(shared.length, 16), confidence: "high" as const, reason: "Folder name in file name" };
-  if (shared.length >= 2) return { score: 20 + Math.min(shared.length, 16), confidence: "medium" as const, reason: "Several words in common" };
+  if (shared.length >= 2)
+    return { score: 20 + Math.min(shared.length, 16), confidence: "medium" as const, reason: "Several words in common" };
   if (bucket(file).includes(normalize(folder))) return { score: 8, confidence: "medium" as const, reason: "File type matches folder" };
   return;
 }
@@ -87,7 +90,8 @@ async function moves(d: Drive, p: Person, a: Input<"suggestMoves">): Promise<Ass
       folders.set(key, candidates);
     }
     const limited = file.folderId
-      ? (await d.db.prepare("SELECT limited_id FROM folder WHERE id=?").bind(file.folderId).first<{ limited_id: string | null }>())?.limited_id
+      ? (await d.db.prepare("SELECT limited_id FROM folder WHERE id=?").bind(file.folderId).first<{ limited_id: string | null }>())
+          ?.limited_id
       : null;
     const options = candidates
       .filter((x) => x.limited_id === limited)
@@ -181,7 +185,11 @@ export function sensitiveMarker(value: string) {
       "Labeled financial details",
       true,
     ],
-    [/\b(?:medical record number|patient id|patient number|health plan id)[\s:#=-]{1,12}[A-Z0-9-]{4,30}\b/i, "Possible health record", false],
+    [
+      /\b(?:medical record number|patient id|patient number|health plan id)[\s:#=-]{1,12}[A-Z0-9-]{4,30}\b/i,
+      "Possible health record",
+      false,
+    ],
     [
       /\b(?:password|api[_ -]?key|access[_ -]?token|client[_ -]?secret)\s{0,12}[:=]\s{0,12}["']?(?!example|sample|placeholder|redacted|your[_-]|changeme|undefined|null)[a-z0-9_!./+=-]{10,}/i,
       "Possible credential",
@@ -275,18 +283,36 @@ async function labels(d: Drive, p: Person, a: Input<"suggestLabels">): Promise<A
 async function review(d: Drive, p: Person, a: Input<"reviewLabel">) {
   const at = d.now(),
     { choice } = a;
+  const current = await currentActor(d, p);
+  if (current?.kind !== "person") throw denied();
+  p = current;
+  if (
+    a.check &&
+    (choice.kind === "undo" ||
+      a.previous !== null ||
+      (a.check.feedback === "correct" && choice.kind !== "apply") ||
+      (a.check.feedback === "incorrect" && choice.kind !== "dismiss") ||
+      (await permissions(d, p, a.id)).denied.some((v) => v === "download" || v === "copy"))
+  )
+    throw stale();
   const item = await visibleItem(d, p, a.id);
   if (!item?.file || item.file.space.kind === "app" || !item.writable || item.file.versionId !== a.version) throw stale();
   const label = await definition(d, p, a.label);
   const guard = `EXISTS(SELECT 1 FROM file WHERE org_id=?1 AND id=?2 AND version_id=?3 AND trashed_at IS NULL AND scan='clean')
-  AND (SELECT value FROM file_assignment WHERE org_id=?1 AND target_id=?2 AND label_id=?4) IS ?5`;
-  const common = [p.orgId, a.id, a.version, a.label, a.previous, p.userId, at];
+  AND (SELECT value FROM file_assignment WHERE org_id=?1 AND target_id=?2 AND label_id=?4) IS ?5
+  AND (?8 IS NULL OR EXISTS(
+    SELECT 1 FROM files_label_check c JOIN files_label_watch w ON w.id=c.watch_id
+    WHERE c.watch_id=?8 AND c.file_id=?2 AND c.version_id=?3 AND c.review=1
+      AND c.received>=?7-2592000000 AND w.org_id=?1 AND w.user_id=?6 AND w.label_id=?4
+      ${a.check?.feedback === "correct" ? "AND w.suggested=?11" : ""}
+  ))`;
+  const common = [p.orgId, a.id, a.version, a.label, a.previous, p.userId, at, a.check?.watch ?? null];
   let write: D1PreparedStatement;
   if (choice.kind === "dismiss" || choice.kind === "appeal") {
     write = d.db
       .prepare(
         `INSERT INTO files_classification_review(org_id,file_id,version_id,label_id,reviewer,state,updated_at)
-   SELECT ?1,?2,?3,?4,?6,?8,?7 WHERE ${guard}
+   SELECT ?1,?2,?3,?4,?6,?9,?7 WHERE ${guard}
    ON CONFLICT(org_id,file_id,version_id,label_id,reviewer) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at
    WHERE state<>'appeal'`,
       )
@@ -296,8 +322,8 @@ async function review(d: Drive, p: Person, a: Input<"reviewLabel">) {
     if (choice.value !== null && !label.options.includes(choice.value)) throw stale();
     const safe =
       guard +
-      ` AND (?8=1 OR NOT EXISTS(SELECT 1 FROM files_data_rule WHERE org_id=?1 AND label=?4 AND mode='block'))
-    AND (?9 IS NULL OR EXISTS(SELECT 1 FROM file_assignment WHERE org_id=?1 AND target_id=?2 AND label_id=?4 AND updated_by=?6 AND updated_at=?9))`;
+      ` AND (?9=1 OR NOT EXISTS(SELECT 1 FROM files_data_rule WHERE org_id=?1 AND label=?4 AND mode='block'))
+    AND (?10 IS NULL OR EXISTS(SELECT 1 FROM file_assignment WHERE org_id=?1 AND target_id=?2 AND label_id=?4 AND updated_by=?6 AND updated_at=?10))`;
     const args = [...common, p.role === "member" ? 0 : 1, choice.kind === "undo" ? choice.at : null];
     write =
       choice.value === null
@@ -305,11 +331,21 @@ async function review(d: Drive, p: Person, a: Input<"reviewLabel">) {
         : d.db
             .prepare(
               `INSERT INTO file_assignment(org_id,target_id,label_id,value,updated_by,updated_at)
-   SELECT ?1,?2,?4,?10,?6,?7 WHERE ${safe}
+   SELECT ?1,?2,?4,?11,?6,?7 WHERE ${safe}
    ON CONFLICT(org_id,target_id,label_id) DO UPDATE SET value=excluded.value,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
             )
             .bind(...args, choice.value);
   }
+  // Record explicit feedback only after the guarded write and its audit
+  // succeed. Dismissals without feedback are excluded from both counts.
+  const feedback = a.check
+    ? [
+        d.db
+          .prepare(`UPDATE files_label_watch SET correct=correct+?,incorrect=incorrect+? WHERE id=? AND changes()=1`)
+          .bind(a.check.feedback === "correct" ? 1 : 0, a.check.feedback === "incorrect" ? 1 : 0, a.check.watch),
+        d.db.prepare("DELETE FROM files_label_check WHERE watch_id=? AND version_id=? AND changes()=1").bind(a.check.watch, a.version),
+      ]
+    : [];
   const [result] = await d.db.batch([
     write,
     auditStmt(
@@ -321,6 +357,7 @@ async function review(d: Drive, p: Person, a: Input<"reviewLabel">) {
       { label: a.label, version: a.version },
       { when: "changes()=1", args: [] },
     ),
+    ...feedback,
   ]);
   if (!result?.meta.changes) throw stale();
   return { at };
@@ -357,6 +394,10 @@ export async function handleAssist(d: Drive, p: Person, a: AssistCommand): Promi
   if (p.guest || !canRead(p) || !canWrite(p)) throw denied();
   if ("files" in a && new Set(a.files.map((t) => t.id)).size !== a.files.length) throw new DriveError("invalid", "Choose distinct files");
   switch (a.op) {
+    case "startLabelChecks":
+    case "stopLabelChecks":
+    case "checkLabels":
+      return labelChecks(d, p, a, labels);
     case "suggestMoves":
       return moves(d, p, a);
     case "suggestLabels":

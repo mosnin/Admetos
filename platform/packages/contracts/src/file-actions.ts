@@ -77,6 +77,7 @@ export interface FilesProfile {
   settings: FilesSettings;
   collections: { id: string; name: string; count: number }[];
   labels: FilesLabel[];
+  labelWatch?: {id:string;label:string;value:string};
 }
 export interface ItemMetadata {
   /** Current manager of a private tree, independent of who created the item. Workspace members only. */
