@@ -12,6 +12,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { as, origin, upload } from "./local-client.mjs";
+import { restoreDrill } from "./restore.mjs";
 import { stageLargeTransfer } from "./large.mjs";
 
 const platform = fileURLToPath(new URL("../../", import.meta.url));
@@ -79,8 +80,8 @@ const wrangler = ["--filter", "@admetos/drive", "exec", "wrangler"];
 const web = "../../e2e/files/web.toml",
   collab = "../../e2e/files/collab.toml",
   store = "../../e2e/files/store.toml";
-let worker;
-async function serve() {
+let worker, active = state;
+async function serve(directory=active) {
   await available();
   worker = start(
     "pnpm",
@@ -99,7 +100,7 @@ async function serve() {
       "--config",
       collab,
       "--persist-to",
-      state,
+      directory,
       "--log-level",
       "error",
       "--show-interactive-dev-session=false",
@@ -123,14 +124,25 @@ for (const event of ["SIGINT", "SIGTERM"]) {
 }
 try {
   await available();
-  await run("pnpm", "--filter", "@admetos/contracts", "build");
-  await run("pnpm", "--filter", "@admetos/sdk", "build");
-  await run("pnpm", "--filter", "@admetos/web", "build");
-  await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "--testTimeout=30000");
+  if (env.FILES_TEST_RESTORE !== "only") {
+    await run(process.execPath, "e2e/files/health.mjs");
+    await run("pnpm", "--filter", "@admetos/contracts", "build");
+    await run("pnpm", "--filter", "@admetos/sdk", "build");
+    await run("pnpm", "--filter", "@admetos/web", "build");
+    await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "test/files-settlement.test.ts", "--testTimeout=30000");
+  }
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "DB", "--local", "--config", store, "--persist-to", state);
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "COLLAB_DB", "--local", "--config", collab, "--persist-to", state);
   await serve();
   await run(process.execPath, "e2e/files/smoke.mjs");
+  active = await restoreDrill(state, () => stop(worker), serve);
+  if (env.FILES_TEST_RESTORE !== "only") await afterRecovery();
+} finally {
+  await Promise.all([...children].map(stop));
+  await rm(state, { recursive: true, force: true });
+}
+
+async function afterRecovery() {
   const large = env.FILES_TEST_LARGE;
   const verifyLargeTransfer = large === "1" || large === "max" ? await stageLargeTransfer(chrome, large === "max") : undefined;
 
@@ -212,7 +224,4 @@ try {
   env.FILES_HOST_BUILD = join(state, "files-host");
   await run("pnpm", "--filter", "@admetos/web", "build", "--mode", "files-test", "--outDir", env.FILES_HOST_BUILD);
   await run(process.execPath, "e2e/files/composer.mjs");
-} finally {
-  await Promise.all([...children].map(stop));
-  await rm(state, { recursive: true, force: true });
 }

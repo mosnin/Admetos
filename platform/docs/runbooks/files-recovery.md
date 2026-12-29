@@ -1,0 +1,56 @@
+# Checking and recovering Admetos Files
+
+Use this alongside the [Files release guide](files.md). Verify the intended Admetos workspace, Cloudflare account and environment with a second operator before working with paid data. Use a disposable workspace for the recovery drill. Keep the actual account separate.
+
+## Check a deployment
+
+Use the environment identifiers used by `files:config` and an operator shell with `CLOUDFLARE_ACCOUNT_ID` and a scoped `CLOUDFLARE_API_TOKEN`. The check reads Worker configurations and schedules, D1 metadata and query results, and R2 bucket settings. Use the narrowest available credentials and keep them out of shell history, screenshots and reports. It never lists objects or prints identifiers, raw API responses, file names or secret values.
+
+From `platform/` choose the matching command.
+
+```sh
+pnpm --filter @admetos/drive files:health --preview
+pnpm --filter @admetos/drive files:health --production
+```
+
+- Both environments check the intended D1 name and UUID, exact migration sequence, private R2 binding, disabled public access, empty custom domains, durable classes, Accounts directory, URL secret presence and five-minute schedule.
+- Production also checks the reverse service bindings from Web and Accounts, Web client and origin, Accounts database, Collab route, wallet and event secret names and mandatory scanner. Include all selected private inspection service names and the scan limit. Preview verifies the selected preview services. Include the same signed-off [location review](files-location.md) for a region-specific target.
+- A pass verifies the configuration visible to the account API. Verify secrets with the actual services. Test authenticated sign-in, service routes, file contents, user permissions, third-party grants and wallet decisions separately. Test direct unauthenticated requests against the private processor hosts and confirm they cannot process or return content.
+
+Add `--reconcile` to check the Files database. This runs read-only SQL through the D1 query endpoint. It scans version, usage, reservation and history tables. Allow for query cost and schedule the scan away from heavy traffic. A timeout or an incomplete response leaves the check unresolved.
+
+The output lists aggregate counts. One unique stored object should have one accounting owner, consistent bytes and one digest. Used bytes must match distinct objects and library totals. Open and completing transfers count as reservations alongside drafts. Library reservations cover uploads. The checker also flags missing current versions, quota conflicts, understated peaks, receipts attached to the wrong outcome, expired work older than 30 minutes, delayed events and older unsettled charges. The cleanup queue may be nonempty during normal activity. Repeat the check after a sweep and investigate any backlog that grows. It cannot inspect the actual R2 body, a missing unreferenced object, an external ledger or a backup.
+
+## Follow a charge
+
+For the test workspace, record the baseline quota and balance, the UTC date, current bytes, reservations and today's peak. Use an approved test ledger. Exercise the included limit and one billable peak under the workspace cap. A day uses the peak of unique stored bytes over the included amount. Versions and trash still count. Reservations reduce capacity without creating a charge. The amount rounds down to a millionth of a dollar each day.
+
+1. Let the day close and check **Storage → Storage costs → Daily history**. Expand the row or export the visible page. A pending estimate or refused payment is excluded from the confirmed total. Owners and administrators can inspect charges.
+2. Match the receipt to the wallet's entry, date, quantity and amount. Each UTC workspace day uses a stable key of the form `drive.storage:<workspace>:<UTC date>`. Preserve both the key and original body on retry. The service uses the earlier description for pre-migration days.
+3. Use the isolated integration test to interrupt replies after a debit. A lost response, mismatched receipt or authentication failure should stay pending. A retry must find one debit. A confirmed budget, per-action or balance refusal holds further uploads over the included amount. Reads, exports and cleanup remain available. Check that a later settled day clears the hold and earlier retries cannot override it.
+4. Stop any further paid rollout on an unresolved difference. Preserve relevant timestamps and opaque ledger references in the protected incident record. Do not manually mark charges paid, remove holds in SQL or retry with a different key. Check the publisher for the same event id before and after a lost reply.
+
+The scheduler bounds payment and publishing work, defers new calls after four minutes and lets existing calls finish. A claimed charge can be retried after its 15-minute lease expires. Cleanup, billing and publication run independently. Review failed jobs even if other jobs completed.
+
+## Recover a consistent copy
+
+A D1 bookmark alone cannot recover missing R2 objects. Know the approved backup region, retention, restore objectives and encryption-key owners. Keep an isolated, access-controlled copy of R2 data with checksums and matching database recovery points. Protect it with a separate recovery identity. Verify retention, erasure and hold policies on the backup itself.
+
+1. Quiesce uploads, edits, removals, background jobs and external writers. Capture a D1 bookmark or consistent export and a matching inventory of version bytes and pending transfers. Preserve the release version, schema, content lengths and SHA-256 digests. Protect the manifest separately. Record unfinished multipart uploads and pending deliveries. Flush live editing sessions and capture their state or recover from their last durable revisions.
+2. Restore into an isolated account or namespace with private buckets. Keep public links, logins, downstream delivery, paid jobs and scheduled deletion disabled. Preserve encryption and signature material through the secret manager. Do not import downtime credentials into a local fixture.
+3. Verify the database, migration order and aggregate balances. Compare every referenced object, digest, immutable version and unique byte count against the manifest. Rebuild derived indexes and previews from verified sources. Test a multi-version document, a deduplicated file, large ranges and a retained object. Check multipart handles against the provider. Restart incomplete uploads with the original file if the provider cannot recover the old handle.
+4. Compare current Accounts membership, installation revocations, held data, deletions and public-link revocations against the recovery point. Reapply subsequent restrictions and erasures before opening reads. Verify another user cannot read private data. Keep old session credentials and public links invalid when authority cannot be re-established.
+5. Reconcile charge keys and event ids with the real ledger and publisher **before** resuming delivery. Verify no restored deletion queue can remove a surviving object. Finish the [two-session checks](files.md#verify-the-actual-account), record elapsed recovery time and observed data loss, and document approval for the cutover. Keep a rollback copy until validation and retention requirements are met.
+
+## Repeat the local rehearsal
+
+```sh
+node e2e/files/health.mjs
+pnpm --filter @admetos/e2e exec vitest run test/files-settlement.test.ts
+pnpm --filter @admetos/web build
+FILES_TEST_RESTORE=only node e2e/files/run.mjs
+```
+
+Run after installing dependencies and building shared packages. The full [Files suite](../testing/files.md) includes these tests. The health test uses recorded response shapes and a real local SQLite schema. The settlement test runs the Accounts, Billing and Events handlers with a test wallet. No production credits are used.
+
+The rehearsal stops the local Workers, checksums their private D1 and R2 state, changes only the original synthetic account, rejects a damaged snapshot and starts a separate restored copy. It checks both revisions, a revoked share, a second session, pending parts and reservations, then tests last-copy removal. It proves the local recovery path. It cannot establish the availability or retention of a hosted backup.

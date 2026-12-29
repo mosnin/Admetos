@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "files:config": "node scripts/files-config.mjs",
+    "files:health": "node scripts/files-health.mjs",
     "files:inventory": "node scripts/files-config.mjs --inventory",
     "typecheck": "tsc -p .",
     "test": "vitest run"

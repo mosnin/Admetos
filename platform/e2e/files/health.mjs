@@ -1,0 +1,101 @@
+// Fixed, offline responses with the shape of the Cloudflare account API.
+// Validate the release gate without access to any network or real tenant.
+import { DatabaseSync } from "node:sqlite";
+import { readdirSync, readFileSync } from "node:fs";
+import assert from "node:assert/strict";
+import { verifyTarget, reconcile } from "../../apps/drive/scripts/files-health.mjs";
+
+const db = new DatabaseSync(":memory:");
+const dir = new URL("../../apps/drive/migrations/", import.meta.url);
+db.exec("CREATE TABLE d1_migrations(id INTEGER PRIMARY KEY,name TEXT NOT NULL)");
+for (const name of readdirSync(dir)
+  .filter((s) => s.endsWith(".sql"))
+  .sort()) {
+  db.exec(readFileSync(new URL(name, dir), "utf8"));
+  db.prepare("INSERT INTO d1_migrations(name) VALUES(?)").run(name);
+}
+const query = async (sql) => db.prepare(sql).all();
+const env = {
+  CLOUDFLARE_ACCOUNT_ID: "1".repeat(32),
+  CLOUDFLARE_API_TOKEN: "test-only",
+  FILES_D1_ID: "00000000-0000-4000-8000-000000000001",
+  ACCOUNTS_D1_ID: "00000000-0000-4000-8000-000000000002",
+  FILES_PREVIEW_D1_ID: "00000000-0000-4000-8000-000000000003",
+  FILES_SCANNER_SERVICE: "private-scanner",
+  FILES_WEB_CLIENT_ID: "web-account",
+};
+const service = (name, service, entrypoint) => ({ name, type: "service", service, entrypoint });
+const secret = (name) => ({ name, type: "secret_text" });
+const plain = (name, text) => ({ name, type: "plain_text", text });
+const database = (id) => ({ name: "DB", type: "d1", id });
+const home = service("DRIVE", "admetos-drive", "DriveStore");
+async function check(fault = "", stage = "production") {
+  const prod = stage === "production",
+    selected = prod ? env.FILES_D1_ID : env.FILES_PREVIEW_D1_ID;
+  const suffix = prod ? "" : "-preview",
+    store = "admetos-drive" + suffix;
+  const settings = {
+    [store]: [
+      database(fault === "id" ? env.ACCOUNTS_D1_ID : selected),
+      { name: "FILES", type: "r2_bucket", bucket_name: fault === "bucket" ? "another" : store },
+      { name: "RATE_LIMITER", type: "durable_object_namespace", class_name: "RateLimitCounter" },
+      { name: "LIVE_TEXT", type: "durable_object_namespace", class_name: "FilesTextRoom" },
+      secret("DRIVE_URL_SECRET"),
+      service("FILES_ACCOUNTS", "admetos-accounts" + suffix, "InstallationDirectory"),
+      ...(prod
+        ? [
+            service("FILES_SCANNER", "private-scanner"),
+            plain("FILES_REQUIRE_SCANNER", fault === "scanner" ? "0" : "1"),
+            plain("FILES_SCAN_LIMIT_MIB", "512"),
+            ...["DRIVE_CLIENT_ID", "DRIVE_CLIENT_SECRET", "EVENTS_URL", "BILLING_URL"].map(secret),
+          ]
+        : []),
+    ],
+    "admetos-web": [
+      home,
+      service("COLLAB", "admetos-collab", "CollabService"),
+      plain("APP_ORIGIN", "https://app.admetos.org"),
+      plain("CLIENT_ID", env.FILES_WEB_CLIENT_ID),
+      secret("CLIENT_SECRET"),
+      secret("SESSION_KEY"),
+    ],
+    "admetos-accounts": [fault === "routing" ? service("DRIVE", "admetos-drive-preview", "DriveStore") : home, database(env.ACCOUNTS_D1_ID)],
+  };
+  const read = async (path, options) => {
+    if (path === "/d1/database/" + selected + "/query") {
+      assert.equal(options.method, "POST");
+      const { sql } = JSON.parse(options.body);
+      assert.match(sql, /^(?:SELECT name FROM d1_migrations|WITH\n)/);
+      assert.doesNotMatch(sql, /\b(?:update|insert|delete|drop|pragma)\b/i);
+      const rows = await query(sql);
+      return [{ success: true, results: fault === "schema" ? rows.slice(1) : rows }];
+    }
+    assert.equal(options.method, "GET");
+    if (path.endsWith("/settings")) return { bindings: settings[path.split("/")[3]] };
+    if (path === "/workers/scripts/" + store + "/schedules") return { schedules: fault === "cron" ? [] : [{ cron: "*/5 * * * *" }] };
+    if (path === "/d1/database/" + selected) return { uuid: selected, name: store };
+    if (path === "/r2/buckets/" + store) return { name: store };
+    if (path === "/r2/buckets/" + store + "/domains/managed") return { enabled: fault === "public" };
+    if (path === "/r2/buckets/" + store + "/domains/custom") return { domains: fault === "domain" ? [{ enabled: true }] : [] };
+    throw Error("Unexpected URL");
+  };
+  const transport = async (url, options) => {
+    const prefix = "https://api.cloudflare.com/client/v4/accounts/" + env.CLOUDFLARE_ACCOUNT_ID;
+    assert.ok(url.startsWith(prefix + "/"));
+    assert.equal(options.redirect, "error");
+    if (fault === "access") return new Response("test-only", { status: 403 });
+    return Response.json({ success: true, result: await read(url.slice(prefix.length), options) });
+  };
+  return verifyTarget({ stage, env, deep: true, transport });
+}
+for (const stage of ["production", "preview"]) assert.deepEqual((await check("", stage)).issues, []);
+for (const fault of ["id", "bucket", "scanner", "cron", "routing", "schema", "public", "domain", "access"])
+  await assert.rejects(check(fault), (e) => !e.message.includes(env.CLOUDFLARE_API_TOKEN), fault);
+db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
+const issues = await reconcile(query);
+assert.deepEqual(issues.issues, ["usage_mismatches", "reservation_mismatches"]);
+assert.ok(!JSON.stringify(issues).includes("org_only"));
+db.close();
+console.log(
+  "Offline Cloudflare release checks rejected public access, wrong routes, wrong resources, migration drift, missing schedules and unreconciled totals",
+);
