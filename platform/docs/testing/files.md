@@ -37,6 +37,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | `e2e/files/offline.mjs`, `e2e/files/offline-batch.mjs`, `e2e/files/offline-office.mjs` | Encrypted tab copies, nested folder review, 43-file filtering and limits, interrupted downloads, permission changes, disconnected reads, queued Office and PDF edits, conflicts and sign-out. |
 | `e2e/files/health.mjs` | Offline Worker, D1 and R2 configuration checks with rejected resource, routing, privacy, access, migration and accounting faults. |
 | `e2e/test/files-settlement.test.ts`, `apps/drive/test/settlement.test.ts` | OAuth, test ledger, receipt checks, interrupted responses, workspace fairness, billing holds, ordered events and retry after a lost reply. |
+| `e2e/files/time-recovery.mjs` and `recovery-clock.mjs` | Selected restore, lock skip, undo after reload, protection for later edits and precise local instants in both one-hour and half-hour clock changes. |
 | `e2e/files/restore.mjs` | Isolated D1 and R2 restore with checksums, damaged-copy detection, consistency validation, revisions, revoked access, pending transfers and last-copy deletion. See the [recovery guide](../runbooks/files-recovery.md). |
 | `e2e/files/costs.mjs` | Account limits, admin-only daily history, sample charge details, CSV export, narrow displays, quota refusal and reservation release. |
 | `e2e/files/run.mjs` | Persistence through a full local runtime restart for an existing object and a pending upload. |

@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { inputCls } from "../../components/ui";
-import { formatGrantTime, localMinute, possibleTimes } from "./access-time";
+import { occurrence } from "./local-time";
+import { localMinute, possibleTimes } from "./access-time";
 
 export function useExpiry(initial: string | null = null) {
   const [date, setDate] = useState(initial ? localMinute(initial) : "");
@@ -65,9 +66,9 @@ export function ExpiryField({
             onChange={(e) => state.choose(e.currentTarget.value)}
           >
             <option value="">Choose a time</option>
-            {state.values.map((v) => (
+            {state.values.map((v, index) => (
               <option value={v} key={v}>
-                {formatGrantTime(v)}
+                {occurrence(v, index)}
               </option>
             ))}
           </select>

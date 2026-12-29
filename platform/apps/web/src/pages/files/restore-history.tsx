@@ -7,6 +7,7 @@ import { useShell } from "../../shell";
 import { failed } from "./actions";
 import { linkPath } from "./attachments";
 import { useOrganizer } from "./organization";
+import { wallClock, possibleInstants, preciseTime, occurrence } from "./local-time";
 import { displayBytes } from "./formats";
 import "./restore-history.css";
 
@@ -27,7 +28,10 @@ const actions: Record<FileOperation["op"], string> = {
   restore: "Restore from trash",
   rewind: "Restore versions",
 };
-const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 23);
+function earlier(hours: number) {
+  const instant = new Date(Date.now() - hours * 3600000).toISOString();
+  return { input: wallClock(instant), choice: instant, invalid: false };
+}
 type Mode = "time" | "actions";
 type Props = { files: string[]; close: () => void; refresh: () => void };
 export function RestoreHistory({ files, close, refresh }: Props) {
@@ -35,9 +39,17 @@ export function RestoreHistory({ files, close, refresh }: Props) {
     { viewer } = useShell(),
     org = useOrganizer();
   const [mode, change] = useState<Mode>("time");
-  const [when, setWhen] = useState(() => local(new Date(Date.now() - 86400000)));
+  const [when, setWhen] = useState(() => earlier(24));
+  const alternatives = possibleInstants(when.input);
+  const selected = alternatives.length === 1 ? alternatives[0] : alternatives.includes(when.choice) ? when.choice : undefined;
+  const timeError =
+    when.invalid || (when.input && !alternatives.length)
+      ? "Choose a valid local time. The clock may have skipped this time."
+      : selected && Date.parse(selected) > Date.now()
+        ? "Choose a time in the past."
+        : "";
   const [space, chooseSpace] = useState("workspace");
-  const [plan, preview] = useState<RecoveryPreview>();
+  const [plan, preview] = useState<RecoveryPreview & { asOf: string }>();
   const [chosen, select] = useState<string[]>([]);
   const [busy, block] = useState(false);
   const [progress, update] = useState<RecoveryProgress>();
@@ -71,8 +83,8 @@ export function RestoreHistory({ files, close, refresh }: Props) {
   };
   const inspect = async (more = false) => {
     if (busy) return;
-    const t = new Date(when).getTime();
-    if (!Number.isFinite(t) || t > Date.now()) {
+    const at = more ? plan?.asOf : selected;
+    if (!at || Date.parse(at) > Date.now()) {
       report("Choose an earlier date and time.");
       return;
     }
@@ -82,10 +94,10 @@ export function RestoreHistory({ files, close, refresh }: Props) {
     try {
       const data = await client.files({
         op: "previewRecovery",
-        at: new Date(t).toISOString(),
+        at,
         ...(files.length ? { files } : { space, ...(more ? { before: plan?.before } : {}) }),
       });
-      preview(data);
+      preview({ ...data, asOf: at });
       select(data.items.filter((row) => !row.issue).map((row) => row.id));
     } catch (err) {
       report(failed(err, "Preparing recovery"));
@@ -143,7 +155,6 @@ export function RestoreHistory({ files, close, refresh }: Props) {
   };
   const eligible = plan?.items.filter((x) => !x.issue) ?? [];
   const bytes = eligible.filter((x) => chosen.includes(x.id)).reduce((n, x) => n + (x.bytes ?? 0), 0);
-  const time = new Date(when);
   const pause = busy && !!progress && progress.done < progress.total;
   return (
     <Modal
@@ -181,7 +192,7 @@ export function RestoreHistory({ files, close, refresh }: Props) {
               </Button>
               {mode === "time" &&
                 (!plan ? (
-                  <Button variant="primary" disabled={busy || !when} onClick={() => inspect()}>
+                  <Button variant="primary" disabled={busy || !selected || !!timeError} onClick={() => inspect()}>
                     Preview restore
                   </Button>
                 ) : (
@@ -189,9 +200,17 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                     <Button onClick={reset} disabled={busy}>
                       Change time
                     </Button>
-                    <Button variant="primary" disabled={!chosen.length || !plan.plan || busy} onClick={() => run()}>
-                      Restore {chosen.length} {chosen.length === 1 ? "file" : "files"}
-                    </Button>
+                    {!!eligible.length && (
+                      <Button variant="primary" disabled={!chosen.length || !plan.plan || busy} onClick={() => run()}>
+                        {chosen.length ? (
+                          <>
+                            Restore {chosen.length} {chosen.length === 1 ? "file" : "files"}
+                          </>
+                        ) : (
+                          "Select files to restore"
+                        )}
+                      </Button>
+                    )}
                   </>
                 ))}
             </>
@@ -250,21 +269,63 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                 type="datetime-local"
                 aria-label="Restore as of"
                 step="0.001"
-                value={when}
-                onChange={(e) => setWhen(e.target.value)}
+                value={when.input}
+                required
+                aria-invalid={!!timeError}
+                aria-describedby={timeError ? "files-recovery-invalid" : alternatives.length > 1 ? "files-recovery-twice" : undefined}
+                onChange={({ currentTarget }) => {
+                  report("");
+                  setWhen({
+                    input: currentTarget.value,
+                    choice: "",
+                    invalid: currentTarget.validity.badInput || currentTarget.validity.stepMismatch,
+                  });
+                }}
                 disabled={busy}
               />
             </label>
+            {alternatives.length > 1 && (
+              <label>
+                <span id="files-recovery-twice">This time occurs twice. Choose which one to use.</span>
+                <select
+                  required
+                  aria-label="Restore time offset"
+                  value={selected ?? ""}
+                  disabled={busy}
+                  onChange={(e) => setWhen({ ...when, choice: e.currentTarget.value })}
+                >
+                  <option value="">Choose a time</option>
+                  {alternatives.map((iso, index) => (
+                    <option key={iso} value={iso}>
+                      {occurrence(iso, index)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {timeError && (
+              <p role="alert" id="files-recovery-invalid">
+                {timeError}
+              </p>
+            )}
             <div className="files-approval-actions">
               {[1, 24, 168].map((hours) => (
-                <Button size="sm" disabled={busy} key={hours} onClick={() => setWhen(local(new Date(Date.now() - hours * 3600000)))}>
-                  {hours === 1 ? "An hour ago" : hours === 24 ? "Yesterday" : "One week ago"}
+                <Button
+                  size="sm"
+                  disabled={busy}
+                  key={hours}
+                  onClick={() => {
+                    report("");
+                    setWhen(earlier(hours));
+                  }}
+                >
+                  {hours === 1 ? "An hour ago" : hours === 24 ? "24 hours ago" : "7 days ago"}
                 </Button>
               ))}
             </div>
             <p>
-              Files will check saved versions at or before this time. Locked files, active reviews and inaccessible versions are skipped. Deleted
-              files can be recovered in Trash.
+              Files will check saved versions at or before this time. Locked files, active reviews and inaccessible versions are skipped.
+              Deleted files can be recovered in Trash.
             </p>
           </>
         )}
@@ -272,9 +333,17 @@ export function RestoreHistory({ files, close, refresh }: Props) {
           <>
             <div className="files-rewind-summary">
               <b>
-                {chosen.length} selected · {displayBytes(bytes)}
+                {eligible.length ? (
+                  <>
+                    {chosen.length} selected · {displayBytes(bytes)}
+                  </>
+                ) : (
+                  "No versions to restore"
+                )}
               </b>
-              <p>As of {time.toLocaleString()} · No new storage required. Files reuses the saved bytes.</p>
+              <p>
+                As of <time dateTime={plan.asOf}>{preciseTime(plan.asOf)}</time> · No new storage required. Files reuses the saved bytes.
+              </p>
               <p>
                 Changes are saved as new versions. The previous versions stay available for undo for 30 days unless the file is permanently
                 deleted.
@@ -327,7 +396,7 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                             </a>
                           )}
                           <small>
-                            {stamp(row.when!)} · {displayBytes(row.bytes ?? 0)}
+                            <time dateTime={row.when!}>{preciseTime(row.when!)}</time> · {displayBytes(row.bytes ?? 0)}
                           </small>
                         </span>
                       )}
@@ -356,7 +425,9 @@ export function RestoreHistory({ files, close, refresh }: Props) {
               <p>
                 {action.applied} of {action.total} applied · {action.skipped} skipped
               </p>
-              <p>Files will check each item again. Anything another person edited, moved, locked or removed since then will be left alone.</p>
+              <p>
+                Files will check each item again. Anything another person edited, moved, locked or removed since then will be left alone.
+              </p>
             </div>
           ) : (
             <>
@@ -385,7 +456,11 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                           {stamp(row.at)} · {row.applied} of {row.total} applied · {row.skipped} skipped
                         </small>
                         <small>
-                          {row.state === "running" ? "In progress" : row.canUndo || row.undo ? "Undo until " + stamp(row.expires) : "Complete"}
+                          {row.state === "running"
+                            ? "In progress"
+                            : row.canUndo || row.undo
+                              ? "Undo until " + stamp(row.expires)
+                              : "Complete"}
                         </small>
                       </div>
                       {(row.state === "running" || row.canUndo || row.undo) && (

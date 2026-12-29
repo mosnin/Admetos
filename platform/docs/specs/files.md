@@ -109,6 +109,12 @@ To take a folder or a selection offline, choose **Make available offline** from 
 
 See [confidential files and recovery keys](files-encryption.md), [working without a connection](files-offline.md), [computer access and local Office checkout](files-sync.md) and [managed scanning](../runbooks/files-processors.md).
 
+### Restore several files to an earlier time
+
+Select files and choose **Organize → Restore by time**. To check an entire space, use **Files settings → File recovery**. Choose an earlier time in the device’s displayed time zone. Files rejects a skipped hour and asks which UTC offset you mean when a clock change repeats a time. The shortcuts use elapsed hours. The preview shows the chosen instant and the saved version times, including milliseconds.
+
+Review each proposed version and any skipped files, then select which ones to restore. Each restore saves a new version. Names, locations, permissions and locked files stay as they are. **Recent operations** shows progress and offers undo while eligible. If someone changes a restored file again, undo skips it. Use **Trash** for deleted files.
+
 ### Compare a local copy with a saved version
 
 Open **Details → Verify file** from the list or preview. For an earlier version, open that version first. Check the number before you start.
