@@ -5,7 +5,7 @@ description: Carry out a short approved set of product reads as a Govern agent. 
 
 # Read the approved records
 
-Use this skill when the authenticated server reports an agent read grant. The host owns the credential and any sensitive inputs. A workspace can require exact arguments for every read. The administrator’s access screen shows possible reads. Use only the smaller set confirmed for this run. Never ask the user to paste a token. Do not switch identity, workspace, app or provider to get around a denial.
+Use this skill when the authenticated server reports an agent read grant. The host owns the credential and any sensitive inputs. The workspace or a named agent’s rule can require exact arguments or a single ticket for each tool. The stricter rule applies. The administrator’s access screen shows possible reads. Use only the smaller set confirmed for this run. Never ask the user to paste a token. Do not switch identity, workspace, app or provider to get around a denial.
 
 If the server specifies one ticket per selected tool, plan each tool once. Looking up a tool spends nothing. A listed tool can already be spent. A timeout, lost response or product error can consume the ticket. Report uncertainty and stop. Never repeat the call or request a replacement grant automatically.
 

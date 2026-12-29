@@ -100,7 +100,8 @@ export function currentAccessPage(state: ConnectionLimits) {
   const reads = tools.filter(t => t.effect === "read").length;
   const explain = state.agentReads
     ? "General agent tokens are blocked. These reads may be selected for a future Govern task. Each task has its own list and expiry. " +
-      (state.agentReads === "fixed" ? "Govern must fix the exact arguments for every read." : "The workspace allows variable inputs.")
+      (state.agentReads === "once" ? "Govern must fix the inputs and allow only one ticket per tool in each run. A listed tool might already be spent." :
+        state.agentReads === "fixed" ? "Govern must fix the exact arguments for every read." : "The workspace allows variable inputs.")
     : state.kind === "agent"
     ? "This is the most an active agent could use. Its issued token and each app’s agent scopes also apply."
     : state.kind === "specialist" ? "Specialists also need a live dock session and a current refresh grant."

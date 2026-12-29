@@ -1,4 +1,4 @@
-import { mcpFixedReadBoundary, mcpGraphSelection, mcpSafetyRank, type McpBoundary, type McpClientRules } from "./mcp-access.js";
+import { mcpAgentRank, mcpFixedReadBoundary, mcpGraphSelection, mcpSafetyRank, type McpBoundary, type McpClientRules } from "./mcp-access.js";
 import { relaxesMcpApproval } from "./mcp-change-approval.js";
 import { relaxesMcpInputLimits } from "./mcp-input-limits.js";
 import { canonicalJson } from "./policy.js";
@@ -18,6 +18,7 @@ export function mcpParentSelection(kind: McpSelectionKind) {
 export function mcpBoundaryApplies(kind: McpSelectionKind, boundary: McpBoundary) {
   return (!mcpFixedReadBoundary(boundary) || kind === "key") &&
     (!boundary.clients || kind === "workspace") &&
+    (!boundary.agentReads || kind === "agent") &&
     (!boundary.requireSelection || mcpParentSelection(kind));
 }
 
@@ -56,8 +57,7 @@ const empty = (b: McpBoundary) => b.mode === "off" || b.safety === "paused" ||
 function compareClients(a: McpClientRules | undefined, b: McpClientRules | undefined, more: Set<McpSelectionReason>) {
   if (!a) return;
   if (!b) more.add("unknown");
-  // Agent access is nested. Blocked ⊂ inputs fixed ⊂ selected ⊂ general.
-  const agents = (c?: McpClientRules) => !c ? 3 : !c.agents ? 0 : c.agentReads === "fixed" ? 1 : c.agentReads ? 2 : 3;
+  const agents = (c?: McpClientRules) => c?.agents === false ? 0 : mcpAgentRank(c?.agentReads);
   if (agents(b) > agents(a)) more.add("agents");
   for (const key of ["keys", "specialists"] as const) {
     if (!a[key] && (!b || b[key])) more.add(key);
@@ -87,6 +87,7 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if ((a.requireChangeReview || a.changeApproval) && !b.requireChangeReview && !b.changeApproval) more.add("directChanges");
   if (relaxesMcpApproval(a.changeApproval, b.changeApproval)) more.add("fewerApprovers");
   if (relaxesMcpInputLimits(a.inputLimits, b.inputLimits)) more.add("changeInputs");
+  if (mcpAgentRank(b.agentReads) > mcpAgentRank(a.agentReads)) more.add("agents");
   if (parent && a.requireSelection && !b.requireSelection) more.add("enrollment");
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
@@ -132,17 +133,18 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   const parent = mcpParentSelection(kind);
   const limits = relationOf(parent, before, after);
   // A pause can hide unrelated edits. Compare the stored choices too.
-  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, ...a } = before;
-  const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, ...b } = after;
+  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, agentReads: oldReads, ...a } = before;
+  const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, agentReads: reads, ...b } = after;
   return {
     ...limits,
     ...(oldInputs || inputs ? { changeInputs: {
       mayExpand: relaxesMcpInputLimits(oldInputs, inputs), mayReduce: relaxesMcpInputLimits(inputs, oldInputs),
     } } : {}),
-    ...(previous || next || wasRequired || required || oldApproval || newApproval || oldInputs || inputs ? { underlying: {
+    ...(previous || next || wasRequired || required || oldApproval || newApproval || oldInputs || inputs || oldReads || reads ? { underlying: {
       identical: canonicalJson(a) === canonicalJson(b), ...relationOf(parent, a, b),
       relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous) || (!!wasRequired && !required) ||
-        relaxesMcpApproval(oldApproval, newApproval) || relaxesMcpInputLimits(oldInputs, inputs),
+        relaxesMcpApproval(oldApproval, newApproval) || relaxesMcpInputLimits(oldInputs, inputs) ||
+        mcpAgentRank(reads) > mcpAgentRank(oldReads),
     } } : {}),
   };
 }

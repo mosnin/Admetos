@@ -42,7 +42,10 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
     return boundary.mode !== "inherit" || boundary.safety || boundary.requireChangeReview || boundary.changeApproval || boundary.inputLimits || boundary.requireSelection || boundary.expiresAt !== undefined;
   });
   const clientRules = (target.kind === "workspace" ? selected : rows[0])?.boundary.clients;
-  const deniedClient = !!clientRules && !!option.via && !mcpClientAllowed(clientRules, option.via);
+  // The read-list editor can prepare a narrower selection for a
+  // restricted agent. No credential is presented or authorized here.
+  const deniedClient = !!clientRules && !!option.via &&
+    (option.via.kind === "agent" ? !clientRules.agents : !mcpClientAllowed(clientRules, option.via));
   const keyRequiresSelection = option.via?.kind === "key" && option.via.requiresSelection === true;
   const parentRequiresSelection = rows.some(r => r.boundary.requireSelection);
   // Show what can be selected, even when the connection starts blocked.
@@ -113,6 +116,7 @@ export function parseSelection(editor: PermissionEditor, data: URLSearchParams):
   return {
     ...timed, ...(required ? { requireSelection: true } : {}),
     ...(prior.safety ? { safety: prior.safety } : {}),
+    ...(prior.agentReads && { agentReads: prior.agentReads }),
     ...(prior.inputLimits && { inputLimits: prior.inputLimits }),
     ...(prior.changeApproval && { changeApproval: prior.changeApproval }),
     ...(prior.requireChangeReview && { requireChangeReview: true }),
@@ -189,9 +193,13 @@ function parseMode(editor: PermissionEditor, data: URLSearchParams): McpBoundary
 /** Diff only the visible catalog slice. Do not promise downstream access,
  * issue tokens, check private records or run any product or policy call. */
 export async function previewSelection(editor: PermissionEditor, boundary: McpBoundary, readList = false, scopes?: ScopeDraft) {
-  const projection = (b: McpBoundary) => editor.managesEnrollment
-    ? mcpAccess([ceiling(b)])
-    : mcpAccess(editor.parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], b, editor.option.via);
+  const projection = (b: McpBoundary) => {
+    if (editor.managesEnrollment) return mcpAccess([ceiling(b)]);
+    // This previews the stored tool choices independently of which
+    // credential the agent can present. Keep the rule on the saved row.
+    const saved = b.agentReads && editor.option.via?.kind === "agent" ? { ...b, agentReads: undefined } : b;
+    return mcpAccess(editor.parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], saved, editor.option.via);
+  };
   const prior = projection(editor.selected.boundary);
   const next = projection(boundary);
   const changes = await Promise.all(editor.apps.map(async app => {

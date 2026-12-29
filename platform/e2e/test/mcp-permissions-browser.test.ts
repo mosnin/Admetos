@@ -372,6 +372,18 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     await mobile.locator("#target").selectOption("agent:agt_00000025");
     await submit(mobile, "Review access", 200);
     expect(await mobile.locator("#target").inputValue()).toBe("agent:agt_00000025");
+    await Promise.all([mobile.waitForNavigation(), mobile.getByRole("link", { name: "Set agent credentials" }).click()]);
+    await fits(mobile);
+    await mobile.locator('input[name="agentReads"][value="once"]').check();
+    await submit(mobile, "Review agent credentials", 200);
+    expect(await mobile.getByText(/Combined credential rule after saving · Require one ticket per tool/).isVisible()).toBe(true);
+    await submit(mobile, "Apply limit", 200);
+    expect(await mobile.getByText("This agent · Require one ticket per tool").isVisible()).toBe(true);
+    await mobile.locator('input[name="agentReads"][value="inherit"]').check();
+    await submit(mobile, "Review agent credentials", 200);
+    await mobile.locator('input[name="resume"]').check();
+    await submit(mobile, "Apply limit", 200);
+    expect(await mobile.getByText("This agent · Follow the workspace rule").isVisible()).toBe(true);
     await mobile.goto(address);
     await mobile.locator("#target").selectOption("team:" + team);
     await submit(mobile, "Review access", 200);
@@ -508,6 +520,11 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await visible()).toEqual([]);
     expect(await mobile.getByLabel("OAuth sender proof").inputValue()).toBe("on");
     expect(await mobile.locator("#agents").inputValue()).toBe("fixed");
+    await mobile.locator("#agents").selectOption("once");
+    await submit(mobile, "Preview client rules", 200);
+    expect(await mobile.getByText(/Even a lost response can spend it/).isVisible()).toBe(true);
+    await submit(mobile, "Save client rules", 200);
+    expect(await mobile.locator("#agents").inputValue()).toBe("once");
     await mobile.locator("#agents").selectOption("selected");
     await mobile.getByLabel("OAuth sender proof").selectOption("off");
     await mobile.locator("#oauth").selectOption("approved");
@@ -536,7 +553,9 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await mobile.locator("#agents").inputValue()).toBe("selected");
     expect(await visible()).toEqual([]);
     expect(external).toEqual([]);
-    expect(origins).toEqual(Array(26).fill(ISSUER));
+    // Four posts for setting and relaxing a named requirement plus
+    // two for previewing and saving the workspace one-ticket setting.
+    expect(origins).toEqual(Array(32).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally {
     await engine.close();

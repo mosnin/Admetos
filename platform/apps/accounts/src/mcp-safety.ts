@@ -1,4 +1,4 @@
-import { canonicalJson, compareMcpBoundaries, McpBoundary, McpChangeApproval, McpSafety, mcpSafetyRank, relaxesMcpApproval } from "@admetos/contracts";
+import { canonicalJson, compareMcpBoundaries, McpAgentRequirement, mcpAgentRank, McpBoundary, McpChangeApproval, McpSafety, mcpSafetyRank, relaxesMcpApproval } from "@admetos/contracts";
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { fitsEditableBoundary, safetyBoundary, saveBoundary } from "./mcp-boundaries.js";
 import { permissionContext } from "./mcp-permissions.js";
@@ -43,21 +43,28 @@ function approvalRule(value: string) {
 
 export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secret: string) {
   const step = form.get("step");
-  const control = approvalFields.some(field => form.has(field)) ? "changeApproval" as const :
+  const control = form.has("agentReads") ? "agentReads" as const : approvalFields.some(field => form.has(field)) ? "changeApproval" as const :
     form.has("changeReview") ? "changeReview" as const : "safety" as const;
   const names = control === "changeApproval" ? approvalFields : [control];
   const entries = names.map(k => ({ key: k, value: form.get(k) ?? "" }));
   if (control === "changeApproval" && entries.some(entry => entry.value.length !== 1)) return;
   const value = entries.map(entry => entry.value).join("");
-  const room = control === "changeApproval" ? e.approvalRoom : control === "changeReview" ? e.reviewRoom : e.room;
+  const room = control === "changeApproval" || control === "agentReads" ? e.approvalRoom : control === "changeReview" ? e.reviewRoom : e.room;
   if (!room || !value || (step !== "review" && step !== "apply") ||
       form.get("org") !== e.org.slug || form.get("target") !== e.option.value ||
       form.get("revision") !== String(e.selected.revision)) return;
-  const { safety: previous, requireChangeReview: prior, changeApproval: oldApproval, ...selection } = e.selected.boundary;
+  const { safety: previous, requireChangeReview: prior, changeApproval: oldApproval, agentReads: oldReads, ...selection } = e.selected.boundary;
   let safety = previous;
   let requireChangeReview = prior;
   let changeApproval = oldApproval;
-  if (control === "changeApproval") {
+  let agentReads = oldReads;
+  if (control === "agentReads") {
+    if (e.option.target.kind !== "agent" || e.option.via?.kind !== "agent") return;
+    const next = McpAgentRequirement.safeParse(value);
+    if (!next.success && value !== "inherit") return;
+    agentReads = next.data;
+    if (oldReads === agentReads) return;
+  } else if (control === "changeApproval") {
     const next = approvalRule(value);
     if (next === undefined || canonicalJson(oldApproval ?? null) === canonicalJson(next)) return;
     changeApproval = next ?? undefined;
@@ -71,7 +78,7 @@ export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secre
     if (safety === previous) return;
   }
   const relax = mcpSafetyRank(safety) > mcpSafetyRank(previous) || (!!prior && !requireChangeReview) ||
-    relaxesMcpApproval(oldApproval, changeApproval);
+    relaxesMcpApproval(oldApproval, changeApproval) || mcpAgentRank(agentReads) > mcpAgentRank(oldReads);
   const required = ["org", "target", "revision", ...names, "step"];
   if (step === "apply") required.push("proof", "until", ...(relax ? ["resume"] : []));
   if (form.size !== required.length || !required.every(k => form.getAll(k).length === 1)) return;
@@ -79,7 +86,7 @@ export async function reviewSafety(e: SafetyEditor, form: URLSearchParams, secre
   const until = step === "review" ? now + reviewSeconds : Number(form.get("until"));
   if (!Number.isSafeInteger(until) || until <= now || until > now + reviewSeconds) return;
   const boundary = McpBoundary.parse({ ...selection, ...(safety && { safety }), ...(requireChangeReview && { requireChangeReview }),
-    ...(changeApproval && { changeApproval }) });
+    ...(changeApproval && { changeApproval }), ...(agentReads && { agentReads }) });
   // Do not publish a guessable digest of a small private selection. The
   // signature also binds the original bytes, identity and exact session.
   const proof = await makeSignature(canonicalJson([

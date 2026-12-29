@@ -1,3 +1,4 @@
+import { agentRequirements } from "./mcp-agent-labels.js";
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
 import { compareMcpBoundaries, type McpClientRules } from "@admetos/contracts";
 import { agentMode, clientSelection, type ClientAction, type ClientCard, type ClientChange, type ClientEditor } from "./mcp-clients.js";
@@ -8,13 +9,13 @@ import { button, callout, emptyState, panel, select, stateWord, view } from "./u
 const oauth = { all: "All registrations", approved: "Reviewed registrations only" };
 const toggles = { keys: "Access keys", specialists: "Admetos specialists" };
 const modes = {
-  on: "Allow general agent access", selected: "Require selected reads",
-  fixed: "Require exact read inputs", off: "Block agents",
+  on: "Allow general agent access", ...agentRequirements, off: "Block agents",
 };
 const effects = {
-  on: "General agent tokens can qualify for product and graph access again. Review each agent’s saved permissions.",
+  on: "General agent tokens can qualify for product and graph access again. A stricter rule for one agent still applies. Review each agent’s saved permissions.",
   selected: "Agents need a short-lived read list from Govern. General agent tokens lose product and graph access. Input values may vary unless Govern fixes them.",
   fixed: "Govern must specify every read and its exact arguments. General and list-only tokens lose access. Agents cannot use the graph.",
+  once: "Govern must fix the exact inputs and allow only one ticket per selected tool in each run. Even a lost response can spend it. Each new grant starts a new allowance. Agents cannot use the graph.",
   off: "All MCP agent tokens lose product and graph access, including active read grants.",
 };
 const kinds = Object.keys(toggles) as (keyof typeof toggles)[];

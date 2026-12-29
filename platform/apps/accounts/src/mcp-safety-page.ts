@@ -1,4 +1,5 @@
 import { MCP_SAFETY, type McpApprovalMinimum, type McpSafety } from "@admetos/contracts";
+import { agentChoice, agentChoices, agentRule } from "./mcp-agent-labels.js";
 import { approvalLabel } from "./mcp-approval-labels.js";
 import { comparisonNote } from "./mcp-receipt-page.js";
 import { approvalFields, type SafetyEditor, type SafetyReview } from "./mcp-safety.js";
@@ -39,9 +40,21 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   const fields = hidden("org", e.org.slug) + hidden("target", option.value) + hidden("revision", String(revision));
   const configured = boundary.mode === "inherit" ? "Inherit · applies to current and future eligible tools"
     : boundary.mode === "off" ? "Turned off" : boundary.apps.length + " selected apps · Graph " + (boundary.graph ? "on" : "off");
+  const workspace = e.selected.workspaceAgents;
+  const agent = option.target.kind === "agent";
+  const details = {
+    inherit: "Use the workspace credential rule. General agent access can include changes and graph tools.",
+    selected: "Require a short Govern read list. The arguments can vary.",
+    fixed: "Require the list and exact arguments. A tool can run more than once.",
+    once: "Require exact arguments and one ticket per selected tool in this grant. A lost response can spend a ticket. A new grant starts a new allowance.",
+  };
+  const rule = (local = boundary) => agentRule(workspace, local.agentReads);
   const current = panel({
     id: "current", label: "Current limit", note: "Revision " + revision,
     bodyHtml: `<div class="ui-pad"><h2>${safetyName(boundary.safety)}</h2>
+    ${agent ? `<p>Workspace credential rule · ${agentRule(workspace)}</p>
+      <p>This agent · ${agentChoice(boundary.agentReads)}</p>
+      <p>Combined credential rule · ${rule()}</p>` : ""}
     <p>Changes · ${reviewName(boundary.changeApproval ? true : boundary.requireChangeReview)}</p>
     ${boundary.inputLimits ? callout("Input limits also require a matching preview in affected apps. A safety edit keeps these limits.") : ""}
     <p>${approvalLabel(boundary.changeApproval)}${boundary.changeApproval ? ". Approval also requires a matching preview." : ""}</p>
@@ -84,8 +97,26 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
         <div class="ui-pad"><p>${approvalDetails}</p><p>${approvalCaution}</p>
           ${button("Review approval requirements")}</div></form>`,
   });
+  const credentials = !agent ? "" : panel({
+    id: "agent-credentials", label: "Agent credentials",
+    bodyHtml: !e.approvalRoom ? callout("Save a smaller selection to set an agent credential rule.", "warn") :
+      `<form method="post" action="/mcp-safety">${fields}${hidden("step", "review")}
+      <fieldset class="ui-sec"><legend class="ui-sec-h">Choose a rule for this agent</legend>
+      <p class="ui-pad">The stricter workspace or agent rule applies. Each read requirement blocks general tokens, changes and graph tools. Keep broader saved permissions under review.</p>
+      <ul class="ui-list">${(Object.keys(agentChoices) as (keyof typeof agentChoices)[]).map(value => {
+        const held = value === (boundary.agentReads ?? "inherit");
+        return `<li><label class="ui-choice"><input type="radio" name="agentReads" value="${value}"${held ? " disabled" : " required"}>
+          <span class="ui-row-main"><span class="ui-row-title">${agentChoices[value]}${held ? " · Current" : ""}</span>
+          <span class="ui-row-meta">${details[value]}</span></span></label></li>`;
+      }).join("")}</ul></fieldset><div class="ui-pad">${button("Review agent credentials")}</div></form>`,
+  });
   const route = review?.control === "changeReview";
-  const change = review && (review.control === "changeApproval"
+  const change = review && (review.control === "agentReads"
+    ? `<h2>${agentChoice(boundary.agentReads)} → ${agentChoice(review.boundary.agentReads)}</h2>
+      <p>Combined credential rule after saving · ${rule(review.boundary)}</p>
+      <p>${details[review.boundary.agentReads ?? "inherit"]}</p>
+      <p>The stricter rule applies. Check saved permissions before changing either rule. Existing tickets can finish.</p>`
+    : review.control === "changeApproval"
     ? `<h2>${approvalLabel(review.boundary.changeApproval)}</h2><p>Previously · ${approvalLabel(boundary.changeApproval)}</p>
        <p>${review.boundary.changeApproval ? approvalDetails : "Other requirements still apply. Removing this minimum can also restore direct actions and automatic undo."}</p>
        <p>${approvalCaution}</p><p>Safety limit stays at ${safetyName(boundary.safety)}.</p>`
@@ -108,6 +139,6 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
   return page(title, view({
     title, answer: e.org.name + " · " + option.label, stack: true,
     back: { href: "/mcp-permissions?" + query, label: "Review saved permissions" },
-    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || choose + changes + approvals),
+    bodyHtml: (error ? callout(esc(error), "bad") : saved ? notice("Safety limit saved.") : "") + current + (confirm || credentials + choose + changes + approvals),
   }), status, { layout: "console", localReview: true });
 }

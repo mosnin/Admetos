@@ -4,7 +4,7 @@ import {
   bindMcpAgentReads, formatMcpReadList, mcpAccess, mcpAgentReadClaims, mcpAgentReadDigest, mcpAgentReadIndex,
   mcpAgentReadPlan, mcpBinding, mcpDigest, mcpFixedReadInputs, mcpFixedReadProof, type McpBoundary,
   type McpProduct, type Scope, type ToolPolicyDeclaration, packMcpAgentReads, unpackMcpAgentReads,
-  McpClientRules, compareMcpBoundaries, mcpClientAllowed,
+  McpClientRules, compareMcpBoundaries, mcpClientAllowed, mcpBoundaryApplies, mcpAgentRequirement,
   AGENT_TOKEN_GRANT, MCP_PILOT_READ_SCOPES, MCP_MIXED_READ_SCOPES, isMcpReadScope,
 } from "../src/index.js";
 
@@ -279,3 +279,70 @@ it("reports and enforces the nested agent profiles while preserving each indepen
     console.log("MCP_AGENT_MODES " + JSON.stringify({ results: results.join(""), changes }));
   }
 }, 15_000);
+
+it("takes the stricter workspace or named-agent rule across every credential and ceiling", async () => {
+  const permits = ["once", "fixed", "selected", undefined] as const;
+  const agents = permits.map(agentReads => ({ ...MCP_INHERIT, ...(agentReads && { agentReads }) }));
+  const all = { keys: true, agents: true, specialists: true, oauth: "all" as const, approved: [] };
+  const rules = [{ ...all, agents: false }, ...permits.map(agentReads => ({ ...all, ...(agentReads && { agentReads }) }))]
+    .map(r => McpClientRules.parse(r));
+  const workspaces = rules.map(clients => ({ ...MCP_INHERIT, clients }));
+  const once = mcpAgentReadIndex((await bindMcpAgentReads(text, apps, inputs, true))!);
+  const runs = [once, mcpAgentReadIndex(grant), mcpAgentReadIndex((await bindMcpAgentReads(text, apps))!), undefined];
+  const transitions = [];
+  for (const [kind, choices] of [["workspace", workspaces], ["agent", agents]] as const) {
+    for (const [a, before] of choices.entries()) {
+      for (const [b, after] of choices.entries()) {
+        const c = compareMcpBoundaries(kind, before, after);
+        transitions.push(c.relation);
+        expect(c.mayExpand).toEqual(b > a ? ["agents"] : []);
+        expect(c.mayReduce).toEqual(b < a ? ["agents"] : []);
+        if (kind === "agent" && a !== b) {
+          const paused = compareMcpBoundaries(kind, { ...before, safety: "paused" }, { ...after, safety: "paused" });
+          expect(paused).toMatchObject({ underlying: { identical: true, relaxesSafety: b > a } });
+        }
+      }
+    }
+  }
+  const misplaced = agents[0]!;
+  for (const kind of ["workspace", "team", "person", "client", "key"] as const) {
+    expect(mcpBoundaryApplies(kind, misplaced)).toBe(false);
+    expect(() => compareMcpBoundaries(kind, MCP_INHERIT, misplaced)).toThrow();
+  }
+  for (const access of [mcpAccess([misplaced], MCP_INHERIT, agent, once), mcpAccess([], misplaced),
+    mcpAccess([], misplaced, { kind: "oauth" }), mcpAccess([], misplaced, { kind: "key" }),
+    mcpAccess([], misplaced, { kind: "specialist" })]) {
+    expect(access.candidates).toEqual([]);
+    expect(access.graph).toBe(false);
+    expect(await access.apply(report, [read], "agent")).toBeNull();
+  }
+  expect(McpClientRules.safeParse({ ...all, agents: false, agentReads: "once" }).success).toBe(false);
+  const observed: number[] = [];
+  for (const [w, clients] of rules.entries()) {
+    for (const [a, requirement] of permits.entries()) {
+      if (w) expect(mcpAgentRequirement(clients.agentReads, requirement)).toBe(permits[Math.min(w - 1, a)]);
+      for (const [k, run] of runs.entries()) {
+        for (let bits = 0; bits < 256; bits++) {
+          const bit = (i: number) => !!(bits & 2 ** i);
+          const parent: McpBoundary = {
+            version: 1, mode: "inherit", clients, ...(bit(0) && { requireSelection: true }),
+            ...(bit(1) && { expiresAt: 1 }), ...(bit(2) && { safety: "paused" }),
+          };
+          const saved = bit(3) ? custom(bit(4) ? ["z"] : ["b"], bit(5) ? grant.digest : bind) : MCP_INHERIT;
+          const chosen = bit(6) ? { version: 1, mode: "off" } as const : saved;
+          const selection: McpBoundary = { ...chosen, ...(requirement && { agentReads: requirement }) };
+          const access = mcpAccess([parent], selection, agent, run);
+          const actual = await access.apply(report, bit(7) ? [] : [read], "agent");
+          const active = w > k && a >= k && (!bit(0) || bit(3)) && !bit(1) && !bit(2) && !bit(6);
+          const mayRead = active && !bit(7) && (!bit(3) || (!bit(4) && !bit(5)));
+          const value = Number(actual?.tools.some(t => t.name === "b") ?? false) + Number(access.graph) * 2;
+          if (value !== +mayRead + Number(active && !run) * 2) throw Error("Agent ceiling " + [w, a, k, bits].join("/"));
+          observed.push(value);
+        }
+      }
+    }
+  }
+  if (process.env.MCP_AGENT_READ_GRID === "1") {
+    console.log("MCP_AGENT_REQUIREMENTS " + JSON.stringify({ observed: observed.join(""), transitions }));
+  }
+}, 35_000);

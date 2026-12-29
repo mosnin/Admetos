@@ -1,5 +1,5 @@
 import { auditApproval } from "./mcp-approval-labels.js";
-import { MCP_FIXED_INPUT_TOOLS, MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, AgentId, MCP_FIXED_INPUT_TOOLS, MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
@@ -1360,6 +1360,7 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   if (e.action === "mcp_clients.changed") {
     if (d.dpop === 1) parts.push("DPoP required for OAuth");
     if (d.dpop === 0) parts.push("DPoP optional for OAuth");
+    if (d.agentReads === "once") parts.push("Agents require one ticket per tool");
     if (d.agentReads === "fixed") parts.push("Agents require exact read inputs");
     if (d.agentReads === "selected") parts.push("Agents require selected reads");
     if (d.agentReads === "off") parts.push("Agents blocked");
@@ -1370,6 +1371,11 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   }
   const mode = (s: unknown) => s === "inherit" ? "Inherit" : s === "off" ? "Off" : s === "custom" ? "Selected tools" : "";
   if (mode(d.mode)) parts.push((mode(d.previous) ? mode(d.previous) + " → " : "") + mode(d.mode));
+  if (d.agentReads || d.previousAgentReads) {
+    const rule = (s: unknown) => s === "once" ? "One ticket per tool" : s === "fixed" ? "Exact inputs"
+      : s === "selected" ? "Selected reads" : s === undefined ? "Workspace rule" : "Unknown";
+    parts.push("Agent credentials · " + rule(d.previousAgentReads) + " → " + rule(d.agentReads));
+  }
   if (d.safety || d.previousSafety) {
     const safety = (s: unknown) => s === "paused" ? "Paused" : s === "reads" ? "Product reads only"
       : s === "basic" ? "Basic reads only" : s === undefined ? "Saved permissions" : "Unknown limit";
@@ -1407,7 +1413,19 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
   // People by name; someone no longer in the workspace has no name here. Internal ids are never shown.
   const who = (id: string | null) => (id ? esc(opts.names.get(id) ?? "Former member") : "");
   const internal = /^(mem|org|inv|usr|aud|mak)_/;
-  const by = (e: AuditEntry) => (e.actorType === "anonymous" ? "Unknown" : e.actorType === "operator" ? "Operator" : e.actorType === "system" ? "Admetos" : who(e.actorId));
+  // Match the short identifier used by the agent picker. Only people
+  // are resolved against the current workspace membership directory.
+  const agent = (id: string | null) => id && AgentId.safeParse(id).success ? "Agent · " + esc(id.slice(-6)) : "Agent";
+  const by = (e: AuditEntry) => {
+    switch (e.actorType) {
+      case "user": return who(e.actorId);
+      case "agent": return agent(e.actorId);
+      case "app": return e.actorId === AGENT_AUTHORITY_APP ? "Govern" : "App";
+      case "operator": return "Operator";
+      case "system": return "Admetos";
+      default: return "Unknown";
+    }
+  };
   const shown = opts.kind ? opts.entries.filter((e) => kindOf(e.action) === opts.kind) : opts.entries;
   const days = new Map<string, AuditEntry[]>();
   for (const e of shown) {
@@ -1422,7 +1440,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
         rowsHtml: es
           .map((e) => {
             const setting = e.action.startsWith("mcp_consent.") || e.action === "mcp_permissions.changed" || e.action === "mcp_clients.changed" || e.action === "mcp_receipt.exported";
-            const about = setting ? ({
+            const about = e.action === "agent.mcp_reads" ? "· " + agent(e.target) : setting ? ({
               workspace: "· Workspace", team: "· Team", person: "· Personal", agent: "· Agent", key: "· Access key", client: "· AI connection",
             } as Record<string, string>)[e.target ?? ""] ?? "" :
               e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";

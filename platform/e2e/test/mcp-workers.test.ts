@@ -297,6 +297,12 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
       fetch: (url, options) => stack.send("accounts", String(url), options),
     })).access_token;
+    const onePass = await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: acme.id, agent,
+      readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
+      readInputs: '{"drive_list_files":{},"drive_search_files":{"query":"sample"}}', oncePerTool: true,
+      fetch: (url, options) => stack.send("accounts", String(url), options),
+    });
     let policyRevision = 0;
     const agentPolicy = async (agents: string) => {
       const fields = new URLSearchParams({
@@ -312,21 +318,37 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       expect(await stack.submit(acme.owner.browser, "/mcp-clients", fields)).toContain("Workspace client rules saved.");
     };
     const offered = async (token: string) => (await list(token)).includes("drive_list_files");
-    // Keep the three already-issued credentials across every transition.
-    const qualify = () => Promise.all([offered(machine), offered(variable), offered(run)]);
+    // Keep all four issued credentials across every transition.
+    const qualify = () => Promise.all([machine, variable, run, onePass.access_token].map(offered));
     await agentPolicy("selected");
-    expect(await qualify()).toEqual([false, true, true]);
+    expect(await qualify()).toEqual([false, true, true, true]);
     await agentPolicy("fixed");
-    expect(await qualify()).toEqual([false, false, true]);
+    expect(await qualify()).toEqual([false, false, true, true]);
     expect(await runPair()).toMatchObject({ status: "returned", complete: true });
+    await agentPolicy("once");
+    expect(await qualify()).toEqual([false, false, false, true]);
     await agentPolicy("off");
-    expect(await qualify()).toEqual([false, false, false]);
+    expect(await qualify()).toEqual([false, false, false, false]);
     expect((await runPair()).complete).toBe(false);
     await agentPolicy("on");
-    expect(await qualify()).toEqual([true, true, true]);
+    expect(await qualify()).toEqual([true, true, true, true]);
+    // Restrict one identity without changing either credential of the
+    // other. Both the policy revision and the live grant must be checked.
+    for (const [rev, setting] of ["once", "inherit"].entries()) {
+      const proposed = await stack.submit(acme.owner.browser, "/mcp-safety", new URLSearchParams({
+        org: "acme", target: "agent:" + job.id, revision: String(rev), step: "review", agentReads: setting,
+      }));
+      expect(proposed).toContain("Combined credential rule after saving");
+      const confirm = new URLSearchParams([...proposed.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g)]
+        .map(m => [m[1]!, m[2]!]));
+      if (rev) confirm.set("resume", "yes");
+      expect(await stack.submit(acme.owner.browser, "/mcp-safety", confirm)).toContain("Safety limit saved");
+      expect(await qualify()).toEqual([true, !!rev, !!rev, true]);
+      expect((await runPair()).complete).toBe(!!rev);
+    }
     const policyEvents = await accounts.prepare(`select json_extract(detail,'$.agentReads') as mode
       from auditLog where action='mcp_clients.changed' and organizationId=? order by seq`).bind(acme.id).all();
-    expect(policyEvents.results.map(row => row.mode)).toEqual(["selected", "fixed", "off", "general"]);
+    expect(policyEvents.results.map(row => row.mode)).toEqual(["selected", "fixed", "once", "off", "general"]);
     await accounts.prepare("update agentPrincipal set status='revoked' where agentId=?").bind(job.id).run();
     await expect(runPair()).rejects.toThrow();
     const readTogether = () => primary.readGroup({
@@ -619,10 +641,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    // Eight personal requests plus four agent calls. Two succeeded, one
-    // was blocked by workspace policy and the last followed revocation.
+    // Eight personal requests and six agent calls. Three agent groups
+    // succeeded. The other three hit the workspace rule, named rule or revocation.
     expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({
-      requests: 12, toolErrors: 6, principals: { person: 8, agent: 4 },
+      requests: 14, toolErrors: 7, principals: { person: 8, agent: 6 },
     });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
@@ -713,12 +735,6 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect(await spent()).toBe(41);
     // Each isolate attempts the same two once-per-tool agent reads. The
     // Accounts mask and the two distinct product tickets must agree.
-    const onePass = await mintAgentReadToken({
-      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: acme.id, agent,
-      readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
-      readInputs: '{"drive_list_files":{},"drive_search_files":{"query":"sample"}}', oncePerTool: true,
-      fetch: (url, options) => stack.send("accounts", String(url), options),
-    });
     const spendAuth = () => ({ token: onePass.access_token, signal: AbortSignal.timeout(15_000) });
     const checked = await primary.prepareReads({ ...spendAuth(), names: agentPair.map(r => r.name) });
     expect(checked.complete).toBe(true);

@@ -32,6 +32,34 @@ const ClientPin = z.strictObject({
   binding: z.string().regex(/^sha256:[a-f0-9]{64}$/),
 });
 
+/** Requirements form a chain. Smaller ranks admit fewer credentials.
+ * Undefined keeps general agent access subject to all other limits. */
+export const McpAgentRequirement = z.enum(["once", "fixed", "selected"]);
+export type McpAgentRequirement = z.infer<typeof McpAgentRequirement>;
+export function mcpAgentRank(requirement?: McpAgentRequirement) {
+  switch (requirement) {
+    case "once": return 1;
+    case "fixed": return 2;
+    case "selected": return 3;
+    case undefined: return 4;
+    default: throw new TypeError("Invalid agent requirement");
+  }
+}
+
+export function mcpAgentRequirement(workspace?: McpAgentRequirement, agent?: McpAgentRequirement) {
+  return mcpAgentRank(workspace) < mcpAgentRank(agent) ? workspace : agent;
+}
+
+function admitsAgent(requirement?: McpAgentRequirement, run?: McpAgentReadIndex) {
+  switch (requirement) {
+    case undefined: return true;
+    case "selected": return !!run;
+    case "fixed": return !!run?.inputs;
+    case "once": return !!run?.inputs && run.oncePerTool === true;
+    default: return false;
+  }
+}
+
 /** A workspace may separately restrict how callers connect. A reviewed
  * OAuth registration is the issuer row id and the exact callback review.
  * Keep URL strings, display names and identities out of the stored pins. */
@@ -42,9 +70,8 @@ export const McpClientRules = z.strictObject({
   keys: z.boolean(),
   specialists: z.boolean(),
   agents: z.boolean(),
-  /** An extra restriction on MCP agents. Neither option applies to
-   * specialists acting through a person's connection. */
-  agentReads: z.enum(["selected", "fixed"]).optional(),
+  /** These restrictions apply only to independent agents. */
+  agentReads: McpAgentRequirement.optional(),
 }).refine(r => r.agents || !r.agentReads);
 export type McpClientRules = z.infer<typeof McpClientRules>;
 export type McpConnection =
@@ -54,8 +81,7 @@ export type McpConnection =
 
 export function mcpClientAllowed(rules: McpClientRules, connection?: McpConnection, run?: McpAgentReadIndex) {
   switch (connection?.kind) {
-    case "agent": return rules.agents && (!rules.agentReads ||
-      (!!run && (rules.agentReads === "selected" || (rules.agentReads === "fixed" && !!run.inputs))));
+    case "agent": return rules.agents && admitsAgent(rules.agentReads, run);
     case "specialist": return rules.specialists;
     case "key": return rules.keys;
     case "oauth": {
@@ -85,6 +111,8 @@ const rule = {
   version: z.literal(1), safety: McpSafety.optional(), requireChangeReview: z.literal(true).optional(),
   changeApproval: McpChangeApproval.optional(),
   inputLimits: McpInputLimits.optional(),
+  // A named agent can require a more restrictive credential than its workspace.
+  agentReads: McpAgentRequirement.optional(),
   requireSelection: z.literal(true).optional(), clients: McpClientRules.optional(),
 };
 // Exclusive Unix second. Only a deliberate edit can reinstate an
@@ -114,7 +142,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
-    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval && !b.inputLimits &&
+    .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.agentReads && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval && !b.inputLimits &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
       b.apps.every(app => app.scopes.every(isMcpReadScope)))),
@@ -301,6 +329,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const fixedReads = connection !== undefined && mcpFixedReadBoundary(connection);
   const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
   const off = safety === "paused" || invalidLimit || (!!run && (!connection || via?.kind !== "agent")) ||
+    parents.some(b => b.agentReads !== undefined) ||
+    (connection?.agentReads !== undefined && (via?.kind !== "agent" || !admitsAgent(connection.agentReads, run))) ||
     boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
     (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via, run))) ||
     (required && connection?.mode !== "custom");

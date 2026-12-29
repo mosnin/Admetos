@@ -1,6 +1,6 @@
 import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql, type RawBuilder } from "kysely";
-import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpAgentReadIndex, type McpAgentReadGrant, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, McpClientRules, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpAgentReadIndex, type McpAgentReadGrant, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { AGENT_STATUS } from "./agent-authority.js";
 import type { Sql } from "./limits.js";
@@ -66,7 +66,7 @@ interface SafetyViewer { choice: string; sessionId: string }
 interface SafetyChange extends SafetyViewer {
   clientCheck?: RawBuilder<unknown>;
   inputEdit?: { app: string; check?: RawBuilder<unknown> };
-  control: "safety" | "changeReview" | "changeApproval" | "inputLimits" | "clients"; until: number; witness: string; source: string | null;
+  control: "safety" | "changeReview" | "changeApproval" | "inputLimits" | "clients" | "agentReads"; until: number; witness: string; source: string | null;
 }
 
 // Compare the actor's live session, membership epoch and role again in
@@ -80,13 +80,19 @@ function safetyWitness(org: string, actor: string, target: BoundaryTarget, view:
       join "oauthConsent" a on a.id = ${view.choice.slice("client:".length)} and a."userId" = m."userId"
         and a."clientId" = c."clientId" and a."referenceId" = m."organizationId"
       join "oauthClientResource" r on r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}`}` : sql``;
-  const extra = !client ? sql`` : specialist ? sql`,c.id,c."mcpRevision"` :
+  const agent = target.kind === "agent" ? sql`join "agentPrincipal" p
+      on p."organizationId"=m."organizationId" and p."agentId"=${target.agentId} and p.status=${AGENT_STATUS.active}
+    left join "mcpBoundary" aw on aw."organizationId"=m."organizationId" and aw.selector=${selector({ kind: "workspace" })}` : sql``;
+  // A rename, change of identity or workspace policy invalidates an
+  // agent preview. Include these in the witness rechecked by the write.
+  const extra = target.kind === "agent" ? sql`,p.id,p.name,p."appId",p."updatedAt",aw.revision`
+    : !client ? sql`` : specialist ? sql`,c.id,c."mcpRevision"` :
     sql`,c.id,c."mcpRevision",a.id,a."mcpRevision"`;
   return sql`(select json_array(m.id,m.role,v.version,o.slug ${extra})
     from "mcpApprovalMember" m join "mcpSafetySession" s on s."userId"=m."userId"
     join "organization" o on o.id = m."organizationId"
     left join "membershipVersion" v on v."userId" = m."userId" and v."organizationId" = m."organizationId"
-    ${registration}
+    ${registration} ${agent}
     where s.id = ${view.sessionId} and m.eligible=1 and m."userId" = ${actor} and m."organizationId" = ${org}
     group by m."organizationId" having count(*) = 1)`;
 }
@@ -96,8 +102,11 @@ function safetyWitness(org: string, actor: string, target: BoundaryTarget, view:
 export async function safetyBoundary(db: Sql, orgId: string, actor: string, target: BoundaryTarget, view: SafetyViewer) {
   if ("userId" in target && actor !== target.userId) return;
   const id = selector(target);
-  type Current = { witness: string | null; digest: string | null; selector: string | null; revision: number | null; boundary: string | null };
+  type Current = { workspaceClients?: string | null; witness: string | null; digest: string | null; selector: string | null; revision: number | null; boundary: string | null };
+  const agent = target.kind === "agent";
   const { rows } = await sql<Current>`select w.witness,b.selector,b.revision,b.boundary,
+      ${agent ? sql`(select json_quote(json_extract(aw.boundary,'$.clients')) from "mcpBoundary" aw
+        where aw."organizationId"=${orgId} and aw.selector=${selector({ kind: "workspace" })}) as "workspaceClients",` : sql``}
       case when json_extract(b.receipt,'$.revision') = b.revision then json_extract(b.receipt,'$.digest') end as digest
     from (select ${safetyWitness(orgId, actor, target, view)} as witness) w
     left join "mcpBoundary" b on b."organizationId" = ${orgId} and b.selector = ${id}
@@ -105,11 +114,15 @@ export async function safetyBoundary(db: Sql, orgId: string, actor: string, targ
   const row = rows[0];
   if (rows.length !== 1 || !row?.witness) return;
   const { witness, revision, boundary: source } = row;
-  if (source === null && row.selector === null && revision === null) return { revision: 0, boundary: MCP_INHERIT, witness, source };
+  const policy = row.workspaceClients && row.workspaceClients !== "null"
+    ? McpClientRules.safeParse(JSON.parse(row.workspaceClients)) : undefined;
+  const workspaceAgents = !agent ? undefined : !policy ? "general" as const : !policy.success ? "unknown" as const
+    : !policy.data.agents ? "off" as const : policy.data.agentReads ?? "general" as const;
+  if (source === null && row.selector === null && revision === null) return { revision: 0, boundary: MCP_INHERIT, witness, source, workspaceAgents };
   if (row.selector !== id || !source || !revision || !Number.isSafeInteger(revision) || revision < 1) return;
   const boundary = McpBoundary.parse(JSON.parse(source));
   if (!mcpBoundaryApplies(target.kind, boundary) || mcpFixedReadBoundary(boundary)) return;
-  return { revision, boundary, witness, source, ...(row.digest && { digest: row.digest }) };
+  return { revision, boundary, witness, source, workspaceAgents, ...(row.digest && { digest: row.digest }) };
 }
 
 /** A failed read, unknown version or malformed entry aborts authorization.
@@ -142,6 +155,7 @@ function decodeSelections(targets: BoundaryTarget[], ids: string[], rows: Row[],
   }
   return ids.map((id, index) => {
     const row = found.get(id) ?? { revision: 0, boundary: MCP_INHERIT };
+    if (row.boundary.agentReads && targets[index]!.kind !== "agent") throw new Error("Misplaced MCP agent requirement");
     if (row.boundary.clients && targets[index]!.kind !== "workspace") throw new Error("Misplaced MCP client rules");
     if (mcpFixedReadBoundary(row.boundary) && targets[index]!.kind !== "key") {
       throw new Error("Misplaced MCP read limit");
@@ -309,6 +323,7 @@ export function fitsEditableBoundary(target: BoundaryTarget, boundary: McpBounda
   // An off-page app must never be removed silently to make a pause fit.
   const largest = { people: 5, admins: 5 };
   const withRoom = JSON.stringify({ ...boundary, safety: "paused", ...(reserve !== "pause" && { requireChangeReview: true }),
+    ...(target.kind === "agent" && reserve === "all" && { agentReads: "selected" }),
     ...(reserve === "all" && { changeApproval: { changes: largest, irreversible: largest } }) });
   return fitsBoundary(target, withRoom);
 }
@@ -362,7 +377,7 @@ export async function firstReadCeiling(org: string, user: string, client: string
   const marker = JSON.parse(row.initialReceipt);
   if (marker.revision !== 1 || typeof marker.nonce !== "string" || typeof marker.digest !== "string" ||
       boundary.mode !== "custom" || boundary.graph || !boundary.expiresAt || !boundary.apps.length ||
-      boundary.requireSelection || boundary.clients || mcpFixedReadBoundary(boundary)) throw invalid();
+      boundary.requireSelection || boundary.clients || boundary.agentReads || mcpFixedReadBoundary(boundary)) throw invalid();
   const target = selector({ kind: "client", clientId: client, userId: user });
   if (await mcpDigest(receipt(org, target, 1, row.initialAt, marker.nonce, boundary)) !== marker.digest) throw invalid();
   return boundary;
@@ -418,7 +433,7 @@ export async function saveBoundary(
   // Retain the original pause reserve for documents saved before ADR 0183.
   const inputs = change?.control === "inputLimits";
   let agentEdit = false;
-  const reserve = !change || inputs || change.control === "clients" || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
+  const reserve = !change || inputs || change.control === "agentReads" || change.control === "clients" || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
   if (!fitsEditableBoundary(target, parsed, reserve)) return false;
   // Ordinary editors cannot create, clear or change a restriction.
   // A safety editor cannot change any other field, even off page.
@@ -429,6 +444,10 @@ export async function saveBoundary(
       if (target.kind !== "workspace" || change.choice !== "workspace") return false;
       agentEdit = before.clients?.agentReads !== parsed.clients?.agentReads;
     } else if (change.clientCheck) return false;
+    if (change.control === "agentReads") {
+      if (target.kind !== "agent" || change.choice !== "agent:" + target.agentId) return false;
+      agentEdit = before.agentReads !== parsed.agentReads;
+    }
     if (inputs) {
       if (!change.inputEdit) return false;
       const { app, check } = change.inputEdit;
@@ -445,7 +464,7 @@ export async function saveBoundary(
     const field = change.control === "changeReview" ? "requireChangeReview" : change.control;
     if (canonicalJson(before) === canonicalJson(parsed) ||
         canonicalJson({ ...before, [field]: parsed[field] }) !== canonicalJson(parsed)) return false;
-  } else if (!revision && (parsed.clients?.agentReads || parsed.safety || parsed.requireChangeReview || parsed.changeApproval || parsed.inputLimits)) return false;
+  } else if (!revision && (parsed.agentReads || parsed.clients?.agentReads || parsed.safety || parsed.requireChangeReview || parsed.changeApproval || parsed.inputLimits)) return false;
   const verified = change ? sql`${safetyWitness(orgId, actor, target, change)} = ${change.witness}
     and unixepoch() < ${change.until} ${change.clientCheck ? sql`and (${change.clientCheck})` : sql``}
     ${change.inputEdit?.check ? sql`and ${change.inputEdit.check}` : sql``}` : sql`1`;
@@ -453,6 +472,7 @@ export async function saveBoundary(
     sql`json_extract("mcpBoundary".boundary,'$.safety') is ${parsed.safety ?? null}
       and json_type("mcpBoundary".boundary,'$.requireChangeReview') is ${parsed.requireChangeReview ? "true" : null}
       and json_extract("mcpBoundary".boundary,'$.changeApproval') is ${parsed.changeApproval ? JSON.stringify(parsed.changeApproval) : null}
+      and json_extract("mcpBoundary".boundary,'$.agentReads') is ${parsed.agentReads ?? null}
       and json_extract("mcpBoundary".boundary,'$.clients.agentReads') is ${parsed.clients?.agentReads ?? null}
       and json_extract("mcpBoundary".boundary,'$.inputLimits') is ${parsed.inputLimits ? JSON.stringify(parsed.inputLimits) : null}`;
   const team = target.kind === "team" ? target.teamId : null;
@@ -460,21 +480,25 @@ export async function saveBoundary(
   const id = selector(target);
   const at = Date.now();
   const marker = await receiptMarker(orgId, target, revision + 1, at, parsed);
+  // Check the complete previous value before attempting the insert.
+  // SQLite runs BEFORE INSERT guards even on the update arm of an
+  // upsert. A stale editor should see a conflict without invoking them.
   const { rows } = await sql<{ revision: number }>`
     insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt"
       ${inputs ? sql`, "inputRevision"` : sql``}${agentEdit ? sql`, "agentReadRevision"` : sql``})
     select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
       ${inputs || agentEdit ? sql`, ${revision + 1}` : sql``}
     where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, change ? "custom" : boundary.mode, true)}
-      and ${verified} and (${revision} = 0 or exists (
-      select 1 from "mcpBoundary" where "organizationId" = ${orgId} and "selector" = ${id} and "revision" = ${revision}
-    ))
+      and ${verified} and coalesce((
+        select "revision" = ${revision} and (${guard}) from "mcpBoundary"
+        where "organizationId" = ${orgId} and "selector" = ${id}
+      ), ${revision} = 0)
     on conflict ("organizationId","selector") do update set
       "revision" = excluded."revision", "boundary" = excluded."boundary", "updatedAt" = excluded."updatedAt",
       "updatedBy" = excluded."updatedBy", "traceId" = excluded."traceId", "receipt" = excluded."receipt"
       ${inputs ? sql`, "inputRevision" = excluded."inputRevision"` : sql``}
       ${agentEdit ? sql`, "agentReadRevision" = excluded."agentReadRevision"` : sql``}
-    where "mcpBoundary"."revision" = ${revision} and ${guard}
+    where "mcpBoundary"."revision" = ${revision}
     returning "revision"`.execute(db);
   return rows.length === 1;
 }

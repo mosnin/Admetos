@@ -263,18 +263,30 @@ In **Manage workspace clients**, set **Agents** for independent agent principals
 | Setting | Eligible MCP agent credentials | Graph access |
 | --- | --- | --- |
 | Block agents | None | Off |
+| Require one ticket per tool | A short-lived Govern list with exact arguments and one ticket for each selected tool | Off |
 | Require exact read inputs | A short-lived Govern read list with every argument fixed | Off |
 | Require selected reads | A short-lived Govern read list with fixed or variable arguments | Off |
-| Allow general agent access | Ordinary agent tokens and both kinds of read list | Only eligible ordinary tokens |
+| Allow general agent access | Ordinary agent tokens and all three read list options | Only eligible ordinary tokens |
 
-For a check that must read one known Drive file, choose **Require exact read inputs**. The team running Govern supplies the file identifier in the approved `drive_read_file` input object. For a search agent whose next query depends on a previous result, **Require selected reads** allows the query to change within `drive_search_files` and any other input limits. A fixed run may repeat its approved reads through expiry. It does not reserve a result or enforce one-time use.
+For a check that must read one known Drive file, choose **Require exact read inputs**. The team running Govern supplies the file identifier in the approved `drive_read_file` input object. For a search agent whose next query depends on a previous result, **Require selected reads** allows the query to change within `drive_search_files` and any other input limits. Fixing arguments alone still allows repeated reads through expiry. Choose **Require one ticket per tool** for [one reservation per selected name](mcp-gateway.md#one-ticket-per-selected-tool). A later grant starts a new allowance. Check how often Govern is allowed to create one.
 
 1. Check **View current access** for each relevant agent. When a list is required the page shows the reads a future run could request. The actual list can be smaller. A required saved selection, expiry, pause or narrower tool choice still applies.
 2. Choose **Preview client rules**. The estimate includes all active identities in this workspace, even those already blocked. Above 256 the page reports only that there are more. Check Govern jobs separately.
-3. Save from this same signed-in session within five minutes. A changed count, session or workspace setting can require a new review. Older forms cannot clear a requirement for selected or exact reads.
+3. Save from this same signed-in session within five minutes. A changed count, session or workspace setting can require a new review. Older forms cannot clear a read requirement.
 4. Confirm an allowed read and a denied request in staging. Restricting access stops new MCP product and graph grants, including for active tokens. Previously released tickets may still finish. Restoring general access can immediately readmit unexpired tokens. Revoke any unwanted identities before relaxing this rule.
 
-The same review deadline applies to changing OAuth sender proof, access keys, specialists and registration reviews. You can remove a saved review after a client goes away. See [the rollout and rollback procedure](../runbooks/mcp.md#workspace-agent-rules) and [the decision record](../adr/0196-mcp-agent-policy.md).
+The same review deadline applies to changing OAuth sender proof, access keys, specialists and registration reviews. You can remove a saved review after a client goes away. See [the rollout and rollback procedure](../runbooks/mcp.md#workspace-agent-rules) and [the workspace](../adr/0196-mcp-agent-policy.md) and [individual](../adr/0199-mcp-agent-requirements.md) decisions.
+
+### Require a credential for one agent
+
+An owner or administrator can restrict a single agent without changing any other agent, specialist or person. For example leave the workspace at **Require selected reads**, choose the payroll agent and require one ticket per tool for its Drive lookup. A single list or search can return multiple records. Limit filters and page size separately. Govern must provide the exact approved inputs for that task. Anyone who holds its token can spend a ticket. Keep the token in the trusted host.
+
+1. In MCP permissions find the agent by name and check its short identifier. Choose **Review access → Set agent credentials**.
+2. Check the workspace rule, the agent’s saved rule and the combined requirement. The stricter one applies. Choose **Require selected reads**, **Require exact read inputs** or **Require one ticket per tool**. To remove this extra restriction choose **Follow the workspace rule**. To stop the agent completely, pause access.
+3. Choose **Review agent credentials**. Confirm the combined rule and check the saved tool selection before applying. A relaxation requires confirmation even when the workspace rule is stricter today. Complete the review within five minutes in the same session.
+4. Use **View current access** and the workspace audit page. Look for **Agent credentials** and the revision. This rule controls credential eligibility. Saved product, scope, time, safety, workspace enrollment and record checks remain in effect. A tool on the page may be absent from a particular task or already spent.
+
+Changing ordinary tool choices, copying a read list or turning the selection off and on keeps the credential requirement. Relaxing either rule can allow still-valid credentials through the next check. Revoke unwanted identities before relaxing a rule. If the workspace rule or agent identity changed during review, start again from the latest page.
 
 ### Require OAuth sender proofs
 

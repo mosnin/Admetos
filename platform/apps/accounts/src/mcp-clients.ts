@@ -173,7 +173,7 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
     const requireDpop = flag("dpop");
     if (requireDpop === undefined && (form.has("dpop") || editor.rules.requireDpop)) return;
     const agents = one(form, "agents");
-    const agentReads = agents === "selected" || agents === "fixed" ? agents : undefined;
+    const agentReads = agents === "selected" || agents === "fixed" || agents === "once" ? agents : undefined;
     // Older binary controls cannot edit or clear a more specific rule.
     if ((editor.rules.agentReads || agentReads || form.has("agentPolicy")) && one(form, "agentPolicy") !== "1") return;
     const parsed = McpClientRules.safeParse({
