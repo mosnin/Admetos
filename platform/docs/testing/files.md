@@ -50,6 +50,10 @@ Large-transfer tests extend a short generated WebM recording with an EBML Void e
 
 The larger set of feature scenarios runs separately. Its local Worker fixture replaces identity, the directory and unrelated products. It accepts test identities only on loopback and is separate from all deployable configs. Virtual HTTPS origins in the browser exercise the opener and picker without sending requests to external products. The signed-session and Accounts tests cover sign-in and app installation logic. These checks do not exercise the live R2 bucket, external event delivery, production metering, licensed shell assets, Cloudflare Images or third-party clients.
 
+The [private processor instructions](../runbooks/files-processors.md) cover the optional image, video, OCR, Office, malware and transcription tests. The default run executes `e2e/files/processor-capacity.mjs` locally. It opens 20 concurrent reservations against the same SQLite Durable Object, restarts the runtime, checks independent services and repeats after releasing the slots.
+
+`e2e/files/integrity.mjs` uses a two-part file and a new, small revision. It compares against Node’s independent whole-file SHA-256, checks for unexpected uploads, changes one byte in a response, cancels a read, revokes access between a real read and verification, and exercises version history on a phone. `apps/web/test/storage-digest.test.ts` checks the empty, exact-part and partial-part cases against Web Crypto.
+
 ## Focused and regression tests
 
 ```sh

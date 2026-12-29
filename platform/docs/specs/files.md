@@ -6,19 +6,31 @@ See also the [service contract](drive.md), [design decisions](../adr/0053-admeto
 
 ## Using Files
 
-To start from an existing export, see [Bringing an export into Files](files-import.md). For measured performance and storage limits, see [Planning a Files library](../testing/files-scale.md).
+**Home** shows recent folders, suggestions with reasons and the current library. Hide any suggestion or the section, or change where Files opens in **Files settings**. A direct file link and a linked product’s picker take precedence over the default page.
 
-- Use **New** for a folder, Markdown document, spreadsheet, code snippet or text file. **Upload** accepts multiple files. Upload a folder from **New** or drop its contents onto a writable folder. Directory uploads preserve relative paths. Dropping a folder also preserves its empty subfolders where the browser exposes directory entries. The file chooser can only return folders with files.
-- Use **My files** to browse folders. In a team workspace, **Workspace** is shared with members, **Only me** is personal to the signed-in member unless shared, and team spaces have their own membership. In a personal account, My files is the personal root.
-- Files remembers your layout, preferred folder sorting and folder colors separately in each workspace. Use **Folder color** from a folder’s actions menu. Other members keep their own choices.
-- **Recent** records deliberate opens by this person. Thumbnail loads and connected services reading bytes do not change it. **Starred** is also personal. **Shared with me** shows direct grants. **Apps** lists accessible installed-product attachments. The server rechecks access even when a preference or search index still refers to an item.
-- Press `/` to search visible names and indexed content. Open **Filters** in the search bar for advanced search by type, file extension, location, creator, modified dates, minimum size and starred status. Search filters apply across the workspace before paging. A search like `forecast type:sheet by:me after:2026-01-01 is:starred` combines criteria. For a literal operator such as `type:pdf`, put the phrase in double quotes. Date limits are inclusive UTC days.
-- The compact controls below the heading narrow the current list by type, creator, date or product, and sort loaded items by name, type, date or size. Load more to include additional items in those controls. Use List or Grid, click an item to open it, or select via checkboxes, Shift ranges or Command/Ctrl+A. F2 renames a focused item and Delete moves selected writable items to trash.
-- Use the actions menu for sharing, timed links, upload requests, copying a link, details, versions, location, moving and copying. **Copy link** preserves current access. A new share is an explicit permission change. A copy is independent and inherits access at its destination. Moves stay in the same space. Copies of app attachments and read-only items default to personal storage.
-- A selected file downloads its original bytes. A selected folder downloads as a ZIP. Mixed selections use a signed-in stream with up to 100 items including nested contents, and up to 2 GiB. A single folder ZIP allows up to 1,000 files and 2 GiB. Skipped items appear in `Left out.txt`.
-- Use the arrows in a preview to step through files. **Details** includes prior versions. Download one revision explicitly, restore it as a new revision, or upload a replacement. An editor saving against a changed base can save its work as a personal copy. The original stays intact.
-- Under **Storage**, see actual and reserved bytes and the largest accessible files. Owners and admins can see aggregate usage for live files, older versions and trash and adjust the limit. The quota is for the whole workspace. Private file names are never exposed through these totals.
-- **Trash** is scoped to the chosen space. Managers can choose **App files** here. Restore an item or confirm permanent deletion. A folder deletion includes only descendants trashed with that folder. Independently trashed entries retain their own recovery period. A large confirmed deletion disappears immediately and finishes reclaiming storage in the scheduled worker.
+1. Choose your destination. **My files** is the personal root on a personal account. In a workspace, the library with the workspace name is shared. **Only me** is private until you share. Team libraries have their own membership. Check the audience before confirming an upload, replacement, copy or move.
+2. Choose **Upload**, select **New → Upload folder**, or drag files or folders onto a writable location. Folder uploads keep relative paths. Dragging can preserve empty subfolders if the browser provides the entries. The file chooser only returns folders with files.
+3. **New** also creates folders, Word documents, Markdown, Excel workbooks, PowerPoint presentations, CSV sheets, snippets and text files. You can start a scan, receive a copy, use an approved template or choose **Supported formats** to see the capabilities of this installation.
+4. Click a file to open it. **View details** shows metadata, the author, current private manager where applicable, access and recent activity. Use **Preview beside list** to move through files while keeping the directory in view. Switch between List and Grid and customize your folder colors.
+5. **Recent** follows deliberate opens. **Starred**, preferences and personal collections belong to the current person and workspace. **Shared with me** lists grants. **App files** contains accessible attachments saved by installed products. A shortcut or collection can never grant access by itself.
+
+For an existing library, see [import a Drive export](files-import.md), [copy between accounts](files-transfers.md), [sync a computer folder](files-sync.md) and [plan a large library](../testing/files-scale.md).
+
+### Find, select and organize
+
+- Press `/` to search names and indexed content. Choose **Search in folder** to include its descendants. Combine filter chips or enter `forecast type:sheet by:me after:2026-01-01 is:starred`. Put a literal operator such as `type:pdf` in double quotes. Search visible discussions, assignments, workspace labels and who shared an item. A hidden parent stays hidden.
+- Directory filters and sorting apply before paging. Select with checkboxes or Shift ranges, or hold on a touch screen. Where offered, select the full matching set, exclude individual rows and review the count before applying a group action.
+- F2 renames a focused item. Delete moves eligible items to Trash. Cut, copy, paste and paste as shortcut use the same destination and access checks as the menus. Review any new readers before a move. **Move to team library** is a separate transfer with a review of access, links, versions and storage attribution.
+- In a preview, navigate with the arrows. Use **Details** to open an earlier revision, download it, retain it, restore it as a new revision or replace the current file. If the base has changed, preserve your edit as a separate copy.
+- A file downloads in its original format. Review a folder or mixed selection before downloading ZIP parts. Each part contains at most 80 entries. A plan covers up to 4,000 items, expires after an hour and offers part sizes from 128 MiB to 2 GiB. Oversized individual files are listed separately. Recheck omissions when you extract the parts together.
+- **Storage** shows actual bytes, pending reservations, your largest accessible files and the effects of existing quotas. Members can request more capacity. Managers can review daily peaks, library budgets, approval costs and past charge attempts. Aggregated figures withhold private file names.
+- **Trash** is scoped to the chosen space. Managers can choose **App files** here. Restore an item or review what a permanent deletion would remove. A deleted folder includes only descendants trashed with it. Independently deleted entries retain their recovery period. Large purges finish reclaiming storage in the scheduled worker.
+
+### Work with a selection
+
+Use **Ask about this file**, select multiple sources or review the sources above search results. The panel reads up to ten exact revisions. It shows excerpts, a coverage limit for partial reads and links to the saved version. Unavailable or changed files are left out. Choose **Highlights** to skim the same sources. Opening the question in Chat requires a connected Chat surface. [Linked-product setup](files-products.md) explains references, copies, explicit actions and responses.
+
+Use **Organize these files** to review suggested destinations and exclusions. Review the audience again before sharing. A reviewer can correct a suggested label. A suggestion alone never publishes a classification or moves a file.
 
 ### Questions about an image or video
 
@@ -27,6 +39,8 @@ If a private recognition service is enabled, select **Ask about this file**. Cho
 Open a citation to see the selected version and highlighted area. A video opens at the sample time. Detection can miss items between frames or put a box in the wrong place. Counts apply to matching regions in each sampled frame. A reported color describes pixels around the center of the box. The object detector discards the person category. [Processing details and limits](../../apps/drive/vision/README.md)
 
 ## Sharing safely
+
+See [the sharing guide](files-sharing.md) for named grants, meetings, guest codes, timing and revocation. [Preservation controls](files-preservation.md) cover holds and authorized exports.
 
 **Copy link** gives someone a way back to an item they can already access. Use **Share** to grant new access. People, agents and the current workspace can receive targeted permissions.
 
@@ -40,26 +54,40 @@ Copy a newly issued URL before closing the dialog. The database keeps its digest
 
 ## Readers and editors
 
-For client-side encryption, key backup and recovery, see [Private keys in Files](files-encryption.md).
+Open **New → Supported formats** for the capabilities currently available. File storage, preview, full-text search, editing and export have different limits. Any eligible file can be stored. An unsupported preview can still be downloaded if policy permits.
 
-The document toolbar writes Markdown for headings, emphasis, links, inline code, lists, tasks and quotes. Use Ctrl or Command with B, I or K for bold, italic or a link. **Preview** renders the document. Use **Write** to keep editing and Ctrl or Command with S to save.
-
-In a spreadsheet, **Find** or Ctrl/Command+F searches the loaded worksheets, including rows and columns on other pages. Enter an address such as `AA90` to jump to a cell in the current sheet. In a CSV or TSV editor, **Sort rows** uses a column of your choice and can keep the header fixed. Use **Undo sort** before the next edit to revert it. Save to commit changes.
-
-The upload limit and the preview limits are independent. Clean unsupported files stay downloadable. The media player depends on the browser's container and codec support.
-
-| Content | In Files | Reader limit |
+| Content | What opens inside Files | Main reader limit |
 | --- | --- | --- |
-| Images | Zoom, rotate, previous and next. SVG opens as source. | Browser decoding |
-| Video and audio | Playback controls and authenticated byte ranges for seeking | Streaming |
-| PDF | Page navigation, zoom and extracted page text with a local PDF.js worker | 48 MiB |
-| Source, Markdown and text | Syntax highlighting, safe Markdown, edit and save versions | 4 MiB |
-| CSV and TSV | Cell editing, quoted values, paste ranges, row and column controls | 8 MiB, 10,000 rows, 256 columns and 150,000 cells |
-| DOCX, PPTX, ODT, ODP and related formats | Read text and tables, make a plain-text copy | 24 MiB input, 24 MiB decoded XML |
-| XLSX and ODS | Choose a worksheet, read values and make a CSV copy | Same document and worksheet limits |
-| ZIP | Browse names, download one member, save a personal copy or extract the whole archive to a new private folder | 64 MiB ZIP, 10,000 members, 24 MiB per extracted member. Extract all allows 100 files, 200 folders and 64 MiB of decoded data. |
+| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding |
+| Video and audio | Authenticated range playback, seek, speed, captions, transcript search, timed comments and private resume. Optional smaller video rendition. | Browser codecs. Data saver accepts up to 128 MiB and four minutes. |
+| PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | 48 MiB |
+| Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
+| CSV and TSV | Grid, search, editing, paste, row and column operations, sorting and personal analysis. | 8 MiB, 10,000 rows, 256 columns and 150,000 cells for the grid. Larger text files open in sections. |
+| Word and related documents | Text and tables, document editor, headings, lists, images, page breaks and DOCX output. | Reader up to 24 MiB. Optional page layout. |
+| Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
+| PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
+| ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 64 MiB, 10,000 entries and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 
-Office previews prioritize readable content. They do not run macros, evaluate formulas, follow external document relationships or reproduce full Office layout. A CSV copy uses the selected worksheet's values, including cached formula values when available. It guards against spreadsheet formulas in imported text. Editing an original CSV preserves its existing text. A malformed or clipped sheet cannot overwrite its source. The built-in scanner is a small signature check. A production malware scanning service requires separate infrastructure.
+### Editing and collaboration
+
+Documents, workbooks and presentations created in Files keep their editable source. An imported Office package may support a focused edit, a separate editable copy or preview only. External references and macros do not run. Check the proposed output before replacing a file with unfamiliar layout, formulas, protections or embedded features. Keep the original to preserve anything a different application needs. [Editing together](files-editors.md) covers joining a session, live cursors, conflicts and explicit publication.
+
+In Markdown use Ctrl or Command with B, I or K for bold, italics or a link. Switch between **Write** and **Preview**. Ctrl or Command with S saves a revision. In a spreadsheet, **Find** or Ctrl or Command with F searches the loaded worksheets. Enter an address such as `AA90` to jump within a sheet.
+
+**Details** shows search coverage. Eligible text is indexed in stages up to 8 MiB. Eligible Office and PDF sources up to 20 MiB have bounded text extraction. With the optional processor, **Recognize text** can read scans and the first eight pages of a PDF. A search hit can open the matching paragraph, sheet, slide, page, line or caption. Read the coverage notice before concluding that something is absent.
+
+See [confidential files and recovery keys](files-encryption.md), [working without a connection](files-offline.md), [computer access and local Office checkout](files-sync.md) and [managed scanning](../runbooks/files-processors.md).
+
+### Compare a local copy with a saved version
+
+Open **Details → Verify file** from the list or preview. For an earlier version, open that version first. Check the number before you start.
+
+- **Choose local copy** reads a file on this device. Files checks the size and contents against the selected revision. The local name, contents and checksum stay on your device.
+- **Verify stored bytes** reads the complete saved version over your connection and compares the result with its upload record. You can cancel the read. If a comparison fails, keep the original until you’ve checked which file and version you used.
+
+**Copy SHA-256** copies the standard whole-file digest. For a file up to 8 MiB, Files has this checksum from upload. Larger uploads record a digest of the ordered binary part hashes. Files computes the standard checksum and the multipart digest together, and offers the standard checksum after a match. File verification identifies matching bytes. It cannot certify authorship, safety or the intent behind a change.
+
+The comparison requires permission to download, copy and use offline. Switching away clears the result. If the version is an encrypted envelope, the comparison checks its encrypted bytes.
 
 ## Transfer and storage policy
 
@@ -85,7 +113,7 @@ Storage accounting follows distinct R2 objects. Identical content may share an o
 
 ## Integration for linked products
 
-Use `@admetos/sdk/files` from any registered web product. The picker opens the same Files panel. Call it from a user gesture on a registered HTTPS origin. Pass the app's manifest id and the active Accounts workspace id.
+For registration, product-specific actions, save-back and change feeds, follow the [linked product guide](files-products.md). Use `@admetos/sdk/files` from a registered web product. The picker opens the same Files panel. Call it from a user gesture on a registered HTTPS origin. Pass the app's manifest id and the active Accounts workspace id.
 
 ```ts
 import { filesUrl, pickFile } from "@admetos/sdk/files";
