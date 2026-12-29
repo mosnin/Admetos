@@ -64,5 +64,7 @@ Each caller row contains a `directory` summary. `compatibleApps` and `compatible
 
 Inputs are bounded to 128 regular manifest files, 4 MiB each, 16 MiB combined and 10,000 declarations including built-ins. Split larger catalogs by product set. No URL supplied by a manifest is contacted or made routable.
 
+When the proposed product has a signed, ticketed read, run it alongside installed handlers with the [mixed workspace gate](../testing/mcp-workspace.md). It checks the actual query and result, live listing, member key review, policy decisions, ticket debits, withdrawal and revocation in a disposable workspace.
+
 3. Complete the [product guide](mcp-product-guide.md), capture the declaration and listing diff, verify actual signatures, tenant and record checks and recover a simulated interrupted write. Run the [release checks](../testing/mcp.md) and require human owner review of scopes, effects and destinations.
 4. Verify that an unreviewed app is unreachable. Add the exact operator-owned route, review the install in Accounts, configure a narrow connection and start with a controlled read. Test revocation before allowing writes. Pause by withdrawing its route, preserving receipts and reconciling pending actions.

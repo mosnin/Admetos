@@ -532,6 +532,8 @@ The [decision record](../adr/0201-mcp-product-tickets.md) defines the guarantees
 
 ### Single-use reads
 
+For private person reads, run [the mixed workspace gate](../testing/mcp-workspace.md) with your service and the eight installed handlers. Budget for a live listing even when the definition is static. Ticketed grants skip both retained and in-flight metadata reuse.
+
 A fixed key with **Lifetime read grants** requires durable replay protection for its signed read actions. Install a product-side store before enrolling that class of key. Listings, ordinary read credentials and command status keep their existing paths. If a product has no store, the SDK refuses the marked read and the consumed grant is lost.
 
 Use `admetos-conformance --init-mcp-store d1 --out ./stores` with the desired backend. Only the read schema is needed to expose reads. Run `verifyMcpReadRedemptions({ open })` from `@admetos/conformance` with fresh handles to a disposable primary. Retest with production-equivalent privileges and process boundaries. Keep automatic approvals disabled.

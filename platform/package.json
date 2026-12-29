@@ -59,6 +59,7 @@
     "mcp:verify:read-budget": "MCP_READ_BUDGET_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-read-budget.test.ts --silent=false --reporter=verbose",
     "mcp:verify:ticket-groups": "MCP_TICKET_GROUP_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-group-tickets.test.ts test/mcp-read-grants.test.ts -t 'reserves the whole group' --silent=false --reporter=verbose",
     "mcp:verify:pool-authority": "MCP_POOL_AUTHORITY=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts -t 'rechecks pooled authority' --reporter=verbose --silent=false",
+    "mcp:verify:workspace": "MCP_WORKSPACE_CHECK=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-adapters.test.ts -t 'single workspace' --reporter=verbose --silent=false",
     "mcp:verify:disconnect": "MCP_DISCONNECT_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-disconnect-grid.test.ts --silent=false --reporter=verbose",
     "mcp:verify:personal-tickets": "MCP_PERSONAL_TICKET_GRID=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-personal-tickets.test.ts --silent=false --reporter=verbose",
     "mcp:verify:oauth-tickets": "MCP_OAUTH_TICKET_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-oauth-grid.test.ts --silent=false --reporter=verbose",

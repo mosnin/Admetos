@@ -96,13 +96,13 @@ export async function createReadNetwork() {
         } else throw Error("Unexpected Accounts endpoint");
         return env.app.request(url.href, init);
       };
-      function replica() {
+      function replica(metadataCache: "off" | "credential" | "token" = "off") {
         const gateway = createGateway({
           origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
           accounts: httpAccounts({ issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
             fetch: local, requireAccessVersion: true, checkListing: routing.checkListing, batchDiscovery: true }),
           fetch: async () => { throw Error("Unexpected network"); }, resolve: async () => { throw Error("Unexpected DNS"); },
-          policy, routes: routing, operations: memoryOperations(), metadataCache: "off", enterprise: true, log: () => {},
+          policy, routes: routing, operations: memoryOperations(), metadataCache, enterprise: true, log: () => {},
         });
         return createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "fleet", version: "1" },
           fetch: async (input, init) => gateway.fetch(new Request(input, init)) });

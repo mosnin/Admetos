@@ -105,6 +105,8 @@ The remaining Workers have different roles. **Accounts** issues tokens and hosts
 
 The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who owns the next integration. The [product map](product-map.md) and [site catalog](../../content/products.json) also name products whose application servers are maintained elsewhere. A marketing page, agent integration, repository reference or event card is insufficient to assert live tool support. Examples include Company OS, Stored, Operate, Cadre and Scalar. Treat a separate deployment as pending until the owner supplies a reviewed manifest, working service, route, installation, authorization tests and release evidence. Apply the [same admission procedure](specs/mcp-product-guide.md) to every such product. The SDK Notes example demonstrates a separately hosted app without editing gateway code.
 
+Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve independent handlers and all eight installed products. It checks the owner, member and agent separately and tests withdrawal inside a product query.
+
 ## Decision map
 
 | Decisions | Question | Implementation and evidence |
@@ -244,6 +246,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1219–D1234](adr/0208-mcp-budget-resolution.md) | When can an exact ticket check and private schema discovery share one issuer request? | [Selection rules](specs/mcp-gateway.md#combine-a-cold-budget-check) and [paired local trials](testing/mcp-evidence.md#budget-discovery-cost) |
 | [D1235–D1254](adr/0209-mcp-group-tickets.md) | How can a host prevent a competing request from leaving a partial debit? | [Member guide](specs/mcp-permissions.md#require-every-ticket-in-a-group) and [tests](testing/mcp-evidence.md#whole-group-ticket-tests) |
 | [D1255–D1268](adr/0210-mcp-pool-authority.md) | What happens if membership, permissions or a product changes just before a pooled debit? | [Deployment guidance](runbooks/mcp.md#pooled-key-authority) and [late-change tests](testing/mcp-evidence.md#pooled-key-authority-tests) |
+| [D1269–D1288](adr/0211-mcp-workspace-rehearsal.md) | Can an added service share a workspace with installed products without inheriting their authority? | [Rehearsal](testing/mcp-workspace.md) and [checks](testing/mcp-evidence.md#mixed-workspace) |
 
 ## Limits that affect a rollout
 

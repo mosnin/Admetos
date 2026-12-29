@@ -2077,3 +2077,19 @@ Use `pnpm mcp:verify:pool-authority`. On 29 December 2026 the [Accounts test](..
 Every case started with three shared grants remaining. A change to the second installation, second registration or second audit event did not affect the single read. This explains the eight successes. The independent `/pro` replay matched the ordered outcome transcript of 196,608 statements and identified all 13 relevant conditions for a single read and all 16 for each pair. The [capacity tests](#whole-group-ticket-tests) vary remaining grants separately.
 
 `pnpm mcp:bench:grants:cost` observed 11 issuer statements for grouped issuance of two capped reads compared with 15 on the separate path. With three products the counts were 11 and 19. The comparison includes selection and signature checks in the test harness. Statement counts omit SQL plan cost and cannot predict regional latency. [Rollout guidance](../runbooks/mcp.md#pooled-key-authority) includes those measurements.
+
+## Mixed workspace
+
+29 December 2026. `pnpm mcp:verify:workspace` ran [one through twelve additional product fixtures](mcp-workspace.md) in separate workspaces beside all eight installed handlers. For each size, the test checks who can see each selected read, who can execute, which product receives each receipt and what happens after the service withdraws its own link.
+
+| Local sample | Read groups | Policy decisions | Ticketed grants | Delivered | Hidden selections |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One additional product | 5 | 11 | 6 | 10 | 7 |
+| Twelve additional products | 9 | 25 | 20 | 24 | 32 |
+| Sum over the twelve sizes | 81 | 210 | 150 | 198 | 234 |
+
+In each run one product withheld the attempted read after withdrawal. A second, unspent key had prepared the same pair. Its group stopped at confirmation with no calls or debits. The healthy sibling remained eligible until the key was revoked. The two delayed listing tests also exercise full-token and credential-scoped discovery. The new observation must finish with the service withdrawn while the old successful listing is still waiting.
+
+Independent review enumerated 79 distinct feasible combinations of added products, groups, built-in reads, credentials and preparations on one or two member keys. Every size attained the bounds in the [grouping argument](mcp-workspace.md#why-these-groups). Seven and eight additions each took 32 SDK requests after splitting four groups evenly, down from 33. Total SDK calls across the twelve sizes were 361. This counts the named client in the harness, excluding browser submissions, the independent native listing and downstream traffic.
+
+A private repeat with the reviewed source portions for twelve independent services used synthetic records, the packed SDK and both alternative product sets in separate runs. Each run reached all twenty handlers, including thirteen independent record query entries. Each matched the twelve-addition row. The public sweep uses fixture services and requires no external source. Neither run changed a production grant or checked a live deployment. Test policy, vendor responses, account state, product boundaries and durable storage still need validation in each target.

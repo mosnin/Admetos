@@ -901,10 +901,16 @@ export function createGateway(deps: GatewayDeps) {
     // A conditional invocation checks a new listing and cannot join
     // ordinary discovery. Overlapping identical confirmations may join.
     const { changeName } = options;
-    const key = changeName ? JSON.stringify(["change", listingKey(app), changeName])
+    // A ticketed grant can depend on a live product-side link. Losing
+    // that link need not change the issuer's grant. Do not reuse a prior
+    // listing, even one still in flight, or lend this one to a later check.
+    // Keep the same byte, request and deadline limits as ordinary discovery.
+    const live = app.tools?.some(tool => tool.readTicket !== undefined);
+    const key = live ? "ticket:" + crypto.randomUUID()
+      : changeName ? JSON.stringify(["change", listingKey(app), changeName])
       : confirm ? "confirm:" + listingKey(app) : listingKey(app);
     const selection = app[ONLY_READS];
-    const retain = !changeName && !confirm && (!selection || !deps.routes?.hasProvider?.(app.id));
+    const retain = !live && !changeName && !confirm && (!selection || !deps.routes?.hasProvider?.(app.id));
     // A prior complete static listing can satisfy a subset. Never start
     // a broader exchange on a miss or read a subset as a full catalog.
     const full = retain && selection ? lists.lookup(app[CACHE_KEY]!, counts) : undefined;
