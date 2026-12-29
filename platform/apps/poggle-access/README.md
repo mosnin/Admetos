@@ -104,3 +104,14 @@ The passive read compares first-party registration, the active Poggle installati
 Explicit service probes share a workspace rate limit in the public Worker. The receiver never calls the Events data plane during a probe. Reports omit credentials, account identifiers, grant IDs and project content. Refresh after any change, then run `doctor` on the intended runner and check a source or acknowledgement separately.
 
 Deploy the private receiver before exposing the UI. No schema or secret change is required for these checks. Missing registration, an unapproved tool or absent service settings must remain visible as unmet requirements. Roll back the public sender first. Run `pnpm test` and the cross-repository integration above to exercise missing, changed, installed and revoked states.
+
+
+### Check a delegated fleet
+
+With the compiled Poggle Worker and the kit from the same build, run the full team route locally.
+
+~~~sh
+POGGLE_RUNTIME=/path/to/markdown/workers/platform POGGLE_PRODUCT_CONTRACTS=1 POGGLE_SOURCE_E2E=1 POGGLE_FLEET_E2E=1 pnpm exec vitest run test/worker.test.ts
+~~~
+
+Two synthetic jobs cross Accounts, the team gateway, the project grant and both Workers. The check requires a preview that leaves both jobs queued, rejects a changed profile, processes both skill groups, verifies signed submissions and leaves both for a human decision. Revoking the project grant must stop the next check. The fixture uses temporary local storage. No live installation or provider account is needed.

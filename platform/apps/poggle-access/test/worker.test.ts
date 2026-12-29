@@ -15,6 +15,8 @@ import { memoryPolicy } from '../../mcp/src/policy.js'
 import { d1 } from './d1.js'
 import { expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { org, setup, follow, consent, cheapPasswordHasher } from '../../accounts/test/helpers.js'
@@ -831,6 +833,9 @@ it.skipIf(!project)(
         })
       expect((await review('workspace')).body.data.actor.role).toBe('member')
       await confirmTeamEvidence(command, review, pinned, selected.project, key.kid)
+      const recheckFleet = process.env.POGGLE_FLEET_E2E
+        ? await confirmFleet(command, pinned, script)
+        : undefined
       if (process.env.POGGLE_SOURCE_E2E) {
         const { sourcePlanDigest, runCommand } = await import(/* @vite-ignore */ script)
         const plan = {
@@ -902,6 +907,7 @@ it.skipIf(!project)(
       )
       expect((await read()).isError).toBe(true)
       await expect(sdk.focus()).rejects.toHaveProperty('code')
+      if (recheckFleet) await expect(recheckFleet()).rejects.toHaveProperty('code')
       expect((await activation()).counts.agent).toBe(0)
       const eventRun = await verifyEventRoundTrip(command, bus.sent)
       const sourceHost = new AdmetosSources({
@@ -1145,7 +1151,8 @@ it.skipIf(!project)(
     }
   },
   (process.env.POGGLE_INCIDENT_E2E ? 295000 : process.env.POGGLE_METRICS_E2E ? 130000 : 40000) +
-    (process.env.POGGLE_READER_E2E ? 90000 : 0),
+    (process.env.POGGLE_READER_E2E ? 90000 : 0) +
+    (process.env.POGGLE_FLEET_E2E ? 45000 : 0),
 )
 
 // One approved verdict crosses both compiled Workers and the actual Events
@@ -1334,4 +1341,101 @@ async function confirmTeamEvidence(
   await expect(pinned.recheckResults(modified, task, { run, pin })).rejects.toThrow()
   const checked = await pinned.recheckResults(file, task, { run, pin })
   expect(checked).toMatchObject({ status: 'confirmed', digest: report.digest })
+}
+
+// Send a signed-in team's exported profile through the actual CLI bundle,
+// gateway policy, project grant and both Workers. Verify independently of
+// the review counts that a preview never reserves either job.
+async function confirmFleet(command: WebCommand, pinned: any, script: string) {
+  const { fleetProfileDigest, runCommand, approvedFleetOptions, runFleet } = await import(
+    /* @vite-ignore */ script
+  )
+  const { org, team, project } = pinned
+  const slug = 'mixedreview'
+  const ok = async (op: string, input: object) => {
+    const result = await command(op, input)
+    expect(result.status, op + ' ' + JSON.stringify(result.body?.error)).toBe(200)
+    return result.body.data
+  }
+  const { digest } = await ok('suite.publish', {
+    project,
+    slug,
+    expected: 0,
+    name: 'Mixed review',
+    cases: [{ key: 'one', expected: 'complete' }],
+  })
+  const { tasks } = await ok('work.plan', {
+    project,
+    tasks: ['classify', 'reconcile'].map((skill, i) => ({
+      title: 'Private team work ' + i,
+      acceptance: 'Produce the agreed output',
+      tokens: 42,
+      cents: 2,
+      skill,
+      suite: slug,
+      priority: 4 - i,
+      review: true,
+    })),
+  })
+  const profile = {
+    type: 'poggle.fleet.v2',
+    transport: 'admetos',
+    team,
+    project,
+    org,
+    profile: 'two-roles',
+    suite: { slug, digest },
+    groups: [
+      { skills: ['classify', 'reconcile'], slots: 1 },
+      { skills: ['classify'], slots: 1 },
+    ],
+    maxWallMs: 60000,
+    maxJobs: 2,
+  }
+  const approval = { profilePin: await fleetProfileDigest(profile) }
+  const lines = [JSON.stringify(profile)]
+  const check = () => runCommand(pinned, ['check-fleet'], lines, approval)
+  const first = await check()
+  expect(first).toMatchObject({
+    reason: 'ready',
+    digest: approval.profilePin,
+    matched: 2,
+    requested: 2,
+    tokens: 84,
+    cents: 4,
+    groups: [
+      { matched: 1, requested: 1 },
+      { matched: 1, requested: 1 },
+    ],
+  })
+  expect(JSON.stringify(first)).not.toMatch(/Private team|classify|reconcile|task_|ses_/)
+  for (const { id } of tasks) expect((await ok('task', { id })).state).toBe('queued')
+  await expect(
+    runCommand(pinned, ['check-fleet'], [JSON.stringify({ ...profile, maxJobs: 3 })], approval),
+  ).rejects.toHaveProperty('code', 'fleet_profile_changed')
+  const config = await approvedFleetOptions(pinned, profile, approval)
+  const dir = await mkdtemp(resolve(tmpdir(), 'poggle-gateway-'))
+  const seen: string[] = []
+  try {
+    const report = await runFleet(pinned, {
+      ...config,
+      path: resolve(dir, 'runner.sqlite'),
+      perform: async ({ skill }: { skill: string }) => {
+        seen.push(skill)
+        return {
+          action: 'submit',
+          progress: 'Ready for inspection',
+          usage: { tokens: 12, cents: 1 },
+          artifact: { output: 'complete' },
+        }
+      },
+    })
+    expect(report).toMatchObject({ pending: 0, checked: 2, review: 2, accepted: 0 })
+    expect(seen.sort()).toEqual(['classify', 'reconcile'])
+    for (const { id } of tasks) expect((await ok('task', { id })).state).toBe('review')
+    expect(await check()).toMatchObject({ reason: 'no_match', matched: 0 })
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+  return check
 }
