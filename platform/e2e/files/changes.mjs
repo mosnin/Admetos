@@ -59,7 +59,10 @@ try {
     await open(doc);
     await click("Compare versions");
     const excel = field === "excel";
-    const rows = page.getByRole("row");
+    // The current workbook can finish rendering behind the modal and has
+    // the same values. Only the comparison table pairs before and after.
+    const comparison = page.getByRole("dialog", { name: "Compare versions", exact: true });
+    const rows = comparison.getByRole("row");
     await rows
       .filter({ hasText: excel ? "108" : "1002" })
       .filter({ hasText: excel ? "81" : "975" })
@@ -69,9 +72,9 @@ try {
       await rows.filter({ hasText: "Early April" }).waitFor();
       await rows.filter({ hasText: "Rates" }).filter({ hasText: "24.85" }).waitFor();
     }
-    await page.getByLabel("Find changed cells").fill(excel ? "B2" : "1002");
-    await page
-      .getByRole("row")
+    await comparison.getByLabel("Find changed cells").fill(excel ? "B2" : "1002");
+    await rows.filter({ hasText: excel ? "Early April" : "135" }).waitFor({ state: "hidden" });
+    await rows
       .filter({ hasText: excel ? "Rates" : "1002" })
       .first()
       .waitFor();
