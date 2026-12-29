@@ -217,3 +217,38 @@ const saved = await createInFiles({
 ```
 
 Use the selection returned by the product server after resolving `takeFileAction()` with its installed credential. Files verifies the app, action, person, source permission and pinned revision again before publication. A writable folder with a visible path can be suggested inside the consent screen. Readers of the derivative see the product attribution. They can follow the reference to the original version only while they independently qualify for it. Removing that version removes the reference.
+
+## Keep product references current
+
+A server with `drive:app` can read `client.changes(cursor)` for the current installation. The cursor starts at `"0"` and may advance through an empty page when old installations were skipped. Save the cursor exactly as returned. Process again while `more` is true. Raw events contain a grant ID and an ordered event number. No filenames, file identifiers or file contents travel in the event feed.
+
+Use `refreshSelections` to resolve the current version of each distinct grant on the page. It checks the account and application even on empty pages. An old removal followed by a restore resolves to the **current** selection. Each page inspects at most 100 events and three distinct current grants. Up to 16 previously stored grants can also be checked per poll. Rotate through your active selections, since the granting member may lose permission without a change to the file.
+
+```ts
+import { startFileChanges, canApplyFileChanges } from "@admetos/sdk/files"
+
+// The product owns this database. Scope the rows by workspace, app
+// and installation. Clear them on removal or reinstallation.
+const initial = startFileChanges({workspace, app})
+const from = await store.getCheckpoint(installation) ?? initial
+const check = await store.nextGrantsForReview(installation, 16)
+const page = await client.refreshSelections(from, check)
+await store.transaction(async tx => {
+  const current = await tx.lockCheckpoint(installation) ?? initial
+  if (!canApplyFileChanges(current, page)) return
+  for (const update of page.updates) {
+    if (update.kind === "removed") {
+      await tx.forgetSelectionAndCachedData(installation, update.grant)
+    } else {
+      await tx.recordRevision(installation, update.grant, update.versionId, update.expiresAt)
+    }
+  }
+  await tx.setCheckpoint(installation, page.next)
+})
+```
+
+The storage methods in this example represent the product’s transaction API. A conditional write against the stored cursor and generation also works if a conflict rolls back that entire transaction. The generation advances on quiet polls too, so a late answer cannot replace a more recent permission check. If another worker consumed the page first, discard it and begin again at the stored checkpoint.
+
+A failed request, malformed sequence, mismatched workspace or unavailable directory rejects the page. Leave the checkpoint in place and retry. Clear stale metadata on access loss. Treat every revision as a hint and resolve `client.selection(grant)` under current authority before displaying metadata. Read the exact selected version when publishing a snapshot. Avoid copying file data into a product cache.
+
+The [integration checks](../../apps/drive/test/connections.test.ts) cover independent revisions, duplicate and out-of-order delivery, permission loss without an edit, recovery after a directory outage, pagination, replacement installations and the effect of 51 edits on a retained version.

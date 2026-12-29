@@ -573,6 +573,9 @@ export interface GrantedFile {
   app:string;name:string;origin:string;
 }
 export interface FileChanges {
+  /** Also identifies empty pages so a product can verify its token context. */
+  workspace?: string;
+  app?: string;
   changes:{id:string;grant:string;kind:"selected"|"changed"|"removed"}[];
   cursor:string;more:boolean;
 }

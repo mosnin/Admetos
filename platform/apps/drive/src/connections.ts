@@ -355,10 +355,18 @@ export async function selectionChanges(d: Drive, p: Principal, cursor: string): 
       revoked_at: number | null;
       expires_at: number;
     }>();
-  const page = r.results.slice(0, 100);
   const epochs = new Map<string, string>();
+  const readable = new Map<string, boolean>();
   const changes: FileChanges["changes"] = [];
-  for (const row of page) {
+  let next = cursor;
+  let taken = 0;
+  // Keep live membership and policy checks bounded even when a product
+  // has thousands of active grants. Advance only past examined records.
+  for (const row of r.results.slice(0, 100)) {
+    if (!readable.has(row.grant_id) && readable.size >= 3) break;
+    if (!epochs.has(row.origin) && epochs.size >= 3) break;
+    taken++;
+    next = String(row.seq);
     if (!epochs.has(row.origin)) {
       try {
         epochs.set(row.origin, (await installation(d, p.orgId, p.appId, row.origin)).epoch);
@@ -368,11 +376,24 @@ export async function selectionChanges(d: Drive, p: Principal, cursor: string): 
       }
     }
     if (row.installation !== epochs.get(row.origin)) continue;
+    if (!readable.has(row.grant_id)) {
+      let allowed = false;
+      if (row.revoked_at === null && row.expires_at > d.now()) {
+        try {
+          await resolveSelection(d, p, row.grant_id);
+          allowed = true;
+        } catch (e) {
+          // Directory outages must be retried without losing the page.
+          if (!(e instanceof DriveError && e.code === "not_found")) throw e;
+        }
+      }
+      readable.set(row.grant_id, allowed);
+    }
     changes.push({
       id: String(row.seq),
       grant: row.grant_id,
-      kind: row.revoked_at !== null || row.expires_at <= d.now() ? "removed" : row.kind,
+      kind: readable.get(row.grant_id) ? row.kind : "removed",
     });
   }
-  return { cursor: page.length ? String(page.at(-1)!.seq) : cursor, more: r.results.length > 100, changes };
+  return { workspace: p.orgId, app: p.appId, cursor: next, more: r.results.length > taken, changes };
 }

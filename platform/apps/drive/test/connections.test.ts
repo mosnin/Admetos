@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { filesClient } from "@admetos/sdk/files";
+import { canApplyFileChanges, filesClient, startFileChanges } from "@admetos/sdk/files";
 import { appMayFinish, selectedUpload, selectedFile, selectionChanges, selectedContent } from "../src/connections.js";
 import {
   completeUpload,
@@ -217,6 +217,99 @@ describe("file-bound app grants", () => {
     const root = await limitedFolder(d, actor, "workspace", "Private");
     const f = await writeFile(d, actor, { folderId: root.id, name: "Limited", bytes: text("x") });
     await expect(command(d, actor, { ...action, id: f.id, version: f.versionId }, input)).rejects.toThrow();
+  });
+});
+
+describe("product selection checkpoints", () => {
+  async function account() {
+    const w = await setup(),
+      h = await http(w);
+    const token = await h.appToken("notes");
+    const client = filesClient({
+      apiOrigin: "https://drive.test",
+      accessToken: async () => token,
+      fetch: (async (url: string, init: RequestInit) => h.app.request(url, init)) as typeof fetch,
+    });
+    const start = startFileChanges({ workspace: ORG, app: "notes" });
+    return { ...w, client, start };
+  }
+  it("delivers scoped revisions, coalesces replays and rejects out-of-order or duplicate checkpoints", async () => {
+    const w = await account();
+    const { client, start, d, f, actor } = w;
+    const live = (await w.allow("read", "latest")).grant.id;
+    const pin = (await w.allow()).grant.id;
+    const first = await client.refreshSelections(start, [live, live]);
+    expect(first.updates).toMatchObject([
+      { grant: live, kind: "current", versionId: f.versionId },
+      { grant: pin, kind: "current", versionId: f.versionId },
+    ]);
+    expect(await client.refreshSelections(start)).toEqual(first);
+    expect(canApplyFileChanges(start, first)).toBe(true);
+    expect(canApplyFileChanges(first.next, first)).toBe(false);
+    expect(canApplyFileChanges({ ...start, workspace: OTHER_ORG }, first)).toBe(false);
+    await writeFile(d, actor, { name: f.name, replaceFileId: f.id, bytes: text("Second") });
+    const third = await writeFile(d, actor, { name: f.name, replaceFileId: f.id, bytes: text("Third") });
+    const second = await client.refreshSelections(first.next, [pin]);
+    expect(second.updates).toMatchObject([
+      { grant: pin, versionId: f.versionId },
+      { grant: live, versionId: third.versionId },
+    ]);
+    expect(JSON.stringify(second)).not.toContain(f.name);
+    expect(canApplyFileChanges(start, second)).toBe(false);
+    expect(canApplyFileChanges(first.next, second)).toBe(true);
+    await w.revoke(pin);
+    const last = await client.refreshSelections(second.next);
+    expect(last.updates).toEqual([{ grant: pin, kind: "removed" }]);
+    expect(canApplyFileChanges(last.next, second)).toBe(false);
+    await expect(client.refreshSelections({ ...last.next, workspace: OTHER_ORG })).rejects.toMatchObject({ code: "scope_changed" });
+  });
+
+  it("rechecks membership on quiet pages, masks old changes, retries outages and separates installations", async () => {
+    const w = await account();
+    const { client, start, d } = w;
+    let status = "active";
+    const grant = (await w.allow()).grant.id;
+    d.filePrincipal = async (q) => {
+      if (q.kind === "app") return { kind: "app", personal: false };
+      if (status === "outage") throw new Error("Accounts unavailable");
+      return q.id === ADA && status === "active" ? { kind: "person", role: "owner", personal: false } : null;
+    };
+    const first = await client.refreshSelections(start);
+    const prior = await client.refreshSelections(first.next, [grant]);
+    expect(prior.updates[0]?.kind).toBe("current");
+    status = "removed";
+    expect((await client.changes()).changes).toMatchObject([{ grant, kind: "removed" }]);
+    const quiet = await client.refreshSelections(first.next, [grant]);
+    expect(quiet.updates).toEqual([{ grant, kind: "removed" }]);
+    expect(quiet.next.cursor).toBe(first.next.cursor);
+    expect(canApplyFileChanges(quiet.next, prior)).toBe(false);
+    status = "outage";
+    await expect(client.refreshSelections(start)).rejects.toMatchObject({ status: 503 });
+    await expect(client.refreshSelections(quiet.next, [grant])).rejects.toMatchObject({ status: 503 });
+    status = "active";
+    expect(await client.refreshSelections(start)).toEqual(first);
+    w.install("replacement");
+    expect((await client.refreshSelections(start)).updates).toEqual([]);
+    expect((await client.refreshSelections(quiet.next, [grant])).updates).toEqual([{ grant, kind: "removed" }]);
+  });
+  it("advances past filtered pages, bounds distinct lookups and retains the first event of the next page", async () => {
+    const w = await account();
+    const ids: string[] = [];
+    for (let i = 0; i < 7; i++) ids.push((await w.allow()).grant.id);
+    let point = w.start;
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const page = await w.client.refreshSelections(point);
+      expect(page.more).toBe(i < 2);
+      expect(page.updates.length).toBeLessThanOrEqual(3);
+      expect(canApplyFileChanges(point, page)).toBe(true);
+      seen.push(...page.updates.map((u) => u.grant));
+      point = page.next;
+    }
+    expect(seen).toEqual(ids);
+    w.install("epoch2");
+    expect((await w.client.refreshSelections(w.start)).next.cursor).toBe(point.cursor);
+    await expect(w.client.refreshSelections(point, Array(17).fill(ids[0]))).rejects.toThrow(/16/);
   });
 });
 
