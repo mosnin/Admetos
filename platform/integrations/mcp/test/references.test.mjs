@@ -101,6 +101,7 @@ const adrs = [
   "docs/adr/0176-mcp-waves.md",
   "docs/adr/0177-mcp-run.md",
   "docs/adr/0178-mcp-joint.md",
+  "docs/adr/0179-mcp-parallel.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -134,7 +135,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 748);
+  assert.ok(decisions.length >= 756);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -302,5 +303,39 @@ test("replays private issuer trials only for complete paired workloads", async (
   assert.deepEqual(collectResolutionRun(line + done), dataset.runs[0]);
   for (const bad of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectResolutionRun(bad));
+  }
+});
+
+test("checks every matched wave trial including the full treatment order", async () => {
+  const { report, collectWaveRun } = await import("../../../apps/mcp/bench/read-waves.mjs");
+  const raw = read("docs/testing/mcp-wave-trials.json");
+  const data = JSON.parse(raw);
+  const rows = report(data);
+  assert.deepEqual(rows.map(r => r.metrics.map(t => t.totalUs)), [
+    [[163593, 248064, 408983, 408983], [157818, 239625, 402557, 402557], [144242, 198316, 376455, 376455]],
+    [[144243, 209168, 356903, 356903], [134997, 174727, 235356, 235356], [126438, 179663, 279287, 279287]],
+  ]);
+  assert.deepEqual(rows.map(r => r.comparisons.map(m => [m.faster, m.fasterEarlier, m.fasterLater, m.medianSavedUs])), [
+    [[54,24,30,5979], [78,42,36,20210], [70,39,31,10894]],
+    [[60,30,30,11143], [74,34,40,19874], [59,33,26,12074]],
+  ]);
+  for (const mutate of [
+    r => r.pop(), r => r[2] = r[1], r => r[0].samples++,
+    r => r[1].observations.agent.pop(), r => r[0].observations.fixed[1].extra = 1,
+    r => r[2].observations.fixed[12].cohort++, r => r[2].observations.agent[14].order++,
+    r => r[1].observations.fixed[20].trials.reverse(), r => r[0].observations.agent[13].trials[2].pop(),
+    r => r[2].observations.fixed[3].trials[1][3]++, r => r[0].observations.agent[0].trials[2][1] = 0,
+    r => r[2].observations.agent[17].trials[0][2] = 40000000, r => r[2].observations.fixed[29].trials[2][4] = 4.2,
+  ]) {
+    const broken = JSON.parse(raw);
+    mutate(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const sample = data.runs[0];
+  const line = "MCP_WAVE_TRIALS " + JSON.stringify(sample);
+  const done = "\n Test Files  2 passed (2)\n Tests  2 passed (2)\n";
+  assert.deepEqual(collectWaveRun(line + done), sample);
+  for (const broken of [line, done + line, line + "\n" + line + done, line + done.replace("2 passed", "1 failed")]) {
+    assert.throws(() => collectWaveRun(broken));
   }
 });

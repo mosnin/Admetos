@@ -207,6 +207,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D711–D719](adr/0176-mcp-waves.md) | How few waves can dispatch a fixed set of pairs and triples under two concurrency limits? | [Scheduling](specs/mcp-workflows.md#schedule-independent-groups) and [independent solver](testing/mcp-evidence.md#read-wave-schedules) |
 | [D720–D734](adr/0177-mcp-run.md) | How can a host review every argument and consume a plan once with bounded parallelism? | [Host guide](specs/mcp-workflows.md#review-and-run) and [execution model](testing/mcp-evidence.md#read-plan-execution) |
 | [D735–D748](adr/0178-mcp-joint.md) | When can more requests reduce the number of waves while respecting every limit? | [Compare plans](specs/mcp-workflows.md#compare-schedules) and [verification](testing/mcp-evidence.md#combined-read-planning) |
+| [D749–D756](adr/0179-mcp-parallel.md) | What did one, two or three simultaneous groups cost in matched local runs? | [Measurements](testing/mcp-evidence.md#read-wave-timings) and [operator controls](specs/mcp-workflows.md#compare-schedules) |
 
 ## Limits that affect a rollout
 

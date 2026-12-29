@@ -20,6 +20,8 @@
     "mcp:bench:resolution:cost": "MCP_RESOLUTION_COST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-resolution.test.ts -t 'counts issuer' --silent=false --reporter=verbose",
     "mcp:bench:resolution": "node e2e/workerd/check.mjs --resolution",
     "mcp:bench:groups": "node e2e/workerd/check.mjs --groups",
+    "mcp:bench:waves": "node e2e/workerd/check.mjs --waves",
+    "mcp:bench:waves:report": "node apps/mcp/bench/read-waves.mjs",
     "mcp:bench:guarded": "MCP_GUARDED_PROFILE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-products.test.ts -t 'profiles the serial issuer' --reporter=verbose",
     "mcp:bench:workers": "node e2e/workerd/check.mjs --load",
     "mcp:bench:capacity": "node e2e/workerd/check.mjs --capacity",

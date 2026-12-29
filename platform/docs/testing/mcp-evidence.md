@@ -1533,3 +1533,26 @@ On 29 December 2026 Node 22 and Node 24 matched the independent fragment enumera
 The extended check on Node 22 and Node 24 matched **4,636,057** distributions, **46,789,944** efficient assignments at fixed request counts and **785,695** additional choices tied on requests. Every realization was checked for exact membership, width and cost. The ordered size and cost table digest was `50e94f816da265bbf546c1a93a1c7a8a5d46ecf9052af9de3baf34db24055e94`. The two local checks took about 372 and 320 seconds respectively.
 
 A schedule at a fixed request count depends only on that count, total reads and the concurrency limits. The extended test therefore compared every one of the 17,217 distinct combinations of total reads and verified cost tables with an independent shortest-path solver under all 24 concurrency settings. Restoring distribution multiplicity gives 111,265,368 settings. Of those 6,525,804 had no assignment, including odd totals at a two-read limit. There were 309,052,269 efficient alternatives in total. Of these 94,111,445 had fewer waves than the first choice. The 1,603,861 additional entries tied with a preceding entry on requests are evidence that a host needs both listing and mixing controls. Counts here weight each distribution and cap pair equally. They cannot predict the traffic mix or latency at any site.
+
+### Read wave timings
+
+Run `pnpm mcp:bench:waves` in a quiet checkout three times, saving each log separately. Use `node apps/mcp/bench/read-waves.mjs first.log second.log third.log` to import the matched runs. Use `pnpm mcp:bench:waves:report` to replay [the retained observations](mcp-wave-trials.json). These measurements use local workerd and the [three-arm fixture](../../e2e/test/mcp-wave-load.test.ts). See [the concurrency decision](../adr/0179-mcp-parallel.md).
+
+Each of three processes created six disposable workspaces and tested one fixed person key and one agent per workspace. Each actor checked a six-read list. The fixed key read two tools each from Billing, Candor and Drive. The agent read four from Candor and two from Drive. Each plan had three same-app pairs. Each actor started with one warm-up round then ran five measured rounds. Each round used all three concurrency settings. Each of six possible orderings occurred five times per actor type per process among the timed rounds.
+
+Each process checked 216 previews and executions including warm-ups. The three settings required three, two and one waves respectively. The fixture required 648 successful group requests, 1,296 policy decisions and signed call exchanges, 678 listing exchanges including initial review, matching results and label sources, correct workspace markers and zero Drive command entries. The separately operated policy service used a local decision fixture. No external credentials or live data were involved.
+
+**Local results on Node 24.22.3, 29 December 2026.** Times in ms include private preview and execution. The common initial inspection is excluded. For each row there are 90 timed plans. The p99 equals the observed maximum with this sample count.
+
+| Caller | Concurrent groups | Peak reads | Median preview | Median total | p95 total | Max total | Faster than serial |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed | 1 | 2 | 0.812 | 163.593 | 248.064 | 408.983 | — |
+| Fixed | 2 | 4 | 0.806 | 157.818 | 239.625 | 402.557 | 54 |
+| Fixed | 3 | 6 | 0.778 | 144.242 | 198.316 | 376.455 | 78 |
+| Agent | 1 | 2 | 0.720 | 144.243 | 209.168 | 356.903 | — |
+| Agent | 2 | 4 | 0.691 | 134.997 | 174.727 | 235.356 | 60 |
+| Agent | 3 | 6 | 0.692 | 126.438 | 179.663 | 279.287 | 74 |
+
+Three groups beat serial in 152 of 180 matched comparisons, 76 when the three-group treatment came earlier and 76 when it came later. Two groups beat serial 114 times. Three beat two 129 times. The three-group median saving relative to the matching serial plan was 20.210 ms for fixed keys and 19.874 ms for agents. Request body sizes were identical within every round.
+
+An independent analysis split each actor type and process by order into 36 cells of five rounds each. Three simultaneous groups had the lowest median in 30 cells and the lowest maximum in 23. Its largest observed median gap to the best choice for the same cell was 24.392 ms. Comparing maxima instead, two groups had the smallest worst gap at 94.340 ms. No fixed choice tied or won all cells on the median, sum or maximum. Removing a cell stopped the comparison in each of 108 coverage checks. These are summaries of a finite workload. Production network delay, quotas, contention, mixed groups, incomplete results and record sizes can all change the ranking.
