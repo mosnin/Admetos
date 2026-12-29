@@ -2063,3 +2063,17 @@ An independent set model in `/pro` reconstructs every result. A group of width `
 - `pnpm mcp:workerd` additionally runs [compiled contention tests](../../e2e/test/mcp-ticket-workers.test.ts). A separate-issuance replica refuses the request. On the private replica two clients race for Drive, Candor and Collab under each credential. Expect one fully successful group per credential and 12 success events total on disposable D1. Three-product eligibility and actual product delivery are checked independently.
 
 For a real deployment follow the [rollout and rollback checks](../runbooks/mcp.md#whole-group-debit-rollout). Never infer record delivery from the issuer ledger.
+
+## Pooled key authority tests
+
+Use `pnpm mcp:verify:pool-authority`. On 29 December 2026 the [Accounts test](../../apps/accounts/test/mcp-fixed-read.test.ts) captured the actual single, ordinary pair and whole-pair inserts from one limited personal credential. It replayed the statements against each of 65,536 combinations of 16 changes after the initial authority check. Independent variables covered the member, workspace, selected limits, key, both product installations and registrations, clock and interrupted writes. The test compared returned rows, counter, committed events and aborts on each attempt. The default suite runs the baseline and each individual change.
+
+| Mode | Debits committed | Refused without a debit | Writes interrupted and rolled back |
+| --- | ---: | ---: | ---: |
+| Single read | 8 × 1 grant | 65,504 | 24 |
+| Ordinary pair | 1 × 2 grants | 65,528 | 7 |
+| Whole pair | 1 × 2 grants | 65,528 | 7 |
+
+Every case started with three shared grants remaining. A change to the second installation, second registration or second audit event did not affect the single read. This explains the eight successes. The independent `/pro` replay matched the ordered outcome transcript of 196,608 statements and identified all 13 relevant conditions for a single read and all 16 for each pair. The [capacity tests](#whole-group-ticket-tests) vary remaining grants separately.
+
+`pnpm mcp:bench:grants:cost` observed 11 issuer statements for grouped issuance of two capped reads compared with 15 on the separate path. With three products the counts were 11 and 19. The comparison includes selection and signature checks in the test harness. Statement counts omit SQL plan cost and cannot predict regional latency. [Rollout guidance](../runbooks/mcp.md#pooled-key-authority) includes those measurements.

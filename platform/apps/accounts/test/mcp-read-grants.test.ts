@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { sql } from "kysely";
 import { it, expect } from "vitest";
 import { MCP_READ_GRANT_MAX } from "@admetos/contracts";
 import { cheapPasswordHasher, setup } from "./helpers.js";
@@ -23,8 +24,9 @@ async function fixture(limit: number) {
     ('k','u','o','Phone','["context:read"]',?,'hint',null,unixepoch()*1000,unixepoch()*1000+3600000,?,?,null,null)`)
     .run("c".repeat(64), JSON.stringify(boundary), JSON.stringify(receipt));
   const input = {
-    keyId: "k", userId: "u", organizationId: "o", app: "notes", limit,
-    expiresAt: Math.floor(Date.now() / 1000) + 3600,
+    // Isolate the counter and audit triggers from authority revalidation.
+    guard: () => sql`1`, keyId: "k", userId: "u", organizationId: "o", app: "notes", limit,
+    expiresAt: Math.floor(Date.now() / 1000) + 1800,
     detail: { via: "mcp", scopes: "context:read", purpose: "call" as const, tool: "get" },
   };
   const reserve = auth.security.audit.reserveFixedRead.bind(auth.security.audit);

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
+import { sql } from "kysely";
 import { MCP_FIXED_INPUT_TOOLS, McpBoundary } from "@admetos/contracts";
 import { spentReadTickets } from "../src/mcp-read-slots.js";
 import { cheapPasswordHasher, setup } from "./helpers.js";
@@ -38,7 +39,7 @@ it("prevents a pooled writer, a reset or a malformed slot from consuming a ticke
   const { db, audit, send, state } = await fixture(3);
   try {
     const input = {
-      keyId: "k", userId: "u", organizationId: "o", app: "notes", limit: 3,
+      guard: () => sql`1`, keyId: "k", userId: "u", organizationId: "o", app: "notes", limit: 3,
       expiresAt: Math.floor(Date.now() / 1000) + 45,
       detail: { via: "mcp", scopes: "context:read", purpose: "call" as const, tool: "get_00" },
     };

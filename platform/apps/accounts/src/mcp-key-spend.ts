@@ -4,7 +4,7 @@ import { currentTrace } from "@admetos/sdk/trace";
 import type { Sql } from "./limits.js";
 import type { LimitSnapshot } from "./mcp-boundaries.js";
 import { prospectiveMemberQuery } from "./mcp-identity.js";
-import { readSlots, unchangedMember, type ReadSlotSpend } from "./mcp-read-slots.js";
+import { readProductChecks, readSlots, unchangedMember, type ReadSlotSpend } from "./mcp-read-slots.js";
 
 /** One exchange only. Recheck the primary at the point of debit. The
  * snapshot was already validated against every required permission layer.
@@ -15,10 +15,7 @@ export function keyReadSpend(
   member: { role: string; teams: string }, inputs: McpFixedReadInputs, current: LimitSnapshot,
 ): ReadSlotSpend {
   const { org, userId, exp } = actor;
-  const selector = JSON.stringify(["key", userId, key]);
-  if (current.org !== org.id || !current.selections.some(r => r.target === selector && r.ruleRevision === 1)) {
-    throw Error("Missing fixed read selection");
-  }
+  checkSelection(current, org, userId, key);
   return async (deadline, cells, requireAll) => {
     const { reads, mask, checks, accepted } = readSlots(org.id, exp, inputs, current, deadline, cells, requireAll);
     if (!reads.length) return new Set();
@@ -46,3 +43,32 @@ export function keyReadSpend(
     return accepted(rows);
   };
 }
+
+function checkSelection(current: LimitSnapshot, org: OrgClaim, userId: string, key: string) {
+  const selector = JSON.stringify(["key", userId, key]);
+  if (current.org !== org.id || !current.selections.some(r => r.target === selector && r.ruleRevision === 1)) {
+    throw Error("Missing fixed read selection");
+  }
+}
+
+/** One pooled key, one exchange. Bind the decision to the same primary
+ * write as the counter and audit. Never compare a stale counter value.
+ * AuditLog supplies the affected products directly from its insert rows.
+ * The outer k alias always denotes the key being charged. */
+export function poolGuard(
+  actor: { org: OrgClaim; userId: string }, key: string,
+  member: { role: string; teams: string }, current: LimitSnapshot,
+) {
+  const { org, userId } = actor;
+  checkSelection(current, org, userId, key);
+  return (apps: readonly string[]) => {
+    const checks = readProductChecks(org.id, current, apps);
+    return sql`k.id=${key} and k."organizationId"=${org.id} and k."userId"=${userId}
+      and k."readGrantMask" is null
+      and exists (with principal as materialized (${prospectiveMemberQuery(userId, org.id)})
+        select 1 from principal p where k."membershipVersion" is p.version
+        and ${unchangedMember(org, member, current)})
+      and ${sql.join(checks, sql` and `)}`;
+  };
+}
+export type PoolGuard = ReturnType<typeof poolGuard>;

@@ -64,19 +64,7 @@ export function readSlots(
   // an ordinary reservation of a smaller set.
   if (requireAll && reads.length !== cells.length) reads.length = 0;
   const mask = requireAll ? reads.reduce((n, r) => n | (1 << r.slot), 0) : 0;
-  const checks = [...new Set(reads.map(r => r.app))].map(app => {
-    const r = current.products?.find(p => p.requestedApp === app);
-    if (!r || r.installedOrg !== org || r.installedApp !== app || !r.installedReview || !r.productClient) {
-      throw Error("Missing read installation");
-    }
-    // At most three product selections. Compare the exact values the
-    // binding was computed over, including the registration join.
-    return sql`exists (select 1 from "appInstallation" i ${registrationJoin}
-      where i."organizationId"=${org} and i."appId"=${app} and i.status=${INSTALLATION_STATUS.active}
-        and i.scopes is ${r.installedScopes} and i.tools is ${r.installedTools} and i."mcpGrant" is ${r.installedReview}
-        and c."clientId" is ${r.productClient} and c.name is ${r.productName}
-        and c.scopes is ${r.productScopes} and c.metadata is ${r.productMetadata})`;
-  });
+  const checks = reads.length ? readProductChecks(org, current, reads.map(r => r.app)) : [];
   return { reads, mask, checks, accepted(rows: readonly { id: string; slot: number }[]) {
     const accepted = new Set<number>();
     // RETURNING order is unspecified. A previously used slot can leave
@@ -89,4 +77,23 @@ export function readSlots(
     if (requireAll && accepted.size && accepted.size !== cells.length) throw Error("Incomplete ticket result");
     return accepted;
   } };
+}
+
+/** Use exactly the installation and OAuth registration values already
+ * checked for each product. One expression per distinct target app. */
+export function readProductChecks(org: string, current: LimitSnapshot, apps: readonly string[]) {
+  if (!apps.length || apps.length > MCP_READ_GROUP_LIMIT) throw Error("Invalid read products");
+  return [...new Set(apps)].map(app => {
+    const r = current.products?.find(p => p.requestedApp === app);
+    if (!r || r.installedOrg !== org || r.installedApp !== app || !r.installedReview || !r.productClient) {
+      throw Error("Missing read installation");
+    }
+    // At most three product selections. Compare the exact values the
+    // binding was computed over, including the registration join.
+    return sql`exists (select 1 from "appInstallation" i ${registrationJoin}
+      where i."organizationId"=${org} and i."appId"=${app} and i.status=${INSTALLATION_STATUS.active}
+        and i.scopes is ${r.installedScopes} and i.tools is ${r.installedTools} and i."mcpGrant" is ${r.installedReview}
+        and c."clientId" is ${r.productClient} and c.name is ${r.productName}
+        and c.scopes is ${r.productScopes} and c.metadata is ${r.productMetadata})`;
+  });
 }

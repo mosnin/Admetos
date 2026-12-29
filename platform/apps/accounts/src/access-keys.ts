@@ -226,10 +226,11 @@ export async function deleteAccessKey(db: Sql, audit: AuditLog, userId: string, 
   return true;
 }
 
+export type ReadKeyMember = { role: string; teams: string; oncePerTool?: true };
 type LiveKey = {
   org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean; readGrantLimit?: number;
   // Original database values for the atomic membership check on spend.
-  perToolKey?: { role: string; teams: string };
+  readMember?: ReadKeyMember;
 };
 type KeyState = NonNullable<Awaited<ReturnType<typeof credentialState>>>;
 
@@ -248,12 +249,12 @@ function usable(row: KeyState, now: number): LiveKey | string {
   if (row.requiresSelection !== 0 && row.requiresSelection !== 1) return "invalid key selection rule";
   if (row.grantAvailable !== 1) return "the read grant limit was reached";
   const limit = row.readGrantLimit;
-  if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > MCP_READ_GRANT_MAX || !row.requiresSelection)) return "invalid read grant limit";
-  if (row.perToolKey !== 0 && (row.perToolKey !== 1 || limit === null || limit > MCP_FIXED_INPUT_TOOLS ||
-      row.fixedKey !== 1)) return "invalid per-tool limit";
+  if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > MCP_READ_GRANT_MAX || !row.requiresSelection || row.fixedKey !== 1)) return "invalid read grant limit";
+  if (row.perToolKey !== 0 && (row.perToolKey !== 1 || limit === null || limit > MCP_FIXED_INPUT_TOOLS)) return "invalid per-tool limit";
   return { org, scopes, expiresAt: row.expiresAt, requiresSelection: row.requiresSelection === 1,
-    ...(row.perToolKey === 1 && { perToolKey: { role: row.role, teams: row.teams } }),
-    ...(limit !== null ? { readGrantLimit: limit } : {}) };
+    ...(limit !== null && { readGrantLimit: limit, readMember: {
+      role: row.role, teams: row.teams, ...(row.perToolKey === 1 && { oncePerTool: true as const }),
+    } }) };
 }
 
 /** An already traded token must still have a live key for exactly this
@@ -292,9 +293,9 @@ function checkedUse(row: KeyState, at: number) {
     try { inputs = McpFixedReadInputs.parse(JSON.parse(row.inputReview)); }
     catch { return "invalid fixed read inputs"; }
   }
-  if (state.perToolKey && (!inputs || inputs.hashes.length !== state.readGrantLimit)) return "invalid per-tool inputs";
+  if (state.readMember?.oncePerTool && (!inputs || inputs.hashes.length !== state.readGrantLimit)) return "invalid per-tool inputs";
   return { userId: row.userId, keyId: row.id, org: state.org,
-    ...(state.perToolKey && { oncePerTool: true as const }), scopes: state.scopes, iat, exp,
+    ...(state.readMember?.oncePerTool && { oncePerTool: true as const }), scopes: state.scopes, iat, exp,
     ...(state.readGrantLimit === undefined ? {} : { metered: true as const }),
     ...(inputs ? { inputs } : {}) };
 }

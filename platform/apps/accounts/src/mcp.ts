@@ -69,10 +69,10 @@ import type { Sql } from "./limits.js";
 import { readBudget, type KeyUsage, type ReadLedger } from "./mcp-read-budget.js";
 import { agentReadReference, agentReadSpend } from "./mcp-agent-spend.js";
 import type { ReadSlotSpend } from "./mcp-read-slots.js";
-import { keyReadSpend } from "./mcp-key-spend.js";
+import { keyReadSpend, poolGuard, type PoolGuard } from "./mcp-key-spend.js";
 import { oauthReadSpend } from "./mcp-oauth-spend.js";
 import { agentState, consentState, liveMembership, type ConsentRow } from "./mcp-identity.js";
-import type { AccessKeyCheck } from "./access-keys.js";
+import type { AccessKeyCheck, ReadKeyMember } from "./access-keys.js";
 
 /**
  * Accounts' side of the MCP gateway (ADR 0012, specs/mcp-gateway.md).
@@ -189,15 +189,15 @@ export async function resolveAuthority(
   const apps = budgetRequest ? [...mcpReadTargets(budgetRequest.reads).keys()].sort()
     : Array.isArray(targets) ? [...targets] as string[] : undefined;
   const resolve = async (actor: Subject, limits: LimitSnapshot,
-    { limit, client, perToolKey, usage, agentMask }: {
-      limit?: number; client?: ConsentRow; perToolKey?: { role: string; teams: string }; usage?: KeyUsage; agentMask?: number;
+    { limit, client, readMember, usage, agentMask }: {
+      limit?: number; client?: ConsentRow; readMember?: ReadKeyMember; usage?: KeyUsage; agentMask?: number;
     } = {},
   ) => {
     const { subject, access } = client
       ? await resolveOAuthLimits(actor, limits, client)
       : { subject: actor, access: resolveLimits(actor, limits) };
     if (access.readGrantLimit !== limit || payload.admetos_metered_read !== (limit === undefined ? undefined : true) ||
-        access.perToolKey !== (perToolKey ? true : undefined) || payload.admetos_key_once !== access.perToolKey) {
+        (limit !== undefined) !== !!readMember || access.perToolKey !== readMember?.oncePerTool || payload.admetos_key_once !== access.perToolKey) {
       throw new Refused("invalid_grant", "the key and its read limit differ");
     }
     const ticketed = typeof payload.mcpGrant === "string" && mcpGrantKind(payload.mcpGrant) === "tickets";
@@ -219,17 +219,23 @@ export async function resolveAuthority(
       throw new Refused("invalid_grant", "the input approval changed");
     }
     const products = apps ? await permittedAtSnapshot(subject, access, apps, limits.products) : undefined;
-    let spend: ReadSlotSpend | undefined;
+    let spend: ReadSlotSpend | undefined, guard: PoolGuard | undefined;
     if (ticketed && actor.kind === "person" && client) {
       spend = oauthReadSpend(rules, actor, client, limits);
     } else if (actor.kind === "agent" && actor.reads?.oncePerTool) {
       spend = agentReadSpend(rules, actor, payload.iss, payload.jti, actor.reads.inputs!, limits);
-    } else if (perToolKey) {
-      if (actor.kind !== "person" || !actor.keyId || actor.clientId !== MCP_ACCESS_KEY_CLIENT ||
-          !access.fixedInputs || access.fixedInputs.hashes.length !== limit) {
-        throw new Refused("invalid_grant", "the per-tool approval changed");
+    } else if (readMember) {
+      if (actor.kind !== "person" || !actor.keyId || actor.clientId !== MCP_ACCESS_KEY_CLIENT) {
+        throw new Refused("invalid_grant", "the limited key changed");
       }
-      spend = keyReadSpend(rules, actor, actor.keyId, perToolKey, access.fixedInputs, limits);
+      if (readMember.oncePerTool) {
+        if (!access.fixedInputs || access.fixedInputs.hashes.length !== limit) {
+          throw new Refused("invalid_grant", "the per-tool approval changed");
+        }
+        spend = keyReadSpend(rules, actor, actor.keyId, readMember, access.fixedInputs, limits);
+      } else {
+        guard = poolGuard(actor, actor.keyId, readMember, limits);
+      }
     }
     if (budgetRequest) {
       if (budgetRequest.org.id !== actor.org.id || budgetRequest.org.slug !== actor.org.slug ||
@@ -243,7 +249,7 @@ export async function resolveAuthority(
       const visible = declaredMcpBudgetReads(budgetRequest.reads, products.filter(currentMcpProduct));
       return { subject, access, products, budget: readBudget(access, visible, ledger) };
     }
-    return { subject, access, products, spend };
+    return { subject, access, products, spend, guard };
   };
   const claimed = OrgClaim.safeParse(payload.org);
   if (!claimed.success) throw new Refused("invalid_grant", "the subject token names no organization");
@@ -310,7 +316,7 @@ export async function resolveAuthority(
     return resolve({
       kind: "person", userId, keyId, ...(live.requiresSelection ? { keyRequiresSelection: true } : {}), org: live.org, clientId, scopes: scopes.filter(s => live.scopes.includes(s)),
       exp: Math.min(exp, Math.floor(live.expiresAt / 1000)),
-    }, live.limits, { limit: live.readGrantLimit, perToolKey: live.perToolKey, usage: live.usage });
+    }, live.limits, { limit: live.readGrantLimit, readMember: live.readMember, usage: live.usage });
   }
 
   const sid = payload.app === AGENT_LAYER_APP && typeof payload.sid === "string" ? payload.sid : undefined;
@@ -586,7 +592,7 @@ export function tokenExchangeGrant(
 
     let subject: Subject;
     let access: McpAccess;
-    let spend: ReadSlotSpend | undefined;
+    let spend: ReadSlotSpend | undefined, guard: PoolGuard | undefined;
     let reach: Awaited<ReturnType<typeof bindExchange>>;
     let claims: JWTPayload | undefined;
     try {
@@ -596,7 +602,7 @@ export function tokenExchangeGrant(
       if (!valid) throw new Refused("invalid_target", "invalid MCP product");
       if (proof.error) throw proof.error;
       const resolved = proof.value;
-      ({ subject, access, spend } = resolved);
+      ({ subject, access, spend, guard } = resolved);
       const entry = resolved.products?.[0];
       if (!entry) throw new Refused("invalid_target", "this subject cannot reach that MCP app");
       reach = await bindExchange(entry, body);
@@ -646,7 +652,8 @@ export function tokenExchangeGrant(
       // One debit per action credential, including each member of a group.
       // A signing error, lost response or product denial cannot refund it.
       if (subject.kind !== "person" || !subject.keyId || permit?.purpose !== "call" || permit.effect !== "read" ||
-          !await audit.reserveFixedRead({
+          !guard || !await audit.reserveFixedRead({
+            guard,
             userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId, app: appId,
             limit: access.readGrantLimit, expiresAt: exp,
             detail: { via: MCP_GATEWAY_APP, scopes: scopes.join(" "), purpose: "call", tool: permit.tool },
@@ -733,12 +740,12 @@ async function readGrantSet(
   let subject: Subject;
   let access: McpAccess;
   let products: CatalogEntry[];
-  let spend: ReadSlotSpend | undefined;
+  let spend: ReadSlotSpend | undefined, guard: PoolGuard | undefined;
   try {
     const proof = await present(token, [...new Set(input.calls.map(c => c.app))].sort());
     claims = proof.claims;
     if (proof.error) throw proof.error;
-    ({ subject, access, spend } = proof.value);
+    ({ subject, access, spend, guard } = proof.value);
     if (input.org.id !== subject.org.id || input.org.slug !== subject.org.slug) {
       throw new Refused("invalid_grant", "the subject workspace differs");
     }
@@ -786,10 +793,10 @@ async function readGrantSet(
     }), requireAllTickets).catch(unknownSlotSpend);
     count = slots.size;
   } else if (limit !== undefined && count) {
-    if (subject.kind !== "person" || !subject.keyId) throw grantError("invalid_grant", "expected a fixed key");
+    if (subject.kind !== "person" || !subject.keyId || !guard) throw grantError("invalid_grant", "expected a fixed key");
     count = await audit.reserveFixedReads({
       userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId,
-      limit, expiresAt: exp, reads, requireAllTickets,
+      guard, limit, expiresAt: exp, reads, requireAllTickets,
     }).catch(() => {
       throw new APIError("SERVICE_UNAVAILABLE", {
         error: "temporarily_unavailable", error_description: "Read grant status unknown. Check the key before another request.",

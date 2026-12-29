@@ -853,3 +853,140 @@ it("requires individual tickets on existing and new keys while preserving accrue
   expect((await specific.ask(0)).status).toBe(400);
   expect((await specific.ask(1)).status).toBe(200);
 });
+
+// Capture the three production statements once under a live signed grant.
+// Re-run against the same membership, then change selected primary rows
+// immediately before execution. Every insertion must keep its own audit.
+it("rechecks pooled authority on the primary at each individual or grouped debit", async () => {
+  const full = process.env.MCP_POOL_AUTHORITY === "1";
+  const w = await world();
+  const { env, acme } = w;
+  const { id, token, count } = await limited(w, 3);
+  const user = acme.member.id, org = acme.id;
+  const { audit, db } = env.auth.security;
+  const sqlite = env.sqlite;
+  const authority = await resolveAuthority(db, decodeJwt(token), accessKeyCheck(db), ["agenda", "notes"]);
+  if (!authority.guard || authority.spend || authority.products?.length !== 2) throw Error("Expected a pooled key");
+  const now = Math.floor(Date.now() / 1000), expiresAt = now + 25;
+  const input = { guard: authority.guard, userId: user, organizationId: org, keyId: id, limit: 3, expiresAt };
+  const reads = [
+    { app: "agenda", detail: { via: "mcp", purpose: "call" as const, tool: "list_items", scopes: "context:read" } },
+    { app: "notes", detail: { via: "mcp", purpose: "call" as const, tool: "get_item", scopes: "drive:app" } },
+  ];
+  const writes: { query: string; args: unknown[] }[] = [];
+  const prepare = sqlite.prepare.bind(sqlite);
+  const spy = vi.spyOn(sqlite, "prepare").mockImplementation(query => {
+    const stmt = prepare(query);
+    if (query.includes('insert into "mcpReserveFixedRead"')) {
+      const original = stmt.all.bind(stmt);
+      vi.spyOn(stmt, "all").mockImplementation((...values: unknown[]) => {
+        writes.push({ query, args: values.flat() });
+        return original(...values);
+      });
+    }
+    return stmt;
+  });
+  sqlite.exec("savepoint capture");
+  try {
+    expect(await audit.reserveFixedRead({ ...input, ...reads[0]! })).toBe(true);
+    for (const requireAllTickets of [undefined, true] as const) {
+      sqlite.exec("rollback to capture");
+      expect(await audit.reserveFixedReads({ ...input, reads, requireAllTickets })).toBe(2);
+    }
+  } finally {
+    spy.mockRestore();
+    sqlite.exec("rollback to capture; release capture");
+  }
+  expect(writes).toHaveLength(3);
+  expect(count()).toBe(0);
+  let clock = now;
+  sqlite.function("unixepoch", () => BigInt(clock));
+  sqlite.exec(`create temp table interrupted(kind text);
+    create temp trigger missCharge before update of readGrantsUsed on mcpAccessKey
+      when exists(select 1 from interrupted where kind='charge') begin select raise(ignore); end;
+    create temp trigger missEvent before insert on auditLog when new.action='token.exchanged'
+      and exists(select 1 from interrupted where kind='first' or (kind='second' and new.target='notes'))
+      begin select raise(ignore); end;`);
+  const team = "tem_" + "c".repeat(26);
+  sqlite.prepare("insert into orgTeam values (?,?,'Group',1,1)").run(team, org);
+  const change = (query: string, ...args: string[]) => {
+    const stmt = sqlite.prepare(query);
+    return () => {
+      if (Number(stmt.run(...args).changes) !== 1) throw Error("Wrong change at " + query);
+    };
+  };
+  const edits = {
+    role: change("update member set role='admin' where userId=? and organizationId=?", user, org),
+    teams: change("insert into orgTeamMember values (?,?,?,1)", team, org, user),
+    membership: change(`insert into membershipVersion (organizationId,userId,version) values (?,?,1)
+      on conflict(organizationId,userId) do update set version=version+1`, org, user),
+    verified: change("update user set emailVerified=0 where id=?", user),
+    slug: change("update organization set slug='changed' where id=?", org),
+    workspace: change(`insert into mcpBoundary (organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+      values (?,json_array('workspace'),'workspace',1,'{"version":1,"mode":"off"}',1,?)`, org, acme.owner.id),
+    person: change(`insert into mcpBoundary (organizationId,selector,kind,userId,revision,boundary,updatedAt,updatedBy)
+      values (?,json_array('person',?),'person',?,1,'{"version":1,"mode":"off"}',1,?)`, org, user, user, acme.owner.id),
+    revoked: change("update mcpAccessKey set revokedAt=1 where id=?", id),
+    agendaReview: change("update appInstallation set mcpGrant=null where organizationId=? and appId='agenda'", org),
+    agendaClient: change("update oauthClient set disabled=1 where softwareId='agenda'"),
+    notesScopes: change("update appInstallation set scopes='[]' where organizationId=? and appId='notes'", org),
+    notesClient: change("update oauthClient set metadata='{}' where softwareId='notes'"),
+    charge: change("insert into interrupted values ('charge')"),
+    first: change("insert into interrupted values ('first')"),
+    second: change("insert into interrupted values ('second')"),
+  };
+  const state = sqlite.prepare(`select readGrantsUsed as used,
+    (select count(*) from auditLog where action='token.exchanged' and outcome='success') as events
+    from mcpAccessKey where id=?`);
+  const apply = writes.map(({ query, args }) => {
+    expect(args.length).toBeLessThanOrEqual(100);
+    const stmt = sqlite.prepare(query);
+    return () => stmt.all(...args).length;
+  });
+  const axes = [...Object.keys(edits), "late"];
+  const actions = Object.values(edits);
+  const rows: string[] = [];
+  function visit(i: number, mask: number) {
+    if (i < actions.length) {
+      visit(i + 1, mask);
+      if (full || !mask) {
+        sqlite.exec("savepoint variant");
+        actions[i]!();
+        visit(i + 1, mask | (1 << i));
+        sqlite.exec("rollback to variant; release variant");
+      }
+      return;
+    }
+    for (const late of [false, true]) {
+      if (!full && late && mask) continue;
+      const code = mask | (late ? 1 << i : 0);
+      clock = late ? expiresAt : expiresAt - 1;
+      const failures = axes.filter((_, bit) => code & (1 << bit));
+      const row = apply.map((run, index) => {
+        const relevant = failures.filter(f => index > 0 || !["notesScopes", "notesClient", "second"].includes(f));
+        const refused = relevant.some(f => !["charge", "first", "second"].includes(f));
+        const failed = !refused && relevant.length > 0;
+        const expected = relevant.length ? 0 : index === 0 ? 1 : 2;
+        sqlite.exec("savepoint attempt");
+        let n = 0, interrupted = false;
+        try { n = run(); } catch { interrupted = true; }
+        const actual = state.get(id) as { used: number; events: number };
+        if (actual.used !== expected || actual.events !== expected || n !== expected || interrupted !== failed) {
+          throw Error("Wrong pooled result at " + [index, code, failures.join("."), n, actual.used, actual.events, interrupted]);
+        }
+        sqlite.exec("rollback to attempt; release attempt");
+        return interrupted ? "x" : String(n);
+      });
+      rows[code] = row.join("");
+    }
+  }
+  try {
+    visit(0, 0);
+    expect(rows.filter(Boolean)).toHaveLength(full ? 2 ** axes.length : axes.length + 1);
+    expect(count()).toBe(0);
+    if (full) console.log("MCP_POOL_AUTHORITY " + JSON.stringify({
+      axes, states: rows.length, statements: rows.length * apply.length,
+      digest: createHash("sha256").update(rows.join("")).digest("hex"),
+    }));
+  } finally { sqlite.close(); }
+}, 600_000);

@@ -3,6 +3,7 @@ import { generateRandomString } from "better-auth/crypto";
 import { currentTrace } from "@admetos/sdk/trace";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
+import type { PoolGuard } from "./mcp-key-spend.js";
 
 /**
  * The security audit log (specs/console.md, "Audit log"): one row per
@@ -177,6 +178,7 @@ export class AuditLog {
    * commits the ordinary success event. Never retry an ambiguous write.
    * Use live database values for the ordinal, even after a concurrent use. */
   async reserveFixedRead(input: {
+    guard: PoolGuard;
     organizationId: string; userId: string; keyId: string; app: string; limit: number; expiresAt: number;
     detail: { via: string; scopes: string; purpose: "call"; tool: string };
   }): Promise<boolean> {
@@ -191,7 +193,8 @@ export class AuditLog {
       where k.id=${input.keyId} and k."userId"=${input.userId} and k."organizationId"=${input.organizationId}
         and k."readGrantLimit"=${input.limit} and k."readGrantsUsed"<k."readGrantLimit"
         and k."revokedAt" is null and k."expiresAt">${at} and k."fixedReadDigest" is not null
-        and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+        and k."expiresAt">=${input.expiresAt * 1000} and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+        and ${input.guard([input.app])}
       returning id`.execute(this.db);
     if (!rows.length) return false;
     if (rows.length !== 1 || rows[0]!.id !== id) throw Error("Unexpected read grant audit result");
@@ -203,6 +206,7 @@ export class AuditLog {
    * the next ordinal via the same trigger as an individual request.
    * An interrupted trigger rolls back every debit in this statement. */
   async reserveFixedReads(input: {
+    guard: PoolGuard;
     organizationId: string; userId: string; keyId: string; limit: number; expiresAt: number;
     requireAllTickets?: true;
     reads: readonly { app: string; detail: { via: string; scopes: string; purpose: "call"; tool: string } }[];
@@ -215,12 +219,13 @@ export class AuditLog {
     const { rows } = await sql<{ id: string }>`
       with budget as materialized (
         select id,"organizationId","userId","readGrantLimit","readGrantsUsed","readGrantRef"
-        from "mcpAccessKey"
+        from "mcpAccessKey" k
         where id=${input.keyId} and "userId"=${input.userId} and "organizationId"=${input.organizationId}
           and "readGrantLimit"=${input.limit} and "readGrantsUsed"<"readGrantLimit"
           ${input.requireAllTickets ? sql`and "readGrantsUsed"+${reads.length}<="readGrantLimit"` : sql``}
           and "revokedAt" is null and "expiresAt">${at} and "fixedReadDigest" is not null
-          and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+          and k."expiresAt">=${input.expiresAt * 1000} and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+          and ${input.guard(reads.map(r => r.app))}
       )
       insert into "mcpReserveFixedRead" ("id","at","organizationId","userId","keyId","target","traceId",
         "detail","readGrantLimit","ordinal","readGrantRef")
