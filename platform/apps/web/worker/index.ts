@@ -10,6 +10,7 @@ import { driveCallerOf } from "./shapes";
 import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, verifyLogoutToken } from "./oidc";
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
+import { FileMeetingLookup, fileMeetingReply } from "@admetos/contracts";
 import { ObjectCard, parseUrn, ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
@@ -266,6 +267,24 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   if (req.method === "POST") {
     // Writes come only from this origin's own pages.
     if (req.headers.get("origin") !== env.APP_ORIGIN) return json({ error: "forbidden" }, 403);
+    if (p === "/api/drive/meetings") {
+      if (!env.DRIVE || !record.org || !record.filesChecked || !req.headers.get("x-files-context")) return json({ error: "forbidden" }, 403);
+      const raw = await readCapped(req, 2048);
+      if (raw === undefined) return json({ error: "too_large" }, 413);
+      let input;
+      try {
+        input = FileMeetingLookup.parse(JSON.parse(raw));
+      } catch {
+        return json({ error: "invalid" }, 400);
+      }
+      const answer = await accountsConnections(env, vault, record.org.id, "POST", `/${input.connection}/files/meetings`, input.day);
+      if (answer instanceof Response) return answer;
+      const checked = fileMeetingReply(input.day, answer);
+      if (!checked) return json({ error: "unavailable" }, 503);
+      const still = await vault.session();
+      if (!still || still.sub !== record.sub || still.org?.id !== record.org.id || still.sid !== record.sid) return staleContext();
+      return json(checked);
+    }
     const files = await driveApi(req, env.DRIVE, record, url, env.SESSION_KEY, people, openers, recipient,env.COLLAB,fileCard);
     if (files) return files;
     if (p === "/api/realtime") return realtime(env, vault, record.org?.id);
@@ -467,7 +486,7 @@ async function readCapped(r: Pick<Request, "headers" | "body">, max: number): Pr
  * connections service with its own credential, for the person its token names; this Worker never calls
  * the service. The answer, or the app's closed set of errors as a Response, never upstream text.
  */
-async function accountsConnections(env: Env, vault: VaultStub, orgId: string | undefined, method: "GET" | "PUT", path: string, body?: unknown): Promise<unknown> {
+async function accountsConnections(env: Env, vault: VaultStub, orgId: string | undefined, method: "GET" | "PUT" | "POST", path: string, body?: unknown): Promise<unknown> {
   if (!orgId) return json({ error: "not_found" }, 404);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);

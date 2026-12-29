@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { as, origin, upload } from "./local-client.mjs";
 const tag = randomUUID().slice(0, 6),
   owner = as("owner"),
@@ -25,7 +25,11 @@ const bytes = Buffer.from(
     "END:VCALENDAR",
   ].join("\r\n"),
 );
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const invitation = await upload("Planning " + tag + ".ics", bytes, { space: "private" });
+const engine = process.env.FILES_ENGINE ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {},
+);
 const errors = [],
   outside = [];
 const snap = async (page, title) => {
@@ -60,8 +64,18 @@ try {
   await modal.getByText(/Skipped 1 attachment/).waitFor();
   assert.equal(await modal.getByLabel("Folder name").inputValue(), name);
   assert.equal(await modal.getByText(/From calendar/).count(), 1);
+  await modal.getByLabel("Folder name").fill("Another title");
+  await click("Calendar file in Files");
+  assert.equal(await page.getByLabel("Look in").inputValue(), "matching");
+  await page.getByLabel("Find in Files").fill(invitation.name);
+  await click("Select " + invitation.name);
+  await click("Read 1 file");
+  await modal.getByText(/Skipped 1 attachment/).waitFor();
+  await page.waitForFunction((value) => [...document.querySelectorAll("dialog[open] input")].some((input) => input.value === value), name);
+  assert.equal(await modal.getByLabel("Folder name").inputValue(), name);
+  assert.equal(await modal.getByText(/From calendar/).count(), 1);
   await click("Choose files");
-  await page.getByLabel("Look in").selectOption("private");
+  await page.getByLabel("Find in Files").fill(copy.name);
   await click("Select " + copy.name);
   await click("Include 2 files");
   await modal.getByLabel("Include " + copy.name + " as").selectOption("copy");

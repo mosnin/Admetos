@@ -6,6 +6,8 @@ import {
   CONNECTIONS_LIFECYCLE_SCOPE,
   CONNECTIONS_LIFECYCLE_TYPES,
   CONNECTIONS_MANAGE_SCOPE,
+  type FileMeetingDay,
+  fileMeetingReply,
   ConnectionOwner,
   ConnectionStatus,
   Grantee,
@@ -187,6 +189,11 @@ export function connectionsManager(opts: ConnectionsOptions, token: string) {
     grant: async (id: string, g: Grantee) => one(await call("PUT", grantPath(id, g))),
     ungrant: async (id: string, g: Grantee) => one(await call("DELETE", grantPath(id, g))),
     setInstant: async (enabled: boolean) => void (await call("PUT", "/v1/manage/instant", { enabled })),
+    filesMeetings: async (id: string, day: FileMeetingDay) => {
+      const reply = fileMeetingReply(day, await call("POST", `/v1/manage/connections/${encodeURIComponent(id)}/files/meetings`, day));
+      if (!reply) throw new ConnectionsRefused(502, "invalid_reply");
+      return reply;
+    },
     /** A page of the channels the person's own Slack link can read, with their choice (ADR 0069). Its owner only. */
     slackChannels: async (id: string, cursor?: string) =>
       SlackChannelsPageView.parse(await call("GET", `/v1/manage/connections/${encodeURIComponent(id)}/slack/channels${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`)),

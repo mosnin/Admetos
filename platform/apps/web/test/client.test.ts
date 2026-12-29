@@ -65,6 +65,7 @@ describe("client port", () => {
       "driveUsage",
       "driveVersionAction",
       "fileDesktop",
+      "fileMeetings",
       "filePush",
       "fileRequest",
       "fileWorkspaces",

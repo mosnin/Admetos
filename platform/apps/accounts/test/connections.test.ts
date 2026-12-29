@@ -477,6 +477,49 @@ describe("a person's connections as JSON, for the Admetos app (ADR 0035, 0051, 0
     expect(owner.find((r) => r.id === shared)).toMatchObject({ owner: "workspace", manageable: true });
   });
 
+  it("lets a person review just one meeting from their linked calendar through Files", async () => {
+    const w = await jsonWorld();
+    const id = await connected(w, w.acme.member, "googlecalendar", "person");
+    const path = `/v1/orgs/acme/connections/${id}/files/meetings`;
+    const day = { from: "2026-12-29T00:00:00Z", until: "2026-12-30T00:00:00Z", consent: "primary-calendar-day" };
+    const member = await accountsToken(w, w.acme.member),
+      owner = await accountsToken(w, w.acme.owner);
+    let invited = "guest@example.test";
+    w.provider.answers.set("GOOGLECALENDAR_EVENTS_LIST", () => ({
+      ok: true,
+      data: {
+        items: [
+          {
+            id: "private-provider-identifier",
+            summary: "Review cycle",
+            status: "confirmed",
+            description: "Not needed",
+            start: { dateTime: "2026-12-29T08:00:00Z" },
+            end: { dateTime: "2026-12-29T09:00:00Z" },
+            attendees: [{ email: invited }],
+          },
+        ],
+      },
+    }));
+    for (const bad of [undefined, owner]) {
+      const res = await call(w.env, "POST", path, bad, day);
+      expect([401, 404]).toContain(res.status);
+    }
+    expect((await call(w.env, "POST", path, member, { ...day, connection: "another" })).status).toBe(400);
+    const list = await call(w.env, "POST", path, member, day);
+    expect(list.status, await list.clone().text()).toBe(200);
+    expect(list.headers.get("cache-control")).toBe("no-store");
+    const body = (await list.json()) as { meetings: { ref: string }[] };
+    expect(JSON.stringify(body)).not.toMatch(/@|private-provider|Not needed/);
+    const pick = body.meetings[0]!.ref;
+    const selected = await call(w.env, "POST", path, member, { ...day, pick });
+    expect(await selected.json()).toMatchObject({ kind: "attendees", attendees: [invited] });
+    invited = "changed@example.test";
+    expect((await call(w.env, "POST", path, member, { ...day, pick })).status).toBe(409);
+    await call(w.env, "DELETE", "/v1/orgs/acme/connections/" + id, member);
+    expect((await call(w.env, "POST", path, member, { ...day, pick })).status).toBe(404);
+  });
+
   it("lets the owner read and save their Slack choice, passing the revision through; a stale one is a conflict", async () => {
     const w = await jsonWorld();
     const id = await connected(w, w.acme.member, "slack", "person");

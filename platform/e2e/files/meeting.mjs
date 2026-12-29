@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { as, origin, upload } from "./local-client.mjs";
 const tag = randomUUID().slice(0, 6);
 const owner = as("owner"),
@@ -24,7 +24,10 @@ const calendar = Buffer.from(
   ].join("\r\n"),
 );
 const invitation = await upload("Fieldwork " + tag + ".ics", calendar, { space: "private" });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const engine = process.env.FILES_ENGINE ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {},
+);
 const page = await browser.newPage({ viewport: { width: 1366, height: 950 }, reducedMotion: "reduce" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
@@ -70,8 +73,13 @@ try {
   assert.deepEqual((await owner.get("/files/" + file.id)).shares, []);
   await click("Share with meeting attendees");
   await click("From Files");
-  await page.getByLabel("Look in").selectOption("private");
+  assert.equal(await page.getByLabel("Look in").inputValue(), "matching");
+  await page.getByLabel("Find in Files").fill(tag);
+  await page.getByText("Search results", { exact: true }).waitFor();
   const select = page.getByRole("button", { name: "Select " + invitation.name, exact: true });
+  await select.waitFor();
+  assert.equal(await page.getByRole("button", { name: "Select " + file.name, exact: true }).count(), 0);
+  await snap("meeting-invitations");
   await select.click();
   await click("Read 1 file");
   await box("lena").check();

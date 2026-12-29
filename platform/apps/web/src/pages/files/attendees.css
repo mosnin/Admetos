@@ -61,3 +61,29 @@
     margin-inline-start: 27px;
   }
 }
+
+.files-meeting-tools {
+  flex-wrap: wrap;
+}
+.files-meeting .files-calendar-list li {
+  padding: 0;
+}
+.files-calendar-list button {
+  width: 100%;
+  padding: 11px 9px;
+  text-align: start;
+  border-radius: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.files-calendar-list button:is(:hover, :focus-visible) {
+  background: hsl(var(--muted));
+}
+.files-calendar-list button:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: -2px;
+}
+.files-meeting input[type="date"] {
+  max-width: 100%;
+  min-width: 0;
+}

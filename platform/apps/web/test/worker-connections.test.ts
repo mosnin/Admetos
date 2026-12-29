@@ -130,3 +130,62 @@ describe("the Slack channel choice", () => {
     expect(await call(`/api/connections/${SLACK}/slack/channels`, { method: "POST", body: JSON.stringify({ channels: [], revision: 3 }) })).toEqual({ status: 503, body: { error: "unavailable" } });
   });
 });
+
+describe("Files calendar lookup", () => {
+  it("requires the current signed-in Files context and accepts only requested, checked meeting data", async () => {
+    const { filesContext } = await import("../worker/files-identity");
+    const vault = new Vault(memoryStorage(), async () => ({ accessToken: "at_accounts", expiresIn: 300, refreshToken: null }));
+    await vault.create(record);
+    const env = {
+      APP_ORIGIN: ORIGIN,
+      SESSION_KEY: KEY,
+      ISSUER,
+      VAULT: { idFromName: (s: string) => s, get: () => vault },
+      DRIVE: {},
+      FILES_IDENTITY: { resolve: async () => ({ workspace: record.org, workspaces: [], verified: true }) },
+    } as unknown as Env;
+    const cookie = SESSION_COOKIE + "=" + (await seal(await sealKey(KEY), SESSION_COOKIE, { sid: record.sid, sub: record.sub }, 600));
+    const meeting = { ref: "a".repeat(64), title: "Morning review", start: "2026-12-29T12:30:00Z", count: 1 };
+    const list = { kind: "meetings", meetings: [meeting], truncated: false, skipped: 0 };
+    const people = { kind: "attendees", meeting, attendees: ["reviewer@example.test"], ignored: 0 };
+    const day = { from: "2026-12-29T00:00:00Z", until: "2026-12-30T00:00:00Z", consent: "primary-calendar-day" };
+    const context = await filesContext(record),
+      connection = "con_01234567890123456789012345";
+    const ask = (body: unknown, ctx = context, origin = ORIGIN) =>
+      worker.fetch(
+        new Request(ORIGIN + "/api/drive/meetings", {
+          headers: { cookie, origin, "content-type": "application/json", "x-files-context": ctx },
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    let offered: unknown = list;
+    const asked = upstream(() => Response.json(offered));
+    expect((await ask({ day, connection }, "wrong")).status).toBe(409);
+    expect((await ask({ day, connection }, context, "https://somewhere.test")).status).toBe(403);
+    expect((await ask({ day, connection: "../" })).status).toBe(400);
+    expect((await ask({ day: { ...day, user: "other" }, connection })).status).toBe(400);
+    expect((await ask({ day: { ...day, pick: "a".repeat(3000) }, connection })).status).toBe(413);
+    expect(asked).toHaveLength(0);
+    const summary = await ask({ day, connection });
+    expect(summary.headers.get("cache-control")).toBe("no-store");
+    expect(await summary.json()).toEqual(list);
+    expect(asked).toEqual([
+      {
+        url: ISSUER + "/v1/orgs/org_1/connections/" + connection + "/files/meetings",
+        auth: "Bearer at_accounts",
+        method: "POST",
+        body: day,
+      },
+    ]);
+    offered = people;
+    expect((await ask({ day, connection })).status).toBe(503);
+    const pick = { connection, day: { ...day, pick: meeting.ref } };
+    expect(await (await ask(pick)).json()).toEqual(people);
+    offered = { ...people, more: [{ raw: "never show" }] };
+    expect((await ask(pick)).status).toBe(503);
+    offered = { ...people, meeting: { ...meeting, ref: "b".repeat(64) } };
+    expect((await ask(pick)).status).toBe(503);
+  });
+});

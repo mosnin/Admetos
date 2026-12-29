@@ -93,6 +93,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     },
     driveContentUrl,
     fileWorkspaces: (linked = true) => get("/api/drive/workspaces" + (linked ? "" : "?current=1")),
+    fileMeetings: (input,signal) => post("/api/drive/meetings",input,undefined,signal),
     filePush:input=>input?post("/api/drive/file-alerts",input):get("/api/drive/file-alerts"),
     fileDesktop:input=>input?post("/api/drive/desktop",input):get("/api/drive/desktop"),
     driveScan:async(actor,bytes,signal)=>{

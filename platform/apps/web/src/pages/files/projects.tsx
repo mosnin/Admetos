@@ -1,15 +1,18 @@
-import { useRef, useState } from "react";
-import type { MeetingProject as Project, ProjectReplies } from "@admetos/contracts";
+import { lazy, Suspense, useRef, useState } from "react";
+import type { FileMeetingLookup, MeetingProject as Project, ProjectReplies } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { Button, Modal, Input, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { ChooseFromFiles } from "./embedded";
 import { maxAttachments, parseLink, type Attachment } from "./attachments";
-import { calendarLimit, readCalendar, memberFor, type Meeting } from "./calendar";
+import { calendarLimit, invitationPicker, readCalendar, memberFor, type Meeting } from "./calendar";
 import { displayBytes, isValidName } from "./formats";
 import { SymbolIcon } from "./symbol";
 import "./projects.css";
+import "./attendees.css";
+
+const Calendar = lazy(() => import("./meeting-picker"));
 
 const message = (e: unknown) => (e instanceof Error ? e.message.slice(0, 200) : "Couldn’t check access. Try again.");
 type Person = Project["participants"][number];
@@ -46,6 +49,8 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
     [hint, info] = useState("");
   const [chooser, show] = useState<"files" | "calendar">(),
     [plan, review] = useState<Preview>();
+  const [linked, connect] = useState(false);
+  const [reference, remember] = useState<FileMeetingLookup>();
   const input = useRef<HTMLInputElement>(null);
   const event = events[position];
   const members = (directory.data?.members ?? []).filter((m) => !m.invited && m.id !== actor.person && m.id.startsWith("usr_"));
@@ -57,7 +62,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
   const stop = () => {
     if (!busy) close();
   };
-  async function useMeeting(next: Meeting[], index: number) {
+  async function useMeeting(next: Meeting[], index: number, lookup?: FileMeetingLookup) {
     const meeting = next[index];
     if (!meeting) return;
     wait(true);
@@ -65,6 +70,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
     info("");
     choose(index);
     loadEvents(next);
+    remember(lookup);
     invite([]);
     rename(meeting.title.replace(/[/\\]/g, "-"));
     schedule(meeting.start ?? "");
@@ -140,6 +146,19 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
     try {
       if (plan) {
         const { project, proof, expires } = plan;
+        if (reference && people.length) {
+          try {
+            const fresh = await client.fileMeetings(reference);
+            if (fresh.kind !== "attendees" || fresh.meeting.ref !== reference.day.pick) throw Error();
+          } catch {
+            review(undefined);
+            invite([]);
+            remember(undefined);
+            loadEvents([]);
+            fail("The guest list changed or couldn’t be verified. No folder was created. Choose the meeting again or select members directly.");
+            return;
+          }
+        }
         const result = await client.files({ op: "createProject", project, proof, expires });
         open(result.id, personal);
         return;
@@ -206,6 +225,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                     These members will have access to the folder and its contents {days ? `for ${days} days` : "until you remove them"}. Each
                     will get a notice in Files.
                   </p>
+                  {reference && <p>Files will check the guest list again before creating this folder.</p>}
                   <ul>
                     {people.map((p) => (
                       <li key={p.userId}>
@@ -243,7 +263,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
             </>
           ) : (
             <fieldset disabled={busy} className="files-form-stack">
-              <p>Gather files from a meeting or conversation. Start here or read an invitation on this device. Nobody is added automatically.</p>
+              <p>Gather files from a meeting or conversation. Choose an invitation or start with a name. Nobody is added automatically.</p>
               <div className="files-project-tools">
                 <input
                   hidden
@@ -262,6 +282,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                     void read(() => f.arrayBuffer());
                   }}
                 />
+                <Button onClick={() => connect(true)}>Linked calendar</Button>
                 <Button onClick={() => input.current?.click()}>Choose .ics</Button>
                 <Button onClick={() => show("calendar")}>Calendar file in Files</Button>
               </div>
@@ -414,8 +435,17 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
           {busy && <p role="status">Checking files and access…</p>}
         </div>
       </Modal>
+      {linked && (
+        <Suspense fallback={<p role="status">Opening calendar…</p>}>
+          <Calendar close={() => connect(false)} choose={(meeting, lookup, day) => {
+            connect(false);
+            void useMeeting([{ ...meeting, start: day }], 0, lookup);
+          }} />
+        </Suspense>
+      )}
       {chooser && (
         <ChooseFromFiles
+          {...(chooser === "calendar" ? invitationPicker : {})}
           action={chooser === "calendar" ? "Read" : "Include"}
           picked={chooser === "calendar" ? [] : picked.map((p) => ({ item: p.item, pin: false }))}
           onClose={() => show(undefined)}

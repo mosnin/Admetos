@@ -22,6 +22,7 @@ import {
   scrubText,
   toolsDigest,
   PersonConnections,
+  FileMeetingDay,
   SlackChoiceInput,
   acceptableOrigin,
   type CardsVaultService,
@@ -3023,6 +3024,28 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const v = await connectionsCaller(c);
       await (await connectionsFor(v)).disconnect(connectionIdParam(c));
       return c.body(null, 204, { "cache-control": "no-store" });
+    } catch (err) {
+      return connectionsRefusal(c, err);
+    }
+  });
+
+  // Only the signed-in person in the Admetos shell. The connection
+  // service also checks link ownership before and after the day read.
+  app.post("/v1/orgs/:org/connections/:id/files/meetings", async (c) => {
+    try {
+      const v = await connectionsCaller(c);
+      const id = connectionIdParam(c);
+      const text = await readCapped(c.req.raw, 2048);
+      let day;
+      try {
+        day = FileMeetingDay.parse(JSON.parse(text ?? ""));
+      } catch {
+        throw new ConnectionsRefused(400, "invalid_request");
+      }
+      const response = await (await connectionsFor(v)).filesMeetings(id, day);
+      // A removal during the upstream request must not return the guest list.
+      await connectionsCaller(c);
+      return c.json(response, 200, { "cache-control": "no-store" });
     } catch (err) {
       return connectionsRefusal(c, err);
     }

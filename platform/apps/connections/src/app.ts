@@ -8,6 +8,7 @@ import {
   ConnectionActor,
   ConnectionId,
   ExecuteRequest,
+  FileMeetingDay,
   LifecycleDelivery,
   SLACK_HISTORY_TOOL,
   catalogToolkit,
@@ -25,6 +26,7 @@ import { BODY_CAPS, TripTracker, addressBucket, memoryLimiter, rateLimitedRespon
 import { createLogger, errorFields, setSpanAttributes } from "@admetos/sdk/trace";
 import { Refused, applyLifecycle, connect, disconnect, executeTool, grant, link, manageState, refresh, setInstant, toolkitStatuses, ungrant, type Core, type Viewer } from "./service.js";
 import { handleRpc } from "./mcp.js";
+import { filesMeetings } from "./files-meetings.js";
 import { chooseSlackChannels, slackChannels, slackLinks } from "./slack.js";
 import { getConnection, type Connection } from "./store.js";
 import { connectorFor, isDirectConnection, receiveDelivery } from "./direct.js";
@@ -226,6 +228,15 @@ export function createApp(deps: Deps) {
     if (!deps.webhooks?.cloudflareKey || !deps.publicUrl) throw new Refused(503, "provider_unavailable", "webhooks are not configured");
     return c.json({ url: `${deps.publicUrl.replace(/\/$/, "")}/v1/webhooks/cloudflare/${conn.id}`, secret: await cloudflareWebhookSecret(deps.webhooks.cloudflareKey, conn.id) });
   });
+  // Files asks only for the calendar owner, with a fixed read operation.
+  app.post("/v1/manage/connections/:id/files/meetings", authed, manage, async (c) => {
+    const {org}=c.get("claims"), owner=viewer(c);
+    const over=await takeCall(org.id,`files:${owner.id}`,{principal:30,org:300},"files-meetings");
+    if(over)return refuse(over.wait,"files-meetings",over.key);
+    const day=await body(c,FileMeetingDay);
+    return c.json(await filesMeetings(core,org.id,owner,connectionParam(c),day),200,{"cache-control":"no-store"});
+  });
+
   // A person's own Slack link: which channels become knowledge (ADR 0069). Its owner only; anyone else gets not_found.
   app.get("/v1/manage/connections/:id/slack/channels", authed, manage, async (c) => {
     const cursor = c.req.query("cursor");

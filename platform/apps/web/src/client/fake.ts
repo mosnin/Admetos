@@ -561,6 +561,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       if (!blobUrls.has(key)) blobUrls.set(key, URL.createObjectURL(contentOf(fid, opts.version)));
       return blobUrls.get(key)!;
     },
+    fileMeetings: async () => { throw new ClientError("unavailable"); },
     filePush:async()=>({available:false}),
     fileDesktop:async()=>({available:false,allowed:false,enabled:false,manager:false,revision:0,connections:[]}),
     driveScan: async ():Promise<never>=>{throw new ClientError("unavailable")},

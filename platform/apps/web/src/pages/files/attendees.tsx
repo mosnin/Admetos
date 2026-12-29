@@ -1,15 +1,16 @@
 import { lazy, Suspense, useRef, useState } from "react";
-import type { DriveRole } from "@admetos/contracts";
+import type { DriveRole, FileMeetingLookup } from "@admetos/contracts";
 import type { DriveItem, DriveShareView } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Modal, inputCls, Button } from "../../components/ui";
 import { useOrganizer } from "./organization";
 import { AccessLine } from "./access";
-import { calendarLimit, memberFor, readCalendar, type Meeting } from "./calendar";
+import { calendarLimit, invitationPicker, memberFor, readCalendar, type Meeting } from "./calendar";
 import { personCard } from "./people";
 import "./attendees.css";
 
+const Calendar = lazy(() => import("./meeting-picker"));
 const Choose = lazy(() => import("./embedded").then((m) => ({ default: m.ChooseFromFiles })));
 const roles = { viewer: "Viewer", commenter: "Commenter", editor: "Editor" } as const;
 type Recipient = { email: string; user?: string; role: DriveRole };
@@ -37,7 +38,9 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
   const { viewer } = useShell(),
     { personal, inbox, policy } = useOrganizer(),
     client = useClient();
-  const org = useResource(personal ? "members:none" : "members", (c) => (personal ? Promise.resolve({ members: [], teams: [] }) : c.members()));
+  const org = useResource(personal ? "members:none" : "members", (c) =>
+    personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
+  );
   const invitations = useResource("files:meeting-invites:" + item.id, (c) =>
     canInvite && !internalOnly ? c.files({ op: "invitations", id: item.id }) : Promise.resolve([]),
   );
@@ -47,6 +50,8 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
     [picking, show] = useState(false),
     [busy, wait] = useState(false),
     [days, expire] = useState("7");
+  const [linked, connect] = useState(false),
+    [reference, remember] = useState<FileMeetingLookup>();
   const [selected, set] = useState<Recipient[]>([]),
     [confirm, review] = useState(false),
     [note, write] = useState(""),
@@ -77,6 +82,7 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
     try {
       const parsed = cleanText(await read());
       reset(0);
+      remember(undefined);
       change(parsed);
     } catch (e) {
       setError(message(e));
@@ -120,6 +126,23 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
       // A rename, membership change or a new direct share while the review was
       // open must not silently redirect a grant or escalate an old one.
       const current = item.kind === "folder" ? await client.driveFolderShares(item.id) : (await client.driveFile(item.id)).shares;
+      if (reference) {
+        try {
+          const fresh = await client.fileMeetings(reference);
+          if (
+            fresh.kind !== "attendees" ||
+            fresh.meeting.ref !== reference.day.pick ||
+            !selected.every((r) => fresh.attendees.includes(r.email))
+          )
+            throw new Error();
+        } catch {
+          reset(0);
+          change([]);
+          remember(undefined);
+          setError("The calendar or guest list changed or couldn’t be verified. No access was granted. Choose the meeting again.");
+          return;
+        }
+      }
       const expiresAt = new Date(Date.now() + Number(days) * 86400000).toISOString();
       for (const row of selected) {
         const m = memberFor(roster, row.email);
@@ -166,7 +189,8 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
   const visible =
     event?.attendees.filter(
       (email) =>
-        email.includes(filter.trim().toLowerCase()) || memberFor(directory, email)?.name.toLowerCase().includes(filter.trim().toLowerCase()),
+        email.includes(filter.trim().toLowerCase()) ||
+        memberFor(directory, email)?.name.toLowerCase().includes(filter.trim().toLowerCase()),
     ) ?? [];
   const summary = selected.filter((r) => !r.user).length;
   return (
@@ -201,8 +225,8 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
           {!results.length && !confirm && !guests && (
             <>
               <p>
-                Choose a calendar invitation. Files reads the attendee addresses on this device and checks them against the workspace directory.
-                Nobody is selected automatically.
+                Choose a meeting or import an invitation. Files checks addresses against the workspace directory. Nobody is selected
+                automatically.
               </p>
               <div className="files-meeting-tools">
                 <input
@@ -222,6 +246,9 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                     void load(() => file.arrayBuffer());
                   }}
                 />
+                <Button disabled={busy} onClick={() => connect(true)}>
+                  Linked calendar
+                </Button>
                 <Button disabled={busy} onClick={() => field.current?.click()}>
                   Choose .ics
                 </Button>
@@ -250,8 +277,8 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                 </h3>
               )}
               <p>
-                {event.attendees.length} addresses{event.ignored ? " · " + event.ignored + " skipped" : ""} · Choose up to 20 people. Verify each
-                email address before sharing.
+                {event.attendees.length} addresses{event.ignored ? " · " + event.ignored + " skipped" : ""} · Choose up to 20 people. Verify
+                each email address before sharing.
               </p>
               {event.attendees.length > 8 && (
                 <input
@@ -357,6 +384,11 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                   Review {selected.length} {selected.length === 1 ? "recipient" : "recipients"} · {days} {days === "1" ? "day" : "days"}
                 </h3>
                 <p>Each recipient gets a separate notice in their Files inbox. Folder or workspace access may last longer.</p>
+                {reference && (
+                  <p>
+                    Files will check the guest list for <bdi>{event?.title}</bdi> again before sharing.
+                  </p>
+                )}
                 {!!summary && (
                   <p className="files-notice">
                     {summary} outside the directory. An invitation requires acceptance by the matching verified Admetos account.
@@ -384,9 +416,23 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
           {busy && <p role="status">Checking access…</p>}
         </div>
       </Modal>
+      {linked && (
+        <Suspense fallback={<p role="status">Opening calendar…</p>}>
+          <Calendar
+            close={() => connect(false)}
+            choose={(meeting, lookup) => {
+              reset(0);
+              remember(lookup);
+              change([meeting]);
+              connect(false);
+            }}
+          />
+        </Suspense>
+      )}
       {picking && (
         <Suspense fallback={null}>
           <Choose
+            {...invitationPicker}
             picked={[]}
             action="Read"
             onClose={() => show(false)}

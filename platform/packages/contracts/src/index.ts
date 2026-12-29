@@ -66,6 +66,7 @@ export * from "./files-digest.js";
 export * from "./files-delivery.js";
 export * from "./files-archive.js";
 export * from "./files-inbox.js";
+export * from "./files-meetings.js";
 export * from "./cloud.js";
 export * from "./teams.js";
 export * from "./delivery.js";

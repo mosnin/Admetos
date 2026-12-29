@@ -6,6 +6,7 @@ import type { DriveFileDetail, DriveFolderView, DriveItem, DrivePlace, DriveSpac
 import { Button, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { uploadFile } from "../../lib/upload";
+import { searchText } from "../../lib/files-search";
 import { useShell } from "../../shell";
 import { displayBytes, format, isValidName } from "./formats";
 import { linkPath, maxAttachments, type Attachment, type FileLink, type Resolution, type Review } from "./attachments";
@@ -17,12 +18,20 @@ type SaveInput =
   | { name: string; product: string; choose: (name: string, to: DrivePlace, destination: string) => void }
   | { name: string; text: string; mime?: string }
   | { file: DriveItem };
-type Options = { onClose: () => void } & ({ save: SaveInput } | { picked: Attachment[]; limit?: number; onChoose: (a: Attachment[]) => void; action?: string });
-type Location = DriveSpaceChoice | "recent" | "starred" | "shared" | `col_${string}`;
+type PickOptions = {
+  picked: Attachment[];
+  limit?: number;
+  onChoose: (a: Attachment[]) => void;
+  action?: string;
+  accept?: { extension: string; maximumBytes: number; name: string };
+};
+type Options = { onClose: () => void } & ({ save: SaveInput } | PickOptions);
+type Location = DriveSpaceChoice | "matching" | "recent" | "starred" | "shared" | `col_${string}`;
 type Selection = { space: Location; folder?: string; cursor?: string };
 
 function EmbeddedBrowser(props: Options) {
   const limit = ("limit" in props && props.limit) || maxAttachments;
+  const accept = "accept" in props ? props.accept : undefined;
   const save = "save" in props ? props.save : undefined,
     client = useClient(),
     { viewer } = useShell();
@@ -34,6 +43,7 @@ function EmbeddedBrowser(props: Options) {
   const profile = useResource("files:profile", (c) => c.files({ op: "profile" }));
   const mine = new Set(directory.data?.members.find((m) => m.id === actor.person)?.teams ?? []);
   const places: { value: Location; name: string }[] = [
+    ...(accept ? [{ value: "matching" as const, name: accept.name }] : []),
     { value: "recent", name: "Recent" },
     { value: "starred", name: "Starred" },
     { value: "shared", name: "Shared with me" },
@@ -42,7 +52,7 @@ function EmbeddedBrowser(props: Options) {
     { value: "workspace", name: personal ? "My files" : "Workspace" },
     ...(directory.data?.teams.filter((t) => mine.has(t.id)).map((t) => ({ value: ("team:" + t.id) as DriveSpaceChoice, name: t.name })) ?? []),
   ];
-  const [location, go] = useState<Selection>({ space: save ? "private" : "recent" });
+  const [location, go] = useState<Selection>({ space: save ? "private" : accept ? "matching" : "recent" });
   const [query, type] = useState(""),
     [filter, search] = useState("");
   const [selected, select] = useState<Attachment[]>("picked" in props ? props.picked : []);
@@ -57,10 +67,10 @@ function EmbeddedBrowser(props: Options) {
     [tick, refresh] = useState(0);
   const { space, folder, cursor } = location;
   const view = space === "recent" || space === "starred" || space === "shared" ? space : undefined;
-  const key = JSON.stringify([actor.workspace, actor.person, space, folder, cursor, filter, tick]);
+  const key = JSON.stringify([actor.workspace, actor.person, space, folder, cursor, filter, tick, accept]);
   const data = page?.key === key ? page.list : undefined;
   const collection = space.startsWith("col_") ? space : undefined;
-  const physical = !filter && !view && !collection;
+  const physical = !filter && !view && !collection && space !== "matching";
   const to: DrivePlace | undefined =
     physical && data?.writable !== false && !!data && (!folder || data.folder?.id === folder)
       ? { space: space as DriveSpaceChoice, folder: folder ?? null }
@@ -86,15 +96,17 @@ function EmbeddedBrowser(props: Options) {
   useEffect(() => {
     let live = true;
     missing(false);
-    const at: DriveAt = filter
-      ? { view: "search", query: filter }
+    // Ask the service to filter before paging. Keep folders navigable
+    // when browsing a specific location, and check eligibility there too.
+    const at: DriveAt = filter || space === "matching"
+      ? { view: "search", query: accept ? searchText(filter, {extension: accept.extension, maximumBytes: accept.maximumBytes}) : filter }
       : collection
         ? { view: "collection", collection }
         : view
           ? { view }
           : { space: space as DriveSpaceChoice, folder };
     at.cursor = cursor;
-    at.browse = { sort: filter || view || collection ? "default" : "name", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
+    at.browse = { sort: physical ? "name" : "default", ascending: true, ...(save ? { filters: { type: "folder" } } : {}) };
     client.drive(at).then(
       (list) => {
         if (live) show({ key, list });
@@ -238,6 +250,7 @@ function EmbeddedBrowser(props: Options) {
         </p>
       ) : (
         <fieldset className="embed-browser" disabled={busy}>
+          {accept && <p>Choose one .{accept.extension} file up to {displayBytes(accept.maximumBytes)}.</p>}
           {save && "choose" in save && (
             <p>
               From <strong>{save.product}</strong> · Choose a folder for a separate copy.
@@ -324,10 +337,12 @@ function EmbeddedBrowser(props: Options) {
             ) : data.items.length ? (
               data.items.map((item) => {
                 const picked = selected.some((f) => f.item.id === item.id);
+                const incompatible = !!accept && (!item.versionId || !item.name.toLowerCase().endsWith("." + accept.extension) ||
+                  item.sizeBytes == null || item.sizeBytes > accept.maximumBytes);
                 const dir = item.kind === "folder",
                   blocked = dir
                     ? !item.space
-                    : !!save || !!item.limited || item.app !== "drive" || (!picked && selected.length >= limit);
+                    : !!save || incompatible || !!item.limited || item.app !== "drive" || (!picked && selected.length >= limit);
                 return (
                   <button
                     type="button"
@@ -360,7 +375,7 @@ function EmbeddedBrowser(props: Options) {
                 );
               })
             ) : (
-              <p>{filter ? "No matches" : save ? "No subfolders. Save here or create a folder." : "No files here yet"}</p>
+              <p>{filter ? "No matches" : space === "matching" ? "No matching files in this account." : save ? "No subfolders. Save here or create a folder." : "No files here yet"}</p>
             )}
             {(cursor || data?.cursor) && (
               <div className="flex justify-between">
@@ -410,7 +425,7 @@ function EmbeddedBrowser(props: Options) {
   );
 }
 
-export function ChooseFromFiles(props: { picked: Attachment[]; limit?:number; onClose: () => void; onChoose: (a: Attachment[]) => void; action?: string }) {
+export function ChooseFromFiles(props: PickOptions & { onClose: () => void }) {
   return <EmbeddedBrowser {...props} />;
 }
 export function SaveToFiles({ input, onClose }: { input: SaveInput; onClose: () => void }) {

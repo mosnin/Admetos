@@ -3,6 +3,10 @@ import type { Member } from "../../client/types";
 
 export type Meeting = { title: string; start?: string; attendees: string[]; ignored: number; references: string[] };
 export const calendarLimit = 1024 * 1024;
+export const invitationPicker = {
+  limit: 1,
+  accept: { name: "Calendar invitations", extension: "ics", maximumBytes: calendarLimit },
+};
 const address = z.email().max(254);
 export const checkedEmail = (value: string) => address.safeParse(value.trim().toLowerCase()).data;
 const skip = "No active meetings with email attendees were found. Choose a calendar invitation in .ics format.";
