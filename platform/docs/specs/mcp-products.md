@@ -4,6 +4,8 @@ The 8 product manifests in this checkout declare **125 tools**. The gateway adds
 
 **Read list** marks tools eligible for a [portable read request](mcp-permissions.md#prepare-a-read-list). Accounts verifies the target connection and current declaration before preview. Other tools require manual selection.
 
+Run `pnpm mcp:verify:invocations` for [local invocation checks](../testing/mcp-evidence.md#application-calls-by-role). They exercise role exclusions, policy refusals and allowed reads against seeded products. Change and credential tests stop before execution.
+
 Regenerate with `pnpm mcp:inventory` from `platform`. The test compares each configured service with the product Worker and reviews each manifest. This table describes source configuration. [Release checks](../runbooks/mcp.md) establish deployment readiness.
 
 | App | Worker | Read | Write | Destructive | External | Total |

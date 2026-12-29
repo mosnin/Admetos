@@ -19,6 +19,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Make two or three tickets usable only together | [Owner choices](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [safe rollout](runbooks/mcp.md#required-ticket-group-rollout) |
 | Run a larger ticketed plan | [Check the limits](specs/mcp-permissions.md#review-several-ticketed-groups) and [review a plan](../packages/sdk/README.md#review-a-ticketed-plan) |
 | Inspect seven to twelve tickets in a single request | [Protocol](specs/mcp-gateway.md#one-ticket-decision), [SDK example](../packages/sdk/README.md#check-a-whole-ticket-plan) and [rollout](runbooks/mcp.md#ticket-plan-rollout) |
+| Verify every declared tool against a local role | [Invocation tests](testing/mcp-evidence.md#application-calls-by-role) and [tool inventory](specs/mcp-products.md) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | End one OAuth authorization across devices | [Disconnect a client](specs/mcp-permissions.md#disconnect-an-oauth-client) |
@@ -279,6 +280,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1588–D1609](adr/0231-mcp-personal-ticket-menu.md) | How can a deployment enforce guarded reads on personal tickets and keep older hosts working by default? | [Protocol](specs/mcp-gateway.md#guarded-personal-ticket-menu) · [Checks](testing/mcp-evidence.md#guarded-ticket-tools) |
 | [D1610–D1629](adr/0232-mcp-ticket-clients.md) | How do we install just the personal ticket skill and verify a compatible host? | [Client build](../integrations/mcp/README.md#personal-ticket-clients) and [results](testing/mcp-evidence.md#personal-ticket-clients) |
 | [D1630–D1649](adr/0233-mcp-ticket-desktop.md) | How can a local host require proof-bound personal tickets and restrict names before transmission? | [OAuth host](../integrations/mcp/README.md#guarded-desktop-oauth) and [tests](testing/mcp-evidence.md#desktop-ticket-authorization) |
+| [D1650–D1669](adr/0234-mcp-application-invocations.md) | Which role and tool pairs can reach policy and which reads return actual product data? | [Invocation tests](testing/mcp-evidence.md#application-calls-by-role) and [inventory](specs/mcp-products.md) |
 
 ## Limits that affect a rollout
 

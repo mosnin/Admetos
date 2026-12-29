@@ -88,6 +88,7 @@ it("pairs every local MCP product with its reviewed service route and current pe
     `The ${manifests.length} product manifests in this checkout declare **${total} tools**. The gateway adds twelve core tools. Individual connections see only eligible tools. Installation, user and agent grants, live product state, record permissions and policy can narrow this list further.`,
     "",
     "**Read list** marks tools eligible for a [portable read request](mcp-permissions.md#prepare-a-read-list). Accounts verifies the target connection and current declaration before preview. Other tools require manual selection.", "",
+    "Run " + code("pnpm mcp:verify:invocations") + " for [local invocation checks](../testing/mcp-evidence.md#application-calls-by-role). They exercise role exclusions, policy refusals and allowed reads against seeded products. Change and credential tests stop before execution.", "",
     "Regenerate with " + code("pnpm mcp:inventory") + " from " + code("platform") + ". The test compares each configured service with the product Worker and reviews each manifest. This table describes source configuration. [Release checks](../runbooks/mcp.md) establish deployment readiness.",
     "",
     "| App | Worker | Read | Write | Destructive | External | Total |",

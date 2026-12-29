@@ -1,6 +1,6 @@
 import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { expect, it } from "vitest";
-import { CONNECTIONS_CATALOG, DIRECT_TOOLKITS, mcpDigest, type DirectConnector } from "@admetos/contracts";
+import { mcpDigest } from "@admetos/contracts";
 import { record } from "@admetos/sdk/mcp-wire";
 import { TEST_AGENT, TEST_ORG, prepareMcpGuide, verifyMcpDiscovery, type McpDiscoveryFixture } from "@admetos/conformance";
 import { harness as billing } from "../../apps/billing/test/harness.js";
@@ -8,8 +8,7 @@ import { collabHarness } from "../../apps/collab/test/harness.js";
 import { world as cards } from "../../apps/cards/test/harness.js";
 import { world as candor } from "../../apps/candor/test/harness.js";
 import { http as drive, world as driveDb } from "../../apps/drive/test/harness.js";
-import { harness as connections } from "../../apps/connections/test/harness.js";
-import { getConnection, insertConnection, newId, putGrantStatement, setInstantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
+import { connectedCatalog } from "./mcp-connected-fixture.js";
 import { harness as messaging } from "../../apps/messaging/test/harness.js";
 import { harness as research } from "../../apps/research/test/harness.js";
 import { researchVerifier } from "../../apps/research/src/auth.js";
@@ -20,32 +19,7 @@ function local(app: { request(req: Request): Response | Promise<Response> }) {
   return { fetch: (req: Request) => app.request(req) };
 }
 
-// Synthetic active accounts for the complete provider catalog. Direct
-// adapters must never link, fetch business data or send a command on list.
-const linked: Create = async mcpIssuer => {
-  const unavailable = (): never => { throw Error("No domain actions in a discovery fixture"); };
-  const connectors = Object.fromEntries(DIRECT_TOOLKITS.map(toolkit => [toolkit, {
-    toolkit, begin: unavailable, complete: unavailable, execute: unavailable, remove: unavailable,
-  } satisfies DirectConnector]));
-  const h = connections({ mcpIssuer, direct: { connectors, sealer: null } });
-  const orgId = TEST_ORG.id;
-  const createdBy = "usr_test0001";
-  const now = h.state.clock;
-  await setInstantStatement(h.d1, orgId, true, createdBy, now).run();
-  for (const { slug, kind, via } of CONNECTIONS_CATALOG) {
-    if (kind === "instant") continue;
-    const id = newId("con");
-    await insertConnection(h.d1, {
-      id, orgId, owner: { kind: "org" }, toolkit: slug, provider: via === "direct" ? slug : "composio",
-      providerAccountId: "local:" + id, providerUserId: "fixture", createdBy,
-    }, now);
-    await setStatusStatement(h.d1, id, "active", now).run();
-    const link = (await getConnection(h.d1, orgId, id))!;
-    await putGrantStatement(h.d1, link, { kind: "members" }, createdBy, now).run();
-    await putGrantStatement(h.d1, link, { kind: "agent", id: TEST_AGENT.id }, createdBy, now).run();
-  }
-  return local(h.app);
-};
+const linked: Create = async issuer => local((await connectedCatalog(issuer, TEST_ORG.id, "usr_test0001", TEST_AGENT.id)).app);
 
 const factories: Record<string, Create> = {
   billing: mcpIssuer => local(billing({ mcpIssuer }).app),

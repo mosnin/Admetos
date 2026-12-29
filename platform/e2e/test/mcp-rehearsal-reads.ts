@@ -33,8 +33,7 @@ export async function rehearsalAgent(stack: Stack, acme: Workspace, govern: Regi
   return machine;
 }
 
-async function completedTask(stack: Stack, acme: Workspace) {
-  const db = await stack.db("research");
+export async function completedTask(db: D1Database, acme: Workspace) {
   const now = Date.now();
   await db.batch([
     db.prepare(`insert into receipts (id,org_id,kind,provider,provider_ref,result_hash,created_at)
@@ -42,10 +41,11 @@ async function completedTask(stack: Stack, acme: Workspace) {
     db.prepare(`insert into tasks (id,org_id,processor,provider_ref,ceiling_micros,state,output,receipt_id,created_at,finished_at)
       values (?,?,'base','synthetic',0,'completed','{"title":"Current"}',?,?,?)`).bind(task, acme.id, receipt, now - 5, now),
   ]);
+  return task;
 }
 
 export async function exerciseBaseReads(stack: Stack, acme: Workspace, machine: string, paused: boolean) {
-  await completedTask(stack, acme);
+  await completedTask(await stack.db("research"), acme);
   const owner = await stack.issue(acme.owner.browser, "acme", ["billing:summary", "research:read"]);
   const anchors = [
     ["candor_evidence_list", "drive:app"],

@@ -3,6 +3,7 @@ import type { ReadNetworkIdentity } from "./mcp-read-network.js";
 import type { AdapterExample } from "./mcp-adapter-fixture.js";
 import { composeMcpServices, stageMcpProduct, verifyMcpServices, type McpServiceReview } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { DEFAULT_GATEWAY_LIMITS } from "@admetos/mcp/src/limits.js";
 import { memoryApprovals } from "@admetos/mcp/src/govern.js";
 import { memoryWaitpoints } from "@admetos/mcp/src/waitpoint.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
@@ -10,7 +11,7 @@ import { expect } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { McpDefinitionPolicy, mcpDeploymentRoutes, MCP_REVIEWED_ROUTES, MCP_AUDIENCE, MCP_ORIGIN, MCP_STATELESS_VERSION, McpPermit, mcpDigest, mcpDefinitionDigest, mcpScopesMatch, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { mintAgentReadToken, mintAgentToken } from "@admetos/sdk/auth";
-import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
+import { ISSUER, manifest, org, person, register, setup } from "@admetos/accounts/test/helpers.js";
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
@@ -24,6 +25,7 @@ import { world as cards } from "../../apps/cards/test/harness.js";
 import { world as candor } from "../../apps/candor/test/harness.js";
 import { http as drive, world as driveDb } from "../../apps/drive/test/harness.js";
 import { harness as connections, manageToken } from "../../apps/connections/test/harness.js";
+import { connectedCatalog } from "./mcp-connected-fixture.js";
 import { harness as messaging } from "../../apps/messaging/test/harness.js";
 import { harness as research } from "../../apps/research/test/harness.js";
 import { d1McpCommands, MCP_COMMANDS_SQL } from "@admetos/sdk/mcp";
@@ -45,7 +47,8 @@ export const AGENT = { id: "agt_live_mcp12345", name: "Scout" };
 export type Json = Record<string, unknown>;
 
 type Additional = (identity: ReadNetworkIdentity) => Promise<AdapterExample[]>;
-type Mode = "standard" | "approvals";
+export type InvocationFixture = { admin?: boolean; direct: string[]; expected?: { app: string; tool: string } };
+type Mode = "standard" | "approvals" | InvocationFixture;
 export async function world(benchmark = false, privateSubjects = false, mode: Mode = "standard", additional?: Additional) {
   const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
   try { return await start(env, benchmark, privateSubjects, mode, additional); }
@@ -120,21 +123,27 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   await install("govern");
   const finance = billing({ mcpIssuer });
   const collab = collabHarness(mcpIssuer);
-  const links = connections({ mcpIssuer });
+  const exercise = typeof mode === "object" ? mode : undefined;
+  const admin = exercise?.admin ? await person(env, "administrator@acme.example") : undefined;
+  if (admin) await env.auth.api.addMember({ body: { userId: admin.id, organizationId: acme.id, role: "admin" } });
+  const directoryLinks = exercise && await connectedCatalog(mcpIssuer, acme.id, acme.owner.id, AGENT.id, exercise);
+  const links = directoryLinks ?? connections({ mcpIssuer });
+  const vault = await cards({ mcpIssuer });
   const database = driveDb();
   const deliveries: Json[] = [];
   const listings: { app: string; names: string[]; selected: string[]; scopes: string[]; bytes: number }[] = [];
   const evidence = await candor({ mcpIssuer });
+  const messages = messaging({ mcpIssuer });
   const paid = research({ verify: researchVerifier(mcpIssuer), fundedOrg: mode === "approvals" ? acme.id : undefined });
   const products: [unknown, { request(req: Request): Response | Promise<Response> }][] = [
     [billingManifest, finance.app],
     [collab.service.manifest, collab.app],
     [driveManifest, (await drive(database, mcpIssuer)).app],
-    [cardsManifest, (await cards({ mcpIssuer })).app],
+    [cardsManifest, vault.app],
     [candorManifest, evidence.app],
     [researchManifest, paid.app],
     [connectionsManifest("https://connections.admetos.org"), links.app],
-    [messagingManifest("https://messaging.admetos.org"), messaging({ mcpIssuer }).app],
+    [messagingManifest("https://messaging.admetos.org"), messages.app],
     ...extra,
   ];
   const handlers = new Map<string, (req: Request) => Promise<Response>>();
@@ -153,7 +162,15 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
       const claims = decodeJwt(req.headers.get("authorization")!.slice(7));
       const { method } = await req.clone().json() as { method: string };
       seen.push({ app: id, audience: claims.aud, org: (claims.org as Json).id, method,
-        ...(additional && { receipt: req.headers.get(RECEIPT_ID_HEADER) }), permit: McpPermit.parse(claims.admetos_mcp), scope: String(claims.scope), ttl: claims.exp! - claims.iat! });
+        ...((additional || exercise) && { receipt: req.headers.get(RECEIPT_ID_HEADER) }), permit: McpPermit.parse(claims.admetos_mcp), scope: String(claims.scope), ttl: claims.exp! - claims.iat! });
+      if (exercise && method !== "tools/list") {
+        const call = seen.at(-1)!.permit;
+        if (method !== "tools/call" || call.purpose !== "call" || call.effect !== "read" ||
+            exercise.expected?.app !== id || exercise.expected.tool !== call.tool || req.headers.get("mcp-name") !== call.tool) {
+          throw Error("Unplanned service call");
+        }
+        exercise.expected = undefined;
+      }
       expect(req.headers.get("mcp-protocol-version")).toBe(MCP_STATELESS_VERSION);
       expect(req.headers.get("mcp-method")).toBe(method);
       // Repeat this write and each one-ticket agent read at the product
@@ -185,7 +202,7 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   }
 
   const user = { orgId: acme.id, user: acme.owner.id, role: "owner" as const };
-  const link = await links.connected("linear", "org", user);
+  const link = directoryLinks?.linear ?? await links.connected("linear", "org", user);
   const grant = (method: "PUT" | "DELETE") => links.call(method, `/v1/manage/connections/${link}/grants/agent:${AGENT.id}`, manageToken(user));
   expect((await grant("PUT")).status).toBe(200);
 
@@ -212,7 +229,11 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   const routing = productRoutes(MCP_REVIEWED_ROUTES, service, additional ? registry : {
     ...definitions, products: [...definitions.products.filter(p => p.transport === "service"), review],
   });
-  const policy = memoryPolicy();
+  const policy = memoryPolicy(exercise && {
+    // A result is only allowed in the positive, single-read step.
+    rule: ({ action }) => exercise.expected?.app === action.app && exercise.expected.tool === action.tool && action.effect === "read"
+      ? undefined : { decision: "deny", reasons: [{ code: "policy.denied" }] },
+  });
   const approvals = memoryApprovals(), waitpoints = memoryWaitpoints();
   const directory = (batchDiscovery = true, send = accountsFetch, resolve = false, grouped = false) => httpAccounts({
     groupService: grouped ? routing.readService : undefined,
@@ -223,6 +244,10 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore,
       grouped = false, ticketTools?: "standard" | "guarded") => createGateway({
     proofs, ticketTools,
+    // Only this local fixture traverses the entire menu in a single window.
+    ...(exercise && { limits: { ...DEFAULT_GATEWAY_LIMITS, defaults: {
+      ...DEFAULT_GATEWAY_LIMITS.defaults, call: { principal: 800, org: 2400 },
+    } } }),
     origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier(mcpIssuer),
     metadataCache, accounts: directory(batchDiscovery, send, resolve, grouped),
     fetch: async () => { throw new Error("unexpected network access"); },
@@ -262,7 +287,7 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
       body: JSON.stringify({ jsonrpc: "2.0", id: ++seq, method, params }),
     }));
     expect(res.status).toBe(200);
-    const msg = await res.json() as { result: { tools?: { name: string }[]; isError?: boolean; structuredContent?: Json; content?: unknown[] }; error?: unknown };
+    const msg = await res.json() as { result: { tools?: { name: string }[]; isError?: boolean; _meta?: Json; structuredContent?: Json; content?: unknown[] }; error?: unknown };
     expect(msg.error).toBeUndefined();
     return msg.result;
   }
@@ -316,5 +341,9 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     return { state, renewed, raw };
   }
   const publicIssuer: typeof fetch = async (input, init) => env.app.request(new Request(input, init));
-  return { combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  const close = () => {
+    for (const store of [finance, collab, links, database, vault, evidence, paid, messages]) store.raw.close();
+    env.sqlite.close();
+  };
+  return { close, admin, vault, links, combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }
