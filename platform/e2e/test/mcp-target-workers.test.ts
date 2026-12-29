@@ -1,12 +1,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
-import { MCP_CORE_TOOL_NAMES, MCP_AUDIENCE, MCP_SCOPES } from "@admetos/contracts";
-import { mintAgentToken } from "@admetos/sdk/auth";
+import { MCP_CORE_TOOL_NAMES, MCP_SCOPES } from "@admetos/contracts";
+import { exerciseBaseReads, rehearsalAgent } from "./mcp-rehearsal-reads.js";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
-import { getConnection, insertConnection, putGrantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
 import inventory from "../../integrations/mcp/inventory.json";
 import { fixture } from "../workerd/fixture.js";
 import { apps } from "../workerd/stack.mjs";
@@ -50,19 +49,8 @@ for (const paused of [false, true]) {
       if (records) await exerciseRecordWorkers(stack, acme, env, gateway, paused);
       if (owners) await exerciseOwnerServices(stack, acme, env, gateway, paused);
       const key = await stack.issue(acme.owner.browser, "acme", MCP_SCOPES);
-      const agent = { id: "agt_rendered12345", name: "Scout" };
-      const machine = (await mintAgentToken({
-        issuer, clientId: govern.clientId, clientSecret: govern.clientSecret!, org: "acme", agent, resource: MCP_AUDIENCE,
-        fetch: (url, init) => stack.send("accounts", String(url), init),
-      })).access_token;
-      const links = await stack.db("connections");
-      const id = "con_target_mcp12345", now = Date.now();
-      await insertConnection(links, {
-        id, orgId: acme.id, owner: { kind: "org" }, toolkit: "linear", provider: "composio",
-        providerAccountId: "test-only", providerUserId: "test-org", createdBy: acme.owner.id,
-      }, now);
-      await setStatusStatement(links, id, "active", now).run();
-      await putGrantStatement(links, (await getConnection(links, acme.id, id))!, { kind: "agent", id: agent.id }, acme.owner.id, now).run();
+      const machine = await rehearsalAgent(stack, acme, govern);
+      const baseReads = await exerciseBaseReads(stack, acme, machine, paused);
       const api = createGatewayClient({
         url: gateway + "/acme/all", client: { name: "rendered-target", version: "1" }, fetch: stack.replica,
       });
@@ -127,8 +115,10 @@ for (const paused of [false, true]) {
       expect((await read("billing_wallet_summary")).result?.isError).toBe(true);
       expect(await listed(machine)).toEqual(delegated);
       expect(stack.unexpected).toEqual([]);
+      console.log("MCP_TARGET_BASE", JSON.stringify({ paused, ...baseReads, verifiedLive: false }));
       console.log("MCP_RENDERED", JSON.stringify({
-        paused, owner: owner.length, agent: delegated.length, fixed: exact.length, off: MCP_CORE_TOOL_NAMES.length, verifiedLive: false,
+        paused, owner: owner.length, agent: delegated.length, fixed: exact.length, off: MCP_CORE_TOOL_NAMES.length,
+        verifiedLive: false,
       }));
     } finally {
       await stack.dispose();

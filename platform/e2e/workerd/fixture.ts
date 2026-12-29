@@ -5,11 +5,11 @@ import type { Browser, Env } from "@admetos/accounts/test/helpers.js";
 import type { RegisteredApp } from "@admetos/accounts/src/clients.js";
 import { memoryApprovals } from "@admetos/mcp/src/govern.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
-import { start } from "./stack.mjs";
+import { start, type OwnerFixtures } from "./stack.mjs";
 
 /** Real Worker code and ephemeral Accounts credentials. The policy floor
  * replaces the separately operated service and still verifies its caller. */
-export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution" | "grants", rehearsal?: string, recordWorkers = false, ownerWorkers = false) {
+export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution" | "grants", rehearsal?: string, recordWorkers = false, ownerWorkers: OwnerFixtures = false) {
   const ISSUER = env.config.ISSUER;
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
   const policy = memoryPolicy(), approvals = memoryApprovals();

@@ -1,6 +1,7 @@
 // An isolated, multi-Worker rehearsal of the actual Wrangler dry-run bundles.
 // No deployed namespaces, hosted dependencies, persistent state or dev vars.
 import { observations } from "./observations.mjs";
+import { fixtureModules } from "./owner/modules.mjs";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
@@ -53,8 +54,10 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
   const site = name => "https://" + name + suffix;
+  const local = ownerWorkers === true ? new Map(ownerApps.map(app => [app, undefined])) :
+    ownerWorkers === false || ownerWorkers === undefined ? new Map() : fixtureModules(ownerWorkers, apps);
   const worker = name => (rehearsal ? "admetos-rehearsal-" : "admetos-") +
-    (ownerWorkers && ownerApps.includes(name) ? "mcp-" : "") + name;
+    (local.has(name) ? "mcp-" : "") + name;
   const jwks = site("accounts") + "/.well-known/jwks.json";
   const govern = rehearsal ? site("policy") : "https://govern.sh";
   assert(!rehearsal || !compare);
@@ -98,9 +101,17 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
     } };`,
   };
   // A recorded shape, no hosted account. Only the Connections Worker can
-  // resolve this synthetic origin. No tool execution API is emulated.
+  // resolve this synthetic origin. A target may perform one specific
+  // simulated read using the fixture credentials and empty arguments.
   const schemas = async req => {
     const url = new URL(req.url);
+    if (rehearsal && req.method === "POST" && req.url === "https://provider.example.invalid/tools/execute/LINEAR_LIST_LINEAR_ISSUES" &&
+        req.headers.get("x-api-key") === "fixture-only") {
+      const data = await req.json().catch(() => null);
+      if (!data || Object.keys(data).length !== 3 || data.connected_account_id !== "test-only" ||
+          data.user_id !== "test-org" || JSON.stringify(data.arguments) !== "{}") return reject();
+      return Response.json({ successful: true, data: { issues: [{ id: "ISSUE-1" }] } });
+    }
     if (req.method !== "GET" || url.origin !== "https://provider.example.invalid" ||
         url.pathname !== "/tools" || url.searchParams.get("toolkit_slug") !== "linear") return reject();
     return Response.json({ items: [{
@@ -147,7 +158,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
         app === "connections" ? connections.name : relay.name,
     };
   });
-  if (ownerWorkers) for (const app of ownerApps) {
+  for (const [app, source] of local) {
     // Fixed local harness settings. An owner's bindings, routes and
     // egress configuration must never be evaluated in the platform CI.
     databases.set(app, { name: "DB", directory: fileURLToPath(new URL("./owner/", import.meta.url)) });
@@ -155,7 +166,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
     workers.push({
       name: worker(app), routes: [], compatibilityDate: "2026-12-01",
       compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
-      modules: true, modulesRoot: bundle, scriptPath: resolve(bundle, "index.js"),
+      ...(source ?? { modules: true, modulesRoot: bundle, scriptPath: resolve(bundle, "index.js") }),
       d1Databases: { DB: "isolated-" + app }, outboundService: relay.name,
     });
   }
