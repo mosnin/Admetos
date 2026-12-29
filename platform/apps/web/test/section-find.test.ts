@@ -32,7 +32,7 @@ describe("find inside a version", () => {
     expect(literal("Indigo", false).test("indigo")).toBe(true);
   });
   it("keeps matching, display and editable UTF-16 coordinates aligned across UTF-8, BOM and mixed CRLF", () => {
-    const text = "\ufeffA✨ \n A\r\nB 🌏\r∆\n\n  Ék 🌁 + éK 🌁 other\r";
+    const text = "\ufeffA森 \n A\r\nB 🌏\r∆\n\n  Ék 🌁 + éK 🌁 other\r";
     const encoded = bytes(text);
     const { matches, cursor } = matchRange(encoded.buffer, encoded.length, firstByte, literal("ék 🌁", false), 10);
     expect(cursor).toEqual({ offset: encoded.length, line: 7 });
