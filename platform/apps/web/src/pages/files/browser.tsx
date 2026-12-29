@@ -4,6 +4,7 @@ import {GridFormat,TextSample} from "./tiles";
 import {textLocationLabel} from "./citation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import {useRowFocus,useTouchSelection} from "./row-controls";
+import { useBoxSelection } from "./box-selection";
 import {allowed,mayPurge} from "./team-rights";
 import {useRestrictions} from "./delivery";
 import {Exposure,useExposures} from "./security";
@@ -348,6 +349,13 @@ export function Browser(props: Props) {
   };
   const touch=useTouchSelection(toggle,anyone);
   const {root,tabStop}=useRowFocus(shown,focus);
+  const startBox = useBoxSelection(shown, selected, busy || !!editing || !!draft || review, (next, keep, edge) => {
+    if (!next.size) return clear();
+    if (!keep) freeze(undefined);
+    anchor.current = edge ?? null;
+    rangeBase.current = undefined;
+    setSelected(next);
+  });
   const pick = (entries:DriveItem[],fromServer:boolean)=>{
     showReview(false);
     anchor.current = null;
@@ -699,6 +707,7 @@ export function Browser(props: Props) {
       className="files-browser"
       ref={root} tabIndex={-1}
       aria-label="File browser"
+      onPointerDown={startBox}
       data-layout={layout}
       style={columnStyle(columns)}
       onKeyDown={(e) => {

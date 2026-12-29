@@ -1,0 +1,58 @@
+.files-dropzone > .files-browser {
+  flex: 1;
+}
+/* Give the edge of a dense list the same usable gap as the grid. Keep
+   the rows aligned with the sort controls and preserve the column widths. */
+.files-browser .files-entries {
+  margin-inline: -12px;
+  padding-inline: 12px;
+}
+.files-selection-box {
+  pointer-events: none;
+  position: fixed;
+  z-index: 57;
+  border: 1px solid hsl(var(--primary));
+  background: hsl(var(--primary) / 0.095);
+  border-radius: 3px;
+  user-select: none;
+}
+.files-selection-box > span {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  padding: 3px 8px;
+  border-radius: 14px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.files-selection-box[data-reverse="true"] > span {
+  top: 2px;
+  bottom: auto;
+}
+.files-browser[data-layout] .files-entries .files-entry[data-box="true"] {
+  background: var(--files-sel);
+  border-color: hsl(var(--primary) / 0.4);
+}
+.files-browser[data-layout] .files-entries .files-entry[data-box="false"] {
+  background: var(--file-paper);
+  border-color: hsl(var(--border));
+}
+.files-browser[data-layout="grid"] .files-entries .files-entry[data-box="false"] {
+  background: var(--file-shade);
+}
+@media (forced-colors: active) {
+  .files-selection-box {
+    border: 2px dashed Highlight;
+  }
+  .files-browser .files-entries .files-entry[data-box="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .files-browser .files-entries .files-entry[data-box="false"] {
+    outline: none;
+  }
+}
