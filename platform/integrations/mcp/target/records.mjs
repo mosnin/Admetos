@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { readPayload } from "./payload.mjs";
 import { scaffoldMcp } from "../../../packages/conformance/src/scaffold.ts";
 import { composeMcpServices } from "../../../packages/conformance/src/mcp-services.ts";
 
@@ -13,9 +14,7 @@ const files = [
   "migrations/0001_records.sql", "migrations/0002_redemptions.sql",
 ];
 try {
-  const source = readFileSync(0);
-  if (source.length > 18 * 1024 * 1024) throw Error();
-  const { issuer, registry, workers, review } = JSON.parse(source.toString("utf8"));
+  const { issuer, registry, workers, review } = await readPayload(18 * 1024 * 1024);
   const root = mkdtempSync(join(tmpdir(), "worker-target-"));
   const deps = join(root, "node_modules");
   mkdirSync(join(deps, "@admetos"), { recursive: true, mode: 0o700 });

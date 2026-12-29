@@ -316,6 +316,7 @@ const areas = new Map([
   ["0216", "Independent services"],
   ["0217", "Independent Worker trial"],
   ["0218", "Fixed read output labels"],
+  ["0219", "Streaming registration inputs"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

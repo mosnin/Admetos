@@ -11,6 +11,7 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from uuid import UUID
 
 TOOLS = Path(__file__).resolve().parents[1]
@@ -62,6 +63,24 @@ class TestTargets(unittest.TestCase):
             self.assertFalse(output["approved"])
             self.assertFalse(output["deployed"])
         return output
+
+    def test_registration_over_a_pipe_larger_than_the_kernel_buffer(self):
+        # Vite may leave fd 0 nonblocking. The plan and release data must
+        # be independent of pipe size, write scheduling and JSON whitespace.
+        run = subprocess.run
+        written = []
+
+        def padded(command, **options):
+            self.assertEqual(Path(command[-1]).name, "products.mjs")
+            options["input"] = b" " * (2 * 1024 * 1024) + options["input"]
+            written.append(len(options["input"]))
+            return run(command, **options)
+
+        with patch.object(review.subprocess, "run", padded):
+            record, files, checks = review.candidate(self.raw)
+        self.assertEqual(len(written), 1)
+        self.assertEqual((record, files, checks), (self.review, self.files, self.checks))
+        self.assertIn("integrations/mcp/target/payload.mjs", review.sources(self.apps))
 
     def test_reproduction_complete_release_from_an_independent_working_directory(self):
         self.assertEqual(self.command(True, "--template"), self.fixture)

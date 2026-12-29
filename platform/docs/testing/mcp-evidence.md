@@ -2193,3 +2193,7 @@ The client alternated gateway replicas across seven requests per case. The indep
 ## Pilot output labels
 
 On 29 December, the focused conformance run passed 21 tests in `mcp-adoption`, `mcp-pilot` and `mcp-services`. The two optional service sweeps were outside this run. The new matrix starts with all four combinations of explicit and omitted labels across two reads. It proves they produce the same group proposal under the same access decisions, preserve the original inputs and pass independent verification. Removing a required label and recomputing the individual proposal still fails group review. Each trusted variant fails before candidate generation. The CLI fixture checks report order and both emitted labels.
+
+## Registration streams
+
+On 29 December, Node 22 and 24 both passed the byte split, limit, invalid encoding, premature end and stream interruption tests in `target-payload.test.mjs`. The Python target test sends the same registration request with an additional 2 MiB of insignificant whitespace through the real Vite child. Both runtimes reproduced the same review, outputs and checks within each run. The earlier synchronous reader had returned `EAGAIN` while handling a full set of independent services.

@@ -6,6 +6,10 @@ You can add one through twelve [private D1 record Workers](mcp-record-targets.md
 
 For a product with its own backend, use the [independent Worker procedure](mcp-owner-targets.md). It adds a private binding and a measured service descriptor. Retain both the operator snapshot and platform inventory. Supply `--owner-input` during plan, render, verification and build. Both profiles share a limit of twelve additional services and 64 additional tools.
 
+## Local registration streams
+
+The compiler sends validated data over an internal pipe. The registration check accepts up to 28 MiB and record generation accepts up to 18 MiB. Each has 90 seconds and requires a complete UTF-8 JSON document. The parent still checks the submitted files and known fields before starting either process. If a child fails, check the frozen installation, local capacity and payload limits. Keep raw private submissions out of logs. A change to the reader changes the source pin. Regenerate the review and build before promotion.
+
 ## Try a disposable rehearsal
 
 Start from a trusted checkout with frozen dependencies, Python 3.11+ and Node.js 22 or 24. Use a private directory outside the platform tree, on a local filesystem you control. The commands assume a POSIX shell. Use physical paths without links. Run the rehearsal without cloud credentials.

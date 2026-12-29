@@ -257,6 +257,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1363–D1384](adr/0216-mcp-owner-targets.md) | How can an application with its own backend join a target? | [Owner workflow](runbooks/mcp-owner-targets.md) and [checks](testing/mcp-evidence.md#independent-service-targets) |
 | [D1385–D1398](adr/0217-mcp-owner-runtime.md) | Can two private services with different contracts complete a real gateway read? | [Rehearsal](runbooks/mcp-owner-targets.md#local-runtime-check) and [evidence](testing/mcp-evidence.md#independent-worker-runtime) |
 | [D1399–D1408](adr/0218-mcp-pilot-outputs.md) | How do legacy read pilots meet the explicit output rule? | [Pilot preparation](specs/mcp-product-guide.md#prepare-a-fixed-ticket-pilot) and [checks](testing/mcp-evidence.md#pilot-output-labels) |
+| [D1409–D1416](adr/0219-mcp-target-payload.md) | How are large local registration requests read safely? | [Compiler inputs](runbooks/mcp-targets.md#local-registration-streams) and [tests](testing/mcp-evidence.md#registration-streams) |
 
 ## Limits that affect a rollout
 
