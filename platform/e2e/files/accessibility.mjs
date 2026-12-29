@@ -113,6 +113,15 @@ async function scenario(theme, width, forcedColors = "none") {
   await page.locator(upload).getByRole("button", { name: "Cancel", exact: true }).click();
   await page.locator(picker).getByRole("button", { name: "Cancel", exact: true }).click();
   await btn("Done").click();
+  await page.getByLabel("Select " + title, { exact: true }).check();
+  await page.getByLabel("Select Budget.csv", { exact: true }).check();
+  await btn("Organize").click();
+  await act("Make available offline").click();
+  const batch = 'dialog[open][aria-label="Prepare offline files"]';
+  await page.locator(batch + ' input[type="checkbox"]').first().waitFor();
+  await page.locator(batch + ' button:enabled').filter({ hasText: "Save in this tab" }).waitFor();
+  await verify(page, key + "-offline-batch", batch);
+  await page.locator(batch).getByRole("button", { name: "Cancel", exact: true }).click();
   if (await btn("Clear selection").isVisible()) await btn("Clear selection").click();
   await btn("Grid").click();
   await page.locator(".files-browser[data-layout=grid]").waitFor();

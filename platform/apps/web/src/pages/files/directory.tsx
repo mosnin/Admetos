@@ -1,6 +1,7 @@
 import { personalAudience, workspaceAudience } from "../../lib/files-destination";
 import {EmptyTrash,TrashProgressPanel} from "./empty-trash";
 import {mayPurge,allowed} from "./team-rights";
+import {useOfflinePanel} from "./offline";
 import {useRestrictions} from "./delivery";
 import {LibraryAllowance} from "./budgets";
 import {TeamRoles} from "./library-roles";
@@ -92,6 +93,7 @@ const states: Record<View, [string, string]> = {
 export function Directory(props: Props) {
   const { at, tick, view, space, go, usage, overview } = props;
   const org = useOrganizer();
+  const offline = useOfflinePanel();
   const { viewer } = useShell();
   const [roles,openRoles]=useState(false);
   const personal = viewer?.workspace.personal ?? true;
@@ -189,6 +191,7 @@ export function Directory(props: Props) {
                   { label:"Copy link", onSelect:() => props.commands.run("link",[folderItem],here) },
                   ...(org.canTransfer(folderItem)&&!denied?.includes("share") ? [{label:"Move to team library…",onSelect:()=>org.transfer(folderItem)}] : []),
                   ...(sources.length ? [{ label:"Highlights", onSelect:highlights }] : []),
+                  ...(offline && !folderItem.limited && folderItem.app==="drive" && !denied?.includes("offline") ? [{label:"Make available offline",onSelect:()=>offline.batch([folderItem])}] : []),
                   ...(!outside && !folderItem.limited && !denied?.includes("offline") ? [
                     { label:"Sync folder", onSelect:() => org.syncFolder({root:folderItem.id,name:folderItem.name,space:home}) },
                     ...(!denied?.includes("external")&&!props.choose&&!props.chooseFolder?[{label:"Connect to computer",onSelect:()=>org.showDesktop({root:folderItem.id,name:folderItem.name})}]:[]),

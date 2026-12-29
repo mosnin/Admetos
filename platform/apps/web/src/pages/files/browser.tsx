@@ -418,6 +418,8 @@ export function Browser(props: Props) {
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     const blocked=restricted[d.id]?.denied??[];
+    if(folder && offline && d.app==="drive" && !d.limited && !props.choose && !props.chooseFolder && !blocked.includes("offline"))
+      list.push({label:"Make available offline",onSelect:()=>offline.batch([d])});
     if(folder&&!d.limited&&d.space&&!d.sharedSpace&&!props.choose&&!props.chooseFolder&&!blocked.includes("offline")){
       list.push({label:"Sync folder",onSelect:()=>org.syncFolder({root:d.id,name:d.name,space:d.space!})});
       if(!blocked.includes("external"))list.push({label:"Connect to computer",onSelect:()=>org.showDesktop({root:d.id,name:d.name})});
@@ -813,6 +815,7 @@ export function Browser(props: Props) {
                   items={[
                     ...(!props.choose&&!props.chooseFolder&&chosen.length<=20 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Plan file actions…",onSelect:()=>batch("plan")}]:[]),
                     ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
+                    ...(!props.choose && !props.chooseFolder && offline && chosen.some(d=>d.app==="drive"&&!d.limited&&!restricted[d.id]?.denied.includes("offline")) ? [{label:"Make available offline",onSelect:()=>offline.batch(chosen)}] : []),
                     { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                     { label: "Add shortcut…", onSelect: () => batch("shortcut") },
                     ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),

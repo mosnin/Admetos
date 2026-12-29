@@ -5,6 +5,8 @@ import { personalRoot } from "./files-destination";
 import { displayBytes } from "./file-format";
 
 const MiB = 1024 ** 2;
+// Each encrypted buffer adds a 12-byte nonce and a 16-byte GCM tag.
+export const offlineBytes = (size: number) => size + 28;
 export const offlineLimits = { total: 96 * MiB, single: 32 * MiB, items: 24, expiry: 8 * 3600000, edit: 4 * MiB, office: 24 * MiB };
 type Sealed = { nonce: Uint8Array<ArrayBuffer>; bytes: ArrayBuffer };
 type Stored = {
@@ -208,7 +210,8 @@ export class OfflineFiles {
     await this.identity();
     return (await this.authorize(id)).detail.item;
   }
-  async keep(item: DriveItem, prepare: (writable: boolean) => Promise<void>) {
+  async keep(item: DriveItem, prepare: (writable: boolean) => Promise<void>, cancel?: AbortSignal) {
+    cancel?.throwIfAborted();
     this.expire();
     const id = item.id,
       previous = this.data.get(id);
@@ -217,33 +220,48 @@ export class OfflineFiles {
     if (previous?.draft) throw new Error("Save or discard your offline edits first.");
     if (
       (!previous && this.data.size >= offlineLimits.items) ||
-      this.state.bytes - (previous ? storedBytes(previous) : 0) + item.sizeBytes + 28 > offlineLimits.total
+      this.state.bytes - (previous ? storedBytes(previous) : 0) + offlineBytes(item.sizeBytes) > offlineLimits.total
     )
       throw new Error("Remove an offline copy to free up space.");
     const { epoch, signal } = this.begin(id);
+    const controller = this.controller!;
+    const abort = () => controller.abort();
+    cancel?.addEventListener("abort", abort, { once: true });
+    const ensureCurrent = () => {
+      this.ensure(epoch);
+      cancel?.throwIfAborted();
+      signal.throwIfAborted();
+      if (!this.state.online || this.state.locked) throw new Error("Reconnect and confirm access before saving offline.");
+    };
+    const matches = (current: DriveItem) =>
+      current.versionId === item.versionId &&
+      current.sizeBytes === item.sizeBytes &&
+      current.name === item.name &&
+      (item.folder === undefined || item.folder === current.folder) &&
+      (!item.space || item.space === current.space);
+    let staged: Sealed | undefined;
     try {
       await this.identity();
-      this.ensure(epoch);
+      ensureCurrent();
       const { detail, end, writable } = await this.authorize(id);
-      if (detail.item.versionId !== item.versionId || detail.item.sizeBytes !== item.sizeBytes || detail.item.name !== item.name)
-        throw new Error("This file changed. Open the current version first.");
+      ensureCurrent();
+      if (!matches(detail.item)) throw new Error("This file changed. Open the current version first.");
       await prepare(writable);
-      this.ensure(epoch);
+      ensureCurrent();
       const bytes = await this.client.driveRead(id, { version: item.versionId, offline: true, limit: offlineLimits.single, signal });
-      let original: Sealed;
       try {
-        this.ensure(epoch);
+        ensureCurrent();
         if (bytes.byteLength !== item.sizeBytes) throw new Error("The transfer was incomplete. Try again.");
-        original = await this.seal(item, "original", bytes);
+        staged = await this.seal(item, "original", bytes);
       } finally {
         new Uint8Array(bytes).fill(0);
       }
-      this.ensure(epoch);
+      ensureCurrent();
       await this.identity();
+      ensureCurrent();
       const checked = await this.authorize(id);
-      this.ensure(epoch);
-      signal.throwIfAborted();
-      if (checked.detail.item.versionId !== item.versionId || checked.detail.item.name !== item.name || end <= this.clock())
+      ensureCurrent();
+      if (!matches(checked.detail.item) || Math.min(end, checked.end) <= this.clock())
         throw new Error("This file changed during preparation. Try again.");
       if (this.data.get(id) !== previous || previous?.draft) throw new Error("The offline selection changed.");
       const stored: Stored = {
@@ -254,12 +272,14 @@ export class OfflineFiles {
         revision: ++this.revision,
         writable: writable && checked.writable,
         version: detail.version,
-        original,
+        original: staged,
       };
       if (previous) new Uint8Array(previous.original.bytes).fill(0);
       this.data.set(id, stored);
+      staged = undefined;
       this.emit({ notice: "Available offline in this tab." });
     } catch (e) {
+      if (epoch !== this.epoch) throw e;
       if (expired(e)) this.remove(id);
       if (!this.data.size) {
         this.key = undefined;
@@ -268,6 +288,8 @@ export class OfflineFiles {
       if (e instanceof ClientError && e.code === "unauthenticated") this.clear();
       throw e;
     } finally {
+      cancel?.removeEventListener("abort", abort);
+      if (staged) new Uint8Array(staged.bytes).fill(0);
       this.end(epoch);
     }
   }

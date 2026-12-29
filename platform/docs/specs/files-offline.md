@@ -2,9 +2,13 @@
 
 ## Prepare before disconnecting
 
-1. In **Files**, open the actions menu on an item and choose **Make available offline**. Check the account, file size and remaining space.
-2. Choose **Save in this tab**. Wait for confirmation. Repeat for other files you need.
+1. In **Files**, open an item’s menu or **Folder actions**. For a selection of files and folders, choose **Organize**. Choose **Make available offline**.
+2. Check the account and projected space, including any queued edits. Choose the files to keep and select **Save in this tab**. Wait for the result for each file. **Stop** keeps completed files. Use **Review again** after an interruption or permission change.
 3. Open **Offline** in Files to check which versions are ready, how much space they use and when they expire. Keep this Admetos tab open.
+
+Folder review follows visible subfolders once, skips shortcuts and restricted branches and counts each file once. It checks up to 1,000 entries across 50 folder pages. A partial review or a selection over the limit starts with no files selected. Open smaller folders for the rest. Search by file or folder name in a long list. **Select what fits** and **Clear matches** preserve selections outside the search.
+
+Files checks the version, name, parent, account and current access before and after downloading. Existing copies and queued edits stay intact during a folder review. A folder added later or a new revision needs a separate save. **Download only** means this tab can supply a copy but cannot display the format offline.
 
 A saved copy works for up to eight hours. Earlier grant and device approval expirations take precedence. Reloading, closing the tab, signing out or switching accounts removes the copies and queued changes. The browser can also end a tab to recover memory. Save important work to Files before leaving.
 
@@ -35,4 +39,4 @@ Choose **Review**, then open the edited file. Use **Save version** if the origin
 - The tab loads reader and editor modules while preparing the copy. A local calculation worker runs a test formula for an editable XLSX file. PDF forms reuse a prepared PDF worker. Failed preparation does not mark the item ready.
 - The authenticated shell retains no persistent offline file store. The design follows [ADR 0050](../adr/0050-the-admetos-app.md). Desktop access and folder sync have [separate controls](files-sync.md).
 
-See the [offline browser checks](../../e2e/files/offline.mjs), [cold Office and PDF exercise](../../e2e/files/offline-office.mjs) and [permissions and concurrency tests](../../apps/web/test/offline-files.test.ts).
+See the [offline browser checks](../../e2e/files/offline.mjs), [folder preparation and cancellation](../../e2e/files/offline-batch.mjs), [cold Office and PDF exercise](../../e2e/files/offline-office.mjs) and [permissions and concurrency tests](../../apps/web/test/offline-files.test.ts).

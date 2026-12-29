@@ -105,6 +105,8 @@ In a text or code preview, choose **Find** or press Ctrl or Command with F. Ente
 
 Find can reach text beyond the workspace index. Large text files and delimited text above the grid limit open in sections. Find reads at most 32 MiB in a pass and pauses after 100 new matches. Choose **Continue** to go further. For a larger file, **Read through end** removes the per-pass byte limit, so a search may transfer the entire file. Pause at any time. Refine the phrase if you reach 5,000 matches. A progress percentage means part of the file remains unchecked. The query stays in this tab. Closing Find or switching away clears it.
 
+To take a folder or a selection offline, choose **Make available offline** from its menu or **Organize**. Review the individual files and storage estimate before saving. Check which versions are ready in **Offline**. Copies and queued edits expire within eight hours and require this tab to stay open.
+
 See [confidential files and recovery keys](files-encryption.md), [working without a connection](files-offline.md), [computer access and local Office checkout](files-sync.md) and [managed scanning](../runbooks/files-processors.md).
 
 ### Compare a local copy with a saved version

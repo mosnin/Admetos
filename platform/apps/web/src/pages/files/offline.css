@@ -153,3 +153,89 @@
 
 .files-offline-edit[hidden],
 .files-offline-edit[hidden] dialog[open] { display: none !important; }
+
+.files-offline-batch {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.files-offline-batch .files-offline-meter {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--file-shade);
+}
+.files-offline-batch .files-offline-meter strong {
+  font-weight: 550;
+}
+.files-offline-choices {
+  min-height: 0;
+  max-height: min(32dvh, 335px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+  scroll-padding: 4px;
+}
+.files-offline-choices li + li {
+  border-top: 1px solid hsl(var(--border));
+}
+.files-offline-choices li > label, .files-offline-choices li > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 9px 7px;
+  border-radius: 9px;
+}
+.files-offline-choices label:has(input:enabled) {
+  cursor: pointer;
+}
+.files-offline-choices label:has(input:enabled:hover),
+.files-offline-choices label:has(input:checked) {
+  background: color-mix(in srgb,var(--file-brand) 7%,transparent);
+}
+.files-offline-choices label:focus-within {
+  outline: 2px solid var(--file-brand);
+}
+.files-offline-choices input {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  accent-color: var(--file-brand);
+}
+.files-offline-choices span { min-width: 0; }
+.files-offline-choices strong, .files-offline-choices small { display:block; }
+.files-offline-choices strong { font-weight: 510; }
+.files-offline-choices small { color:var(--file-muted); font-size:12px; }
+.files-batch-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+.files-batch-tools input { flex:1 1 180px; min-width:0; }
+.files-offline-host dialog:has(.files-offline-batch) > div {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto;
+  max-height:min(90vh,90dvh);
+}
+.files-offline-host dialog .files-offline-batch {
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:4px;
+  margin:-4px;
+}
+.files-offline-host .files-offline-batch [role="alert"] {
+  color: color-mix(in srgb,hsl(var(--destructive)) 60%,hsl(var(--foreground)));
+}
+/* An eligible selection enables Save immediately. Keep the label at full
+   contrast during the change from disabled to enabled. */
+.files-offline-host dialog:has(.files-offline-batch) .press {
+  transition-property: transform, background-color, color, box-shadow;
+}
+@media (max-width:565px), (max-height:720px) {
+  .files-offline-host dialog:has(.files-offline-batch) > div { padding:16px; }
+  .files-offline-host dialog:has(.files-offline-batch) > div > div:first-child { margin-bottom:10px; }
+  .files-offline-host dialog:has(.files-offline-batch) > div > div:last-child { margin-top:12px; }
+  .files-offline-batch { font-size:12px; gap:8px; }
+  .files-offline-choices { min-height:138px; overscroll-behavior:auto; }
+  .files-offline-host dialog:has(.files-offline-batch) .files-batch-tools button { font-size:12px; padding-inline:8px; }
+  .files-batch-tools input { flex-basis:100%; }
+  .files-offline-batch .files-offline-meter { padding:8px 10px; }
+  .files-offline-host dialog:has(.files-offline-batch) button { font-size:13px; padding-inline:10px; }
+}

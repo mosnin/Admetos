@@ -8,10 +8,12 @@ import type { DriveItem } from "../../client/types";
 import { format, limits, displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 import { prepareOffline } from "./offline-edit";
+import { OfflineBatch } from "./offline-batch";
 import OfflineWindow from "./offline-window";
 import "./offline.css";
 
 type Panel = {
+  batch: (items: DriveItem[]) => void;
   view: (id: string) => void;
   open: (item?: DriveItem) => void;
   has: (id: string) => boolean;
@@ -65,6 +67,7 @@ export function OfflineBanner() {
 export function OfflineHost({ children, refresh }: { children: ReactNode; refresh: () => void }) {
   const { manager, status } = useOfflineFiles();
   const [panel, open] = useState<{ pin?: DriveItem } | null>(null);
+  const [batch, review] = useState<DriveItem[]>();
   const [current, read] = useState<string>();
   const [remove, ask] = useState<string>();
   const [error, fail] = useState("");
@@ -76,6 +79,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
   const already = pin && status.entries.find((s) => s.item.id === pin.id);
   const busy = !!status.pending;
   const show = (item?: DriveItem) => {
+    review(undefined);
     fail("");
     read(undefined);
     ask(undefined);
@@ -108,6 +112,9 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
   const reader = pin ? format(pin).reader : undefined;
   const onlineOnly = pin && reader && (reader === "download" || (pin.sizeBytes ?? 0) > (limits[reader] ?? Infinity));
   const panelValue = {
+    batch: (items: DriveItem[]) => {
+      if (!busy && items.length) review([...items]);
+    },
     view: (id: string) => {
       show();
       read(id);
@@ -121,6 +128,19 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
   return (
     <Context.Provider value={panelValue}>
       {children}
+      {batch && (
+        <div className="files-panel files-offline-host">
+          <OfflineBatch
+            key={manager.actor.person + ":" + manager.actor.workspace}
+            manager={manager}
+            status={status}
+            workspace={viewer?.workspace.name ?? "Files"}
+            selection={batch}
+            close={() => review(undefined)}
+            view={() => show()}
+          />
+        </div>
+      )}
       {panel && (
         <div className="files-panel files-offline-host">
           {selected ? (
@@ -198,8 +218,8 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
                     <SymbolIcon name="offline" size={28} />
                     <h3>No offline copies</h3>
                     <p>
-                      Open a file’s actions and choose “Make available offline”. Each file can be up to {displayBytes(offlineLimits.single)}
-                      .
+                      Choose “Make available offline” on a file, folder or selection. Each file can be up to{" "}
+                      {displayBytes(offlineLimits.single)}.
                     </p>
                   </div>
                 )}

@@ -160,6 +160,34 @@ describe("session offline files", () => {
     );
     expect(text(await manager.open(item.id))).toBe("draft");
   });
+  it("cancels during preparation and never marks an interrupted item ready", async () => {
+    const { manager, client } = make();
+    const controller = new AbortController();
+    await expect(manager.keep(item, async () => controller.abort(), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(client.driveRead).not.toHaveBeenCalled();
+    const next = new AbortController(),
+      source = bytes(original);
+    client.driveRead.mockImplementationOnce(async () => {
+      next.abort();
+      return source;
+    });
+    await expect(manager.keep(item, nothing, next.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(new Uint8Array(source).every((v) => v === 0)).toBe(true);
+    expect(manager.snapshot()).toMatchObject({ bytes: 0, entries: [], pending: undefined });
+    await manager.keep(item, nothing);
+    expect(text(await manager.open(item.id))).toBe(original);
+  });
+  it("rejects a file moved after folder review, even when direct access remains", async () => {
+    const { manager, client, detail } = make();
+    detail.item.folder = "before";
+    const from = { ...detail.item };
+    client.driveRead.mockImplementationOnce(async () => {
+      detail.item.folder = "after";
+      return bytes(original);
+    });
+    await expect(manager.keep(from, nothing)).rejects.toThrow("changed");
+    expect(manager.snapshot()).toMatchObject({ entries: [], bytes: 0 });
+  });
   it("rejects partial bytes, write downgrades, rising costs and changed revisions", async () => {
     const { manager, client, detail, acl } = make();
     client.driveRead.mockResolvedValueOnce(bytes("part"));
