@@ -740,3 +740,16 @@
 .files-folder-plan li { padding:7px 4px;border-top:var(--file-hair);font-size:12px; }
 .files-folder-plan li strong { display:block; }
 .files-drop-review label:not(:has(input)) { cursor:default; }
+
+.files-trash-check { display:grid;gap:12px;font-size:13px;line-height:1.5;overflow-wrap:anywhere; }
+.files-trash-check dl { display:flex;flex-wrap:wrap;gap:12px;background:var(--file-shade);padding:12px;border-radius:14px; }
+.files-trash-check dl div { flex:1; }
+.files-trash-check dt,.files-trash-receipt small,.files-trash-progress>p { color:var(--file-muted);font-size:12px; }
+.files-trash-check dd { font-size:17px;font-variant-numeric:tabular-nums; }
+.files-trash-check [role=alert] { color:hsl(var(--destructive)); }
+.files-trash-progress { display:grid;gap:7px;background:var(--file-shade);padding:14px 18px;border-radius:16px;margin-bottom:12px;font-size:13px; }
+.files-trash-progress summary { cursor:pointer;color:var(--file-brand); }
+.files-trash-receipt { display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;overflow-wrap:anywhere; }
+.files-trash-receipt small { display:block; }
+.files-trash-receipt progress { flex:1 1 100px;height:8px;accent-color:var(--file-brand); }
+.files-trash-progress details .files-trash-receipt { margin-top:10px; }

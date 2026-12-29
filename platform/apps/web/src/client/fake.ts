@@ -527,6 +527,8 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     return name.trim();
   };
   const clock = () => new Date(FAKE_NOW + seq * 1000).toISOString();
+  const trashPlans=new Map<string,{selected:Map<string,string|null>;review:import("@admetos/contracts").TrashReview}>();
+  const trashReceipts:import("@admetos/contracts").TrashProgress[]=[];
   const bulk = new Map<string, { id: string; parent: string | null; trashedAt: string | null }[]>();
   const contentOf = (fid: string, version?: string) => {
     const n = need(fid);
@@ -552,6 +554,34 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     },
     // Fixture accounts have no installed third-party recipients.
     files: async (input:import("@admetos/contracts").FilesCommand):Promise<never>=>{
+      if(input.op==="trashProgress")return trashReceipts.filter(r=>r.space===input.space).slice(0,5) as never;
+      if(input.op==="trashReview"){
+        const {space}=input;
+        const roots=[...nodes.values()].filter(n=>n.trashedAt&&(space==="apps"?n.item.app!=="drive":n.item.app==="drive"&&n.space===space));
+        const selected=new Map(roots.map(n=>[n.item.id,n.trashedAt]));
+        let files=0,folders=0,versions=0,bytes=0;
+        for(const [fid] of selected){
+          const n=need(fid);
+          if(n.item.kind==="folder")folders++;else files++;
+          versions+=n.versions.length;
+          for(const version of n.versions)bytes+=version.bytes;
+          for(const child of nodes.values())if(child.parent===fid&&!child.trashedAt)selected.set(child.item.id,null);
+        }
+        const review={space,id:"del_"+crypto.randomUUID().replaceAll("-","").slice(0,24),roots:roots.length,files,folders,versions,bytes,skipped:0,expiresAt:new Date(Date.now()+600000).toISOString()};
+        trashPlans.set(review.id,{review,selected});
+        return review as never;
+      }
+      if(input.op==="trashConfirm"){
+        const plan=trashPlans.get(input.id);
+        if(!plan||plan.review.space!==input.space||input.items!==plan.selected.size||Date.now()>=Date.parse(plan.review.expiresAt)
+          ||[...plan.selected].some(([fid,stamp])=>nodes.get(fid)?.trashedAt!==stamp))throw new ClientError("conflict");
+        for(const [fid] of plan.selected)nodes.delete(fid);
+        for(const n of nodes.values())if(n.parent&&plan.selected.has(n.parent))n.parent=null;
+        trashPlans.delete(input.id);
+        const receipt={...plan.review,remaining:0,startedAt:new Date().toISOString()};
+        trashReceipts.unshift(receipt);
+        return receipt as never;
+      }
       if(input.op==="deliveryFlags")return {} as never;
       if(input.op==="dataRules")return {items:[],exceptions:[]} as never;
       if(input.op==="handoffs")return {items:[],incoming:0} as never;

@@ -1,3 +1,4 @@
+import {EmptyTrash,TrashProgressPanel} from "./empty-trash";
 import {mayPurge,allowed} from "./team-rights";
 import {useRestrictions} from "./delivery";
 import {LibraryAllowance} from "./budgets";
@@ -125,6 +126,8 @@ export function Directory(props: Props) {
   const home = resource.data?.folder?.space ?? space;
   const folder = resource.data?.folder;
   const outside = folder?.app ? "apps" : folder?.sharedSpace ? "shared" : undefined;
+  const trashScope=at.view==="apps"?"apps":home;
+  const trashLabel=at.view==="apps"?"App files":org.spaceName(home);
   const teamLabel = spaces.find((s) => s.value === home)?.label;
   const collection = org.profile.collections.find((c) => c.id === at.collection);
   const folderItem = !props.choose && !props.chooseFolder && view === "home" ? folder?.current : undefined;
@@ -218,19 +221,7 @@ export function Directory(props: Props) {
         {roles&&<TeamRoles initial={home.slice(5)} close={()=>openRoles(false)} refresh={props.commands.refresh}/>}
         {collection && <Button onClick={() => org.editGroup(collection)}>Edit collection</Button>}
         {view === "trash" && resource.data && !controls.filtered && resource.data.items.length > 0 && resource.data.items.every(mayPurge) && (
-          <Button
-            disabled={props.commands.busy}
-            loading={pages.loading}
-            onClick={async () => {
-              const items = await pages.collect();
-              if (items?.length) {
-                if(items.some(i=>!mayPurge(i)))props.commands.setError("Some items require a higher library role to delete.");
-                else props.commands.setPurge({ items });
-              }
-            }}
-          >
-            Empty trash
-          </Button>
+          <EmptyTrash key={trashScope} space={trashScope} label={trashLabel} commands={props.commands}/>
         )}
         {view === "home" && resource.data && resource.data.writable !== false && (
           <CreateButtons
@@ -308,6 +299,7 @@ export function Directory(props: Props) {
           review={view === "storage" ? undefined : () => go({ view: "storage" })}
         />
       )}
+      {view==="trash"&&<TrashProgressPanel key={trashScope} space={trashScope} label={trashLabel} tick={tick} refresh={props.commands.refresh}/>}
       {view === "trash" && !!resource.data?.items.length && (
         <p className="files-notice">Items in this space use storage until you delete them permanently or 30 days pass.</p>
       )}

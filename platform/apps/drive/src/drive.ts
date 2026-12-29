@@ -4237,6 +4237,21 @@ export async function purgeCheck(d: Drive, p: Principal, id: string): Promise<{ 
   return { lastCopy: !(await sameBytesVisible(d, p, file)) };
 }
 
+/** Separate independently trashed descendants from a queued parent.
+ * Called in the same transaction that marks a deletion final. */
+export function detachDeleted(d:Drive,org:string,batch:string){
+  return [
+    ...(["file", "folder"] as const).map(kind => {
+      const parent = kind === "file" ? "folder_id" : "parent_id";
+      return d.db.prepare(`UPDATE ${kind} SET ${parent}=NULL${kind === "file" ? ",revision=revision+1" : ""}
+        WHERE org_id=?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL
+        AND ${parent} IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)
+        AND id NOT IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)`).bind(org, batch);
+    }),
+    d.db.prepare("DELETE FROM share WHERE target_id IN (SELECT target_id FROM file_deletion WHERE batch_id=?)").bind(batch),
+  ];
+}
+
 /** Confirmed selection from one trash view. Match each root's exact trash
  * date and mark only the items trashed with that root. Independent trash
  * entries keep their own retention window even when a parent is removed. */
@@ -4270,14 +4285,7 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
     SELECT id,?3,?2,?4,?5 FROM affected WHERE (SELECT COUNT(*) FROM roots)=(SELECT COUNT(*) FROM requested)
       AND NOT EXISTS (SELECT 1 FROM roots JOIN file_deletion q ON q.target_id=roots.id)`)
       .bind(JSON.stringify(roots), p.orgId, batch, p.userId, now),
-    ...(["file", "folder"] as const).map(kind => {
-      const parent = kind === "file" ? "folder_id" : "parent_id";
-      return d.db.prepare(`UPDATE ${kind} SET ${parent}=NULL${kind === "file" ? ",revision=revision+1" : ""}
-        WHERE org_id=?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL
-        AND ${parent} IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)
-        AND id NOT IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)`).bind(p.orgId, batch);
-    }),
-    d.db.prepare("DELETE FROM share WHERE target_id IN (SELECT target_id FROM file_deletion WHERE batch_id=?)").bind(batch),
+    ...detachDeleted(d,p.orgId,batch),
     d.db.prepare("SELECT count(*) AS n FROM file_deletion WHERE batch_id=?").bind(batch),
   ];
   const result = await d.db.batch<{ n: number }>(statements).catch(holdConflict);
@@ -4297,12 +4305,19 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
 
 /** Bounded per invocation, including when a single folder holds thousands of
  * versions. Folder foreign keys are respected by removing empty leaves first. */
-async function drainDeletions(d: Drive, batch?: string): Promise<number> {
+export async function drainDeletions(d: Drive, batch?: string): Promise<number> {
   const filter = batch ? " AND q.batch_id=?" : "";
   const args = batch ? [batch] : [];
   const queued = await d.db.prepare(`SELECT f.*,q.user_id AS erased_by FROM file_deletion q JOIN file f ON f.id=q.target_id
     WHERE f.trashed_at IS NOT NULL${filter} ORDER BY q.requested_at, f.id LIMIT ${batch ? 12 : 32}`).bind(...args).all<FileRow & { erased_by: string }>();
-  for (const file of queued.results) await purgeFile(d, file, { type: "user", id: file.erased_by }, "purged");
+  for (const file of queued.results) {
+    try { await purgeFile(d,file,{type:"user",id:file.erased_by},"purged"); }
+    catch(error) {
+      // Another worker can finish an already queued deletion between the
+      // SELECT and its guarded write. Do not stop the rest of the sweep.
+      if(!(error instanceof DriveError && error.code==="conflict"))throw error;
+    }
+  }
   for (let i = 0; i < 8; i++) {
     const empty = "trashed_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file WHERE folder_id=folder.id) AND NOT EXISTS (SELECT 1 FROM folder child WHERE child.parent_id=folder.id)";
     const gone = await d.db.prepare(`SELECT folder.*,q.user_id AS erased_by FROM file_deletion q JOIN folder ON folder.id=q.target_id
@@ -4344,6 +4359,9 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   await d.db.batch([
     d.db.prepare("DELETE FROM files_archive_part WHERE rowid IN (SELECT rowid FROM files_archive_part WHERE expires_at<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_selection WHERE id IN (SELECT id FROM files_selection WHERE expires<=? LIMIT 30)").bind(now),
+    d.db.prepare(`DELETE FROM files_trash_job WHERE id IN (SELECT id FROM files_trash_job t
+      WHERE expires<=? AND NOT EXISTS(SELECT 1 FROM file_deletion WHERE batch_id=t.id)
+      ORDER BY expires LIMIT 10)`).bind(now),
     d.db.prepare("DELETE FROM files_rewind WHERE id IN (SELECT id FROM files_rewind WHERE expires_at<=? LIMIT 200)").bind(now),
     // Byte-days continue when no one uploads. Fill only today's record
     // from live usage, never infer a peak for a day missed in the past.
