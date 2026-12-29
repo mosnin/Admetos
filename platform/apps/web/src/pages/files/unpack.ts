@@ -1,6 +1,6 @@
 import { type SourceEntry, checkSources } from "../../lib/file-drop";
 import { maxPacked } from "./archive-range";
-import { memberLimit, safePath, supportedEntry, type Archive } from "./archive";
+import { memberLimit, safePath, supportedEntry, type BrowsableArchive as Archive } from "./archive";
 import { isValidName, MiB } from "./formats";
 
 export interface ArchiveDestination {
@@ -14,7 +14,7 @@ export interface UnpackPlan {
   bytes: number;
 }
 const tooLarge =
-  "Extract up to 100 files, 200 folders and 64 MiB at once. Each file can be up to 24 MiB. Save smaller items individually or download the ZIP.";
+  "Extract up to 100 files, 200 folders and 64 MiB at once. Each file can be up to 24 MiB. Save smaller items individually or download the archive.";
 
 /** Validate the whole directory before inflating any bytes or making folders.
  * An archive cannot silently skip entries, flatten paths or combine names
@@ -24,7 +24,7 @@ export function planUnpack(
   name: string,
   selected?: ReadonlySet<string>,
 ): UnpackPlan {
-  const base = name.replace(/\.zip$/i, "").trim();
+  const base = name.replace(/\.(zip|tar\.gz|tar|tgz|gz)$/i, "").trim();
   const folder = isValidName(base) ? base : "Extracted files";
   const files = new Set<string>();
   const folders = new Set<string>();
@@ -44,12 +44,18 @@ export function planUnpack(
       if (!match) continue;
     }
     if (archive.duplicates?.has(path)) throw new Error("Multiple entries use the same path. Select unambiguous items to extract.");
+    if (entry.blocked) {
+      const link = entry.blocked === "Symbolic link" || entry.blocked === "Hard link";
+      if (link || entry.blocked === "Special file")
+        throw new Error(entry.blocked + " in selection. Select regular files and folders to extract.");
+      throw new Error(entry.blocked + ". Select other files and folders to extract.");
+    }
     if (entry.symlink) throw new Error("This selection contains a symbolic link. Select regular files and folders instead.");
     if (!entry.directory && !supportedEntry(entry))
       throw new Error("This selection uses unsupported compression. Select other items or download the original ZIP.");
     const parts = path.replace(/\/$/, "").split("/");
     if (!safePath(path) || parts.some((part) => part !== part.trim()) || (entry.directory && parts.length >= 31))
-      throw new Error("This ZIP contains an unsupported file path. Save individual items instead.");
+      throw new Error("This archive contains an unsupported file path. Save individual items instead.");
     if (entry.encrypted) throw new Error("Download this ZIP to open encrypted files.");
     const levels = parts.length - (entry.directory ? 0 : 1);
     for (let n = 1; n <= levels; n++) {
@@ -62,7 +68,7 @@ export function planUnpack(
         throw new Error(tooLarge);
       const compressed = entry.compressedSize ?? entry.uncompressedSize;
       if (!Number.isSafeInteger(compressed) || compressed < 0 || compressed > maxPacked || (packed += compressed) > 80 * MiB)
-        throw new Error("The compressed data in this selection exceeds the reading limit. Select fewer items or download the ZIP.");
+        throw new Error("The compressed data in this selection exceeds the reading limit. Select fewer items or download the archive.");
       files.add(path);
       bytes += entry.uncompressedSize;
     }

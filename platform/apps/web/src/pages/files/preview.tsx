@@ -3,10 +3,11 @@ import type { DriveItem } from "../../client/types";
 import { Button } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { ClientError } from "../../client/port";
-import type { Archive } from "./archive";
+import type { BrowsableArchive as Archive } from "./archive";
 import type { ArchiveDestination } from "./unpack";
 import { accessLost } from "./read-access";
 import { lostArchive } from "./archive-access";
+import { streamLimit, streamType } from "./archive-path";
 import type { Draft } from "./draft";
 import { displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
@@ -324,7 +325,9 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
-  const max = reader === "zip" && !item.versionId ? 64 * MiB : limits[reader];
+  const archiveCap = reader === "zip" ? streamLimit(item.name) : undefined;
+  const max = archiveCap ?? (reader === "zip" && !item.versionId ? 64 * MiB : limits[reader]);
+  const lost = archiveCap ? "Access to this " + streamType(item.name) + " has changed. Check your permissions and reopen the file." : lostArchive;
   const size = item.sizeBytes ?? 0;
   const onlinePdf = reader==="pdf" && !local && !!item.versionId && size>limits.pdf!;
   const pdfPages = onlinePdf && size<=pdfViewLimit;
@@ -348,7 +351,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         const version = item.versionId;
         signal.throwIfAborted();
         try {
-          if (!local && version && size > 8 * MiB) {
+          if (!archiveCap && !local && version && size > 8 * MiB) {
             archive = await zip.openRangedArchive({
               size,
               read: (offset, length, request) => client.driveRead(item.id, {
@@ -356,12 +359,12 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
               }),
             }, signal);
           } else {
-            const data = local?.data ?? await client.driveRead(item.id, {folderToken,version,limit:version ? 8 * MiB : 64 * MiB,signal});
+            const data = local?.data ?? await client.driveRead(item.id, {folderToken,version,limit:archiveCap ?? (version ? 8 * MiB : 64 * MiB),signal});
             signal.throwIfAborted();
-            archive = await zip.openArchive(data, signal, { browse: true });
+            archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal);
           }
         } catch (error) {
-          return { kind: "error", message: accessLost(error) ? lostArchive : zip.archiveNotice(error) ?? unable };
+          return { kind: "error", message: accessLost(error) ? lost : zip.archiveNotice(error) ?? unable };
         }
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
@@ -447,7 +450,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
       <ArchiveView
         archive={opened.archive}
         origin={local ? undefined : {item,folderToken}}
-        expired={() => setOpened({kind:"error",message:lostArchive})}
+        expired={() => setOpened({kind:"error",message:lost})}
         save={onExtract}
         name={item.name}
         destination={destination}

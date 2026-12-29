@@ -7,7 +7,7 @@ For concurrency, latency and operation counts see [Files performance](files-perf
 
 For tested library sizes, action limits, timing and access checks, see [Planning a Files library](files-scale.md).
 
-Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. The browser scenarios need Chromium and OpenSSL with `req -addext` for an ephemeral loopback certificate. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
+Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. The browser scenarios need Chromium, Python 3 for independent TAR fixtures, and OpenSSL with `req -addext` for an ephemeral loopback certificate. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -57,6 +57,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | `e2e/files/picker-upload.mjs` | Device selection and drops in the embedded picker, same-name protection, private upload, changed source, in-app answer, cancellation, pause and resume, narrow layouts and personal account routing. |
 | `e2e/files/compare-sources.mjs` | Compare multiple versions, verify exact passages and date and money links, narrow by topic or source on a phone, hand off in the same tab and drop changed or revoked results. The signed-session check exercises Files in Chat through real local Accounts and Collab. |
 | `e2e/files/pdf-parts.mjs` | A 50 MiB PDF with widely separated page contents. Measure first-page bytes and exercise the outline, find, phone reader, cached-page revocation, wrong ranges and retry. |
+| `e2e/files/tar.mjs` | Use Python’s tarfile module and Node’s gzip to make independent fixtures. Read USTAR, GNU and PAX entries, check a damaged gzip, a blocked link and a zipped TAR, and extract a private folder with non-Latin names. |
 | `e2e/files/zip-parts.mjs` | Read a 65 MiB ZIP by version with authenticated ranges, compare transferred bytes, revoke a cached nested entry on a public link, restrict copying, stop and retry private extraction from an earlier version. |
 | `e2e/files/photos.mjs` | Play just the photos in the loaded order, pause, zoom, pan, rotate, loop, swipe, navigate thumbnails, large and small screens, deep link, changed version and revoked access. |
 | `e2e/files/readers.mjs` | Search across worksheets, cell navigation, generated Office, OpenDocument, code, Markdown, TSV, PDF, archive, image and video fixtures, forward and backward seeks on a 12.8 MB silent audio sample, malformed and unknown files, personal copies and mobile layout. |

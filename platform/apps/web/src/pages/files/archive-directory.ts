@@ -1,4 +1,5 @@
-import { entryIssue, type Archive } from "./archive";
+import { entryIssue, type BrowsableArchive as Archive } from "./archive";
+import { streamType } from "./archive-path";
 import { format, limits } from "./formats";
 
 export type Sort = "name" | "reverse" | "largest" | "smallest";
@@ -48,7 +49,7 @@ export function archiveDirectory(archive: Archive, place: Place, depth: number) 
     const why = folder
       ? undefined
       : nested && depth >= nestedLimit
-        ? "Nested ZIP limit reached"
+        ? "Nested " + (streamType(name) ?? "ZIP") + " limit reached"
         : type.reader === "download"
           ? "No preview"
           : cap && size > cap

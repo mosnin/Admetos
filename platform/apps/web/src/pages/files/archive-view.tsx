@@ -3,7 +3,8 @@ import { useClient } from "../../lib/data";
 import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./unpack";
 import { Button, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
-import { archiveNotice, openArchive, type Archive } from "./archive";
+import { browseArchive } from "./browse-archive";
+import { archiveNotice, type BrowsableArchive as Archive } from "./archive";
 import type { DriveItem } from "../../client/types";
 import { accessLost } from "./read-access";
 import { checkArchive } from "./archive-access";
@@ -64,7 +65,8 @@ export function ArchiveView({
   }, []);
   const level = stack.at(-1),
     archive = level?.archive ?? root,
-    name = level?.name ?? original;
+    name = level?.name ?? original,
+    label = archive.label ?? "ZIP";
   const [place, browse] = useState(top);
   const { at, query, sort, page } = place;
   const [selected, pick] = useState<ReadonlySet<string>>(new Set());
@@ -169,7 +171,8 @@ export function ArchiveView({
       signal.throwIfAborted();
       if (action === "preview") {
         if (row.nested) {
-          const child = await openArchive(bytes, signal, { browse: true });
+          const retained = (root.retained ?? 0) + stack.reduce((n, s) => n + (s.archive.retained ?? 0), 0);
+          const child = await browseArchive(row.name, bytes, signal, retained);
           if (signal.aborted) {
             await child.close();
             return;
@@ -202,7 +205,7 @@ export function ArchiveView({
     try {
       setPlan(planUnpack(archive, name, selected.size ? selected : undefined));
     } catch (e) {
-      warn(e instanceof Error ? e.message : "Cannot extract this ZIP.");
+      warn(e instanceof Error ? e.message : "Cannot extract this archive.");
     }
   };
   const extract = async () => {
@@ -219,7 +222,7 @@ export function ArchiveView({
         return;
       }
       if (usage.quota - used < plan.bytes) {
-        warn("There isn’t enough storage to extract this ZIP. Free up space or save individual files.");
+        warn("There isn’t enough storage to extract this archive. Free up space or save individual files.");
         return;
       }
       const entries = await unpack(archive, plan, setCount, signal);
@@ -228,7 +231,7 @@ export function ArchiveView({
     } catch (error) {
       if (!signal.aborted && accessLost(error)) expired();
       else if (!signal.aborted)
-        warn("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
+        warn("Couldn’t prepare the folder. No files were added. Download the original archive or save individual files.");
     } finally {
       finish(signal, true);
     }
@@ -265,7 +268,7 @@ export function ArchiveView({
       >
         <div className="files-zip-bar">
           <Button ref={backButton} size="sm" variant="ghost" onClick={back} disabled={busy}>
-            ‹ Back to ZIP
+            ‹ Back to {label}
           </Button>
           <strong dir="auto" title={entry.path}>
             {entry.name}
@@ -323,7 +326,8 @@ export function ArchiveView({
           }
         >
           <p>
-            Create <strong className="break-words">{plan.folder}</strong> in {destination?.label} and upload its contents. The original ZIP
+            Create <strong className="break-words">{plan.folder}</strong> in {destination?.label} and upload its contents. The original{" "}
+            {label}
             stays in place.
           </p>
           <p className="mt-3 text-muted-foreground" role="status">
@@ -337,7 +341,7 @@ export function ArchiveView({
                 " · " +
                 displayBytes(plan.bytes)}
           </p>
-          <p className="mt-2 text-muted-foreground">Folder paths are preserved. Inner ZIPs stay compressed.</p>
+          <p className="mt-2 text-muted-foreground">Folder paths are preserved. Nested archives stay intact.</p>
         </Modal>
       )}
       <div className="files-zip-bar">
@@ -354,8 +358,8 @@ export function ArchiveView({
           <SymbolIcon name="search" size={15} />
           <input
             type="search"
-            aria-label="Search in ZIP"
-            placeholder="Search in ZIP"
+            aria-label={"Search in " + label}
+            placeholder={"Search in " + label}
             value={query}
             maxLength={200}
             disabled={busy}
@@ -409,7 +413,7 @@ export function ArchiveView({
           </Button>
         )}
         {archive.ranged && !busy && <span>Loading in parts · Only selected files are extracted</span>}
-        {archive.duplicates.size > 0 && <span>This ZIP contains duplicate paths. Only unique items can be opened.</span>}
+        {archive.duplicates.size > 0 && <span>This {label} contains duplicate paths. Only unique items can be opened.</span>}
         {directory.length > pageSize && (
           <div className="files-zip-actions">
             <Button size="sm" disabled={busy || page === 0} onClick={() => go({ page: page - 1 })}>
@@ -487,7 +491,9 @@ export function ArchiveView({
           })}
         </ul>
         {!directory.length && (
-          <p className="files-message">{query.trim() ? "No matching files or folders in this ZIP." : "This archive folder is empty."}</p>
+          <p className="files-message">
+            {query.trim() ? "No matching files or folders in this " + label + "." : "This archive folder is empty."}
+          </p>
         )}
       </div>
     </div>

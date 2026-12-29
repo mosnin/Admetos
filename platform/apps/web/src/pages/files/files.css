@@ -266,7 +266,11 @@
   display: grid; place-items: center; background: var(--file-tint);
 }
 .files-warning,.files-notice { font-size: 13px; line-height: 1.5; padding: 10px 16px; color: var(--file-muted); background: var(--file-shade); overflow-wrap: anywhere; }
-.files-warning { background: hsl(var(--destructive) / .07); color: hsl(var(--destructive)); }
+.files-warning {
+  background: hsl(var(--destructive) / .07);
+  color: hsl(var(--foreground));
+  color: color-mix(in srgb, hsl(var(--destructive)) 64%, hsl(var(--foreground)));
+}
 .files-warning > button:only-of-type, .files-notice > button[aria-label] { margin-left: auto; font-size: 19px; min-width: 24px; }
 .files-page .files-warning, .files-page .files-notice { border-radius: 10px; margin-bottom: 14px; }
 .files-tabs + .files-warning { margin-top: 14px; }

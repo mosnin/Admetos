@@ -93,6 +93,7 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
+| TAR and gzip | Browse, search and extract regular files and folders. Inspect a ZIP inside a TAR or a TAR inside a ZIP. | TAR up to 64 MiB. TGZ, TAR.GZ or GZ up to 32 MiB compressed and 64 MiB expanded. |
 
 ### Write a code snippet
 
@@ -118,6 +119,14 @@ Files loads archives above 8 MiB in parts. It requests the directory first and r
 **Extract selected** preserves folders, including empty ones. The review shows the expanded size and destination before any upload. **Stop extraction** cancels preparation and keeps your selection. Once uploads have started, use the transfer controls. ZIPs inside the archive stay compressed when extracted.
 
 Very long directories, unsupported compression, encrypted entries, unsafe names, duplicate paths and oversized members may require the original ZIP. Files checks the checksum and expanded length before giving you an entry. The reader limits compressed data to 32 MiB per member and 80 MiB per extraction, in addition to the expanded limits above.
+
+### Open TAR and gzip files
+
+Open a TAR, TGZ, TAR.GZ or GZ file. A gzip file with a single member takes its name from the file in Files. For example, opening `Roads.csv.gz` shows `Roads.csv`. For a compressed TAR use `.tar.gz` or `.tgz`.
+
+The browser reads the archive on your device. The same selection and private extraction controls apply as for ZIP. Each member can be up to 24 MiB. The browser allows up to 10,000 entries, two nested levels and 96 MiB of retained archive data. It checks TAR headers, paths, gzip checksums and expanded sizes. TAR headers do not include checksums of individual file contents.
+
+Select a smaller group if the archive contains links or special files. Files will not create links, devices or special files when extracting. For sparse files, non-UTF-8 names, multi-part gzip, unsupported metadata or an archive above the limits, use a compatible local application.
 
 ### Play photos
 

@@ -6,13 +6,15 @@ import {
   getSupportedCompressionMethods,
   type Entry,
 } from "@zip.js/zip.js/index-native.js";
-import { MiB, isValidName } from "./formats";
+import { MiB } from "./formats";
+import { ArchiveProblem, safePath } from "./archive-path";
+export { safePath } from "./archive-path";
 import { ZipRanges, ZipReadError, maxPacked, type ZipSource } from "./archive-range";
 
 const ENTRY_LIMIT = 10_000;
 export const memberLimit = 24 * MiB;
 export function archiveNotice(error: unknown) {
-  if (error instanceof ZipReadError) return error.message;
+  if (error instanceof ZipReadError || error instanceof ArchiveProblem) return error.message;
   if (!(error instanceof Error)) return;
   if (error.message === ERR_UNSAFE_FILENAME)
     return "This ZIP contains an unsafe path. Files blocked browsing and extraction to keep files inside the chosen folder.";
@@ -26,11 +28,18 @@ const methods = new Set(
     .filter((m) => m.decompression)
     .map((m) => m.compressionMethod),
 );
-export const supportedEntry = (entry: Entry) => entry.compressionMethod === undefined || methods.has(entry.compressionMethod);
-export function entryIssue(path: string, entry?: Entry, duplicates?: ReadonlySet<string>) {
+export type ListedEntry = Pick<
+  Entry,
+  "filename" | "directory" | "compressedSize" | "uncompressedSize" | "compressionMethod" | "encrypted" | "symlink"
+> & {
+  blocked?: string;
+};
+export const supportedEntry = (entry: ListedEntry) => entry.compressionMethod === undefined || methods.has(entry.compressionMethod);
+export function entryIssue(path: string, entry?: ListedEntry, duplicates?: ReadonlySet<string>) {
   if (duplicates?.has(path)) return "Duplicate path";
   if (!safePath(path)) return "Unsupported path";
   if (!entry) return;
+  if (entry.blocked) return entry.blocked;
   if (entry.symlink) return "Symbolic link";
   if (entry.encrypted) return "Encrypted";
   if (entry.directory) return;
@@ -38,11 +47,6 @@ export function entryIssue(path: string, entry?: Entry, duplicates?: ReadonlySet
   if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0) return "Invalid size";
   if (entry.uncompressedSize > memberLimit || entry.compressedSize > maxPacked) return "Download the ZIP to extract";
 }
-export function safePath(path: string) {
-  const parts = path.replace(/\/$/, "").split("/");
-  return parts.length <= 31 && !/[\u202a-\u202e\u2066-\u2069]/u.test(path) && parts.every((p) => isValidName(p) && !p.includes(":"));
-}
-
 /** Names are a directory listing only. Opening a ZIP never extracts its members.
  * Refuse unsafe paths, encrypted members and oversized output on individual reads. */
 export async function openArchive(bytes: ArrayBuffer, signal?: AbortSignal, options?: { browse: boolean }) {
@@ -137,3 +141,11 @@ async function inspect(source: Uint8ArrayReader | ZipRanges, signal?: AbortSigna
   };
 }
 export type Archive = Awaited<ReturnType<typeof openArchive>>;
+
+// Structured document readers still require the concrete ZIP API. The
+// archive browser only needs a listing and bounded member reads.
+export type BrowsableArchive = Omit<Archive, "entries"> & {
+  entries: ReadonlyMap<string, ListedEntry>;
+  label?: "ZIP" | "TAR" | "TAR.GZ" | "GZIP";
+  retained?: number;
+};

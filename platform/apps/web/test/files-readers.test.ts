@@ -47,7 +47,11 @@ describe("Files links, types and ordering", () => {
     ["Capture", "video/webm", "video"],
     ["image.AVIF", undefined, "image"],
     ["stuff.zip", undefined, "zip"],
-    ["backup.tar.gz", undefined, "download"],
+    ["backup.tar.gz", undefined, "zip"],
+    ["backup.tar", undefined, "zip"],
+    ["backup.TGZ", "application/gzip", "zip"],
+    ["sample.json.gz", "application/gzip", "zip"],
+    ["backup.tar.xz", undefined, "download"],
     ["special.bin", "application/octet-stream", "download"],
   ])("chooses a safe reader for %s", (name, mediaType, expectation) => {
     expect(format({ ...file(name!), mediaType }).reader).toBe(expectation);

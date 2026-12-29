@@ -1,3 +1,4 @@
+import { streamLimit, streamType } from "./archive-path";
 import type { DriveItem, DriveUsageView } from "../../client/types";
 import { displayBytes, extension, format, limits, MiB, pdfViewLimit } from "./formats";
 
@@ -119,6 +120,14 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Captions and timed comments",
       "Original · WebVTT",
     ),
+    tar: legend(
+      "TAR and gzip archives",
+      "TAR, TGZ, TAR.GZ, GZ",
+      "TAR up to 64 MiB. Gzip up to 32 MiB compressed and 64 MiB expanded. Up to 10,000 entries and two nested levels.",
+      names,
+      "Inspect and extract selected regular files and folders to a private location",
+      "Original · Eligible entries up to 24 MiB",
+    ),
     zip: legend(
       "ZIP archives",
       "ZIP",
@@ -129,7 +138,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     other: legend(
       "Other files",
-      "7Z, RAR, PSD, DMG, TAR, PAGES, KEY, BIN and other formats",
+      "7Z, RAR, PSD, DMG, PAGES, KEY, BIN and other formats",
       "Download to open",
       names,
       "In a compatible app",
@@ -141,6 +150,7 @@ type Input = Pick<DriveItem, "name" | "kind" | "mediaType">;
 export function family(file: Input): FamilyKey {
   const { kind, reader } = format(file);
   const ext = extension(file.name);
+  if (reader === "zip" && streamType(file.name)) return "tar";
   if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
   if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
   if (reader === "code" && /^(html?|svg)$/.test(ext)) return "html";
@@ -151,7 +161,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   const probe = { name: file.name, mediaType: file.type, kind: "other" as const };
   const { reader } = format(probe);
   const type = family(probe);
-  const cap = type === "legacy" && usage.renderer ? 24 * MiB : limits[reader];
+  const cap = type === "legacy" && usage.renderer ? 24 * MiB : type === "tar" ? streamLimit(file.name) : limits[reader];
   if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
   if (reader==="pdf" && cap && file.size>cap) return file.size<=pdfViewLimit

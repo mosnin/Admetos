@@ -1,3 +1,4 @@
+import { streamType } from "./archive-path";
 import type { DriveItem } from "../../client/types";
 
 export const names = {
@@ -66,8 +67,9 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   if (ext === "xls") return typed("sheet", "download", "Sheet");
   if (/^(doc|pages|rtf|epub)$/.test(ext)) return typed("document", "download", "Doc");
   if (/^(key|ppt)$/.test(ext)) return typed("slides", "download", "Slides");
+  if (streamType(file.name)) return typed("zip", "zip", "Archive");
   if (mime === "application/zip" || ext === "zip") return typed("zip", "zip", "ZIP");
-  if (/^(rar|bz2|7z|tar|gz|tgz|xz)$/.test(ext)) return typed("zip", "download", "Archive");
+  if (/^(rar|bz2|7z|xz)$/.test(ext)) return typed("zip", "download", "Archive");
   if (/^(csv|tsv)$/.test(ext) || /^text\/(csv|tab-separated-values)$/.test(mime)) return typed("sheet", "table", "Sheet");
   if (
     code.has(ext) ||
