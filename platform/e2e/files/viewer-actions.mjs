@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { sdk } from "./browser-sdk.mjs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -10,7 +10,6 @@ const owner = as("owner"),
   tag = randomUUID().slice(0, 7);
 const name = "Notebook " + tag + ".txt";
 const file = await upload(name, Buffer.from("Text for export"), { space: "private" });
-const sdk = await readFile(new URL("../../packages/sdk/dist/files.js", import.meta.url), "utf8");
 const errors = [],
   network = [];
 ctx.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)));
@@ -26,7 +25,7 @@ await ctx.route("https://**/*", (route) => {
       body: `<!doctype html><output></output><script type="module">
  import {takeFileAction} from "/sdk.js";document.querySelector("output").textContent=takeFileAction();</script>`,
     });
-  if (url === "https://notes.example.test/sdk.js") return route.fulfill({ contentType: "text/javascript", body: sdk });
+  if (new URL(url).origin === "https://notes.example.test" && sdk(new URL(url).pathname)) return route.fulfill(sdk(new URL(url).pathname));
   return route.abort();
 });
 const snap = async (tag) => {

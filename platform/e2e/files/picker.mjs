@@ -2,7 +2,7 @@
 // HTTPS origins are virtual inside the browser. No requests leave loopback.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { sdk } from "./browser-sdk.mjs";
 import { chromium } from "playwright-core";
 
 import { as,upload,origin as server } from "./local-client.mjs";
@@ -14,7 +14,6 @@ const browser = await chromium.launch({
 });
 const ctx = await browser.newContext({ viewport: { width: 1330, height: 900 }, reducedMotion: "reduce" });
 ctx.setDefaultTimeout(10000);
-const sdk = await readFile(new URL("../../packages/sdk/dist/files.js", import.meta.url), "utf8");
 const errors = [];
 ctx.on("page", (page) => page.on("pageerror", (e) => errors.push(e.message)));
 const run = randomUUID().slice(0, 8);
@@ -33,7 +32,7 @@ const routePicker = async (route) => {
   const request = route.request();
   const url = new URL(request.url());
   if (url.origin === app) {
-    if (url.pathname === "/sdk.js") return route.fulfill({ contentType: "text/javascript", body: sdk });
+    if (sdk(url.pathname)) return route.fulfill(sdk(url.pathname));
     return route.fulfill({
       contentType: "text/html",
       body:

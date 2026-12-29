@@ -2,7 +2,7 @@
 // The test browser forwards only to the isolated loopback workers.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { sdk } from "./browser-sdk.mjs";
 import { chromium } from "playwright-core";
 import { as, origin as server } from "./local-client.mjs";
 const site = "https://notes.example.test",
@@ -18,13 +18,12 @@ const directory = "From Notes " + randomUUID().slice(0, 6);
 const text = "Private material " + randomUUID();
 const me = as("owner"),
   member = as("member");
-const sdk = await readFile(new URL("../../packages/sdk/dist/files.js", import.meta.url), "utf8");
 ctx.on("page", (page) => page.on("pageerror", (e) => errors.push(e.message)));
 await ctx.route("**/*", async (route) => {
   const request = route.request(),
     url = new URL(request.url());
   if (url.origin === site) {
-    if (url.pathname === "/sdk.js") return route.fulfill({ contentType: "text/javascript", body: sdk });
+    if (sdk(url.pathname)) return route.fulfill(sdk(url.pathname));
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><button>Start</button><output></output><script type="module">

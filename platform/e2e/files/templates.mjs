@@ -2,7 +2,7 @@
 // Keep product-specific code out of the Files origin and worker.
 import { media } from "./fixtures.mjs";
 import { filesClient } from "../../packages/sdk/dist/files.js";
-import { readFile } from "node:fs/promises";
+import { sdk } from "./browser-sdk.mjs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
@@ -24,7 +24,6 @@ const ctx = await browser.newContext({
   extraHTTPHeaders: { "x-test-viewer": "notes" },
 });
 ctx.setDefaultTimeout(14500);
-const sdk = await readFile(new URL("../../packages/sdk/dist/files.js", import.meta.url), "utf8");
 const product = filesClient({
   apiOrigin: "https://store.example.test",
   accessToken: async () => "loopback-notes",
@@ -42,7 +41,7 @@ await ctx.route("**/*", async (route) => {
     url = new URL(req.url());
   if (url.origin === site) {
     external.push(req.url());
-    if (url.pathname === "/sdk.js") return route.fulfill({ contentType: "text/javascript", body: sdk });
+    if (sdk(url.pathname)) return route.fulfill(sdk(url.pathname));
     if (url.pathname.startsWith("/responses/")) return route.fulfill({ contentType: "text/html", body: "<h1>Private response page</h1>" });
     if (url.pathname === "/selection") {
       const grant = req.headers()["x-file-selection"];
