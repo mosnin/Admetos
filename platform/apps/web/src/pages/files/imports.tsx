@@ -1,3 +1,4 @@
+import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { Button, Input, Modal } from "../../components/ui";
 import { Folder, Upload } from "../../components/icons";
@@ -304,8 +305,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
         {!!error && <p role="alert">{error}</p>}
         {confirm && (
           <p role="alert">
-            End this transfer? Completed files will stay in Files. Remaining uploads will be cancelled. Download the report before leaving to
-            keep your progress details.
+            End this transfer? Completed files will stay in Files. Remaining uploads will be cancelled. Download the report before leaving
+            to keep your progress details.
           </p>
         )}
         {busy ? (
@@ -313,8 +314,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
             <h3>{busy.phase}</h3>
             <progress max={Math.max(1, busy.total)} value={busy.current} />
             <p>
-              {busy.total > 2001 ? displayBytes(busy.current) + " of " + displayBytes(busy.total) : busy.current + " of " + busy.total} · Keep
-              this tab open.
+              {busy.total > 2001 ? displayBytes(busy.current) + " of " + displayBytes(busy.total) : busy.current + " of " + busy.total} ·
+              Keep this tab open.
             </p>
           </div>
         ) : external ? (
@@ -341,8 +342,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
             <div>
               <h3>Bring your files into {workspace.name}</h3>
               <p>
-                Choose ZIPs from Google Takeout or an extracted Drive folder. Files checks what will copy before uploading. No Google sign-in is
-                needed.
+                Choose ZIPs from Google Takeout or an extracted Drive folder. Files checks what will copy before uploading. No Google
+                sign-in is needed.
               </p>
             </div>
             <div className="files-import-source">
@@ -386,8 +387,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
               onChange={(e) => pick(e.currentTarget, "check")}
             />
             <p>
-              Review up to 2,000 items and 8 GiB at a time. Extract ZIP entries over 96 MiB first. Files reads paths and contents locally, then
-              compares checksums with your own files. Nothing is uploaded until you choose Start import.
+              Review up to 2,000 items and 8 GiB at a time. Extract ZIP entries over 96 MiB first. Files reads paths and contents locally,
+              then compares checksums with your own files. Nothing is uploaded until you choose Start import.
             </p>
             <details>
               <summary>Export types and optional metadata</summary>
@@ -396,8 +397,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
                 Other people’s access, comments and earlier versions stay with the original provider.
               </p>
               <p>
-                For owner hints, integrity checks and local shortcuts, include <code>filename.metadata.json</code> siblings or choose an index
-                before selecting the export. Each index item needs an exact relative path. Files ignores provider permissions.
+                For owner hints, integrity checks and local shortcuts, include <code>filename.metadata.json</code> siblings or choose an
+                index before selecting the export. Each index item needs an exact relative path. Files ignores provider permissions.
               </p>
               <label>
                 Optional metadata index
@@ -433,25 +434,29 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
               {!run ? (
                 <>
                   <label>
-                    New private folder
+                    {personal ? "New folder in My files" : "New private folder"}
                     <Input value={name} maxLength={255} onChange={(e) => rename(e.target.value)} />
                   </label>
                   {!rootNameValid(name) && <p role="alert">Enter a valid name without slashes or leading and trailing spaces.</p>}
                   <p>
                     {personal ? "My files" : "Only me"} · {workspace.name} · {person.email}. A fresh folder keeps the import separate from
-                    existing files. Access lists won’t transfer. {plural(info.folders.length, "nested folder")} and{" "}
-                    {plural(info.shortcuts.length, "shortcut")} selected.
+                    existing files. Access lists won’t transfer. {personal && personalAudience}{" "}
+                    {plural(info.folders.length, "nested folder")} and {plural(info.shortcuts.length, "shortcut")} selected.
                   </p>
                   <div className="files-import-choices">
                     {matched > 0 && (
                       <p>
-                        {plural(matched, "matching or renamed item")}. Repeated paths with identical bytes are skipped. Same names with different
-                        contents get a number.
+                        {plural(matched, "matching or renamed item")}. Repeated paths with identical bytes are skipped. Same names with
+                        different contents get a number.
                       </p>
                     )}
                     {plan.rows.some((r) => r.known) && (
                       <label>
-                        <input type="checkbox" checked={prefs.skipKnown} onChange={(e) => update({ ...prefs, skipKnown: e.target.checked })} />
+                        <input
+                          type="checkbox"
+                          checked={prefs.skipKnown}
+                          onChange={(e) => update({ ...prefs, skipKnown: e.target.checked })}
+                        />
                         Skip files with matching content already in Files
                       </label>
                     )}

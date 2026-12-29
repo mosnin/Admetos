@@ -1,3 +1,4 @@
+import { personalReaders } from "../../lib/files-destination";
 import type { DropReplies, MoveAccess, ReplacementReview } from "@admetos/contracts";
 type Review = DropReplies["reviewDrop"];
 const names: Record<MoveAccess["kind"], string> = {
@@ -24,13 +25,13 @@ export function ExistingAudience({ access }: { access: ReplacementReview }) {
 function audienceText(r: Review, workspace: string) {
   switch (r.audience) {
     case "workspace":
-      return workspace + " members can edit new files.";
+      return workspace + " members can edit new files. Agents with Files access can open them.";
     case "team":
       return "Team members have access according to their library roles.";
     case "shared":
       return "The folder owner and people with access to this folder can open new files.";
     case "account":
-      return "You and agents with Files access in this account can open new files.";
+      return personalReaders + " can open new files.";
     case "self":
       return r.access.some((a) => a.kind !== "shareLock" && a.kind !== "memory")
         ? "New files inherit access from this folder and its parents."

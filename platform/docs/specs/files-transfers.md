@@ -5,7 +5,7 @@ Use **Copy to another account** on a file you manage. Choose your own personal F
 1. Review the destination and choose **Create one-use code**. The sender’s verified email, file name, type and size will be visible to the verified recipient who enters the code.
 2. Copy the code before closing the window. Pass it privately. Files sends no invitation or email. Codes last up to 30 minutes and an approval can shorten that period.
 3. In the destination account, choose **New → Receive a file**. Paste the code. Review the sender, current account, file, storage and access. Accept only an expected transfer.
-4. Choose **Save a private copy**. The destination is the root of **My files** in a personal account or **Only me** in an organization. Copying leaves the original in place. The recipient controls their copy and pays for storage under the destination account’s plan. Earlier versions, labels, approvals, links, comments and access grants stay with the original.
+4. On a personal account, choose **Save to My files**. You and agents with Files access in that account can open the copy. In an organization, choose **Save a private copy** to save in **Only me**. Copying leaves the original in place. The recipient controls their copy and pays for storage under the destination account’s plan. Earlier versions, labels, approvals, links, comments and access grants stay with the original.
 5. To resume after an interruption, paste the same code in the same receiving session and review it again. To cancel before completion, open **Files settings → Preferences → Account copies**. An accepted copy cannot be recalled.
 
 ## Controls and guarantees

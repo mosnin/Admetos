@@ -1,3 +1,4 @@
+import { personalReaders, personalRoot, rootName } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import type { AccountCopyReplies, CopyDestination, CopyReview, CopyStatus } from "@admetos/contracts";
@@ -23,7 +24,8 @@ const problem = (e: unknown, offer: boolean) => {
     if (e.code === "conflict")
       return "Review the current file and active transfers again. An earlier session may have already started this copy.";
     if (e.code === "blocked") return "Inspection blocked this file. No copy was added.";
-    if (["full", "unpaid", "too_large"].includes(e.code)) return "Check the receiving workspace’s storage, transfer budget and file size limit.";
+    if (["full", "unpaid", "too_large"].includes(e.code))
+      return "Check the receiving workspace’s storage, transfer budget and file size limit.";
   }
   return "Check your connection and the destination for completed copies. You can review the same code to continue an unfinished transfer.";
 };
@@ -66,7 +68,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
         : place === "personal" || !!workspace;
   const location = workspace ? "Only me in " + (others.find((w) => w.id === workspace)?.name ?? workspace) : "Personal Files";
   const allowed = access?.verified && access.allowed;
-  const label = personal ? "My files" : "Only me";
+  const label = rootName(personal);
   const cost = review ? (Math.max(0, review.bytes - review.included) * review.microsPerGiBMonth) / GiB : 0;
   const maxed = review && (review.bytes > review.maxBytes || review.bytes > review.available);
   async function run(action: () => Promise<void>) {
@@ -114,6 +116,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
   async function check() {
     reset();
     const r = await client.files({ op: "reviewCopy", actor, code: code.trim() });
+    if (r.destination !== personalRoot(personal)) throw new ClientError("conflict");
     inspect(r);
     report(r.transferred);
   }
@@ -225,7 +228,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                   Back
                 </Button>
                 <Button variant="primary" disabled={busy || !!maxed} onClick={() => void run(receive)}>
-                  {progress ? "Resume copy" : "Save a private copy"}
+                  {progress ? "Resume copy" : personal ? "Save to My files" : "Save a private copy"}
                 </Button>
               </>
             ) : (
@@ -262,7 +265,9 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
         {!access && busy && <p role="status">Checking transfer access…</p>}
         {access && !access.verified && <p>Verify your Admetos email and sign in again to transfer files.</p>}
         {access && !access.allowed && (
-          <p>This workspace restricts transfers. A manager can review external sharing, downloads and account transfers in Files preferences.</p>
+          <p>
+            This workspace restricts transfers. A manager can review external sharing, downloads and account transfers in Files preferences.
+          </p>
         )}
         {allowed && file && (
           <>
@@ -288,8 +293,8 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                     Copy code
                   </Button>
                   <p>
-                    Pass this code privately. The recipient opens Files in that account and chooses <strong>New → Receive a file</strong>. The
-                    code won’t be shown again.
+                    Pass this code privately. The recipient opens Files in that account and chooses <strong>New → Receive a file</strong>.
+                    The code won’t be shown again.
                   </p>
                 </div>
                 {remove(issued.id)}
@@ -300,8 +305,8 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                   <h3>{location}</h3>
                   <strong>{recv}</strong>
                   <p>
-                    The verified recipient can see your email, file name and size, then save an independent copy and share it. You can cancel
-                    until they finish.
+                    The verified recipient can see your email, file name and size, then save an independent copy and share it. You can
+                    cancel until they finish.
                   </p>
                   <p>The original, sharing permissions, comments and earlier versions stay here. Admetos won’t send an email.</p>
                 </div>
@@ -327,7 +332,14 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                     <option value="id">My other workspace by ID</option>
                   </Select>
                 </label>
-                {directory.error && <p>Couldn’t load linked workspaces. <Button size="sm" onClick={directory.reload}>Retry</Button></p>}
+                {directory.error && (
+                  <p>
+                    Couldn’t load linked workspaces.{" "}
+                    <Button size="sm" onClick={directory.reload}>
+                      Retry
+                    </Button>
+                  </p>
+                )}
                 {place === "address" && (
                   <label>
                     Recipient’s verified email
@@ -350,7 +362,9 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                     <p>Use the same Admetos identity. Find the workspace ID under New → Receive a file in that workspace.</p>
                   </>
                 )}
-                <p>A one-use code lets the recipient review and accept this copy for up to 30 minutes. Both accounts must allow transfers.</p>
+                <p>
+                  A one-use code lets the recipient review and accept this copy for up to 30 minutes. Both accounts must allow transfers.
+                </p>
               </>
             )}
           </>
@@ -363,7 +377,10 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                   <SymbolIcon name="check" /> Saved in {label}
                 </h3>
                 <strong>{review?.name}</strong>
-                <p>Only you can open this copy unless you share it. The original stays in the sending account.</p>
+                <p>
+                  {personal ? personalReaders + " can open this copy." : "Only you can open this copy unless you share it."} The original
+                  stays in the sending account.
+                </p>
               </div>
             ) : review ? (
               <>
@@ -385,7 +402,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                       {label} · {viewer?.workspace.name}
                     </dd>
                     <dt>Access</dt>
-                    <dd>Only you</dd>
+                    <dd>{personal ? personalReaders : "Only you"}</dd>
                     <dt>Available</dt>
                     <dd>{displayBytes(review.available)}</dd>
                     <dt>Extra storage</dt>

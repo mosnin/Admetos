@@ -148,6 +148,18 @@ describe("session offline files", () => {
     await expect(manager.keep(item, nothing)).rejects.toThrow();
     expect(manager.snapshot().entries).toHaveLength(0);
   });
+  it.each([true, false])("rechecks the real account root when saving a separate copy (personal %s)", async (personal) => {
+    const { manager, viewer, client } = make();
+    Object.assign(viewer.workspace, { personal });
+    await manager.keep(item, nothing);
+    await manager.draft(item.id, "draft");
+    client.driveStartUpload.mockRejectedValueOnce(new Error("stop before upload"));
+    await expect(manager.publish(item.id, true, 104)).rejects.toThrow("stop before upload");
+    expect(client.driveStartUpload).toHaveBeenCalledWith(
+      expect.objectContaining({ folder: null, space: personal ? "workspace" : "private", actor }),
+    );
+    expect(text(await manager.open(item.id))).toBe("draft");
+  });
   it("rejects partial bytes, write downgrades, rising costs and changed revisions", async () => {
     const { manager, client, detail, acl } = make();
     client.driveRead.mockResolvedValueOnce(bytes("part"));

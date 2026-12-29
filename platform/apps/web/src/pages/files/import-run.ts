@@ -35,7 +35,13 @@ export function summary(plan: ImportPlan, prefs: Preferences) {
   return { selected, files, bytes, folders: proposedFolders(selected), shortcuts: selected.filter((r) => r.kind === "shortcut") };
 }
 
-export async function verifyReceipts(client: AdmetosClient, actor: FilesActor, items: ImportItem[], signal: AbortSignal, feedback: Feedback) {
+export async function verifyReceipts(
+  client: AdmetosClient,
+  actor: FilesActor,
+  items: ImportItem[],
+  signal: AbortSignal,
+  feedback: Feedback,
+) {
   const results: ImportVerdict[] = [];
   for (let i = 0; i < items.length; i += 8) {
     signal.throwIfAborted();
@@ -57,7 +63,13 @@ const verifiedFolder = async (client: AdmetosClient, actor: FilesActor, folder: 
 export async function reconcile(client: AdmetosClient, plan: ImportPlan, run: ImportRun, signal: AbortSignal, feedback: Feedback) {
   const folders = [...run.folders.values()];
   const saved = plan.rows.filter((r) => r.saved && r.kind === "file");
-  const verdicts = await verifyReceipts(client, plan.actor, [...folders.map((f) => f.receipt), ...saved.map((r) => r.saved!)], signal, feedback);
+  const verdicts = await verifyReceipts(
+    client,
+    plan.actor,
+    [...folders.map((f) => f.receipt), ...saved.map((r) => r.saved!)],
+    signal,
+    feedback,
+  );
   folders.forEach((folder, i) => (folder.state = verdicts[i]!));
   saved.forEach((row, i) => (row.state = verdicts[i + folders.length]!));
   for (const row of plan.rows) {
@@ -122,8 +134,13 @@ export async function transferExport(client: AdmetosClient, plan: ImportPlan, ru
     if (above) await verifiedFolder(client, actor, above);
     signal.throwIfAborted();
     const parent = above?.receipt.id ?? null;
-    feedback("Creating private folders", i + 1, paths.length);
-    const folder = await client.driveNewFolder({ name, parent, actor, ...(!parent ? { space: run.personal ? "workspace" : "private" } : {}) });
+    feedback(run.personal ? "Creating folders in My files" : "Creating private folders", i + 1, paths.length);
+    const folder = await client.driveNewFolder({
+      name,
+      parent,
+      actor,
+      ...(!parent ? { space: run.personal ? "workspace" : "private" } : {}),
+    });
     run.folders.set(path, { receipt: { id: folder.id, parent, name }, path, state: "pending" });
   }
   for (const [i, row] of files.entries()) {

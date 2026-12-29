@@ -1,3 +1,4 @@
+import { personalReaders } from "../../lib/files-destination";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { Button, Input, Modal } from "../../components/ui";
 import { ClientError } from "../../client/port";
@@ -11,7 +12,15 @@ import { SymbolIcon } from "./symbol";
 import { pageLimit, preparePage, preparePdf, renderPage, full, type Crop, type ScanPage } from "./capture-pages";
 import "./capture.css";
 
-type Props = { destination: DrivePlace; label: string; audience: string; ocr: boolean; review: Review; close: () => void; done: () => void };
+type Props = {
+  destination: DrivePlace;
+  label: string;
+  audience: string;
+  ocr: boolean;
+  review: Review;
+  close: () => void;
+  done: () => void;
+};
 type Point = { x: number; y: number };
 const clamp = (n: number, min = 0, max = 100) => Math.max(min, Math.min(max, n));
 function CropView({ page, onChange, disabled }: { page: ScanPage; onChange: (fields: Partial<ScanPage>) => void; disabled: boolean }) {
@@ -130,7 +139,9 @@ function CropView({ page, onChange, disabled }: { page: ScanPage; onChange: (fie
                   max={end ? 92 - page.crop[alt] : page.crop[alt] - 8}
                   value={value}
                   disabled={disabled}
-                  onChange={(e) => onChange({ crop: { ...page.crop, [side]: end ? 100 - Number(e.target.value) : Number(e.target.value) } })}
+                  onChange={(e) =>
+                    onChange({ crop: { ...page.crop, [side]: end ? 100 - Number(e.target.value) : Number(e.target.value) } })
+                  }
                 />
               </label>
             );
@@ -303,7 +314,12 @@ export default function Capture({ destination, label, audience, ocr, review, clo
           </div>
         )}
         <div className="files-camera-actions">
-          <Button size="sm" variant={active ? "secondary" : "primary"} disabled={busy || pages.length >= pageLimit} onClick={() => choose(true)}>
+          <Button
+            size="sm"
+            variant={active ? "secondary" : "primary"}
+            disabled={busy || pages.length >= pageLimit}
+            onClick={() => choose(true)}
+          >
             Take photo
           </Button>
           <Button size="sm" disabled={busy || pages.length >= pageLimit} onClick={() => choose(false)}>
@@ -361,19 +377,25 @@ export default function Capture({ destination, label, audience, ocr, review, clo
         </label>
         {ocr ? (
           <label>
-            <input type="checkbox" disabled={busy} checked={searchable} onChange={(e) => recognize(e.target.checked)} /> Recognize English text
-            with the private OCR service
+            <input type="checkbox" disabled={busy} checked={searchable} onChange={(e) => recognize(e.target.checked)} /> Recognize English
+            text with the private OCR service
           </label>
         ) : (
           <p>Image PDF · Text recognition is unavailable in this workspace.</p>
         )}
         <div className="files-camera-audience">
           <strong>{privateSave ? (viewer?.workspace.personal ? "My files" : "Only me") : label}</strong>
-          <p>{privateSave ? "Only you can open the new file unless you share it." : audience}</p>
+          <p>
+            {privateSave
+              ? viewer?.workspace.personal
+                ? personalReaders + " can open the new file."
+                : "Only you can open the new file unless you share it."
+              : audience}
+          </p>
           {privateOption && (
             <label>
-              <input type="checkbox" checked={privateSave} disabled={busy} onChange={(e) => protect(e.target.checked)} /> Save privately at the
-              top of my files
+              <input type="checkbox" checked={privateSave} disabled={busy} onChange={(e) => protect(e.target.checked)} />{" "}
+              {viewer?.workspace.personal ? "Save at the top of My files" : "Save privately at the top of my files"}
             </label>
           )}
         </div>

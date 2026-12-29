@@ -1,3 +1,4 @@
+import { personalAudience, workspaceAudience } from "../../lib/files-destination";
 import {EmptyTrash,TrashProgressPanel} from "./empty-trash";
 import {mayPurge,allowed} from "./team-rights";
 import {useRestrictions} from "./delivery";
@@ -144,7 +145,7 @@ export function Directory(props: Props) {
   const workspace = viewer?.workspace.name || "Workspace";
   const audience =
     home === "workspace"
-      ? workspace + " members can edit"
+      ? personal ? personalAudience : workspaceAudience(workspace)
       : home === "private"
         ? at.folder
           ? "Private space · folder grants apply"
@@ -229,7 +230,7 @@ export function Directory(props: Props) {
           <CreateButtons
             {...props}
             scanLabel={folder?.name??(home==="private"&&!personal?"Only me":personal?"My files":title)}
-            scanAudience={folder?.limited?"Limited access. Only invited people and groups can open this folder.":outside==="apps"?"This app can open files added here.":outside==="shared"?"Everyone who can access this folder can open this scan.":personal?at.folder?"People with access to this folder can open new files.":"Only you can open this file unless you share it.":audience}
+            scanAudience={folder?.limited?"Limited access. Only invited people and groups can open this folder.":outside==="apps"?"This app can open files added here.":outside==="shared"?"Everyone who can access this folder can open this scan.":audience + (at.folder && home!=="private"?" Folder grants also apply.":"")}
             limitedAllowed={!personal && !outside && home !== "private" && !folder?.limited}
             here={{ space: home, folder: at.folder ?? null }}
           />
@@ -244,14 +245,14 @@ export function Directory(props: Props) {
           {!personal&&<button className="files-link" onClick={()=>go({ view:"home",space:"private" })}>Switch to Only me</button>}
         </div>
       )}
-      {!personal && !outside && !folder?.limited && view === "home" && resource.data && (
+      {!outside && !folder?.limited && view === "home" && resource.data && (
         <div className="files-audience">
           <span>
             <SymbolIcon name={home === "private" ? "lock" : "people"} size={15} />
-            {audience}
+            {audience}{at.folder && home!=="private" ? " Folder grants also apply." : ""}
           </span>
-          {home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
-          {(home !== "private"||!!at.folder) && (
+          {!personal&&home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
+          {!personal && (home !== "private"||!!at.folder) && (
             <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
               {home==="private" ? "Go to private root" : "Switch to Only me"}
             </button>
@@ -650,7 +651,7 @@ function Contents(
           {at.folder||(!personal&&home!=="private") ? <>
              Drop to review the upload
              <small>{label} · Check who has access or choose {personal?"My files":"Only me"}</small>
-          </>:<>Drop to upload to {label}<small>Private unless you share</small></>}
+          </>:<>Drop to upload to {label}<small>{personal ? personalAudience : "Private unless you share"}</small></>}
         </div>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { personalAudience, workspaceAudience } from "../../lib/files-destination";
 import {allowed} from "./team-rights";
 import { useEffect, useState } from "react";
 import type { DriveItem, DrivePlace, DriveCopyPlan } from "../../client/types";
@@ -236,9 +237,9 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         ? "People with access to this folder may also see these items."
         : "Only you, unless you share."
       : personal
-        ? "Your personal files."
+        ? personalAudience
         : to?.space === "workspace"
-          ? workspace + " members can edit."
+          ? workspaceAudience(workspace)
           : to
             ? spaceName(to.space) + " members have access according to their library roles."
             : "";

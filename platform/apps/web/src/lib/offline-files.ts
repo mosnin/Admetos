@@ -1,6 +1,7 @@
 import { ClientError, type AdmetosClient, type FilesActor } from "../client/port";
 import type { DriveItem } from "../client/types";
 import { uploadFile } from "./upload";
+import { personalRoot } from "./files-destination";
 import { displayBytes } from "./file-format";
 
 const MiB = 1024 ** 2;
@@ -96,6 +97,7 @@ export class OfflineFiles {
       this.clear();
       throw new ClientError("unauthenticated");
     }
+    return v.workspace.personal;
   }
   private async authorize(id: string) {
     const detail = await this.client.driveFile(id);
@@ -364,7 +366,7 @@ export class OfflineFiles {
     if (expected !== undefined && expected !== s.revision) throw new Error("The offline draft changed. Check this version before saving.");
     const { epoch, signal } = this.begin(id);
     try {
-      await this.identity();
+      const personal = await this.identity();
       const { detail, writable } = await this.authorize(id);
       this.ensure(epoch);
       if (detail.item.versionId !== s.item.versionId && !detail.versions.some((v) => v.id === s.item.versionId))
@@ -396,14 +398,18 @@ export class OfflineFiles {
         this.client,
         file,
         copy
-          ? { folder: null, space: "private", actor: this.actor }
+          ? { folder: null, space: personalRoot(personal), actor: this.actor }
           : { folder: detail.item.folder ?? null, actor: this.actor, replace: id, baseVersionId: s.item.versionId },
         { signal },
       );
       this.ensure(epoch);
       this.drop(id);
       this.emit({
-        notice: copy ? "Private copy saved. The original is unchanged." : "Version saved. Choose the new version to work offline again.",
+        notice: copy
+          ? personal
+            ? "Saved in My files. The original is unchanged."
+            : "Private copy saved. The original is unchanged."
+          : "Version saved. Choose the new version to work offline again.",
       });
       return saved;
     } catch (e) {

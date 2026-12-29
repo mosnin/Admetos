@@ -1,3 +1,4 @@
+import { personalReaders, workspaceAudience } from "../../lib/files-destination";
 import { useState } from "react";
 import type { DriveRole, FileAccess, FileAccessSource } from "@admetos/contracts";
 import type { DriveItem, DriveShareView } from "../../client/types";
@@ -27,10 +28,11 @@ const paths: Record<FileAccessSource["via"], string> = {
 export function baseAudience(item: DriveItem, workspace: string, personal: boolean) {
   if (item.sharedSpace) return "Shared from another person’s folder";
   if (item.app !== "drive") return appName(item.app) + " and workspace managers";
-  if (personal || item.space === "private") return "Private unless shared directly or through a folder";
+  if (personal) return personalReaders;
+  if (item.space === "private") return "Private unless shared directly or through a folder";
   if (item.space?.startsWith("team:"))
     return "Team members have access according to their library roles. Workspace managers also have access.";
-  return workspace + " members can edit";
+  return workspaceAudience(workspace);
 }
 function via(report: Pick<FileAccess, "sources">) {
   return [...new Set(report.sources.map((s) => paths[s.via]))].join(", ");

@@ -1,3 +1,4 @@
+import { personalRoot, personalReaders } from "../../lib/files-destination";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { CitationRefs, DropReplies, FileCollision } from "@admetos/contracts";
@@ -13,7 +14,7 @@ import { displayBytes, format, isValidName } from "./formats";
 import { linkPath, maxAttachments, type Attachment, type FileLink, type Resolution, type Review } from "./attachments";
 import { CollectionCheck } from "./source-check";
 import { PickUpload } from "./pick-upload";
-import { fitsFilter, type FileFilter, personalRoot } from "./picker-plan";
+import { fitsFilter, type FileFilter } from "./picker-plan";
 import { SymbolIcon } from "./symbol";
 import "./embedded.css";
 
@@ -241,7 +242,7 @@ function EmbeddedBrowser(props: Options) {
       ? "Only you"
       : to?.space === "workspace"
         ? personal
-          ? "You and agents in this account"
+          ? personalReaders
           : "Workspace members and agents"
         : "Team members and workspace managers";
   const title = done ? "Saved to Files" : save ? "Save to Files" : "Choose from Files";

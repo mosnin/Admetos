@@ -1,3 +1,4 @@
+import { personalReaders, rootName, personalRoot } from "../../lib/files-destination";
 import { useMemo, useState } from "react";
 import type { DriveUsageView } from "../../client/types";
 import { folderPlan } from "../../lib/folder-plan";
@@ -28,7 +29,7 @@ export function DropReview({
 }) {
   const { workspace, personal, spaceName } = useOrganizer();
   const [here, choose] = useState(!!result);
-  const privateName = personal ? "My files" : "Only me";
+  const privateName = rootName(personal);
   const files = sources.filter((s) => s.file).length;
   const total = sources.reduce((n, s) => n + (s.file?.size ?? 0), 0);
   const [mode, pick] = useState<"split" | "skip">();
@@ -50,7 +51,7 @@ export function DropReview({
   const confirm = () => {
     if (!selected?.length) return;
     if (here && result) onChoose({ ...target, drop: result.approval }, selected);
-    else onChoose({ space: personal ? "workspace" : "private", folder: null }, selected);
+    else onChoose({ space: personalRoot(personal), folder: null }, selected);
   };
   return (
     <Modal
@@ -61,7 +62,7 @@ export function DropReview({
         <>
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" disabled={!selected?.length} onClick={confirm}>
-            {here && !privateRoot ? "Upload here" : "Upload privately"}
+            {here && !privateRoot ? "Upload here" : personal ? "Upload to My files" : "Upload privately"}
           </Button>
         </>
       }
@@ -95,14 +96,14 @@ export function DropReview({
               </span>
             </label>
           ) : (
-            <p role="alert">Couldn’t verify who can open files here. Try again or choose your private folder.</p>
+            <p role="alert">Couldn’t verify who can open files here. Try again or choose {privateName}.</p>
           )}
           {!privateRoot && (
             <label data-chosen={!here}>
               <input type="radio" name="drop-area" value="private" checked={!here} onChange={() => switchTo(false)} />
               <span>
                 <strong>{privateName}</strong>
-                <span>Only you can open new files unless you share them.</span>
+                <span>{personal ? personalReaders + " can open new files." : "Only you can open new files unless you share them."}</span>
               </span>
             </label>
           )}

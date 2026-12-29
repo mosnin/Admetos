@@ -1,3 +1,4 @@
+import { rootName, personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { DriveItem } from "../../client/types";
 import { type TransferQueue, useTransferQueue } from "../../components/file-transfers";
@@ -5,7 +6,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { displayBytes } from "../../lib/file-format";
 import { useShell } from "../../lib/shell-context";
-import { currentUploads, type PickerAccount, rootName, type FileFilter, privatePlan, readPickerDrop, selectionError } from "./picker-plan";
+import { currentUploads, type PickerAccount, type FileFilter, privatePlan, readPickerDrop, selectionError } from "./picker-plan";
 import { dollars } from "./pricing";
 import { audienceCount } from "./save-audience";
 import { SymbolIcon } from "./symbol";
@@ -193,10 +194,7 @@ function ReviewUpload({
             {rootName(actor.personal)} · <bdi>{workspace}</bdi>
           </strong>
         </div>
-        <p>
-          {actor.personal ? "You and agents with Files access in this account can open these files." : "Only you can open these files."}{" "}
-          You’ll choose what to use after uploading.
-        </p>
+        <p>{actor.personal ? personalAudience : "Only you can open these files."} You’ll choose what to use after uploading.</p>
         <ul>
           {files.map((f, i) => {
             const proposed = plan?.sources[i]?.file?.name;

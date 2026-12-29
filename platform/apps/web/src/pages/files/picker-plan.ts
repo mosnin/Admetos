@@ -1,3 +1,4 @@
+import { personalRoot } from "../../lib/files-destination";
 import type { AdmetosClient, FilesActor } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { checkSources, sourceFiles } from "../../lib/file-drop";
@@ -6,8 +7,6 @@ import { bytes, estimate, inspect, resolveIntake } from "./intake-plan";
 import { incrementalCost } from "./pricing";
 
 export type PickerAccount = FilesActor & { personal: boolean };
-export const personalRoot = (personal: boolean) => (personal ? ("workspace" as const) : ("private" as const));
-export const rootName = (personal: boolean) => (personal ? "My files" : "Only me");
 export type FileFilter = { extension: string; maximumBytes: number; name: string };
 export const fitsFilter = (name: string, size: number | null, filter?: FileFilter) =>
   !filter ||

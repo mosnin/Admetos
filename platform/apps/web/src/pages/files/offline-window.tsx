@@ -1,3 +1,5 @@
+import { useShell } from "../../lib/shell-context";
+import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { type OfflineFiles, type OfflineItem, type OfflineState, offlineLimits } from "../../lib/offline-files";
 import { ClientError } from "../../client/port";
@@ -20,6 +22,7 @@ function textOf(data: ArrayBuffer) {
   }
 }
 export default function OfflineWindow({ manager, state, row, close, refresh }: Props) {
+  const personal = !!useShell().viewer?.workspace.personal;
   const client = useClient(),
     { item } = row;
   const { reader } = format(item);
@@ -127,7 +130,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
       fail(
         e instanceof ClientError
           ? e.code === "conflict"
-            ? "The original changed. Keep both by saving a private copy."
+            ? "The original changed. Keep both by saving a separate copy."
             : e.code === "blocked"
               ? "This version was refused by file inspection."
               : "Couldn’t save this version. Check your connection and access."
@@ -221,7 +224,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
                       </Button>
                     )}
                     <Button size="sm" disabled={busy} onClick={() => void review(true)}>
-                      Save private copy
+                      {personal ? "Save to My files" : "Save private copy"}
                     </Button>
                   </>
                 )}
@@ -233,7 +236,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
           </div>
           {row.hasDraft && replaced && (
             <p className="files-warning" role="status">
-              {row.newer ? "A newer version is online." : "Your edit access changed."} Save a private copy to keep your changes separately.
+              {row.newer ? "A newer version is online." : "Your edit access changed."} Save a separate copy to keep your changes.
             </p>
           )}
           {error && (
@@ -308,7 +311,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
       {confirm && !state.locked && (
         <Modal
           open
-          title={confirm.copy ? "Save a private copy?" : "Save a new version?"}
+          title={confirm.copy ? (personal ? "Save to My files?" : "Save a private copy?") : "Save a new version?"}
           onClose={() => !busy && approve(undefined)}
           footer={
             <>
@@ -324,7 +327,9 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
           <div className="files-offline-info">
             <p>
               {confirm.copy
-                ? "Only you will have access to this separate file."
+                ? personal
+                  ? personalAudience
+                  : "Only you will have access to this separate file."
                 : "Everyone with current access to this file will see the new version. The previous version stays in history."}
             </p>
             <p>
