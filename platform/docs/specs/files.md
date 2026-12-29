@@ -260,8 +260,11 @@ Select a row to open the exact revision. In **Details**, open **Actions for vers
 
 Open **Details → Verify file** from the list or preview. For an earlier version, open that version first. Check the number before you start.
 
+- **Download and verify** saves a new copy where a secure browser provides a local save picker and Files supports the extension. Choose an unused name with the same extension. Files refuses a nonempty destination. Keep the dialog open. **Pause download** pauses this transfer until you resume. If you lose your connection, reconnect and resume in the same tab. Files checks access again and requests only the unfinished ranges.
 - **Choose local copy** reads a file on this device. Files checks the size and contents against the selected revision. The local name, contents and checksum stay on your device.
 - **Verify stored bytes** reads the complete saved version over your connection and compares the result with its upload record. You can cancel the read. If a comparison fails, keep the original until you’ve checked which file and version you used.
+
+A verified download stages each 8 MiB part. Switching tabs pauses the network transfer. If access changes, a range fails validation or the checksums differ, Files discards staged writes. The browser may leave an empty file. After saving, Files checks the bytes on disk. Stopping that final check leaves your saved copy in place. File handles and progress are kept only for this dialog. For other browsers and file types, use **Download**, then **Choose local copy**.
 
 **Copy SHA-256** copies the standard whole-file digest. For a file up to 8 MiB, Files has this checksum from upload. Larger uploads record a digest of the ordered binary part hashes. Files computes the standard checksum and the multipart digest together, and offers the standard checksum after a match. File verification identifies matching bytes. It cannot certify authorship, safety or the intent behind a change.
 

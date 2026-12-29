@@ -86,6 +86,8 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 `e2e/files/paste.mjs` uses a generated PNG and a private headless clipboard in Linux Chromium. The remaining browser checks send synthetic paste events carrying generated File objects. A canceled or deselected name must stay off the wire. The test never reads an existing clipboard.
 
+`e2e/files/checked-download.mjs` replaces the native save picker with a file handle in an isolated Chromium profile. It interrupts the second range, resumes without fetching the first again, verifies the bytes on disk, checks cancellation and overwrite protection, alters an incoming byte and revokes access after the final range. It checks four accessibility states, including interruption and success at 320 pixels. The browser writes to its own test filesystem. Desktop OS save dialogs and platform-specific download screening still require device checks.
+
 `e2e/files/integrity.mjs` uses a two-part file and a new, small revision. It compares against Node’s independent whole-file SHA-256, checks for unexpected uploads, changes one byte in a response, cancels a read, revokes access between a real read and verification, and exercises version history on a phone. `apps/web/test/storage-digest.test.ts` checks the empty, exact-part and partial-part cases against Web Crypto.
 
 `e2e/files/epub.mjs` opens an original test publication with chapters stored out of order, remote references and Unicode text. It checks chapter order, keyboard navigation, text size, search across chapters and inside headings, version-specific reading position, privacy, a protected package, ZIP, phone displays and offline reading in Chromium.

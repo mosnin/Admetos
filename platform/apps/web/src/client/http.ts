@@ -122,14 +122,26 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     driveRead: async (id, opts) => {
       const range = opts.range;
       const end = range ? range.offset + range.length - 1 : 0;
+      const actor = opts.actor;
+      if (actor && (!range || !actor.person || !actor.workspace || !opts.download || !opts.offline || opts.folderToken || opts.rendition))
+        throw new ClientError("invalid");
       if (range && (!opts.version || ![range.offset,range.length,range.total,end].every(Number.isSafeInteger)
         || range.offset<0 || range.length<1 || range.length>opts.limit || end>=range.total))
         throw new ClientError("invalid");
       const response = await fetcher(driveContentUrl(id, opts), {
         credentials: "same-origin", signal: opts.signal,
-        ...(range ? {redirect:"error", cache:"no-store", headers:{Range:"bytes="+range.offset+"-"+end}} : {})
+        ...(range ? {
+          redirect:"error", cache:"no-store",
+          headers:{
+            Range:"bytes="+range.offset+"-"+end,
+            ...(actor ? {"x-files-person":actor.person,"x-files-workspace":actor.workspace} : {}),
+          },
+        } : {})
       });
-      if (!response.ok) throw new ClientError(STATUS[response.status] ?? "unavailable");
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ClientError(STATUS[response.status] ?? "unavailable", undefined, response.status);
+      }
       if (range && (response.status!==206 || response.headers.get("content-range")!=="bytes "+range.offset+"-"+end+"/"+range.total)){
         await response.body?.cancel();
         throw new ClientError("invalid");

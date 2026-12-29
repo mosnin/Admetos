@@ -7,12 +7,21 @@ import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { useShell } from "../../shell";
 import { displayBytes } from "./formats";
+import { CheckedDownload, CopyDenied, CopyProblem, copyPicker, type CopyProgress } from "./checked-download";
 import "./verify-file.css";
 
 type Info = FilesReplies["verifyBytes"];
 type Target = Pick<DriveItem, "name" | "id" | "mediaType"> & { versionId: string };
 type Outcome = { kind: "match" | "different" | "damaged"; message: string; hash?: string };
-type Operation = "local" | "stored";
+type Operation = "local" | "stored" | "download";
+
+const copyPhase = {
+  receiving: "Downloading",
+  paused: "Paused",
+  interrupted: "Connection interrupted",
+  committing: "Saving verified bytes",
+  checking: "Checking saved copy",
+};
 
 export function FileIntegrity({ item, rows }: { item: DriveItem; rows?: boolean }) {
   const { viewer } = useShell();
@@ -46,6 +55,9 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
   const client = useClient();
   const picker = useRef<HTMLInputElement>(null);
   const active = useRef<AbortController | null>(null);
+  const download = useRef<CheckedDownload | null>(null);
+  const [copy, transfer] = useState<CopyProgress>();
+  const savePicker = copyPicker(target.name);
   const [info, update] = useState<Info>();
   const [busy, setBusy] = useState<Operation>();
   const [read, progress] = useState(0);
@@ -55,6 +67,9 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
   const unavailable = "This version is unavailable or your permissions have changed. Reopen Files and check your access.";
   const check = (signal: AbortSignal) => client.files({ op: "verifyBytes", id: target.id, version: target.versionId, actor }, signal);
   function reset() {
+    download.current?.cancel();
+    download.current = null;
+    transfer(undefined);
     active.current?.abort();
     active.current = null;
     progress(0);
@@ -65,6 +80,10 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
   }
   useEffect(() => {
     function reload(event?: Event) {
+      if (download.current && event?.type === "visibilitychange") {
+        if (document.hidden) download.current.pause();
+        return;
+      }
       reset();
       update(undefined);
       if (document.hidden || event?.type === "pagehide") return;
@@ -84,12 +103,48 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
     window.addEventListener("pagehide", reload);
     window.addEventListener("pageshow", reload);
     return () => {
+      download.current?.cancel();
+      download.current = null;
       active.current?.abort();
       document.removeEventListener("visibilitychange", reload);
       window.removeEventListener("pagehide", reload);
       window.removeEventListener("pageshow", reload);
     };
   }, [client, target.id, target.versionId, actor.workspace, actor.person]);
+
+  async function saveCopy() {
+    if (!savePicker || !info || busy || document.hidden) return;
+    reset();
+    const job = new CheckedDownload(transfer);
+    download.current = job;
+    setBusy("download");
+    try {
+      const handle = await savePicker({ suggestedName: target.name });
+      if (download.current !== job) return;
+      const result = await job.save(client, actor, target, info, handle);
+      if (download.current !== job) return;
+      if (document.hidden) {
+        update(undefined);
+        return;
+      }
+      update(result.receipt);
+      publish({
+        kind: "match",
+        hash: result.source,
+        message: "Saved and verified a copy of v" + result.receipt.number + ".",
+      });
+    } catch (e) {
+      if (download.current !== job || (e instanceof DOMException && e.name === "AbortError")) return;
+      if (e instanceof CopyDenied) update(undefined);
+      fail(e instanceof CopyProblem ? e.message : "Couldn’t save a copy in this browser. Use Download and compare the local copy.");
+    } finally {
+      if (download.current === job) {
+        download.current = null;
+        transfer(undefined);
+        setBusy(undefined);
+      }
+    }
+  }
 
   async function run(file?: File) {
     if (!info || busy || document.hidden) return;
@@ -165,12 +220,39 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
   }
   const hash = outcome?.hash ?? (info && info.bytes <= info.partBytes && outcome?.kind !== "damaged" ? info.storage : undefined);
   const checked = !!outcome?.hash;
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!busy && (outcome || error)) notice.current?.focus();
+  }, [outcome, error, busy]);
+  const percent = copy && info ? (info.bytes ? Math.floor((copy.bytes * 100) / info.bytes) : 100) : 0;
   return (
     <Modal
       open
       title="Verify file"
       onClose={close}
-      footer={busy ? <Button onClick={reset}>Cancel check</Button> : <Button onClick={close}>Done</Button>}
+      footer={
+        busy === "download" ? (
+          <>
+            {copy &&
+              copy.phase !== "committing" &&
+              copy.phase !== "checking" &&
+              (copy.phase === "paused" || copy.phase === "interrupted" ? (
+                <Button variant="primary" onClick={() => download.current?.resume()}>
+                  Resume download
+                </Button>
+              ) : (
+                <Button onClick={() => download.current?.pause()}>Pause download</Button>
+              ))}
+            <Button disabled={copy?.phase === "committing"} onClick={reset}>
+              {copy?.phase === "checking" ? "Stop checking" : "Cancel download"}
+            </Button>
+          </>
+        ) : busy ? (
+          <Button onClick={reset}>Cancel check</Button>
+        ) : (
+          <Button onClick={close}>Done</Button>
+        )
+      }
     >
       <div className="files-verify">
         <div>
@@ -182,45 +264,91 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
           )}
           {target.mediaType === "application/x-age" && <p>Checks the encrypted file. Your key stays private.</p>}
         </div>
+        {error && (
+          <div tabIndex={-1} ref={notice} role="alert">
+            {error}
+          </div>
+        )}
         {info ? (
           <>
-            <section>
-              <strong>Compare a local copy</strong>
-              <p>Select a file from this device. Its name and contents stay here.</p>
-              <input
-                ref={picker}
-                type="file"
-                hidden
-                aria-label="Local copy"
-                onChange={(e) => {
-                  const file = e.currentTarget.files?.item(0);
-                  e.currentTarget.value = "";
-                  if (file) void run(file);
-                }}
-              />
-              <Button size="sm" disabled={!!busy} onClick={() => picker.current?.click()}>
-                Choose local copy
-              </Button>
-            </section>
-            <section>
-              <strong>Check the stored version</strong>
-              <p>Read {displayBytes(info.bytes)} from storage and compare it with the upload record. No copy is saved.</p>
-              <Button size="sm" disabled={!!busy} onClick={() => void run()}>
-                Verify stored bytes
-              </Button>
-            </section>
-            {busy && (
-              <div role="status">
-                <p>
-                  {busy === "local" ? "Reading local copy" : "Reading stored version"} · {displayBytes(read)} of {displayBytes(info.bytes)}
-                </p>
-                <progress aria-label="Verification progress" value={read} max={Math.max(1, info.bytes)} />
-              </div>
-            )}
             {outcome && (
-              <div data-outcome={outcome.kind} role={outcome.kind === "match" ? "status" : "alert"}>
+              <div tabIndex={-1} ref={notice} data-outcome={outcome.kind} role={outcome.kind === "match" ? "status" : "alert"}>
                 {outcome.message}
               </div>
+            )}
+            {savePicker && (
+              <section>
+                <strong>Save a verified copy</strong>
+                <p>
+                  Choose a new destination. Keep this tab open to pause or resume. Files checks the upload record before saving and reads
+                  the copy back.
+                </p>
+                {busy !== "download" && (
+                  <Button size="sm" disabled={!!busy} onClick={() => void saveCopy()}>
+                    Download and verify
+                  </Button>
+                )}
+              </section>
+            )}
+            {busy === "download" ? (
+              <div role="status">
+                {copy ? (
+                  <>
+                    <p>
+                      {copyPhase[copy.phase]} · {percent}%
+                      {copy.bytes < info.bytes && (
+                        <>
+                          {" "}
+                          · <span className="files-verify-left">{displayBytes(info.bytes - copy.bytes)} left</span>
+                        </>
+                      )}
+                    </p>
+                    <progress aria-label="Verified download progress" value={percent} max={100} />
+                    {copy.phase === "interrupted" && <p>Check the connection, then resume from the last complete part.</p>}
+                    {copy.phase === "paused" && <p>Resume here to continue. Closing this window cancels the download.</p>}
+                    {copy.phase === "checking" && <p>The copy has been saved. Stopping this check leaves it on your device.</p>}
+                  </>
+                ) : (
+                  <p>Choose where to save this copy…</p>
+                )}
+              </div>
+            ) : (
+              <>
+                <section>
+                  <strong>Compare a local copy</strong>
+                  <p>Select a file from this device. Its name and contents stay here.</p>
+                  <input
+                    ref={picker}
+                    type="file"
+                    hidden
+                    aria-label="Local copy"
+                    onChange={(e) => {
+                      const file = e.currentTarget.files?.item(0);
+                      e.currentTarget.value = "";
+                      if (file) void run(file);
+                    }}
+                  />
+                  <Button size="sm" disabled={!!busy} onClick={() => picker.current?.click()}>
+                    Choose local copy
+                  </Button>
+                </section>
+                <section>
+                  <strong>Check the stored version</strong>
+                  <p>Read {displayBytes(info.bytes)} from storage and compare it with the upload record. No copy is saved.</p>
+                  <Button size="sm" disabled={!!busy} onClick={() => void run()}>
+                    Verify stored bytes
+                  </Button>
+                </section>
+                {busy && (
+                  <div role="status">
+                    <p>
+                      {busy === "local" ? "Reading local copy" : "Reading stored version"} · {displayBytes(read)} of{" "}
+                      {displayBytes(info.bytes)}
+                    </p>
+                    <progress aria-label="Verification progress" value={read} max={Math.max(1, info.bytes)} />
+                  </div>
+                )}
+              </>
             )}
             {hash && !busy ? (
               <div className="files-checksum">
@@ -248,13 +376,12 @@ function Verification({ target, actor, close }: { target: Target; actor: FilesAc
             ) : (
               !busy &&
               !hash &&
-              !outcome && <p>Files stored a checksum for the upload parts. Run either check to calculate the whole-file SHA-256.</p>
+              !outcome && <p>Files stored a checksum for the upload parts. Run a check to calculate the whole-file SHA-256.</p>
             )}
           </>
         ) : (
           !error && <p role="status">Checking your access…</p>
         )}
-        {error && <div role="alert">{error}</div>}
       </div>
     </Modal>
   );
