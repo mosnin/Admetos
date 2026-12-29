@@ -651,7 +651,7 @@ async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; drop?:import("@admetos/contracts").DropApproval; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startIntent?: string; drop?:import("@admetos/contracts").DropApproval; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -689,7 +689,45 @@ export async function startUpload(
   const drop=input.drop?await beginDrop(d,p,place,input.drop,input.replaceFileId?{id:input.replaceFileId,version:input.baseVersionId!}:undefined):undefined;
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, ...(checkoutToken?{checkoutToken}:{}), ...(drop?{dropReview:drop.stamp}:{}), resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
+  const resumable =
+    !sync && !product && input.mediaType !== "application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId;
+  let startKey: string | undefined;
+  if (input.startIntent !== undefined) {
+    if (
+      !resumable ||
+      p.kind !== "person" ||
+      p.guest ||
+      typeof input.startIntent !== "string" ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(input.startIntent)
+    ) {
+      throw new DriveError("invalid", "Only a new personal upload can retry its initial request");
+    }
+    startKey = await sha256Hex(canonicalJson(["files.upload.start.v1", p.orgId, p.userId, input.startIntent]));
+  }
+  return openUpload(
+    d,
+    p.orgId,
+    place,
+    fileId,
+    {
+      name: name.data,
+      bytes: input.bytes,
+      mediaType: input.mediaType,
+      replaceFileId: input.replaceFileId,
+      baseVersionId: input.baseVersionId,
+      ...(checkoutToken ? { checkoutToken } : {}),
+      ...(drop ? { dropReview: drop.stamp } : {}),
+      ...(startKey ? { startKey } : {}),
+      resumable,
+    },
+    actorOf(p),
+    `${d.publicUrl}/v1/uploads`,
+    p.kind === "person" ? p.role : null,
+    p.kind === "person" ? p.guest?.invitation : undefined,
+    p.kind === "app" ? p.selection?.id : undefined,
+    product,
+    sync,
+  );
 }
 
 /**
@@ -702,7 +740,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; dropReview?:string },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
@@ -712,8 +750,53 @@ async function openUpload(
   sync?:string,
   incoming?:{review:string;expires:number},
 ): Promise<DriveUploadTicket> {
+  // An initial response can be lost after the quota hold commits. Repeat the
+  // same ticket only *before* any part or handle rotation. Authentication,
+  // destination, role, drop review and limits were checked before reaching
+  // this point. A different file or a retired ticket must never start over.
+  const tokenFor = async (id: string, key: string) =>
+    "dut_" + (await hmacSha256Hex(d.urlSecret, canonicalJson(["files.upload.ticket.v1", id, key]))).slice(0, 40);
+  const replay = async (key: string): Promise<DriveUploadTicket | null> => {
+    const row = await d.db.prepare("SELECT * FROM upload WHERE start_key=?").bind(key).first<UploadRow>();
+    if (!row) return null;
+    const token = await tokenFor(row.id, key);
+    if (
+      row.org_id !== orgId ||
+      row.by_type !== "user" ||
+      actor.type !== "user" ||
+      row.by_id !== actor.id ||
+      row.by_role !== role ||
+      row.status !== "open" ||
+      row.expires_at <= d.now() ||
+      row.parts_revision !== 0 ||
+      row.replace_file_id !== null ||
+      row.name !== input.name ||
+      row.bytes !== input.bytes ||
+      row.declared_type !== (input.mediaType?.slice(0, 100) ?? null) ||
+      row.folder_id !== place.folderId ||
+      row.space_kind !== place.kind ||
+      row.space_ref !== place.ref ||
+      row.drop_review !== (input.dropReview ?? null) ||
+      !constantTimeEqual(row.token_hash, await sha256Hex(token)) ||
+      (await d.db.prepare("SELECT 1 FROM upload_part WHERE upload_id=? LIMIT 1").bind(row.id).first())
+    )
+      throw new DriveError("conflict", "Review the earlier upload before sending this file again");
+    return {
+      uploadId: row.id,
+      url: `${urlBase}/${row.id}`,
+      token,
+      parts: row.parts,
+      partBytes: DRIVE_PART_BYTES,
+      expiresAt: iso(row.expires_at),
+    };
+  };
+  if (input.startKey) {
+    const ticket = await replay(input.startKey);
+    if (ticket) return ticket;
+  }
   const id = newId("upl");
-  const token = `dut_${randomText(40)}`;
+  const token = input.startKey ? await tokenFor(id, input.startKey) : `dut_${randomText(40)}`;
+  const expires = incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000;
   const versionId = newId("ver");
   const key = objectKey(orgId, fileId, versionId);
   const parts = Math.max(1, Math.ceil(input.bytes / DRIVE_PART_BYTES));
@@ -727,19 +810,25 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review,start_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), expires, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null,input.startKey??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
+    // A racing attempt may already have taken the last available bytes.
+    // The failed batch rolled back its holds and its R2 upload was aborted.
+    if (input.startKey) {
+      const ticket=await replay(input.startKey);
+      if(ticket)return ticket;
+    }
     if(String(err).includes("files_content_locked"))throw new DriveError("conflict","The check-out changed. Review the file again");
     if(String(err).includes("incoming_copy"))throw new DriveError("conflict","This copy has already started");
     if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
     throw budgetError(err);
   }
-  return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000) };
+  return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(expires) };
 }
 
 /**

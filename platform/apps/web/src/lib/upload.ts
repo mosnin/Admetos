@@ -7,8 +7,8 @@ import { ClientError } from "../client/port";
 import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
-  drop?:import("@admetos/contracts").DropApproval;
-  sync?:import("@admetos/contracts").SyncUpload;
+  drop?: import("@admetos/contracts").DropApproval;
+  sync?: import("@admetos/contracts").SyncUpload;
   product?: import("@admetos/contracts").FileCreationApproval;
   /** Prevent a queued write if another tab has switched the session. */
   actor?: FilesActor;
@@ -22,6 +22,11 @@ export interface UploadTarget {
 }
 
 export interface UploadOptions {
+  /** A single queue entry can repeat its start if the first reply is lost. */
+  startIntent?: string;
+  /** Only retain a late ticket while a paused job still belongs to this shell. */
+  retainPaused?: () => boolean;
+  onExpiry?: (expires: string) => void;
   /** Bytes Drive holds so far, after each part lands. */
   onProgress?: (sent: number) => void;
   /** The handle once Drive has begun the upload, so a failed one can resume. */
@@ -56,17 +61,37 @@ async function retried<T>(work: () => Promise<T>, signal: AbortSignal | undefine
  * holding its link). Both speak the same protocol and differ only in where each call goes and what finishing answers.
  */
 interface Transfer<T> {
-  start(): Promise<{ handle: string; parts: number; partBytes: number }>;
+  start(): Promise<{ handle: string; parts: number; partBytes: number; expiresAt?: string }>;
   part(handle: string, n: number, bytes: Blob): Promise<void>;
-  status(handle: string): Promise<{ state: "open" | "completed"; received: number[] }>;
+  status(handle: string): Promise<{ state: "open" | "completed"; received: number[]; expiresAt?: string }>;
   finish(handle: string): Promise<T>;
   abort(handle: string): Promise<void>;
 }
 
-export async function uploadFile(client: AdmetosClient, file: Blob & { name: string }, target: UploadTarget, opts: UploadOptions = {}): Promise<DriveItem> {
+export async function uploadFile(
+  client: AdmetosClient,
+  file: Blob & { name: string },
+  target: UploadTarget,
+  opts: UploadOptions = {},
+): Promise<DriveItem> {
   return send(
     {
-      start: () => client.driveStartUpload({ ...(target.drop?{drop:target.drop}:{}), ...(target.sync?{sync:target.sync}:{}), ...(target.product ? { product: target.product } : {}), ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}), ...(target.checkoutToken ? { checkoutToken: target.checkoutToken } : {}) }),
+      start: () =>
+        client.driveStartUpload({
+          ...(opts.startIntent ? { startIntent: opts.startIntent } : {}),
+          ...(target.drop ? { drop: target.drop } : {}),
+          ...(target.sync ? { sync: target.sync } : {}),
+          ...(target.product ? { product: target.product } : {}),
+          ...(target.actor ? { actor: target.actor } : {}),
+          name: file.name,
+          bytes: file.size,
+          ...(file.type ? { mediaType: file.type } : {}),
+          folder: target.folder,
+          ...(target.space ? { space: target.space } : {}),
+          ...(target.replace ? { replace: target.replace } : {}),
+          ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}),
+          ...(target.checkoutToken ? { checkoutToken: target.checkoutToken } : {}),
+        }),
       part: (h, n, b) => client.driveSendPart(h, n, b),
       status: (h) => client.driveUploadStatus(h),
       finish: (h) => client.driveFinishUpload(h),
@@ -78,7 +103,12 @@ export async function uploadFile(client: AdmetosClient, file: Blob & { name: str
 }
 
 /** One file sent through a file request (ADR 0053 decision 18): always a new file, answered by a receipt only. */
-export async function uploadToRequest(client: AdmetosClient, token: string, file: Blob & { name: string }, opts: UploadOptions = {}): Promise<DriveRequestReceipt> {
+export async function uploadToRequest(
+  client: AdmetosClient,
+  token: string,
+  file: Blob & { name: string },
+  opts: UploadOptions = {},
+): Promise<DriveRequestReceipt> {
   return send(
     {
       start: () => client.requestStartUpload(token, { name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}) }),
@@ -93,27 +123,31 @@ export async function uploadToRequest(client: AdmetosClient, token: string, file
 }
 
 export class PrivateIdentityError extends ClientError {
-  constructor() { super("blocked"); }
+  constructor() {
+    super("blocked");
+  }
 }
 
 async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise<T> {
   // Catch an accidental drag of the downloaded age-keygen identity, including
   // after a rename. The encrypted uploader uses its own ciphertext stream.
-  if (file.size >= 70 && file.size <= 8192 &&
-    /^AGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{50,100}\s*$/m.test(await file.text())) throw new PrivateIdentityError();
+  if (file.size >= 70 && file.size <= 8192 && /^AGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{50,100}\s*$/m.test(await file.text()))
+    throw new PrivateIdentityError();
   const sleep = opts.sleep ?? pause;
-  const ticket = opts.handle ? null : await t.start();
+  const ticket = opts.handle ? null : opts.startIntent ? await retried(() => t.start(), opts.signal, sleep) : await t.start();
   const handle = opts.handle ?? ticket!.handle;
   // Cancelled while Drive was beginning it: nobody holds this handle to give it up, so give it up here and
   // free the space it reserved now, not when it expires. Best effort.
-  if (ticket && opts.signal?.aborted) {
+  if (ticket && opts.signal?.aborted && !opts.retainPaused?.()) {
     await t.abort(handle).catch(() => undefined);
     throw stopped();
   }
   opts.onHandle?.(handle);
+  if (ticket?.expiresAt) opts.onExpiry?.(ticket.expiresAt);
   const partBytes = ticket?.partBytes ?? 8 * 1024 * 1024;
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));
   const status = opts.handle ? await retried(() => t.status(handle), opts.signal, sleep) : null;
+  if (status?.expiresAt) opts.onExpiry?.(status.expiresAt);
   // Finished already, its answer lost on the way back: finishing again answers the same, nothing resent.
   if (status?.state === "completed") {
     opts.onProgress?.(file.size);

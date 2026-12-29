@@ -38,6 +38,8 @@ const row = (title) => page.locator(".files-recovery li").filter({ hasText: titl
 try {
   await page.goto(origin + "/files", { waitUntil: "domcontentloaded" });
   await button(page, "Review uploads").click();
+  await row(name).getByText(/8 MiB remaining/).waitFor();
+  assert.equal(await row(name).locator("time").getAttribute("datetime"),job.expiresAt);
   const choose = (buffer) =>
     page.getByLabel("Resume " + name, { exact: true }).setInputFiles({ name, mimeType: "application/octet-stream", buffer });
   const other = Buffer.from(bytes);

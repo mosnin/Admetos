@@ -19,3 +19,5 @@
 @media (max-width: 470px) {
   .files-transfers { right: 10px; width: calc(100vw - 20px); }
 }
+
+.files-transfers .files-transfer-left, .files-transfers .files-transfer-left time {display:block;line-height:1.5}

@@ -271,6 +271,20 @@ describe("/api/drive", () => {
     expect(calls[0]).toMatchObject({method:"startUpload",args:[CALLER,{checkoutToken,baseVersionId:VER,replaceFileId:FILE}]});
   });
 
+  it("accepts start retries only from the current actor for new browser uploads",async()=>{
+    const { calls,DRIVE }=setup();
+    const { call } = await harness(DRIVE);
+    const body={name:"Songbird.ogg",bytes:385,actor:{workspace:CALLER.orgId,person:CALLER.userId},startIntent:crypto.randomUUID()};
+    for(const bad of [{actor:undefined},{startIntent:"?"},{startIntent:42},{replace:FILE},{mediaType:"application/x-age"},{sync:{}}])
+      expect((await call("POST","/api/drive/uploads",{...body,...bad})).status).toBe(400);
+    expect(calls).toEqual([]);
+    const result=await call("POST","/api/drive/uploads",body);
+    expect(result.status).toBe(201);
+    expect(result.body).toMatchObject({expiresAt:at});
+    expect(calls[0]).toMatchObject({method:"startUpload",args:[CALLER,{startIntent:body.startIntent,resumable:true}]});
+    expect(JSON.stringify(result.body)).not.toContain(body.startIntent);
+  });
+
   it("an upload's credential stays in the Worker: the page gets a sealed handle bound to the person", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);
@@ -285,7 +299,7 @@ describe("/api/drive", () => {
     expect(calls[1]!.method).toBe("putPart");
     expect(calls[1]!.args.slice(0, 3)).toEqual(["upl_ffffffffffffffff", "dut_secretsecretsecretsecretsecret00", 1]);
     expect(Array.from(calls[1]!.args[3] as Uint8Array)).toEqual([1, 2, 3]);
-    expect((await call("GET", `/api/drive/uploads/${handle}`)).body).toEqual({ state: "open", received: [1] });
+    expect((await call("GET", `/api/drive/uploads/${handle}`)).body).toEqual({ state: "open", received: [1], expiresAt: at });
     expect((await call("POST", `/api/drive/uploads/${handle}/complete`)).body).toMatchObject({ id: FILE });
     expect((await call("POST", `/api/drive/uploads/${handle}/abort`)).status).toBe(200);
 

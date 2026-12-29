@@ -93,3 +93,58 @@ describe("Resuming Files uploads with a fresh browser session", () => {
     expect(usageRow()?.reserved_bytes).toBe(0);
   });
 });
+
+describe("recover a lost initial upload response", () => {
+  it("serializes two overlapping initial requests, reserves once and closes replay as soon as a part arrives", async () => {
+    const { drive, usageRow } = world();
+    const input = { ...args, startIntent: crypto.randomUUID(), bytes: DRIVE_PART_BYTES + 5 };
+    const [first, next] = await Promise.all([startUpload(drive, who, input), startUpload(drive, who, input)]);
+    expect(next).toEqual(first);
+    expect(usageRow()?.reserved_bytes).toBe(input.bytes);
+    expect((await pendingTransfers(drive, who)).items).toHaveLength(1);
+    await putPart(drive, first.uploadId, next.token, 2, text("hello"));
+    await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
+    expect(usageRow()?.reserved_bytes).toBe(input.bytes);
+    await abortUpload(drive, first.uploadId, first.token);
+    expect(usageRow()?.reserved_bytes).toBe(0);
+    await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("binds a start to the person, role, workspace and exact destination, file properties and deadline", async () => {
+    const { drive, clock, usageRow } = world();
+    const input = { ...args, startIntent: crypto.randomUUID(), mediaType: "text/plain" };
+    await expect(startUpload(drive, who, { ...input, startIntent: "guess" })).rejects.toMatchObject({ code: "invalid" });
+    await expect(startUpload(drive, who, { ...input, resumable: false })).rejects.toMatchObject({ code: "invalid" });
+    const t = await startUpload(drive, who, input);
+    for (const change of [
+      { name: "Another.dat" },
+      { bytes: 6 },
+      { mediaType: "video/mp4" },
+      { space: { kind: "private" as const, userId: ADA } },
+    ])
+      await expect(startUpload(drive, who, { ...input, ...change })).rejects.toMatchObject({ code: "conflict" });
+    await expect(startUpload(drive, person(ADA, "admin"), input)).rejects.toMatchObject({ code: "conflict" });
+    const other = await startUpload(drive, person(BOB), input);
+    const team = await startUpload(drive, person(ADA, "member", OTHER_ORG), input);
+    expect(new Set([t.token, other.token, team.token]).size).toBe(3);
+    expect(usageRow()?.reserved_bytes).toBe(10);
+    clock.t += 7000;
+    expect(await startUpload(drive, who, input)).toEqual(t);
+    clock.t += DRIVE_UPLOAD_TTL_SECONDS * 1000;
+    await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
+    expect((await pendingTransfers(drive, who)).items).toEqual([]);
+    await sweep(drive);
+    expect(usageRow()?.reserved_bytes).toBe(0);
+  });
+  it("never revives a stale browser after the reservation was reclaimed", async () => {
+    const { drive } = world();
+    const input = { ...args, startIntent: crypto.randomUUID() };
+    const prior = await startUpload(drive, who, input);
+    const [item] = (await pendingTransfers(drive, who)).items;
+    const resumed = await resumeTransfer(drive, who, { id: prior.uploadId, revision: item!.revision, proof: await sha256Hex("") });
+    await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
+    await expect(uploadStatus(drive, prior.uploadId, prior.token)).rejects.toMatchObject({ code: "not_found" });
+    await putPart(drive, resumed.uploadId, resumed.token, 1, text("hello"));
+    await completeUpload(drive, resumed.uploadId, resumed.token);
+    await expect(startUpload(drive, who, input)).rejects.toMatchObject({ code: "conflict" });
+  });
+});

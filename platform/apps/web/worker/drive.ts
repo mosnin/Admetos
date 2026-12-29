@@ -299,7 +299,7 @@ export async function driveApi(
       if (!r.ok) return answer(r, () => null);
       // Finished, its answer lost on the way back: the page finishes it again (the same file) and resends nothing.
       if (r.value.status === "completed" && r.value.versionId) return json({ state: "completed", received: [], versionId: r.value.versionId } satisfies DriveUploadState);
-      if (r.value.status === "open") return json({ state: "open", received: r.value.received } satisfies DriveUploadState);
+      if (r.value.status === "open") return json({ state: "open", received: r.value.received, expiresAt: r.value.expiresAt } satisfies DriveUploadState);
       // Being finished right now: the page asks again shortly. Aborted or expired: it starts over.
       return r.value.status === "completing" ? json({ error: "unavailable" }, 503) : json({ error: "conflict" }, 409);
     }
@@ -403,7 +403,7 @@ export async function driveApi(
     const resumed = await drive.resumeTransfer(c, { id, revision, proof });
     if (!resumed.ok) return answer(resumed, () => null);
     const t = resumed.value;
-    return json({ handle: await sealHandle(sessionKey, owner, { id: t.uploadId, token: t.token }), parts: t.parts, partBytes: t.partBytes } satisfies DriveUploadTicket);
+    return json({ handle: await sealHandle(sessionKey, owner, { id: t.uploadId, token: t.token }), parts: t.parts, partBytes: t.partBytes, expiresAt: t.expiresAt } satisfies DriveUploadTicket);
   }
 
   if (seg[0] === "trash" && seg[1] === "delete" && seg.length === 2) {
@@ -529,9 +529,12 @@ export async function driveApi(
     if(sync&&(!sync.success||!b.actor||b.product!==undefined))return json({error:"invalid"},400);
     const reviewed = b.product === undefined ? null : FileCreationApproval.safeParse(b.product);
     if(reviewed && (!b.actor || !reviewed.success || replace)) return json({error:"invalid"},400);
-    const r = await drive.startUpload(c, { ...(drop?{drop:drop.data}:{}), ...(b.checkoutToken ? {checkoutToken:b.checkoutToken}:{}), ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    const startIntent=b.startIntent;
+    if(startIntent!==undefined&&(!b.actor || replace || b.product!==undefined || b.sync!==undefined || b.mediaType==="application/x-age" ||
+      typeof startIntent!=="string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(startIntent)))return json({error:"invalid"},400);
+    const r = await drive.startUpload(c, { ...(startIntent ? {startIntent}:{}), ...(drop?{drop:drop.data}:{}), ...(b.checkoutToken ? {checkoutToken:b.checkoutToken}:{}), ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
     if (!r.ok) return answer(r, () => null);
-    const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
+    const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes, expiresAt:r.value.expiresAt };
     return json(ticket, 201);
   }
   if (seg[0] === "folders" && idOk(seg[1], "fld_") && seg[2] === "requests" && seg.length === 3) {

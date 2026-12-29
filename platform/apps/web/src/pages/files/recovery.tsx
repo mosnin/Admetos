@@ -109,16 +109,24 @@ export function Recovery({ tick, review, reload, resume }: Props) {
           Refresh
         </button>
       </h3>
-      <p>Choose the same file to resume. Discarding releases the reserved space and stops the transfer on other devices.</p>
+      <p>
+        Choose the original file to resume. Files verifies the saved parts and sends only what’s missing. Discarding releases reserved space
+        and stops this transfer on other devices.
+      </p>
       <ul>
         {items.map((t) => (
           <li key={t.id}>
             <div>
               <strong dir="auto">{t.name}</strong>
               <span>
-                {displayBytes(t.receivedBytes)} of {displayBytes(t.bytes)} · {t.destination ? "To " + t.destination : "Destination unavailable"}
+                {displayBytes(t.receivedBytes)} of {displayBytes(t.bytes)} ·{" "}
+                {t.destination ? "To " + t.destination : "Destination unavailable"}
               </span>
-              <span>{t.busy ? "Upload in progress. Refresh to check again." : "Expires " + new Date(t.expiresAt).toLocaleString()}</span>
+              <span>
+                {displayBytes(Math.max(0, t.bytes - t.receivedBytes))} remaining ·{" "}
+                <time dateTime={t.expiresAt}>Expires {new Date(t.expiresAt).toLocaleString()}</time>
+              </span>
+              {t.busy && <span>Upload in progress. Refresh to check again.</span>}
             </div>
             <label className="files-reselect" aria-disabled={!!checking || t.busy || !t.destination}>
               Choose original

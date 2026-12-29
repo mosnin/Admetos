@@ -327,6 +327,7 @@ export type DriveGranteeInput = {kind:"team";id:string} | { kind: "person"; id: 
 /** An upload the Worker began: an opaque handle for its parts, how many, and how big each is. */
 export interface DriveUploadTicket {
   handle: string;
+  expiresAt?: string;
   parts: number;
   partBytes: number;
 }
@@ -350,7 +351,7 @@ export interface DriveRequestReceipt {
 }
 
 /** An upload's state: still taking parts (and which arrived), or finished with the version it made. */
-export type DriveUploadState = { state: "open"; received: number[] } | { state: "completed"; received: number[]; versionId: string };
+export type DriveUploadState = { state: "open"; received: number[]; expiresAt?: string } | { state: "completed"; received: number[]; versionId: string };
 
 export interface DriveUsageView {
   storageLocation?:import("@admetos/contracts").FilesStorageLocation;

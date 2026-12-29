@@ -100,6 +100,7 @@ describe("the shell's Files transfers", () => {
     expect(queue.snapshot().rows[0]?.state).toBe("pausing");
     held.resolve();
     await vi.waitFor(() => expect(queue.snapshot().rows[0]?.state).toBe("paused"));
+    expect(queue.snapshot().rows[0]?.sent).toBe(5);
     queue.retry(key);
     await vi.waitFor(() => expect(queue.snapshot().rows[0]?.state).toBe("done"));
     expect(part).toHaveBeenCalledTimes(1);
@@ -129,5 +130,77 @@ describe("the shell's Files transfers", () => {
     await vi.waitFor(async () => expect((await c.driveUsage()).reservedBytes).toBe(0));
     expect(queue.snapshot().rows).toEqual([]);
     expect(await c.drive({ space: "private" })).toMatchObject({ items: [] });
+  });
+});
+
+describe("connection changes in the upload tray", () => {
+  it("holds the queue offline, keeps user pauses through reconnect and forgets canceled files", async () => {
+    const c = fakeClient("new");
+    const start = vi.spyOn(c, "driveStartUpload");
+    const queue = new TransferQueue(c, actor);
+    queue.connection(false);
+    queue.add(files("One", "Two", "Three", "Four"), root);
+    const ids = queue.snapshot().rows.map((row) => row.key);
+    expect(queue.snapshot().rows.every((row) => row.state === "waiting")).toBe(true);
+    queue.pause(ids[1]!);
+    queue.remove(ids[2]!);
+    expect(start).not.toHaveBeenCalled();
+    queue.connection(true);
+    await vi.waitFor(() => expect(queue.snapshot().rows.map((r) => r.state)).toEqual(["done", "paused", "done"]));
+    expect(start.mock.calls.map((c) => c[0].startIntent)).toEqual([ids[0], ids[3]]);
+    queue.connection(false);
+    queue.connection(true);
+    expect(start).toHaveBeenCalledTimes(2);
+    queue.dispose();
+  });
+  it("holds a late ticket through a network pause and finishes with it exactly once", async () => {
+    const c = fakeClient("new");
+    const started = gate(),
+      wait = gate();
+    const start = c.driveStartUpload;
+    const expiry = "2026-12-24T12:00:00.000Z";
+    const begin = vi.spyOn(c, "driveStartUpload").mockImplementation(async (input) => {
+      const ticket = await start(input);
+      started.resolve();
+      await wait.promise;
+      return { ...ticket, expiresAt: expiry };
+    });
+    const part = vi.spyOn(c, "driveSendPart");
+    const abort = vi.spyOn(c, "driveAbortUpload");
+    const queue = new TransferQueue(c, actor);
+    queue.add(files("Late"), root);
+    await started.promise;
+    queue.connection(false);
+    wait.resolve();
+    await vi.waitFor(() => expect(queue.snapshot().rows[0]).toMatchObject({ state: "waiting", expiresAt: expiry }));
+    expect(part).not.toHaveBeenCalled();
+    expect(abort).not.toHaveBeenCalled();
+    queue.connection(true);
+    await vi.waitFor(() => expect(queue.snapshot().rows[0]?.state).toBe("done"));
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(part).toHaveBeenCalledTimes(1);
+    queue.dispose();
+  });
+  it("releases a late ticket when a paused job is removed before the reply", async () => {
+    const c = fakeClient("new");
+    const started = gate(),
+      wait = gate();
+    const start = c.driveStartUpload;
+    vi.spyOn(c, "driveStartUpload").mockImplementation(async (input) => {
+      const ticket = await start(input);
+      started.resolve();
+      await wait.promise;
+      return ticket;
+    });
+    const abort = vi.spyOn(c, "driveAbortUpload");
+    const queue = new TransferQueue(c, actor);
+    queue.add(files("Cancel me"), root);
+    await started.promise;
+    queue.connection(false);
+    queue.cancelAll();
+    wait.resolve();
+    await vi.waitFor(() => expect(abort).toHaveBeenCalledTimes(1));
+    expect(queue.snapshot().rows).toEqual([]);
+    queue.dispose();
   });
 });
