@@ -26,6 +26,54 @@ async function setup() {
   return { ...w, d, make, input, ask, prepare, view, grant, owner, member, file };
 }
 describe("temporary reader renditions", () => {
+  it("separates each video quality, protects its ranges and leaves quota and the original unchanged", async () => {
+    const { drive: d, raw, clock, usageRow } = world();
+    const owner = person(ADA, "owner"),
+      member = person(BOB);
+    const bytes = text("0000ftypisom Source video content");
+    const file = await writeFile(d, owner, { space: { kind: "private", userId: ADA }, name: "Study.mp4", bytes });
+    const grant = await share(d, owner, file.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+    const make = vi.fn(async (body: ReadableStream<Uint8Array>, length: number, format: string) => {
+      expect(length).toBe(bytes.length);
+      expect(new Uint8Array(await new Response(body).arrayBuffer())).toEqual(bytes);
+      return text("0000ftypisom " + format);
+    });
+    d.renderer = { convert: make };
+    const query = { op: "rendition" as const, id: file.id, version: file.versionId, prepare: true };
+    const formats = ["compact", "mobile"] as const;
+    for (const format of formats) {
+      const result = await command(d, member, { ...query, format });
+      expect(result).toEqual({ state: "ready", bytes: 13 + format.length });
+      expect(await command(d, owner, { ...query, format })).toEqual(result);
+    }
+    expect(make).toHaveBeenCalledTimes(2);
+    expect(raw.prepare("SELECT count(DISTINCT object_key) AS n FROM files_rendition WHERE version_id=?").get(file.versionId)).toEqual({
+      n: 2,
+    });
+    for (const rendition of formats) {
+      const read = { versionId: file.versionId, rendition, range: "bytes=13-" };
+      const response = await streamContent(d, member, file.id, read);
+      expect(response.status).toBe(206);
+      expect(response.headers.get("content-type")).toBe("video/mp4");
+      expect(await response.text()).toBe(rendition);
+      await expect(streamContent(d, member, file.id, { ...read, download: true })).rejects.toMatchObject({ code: "not_found" });
+    }
+    await unshare(d, owner, grant.shareId);
+    for (const rendition of formats) {
+      await expect(streamContent(d, member, file.id, { versionId: file.versionId, rendition })).rejects.toMatchObject({
+        code: "not_found",
+      });
+      await expect(command(d, member, { ...query, format: rendition })).rejects.toMatchObject({ code: "not_found" });
+    }
+    clock.t += 6 * 3600000 + 1;
+    for (const rendition of formats)
+      await expect(streamContent(d, owner, file.id, { versionId: file.versionId, rendition })).rejects.toMatchObject({ code: "not_found" });
+    await command(d, owner, { ...query, format: "compact" });
+    expect(make).toHaveBeenCalledTimes(3);
+    expect(usageRow()?.used_bytes).toBe(bytes.length);
+    const download = await streamContent(d, owner, file.id, { download: true });
+    expect(new Uint8Array(await download.arrayBuffer())).toEqual(bytes);
+  });
   it("can be disabled, never overwrites a source, and rechecks all range reads", async () => {
     const { d, make, input, ask, prepare, view, grant, owner, member, file, usageRow } = await setup();
     const adapter = d.renderer;

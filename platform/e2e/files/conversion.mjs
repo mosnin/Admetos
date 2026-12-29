@@ -111,8 +111,8 @@ try {
     el.currentTime = 2;
   });
   await page.waitForFunction(() => Math.abs(document.querySelector(".files-stage video")?.currentTime - 2) < 0.1);
-  await click("Data saver");
-  await btn("480p · Use original").waitFor();
+  const quality = page.getByRole("combobox", { name: "Video quality" });
+  await quality.selectOption("mobile");
   const broken = page.locator(".files-stream").getByRole("button", { name: "Retry stream" });
   await broken.waitFor();
   assert.equal(requests.at(-1).stream, "mobile");
@@ -136,7 +136,7 @@ try {
     await el.play();
   });
   await page.waitForFunction(() => document.querySelector(".files-stage video").currentTime > 1.6);
-  await click("480p · Use original");
+  await quality.selectOption("original");
   await broken.waitFor();
   assert.equal(requests.at(-1).stream, "original");
   interrupt = "";

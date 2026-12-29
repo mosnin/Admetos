@@ -13,7 +13,7 @@ const reserve = 256 * MiB;
 const lifetime = 6 * 3600000;
 const unavailable = (): Status => ({ state: "unavailable" });
 const denied = () => new DriveError("not_found", "Preview unavailable");
-const mime = (format: Rendition) => ({ paper: "application/pdf", mobile: "video/mp4", photo: "image/webp" })[format];
+const mime = (format: Rendition) => ({ paper: "application/pdf", mobile: "video/mp4", compact: "video/mp4", photo: "image/webp" })[format];
 const outputLimit = (format: Rendition | "poster") =>
   format === "poster" ? THUMBNAIL_MAX_BYTES : format === "photo" ? PHOTO_MAX_BYTES : maxOutput;
 const extensions = /^(docx|pptx|xlsx|odt|odp|ods|doc|xls|ppt|rtf)$/;

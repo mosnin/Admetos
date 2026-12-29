@@ -62,3 +62,17 @@
 .files-stream {display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 14px;background:var(--file-tint);font-size:13px;border-bottom:var(--file-hair)}
 .files-stream p {flex:1 1 180px;line-height:1.45;max-width:fit-content}
 .files-stream button {flex:none}
+
+.files-player .files-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.files-player .files-quality select {
+  width: auto;
+  max-width: 10rem;
+}
+@media (max-width: 520px) {
+  .files-player .files-quality span { display: none; }
+}

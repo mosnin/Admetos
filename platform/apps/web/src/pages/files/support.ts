@@ -158,7 +158,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     video: legend(
       "Video",
       "MP4, WEBM, MOV, MKV, AVI",
-      "Playback · browser codec required" + (renderer ? ". Data saver up to 128 MiB and 4 minutes" : ""),
+      "Playback · browser codec required" + (renderer ? ". Auto, 480p and 240p up to 128 MiB and 4 minutes" : ""),
       "Added captions",
       "Captions and timed comments",
       "Original · WebVTT",

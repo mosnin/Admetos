@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { DRIVE_REQUEST, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { DRIVE_REQUEST, renditionFormat, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { clipboardView, readClipboard } from "./files-clipboard";
@@ -275,8 +275,9 @@ export async function driveApi(
         (req.headers.get("x-files-person")!==c.userId||req.headers.get("x-files-workspace")!==c.orgId))return json({error:"forbidden"},403);
       const version = url.searchParams.get("v");
       if (version !== null && !idOk(version, "ver_")) return json({ error: "not_found" }, 404);
-      const rendition=url.searchParams.get("rendition");
-      if (rendition!==null && (rendition!=="paper"&&rendition!=="mobile"&&rendition!=="photo" || !version)) return json({error:"invalid"},400);
+      const variant = url.searchParams.get("rendition");
+      const rendition = variant === null ? undefined : renditionFormat.safeParse(variant).data;
+      if (variant !== null && (!rendition || !version || url.searchParams.getAll("rendition").length !== 1)) return json({error:"invalid"},400);
       const r = await drive.content(c, seg[1], {
         ...(rendition?{rendition}:{}),
         versionId: version ?? undefined,

@@ -15,8 +15,7 @@ import { duration } from "./comment-position";
 import { CommentMoments } from "./moments";
 import "./player.css";
 import { PlayCounts } from "./play-counts";
-import { useStream } from "./stream";
-import { useRendition } from "./rendition";
+import { useSelectedStream } from "./quality-picker";
 import type { MatchLink } from "./section-toolbar";
 import { PositionLink } from "./position-link";
 
@@ -203,33 +202,13 @@ export default function Player({
   const fromSearch = cited?.timeMs;
   const [language, select] = useState(fromSearch !== undefined ? (params.get("language") ?? "") : "");
   const [show, transcript] = useState(fromSearch !== undefined && !!cited?.language);
-  const [lowData, reduce] = useState(false);
-  const proxy = useRendition(video && personal ? item : undefined, "mobile", lowData);
-  const selected = lowData && proxy.state === "ready" && proxy.source?.url ? proxy.source.url : src;
-  const stream = useStream(el, selected);
+  const { selected, stream, quality, status, retry: retryPlayback, renewing } = useSelectedStream(
+    el,
+    src,
+    video && personal ? item : undefined,
+    total,
+  );
   const retryable = stream.problem === "error" || stream.problem === "format" || stream.problem === "slow";
-  const changeQuality = () => {
-    if (proxy.state === "failed") proxy.retry();
-    else reduce(!lowData);
-  };
-  const quality =
-    proxy.state === "disabled" || (proxy.state === "checking" && !lowData) ? null : (
-      <Button
-        size="sm"
-        onClick={changeQuality}
-        disabled={stream.offline && (!lowData || proxy.state === "ready" || proxy.state === "failed")}
-        aria-pressed={lowData}
-        title="Generate a smaller playback copy of eligible videos up to 4 minutes"
-      >
-        {!lowData
-          ? "Data saver"
-          : proxy.state === "failed"
-            ? "Retry data saver"
-            : proxy.state === "ready"
-              ? "480p · Use original"
-              : "Preparing 480p · Cancel"}
-      </Button>
-    );
   const track = tracks?.find((t) => t.language === language);
   const fallback = useCaptions(el, track);
   const last = useRef(0),
@@ -420,14 +399,6 @@ export default function Player({
           ))}
         </select>
         {quality}
-        {proxy.state === "failed" && (
-          <>
-            <span role="status">Data saver couldn’t prepare a copy. The original is selected.</span>
-            <Button size="sm" variant="ghost" onClick={() => reduce(false)}>
-              Dismiss
-            </Button>
-          </>
-        )}
         {video && Number.isFinite(total) && total > 0.01 && (
           <Button size="sm" aria-pressed={scenes} onClick={() => sample(!scenes)}>
             Scenes
@@ -479,11 +450,12 @@ export default function Player({
           </Button>
         )}
       </div>
-      {notice && (
+      {status}
+      {notice && !renewing && (
         <div className="files-stream">
           <p role="status">{notice}</p>
           {retryable && (
-            <Button size="sm" disabled={stream.offline} onClick={stream.reload}>
+            <Button size="sm" disabled={stream.offline} onClick={retryPlayback}>
               Retry stream
             </Button>
           )}

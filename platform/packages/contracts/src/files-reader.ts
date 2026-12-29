@@ -32,7 +32,7 @@ export interface CaptionTrack {
   stamp?: string;
   cues: SubtitleCue[];
 }
-export const renditionFormat = z.enum(["paper", "mobile", "photo"]);
+export const renditionFormat = z.enum(["paper", "mobile", "compact", "photo"]);
 export type Rendition = z.infer<typeof renditionFormat>;
 export const speechLanguages = [
   "en",

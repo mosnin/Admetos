@@ -87,6 +87,8 @@ Large-transfer tests extend a short generated WebM recording with an EBML Void e
 
 The larger set of feature scenarios runs separately. Its local Worker fixture replaces identity, the directory and unrelated products. It accepts test identities only on loopback and is separate from all deployable configs. Virtual HTTPS origins in the browser exercise the opener and picker without sending requests to external products. The signed-session and Accounts tests cover sign-in and app installation logic. These checks do not exercise the live R2 bucket, external event delivery, production metering, licensed shell assets, Cloudflare Images or third-party clients.
 
+The optional [renderer tests](../../apps/drive/processor/README.md) include `e2e/files/quality.mjs`. They use FFmpeg and the browser decoder. A held read checks Auto without network hints. A separate estimate changes during playback. The test checks two smaller copies, a source that is already efficient, interrupted changes, keyboard focus, narrow screens, the original download and revoked access.
+
 The [private processor instructions](../runbooks/files-processors.md) cover the optional image, video, OCR, Office, malware and transcription tests. The default run executes `e2e/files/processor-capacity.mjs` locally. It opens 20 concurrent reservations against the same SQLite Durable Object, restarts the runtime, checks independent services and repeats after releasing the slots.
 
 `e2e/files/paste.mjs` uses a generated PNG and a private headless clipboard in Linux Chromium. The remaining browser checks send synthetic paste events carrying generated File objects. A canceled or deselected name must stay off the wire. The test never reads an existing clipboard.

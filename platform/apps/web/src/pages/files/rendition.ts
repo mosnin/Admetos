@@ -12,9 +12,13 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
     id = item?.id,
     version = item?.versionId;
   const [attempt, retry] = useState(0);
+  const request = JSON.stringify([id, version, attempt, format, requested]);
+  const [loaded, identify] = useState("");
   const [state, set] = useState<State>("checking");
-  const [source, ready] = useState<{ bytes?: ArrayBuffer; url: string }>();
+  const [source, ready] = useState<{ bytes?: ArrayBuffer; url: string; size: number }>();
   useEffect(() => {
+    identify(request);
+    ready(undefined);
     if (!id || !version) {
       set("disabled");
       return;
@@ -49,19 +53,24 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
         const url = client.driveContentUrl(id, { version, rendition: format });
         const bytes = format === "paper" ? await client.driveRead(id, { version, rendition: format, limit: 24 * MiB, signal }) : undefined;
         if (signal.aborted) return;
-        ready({ url, bytes });
+        ready({ url, bytes, size: result.bytes ?? 0 });
         set("ready");
       } catch {
         if (!signal.aborted) set(requested ? "failed" : "disabled");
       }
     };
     set("checking");
-    ready(undefined);
     void check(true);
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [client, id, version, attempt, format, requested]);
-  return { state, source, retry: () => retry((n) => n + 1) };
+  }, [client, id, version, request, format, requested]);
+  // A caller changing resolution must not see the previous URL under
+  // the new format, even for the render before effect cleanup.
+  return {
+    state: loaded === request ? state : ("checking" as const),
+    source: loaded === request ? source : undefined,
+    retry: () => retry((n) => n + 1),
+  };
 }

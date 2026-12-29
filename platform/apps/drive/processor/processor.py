@@ -131,19 +131,27 @@ def probe(directory, path):
     return length
 
 
-def mobile(directory, source):
+def mobile(directory, source, compact=False):
     with source.open("rb") as stream:
         signature = stream.read(12)
     require(signature[4:8] == b"ftyp" or signature.startswith((b"\x1aE\xdf\xa3", b"OggS"))
             or (signature.startswith(b"RIFF") and signature[8:] == b"AVI "))
     length = probe(directory, source)
     result = directory / "small.mp4"
+    # Fixed profiles only. File metadata and request values never become
+    # codec flags. Even dimensions also cover portrait videos and odd crops.
+    width, height, rate, peak, buffer, audio = (
+        (426, 240, "165k", "215k", "430k", "48k") if compact
+        else (854, 480, "520k", "640k", "1300k", "80k")
+    )
+    scale = (f"scale=w='min({width},iw)':h='min({height},ih)':"
+             "force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24,format=yuv420p")
     run(directory, ["ffmpeg", "-v", "error", "-nostdin", "-threads", "2",
         "-protocol_whitelist", "file", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
         "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libx264",
-        "-threads", "2", "-preset", "veryfast", "-b:v", "520k", "-maxrate", "640k", "-bufsize", "1300k",
-        "-vf", "scale=w='min(854,iw)':h='min(480,ih)':force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24,format=yuv420p",
-        "-c:a", "aac", "-b:a", "80k", "-ac", "2", "-movflags", "+faststart", str(result)], 70)
+        "-threads", "2", "-preset", "veryfast", "-b:v", rate, "-maxrate", peak, "-bufsize", buffer,
+        "-g", "48", "-vf", scale,
+        "-c:a", "aac", "-b:a", audio, "-ac", "2", "-movflags", "+faststart", str(result)], 70)
     require(abs(probe(directory, result) - length) <= 0.6)
     return result, "video/mp4"
 
@@ -426,7 +434,7 @@ class Handler(BaseHTTPRequestHandler):
                 length = int(self.headers["Content-Length"])
                 kind = self.headers.get("X-Files-Format", "") if self.path == "/render" else self.path[1:]
                 require(not self.headers.get("Transfer-Encoding"))
-                require(0 < length <= (128 if kind in ("mobile", "visual") else 24) * MIB)
+                require(0 < length <= (128 if kind in ("mobile", "compact", "visual") else 24) * MIB)
                 require(int(self.headers.get("X-Files-Length", length)) == length)
                 with source.open("xb") as target:
                     remaining = length
@@ -439,8 +447,8 @@ class Handler(BaseHTTPRequestHandler):
                     result, mime = paper(directory, source, self.headers.get("X-Files-Extension"))
                 elif kind in ("poster", "photo"):
                     result, mime = raster(directory, source, self.headers.get("X-Files-Extension"), photo=kind == "photo")
-                elif kind == "mobile":
-                    result, mime = mobile(directory, source)
+                elif kind in ("mobile", "compact") and self.path == "/render":
+                    result, mime = mobile(directory, source, compact=kind == "compact")
                 elif kind == "searchable" and self.path == "/searchable":
                     require(length <= 12 * MIB and self.headers.get_content_type() == "application/pdf")
                     result, mime = searchable(directory, source)

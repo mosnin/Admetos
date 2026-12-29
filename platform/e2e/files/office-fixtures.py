@@ -98,6 +98,12 @@ subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "2", "-f", "la
                 "-threads", "2", "-preset", "ultrafast", "-movflags", "+faststart",
                 str(folder / "Reference.mp4")], check=True)
 
+# A still with a low frame rate is already smaller than either 24 fps
+# playback copy. Auto must not increase network usage for this one.
+subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "2", "-f", "lavfi",
+                "-i", "color=c=navy:size=320x180:rate=2:duration=4", "-c:v", "libx264",
+                "-threads", "2", "-movflags", "+faststart", str(folder / "Still.mp4")], check=True)
+
 # The receipt appears only after two seconds. A poster, caption-only reader
 # or a seek to the start cannot answer the question in visual.mjs.
 subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-threads", "2", "-loop", "1",
