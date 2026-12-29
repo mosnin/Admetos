@@ -94,7 +94,7 @@ export async function oauthHost(
   const choices = ["offline_access", permission];
   const first = await (await reviewScopes(choices))();
   const rotated = await renew(first);
-  if (firstReads) return { current: rotated.access_token, previous: [], original: first.access_token };
+  if (firstReads) return { current: rotated.access_token, previous: [], original: first.access_token, clientId: client_id };
   const login = await (await reviewScopes([]))();
   expect(login.refresh_token).toBeUndefined();
   const restored = await (await reviewScopes(choices))();

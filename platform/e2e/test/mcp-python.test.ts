@@ -42,9 +42,12 @@ function asgi(data: Json) {
 }
 
 it.skipIf(!python).each([undefined, "fixed-single-use"] as const)(
-  "stages a Python ASGI product and executes signed person and agent reads (ticket minimum %s)", run, 90_000);
+  "stages a Python ASGI product and executes signed person and agent reads (ticket minimum %s)", guarded => run(guarded), 90_000);
 
-async function run(guarded?: "fixed-single-use") {
+it.skipIf(!python)("binds a Python read to a current local actor and record revision",
+  () => run("fixed-single-use", true), 120_000);
+
+async function run(guarded?: "fixed-single-use", localBinding = false) {
   const { auth, mcp, listing, scopes, protocol, prefixes } = asgi({ guarded });
   expect(mcp.tools[0].readTicket).toBe(guarded);
   expect(mcp.tools[1].readTicket).toBeUndefined();
@@ -85,7 +88,15 @@ async function run(guarded?: "fixed-single-use") {
     }
     const local: typeof fetch = (url, init) => Promise.resolve(env.app.request(String(url), init));
     const subjects = { person: acme.owner.id, agent: agent.id };
-    const fixture = { guarded, issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary };
+    const version = env.sqlite.prepare(
+      'select version from "membershipVersion" where "organizationId"=? and "userId"=?',
+    ).get(acme.id, acme.owner.id) as { version: number } | undefined;
+    const projection = {
+      membershipVersion: version?.version ?? null, revision: "rev-1",
+      clients: { person: ["admetos-access-key"], agent: [govern.clientId] },
+    };
+    const fixture = { guarded, issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary,
+      ...(localBinding && { localBinding: projection }) };
     let reads = 0, lookups = 0, denials = 0, fixedCalls = 0;
     const exposed: { bits: string; names: string[] }[] = [];
     const service = { async fetch(request: Request) {
@@ -238,17 +249,35 @@ async function run(guarded?: "fixed-single-use") {
       expect(db.prepare("select ticket from admetos_mcp_read_redemptions").all()).toHaveLength(2);
       expect(exposed).toContainEqual({ bits: "AQ", names: ["note.get"] });
       expect(exposed).toContainEqual({ bits: "Ag", names: ["owner_view"] });
-      if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_TICKETS " + JSON.stringify({
+      if (!localBinding && process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_TICKETS " + JSON.stringify({
         guarded, protocol, reads, lookups, signedLists: exposed.length, bindingDenials: denials,
         credentials: ["agent", "person"], restarts: fixedCalls, weakHidden: 2, changed: 2, exhausted: 2,
       }));
       const oauth = await oauthHost({ send: async (_name, address, init) => local(address, init) },
         acme.owner.browser, "acme", undefined, readList.replace(" agent", " person"), readInputs, "context:read");
       expect(oauth.original).toBeTruthy();
+      if (!oauth.clientId) throw Error("Missing test registration");
+      projection.clients.person.push(oauth.clientId);
       await exercise(oauth.current, "person", oauth.original!);
       expect([fixedCalls, denials, reads]).toEqual([3, 4, 3]);
       const rows = db.prepare("select ticket from admetos_mcp_read_redemptions").all().length;
       expect(rows).toBe(3);
+      if (localBinding) {
+        // The link revision changes after authorization. The product
+        // must withhold the read even with an otherwise valid receipt.
+        projection.revision = "rev-2";
+        const fixed = await fixedKey();
+        const changed = await rpc(fixed, "tools/call", { name, arguments: { record } });
+        expect(changed.isError).toBe(true);
+        expect(JSON.stringify(changed)).not.toContain("Sample");
+        expect([fixedCalls, reads]).toEqual([4, 4]);
+        expect(db.prepare("select ticket from admetos_mcp_read_redemptions").all()).toHaveLength(4);
+        if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_LOCAL " + JSON.stringify({
+          products: 1, credentials: ["agent", "person", "oauth"], reads, withheld: 1, lookups,
+          signedLists: exposed.length, bindingDenials: denials, restarts: fixedCalls,
+        }));
+        return;
+      }
       if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_CONSENT " + JSON.stringify({
         guarded, reads, lookups, signedLists: exposed.length, bindingDenials: denials, restarts: fixedCalls, rows,
       }));

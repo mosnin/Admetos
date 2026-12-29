@@ -27,6 +27,7 @@ MODULES = (
     "_codec.py",
     "catalog.py",
     "identity.py",
+    "local.py",
     "product.py",
     "redemptions.py",
     "py.typed",

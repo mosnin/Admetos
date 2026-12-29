@@ -366,6 +366,7 @@ const areas = new Map([
   ["0240", "Compare visible tools"],
   ["0241", "Product source changes"],
   ["0242", "Manifest comparison in the toolkit"],
+  ["0243", "Python product accounts"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

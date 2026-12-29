@@ -14,6 +14,12 @@ from admetos_mcp import (
     READ_SCOPES,
     Access,
     Catalog,
+    LocalContext,
+    LocalGrant,
+    LocalKey,
+    LocalProduct,
+    LocalRead,
+    LocalResult,
     Principal,
     Product,
     PublicKeys,
@@ -138,6 +144,75 @@ async def run(data):
         authorize=authorize,
         redeem=sqlite_read_redemptions(Path(data["primary"])) if data.get("primary") else None,
     )
+    if binding := data.get("localBinding"):
+
+        async def resolve(key: LocalKey):
+            counts["lookups"] += 1
+            if (
+                key.issuer != data["issuer"]
+                or key.app != catalog.app
+                or key.workspace != data["workspace"]
+                or key.subject != data["subjects"].get(key.kind)
+                or key.client_id not in binding["clients"][key.kind]
+                or not data["current"]
+            ):
+                return None
+            person = key.kind == "person"
+            return LocalGrant(
+                key=key,
+                workspace_id="space-a",
+                actor_id="local-" + key.kind,
+                grant_id="link-a",
+                revision="rev-1",
+                active=True,
+                role="owner" if person else "agent",
+                membership_version=binding["membershipVersion"] if person else None,
+                tools=frozenset(catalog.names),
+            )
+
+        async def permit(context: LocalContext, args: Lookup):
+            return context.workspace_id == "space-a" and args.record == "visible"
+
+        async def query(context: LocalContext, args: Lookup):
+            counts["reads"] += 1
+            if not await permit(context, args) or context.actor_id != "local-" + context.kind:
+                return None
+            return LocalResult(
+                workspace_id="space-a",
+                actor_id="local-" + context.kind,
+                grant_id="link-a",
+                revision=binding["revision"],
+                tool="note.get",
+                granted=True,
+                value=Label(title="Sample · 旅行", kind=context.kind),
+            )
+
+        app = LocalProduct(
+            catalog.app,
+            catalog.url,
+            [
+                LocalRead(
+                    name=t.name,
+                    description=t.description,
+                    scopes=t.scopes,
+                    principals=t.principals,
+                    person_roles=t.person_roles,
+                    read_ticket=t.read_ticket,
+                    arguments=Lookup,
+                    result=Label,
+                    authorize=permit,
+                    query=query,
+                )
+                for t in catalog.tools.values()
+            ],
+            version="1.0.0",
+            issuer=data["issuer"],
+            keys=keys,
+            resolve=resolve,
+            redeem=sqlite_read_redemptions(Path(data["primary"])) if data.get("primary") else None,
+        )
+        if (app.catalog.listing, app.catalog.mcp) != (catalog.listing, catalog.mcp):
+            raise ValueError("Local binding changed the public catalog")
     request = data["request"]
     url = urlsplit(request["url"])
     scope = {

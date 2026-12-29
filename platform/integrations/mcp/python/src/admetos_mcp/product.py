@@ -19,13 +19,14 @@ from ._codec import (
     loads,
     safe_output,
 )
-from .catalog import Catalog, Record, endpoint
+from .catalog import Catalog, Read, Record, endpoint
 from .identity import Delegation, Principal, PublicKeys, verify
 
 Message = dict[str, Any]
 Receive = Callable[[], Awaitable[Message]]
 Send = Callable[[Message], Awaitable[None]]
 Reply = tuple[int, bytes]
+Invocation = Callable[[], Awaitable[Record | Mapping[str, Any]]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,6 +162,13 @@ class Product:
             raise ValueError("Expected a subset of the exact candidates")
         return allowed if auth.live() else frozenset()
 
+    async def _prepare(self, auth: Delegation, read: Read[Any, Any], arguments: Record) -> Invocation | None:
+        """Bind only this request. No product read may start before redemption."""
+        access = Access("call", (read.name,), arguments.model_copy(deep=True))
+        if read.name not in await self._allowed(auth, access):
+            return None
+        return lambda: read.execute(auth.principal, arguments)
+
     async def _dispatch(self, raw: Any, headers: dict[str, str], auth: Delegation, token: str) -> Reply:
         if not isinstance(raw, dict) or raw.get("jsonrpc") != "2.0":
             return _rpc_error(-32600, "Invalid request")
@@ -250,8 +258,8 @@ class Product:
             arguments = read.arguments.model_validate(data, strict=True, extra="forbid")
         except ValidationError:
             return refuse()
-        access = Access("call", (read.name,), arguments.model_copy(deep=True))
-        if read.name not in await self._allowed(auth, access) or not auth.live():
+        invoke = await self._prepare(auth, read, arguments)
+        if invoke is None or not auth.live():
             return refuse()
         try:
             if auth.ticket is not None and (
@@ -260,7 +268,7 @@ class Product:
                 or not auth.live()
             ):
                 return refuse()
-            value = await read.execute(auth.principal, arguments)
+            value = await invoke()
             if isinstance(value, Record):
                 value = value.model_dump(mode="python", by_alias=True)
             validated = read.result.model_validate(value, strict=True, extra="forbid")

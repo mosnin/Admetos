@@ -37,7 +37,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Load a verified skill on a compatible host | [Skills over MCP](specs/mcp-gateway.md#skills-over-mcp) |
 | Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
 | Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [change](../integrations/mcp/skills/admetos-change/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
-| Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) |
+| Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) or [product accounts](../integrations/mcp/python/README.md#bind-product-accounts) |
 | Add a private Worker with D1 | [Generate, test and review a ticketed read](specs/mcp-worker-starter.md) |
 | Add an app or change its authority | [Product guide](specs/mcp-product-guide.md), [engineering skill](../integrations/mcp/engineering/admetos-onboard/SKILL.md) and [manifest contract](specs/app-manifest.md) |
 | Review several private services against one base | [Composition guide](specs/mcp-service-composition.md) and [finite checks](testing/mcp-evidence.md#private-service-composition) |
@@ -290,6 +290,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1757–D1772](adr/0240-mcp-inventory-review.md) | Which tools appeared, disappeared or changed effect after an access edit? | [Desktop check](../integrations/mcp/stdio/README.md#compare-visible-tools), [OAuth SDK](../packages/sdk/README.md#compare-oauth-inventories) and [evidence](testing/mcp-evidence.md#inventory-comparisons) |
 | [D1773–D1784](adr/0241-mcp-source-review.md) | What changed during a product migration? | [Compare pinned manifests](../packages/conformance/README.md#compare-source-revisions-before-adoption) |
 | [D1785–D1791](adr/0242-mcp-browser-source-comparison.md) | How can an owner check revisions without a terminal? | [Offline review](../integrations/mcp/README.md#build-an-offline-toolkit) |
+| [D1792–D1805](adr/0243-mcp-python-local-reads.md) | How do Python products bind a read to an existing account and assignment? | [Service guide](../integrations/mcp/python/README.md#bind-product-accounts) and [primary check](testing/mcp-evidence.md#python-local-grants) |
 
 ## Limits that affect a rollout
 
