@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../client/types";
 import { Button } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
+import { useShell } from "../../shell";
 import { stamp } from "../../lib/format";
 import { activityLine, Author } from "./actions";
 import { displayBytes, format } from "./formats";
@@ -78,7 +79,8 @@ function Information({
   change: (s?: string) => void;
 }) {
   const client = useClient();
-  const { profile, rootName, commands, select, tick } = useOrganizer();
+  const { profile, rootName, commands, select, tick, members, personal, workspace } = useOrganizer();
+  const { viewer } = useShell();
   const resource = useResource(
     "files:inspect:" + d.id,
     async (c) => {
@@ -96,6 +98,13 @@ function Information({
     if (tick) resource.reload();
   }, [tick]);
   const data = resource.data;
+  const manager = data?.meta.privateManager;
+  const managedBy = manager
+    ? manager === viewer?.person.id ? "You" : members.data?.members.find((p) => p.id === manager && !p.invited)?.name ?? "Private library manager"
+    : d.app !== "drive" ? rootName(d)
+    : d.space?.startsWith("team:") ? rootName(d) + " team"
+    : personal || d.space === "private" ? "You"
+    : d.sharedSpace ? "Private library manager" : workspace + " workspace";
   const latest = data?.history.find((r) =>
     ["file.versioned", "file.created", "file.version_restored", "file.copied", "folder.renamed", "folder.created", "folder.moved"].includes(
       r.action,
@@ -138,6 +147,10 @@ function Information({
             <div>
               <dt>Space</dt>
               <dd>{rootName(d)}</dd>
+            </div>
+            <div>
+              <dt>Managed by</dt>
+              <dd dir="auto">{managedBy}</dd>
             </div>
             <div>
               <dt>Added by</dt>

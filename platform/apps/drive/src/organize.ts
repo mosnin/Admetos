@@ -169,7 +169,9 @@ export async function organize(d: Drive, p: Person, a: Organize): Promise<FilesR
           .bind(...own, a.id)
           .all<{ location: string }>(),
       ]);
+      const space = item.file?.space ?? item.folder?.space;
       return {
+        ...(!p.guest && space?.kind === "private" ? { privateManager: space.userId } : {}),
         writable: item.writable,
         description: details?.description ?? "",
         labels: Object.fromEntries(labels.results.map((r) => [r.label_id, r.value])),

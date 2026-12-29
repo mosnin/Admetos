@@ -76,6 +76,8 @@ export interface FilesProfile {
   labels: FilesLabel[];
 }
 export interface ItemMetadata {
+  /** Current manager of a private tree, independent of who created the item. Workspace members only. */
+  privateManager?: string;
   writable: boolean;
   description: string;
   labels: Record<string, string>;

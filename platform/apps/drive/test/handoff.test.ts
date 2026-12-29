@@ -44,6 +44,18 @@ async function setup() {
   return { ...w, d, manager, recipient, reader, folder, sub, first, input, file, preview, send, accept, pending };
 }
 describe("workspace handoff", () => {
+  it("reports the present manager for every visible descendant and hides that fact until access is granted", async () => {
+    const { d, manager, recipient, file, folder, send, accept } = await setup();
+    const who = (p: typeof manager, id: string) => command(d, p, { op: "metadata", id });
+    const pending = await send("viewer");
+    expect(await who(manager, file.id)).toMatchObject({ privateManager: ADA });
+    await expect(who(recipient, file.id)).rejects.toThrow();
+    await accept(pending);
+    for (const id of [file.id, folder.id]) {
+      expect(await who(manager, id)).toMatchObject({ privateManager: BOB, writable: false });
+      expect(await who(recipient, id)).toMatchObject({ privateManager: BOB, writable: true });
+    }
+  });
   it("moves a complete tree after explicit acceptance, preserves history and quota, cuts off old tickets and keeps a selected viewer link", async () => {
     const { d, manager, recipient, reader, file, sub, folder, preview, send, accept, pending, usageRow } = await setup();
     const share1 = await share(d, manager, file.id, {

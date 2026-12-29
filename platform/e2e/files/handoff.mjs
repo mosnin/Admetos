@@ -5,7 +5,8 @@ import { origin, as, upload } from "./local-client.mjs";
 const o = as("owner"),
   m = as("member"),
   name = "Handbook " + randomUUID().slice(0, 6);
-const root = await o.post("/folders", { name, space: "private" });
+const parent = await o.post("/folders", { name: name + " source", space: "private" });
+const root = await o.post("/folders", { name, space: "private", parent: parent.id });
 const child = await o.post("/folders", { name: "Editorial", parent: root.id });
 const initial = await upload("Feedback.txt", Buffer.from("One"), { folder: child.id });
 const file = await upload(initial.name, Buffer.from("Two"), { replace: initial.id, baseVersionId: initial.versionId, folder: child.id });
@@ -30,7 +31,7 @@ const snap = async (p, s) => {
 const btn = (p, name) => p.getByRole("button", { name, exact: true });
 const click = (p, name) => btn(p, name).click();
 try {
-  await owner.goto(origin + "/files?space=private");
+  await owner.goto(origin + "/files?space=private&folder=" + parent.id);
   await click(owner, "Actions for " + name);
   await owner.getByRole("menuitem", { name: "Hand over management" }).click();
   await owner.getByLabel("New manager").selectOption("usr_lena");
@@ -48,6 +49,16 @@ try {
   await member.getByRole("link", { name: "Open " + name }).click();
   await click(member, "Editorial");
   await btn(member, "Feedback.txt").waitFor();
+  const inspect = async (page, expected) => {
+    await click(page, "Actions for Feedback.txt");
+    await page.getByRole("menuitem", { name: "View details", exact: true }).click();
+    const panel = page.locator(".files-inspector");
+    await panel.getByText("Managed by", { exact: true }).waitFor();
+    assert.equal(await panel.locator("dt").filter({ hasText: "Managed by" }).locator("+ dd").textContent(), expected);
+    await snap(page, "handoff-inspect-" + expected);
+    await click(page, "Close details");
+  };
+  await inspect(member, "You");
   const fresh = await m.get("/files/" + file.id),
     prior = await o.get("/files/" + file.id);
   assert.equal(fresh.versions.length, 2);
@@ -55,7 +66,9 @@ try {
   assert.equal(prior.item.readOnly, true);
   assert.equal(prior.item.versionId, file.versionId);
   assert.equal((await o.get("/usage")).bytes, quota.bytes);
-  await owner.reload();
+  await owner.goto(origin + "/files?folder=" + child.id);
+  await inspect(owner, "Lena");
+  await owner.goto(origin + "/files?space=private&folder=" + parent.id);
   await owner.locator(".files-browser").waitFor();
   assert.equal(await btn(owner, name).count(), 0);
   await click(owner, "Files settings");
