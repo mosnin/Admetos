@@ -7,7 +7,8 @@ import { emptySheet, parseBook, type Book } from "../src/pages/files/workbook/mo
 import { docData, layout, type Deck } from "../src/pages/files/slides/model";
 import { changes, applyChanges, reconcile, StructuredEditor } from "../src/pages/files/coedit/structure";
 import { incomingDocument } from "../src/pages/files/coedit/document";
-import { OfficeChannel, type CoeditState } from "../src/pages/files/coedit/channel";
+import { COEDIT_MAX_EDIT } from "@admetos/contracts";
+import { MAX_EDIT_BYTES, OfficeChannel, type CoeditState } from "../src/pages/files/coedit/channel";
 
 const sheet = (...inputs: string[]): Book => ({
   version: 1,
@@ -19,6 +20,9 @@ const open = (tab: string) =>
   EditorState.create({ doc: paper.node("doc", null, [paragraph("abcdef")]), plugins: [collab({ clientID: tab })] });
 const add = (s: EditorState, value: string, pos: number) => s.apply(s.tr.insertText(value, pos));
 describe("native co-authoring", () => {
+  it("limits edits to the same byte count as the server", () => {
+    expect(MAX_EDIT_BYTES).toBe(COEDIT_MAX_EDIT);
+  });
   it("rebases text and acknowledges a prefix without losing more recent typing", () => {
     const a = add(open("a"), "first", 2),
       b = add(open("b"), "second", 5);

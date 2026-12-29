@@ -1,13 +1,9 @@
-import {
-  COEDIT_MAX_EDIT,
-  type CoeditBatch,
-  type Coeditor,
-  type CoeditPlace,
-  type CoeditKind,
-  type CoeditReplies,
-} from "@admetos/contracts";
+import type { CoeditBatch, Coeditor, CoeditPlace, CoeditKind, CoeditReplies } from "@admetos/contracts";
 import { ClientError, type AdmetosClient } from "../../../client/port";
 
+// Keep the schema package out of this chunk. The collaboration tests
+// check this byte limit against the Worker contract.
+export const MAX_EDIT_BYTES = 6 * 1024 * 1024;
 export const peerColor = (tab: string) =>
   ["#a74826", "#00736d", "#3057c9", "#8843b4", "#b72a72", "#176189"][parseInt(tab.slice(0, 4), 16) % 6]!;
 export type Difference = { label: string; mine: string; shared: string };
@@ -121,7 +117,7 @@ export class OfficeChannel {
     let proposal: Offer;
     try {
       proposal = this.retry ?? (this.conflict ? { pending: true } : this.editor.offer());
-      if (proposal.edit && encode.encode(proposal.edit).length > COEDIT_MAX_EDIT) return this.halt("full");
+      if (proposal.edit && encode.encode(proposal.edit).length > MAX_EDIT_BYTES) return this.halt("full");
     } catch {
       return this.halt("invalid");
     }
