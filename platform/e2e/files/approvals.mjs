@@ -40,7 +40,19 @@ try {
   const pending = (await state()).requests[0];
   assert.equal(pending.state, "pending");
   assert.equal(pending.reviewers[0].user, "usr_lena");
-  await reviewer.goto(origin + "/governance");
+  // Force the host panel to mount before the account request resolves.
+  const session = Promise.withResolvers();
+  await reviewer.route("**/api/session", async (route) => {
+    await session.promise;
+    await route.continue();
+  });
+  try {
+    await reviewer.goto(origin + "/governance", { waitUntil: "domcontentloaded" });
+    await reviewer.getByText("Held calls", { exact: true }).first().waitFor();
+    assert.equal(await reviewer.getByRole("region", { name: "File approvals" }).count(), 0);
+  } finally {
+    session.resolve();
+  }
   await reviewer.getByRole("region", { name: "File approvals" }).getByRole("link").filter({ hasText: label }).waitFor();
   await reviewer.goto(origin + "/files?view=inbox");
   const queue = reviewer.getByRole("region", { name: "File approvals" });

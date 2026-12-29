@@ -25,12 +25,16 @@ export function ApprovalQueue({ compact = false }: { compact?: boolean }) {
   const [tab, setTab] = useState<Tab>("mine");
   const [offset, go] = useState(0);
   const active = !!viewer && !viewer.workspace.personal;
-  const data = useResource("files:approval-queue:" + tab + ":" + offset, (c) =>
-    active ? c.files({ op: "approvalQueue", view: tab, offset }) : Promise.resolve({ items: [], next: undefined }),
+  // The Approvals page can mount before the shell has a viewer. Never
+  // reuse a placeholder or another account's queue when identity resolves.
+  const data = useResource(
+    active ? ["files:approval-queue", viewer.person.id, viewer.workspace.id, tab, offset].join(":") : "files:approval-queue:inactive",
+    (c) => active ? c.files({ op: "approvalQueue", view: tab, offset }) : Promise.resolve({ items: [], next: undefined }),
+    "fresh",
   );
   if (!active || !viewer) return null;
   const rows = data.error ? undefined : data.data?.items;
-  if (compact && !offset && !rows?.length) return null;
+  if (compact && !offset && !data.error && !rows?.length) return null;
   return (
     <section className="files-approval-queue" aria-label="File approvals">
       <div className="files-approval-bar">

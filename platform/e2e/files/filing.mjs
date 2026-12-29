@@ -56,7 +56,7 @@ async function organize() {
   await btn(name).waitFor();
   await click("List");
   const recent = async () => (await owner.get("?view=recent")).items.map((i) => i.id);
-  const before = await recent();
+  assert.equal((await recent()).includes(file.id), false);
   await entry(name).hover();
   await click("Inspect " + name);
   const sidebar = page.locator(".files-inspector");
@@ -66,7 +66,8 @@ async function organize() {
     async () => (await owner.get("?view=search&q=" + encodeURIComponent(phrase))).items.some((i) => i.id === file.id),
     "Description wasn't searchable",
   );
-  assert.deepEqual(await recent(), before);
+  // Other tabs can open unrelated files during this check.
+  assert.equal((await recent()).includes(file.id), false);
   await snap("inspect");
   await click("Add to collection", sidebar);
   await dialog.locator("select").first().selectOption("");
