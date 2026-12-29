@@ -1,6 +1,6 @@
 # Global MCP Worker
 
-A workspace connects once at `https://mcp.admetos.org/<slug>`. The default address lists eleven tools for search, schema inspection, execution, context, approvals and undo. `/<slug>/all` adds eligible named tools in pages of up to 100. Both endpoints authorize against the same workspace and apply the same policy. An app needs a reviewed installation, an allowed route, a live grant and a valid listing before it can participate.
+A workspace connects once at `https://mcp.admetos.org/<slug>`. The default address lists twelve tools for search, schema inspection, execution, context, approvals and undo. `/<slug>/all` adds eligible named tools in pages of up to 100. Both endpoints authorize against the same workspace and apply the same policy. An app needs a reviewed installation, an allowed route, a live grant and a valid listing before it can participate.
 
 Start with the [system overview and decision map](../../docs/mcp.md), [wire contract](../../docs/specs/mcp-gateway.md) and [operator runbook](../../docs/runbooks/mcp.md). To connect an agent, use the [client packages](../../integrations/mcp/README.md). To build a product, follow the [onboarding guide](../../docs/specs/mcp-product-guide.md).
 

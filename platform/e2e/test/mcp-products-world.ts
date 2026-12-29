@@ -229,5 +229,5 @@ export async function world(benchmark = false, privateSubjects = false) {
     return { state, renewed, raw };
   }
   const publicIssuer: typeof fetch = async (input, init) => env.app.request(new Request(input, init));
-  return { gateway, fresh, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

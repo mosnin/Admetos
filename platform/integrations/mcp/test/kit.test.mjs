@@ -110,6 +110,7 @@ test("the xAI API adapter never silently enables all tools", async (t) => {
   assert.throws(() => admetosTool(["*"]));
   assert.deepEqual(admetosTool(["admetos_read"]).allowed_tools, ["admetos_read"]);
   assert.deepEqual(admetosTool(["admetos_read_group"]).allowed_tools, ["admetos_read_group"]);
+  assert.deepEqual(admetosTool(["admetos_change"]).allowed_tools, ["admetos_change"]);
   assert.deepEqual(admetosTool(["admetos_call", "admetos_call"]).allowed_tools, ["admetos_call"]);
 });
 

@@ -7,10 +7,11 @@ import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, typ
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
-  mcpPermit, mcpListRequest,
+  mcpPermit, mcpListRequest, mcpChangeListRequest,
   McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
   isMcpRead, admitsTool, currentMcpProduct, type McpBrowseApp,
   MCP_COMMAND_STATUS,
+  MCP_CHANGE_TTL_MS, MCP_CHANGE_VERSION, MCP_CHANGE_RESPONSE_META, mcpChangeResponseId, MCP_DEFINITION_META, McpChangeCheck, McpChangePreview, McpChangeRequest, mcpChangeDeadline,
   McpCommandEvidence,
   mcpOperationFromReference,
   mcpOperationReference,
@@ -101,6 +102,10 @@ import {
 import { TokenRequestError, issuerKeys, verifyAgentToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryGatewayLimiter } from "./rate-counter.js";
+import {
+  changeCondition, changePrincipal, changeReview, changeTool, conditionCurrent, controlConflict,
+  eligibleChange, hasChangeControls, previewField, suppliesKey, type ChangeReview,
+} from "./change.js";
 import { groupCharge, groupDelivery, groupMemberResult, groupTool } from "./read-group.js";
 import { tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
@@ -137,7 +142,7 @@ import { FITNESS_LIST_DEFAULT, FITNESS_LIST_MAX, fitnessRow, type FitnessEntryVi
  * Accounts (its issuer) and nowhere else; each app gets a token exchanged for
  * its own audience, and the event bus a read-only graph token.
  *
- * Two modes, one token. At `/<slug>` a client sees eleven tools that work with
+ * Two modes, one token. At `/<slug>` a client sees twelve tools that work with
  * every product: find a tool by intent, describe it, call it, and open or
  * follow any record by URN. Hundreds of federated tools in one list is more
  * than any model chooses well from. At `/<slug>/all` a client sees every
@@ -366,6 +371,7 @@ const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
 // outside policy, client metadata, trace fields and catalog serialization.
 const fixedInputs = new WeakMap<Caller, McpFixedReadInputs>();
 const consentGrants = new WeakMap<Caller, string>();
+const proofKeys = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
 
 /** Verify a gateway token: a person's (role owner, admin or member) or an agent's, with `MCP_AUDIENCE`. */
@@ -404,6 +410,8 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
         throw new Error("Expected a public OAuth client");
       }
       await verifyPresentation(payload, token, presentation);
+      if (!record(payload.cnf) || typeof payload.cnf.jkt !== "string") throw Error("Expected the verified DPoP key");
+      proofKeys.set(caller, payload.cnf.jkt);
       proved.add(caller);
     }
     if (connection.client === MCP_ACCESS_KEY_CLIENT && connection.keyId) redeemedKeys.set(caller, payload);
@@ -611,7 +619,14 @@ export function createGateway(deps: GatewayDeps) {
     return tokenDigest(app.protocolVersion ? canonicalJson([app.mcp, app.protocolVersion]) : app.mcp);
   }
 
-  function connectionId(caller: Caller) {
+  function principalForChange(caller: Caller) {
+    return changePrincipal(caller, consentGrants.get(caller), proofKeys.get(caller));
+  }
+
+  function connectionId(caller: Caller, review?: ChangeReview) {
+    // Earlier gateways compare only the ordinary key and delegation.
+    // They must fail closed on a reviewed hold during rolling upgrades.
+    if (review) return tokenDigest(canonicalJson(["admetos.held-change/v1", deps.issuer, origin, principalForChange(caller), review]));
     return tokenDigest(canonicalJson([caller.connection ?? null, caller.delegation ?? []]));
   }
 
@@ -767,28 +782,30 @@ export function createGateway(deps: GatewayDeps) {
   /** Coalesce only within a verified discovery partition. Reapply Accounts' current
    * allowlist to every result, including hits and concurrent waiters. */
   async function appTools(token: string, app: CatalogApp, options: {
-    signal?: AbortSignal; wave?: DiscoveryIssuer; counts?: ListingCounts; confirm?: boolean;
+    signal?: AbortSignal; wave?: DiscoveryIssuer; counts?: ListingCounts; confirm?: boolean; changeName?: string;
   } = {}): Promise<Tool[]> {
     const { signal = AbortSignal.timeout(t.list), wave, counts, confirm = false } = options;
     signal.throwIfAborted();
     // A conditional invocation checks a new listing and cannot join
     // ordinary discovery. Overlapping identical confirmations may join.
-    const key = confirm ? "confirm:" + listingKey(app) : listingKey(app);
+    const { changeName } = options;
+    const key = changeName ? JSON.stringify(["change", listingKey(app), changeName])
+      : confirm ? "confirm:" + listingKey(app) : listingKey(app);
     const selection = app[ONLY_READS];
-    const retain = !confirm && (!selection || !deps.routes?.hasProvider?.(app.id));
+    const retain = !changeName && !confirm && (!selection || !deps.routes?.hasProvider?.(app.id));
     // A prior complete static listing can satisfy a subset. Never start
     // a broader exchange on a miss or read a subset as a full catalog.
     const full = retain && selection ? lists.lookup(app[CACHE_KEY]!, counts) : undefined;
     const tools = full ?? await withDeadline(lists.load(key, charge => withDeadline((async () => {
       const verify = deps.routes?.checkDefinition?.(app.id, app.mcp);
-      const opened = await downstreamSession(token, app, signal, false, undefined, wave);
+      const opened = await downstreamSession(token, app, signal, false, undefined, wave, changeName);
       try {
-        return await loadListing(opened.session, app, opened, token, signal, charge, verify);
+        return await loadListing(opened.session, app, opened, token, signal, charge, verify, changeName);
       } catch (err) {
         forgetSession(app);
         if (!(opened.reused && err instanceof DownstreamError && (err.status === 404 || err.status === 401))) throw err;
-        const fresh = await downstreamSession(token, app, signal, true);
-        return loadListing(fresh.session, app, fresh, token, signal, charge, verify);
+        const fresh = await downstreamSession(token, app, signal, true, undefined, undefined, changeName);
+        return loadListing(fresh.session, app, fresh, token, signal, charge, verify, changeName);
       }
     })(), signal), counts, retain), signal);
     if (!app.restricted) return tools;
@@ -822,7 +839,7 @@ export function createGateway(deps: GatewayDeps) {
     return deps.enterprise || app.restricted || app.tools?.some(t => t.access);
   }
 
-  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false, call?: { params: { name: string }; receipt?: string; fixedInput?: McpFixedReadProof }, wave?: DiscoveryIssuer): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
+  async function downstreamSession(token: string, app: CatalogApp, signal: AbortSignal, fresh = false, call?: { params: { name: string }; receipt?: string; fixedInput?: McpFixedReadProof; definition?: string }, wave?: DiscoveryIssuer, changeName?: string): Promise<{ session: DownstreamSession; scope: string; reused: boolean; secret: string }> {
     // Only discovery may reuse a permit. The response to a call is never
     // a discovery session, and a permit for one action is never lent to another.
     const bound = needsPermit(app);
@@ -837,7 +854,8 @@ export function createGateway(deps: GatewayDeps) {
     const downstream = wave && bound && !call && !fresh
       ? await wave(app)
       : await deps.accounts.exchange(token, app.id, signal, !bound ? undefined
-        : call ? await mcpPermit(app, call) : await mcpListRequest(app, app[ONLY_READS]), app);
+        : call ? await mcpPermit(app, call) : changeName ? await mcpChangeListRequest(app, changeName)
+        : await mcpListRequest(app, app[ONLY_READS]), app);
     const session = await openScrubbed(app, downstream.access_token, token, signal);
     if (key) {
       const lifetime = typeof downstream.expires_in === "number" && downstream.expires_in > 0 ? downstream.expires_in * 1000 - SESSION_EXPIRY_MARGIN_MS : sessionCacheMs;
@@ -970,7 +988,7 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function callTool(caller: Caller, token: string, params: Record<string, unknown>, intent: "read" | "any" = "any",
-      ifReadMatches?: string): Promise<CallOutcome> {
+      ifReadMatches?: string, change?: McpChangeRequest): Promise<CallOutcome> {
     const name = typeof params.name === "string" ? params.name : "";
     const split = deps.enterprise ? resolveMcpName(name) : splitFederatedToolName(name);
     const unknown = { error: { code: -32602, message: `Unknown tool: ${name}` } };
@@ -981,6 +999,7 @@ export function createGateway(deps: GatewayDeps) {
     const app = (resolved?.apps ?? await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
     if (!app || !accessible(app, split.tool)) return unknown;
     const approved = declaration(app, split.tool);
+    if (change && (!eligibleChange(caller, app, approved) || fixedInputs.has(caller))) return unknown;
     // Only installed, current, explicitly scoped reads can pass this route.
     // Accounts later rechecks the live authority before signing the call.
     if (intent === "read" && (!deps.enterprise || app.protocolVersion !== MCP_STATELESS_VERSION ||
@@ -992,7 +1011,7 @@ export function createGateway(deps: GatewayDeps) {
     let tools: Tool[];
     try {
       tools = await appTools(token, intent === "read" ? readListing(app, split.tool) : app,
-        { confirm: ifReadMatches !== undefined, wave: resolved?.listing });
+        { confirm: ifReadMatches !== undefined, wave: resolved?.listing, changeName: change && split.tool });
     } catch (err) {
       log({ event: "mcp.app_unavailable", org: caller.org.id, app: app.id, op: "tools/list", reason: reason(err) });
       return unavailable(app, true);
@@ -1033,7 +1052,7 @@ export function createGateway(deps: GatewayDeps) {
     // A gateway client can own the idempotency key without asking the model
     // to invent a second key. Supply the native key before policy and hashing.
     if (deps.enterprise && write && typeof idem === "string" && args.idempotencyKey === undefined &&
-        record(listed.inputSchema) && record(listed.inputSchema.properties) && Object.hasOwn(listed.inputSchema.properties, "idempotencyKey")) {
+        suppliesKey(listed)) {
       args.idempotencyKey = idem;
     }
     if (deps.enterprise && !argumentNamesMatch(listed.inputSchema, args)) {
@@ -1043,12 +1062,28 @@ export function createGateway(deps: GatewayDeps) {
         !await approvedInput(caller, app, split.tool, args))) {
       return { error: { code: -32602, message: "This key requires the reviewed read arguments. Nothing was run." } };
     }
-    const problem = await markInput(caller, meta[UNTRUSTED_INPUT_META]);
+    let review: ChangeReview | undefined;
+    if (change) {
+      review = approved && await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, listed, tools, change.idempotencyKey);
+      if (!review || (await changeCondition(review, change, mcpChangeDeadline(change.ifChangeMatches))).ifChangeMatches !== change.ifChangeMatches ||
+          !await unsubmitted(caller, app, split.tool, change.idempotencyKey) || !conditionCurrent(change.ifChangeMatches, now())) {
+        return { error: { code: -32602, message: "The change review, time window or operation state could not be confirmed. Stop and check the original intent." } };
+      }
+    }
+    // Reusing untrusted fields is a new observation. A timestamp supplied
+    // by the client cannot age this action out of the workspace window.
+    if (review && change?.untrustedInput) {
+      const { app, tool } = change.untrustedInput;
+      review.source = { app, tool };
+    }
+    const problem = review?.source ? await markInput(caller, { ...review.source, since: new Date(now()).toISOString() })
+      : await markInput(caller, meta[UNTRUSTED_INPUT_META]);
     if (problem) return problem;
     // Nothing is forwarded until the decision point allows it (ADR 0025).
     const served = new Set(tools.map((tool) => tool.name));
-    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem, intent);
-    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name));
+    const gate = await checkPolicy(caller, app, split.tool, args, (name) => served.has(name), mandate, undefined, idem, intent, review);
+    if ("allowed" in gate) return forward(token, caller, app, split.tool, args, gate.allowed, idem, (name) => served.has(name), false,
+      review ? { [MCP_DEFINITION_META]: review.definition } : {});
     return gate;
   }
 
@@ -1175,6 +1210,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh, {
       params, receipt: headers?.[RECEIPT_ID_HEADER], ...(fixedInput ? { fixedInput } : {}),
+      ...(typeof meta[MCP_DEFINITION_META] === "string" ? { definition: meta[MCP_DEFINITION_META] } : {}),
     });
     let opened: Awaited<ReturnType<typeof open>>;
     try {
@@ -1509,6 +1545,7 @@ export function createGateway(deps: GatewayDeps) {
     compensates?: PolicyContext["compensates"],
     idempotencyKey?: string,
     intent: "read" | "any" = "any",
+    review?: ChangeReview,
   ): Promise<CallOutcome | { allowed: { id: string } }> {
     const agentId = caller.kind === "agent" ? agentIdFromSubject(caller.sub) : null;
     const base = { org: caller.org.id, app: app.id, tool, principal: caller.kind, ...(agentId ? { agent: agentId } : {}) };
@@ -1575,7 +1612,7 @@ export function createGateway(deps: GatewayDeps) {
       return { error: { code: POLICY_DENIED, message: "This read needs approval. No approval was opened and nothing was run." } };
     }
     // Needs approval: hold the exact call behind a handle while Govern collects the approvals (ADR 0026).
-    const held = await hold(caller, app, tool, args, request, decision, idempotencyKey);
+    const held = await hold(caller, app, tool, args, request, decision, idempotencyKey, review);
     // People are asked only when the approval was opened; a call that could not be held asks nobody.
     if (metered) deps.meters!.decided(metered, "require_approval", "approval" in held && held.approval ? askedOfPeople(decision) : 0);
     deps.decisions?.decided({ ...logged, ...("approval" in held && held.approval ? { held: { handle: held.approval.id, expiresAt: held.approval.expiresAt } } : {}) });
@@ -1610,6 +1647,7 @@ export function createGateway(deps: GatewayDeps) {
     request: PolicyRequest,
     decision: PolicyDecision,
     idempotencyKey?: string,
+    review?: ChangeReview,
   ): Promise<{ approval?: NonNullable<PendingApproval["approval"]>; why?: string } | { refused: CallOutcome }> {
     if (!deps.waitpoints || !deps.approvals) return { why: "approvals are not available on this connection" };
     const canonical = canonicalJson(args);
@@ -1623,7 +1661,8 @@ export function createGateway(deps: GatewayDeps) {
       orgId: caller.org.id,
       principal: { kind: caller.kind, sub: caller.sub, id: agentId ?? caller.sub },
       authority: {
-        connection: await connectionId(caller),
+        connection: await connectionId(caller, review),
+        ...(review ? { review } : {}),
         destination: await destinationDigest(app),
         declaration: await tokenDigest(canonicalJson(declaration(app, tool) ?? null)),
         scopes: [...app.scopes],
@@ -1693,7 +1732,8 @@ export function createGateway(deps: GatewayDeps) {
     // Someone else's handle reads exactly like one that does not exist.
     const missing = () => fail(`No held call is named ${handle}.`);
     if (!held || held.orgId !== caller.org.id || held.principal.sub !== caller.sub || held.principal.kind !== caller.kind ||
-        !held.authority || held.authority.connection !== await connectionId(caller)) return missing();
+        !held.authority || held.authority.connection !== await connectionId(caller, held.authority.review)) return missing();
+    const review = held.authority.review;
     // Check live authority even for a completed call, a status GET or an
     // already approved handle. A narrower connection cannot consume it.
     const [app] = await catalog(caller, token, held.app);
@@ -1749,8 +1789,21 @@ export function createGateway(deps: GatewayDeps) {
     const stored = JSON.parse(held.arguments) as Record<string, unknown>;
     if ((await argumentsHash(stored)) !== held.argumentsHash) return heldView(run, await end(held, "mismatch"));
     if (changed) return heldView(run, await refuse(held, "policy_changed"));
-    const served = await appTools(token, app).then((tools) => new Set(tools.map((tool) => tool.name)), () => undefined);
-    if (!served) return heldView(run, held, "approved", "The product catalog is unavailable. Nothing was run. Try again shortly.", state);
+    const tools = await appTools(token, app, { changeName: review && held.tool }).catch(() => undefined);
+    if (!tools) return heldView(run, held, "approved", "The product catalog is unavailable. Nothing was run. Check its status before proceeding.", state);
+    if (review) {
+      const approved = declaration(app, held.tool);
+      const current = tools.find(t => t.name === held.tool);
+      const key = held.idempotencyKey;
+      const observed = current && key && eligibleChange(caller, app, approved) &&
+        await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, current, tools, key);
+      if (!observed || fixedInputs.has(caller) || undoCheck || observed.pin !== review.pin || observed.definition !== review.definition ||
+          !await unsubmitted(caller, app, held.tool, key!)) return heldView(run, await refuse(held, "policy_changed"));
+      if (review.source && await markInput(caller, { ...review.source, since: new Date(now()).toISOString() })) {
+        return fail("The input source could not be recorded. Check approval status before proceeding.");
+      }
+    }
+    const served = new Set(tools.map(t => t.name));
     if (!served.has(held.tool)) return missing();
     let request: PolicyRequest;
     try {
@@ -1791,12 +1844,13 @@ export function createGateway(deps: GatewayDeps) {
     let session: Awaited<ReturnType<typeof openSession>>;
     let downstreamSecret: string;
     const idem = undoCheck?.id ?? held.idempotencyKey;
-    const meta = { ...(idem ? { [IDEMPOTENCY_META]: idem } : {}), ...(undoCheck?.etag ? { [IF_MATCH_META]: undoCheck.etag } : {}) };
+    const meta = { ...(idem ? { [IDEMPOTENCY_META]: idem } : {}), ...(undoCheck?.etag ? { [IF_MATCH_META]: undoCheck.etag } : {}),
+      ...(review ? { [MCP_DEFINITION_META]: review.definition } : {}) };
     const payload = { name: held.tool, arguments: stored, ...(Object.keys(meta).length ? { _meta: meta } : {}) };
     const params = app.protocolVersion ? statelessParams(payload) : payload;
     const headers = receiptHeaders(receipt);
     try {
-      const call = { params, receipt: headers?.[RECEIPT_ID_HEADER] };
+      const call = { params, receipt: headers?.[RECEIPT_ID_HEADER], ...(review ? { definition: review.definition } : {}) };
       const permit = needsPermit(app) ? await mcpPermit(app, call) : undefined;
       const downstream = await deps.accounts.exchange(token, app.id, signal, permit, app);
       downstreamSecret = downstream.access_token;
@@ -2156,7 +2210,7 @@ export function createGateway(deps: GatewayDeps) {
     return { ...(isError ? { isError: true } : {}), content: [{ type: "text", text }], structuredContent: data };
   }
 
-  // ---- the eleven tools every connection gets --------------------------------
+  // ---- the twelve tools every connection gets --------------------------------
 
   const openUrl = (urn: string) => `${issuer}/l/${urn}`;
 
@@ -2413,6 +2467,48 @@ export function createGateway(deps: GatewayDeps) {
     return { state: gateway.state, retentionDays: OPERATION_DAYS, ...comparison };
   }
 
+  async function unsubmitted(caller: Caller, app: CatalogApp, tool: string, key: string) {
+    try { return await deps.operations?.status(await operationFor(caller, app, tool, key)) === "absent"; }
+    catch { return false; }
+  }
+
+  function reviewsAvailable(caller: Caller, meta: Record<string, unknown>) {
+    return deps.enterprise && !!deps.operations && !!deps.routes?.checkDefinition &&
+      !fixedInputs.has(caller) && !controlConflict(meta);
+  }
+
+  async function previewChange(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>) {
+    const preview = McpChangePreview.safeParse(args);
+    if (!preview.success || !reviewsAvailable(caller, meta)) {
+      return fail("Supply one canonical change with one new operation key and either explicit fields or one private commitment.");
+    }
+    const request = preview.data;
+    const { name, idempotencyKey: key, previewChange: proposal } = request;
+    const split = splitFederatedToolName(name)!;
+    const app = (await catalog(caller, token, split.appId)).find(a => a.id === split.appId);
+    const approved = app && declaration(app, split.tool);
+    if (!app || !eligibleChange(caller, app, approved)) return fail("This connection does not offer that change.");
+    const tools = await appTools(token, app, { changeName: split.tool }).catch(() => undefined);
+    const tool = tools?.find(t => t.name === split.tool);
+    const review = tools && tool && await changeReview(deps.issuer, origin, principalForChange(caller), app, approved, tool, tools, key);
+    if (!tool || !review) return fail("The live definition could not be confirmed. Stop and check the product.");
+    const suppliesProductKey = suppliesKey(tool);
+    if ("arguments" in proposal && !argumentNamesMatch(tool.inputSchema,
+        suppliesProductKey ? { ...proposal.arguments, idempotencyKey: key } : proposal.arguments)) {
+      return fail("Check required and unknown fields against the product schema. Omit any product operation key.");
+    }
+    if (!await unsubmitted(caller, app, split.tool, key)) return fail("A new operation could not be confirmed. Investigate the original intent and key.");
+    const check = {
+      changeCheck: MCP_CHANGE_VERSION, name, app: app.id, mode: "arguments" in proposal ? "inline" : "private",
+      ...await changeCondition(review, request, now() + MCP_CHANGE_TTL_MS),
+      operation: { state: "absent", retentionDays: OPERATION_DAYS }, effect: approved.effect,
+      irreversible: approved.effect !== "write" || !!approved.irreversible, compensation: review.compensation,
+      environment: approved.environment, target: approved.target, suppliesProductKey, description: tool.description,
+      details: { inputSchema: tool.inputSchema, outputSchema: tool.outputSchema, ...toolRequirements(approved, true) },
+    };
+    return McpChangeCheck.safeParse(check).success ? ok(check) : fail("This tool cannot be reviewed.");
+  }
+
   async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
     const core = CORE_TOOLS.find((c) => c.name === name);
@@ -2480,6 +2576,9 @@ export function createGateway(deps: GatewayDeps) {
       return fail("Supply one product read without operation keys, mandates or other core tools.");
     }
     if (name === "admetos_call") return fail("admetos_call cannot call itself.");
+    if (name === "admetos_change" || hasChangeControls(args) || hasChangeControls(inner)) {
+      return fail("Request the preview directly with admetos_describe and submit only with admetos_change.");
+    }
     if (name === "admetos_read_group") return fail("Submit a guarded group directly to admetos_read_group.");
     if (CORE_NAMES.has(name)) return core(caller, token, name, inner, meta, id);
     // Accept the portable explicit arguments and native MCP metadata.
@@ -2490,7 +2589,23 @@ export function createGateway(deps: GatewayDeps) {
       if (meta[key] !== undefined && value !== undefined) return fail(`Supply ${key} only once.`);
       if (value !== undefined || meta[key] !== undefined) forwarded[key] = value === undefined ? meta[key] : value;
     }
-    const { result, error } = await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent, condition);
+    return outcomeFor(name, await callTool(caller, token, { name, arguments: inner, _meta: forwarded }, intent, condition));
+  }
+
+  async function submitChange(caller: Caller, token: string, args: Record<string, unknown>, meta: Record<string, unknown>) {
+    const parsed = McpChangeRequest.safeParse(args);
+    if (!parsed.success || !reviewsAvailable(caller, meta) || !conditionCurrent(parsed.data.ifChangeMatches, now())) {
+      return fail("A current, exact change review is required. Stop and check the original intent and operation key.");
+    }
+    const change = parsed.data;
+    const { name, arguments: fields, idempotencyKey, mandate, untrustedInput } = change;
+    const forwarded = { [IDEMPOTENCY_META]: idempotencyKey, [MANDATE_META]: mandate, [UNTRUSTED_INPUT_META]: untrustedInput };
+    const responseId = await mcpChangeResponseId(change);
+    const result = outcomeFor(name, await callTool(caller, token, { name, arguments: fields, _meta: forwarded }, "any", undefined, change));
+    return { ...result, _meta: { ...result._meta, [MCP_CHANGE_RESPONSE_META]: responseId } };
+  }
+
+  function outcomeFor(name: string, { result, error }: CallOutcome) {
     if (!error) return result as ToolResult;
     const message = error.code === -32602 && error.message.startsWith("Unknown tool") ? `No tool is named ${name}. Find one with admetos_search.` : error.message;
     const label = labelIn(error.data);
@@ -2650,7 +2765,9 @@ export function createGateway(deps: GatewayDeps) {
       case "admetos_search":
         return search(caller, token, args, meta[MCP_SEARCH_WINDOWS_META] === 1, id);
       case "admetos_describe":
-        return describe(caller, token, args);
+        return args.previewChange === undefined ? describe(caller, token, args) : previewChange(caller, token, args, meta);
+      case "admetos_change":
+        return submitChange(caller, token, args, meta);
       case "admetos_read":
         return call(caller, token, args, meta, "read", id);
       case "admetos_read_group":
@@ -2722,6 +2839,10 @@ export function createGateway(deps: GatewayDeps) {
       }
       case "tools/call": {
         const name = typeof params.name === "string" ? params.name : "";
+        if (hasChangeControls(params) || hasChangeControls(params._meta) ||
+            (name !== "admetos_change" && name !== "admetos_describe" && hasChangeControls(params.arguments))) {
+          return reply({ result: fail("Use reviewed change fields only in their declared tool arguments. Nothing was run.") });
+        }
         if (CORE_NAMES.has(name)) {
           if (params.arguments !== undefined && !record(params.arguments)) return reply({ error: { code: -32602, message: "Expected object arguments" } });
           const args = record(params.arguments) ? params.arguments : {};
@@ -2983,6 +3104,7 @@ export const CORE_TOOLS = [
       properties: {
         name: { type: "string", description: "The tool's name, <app>_<tool>." },
         idempotencyKey: { type: "string", pattern: IDEMPOTENCY_KEY.source, description: "For a write, also look up this intent without running it. An absent record is not evidence that a previous attempt was safe." },
+        previewChange: previewField,
         checkProduct: { type: "boolean", description: "With the original key, also compare the product command record. Never retries, releases a key or confirms provider delivery." },
       },
       required: ["name"],
@@ -3008,10 +3130,11 @@ export const CORE_TOOLS = [
     annotations: { title: "Read from a product", readOnlyHint: true, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   },
   groupTool,
+  changeTool,
   {
     name: "admetos_call",
     title: "Run a tool",
-    description: "Run any tool found with admetos_search, in the product that owns it, as you. Returns that tool's own result.",
+    description: "Call a product tool directly when expressly authorized to use the compatibility path. For a reviewed change use admetos_change. Never bypass a failed review.",
     inputSchema: {
       type: "object",
       properties: {

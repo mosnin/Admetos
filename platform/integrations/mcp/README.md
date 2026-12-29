@@ -74,7 +74,7 @@ For stdio or xAI, keep **Choose tools after creation** when creating the key. Sa
 
 For a read-only installation, first narrow the actual grant in Accounts. In a host with a positive filter, offer only `admetos_search`, `admetos_describe` and `admetos_read`. If the last is missing, verify the release with the service owner. Enable [`admetos_read_group`](../../docs/specs/mcp-gateway.md#run-a-guarded-read-group) separately for a host that understands partial results and per-read source labels. Never switch a refused read to the action interface.
 
-Choose `core` for eleven tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
+Choose `core` for twelve tools and progressive discovery. Choose `all` for a host that needs individual product names in its tool picker. Both use the same permissions. A product-specific connection still needs a restriction in [Accounts](../../docs/specs/mcp-permissions.md). Never send prospectively broad OAuth grants or a secret inside a plugin to preconfigure access.
 
 The generated `README.md` contains [installation instructions](INSTALL.md) with resolved workspace addresses. `inventory.json` records the endpoint, issuer, protected-resource metadata URL, version and files. Each ZIP starts at the plugin root, including hidden manifest paths. Archive creation checks for changes, added files, symlinks and missing contents. SHA-256 detects drift against a trusted digest. Sign and distribute release hashes using your organization's existing release channel. Tenant names and intended hosts can themselves be sensitive.
 
@@ -86,7 +86,7 @@ A checksum inside a download cannot tell you who built it. Obtain a trusted copy
 - At the command line, run the [verifier](verify.py) from `platform/integrations/mcp` in the trusted checkout. It uses Python 3.11+ and Node.js 22+ with no dependency install or network. Supply all settings explicitly. This example checks the fixture created above.
 
 ```sh
-python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.4.0.zip \
+python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.5.0.zip \
   --client chatgpt --workspace sandbox --surface core \
   --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
 ```
@@ -122,7 +122,7 @@ The bridge accepts one JSON-RPC message per line, up to 1 MiB, and at most eight
 
 ## Skills
 
-Maintain one source under `skills/`. Every plugin carries the same six shared directories by default. On a host with [Skills over MCP](../../docs/specs/mcp-gateway.md#skills-over-mcp), select the remote `admetos-setup` skill from the trusted workspace server and approve the current file when asked. For example, on [supported Claude Code installations](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers), a server named `admetos` can offer `/admetos:admetos-setup`. Connector names and organization policies can change what appears. The plugin and server copies can both appear, so choose one source. On hosts with [MCP resources and prompts](../../docs/specs/mcp-gateway.md#agent-guides-and-prompts), open a skill as a Markdown resource, or select `admetos-inventory`, `admetos-plan` or `admetos-reconcile`. Prompt retrieval returns text only. Check any tool request separately.
+Maintain one source under `skills/`. Every plugin carries the same seven shared directories by default. On a host with [Skills over MCP](../../docs/specs/mcp-gateway.md#skills-over-mcp), select the remote `admetos-setup` skill from the trusted workspace server and approve the current file when asked. For example, on [supported Claude Code installations](https://code.claude.com/docs/en/mcp#use-skills-from-mcp-servers), a server named `admetos` can offer `/admetos:admetos-setup`. Connector names and organization policies can change what appears. The plugin and server copies can both appear, so choose one source. On hosts with [MCP resources and prompts](../../docs/specs/mcp-gateway.md#agent-guides-and-prompts), open a skill as a Markdown resource, or select `admetos-inventory`, `admetos-plan` or `admetos-reconcile`. Prompt retrieval returns text only. Check any tool request separately.
 
 After a shared skill edit run `pnpm mcp:guides` in `platform` to update the Worker’s copy. For product guides, [review the release record](../../docs/specs/mcp-product-guide.md#reproduce-and-publish-instructions) first. Run `pnpm mcp:clients:test` to verify the Worker resources match the plugin files.
 
@@ -132,6 +132,7 @@ After a shared skill edit run `pnpm mcp:guides` in `platform` to update the Work
 | [admetos-discover](skills/admetos-discover/SKILL.md) | Find and describe a live tool, follow cursors and interpret omissions. |
 | [admetos-context](skills/admetos-context/SKILL.md) | Read the shared graph and preserve sources. |
 | [admetos-operate](skills/admetos-operate/SKILL.md) | Separate reads and effects, bound cost, keep an intent key and verify results. |
+| [admetos-change](skills/admetos-change/SKILL.md) | Review an action, preserve the condition, obtain permission, then submit once or stop. |
 | [admetos-workflows](skills/admetos-workflows/SKILL.md) | Compare evidence, file discussions, project updates, inboxes, payment state and research. |
 | [admetos-recover](skills/admetos-recover/SKILL.md) | Follow approval status, resume explicitly, reconcile uncertainty and request compensation. |
 
@@ -166,7 +167,7 @@ From `platform/integrations/mcp` use a fresh output directory and independently 
 node build.mjs --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --product drive --product collab --out /tmp/drive-collab
 python3 -B pack.py /tmp/drive-collab /tmp/drive-collab-zips --kit
-python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.4.0.zip \
+python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.5.0.zip \
   --client chatgpt --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --surface core --product collab --product drive
 ```
@@ -175,7 +176,7 @@ The complete kit's `http/guides.json` supplies a server address and one manifest
 
 ### Install skills separately
 
-For a skills-aware host with a direct MCP server entry, choose a trusted local skills directory. Run from `platform`. Each directory contains a single `SKILL.md`. The public plugins carry the six shared skills and any selected product guides. The two engineering skills belong with maintainers.
+For a skills-aware host with a direct MCP server entry, choose a trusted local skills directory. Run from `platform`. Each directory contains a single `SKILL.md`. The public plugins carry the seven shared skills and any selected product guides. The two engineering skills belong with maintainers.
 
 ```sh
 pnpm mcp:skills --set agents --out /path/to/host/skills

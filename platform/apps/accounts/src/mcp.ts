@@ -41,7 +41,7 @@ import {
   McpExchangePermit,
   mcpExchangeTools,
   mcpIssuedPermit,
-  mcpListRequest,
+  mcpListRequest, mcpChangeListRequest,
   mcpAuthority,
   mcpListCatalog,
   MemberRole,
@@ -316,7 +316,8 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
     throw new Refused("invalid_request", "invalid MCP binding");
   }
   const tool = request.purpose === "list" ? undefined : request.tool;
-  const expected = "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool);
+  const expected = "onlyChange" in request ? await mcpChangeListRequest(entry, request.onlyChange)
+    : "onlyReads" in request ? await mcpListRequest(entry, request.onlyReads) : await mcpAuthority(entry, tool);
   if (request.authority !== expected.authority || request.destination !== expected.destination) {
     throw new Refused("invalid_target", "MCP authority changed, rediscover the tool");
   }

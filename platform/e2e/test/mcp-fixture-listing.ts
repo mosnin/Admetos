@@ -4,7 +4,7 @@ import candor from "../../apps/candor/admetos-app.json";
 import drive from "../../apps/drive/admetos.app.json";
 
 const core = [
-  "admetos_search", "admetos_describe", "admetos_read", "admetos_read_group", "admetos_call", "admetos_object",
+  "admetos_search", "admetos_describe", "admetos_read", "admetos_read_group", "admetos_change", "admetos_call", "admetos_object",
   "admetos_related", "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo",
 ];
 const list = "connections_linear_list_linear_issues";
@@ -14,9 +14,9 @@ const create = "connections_linear_create_linear_issue";
 // only the list schema. The HTTP harness also supplies the create schema.
 // These expectations apply to these fixtures, never to an arbitrary tenant.
 const cases = {
-  workerOwner: { audience: "owner", linear: [], total: 66 },
-  workerAgent: { audience: "agent", linear: [list], total: 59 },
-  handlerAgent: { audience: "agent", linear: [list, create], total: 60 },
+  workerOwner: { audience: "owner", linear: [], total: 67 },
+  workerAgent: { audience: "agent", linear: [list], total: 60 },
+  handlerAgent: { audience: "agent", linear: [list, create], total: 61 },
 } as const;
 
 /** A partial listing cannot count as a performance improvement. Check
@@ -38,7 +38,7 @@ export function checkFixtureListing(names: readonly string[], profile: keyof typ
     counts[app] = (counts[app] ?? 0) + 1;
   }
   expect(counts).toEqual({
-    admetos: 11, candor: 13, cards: 4, collab: 3, connections: linear.length, drive: 19, messaging: 3, research: 5,
+    admetos: core.length, candor: 13, cards: 4, collab: 3, connections: linear.length, drive: 19, messaging: 3, research: 5,
   });
   for (const manifest of [candor, drive]) {
     const prefix = manifest.id + "_";

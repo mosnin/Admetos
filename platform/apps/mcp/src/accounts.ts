@@ -91,7 +91,7 @@ export function httpAccounts(opts: {
         canonicalJson(claims.admetos_mcp) !== canonicalJson(mcpIssuedPermit(permit, metered))) throw invalidBinding();
     if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();
     if (!product) {
-      if (opts.requireAccessVersion || "onlyReads" in permit) throw invalidBinding();
+      if (opts.requireAccessVersion || "onlyReads" in permit || "onlyChange" in permit) throw invalidBinding();
       return claims.exp;
     }
     const tools = mcpExchangeTools(product, permit);
@@ -107,7 +107,7 @@ export function httpAccounts(opts: {
       try {
         if (opts.checkListing) {
           await opts.checkListing(appId, product.mcp, tools.map(t => t.name), claims.admetos_mcp_selection);
-        } else if ("onlyReads" in permit && mcpListSelectionSize(claims.admetos_mcp_selection) !== permit.onlyReads.length) {
+        } else if (("onlyReads" in permit || "onlyChange" in permit) && mcpListSelectionSize(claims.admetos_mcp_selection) !== tools.length) {
           throw invalidBinding();
         }
       } catch { throw invalidBinding(); }

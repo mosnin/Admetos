@@ -21,6 +21,13 @@
       "readOnlyHint": false,
       "title": "Run a tool"
     },
+    "admetos_change": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Submit a reviewed change"
+    },
     "admetos_describe": {
       "destructiveHint": false,
       "idempotentHint": true,
@@ -126,13 +133,13 @@
     "serverVersion": {
       "name": "admetos",
       "title": "Admetos",
-      "version": "0.4.0"
+      "version": "0.5.0"
     },
     "transport": "streamable-http"
   },
   "instructions": {
-    "length": 1144,
-    "sha256": "1ed22f33834012985f34e49988c70c184f4094803e2559846710890df56b0dc4"
+    "length": 1370,
+    "sha256": "85e4463ed0d6021c79d5847b64bbbce2436748821d3444970decf77ba49883af"
   },
   "kind": "server-snapshot",
   "prompts": [
@@ -250,7 +257,7 @@
       "name": "admetos_brief"
     },
     {
-      "description": "Run any tool found with admetos_search, in the product that owns it, as you. Returns that tool's own result.",
+      "description": "Call a product tool directly when expressly authorized to use the compatibility path. For a reviewed change use admetos_change. Never bypass a failed review.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -302,6 +309,72 @@
       "name": "admetos_call"
     },
     {
+      "description": "Only after reviewing previewChange from admetos_describe and obtaining permission. Copy the exact action, key and condition within five minutes. This can make irreversible changes, contact other people or request approval. Check the outcome. Never retry or switch tools on uncertainty.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "arguments": {
+            "additionalProperties": true,
+            "description": "Exact product fields, up to 64 KiB. Omit operation keys. The gateway supplies idempotencyKey where declared.",
+            "type": "object"
+          },
+          "idempotencyKey": {
+            "description": "The one operation key used in the review.",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$",
+            "type": "string"
+          },
+          "ifChangeMatches": {
+            "description": "The unmodified condition from the same review.",
+            "pattern": "^c1\\.[1-9][0-9]{12}\\.[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "mandate": {
+            "description": "The granted mandate covering this action, if any.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Exact canonical <app>_<tool> from the review.",
+            "maxLength": 192,
+            "type": "string"
+          },
+          "privateNonce": {
+            "description": "Only for the SDK that created the private commitment.",
+            "pattern": "^[0-9a-f]{64}$",
+            "type": "string"
+          },
+          "untrustedInput": {
+            "additionalProperties": false,
+            "description": "Preserve the untrusted-output label of any source used as input.",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              },
+              "tool": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "since",
+              "tool"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "arguments",
+          "idempotencyKey",
+          "ifChangeMatches",
+          "name"
+        ],
+        "type": "object"
+      },
+      "name": "admetos_change"
+    },
+    {
       "description": "Show a tool’s schema, installed effect and access requirements. Supply the original operation key to check a write without running it.",
       "inputSchema": {
         "additionalProperties": false,
@@ -318,6 +391,48 @@
           "name": {
             "description": "The tool's name, <app>_<tool>.",
             "type": "string"
+          },
+          "previewChange": {
+            "additionalProperties": false,
+            "description": "With a new operation key, review one canonical non-credential action. Supply arguments and any provenance or mandate, or only an SDK commitment. No command or approval is started. Use the returned condition only with admetos_change.",
+            "properties": {
+              "arguments": {
+                "additionalProperties": true,
+                "description": "Exact product fields, up to 64 KiB. Omit operation keys. The gateway supplies idempotencyKey where declared.",
+                "type": "object"
+              },
+              "commitment": {
+                "description": "Private SDK mode only. Supply this field alone.",
+                "pattern": "^sha256:[0-9a-f]{64}$",
+                "type": "string"
+              },
+              "mandate": {
+                "description": "The granted mandate covering this action, if any.",
+                "type": "string"
+              },
+              "untrustedInput": {
+                "additionalProperties": false,
+                "description": "Preserve the untrusted-output label of any source used as input.",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "since": {
+                    "type": "string"
+                  },
+                  "tool": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "app",
+                  "since",
+                  "tool"
+                ],
+                "type": "object"
+              }
+            },
+            "type": "object"
           }
         },
         "required": [
@@ -658,6 +773,13 @@
       }
     },
     "admetos_call": {
+      "ui": {
+        "visibility": [
+          "model"
+        ]
+      }
+    },
+    "admetos_change": {
       "ui": {
         "visibility": [
           "model"

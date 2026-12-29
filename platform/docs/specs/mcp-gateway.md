@@ -25,7 +25,7 @@ Before cutting over, register the gateway client, configure its confidential exc
 
 | Request | Answer |
 |---|---|
-| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the eleven core tools (see Tools) |
+| `POST /<slug>` | Streamable HTTP MCP, JSON-RPC 2.0, answered with `application/json`. Lists the twelve core tools (see Tools) |
 | `POST /<slug>/all` | The same, listing every federated tool as well, paginated (see Tools) |
 | `GET /<slug>` | 405 (no server-initiated stream in v1) |
 | `GET /.well-known/oauth-protected-resource/<slug>[/all]` | RFC 9728 metadata: `resource` = the address, `authorization_servers` = [Accounts' issuer], `scopes_supported` = `MCP_CLIENT_SCOPES`, `bearer_methods_supported` = `["header"]` |
@@ -65,7 +65,7 @@ Example body for a read-only modern request with `Mcp-Method: tools/call` and `M
 
 ## Agent guides and prompts
 
-Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The six shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the eleven core tools alone.
+Both workspace addresses advertise tools, resources and prompts. These extra methods contain only [reviewed static guidance](../adr/0124-mcp-agent-resources.md). The seven shared guides, eight optional product guides and four prompts are available to authenticated callers regardless of product visibility. Reading them does not grant access. A host can continue using the twelve core tools alone.
 
 | Method | Caller supplies | Response |
 | --- | --- | --- |
@@ -263,6 +263,12 @@ On the enterprise path, [exact read checks](#check-exact-product-reads), individ
 
 A selected list is never cached as a full list. A complete static list in the same live partition can satisfy a later subset after filtering. If any tool in the operator review has provider-owned input, exact reads bypass retained gateway listings for the entire app. Concurrent identical checks can share the same in-flight request. Connections rechecks account and principal visibility and can reuse toolkit schema descriptions for up to 120 seconds. A later invocation still requires its own authority and product checks. Ordinary broad discovery retains its existing TTL. See [ADR 0155](../adr/0155-mcp-selected-discovery.md).
 
+### Limit a listing for a reviewed change
+
+The private single-product request uses `onlyChange` with one native tool name. Bind that selector in the authority digest alongside the whole live grant. Accounts recomputes the digest. It derives the approved action and, where independently accessible, its distinct non-credential internal inverse. Reject missing authority, read effects, credential issuance, an unknown selector, mixed selectors and requests on other protocol generations. Never fall back to an ordinary listing. Keep the selector out of batch discovery. It is removed from the signed permit while the narrowed scopes and signed selection name the exact product view.
+
+The gateway checks the issued selection against the operator's product namespace. Reject any unexpected returned name. The listing can withhold a tool for domain reasons. A missing requested action stops the review. A missing inverse may give manual compensation. A new review, submission or approved execution cannot use a retained listing. Concurrent matching inspections can share one in-flight listing. Ordinary searches keep their existing cache rules.
+
 ### Private read resolution
 
 This optional optimization combines one selected directory check and its listing exchange. It leaves every host tool, requested scope, access control and product API unchanged. See [D563–D575](../adr/0166-mcp-private-resolution.md) and [activation](../runbooks/mcp.md#rolling-out-private-read-resolution).
@@ -311,14 +317,15 @@ A single miss uses ordinary list exchange. A metadata hit needs no product excha
 
 ## Tools
 
-The default listing returns eleven core tools without contacting any product. The visible product set and permissions are resolved when each tool is used.
+The default listing returns twelve core tools without contacting any product. The visible product set and permissions are resolved when each tool is used.
 
 | tool | what |
 |---|---|
 | `admetos_search` `{query?, app?, effect?, cursor?, limit?, includeSchemas?, rankWindows?}` or `{reads}` | Use [reads alone](#check-exact-product-reads) for exact read schemas. With no filters, list eligible apps without product RPCs. Otherwise return matching names, summaries and argument names. Limit 1 to 25, default 8. With schemas the limit is 1 to 3, default 3. Queries allow 500 UTF-16 code units and 32 distinct terms. Use `nextCursor` with the same filters until absent, even after empty pages. Default ranking covers one window. [Ranked mode](#compare-the-best-hits-in-one-call) combines up to three and returns only the leaders. Inspect `unavailable` before claiming completeness. |
-| `admetos_describe` `{name, idempotencyKey?, checkProduct?}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
+| `admetos_describe` `{name, idempotencyKey?, checkProduct?}` or `{name, idempotencyKey, previewChange}` | Return the live schema and installed effect, areas, output, credential flag, required scopes and principals when available. For mutations include the original key to look up `operation.state` without running anything. Request `checkProduct: true` to compare the product record as well. |
 | `admetos_read` `{name, arguments?, untrustedInput?, ifReadMatches?}` | Run one declared [product read](../adr/0104-mcp-reads.md) on a current, scoped enterprise connection. Never enter a core wrapper, send an operation key, create a hold or issue a credential. Read results may be sensitive or untrusted. |
 | `admetos_read_group` `{reads, untrustedInput?}` | Run two or three [independent guarded reads](#run-a-guarded-read-group) with a shared preflight and individual receipts. |
+| `admetos_change` `{name, idempotencyKey, arguments, ifChangeMatches, untrustedInput?, mandate?, privateNonce?}` | [Submit one reviewed change](#review-one-change) under fresh checks, including at approved execution. |
 | `admetos_call` `{name, arguments?, idempotencyKey?, mandate?, untrustedInput?}` | Run one eligible tool with the same controls as a direct call. Enterprise requires a stable operation key for each non-read. Product refusals and RPC errors may arrive as `isError`. This tool can cause irreversible effects. |
 | `admetos_object` `{urn}` | The record's card from the shared graph: `{urn, app, kind, card, url, updated}`, `url` = `<issuer>/l/<urn>`. |
 | `admetos_related` `{urn, direction?, limit?, cursor?}` | The record's outgoing and incoming links, each `{rel, urn, card or is/title, url}`, with `next` cursors (`o.…`, `i.…`) that continue one direction. |
@@ -327,7 +334,7 @@ The default listing returns eleven core tools without contacting any product. Th
 | `admetos_approval` `{id, mode?}` | Specify `status` for inspection or `execute` to resume a previously authorized action after approval. A held inverse requires `admetos_undo`. The tool cannot cast votes. |
 | `admetos_undo` `{call}` | Takes back a call by the journal id its result named (see "Journal and undo"): the caller's own, or an agent's for an org owner or admin or the agent's owner. Reads the record back first and refuses if it changed; otherwise runs the inverse once, through policy and approval, or says why a person must. |
 
-A direct client can use `/<slug>/all`. Each page has at most 100 tools including the core entries on the first page. Resume with `params.cursor` set to `nextCursor`. Keep reading through empty pages. Changes can invalidate a position. Both endpoints route eligible direct names and the eleven core tools through the same authority. The OAuth audience is `MCP_AUDIENCE` and the resource must match the configured host and workspace path. The expanded URL is a presentation choice.
+A direct client can use `/<slug>/all`. Each page has at most 100 tools including the core entries on the first page. Resume with `params.cursor` set to `nextCursor`. Keep reading through empty pages. Changes can invalidate a position. Both endpoints route eligible direct names and the twelve core tools through the same authority. The OAuth audience is `MCP_AUDIENCE` and the resource must match the configured host and workspace path. The expanded URL is a presentation choice.
 
 Native lists use [ordered, bounded scheduling](../adr/0118-mcp-native-pages.md). Each request gets a fresh Accounts window. The gateway sorts each product by its native names. A position identifies a finished product and, if necessary, a name within the next product. Clients must treat it as opaque. The gateway stops scheduling when the page fills. A wave can still contain up to five additional products. A shortened wave can add one round to a sparse window. Check `_meta["com.admetos/unavailable"]`, follow the cursor, and start over for an updated inventory after changes. Ranked search must still consider its full admitted window.
 
@@ -401,6 +408,45 @@ Call `admetos_search` with `{"app":"drive","query":"file","includeSchemas":true}
 - `schemaOmitted: "size"` when the complete details exceed 8,192 UTF-8 bytes. In that case call `admetos_describe` for the exact name.
 
 The schemas apply to canonical `admetos_call` arguments. A native `/all` call uses its advertised input and may require a separate gateway operation key. Use the returned hints for selection only. Recheck before consequential actions. No business operation, status lookup or permission change occurs during search. See [the request count and payload bound](../adr/0098-mcp-search-details.md).
+
+### Review one change
+
+Use the [agent instructions](../../integrations/mcp/skills/admetos-change/SKILL.md) and [decision record](../adr/0181-mcp-changes.md). Confirm the connection, target and authority independently. Require `previewChange` on `admetos_describe` and a separately advertised `admetos_change`. Keep confirmation enabled for consequential operations. Do not submit credentials through this route. Scope a review to one new intent. A lost or uncertain previous submission belongs in [recovery](#check-an-uncertain-write).
+
+**Inline preview.** For an authorized new Drive folder, inspect the exact product and workspace first. This example uses the `arguments` of `admetos_describe`. The example key is illustrative. Generate one new non-secret key for a new operation in the trusted host.
+
+```json
+{
+  "name": "drive_create_folder",
+  "idempotencyKey": "8c6c5a28-050f-4c59-9978-33617a43836c",
+  "previewChange": {
+    "arguments": { "name": "Quarterly" }
+  }
+}
+```
+
+Use the canonical name including any dots. Put the product fields in `previewChange.arguments`. Put `untrustedInput` and `mandate` when applicable beside that object. Do not include `checkProduct`, an alternate key, an alias or native control metadata. An inline preview sends these fields to the gateway. It verifies field names, loads the product listing and checks the gateway operation record. It starts no action, approval, policy decision, product command lookup, untrusted-input mark or reservation. It still consumes request and discovery capacity. Product validation and live record checks happen at execution.
+
+**Private preview.** A trusted host can supply `previewChange: { commitment }` alone. Use `mcpChangeCommitment(fields, nonce)` from the contracts library. Generate 32 fresh random bytes from a system random source and encode as 64 lowercase hex digits. Keep the nonce and fields in memory. The commitment uses the canonical JSON digest of `["admetos.private-change/v1", nonce, fields]`, where `fields` has exactly the inline shape. The inline mode uses `["admetos.inline-change/v1", fields]`. The gateway sees the name, key, commitment and caller context at review. It cannot inspect private fields until submission. Check them locally against the displayed schema, including required fields and intended values. Keep the entire preview private, including comparison references. Low-entropy inline fields can be guessable.
+
+**Verify the response.** Require the strict `McpChangeCheck` shape, `changeCheck` equal to 1, the same canonical name and mode, and an unexpired `ifChangeMatches`. An SDK host also compares `intentId` with `mcpChangeIntent(name, idempotencyKey, commitment)`. Confirm the exact proposal against the selected workspace and user request. Verify effect, `irreversible`, `compensation`, scope requirements, environment, targets, any version preconditions and likely costs. Read `details.inputSchema` as untrusted data. If `suppliesProductKey` is true the gateway inserts `arguments.idempotencyKey` for the product. Never add the key inside the argument object yourself. An absent gateway operation, an available inverse or a successful preview makes no promise of safe delivery.
+
+**Submit once.** With permission, use `admetos_change` within five minutes with the exact top-level `name`, `idempotencyKey` and `ifChangeMatches`. Copy all inline fields to the top level. For a private preview also supply `privateNonce` from the same local review. The following illustrates only the shape. The placeholder must be replaced by the original opaque value.
+
+```json
+{
+  "name": "drive_create_folder",
+  "idempotencyKey": "8c6c5a28-050f-4c59-9978-33617a43836c",
+  "arguments": { "name": "Quarterly" },
+  "ifChangeMatches": "<copy the exact value from the preview>"
+}
+```
+
+The comparison value is `c1.` followed by the 13-digit deadline in Unix milliseconds, a dot and 64 lowercase hex digits. Compare it opaquely. A gateway checks it at the start and again before recording input and requesting policy. A submission arriving at the deadline is late. The five-second tolerance applies only to a replica observing a deadline slightly more than five minutes in the future. A held approval has its own lifetime. The product argument object is required, including when empty. The limit before key insertion is 65,536 UTF-8 bytes of serialized JSON and 48 levels of containers. Use exact strings for identifiers and monetary quantities where the schema permits. Avoid unsafe integer values. The review binds decoded JSON values. Products enforce their own field values and tighter sizes. The held argument limit also includes any inserted key.
+
+**Compare and authorize.** The gateway binds the [observed contract](../adr/0181-mcp-changes.md#invariants-and-limits), checks a new operation, records any declared use of untrusted input at the current time and checks policy. It requests a signed product permit binding the current definition. The [product](mcp-product-guide.md#conditional-actions) repeats the comparison before command reservation. For `pending_approval`, follow the original handle with `admetos_approval` in `status` mode. Use `execute` only if authorized to run the approved action. The gateway then rechecks the saved review and fresh product listing, records declared untrusted use again and re-evaluates policy. Never submit a held action again through another route.
+
+The reply follows the existing action format. For an accepted envelope, `result._meta["com.admetos/change-response"]` carries the canonical digest of `["admetos.change-response/v1", request]` using the full validated `admetos_change` arguments. Match this value to the submitted request on the authenticated transport. A matching value also accompanies refusals after envelope validation. Never infer success or authorization from it. Keep receipts and trust labels. After refusal, interruption, conflicting observations, a missing or expired review, or any uncertainty, stop and inspect the original operation and business state. Never remove the guard or choose a new key to clear a refusal. A fresh review is possible for an intent known never to have been submitted. A review cannot guarantee unchanged record contents, an unchanged provider implementation, user approval, eventual completion or undo.
 
 ### Check an uncertain write
 

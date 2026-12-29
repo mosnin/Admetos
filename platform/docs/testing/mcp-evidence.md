@@ -2,7 +2,7 @@
 
 **Local engineering evidence, 27–28 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
 
-The [guarded group](#guarded-read-groups) adds one core entry. Earlier measurements retain the list sizes from their revision. The current gateway has eleven core tools. In the active Worker fixture the owner sees 66 names and the agent sees 59. The narrow key sees twelve before revocation and eleven after. The separate product-handler fixture lists 60 for the agent.
+The [guarded group](#guarded-read-groups) and [reviewed change](#reviewed-change-admission) each add one core entry. Earlier measurements retain the list sizes from their revision. The current gateway has twelve core tools. In the active Worker fixture the owner sees 67 names and the agent sees 60. The narrow key sees thirteen before revocation and twelve after. The separate product-handler fixture lists 61 for the agent.
 
 ## The release boundary
 
@@ -1562,3 +1562,23 @@ An independent analysis split each actor type and process by order into 36 cells
 Run `pnpm mcp:verify:change-port` on Node 22 and 24. The [port test](../../packages/sdk/test/mcp-change-definition.test.ts) injects a verified identity in a fixture and crosses sixteen Boolean inputs. Ten describe authority, delivery and lookup availability. One controls cancellation. Five describe the listing response. Of 65,536 cases, exactly 32 invoke the local inspection callback and one reaches a recorder that deliberately stops before execution. All other cases must reach neither a command reservation nor the handler. The expected ordered decision digest is `sha256:6fc99d75e361f8c5165fa45d96040e9a503d156fbde6ff7ad16bfc364b515ae4`. This finite test covers the stated inputs with one fixture per alternative.
 
 Separately run `pnpm --filter @admetos/sdk exec vitest run test/mcp.test.ts -t 'exact definition'` and `pnpm --filter @admetos/accounts exec vitest run test/mcp.test.ts -t 'reviewed change definition'`. These exercise signed traffic, the typed handler, a missing or malformed inspection port, a changed delivery, conflicting metadata, issuer decisions for a person and an agent and a successful synthetic command. The earlier packaged contract accepted ordinary calls and rejected the new field for each of the three effect classes in a local compatibility check. Repeat that check for every deployed version, including independent SDKs, before routing actions.
+
+## Reviewed change admission
+
+Run `pnpm mcp:verify:changes` in `platform`. On Node 22 and 24 the [isolated gateway test](../../apps/mcp/test/change.test.ts) checked every assignment of sixteen facts with a test-only allowance for one preview and 65,536 submissions. The output records the furthest stage reached. A change in an early fact must prevent all later stages.
+
+| Furthest stage | Cases | Cumulative properties required to enter this stage |
+| --- | ---: | --- |
+| Request only | 49,152 | None |
+| Directory | 12,288 | Shape and time window |
+| Live listing | 4,088 | Also a bound connection and eligible effect |
+| Gateway status | 4 | Also current visibility, membership, delegation, provider definition, key, arguments, mandate, provenance and nonce |
+| Policy | 2 | Also no previous gateway submission |
+| Reservation | 1 | Also a policy allow |
+| Synthetic handler | 1 | Also winning the command reservation |
+
+The ordered digest is `sha256:414b0aa55994d20c3867e0f52cb7118a0bde9540f0ca37bf447b23baa4ae4a3e`. The matrix uses a fixture and memory dependencies. Further scenarios include 16 concurrent submissions with one delivery, expiry on the boundary, mismatched review modes, held authorization, an unavailable listing, provider changes, lost review state and an old untrusted input used again. The [product port matrix](#product-definition-checks) checks a different set of sixteen conditions.
+
+The [catalog projection](../../e2e/test/mcp-changes.test.ts) tests every manifest tool across owner, admin, member and agent with applicable granted scopes. It covers all 500 pairs. Of 70 non-reads, 69 are eligible for at least one role. `cards_pay` issues a credential. For 254 eligible pairs the projected union uses 309 rows, including 55 separate inverses. `drive_apply_bulk_plan` can be its own inverse. UTF-8 serialized tool arrays total 188,890 bytes versus 5,932,981 bytes for full per-role listings, a reduction of 96.82%. These are sums over fixture arrays. Dynamic availability, service overhead, token size and latency vary by installation. Digest `sha256:5f64b12f333264e530381623c86a69bcc4ccc7c3a16c99878305a637bd7ceb6a` covers the ordered observations.
+
+Separate signed requests use real Accounts and private gateway transport with disposable databases. A Drive key previews one folder creation. Another key and changed fields are refused. The original request succeeds once despite a duplicate service delivery and a compatibility-path replay. Both operation records complete. A newly onboarded Notes product rejects lost ACLs and later simulates a lost reply. The gateway stays submitted, the product reports completion, and no second command runs. No live customer or external provider action is performed.

@@ -11,7 +11,7 @@ import {
   MCP_DISCOVERY_TYPE,
   McpDiscoveryEnvelope,
   mcpPermit,
-  mcpIssuedPermit, mcpListRequest, mcpListCatalog, mcpDefinitionDigest, MCP_DEFINITION_META, IDEMPOTENCY_META,
+  mcpIssuedPermit, mcpListRequest, mcpListCatalog, mcpChangeListRequest, mcpDefinitionDigest, MCP_DEFINITION_META, IDEMPOTENCY_META,
   type McpProduct,
   MCP_CLIENT_SCOPES,
   MCP_ORIGIN,
@@ -860,7 +860,8 @@ describe("workspace, person and connection MCP permissions", () => {
     await register(env, {
       ...manifest({ id: current, firstParty: true, scopes: APP_SCOPES, agentScopes: access.scopes }) as object,
       mcp: { url: "https://actions.example.org/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
-        { name: "save", effect: "write", access },
+        { name: "save", effect: "write", access, compensation: { tool: "undo", arguments: {} } },
+        { name: "undo", effect: "write", access },
         { name: "issue", effect: "write", access, credential: true },
       ] },
     });
@@ -877,8 +878,22 @@ describe("workspace, person and connection MCP permissions", () => {
       const { payload } = await jwtVerify(String(sent.json.access_token), verify, { issuer: ISSUER, audience: appAudience(current) });
       expect(payload.admetos_mcp).toEqual(permit);
       expect(payload.scope).toBe("context:write");
+      const list = mcpListCatalog(current, ["save", "undo", "issue"]);
+      for (const [action, eligible] of [["save", ["save", "undo"]], ["undo", ["undo"]]] as const) {
+        const only = await mcpChangeListRequest(app, action);
+        const response = await ask(only);
+        expect(response.status).toBe(200);
+        const { payload: listed } = await jwtVerify(String(response.json.access_token), verify, { issuer: ISSUER, audience: appAudience(current) });
+        expect(listed.admetos_mcp).toEqual(mcpIssuedPermit(only));
+        expect(listed.admetos_mcp).not.toHaveProperty("onlyChange");
+        expect(listed.scope).toBe("context:write");
+        expect(await list.open(listed.admetos_mcp_selection)).toEqual(new Set(eligible));
+        for (const invalid of [mcpIssuedPermit(only), { ...only, onlyReads: ["save"] },
+          { ...only, onlyChange: action === "save" ? "undo" : "save" }]) expect((await ask(invalid)).status).toBe(400);
+      }
       const issue = await mcpPermit(app, { params: { name: "issue" } });
       for (const invalid of [
+        await mcpChangeListRequest(app, "issue"), await mcpChangeListRequest(app, "unknown"),
         { ...issue, definition }, { ...permit, definition: "invalid" }, { ...permit, effect: "read" },
         { ...permit, singleUse: true }, { ...permit, tool: "issue" }, { ...await mcpPermit(app), definition },
       ]) expect((await ask(invalid)).status).toBe(400);

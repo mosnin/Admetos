@@ -1,6 +1,6 @@
 # MCP product inventory
 
-The 8 product manifests in this checkout declare **125 tools**. The gateway adds eleven core tools. Individual connections see only eligible tools. Installation, user and agent grants, live product state, record permissions and policy can narrow this list further.
+The 8 product manifests in this checkout declare **125 tools**. The gateway adds twelve core tools. Individual connections see only eligible tools. Installation, user and agent grants, live product state, record permissions and policy can narrow this list further.
 
 **Read list** marks tools eligible for a [portable read request](mcp-permissions.md#prepare-a-read-list). Accounts verifies the target connection and current declaration before preview. Other tools require manual selection.
 

@@ -23,6 +23,7 @@ export function compileDefinitions(policy: unknown) {
           schema.additionalProperties !== false || !argumentNamesMatch(schema, schema.properties) ||
           !portableSchema(schema)) throw invalid();
       if (expected.digest !== await mcpDefinitionDigest(item, expected.providerInput)) throw invalid();
+      return expected.providerInput ? undefined : expected.digest;
     };
   };
   // Only the static per-product namespace is reusable. Keep the exact

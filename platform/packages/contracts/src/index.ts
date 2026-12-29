@@ -13,6 +13,7 @@ export * from "./mcp-directory.js";
 export * from "./mcp-read-list.js";
 export * from "./mcp-read-inputs.js";
 export * from "./mcp-read-check.js";
+export * from "./mcp-change.js";
 export * from "./mcp-read-group.js";
 export * from "./mcp-read-plan.js";
 export * from "./mcp-resolution.js";

@@ -1,0 +1,413 @@
+import { expect, it } from "vitest";
+import {
+  ACCEPT_CREDENTIAL_META, IDEMPOTENCY_META, IF_MATCH_META, MANDATE_META, MCP_DEFINITION_META, MCP_NATIVE_OPERATION_KEY,
+  MCP_RECEIPT_META, MCP_CHANGE_RESPONSE_META, mcpChangeResponseId, MCP_REVIEWED_ROUTES, MCP_STATELESS_VERSION, MCP_TOOL_SCOPES_META, McpChangeCheck, PendingApproval,
+  RECEIPT_ID_HEADER, UNTRUSTED_INPUT_META, canonicalJson, mcpCallDigest, mcpChangeCommitment, mcpChangeIntent,
+  mcpDefinitionDigest, mcpDigest, nativeMcpName, type McpExchangePermit, type ToolPolicyDeclaration,
+} from "@admetos/contracts";
+import { CORE_TOOLS, createGateway, type Caller, type CatalogApp } from "../src/gateway.js";
+import { DEFAULT_GATEWAY_LIMITS } from "../src/limits.js";
+import { memoryGatewayLimiter } from "../src/rate-counter.js";
+import { productRoutes } from "../src/routes.js";
+import { memoryPolicy } from "../src/policy.js";
+import { memoryOperations } from "../src/operations.js";
+import { memoryApprovals } from "../src/govern.js";
+import { memoryWaitpoints } from "../src/waitpoint.js";
+
+const name = "notes_save.note", key = "review.private-01";
+const base = { name, idempotencyKey: key };
+const payload = { arguments: { title: "Private title", body: { x: 1, y: "sensitive" } } };
+const label = { since: "2026-12-28T02:00:00.000Z", app: "drive", tool: "read_document" };
+const nonce = "6b".repeat(32);
+const origin = "https://mcp.example.org";
+const issuer = "https://accounts.example.org";
+const caller = (): Caller => ({
+  kind: "person", sub: "usr_test00001", scope: "context:write",
+  org: { id: "org_test0001", slug: "team", name: "Team", role: "member", membershipVersion: 4 },
+  connection: { client: "client_reviewed", keyId: "key_first" },
+  delegation: [{ kind: "client", id: "client_reviewed" }],
+});
+type Reply = { isError?: boolean; content: { text: string }[]; _meta?: Record<string, unknown>; structuredContent?: Record<string, unknown> };
+async function fixture(options: {
+  audit?: boolean; native?: boolean; issuer?: string; origin?: string; title?: string; url?: string; approval?: boolean;
+} = {}) {
+  const server = options.origin ?? origin;
+  const url = options.url ?? "https://notes.example.org/mcp";
+  const declared: ToolPolicyDeclaration = {
+    name: "save.note", effect: "write", output: "untrusted",
+    access: { principals: ["person", "agent"], scopes: ["context:write"] },
+  };
+  const app: CatalogApp = { id: "notes", name: "Notes", mcp: url, protocolVersion: MCP_STATELESS_VERSION,
+    scopes: ["context:write"], tools: [declared] };
+  const tool = {
+    name: declared.name, description: options.title ?? "Save this note",
+    inputSchema: { type: "object", properties: { title: { type: "string" }, body: { type: "object" },
+      ...(options.native ? { idempotencyKey: { type: "string" } } : {}) },
+      required: options.native ? ["title", "idempotencyKey"] : ["title"], additionalProperties: false },
+    _meta: { [MCP_TOOL_SCOPES_META]: ["context:write"] },
+  };
+  const live = { caller: caller(), listed: true, available: true, decision: options.approval ? "require_approval" as const :
+    "allow" as "allow" | "deny" | "require_approval", discovery: 0, lookups: 0, now: Date.parse("2026-12-29T12:00:00Z") };
+  const permits: McpExchangePermit[] = [], calls: { params: Record<string, unknown>; receipt: string | null }[] = [];
+  const logs: unknown[] = [], requests: unknown[] = [];
+  const binding = {
+    async fetch(req: Request) {
+      const { method, id, params } = await req.json() as { method: string; id: number; params: Record<string, unknown> };
+      requests.push(params);
+      if (method === "tools/list") {
+        live.discovery++;
+        if (!live.available) return new Response(null, { status: 503 });
+      } else if (method === "tools/call") calls.push({ params, receipt: req.headers.get(RECEIPT_ID_HEADER) });
+      else throw Error("Unexpected product method");
+      return Response.json({ jsonrpc: "2.0", id, result: { resultType: "complete", ...(method === "tools/list"
+        ? { tools: live.listed ? [tool] : [] } : { content: [{ type: "text", text: "Saved" }] }) } });
+    },
+  };
+  const routes = productRoutes(MCP_REVIEWED_ROUTES, { MCP_PRODUCT_NOTES: binding }, {
+    format: "admetos.mcp-definitions/v2", products: [
+      { app: "notes", url, transport: "service", tools: [{ name: tool.name,
+        digest: await mcpDefinitionDigest(tool, true), providerInput: true }] },
+    ],
+  });
+  const directory = async () => { live.lookups++; return [structuredClone(app)]; };
+  const unexpected = async (): Promise<never> => { throw Error("Unexpected network call"); };
+  const now = () => live.now;
+  const policy = memoryPolicy({ now, rule: () => live.decision === "allow" ? undefined : ({ decision: live.decision,
+    reasons: [{ code: live.decision === "deny" ? "policy.denied" : "policy.requires_approval" }] }) });
+  const operations = memoryOperations(), approvals = memoryApprovals({ now }), waitpoints = memoryWaitpoints();
+  const gateway = createGateway({
+    origin: server, issuer: options.issuer ?? issuer, routes, policy, metadataCache: "token", enterprise: true,
+    ...(options.audit ? {
+      limiter: memoryGatewayLimiter(() => 5000),
+      limits: { ...DEFAULT_GATEWAY_LIMITS, orgs: { [live.caller.org.id]: { call: { principal: 65537, org: 65537 } } } },
+    } : {}),
+    now, operations, waitpoints, approvals, log: message => logs.push(message), resolve: unexpected, fetch: unexpected,
+    verify: async () => structuredClone(live.caller),
+    accounts: {
+      catalog: directory, catalogSet: directory, graphToken: unexpected,
+      exchange: async (_, _app, _signal, permit) => {
+        if (!permit) throw Error();
+        permits.push(permit);
+        return { access_token: "fixture-" + permit.purpose, scope: "context:write" };
+      },
+    },
+  });
+  async function rpc(args: object, core = "admetos_change", meta: object = {}, path = "") {
+    const res = await gateway.fetch(new Request(server + "/team" + path, {
+      method: "POST", headers: { "content-type": "application/json", authorization: "Bearer fixture" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: core, arguments: args, _meta: meta } }),
+    }));
+    if (!res.ok) throw Error("Unexpected HTTP " + res.status);
+    return (await res.json() as { result: Reply }).result;
+  }
+  const preview = async (fields: object = payload) => {
+    const reply = await rpc({ ...base, previewChange: fields }, "admetos_describe");
+    if (reply.isError) throw Error(reply.content[0]!.text);
+    expect(reply.structuredContent).toEqual(JSON.parse(reply.content[0]!.text));
+    return McpChangeCheck.parse(reply.structuredContent);
+  };
+  const prepare = async () => ({ ...base, ...payload, ifChangeMatches: (await preview()).ifChangeMatches });
+  return { rpc, prepare, preview, operations, waitpoints, approvals, tool, declared, app, live, calls, logs, requests, policy, permits };
+}
+
+it("inspects one complete action without policy, logging its inputs or reserving the command, then binds the private delivery", async () => {
+  expect(CORE_TOOLS.find(t => t.name === "admetos_change")?.annotations).toMatchObject({
+    destructiveHint: true, openWorldHint: true, idempotentHint: false, readOnlyHint: false,
+  });
+  const w = await fixture({ native: true });
+  const check = await w.preview();
+  expect(check).toMatchObject({
+    name, mode: "inline", changeCheck: 1, operation: { state: "absent" }, suppliesProductKey: true,
+    intentId: await mcpChangeIntent(name, key, await mcpChangeCommitment(payload)),
+    effect: "write", irreversible: false, details: { requiredScopes: ["context:write"], returnsCredential: false },
+  });
+  expect(Date.parse(check.expiresAt) - w.live.now).toBe(300000);
+  expect(w.live.discovery).toBe(1);
+  expect(w.calls.length + w.approvals.opened.length + w.policy.requests.length).toBe(0);
+  expect(JSON.stringify([w.logs, w.requests, check])).not.toMatch(/usr_test|org_test|review\.private|Private title|sensitive|example\.org/);
+  const request = { ...base, arguments: { body: { y: "sensitive", x: 1 }, title: "Private title" }, ifChangeMatches: check.ifChangeMatches };
+  const reply = await w.rpc(request, "admetos_change", { [ACCEPT_CREDENTIAL_META]: false }, "/all");
+  expect(reply.content[0]?.text).toBe("Saved");
+  expect(w.live.discovery).toBe(2);
+  expect(w.calls).toHaveLength(1);
+  const { receipt, params } = w.calls[0]!;
+  const definition = await mcpDefinitionDigest(w.tool);
+  expect(receipt).toBe(reply._meta?.[MCP_RECEIPT_META]);
+  expect(reply._meta?.[MCP_CHANGE_RESPONSE_META]).toBe(await mcpChangeResponseId(request));
+  expect(params).toMatchObject({ name: "save.note", arguments: { ...payload.arguments, idempotencyKey: key },
+    _meta: { [IDEMPOTENCY_META]: key, [MCP_DEFINITION_META]: definition } });
+  expect(w.permits.at(-1)).toMatchObject({ purpose: "call", effect: "write", definition, request: await mcpCallDigest(params, receipt) });
+  expect(JSON.stringify(w.requests)).not.toContain(check.ifChangeMatches);
+  expect((await w.rpc(request)).isError).toBe(true);
+  expect((await w.rpc({ ...base, previewChange: payload }, "admetos_describe")).isError).toBe(true);
+  expect((await w.rpc(base, "admetos_describe")).structuredContent?.operation).toMatchObject({ state: "complete" });
+  expect(w.calls).toHaveLength(1);
+  expect(w.policy.requests).toHaveLength(1);
+});
+
+it("checks the withheld nonce, arguments, mandate and provenance without forwarding the comparison", async () => {
+  const w = await fixture();
+  const fields = { ...payload, untrustedInput: label, mandate: "mnd_" + "a".repeat(26) };
+  const commitment = await mcpChangeCommitment(fields, nonce);
+  const check = await w.preview({ commitment });
+  expect(check.mode).toBe("private");
+  expect(check.intentId).toBe(await mcpChangeIntent(name, key, commitment));
+  const submit = { ...base, ...fields, ifChangeMatches: check.ifChangeMatches, privateNonce: nonce };
+  for (const altered of [
+    { privateNonce: undefined }, { privateNonce: "01".repeat(32) }, { idempotencyKey: "other" },
+    { mandate: undefined }, { mandate: "mnd_" + "b".repeat(26) }, { untrustedInput: undefined },
+    { untrustedInput: { ...label, since: "2026-12-29T11:59:59.000Z" } },
+    { untrustedInput: { ...label, tool: "other" } }, { arguments: { title: "Changed" } },
+    { arguments: { ...payload.arguments, body: { x: 2, y: "sensitive" } } },
+    { ifChangeMatches: (await w.preview(fields)).ifChangeMatches },
+  ]) expect((await w.rpc({ ...submit, ...altered })).isError).toBe(true);
+  expect(w.policy.requests).toHaveLength(0);
+  expect(w.calls).toHaveLength(0);
+  expect((await w.rpc(submit)).content[0]?.text).toBe("Saved");
+  expect(w.policy.requests[0]?.context).toMatchObject({ mandate: fields.mandate, taint: { ...label, since: new Date(w.live.now).toISOString() } });
+  expect(w.calls[0]?.params.arguments).toEqual(payload.arguments);
+  const minimal = JSON.stringify([w.requests, w.permits, w.logs]);
+  for (const value of [fields.mandate, nonce, check.intentId, check.ifChangeMatches, label.tool, commitment]) expect(minimal).not.toContain(value);
+  for (const value of [key, "Private title", "sensitive"]) expect(JSON.stringify(w.logs)).not.toContain(value);
+});
+
+it("refuses aliases, nesting, conflicting controls, invalid JSON fields, secret output and reads before dispatch", async () => {
+  const w = await fixture();
+  const submit = await w.prepare();
+  const alias = nativeMcpName("notes", "save.note");
+  for (const meta of [IF_MATCH_META, IDEMPOTENCY_META, ACCEPT_CREDENTIAL_META, MANDATE_META, UNTRUSTED_INPUT_META,
+    MCP_DEFINITION_META, "ifChangeMatches", "privateNonce", "ifReadMatches", "previewChange"]) {
+    expect((await w.rpc(submit, "admetos_change", { [meta]: true })).isError).toBe(true);
+    expect((await w.rpc({ ...base, previewChange: payload }, "admetos_describe", { [meta]: true })).isError).toBe(true);
+  }
+  for (const value of [null, true, 0, "false", {}]) {
+    expect((await w.rpc(submit, "admetos_change", { [ACCEPT_CREDENTIAL_META]: value })).isError).toBe(true);
+  }
+  for (const bad of [
+    { ...base, previewChange: { ...payload, commitment: await mcpDigest("one") } },
+    { ...base, previewChange: {} }, { ...base, previewChange: { arguments: { extra: "x" } } },
+    { ...base, previewChange: { ...payload, other: 1 } }, { ...base, previewChange: payload, checkProduct: false },
+    { ...base, previewChange: payload, name: alias }, { ...base, previewChange: payload, name: "admetos_change" },
+    { name, previewChange: payload }, { ...base, previewChange: { ...payload, untrustedInput: { ...label, extra: true } } },
+  ]) expect((await w.rpc(bad, "admetos_describe")).isError).toBe(true);
+  for (const altered of [
+    { name: alias }, { name: "admetos_call" }, { ifChangeMatches: undefined },
+    { idempotencyKey: undefined }, { privateNonce: "x" }, { arguments: undefined },
+    { arguments: [] }, { arguments: { title: "x".repeat(65536) } }, { arguments: { title: "x", body: 1e80 } },
+    { arguments: { title: "x", ...JSON.parse('{"__proto__":{"ok":true}}') } },
+    { extra: true }, { ifReadMatches: await mcpDigest("") },
+    ...[MCP_NATIVE_OPERATION_KEY, "idempotencyKey", "ifReadMatches", "ifChangeMatches", "privateNonce", "previewChange"]
+      .map(field => ({ arguments: { ...payload.arguments, [field]: key } })),
+  ]) expect((await w.rpc({ ...submit, ...altered })).isError).toBe(true);
+  for (const outer of ["admetos_call", "admetos_read", "admetos_read_group"]) {
+    expect((await w.rpc(submit, outer)).isError).toBe(true);
+    expect((await w.rpc({ name: "admetos_change", arguments: submit }, outer)).isError).toBe(true);
+  }
+  expect((await w.rpc({ name: "admetos_describe", arguments: { ...base, previewChange: payload } }, "admetos_call")).isError).toBe(true);
+  const count = w.live.discovery;
+  for (const updates of [{ credential: true }, { effect: "read", credential: undefined }, { effect: "write", access: undefined }]) {
+    Object.assign(w.declared, updates);
+    expect((await w.rpc({ ...base, previewChange: payload }, "admetos_describe")).isError).toBe(true);
+    expect((await w.rpc(submit)).isError).toBe(true);
+  }
+  expect(w.live.discovery).toBe(count);
+  expect(w.calls.length + w.approvals.opened.length + w.policy.requests.length).toBe(0);
+});
+
+it("binds the complete native input and live authority across instances and does not trust an earlier cache hit", async () => {
+  const w = await fixture();
+  await w.rpc({ name }, "admetos_describe");
+  const request = await w.prepare();
+  expect(w.live.discovery).toBe(2);
+  for (const options of [
+    { title: "Save and send" }, { native: true }, { origin: "https://other.example.org" },
+    { issuer: "https://id.example.org" }, { url: "https://new.example.org/mcp" },
+  ]) {
+    const other = await fixture(options);
+    expect((await other.rpc(request)).isError).toBe(true);
+    expect(other.policy.requests.length + other.calls.length).toBe(0);
+  }
+  const original = caller();
+  for (const update of [
+    { sub: "usr_different" }, { kind: "agent" as const }, { scope: "context:write context:read" },
+    { org: { ...original.org, membershipVersion: 5 } }, { org: { ...original.org, role: "admin" as const } },
+    { org: { ...original.org, id: "org_other123" } }, { org: { ...original.org, teams: ["team_other"] } },
+    { connection: undefined }, { connection: { client: "different" } }, { connection: { ...original.connection!, keyId: "other" } },
+    { delegation: [] },
+  ]) {
+    w.live.caller = { ...original, ...update };
+    expect((await w.rpc(request)).isError).toBe(true);
+  }
+  w.live.caller = original;
+  w.tool.inputSchema.properties.title.type = "integer";
+  expect((await w.rpc(request)).isError).toBe(true);
+  w.tool.inputSchema.properties.title.type = "string";
+  w.declared.irreversible = true;
+  expect((await w.rpc(request)).isError).toBe(true);
+  delete w.declared.irreversible;
+  w.live.listed = false;
+  expect((await w.rpc(request)).isError).toBe(true);
+  w.live.listed = true;
+  w.live.available = false;
+  expect((await w.rpc(request)).isError).toBe(true);
+  w.live.available = true;
+  expect(w.policy.requests.length + w.calls.length).toBe(0);
+  w.live.decision = "deny";
+  expect((await w.rpc(request)).isError).toBe(true);
+  expect(w.policy.requests).toHaveLength(1);
+  expect(w.calls).toHaveLength(0);
+  const fresh = await fixture();
+  expect((await fresh.rpc(request)).content[0]?.text).toBe("Saved");
+});
+
+it("accepts the last millisecond only, and keeps a single operation reservation across replicas of a review", async () => {
+  const w = await fixture();
+  const request = await w.prepare();
+  const start = w.live.now;
+  for (const offset of [-5001, 300000, 300001]) {
+    w.live.now = start + offset;
+    expect((await w.rpc(request)).isError).toBe(true);
+  }
+  expect(w.live.discovery).toBe(1);
+  w.live.now = start + 299999;
+  const replies = await Promise.all(Array.from({ length: 16 }, () => w.rpc(request)));
+  expect(replies.filter(r => !r.isError)).toHaveLength(1);
+  expect(w.calls).toHaveLength(1);
+  expect(w.calls[0]?.params.arguments).toEqual(payload.arguments);
+  expect(w.policy.requests.length).toBeGreaterThanOrEqual(1);
+});
+
+async function approved() {
+  const w = await fixture({ approval: true });
+  const fields = { ...payload, untrustedInput: { ...label, since: new Date(w.live.now - 2000).toISOString() } };
+  const check = await w.preview({ commitment: await mcpChangeCommitment(fields, nonce) });
+  const pending = await w.rpc({ ...base, ...fields, ifChangeMatches: check.ifChangeMatches, privateNonce: nonce });
+  if (pending.structuredContent?.status !== "pending_approval") throw Error(JSON.stringify([pending, w.logs.slice(-2)]));
+  const id = PendingApproval.parse(pending.structuredContent).approval!.id;
+  const held = (await w.waitpoints.get(id))!;
+  const digest = await mcpDefinitionDigest(w.tool);
+  expect(held.authority?.review).toMatchObject({ definition: digest, source: { app: label.app, tool: label.tool } });
+  expect(held.idempotencyKey).toBe(key);
+  expect(held.arguments).toBe(canonicalJson(payload.arguments));
+  const client = JSON.stringify([w.logs, w.approvals.opened, held.authority]);
+  for (const value of [check.ifChangeMatches, nonce, key, "sensitive"]) expect(client).not.toContain(value);
+  expect(w.calls).toHaveLength(0);
+  const follow = (mode: "execute" | "status" = "execute") => w.rpc({ id, mode }, "admetos_approval");
+  await follow("status");
+  await follow();
+  expect(w.live.discovery).toBe(2);
+  expect(w.approvals.vote(id, { principal: { kind: "person", id: "usr_bob00002", role: "admin" },
+    decision: "approve", at: new Date(w.live.now).toISOString() })).toBe("approved");
+  return { w, id, follow, digest };
+}
+
+it("checks identity on status, then refreshes the definition and input source after approval before one delivery", async () => {
+  const { w, follow, digest } = await approved();
+  w.live.caller.org.membershipVersion = 5;
+  for (const mode of ["execute", "status"] as const) expect((await follow(mode)).isError).toBe(true);
+  w.live.caller = caller();
+  w.live.now += 300001;
+  expect((await follow("status")).structuredContent?.status).toBe("approved");
+  expect(w.live.discovery).toBe(2);
+  expect((await follow()).content[0]?.text).toBe("Saved");
+  expect(w.live.discovery).toBe(3);
+  expect(w.policy.requests).toHaveLength(2);
+  expect(w.policy.requests[1]?.context.taint).toEqual({ ...label, since: new Date(w.live.now).toISOString() });
+  expect(w.permits.at(-1)).toMatchObject({ purpose: "call", definition: digest });
+  expect(w.calls[0]?.params).toMatchObject({ arguments: payload.arguments, _meta: {
+    [MCP_DEFINITION_META]: digest, [IDEMPOTENCY_META]: key,
+  } });
+  await follow();
+  expect(w.calls).toHaveLength(1);
+});
+
+it("never substitutes a cached provider input after approval, and closes a changed review", async () => {
+  const { w, id, follow } = await approved();
+  w.live.available = false;
+  await follow();
+  expect((await w.waitpoints.get(id))?.status).toBe("held");
+  w.live.available = true;
+  w.tool.inputSchema.properties.title.type = "integer";
+  await follow();
+  expect((await w.waitpoints.get(id))?.status).toBe("ended");
+  expect(w.approvals.reports[0]?.outcome).toMatchObject({ outcome: "refused" });
+  w.tool.inputSchema.properties.title.type = "string";
+  await follow();
+  expect(w.calls).toHaveLength(0);
+  expect(w.policy.requests).toHaveLength(1);
+});
+
+it("fails closed if a stored hold loses its comparison or the same key was submitted while waiting", async () => {
+  const { w, id, follow } = await approved();
+  const held = w.waitpoints.calls.get(id)!;
+  const reviewed = held.authority!.review!;
+  delete held.authority!.review;
+  expect((await follow()).isError).toBe(true);
+  held.authority!.review = reviewed;
+  w.operations.status = async () => "submitted";
+  await follow();
+  expect(w.calls.length).toBe(0);
+  expect(w.policy.requests).toHaveLength(1);
+  expect((await w.waitpoints.get(id))?.status).toBe("ended");
+});
+
+it("never reinterprets commitment mode or drops conditions on another route", async () => {
+  const w = await fixture();
+  const rejected = await w.preview({ commitment: await mcpChangeCommitment(payload) });
+  expect((await w.rpc({ ...base, ...payload, ifChangeMatches: rejected.ifChangeMatches })).isError).toBe(true);
+  const good = await w.prepare();
+  for (const field of ["ifChangeMatches", "privateNonce", "previewChange", MCP_DEFINITION_META]) {
+    const meta = { [field]: good.ifChangeMatches, [IDEMPOTENCY_META]: key };
+    expect((await w.rpc({ ...base, ...payload }, "admetos_call", meta)).isError).toBe(true);
+    expect((await w.rpc(payload.arguments, name, meta)).isError).toBe(true);
+    expect((await w.rpc({ ...payload.arguments, [field]: "x" }, name, { [IDEMPOTENCY_META]: key })).isError).toBe(true);
+  }
+  expect(w.calls.length + w.policy.requests.length).toBe(0);
+  for (const permit of w.permits) expect(permit).toMatchObject({ purpose: "list", onlyChange: "save.note" });
+});
+
+if (process.env.MCP_CHANGE_AUDIT === "1") it("exercises every assignment of sixteen facts across a reviewed change", async () => {
+  const w = await fixture({ audit: true });
+  const fields = { ...payload, untrustedInput: label, mandate: "mnd_" + "b".repeat(26) };
+  const { ifChangeMatches } = await w.preview({ commitment: await mcpChangeCommitment(fields, nonce) });
+  const time = w.live.now;
+  let cursor = 0, statuses = 0, reserves = 0;
+  const bit = (n: number) => !!(cursor & (1 << n));
+  w.operations.status = async () => { statuses++; return bit(13) ? "absent" : "submitted"; };
+  w.operations.reserve = async () => { reserves++; return bit(15) ? "start" : "conflict"; };
+  w.operations.complete = async () => {};
+  const original = caller();
+  const tally: Record<string, number> = {};
+  let decisions = "";
+  for (; cursor < 65536; cursor++) {
+    const { lookups, discovery } = w.live;
+    const reads = statuses, writes = reserves, policies = w.policy.requests.length, calls = w.calls.length;
+    w.live.now = bit(1) ? time : time + 300000;
+    w.live.caller = { ...original,
+      connection: bit(2) ? original.connection : undefined,
+      org: { ...original.org, membershipVersion: bit(5) ? 4 : 5 },
+      delegation: bit(6) ? original.delegation : [],
+    };
+    w.declared.effect = bit(3) ? "write" : "read";
+    w.live.listed = bit(4);
+    w.tool.inputSchema.properties.title.type = bit(7) ? "string" : "integer";
+    w.live.decision = bit(14) ? "allow" : "deny";
+    const result = await w.rpc({
+      name, ifChangeMatches, ...(bit(0) ? {} : { unknown: true }),
+      idempotencyKey: bit(8) ? key : "different",
+      arguments: bit(9) ? payload.arguments : { title: "changed" },
+      mandate: bit(10) ? fields.mandate : undefined,
+      untrustedInput: bit(11) ? label : undefined,
+      privateNonce: bit(12) ? nonce : "c1".repeat(32),
+    });
+    const decision = w.calls.length > calls ? "C" : reserves > writes ? "R" : w.policy.requests.length > policies ? "P"
+      : statuses > reads ? "S" : w.live.discovery > discovery ? "L" : w.live.lookups > lookups ? "D" : "-";
+    if ((cursor === 65535) !== !result.isError || (decision === "C") !== !result.isError) throw Error("Unexpected result at " + cursor);
+    tally[decision] = (tally[decision] ?? 0) + 1;
+    decisions += decision;
+    w.requests.length = w.logs.length = w.permits.length = 0;
+  }
+  expect(tally).toEqual({ "-": 49152, D: 12288, L: 4088, S: 4, P: 2, R: 1, C: 1 });
+  expect(w.calls).toHaveLength(1);
+  console.log("MCP_CHANGE_ADMISSION " + JSON.stringify({ cases: cursor, tally, digest: await mcpDigest(decisions) }));
+}, 180_000);

@@ -10,7 +10,7 @@ import { CORE_TOOLS, createGateway } from "../src/gateway.js";
 const origin = "https://mcp.example.org";
 const address = origin + "/demo";
 const issuer = "https://accounts.example.org";
-const names = ["admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows"];
+const names = ["admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-change", "admetos-recover", "admetos-workflows"];
 const expected = (name: string) => guides.find(g => g.name === name)!.text;
 const uri = "admetos://skills/admetos-setup/SKILL.md";
 

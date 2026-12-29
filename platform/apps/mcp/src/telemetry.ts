@@ -23,7 +23,7 @@ export const gatewayEvents = [
 
 export const gatewayOperations = [
   "guide_list", "guide_read", "prompt_get", "list_all", "list_core", "product_call", "approval_status", "discover", "initialize", "ping", "unknown",
-  "admetos_search", "admetos_describe", "admetos_read", "admetos_read_group", "admetos_call", "admetos_object", "admetos_related",
+  "admetos_search", "admetos_describe", "admetos_read", "admetos_read_group", "admetos_change", "admetos_call", "admetos_object", "admetos_related",
   "admetos_brief", "admetos_fitness", "admetos_approval", "admetos_undo",
 ] as const;
 

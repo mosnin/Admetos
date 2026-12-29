@@ -103,6 +103,7 @@ const adrs = [
   "docs/adr/0178-mcp-joint.md",
   "docs/adr/0179-mcp-parallel.md",
   "docs/adr/0180-mcp-definitions.md",
+  "docs/adr/0181-mcp-changes.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -136,7 +137,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 767);
+  assert.ok(decisions.length >= 788);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -184,14 +185,14 @@ test("standalone agent, product and engineering skills stay in sync without over
   assert.equal(run("products", "--product", "billing", "--check").status, 0);
   assert.equal(run("products", "--product", "research", "--check").status, 1);
   assert.equal(run("all").status, 0);
-  assert.equal(run("all", "--check").stdout.trim(), "Verified " + (8 + registry.products.length) + " skills. Added 0.");
+  assert.equal(run("all", "--check").stdout.trim(), "Verified " + (9 + registry.products.length) + " skills. Added 0.");
   assert.equal(run("products", "--check").stdout.trim(), "Verified " + registry.products.length + " skills. Added 0.");
   for (const id of registry.products) {
     const path = "admetos-app-" + id + "/SKILL.md";
     assert.equal(read(join(directory, path)), read("integrations/mcp/products/" + path));
   }
-  assert.match(run("agents").stdout, /Verified 6 skills. Added 0/);
-  for (const name of ["setup", "discover", "context", "operate", "recover", "workflows"]) {
+  assert.match(run("agents").stdout, /Verified 7 skills. Added 0/);
+  for (const name of ["setup", "discover", "context", "operate", "change", "recover", "workflows"]) {
     const path = "admetos-" + name + "/SKILL.md";
     assert.equal(read(join(directory, path)), read("integrations/mcp/skills/" + path));
   }

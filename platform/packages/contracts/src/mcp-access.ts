@@ -366,9 +366,10 @@ export const MCP_DISCOVERY_TYPE = "urn:admetos:params:oauth:token-type:mcp-disco
 const orderedReads = z.array(ToolName).min(1).max(MCP_DISCOVERY_WIDTH)
   .refine(names => names.every((s, i) => i === 0 || names[i - 1]! < s));
 const NarrowList = ListPermit.extend({ onlyReads: orderedReads });
+const ChangeList = ListPermit.extend({ onlyChange: ToolName });
 // A product redemption is attached by the issuer only after a committed
 // debit. The private gateway cannot supply this marker in a request.
-export const McpExchangePermit = z.union([McpPermit, NarrowList]).refine(p => !("singleUse" in p));
+export const McpExchangePermit = z.union([McpPermit, NarrowList, ChangeList]).refine(p => !("singleUse" in p));
 export type McpExchangePermit = z.infer<typeof McpExchangePermit>;
 export const McpDiscoveryRequest = z.array(z.strictObject({ app: Slug, permit: z.union([ListPermit, NarrowList]) }))
   .min(2).max(MCP_DISCOVERY_WIDTH).refine(items => distinct(items.map(i => i.app)))
@@ -405,11 +406,11 @@ export type McpDestinationGrant = Pick<McpProduct, "id" | "mcp" | "protocolVersi
 
 /** Accounts recomputes this from the active installation at exchange.
  * The gateway's earlier listing is never taken on trust. */
-async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?: readonly string[]) {
+async function authorityFor(app: McpDestinationGrant, tool?: string, onlyReads?: readonly string[], onlyChange?: string) {
   const tools = app.tools ?? [];
   const [destination, authority] = await Promise.all([
     mcpDigest(new URL(app.mcp).href),
-    mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads,
+    mcpDigest({ app: app.id, protocolVersion: app.protocolVersion, scopes: [...app.scopes].sort(), onlyReads, onlyChange,
       tools: tool !== undefined ? tools.find(t => t.name === tool) ?? null : [...tools].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0) }),
   ]);
   return { v: 1 as const, destination, authority };
@@ -427,11 +428,33 @@ export async function mcpListRequest(app: McpDestinationGrant, reads?: readonly 
   return onlyReads ? { ...base, onlyReads } : base;
 }
 
+/** A single action and at most its accessible, declared inverse.
+ * The issuer derives the selection from the full current grant. */
+export async function mcpChangeListRequest(app: McpDestinationGrant, name: string) {
+  const onlyChange = ToolName.parse(name);
+  return { ...await authorityFor(app, undefined, undefined, onlyChange), purpose: "list" as const, onlyChange };
+}
+
+export function mcpChangeTools(app: McpDestinationGrant, name: string) {
+  const tools = app.tools ?? [];
+  if (app.protocolVersion !== MCP_STATELESS_VERSION || !tools.every(t => !!t.access?.principals.length)) return;
+  const tool = tools.find(t => t.name === name);
+  if (!tool?.access?.scopes.length || tool.effect === "read" || tool.credential) return;
+  const inverse = typeof tool.compensation === "object" ? tool.compensation.tool : undefined;
+  const found = tools.filter(t => t.name === name || (t.name === inverse && !t.credential && t.effect !== "read" && t.effect !== "external"));
+  if (found.length > 2 || !distinct(found.map(t => t.name))) return;
+  return found;
+}
+
 export function mcpIssuedPermit(request: McpExchangePermit, metered = false): McpPermit {
   if ("singleUse" in request) throw Error("Expected an exchange request");
   if (metered && request.purpose !== "list") {
     if (request.purpose !== "call" || request.effect !== "read") throw Error("Expected a metered read");
     return { ...request, singleUse: true };
+  }
+  if ("onlyChange" in request) {
+    const { onlyChange: _, ...permit } = request;
+    return permit;
   }
   if (!("onlyReads" in request)) return request;
   const { onlyReads: _, ...permit } = request;
@@ -449,6 +472,7 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
         tool.effect === "read" || tool.credential || request.effect !== tool.effect) return;
   }
   if (request.purpose !== "list") return tools.filter(t => t.name === request.tool);
+  if ("onlyChange" in request) return mcpChangeTools(app, request.onlyChange);
   if (!("onlyReads" in request)) return tools;
   if (app.protocolVersion !== MCP_STATELESS_VERSION || !tools.every(t => !!t.access?.principals.length)) return;
   if (request.onlyReads.length < 1 || request.onlyReads.length > MCP_DISCOVERY_WIDTH ||

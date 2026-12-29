@@ -38,7 +38,7 @@ const optional = await Promise.all(productSkills(products).map(async (name, i) =
   return { app, ...guide };
 }));
 const all = [...docs, ...optional];
-if (docs.length !== 6 || new Set(all.map(d => d.name)).size !== all.length) throw Error("Unexpected agent skill set");
+if (docs.length !== 7 || new Set(all.map(d => d.name)).size !== all.length) throw Error("Unexpected agent skill set");
 for (const [file, set] of [["guides.json", docs], ["product-guides.json", optional]]) {
   const path = new URL("../../apps/mcp/src/" + file, import.meta.url);
   const json = JSON.stringify(set, null, 2) + "\n";

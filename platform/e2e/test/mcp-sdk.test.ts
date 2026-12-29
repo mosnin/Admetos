@@ -42,7 +42,7 @@ async function run(transport: StdioClientTransport | StreamableHTTPClientTranspo
     expect(client.getServerCapabilities()).toMatchObject({ tools: {}, prompts: {}, resources: {} });
     const { resources } = await client.listResources();
     expect(resources.map(r => r.name)).toEqual([
-      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows",
+      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-change", "admetos-recover", "admetos-workflows",
     ]);
     expect((await client.listResourceTemplates()).resourceTemplates).toMatchObject([
       { name: "admetos-product-guide", uriTemplate: "admetos://products/admetos-app-{app}/SKILL.md" },
@@ -96,7 +96,7 @@ async function modern(transport: Process | Http, approved?: Parameters<SkillsCli
     const listing = await skills.list();
     expect(listing).toMatchObject({ invalid: [], cacheScope: "private", ttlMs: 0 });
     expect(listing.skills.map(s => s.frontmatter.name)).toEqual([
-      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-recover", "admetos-workflows",
+      "admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-change", "admetos-recover", "admetos-workflows",
     ]);
     for (const entry of listing.skills) {
       const item = await skills.get(entry.uri);
@@ -164,7 +164,7 @@ describe("official TypeScript MCP clients", () => {
         "--product", "drive", "--out", out]);
       const index = JSON.parse(await readFile(join(out, "http/guides.json"), "utf8"));
       expect(index.server).toBe(url);
-      expect(index.skills).toHaveLength(7);
+      expect(index.skills).toHaveLength(8);
       const workflows = JSON.parse(await readFile(join(out, "http/workflows.json"), "utf8"));
       expect(workflows.server).toBe(index.server);
       expect(workflows.workflows).toEqual(JSON.parse(await readFile(

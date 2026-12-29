@@ -1,6 +1,6 @@
 import type { CheckDefinition } from "./definitions.js";
 import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY } from "./operations.js";
-import { MCP_TOOL_SCOPES_META, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE, mcpDigest, RETURNS_CREDENTIAL_META, ToolName, knownSecrets, scrubJson, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { MCP_TOOL_SCOPES_META, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE, mcpChangeTools, mcpDefinitionDigest, mcpDigest, RETURNS_CREDENTIAL_META, ToolName, knownSecrets, scrubJson, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { DownstreamError, walkProductListing, type DownstreamSession } from "./downstream.js";
 import type { CatalogApp } from "./gateway.js";
 import { MAX_PRODUCT_LIST_BYTES as MAX_LIST_BYTES, MAX_PRODUCT_TOOL_BYTES as MAX_TOOL_BYTES, portableSchema, record } from "@admetos/sdk/mcp-wire";
@@ -158,21 +158,30 @@ function safeTool(v: unknown, held: Set<string>, secrets: ReturnType<typeof know
   return { tool, bytes };
 }
 
+// Only conditional actions require the complete native definition. Keep
+// this value out of the agent-facing, sanitized metadata and caches.
+const definitions = new WeakMap<Tool, string>();
+export function liveDefinition(tool: Tool) { return definitions.get(tool); }
+
 /** Fail an inconsistent listing as a unit. Never retain a prefix of it. */
 export async function loadListing(
   session: DownstreamSession, app: CatalogApp, auth: { scope: string; secret: string }, token: string, signal: AbortSignal, charge?: (bytes: number) => void,
-  verify?: CheckDefinition,
+  verify?: CheckDefinition, changeName?: string,
 ): Promise<Listing> {
   const held = new Set(auth.scope.split(/\s+/).filter((s) => app.scopes.includes(s)));
   const known = knownSecrets([token, auth.secret]);
   const tools: Tool[] = [];
   let bytes = 0;
+  const exact = changeName && mcpChangeTools(app, changeName);
+  if (changeName && !exact) throw new DownstreamError("unavailable change");
   await walkProductListing(session, signal, async item => {
-    if (verify) await verify(item);
+    if (exact && (!record(item) || !exact.some(tool => tool.name === item.name))) throw new DownstreamError("unexpected change listing");
+    const verified = await verify?.(item);
     const safe = safeTool(item, held, known);
     if (!safe) return;
     bytes += safe.bytes;
     if (bytes > MAX_LIST_BYTES) throw new DownstreamError("tool listing too large");
+    if (changeName === safe.tool.name && record(item)) definitions.set(safe.tool, verified ?? await mcpDefinitionDigest(item));
     tools.push(safe.tool);
   }, charge);
   return { tools, bytes: tools.reduce((n, tool) => n + weight(tool), 0) };

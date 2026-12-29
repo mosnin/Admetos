@@ -15,12 +15,13 @@ export const MCP_PREPARED_READ_VERSION = 2;
  * Never a permission, operation identifier, receipt or signature. */
 export const McpReadGuard = z.string().length(71).regex(/^sha256:[0-9a-f]{64}$/);
 /** Resolve once for callers grouping a bounded list of canonical names. */
-export function canonicalMcpReadName(value: string) {
+export function canonicalMcpProductName(value: string) {
   if (typeof value !== "string" || value.length > 192) return;
   const parts = splitFederatedToolName(value);
   if (parts && !hasCredentialPrefix(value) && !hasCredentialPrefix(parts.tool) && parts.appId !== "admetos" &&
       Slug.safeParse(parts.appId).success && ToolName.safeParse(parts.tool).success) return parts;
 }
+export const canonicalMcpReadName = canonicalMcpProductName;
 const name = z.string().max(192).refine(value => !!canonicalMcpReadName(value));
 export const McpReadNames = z.array(name).min(1).max(MCP_READ_CHECK_LIMIT)
   .refine(names => names.length === new Set(names).size);

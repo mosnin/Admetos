@@ -16,13 +16,13 @@ One workspace address connects an AI host to the products installed there. Accou
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
 | Give one connection a few specific reads | [Choose on first OAuth sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), [preview a list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
-| Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [eleven built-in tools](specs/mcp-gateway.md#tools) |
+| Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [twelve built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
 | Select product-specific instructions and verify the files | [Eight product guides](../integrations/mcp/README.md#product-guides) and [host approval](specs/mcp-gateway.md#approved-product-guides) |
 | Compare evidence across two applications | [Six workflows](specs/mcp-workflows.md), [agent instructions](../integrations/mcp/skills/admetos-workflows/SKILL.md) and [SDK checks](../packages/sdk/README.md#check-a-reviewed-workflow) |
 | Load a verified skill on a compatible host | [Skills over MCP](specs/mcp-gateway.md#skills-over-mcp) |
 | Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
-| Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
+| Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [change](../integrations/mcp/skills/admetos-change/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
 | Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) |
 | Add an app or change its authority | [Product guide](specs/mcp-product-guide.md), [engineering skill](../integrations/mcp/engineering/admetos-onboard/SKILL.md) and [manifest contract](specs/app-manifest.md) |
 | Inspect a protocol detail or a design choice | [Wire contract](specs/mcp-gateway.md) and [decision map](#decision-map) |
@@ -33,7 +33,7 @@ One workspace address connects an AI host to the products installed there. Accou
 
 For an offline rehearsal with Node.js, run `pnpm mcp:practice --out /tmp/admetos-practice` from `platform`. Try `node /tmp/admetos-practice/admetos-practice.mjs --role member --reads --summary`, then connect the [practice server](../integrations/mcp/practice/README.md) through stdio. It contains the reviewed sample definitions. It cannot reach a workspace or run a product operation. The live names below are separate.
 
-Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes eleven tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
+Use `https://mcp.admetos.org/<workspace-slug>` or the exact resource URL the operator supplied. Confirm the issuer and workspace before connecting. The default address exposes twelve tools. A host that requires individually named tools can use `/<workspace-slug>/all` on the same base and follow every `nextCursor`. Both addresses apply the same permissions.
 
 A useful first test is a Drive lookup. On a new connection, [choose specific reads](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), select `drive_list_files` and verify `drive:read`, the UTC deadline and refresh choice. For an existing connection, restrict the client to `drive:read` and `list_files` in Accounts and leave graph access off. After signing in, make these tool calls through the host. Each line is a name with its arguments, in order.
 
@@ -209,6 +209,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D735–D748](adr/0178-mcp-joint.md) | When can more requests reduce the number of waves while respecting every limit? | [Compare plans](specs/mcp-workflows.md#compare-schedules) and [verification](testing/mcp-evidence.md#combined-read-planning) |
 | [D749–D756](adr/0179-mcp-parallel.md) | What did one, two or three simultaneous groups cost in matched local runs? | [Measurements](testing/mcp-evidence.md#read-wave-timings) and [operator controls](specs/mcp-workflows.md#compare-schedules) |
 | [D757–D767](adr/0180-mcp-definitions.md) | How does a product reject a changed definition before command reservation? | [Product contract](specs/mcp-product-guide.md#conditional-actions) and [port checks](testing/mcp-evidence.md#product-definition-checks) |
+| [D768–D788](adr/0181-mcp-changes.md) | How can a client review one change and stop on drift, including after approval? | [Wire protocol](specs/mcp-gateway.md#review-one-change), [skill](../integrations/mcp/skills/admetos-change/SKILL.md) and [admission tests](testing/mcp-evidence.md#reviewed-change-admission) |
 
 ## Limits that affect a rollout
 

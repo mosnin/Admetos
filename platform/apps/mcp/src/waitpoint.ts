@@ -1,3 +1,4 @@
+import type { ChangeReview } from "./change.js";
 import type { ApprovalObligation, PolicyRequest } from "@admetos/contracts";
 
 /**
@@ -24,7 +25,7 @@ export interface HeldCall {
   /** The verified caller that asked: only the same principal may follow or run it. */
   principal: { kind: "person" | "agent"; sub: string; id: string };
   /** Verified authority at hold time. Old, unbound handles must be drained before rollout. */
-  authority?: { connection: string; destination: string; declaration: string; scopes: string[] };
+  authority?: { connection: string; destination: string; declaration: string; scopes: string[]; review?: ChangeReview };
   idempotencyKey?: string;
   app: string;
   tool: string;
