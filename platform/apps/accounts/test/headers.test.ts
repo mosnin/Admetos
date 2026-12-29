@@ -5,9 +5,9 @@ import { setup } from "./helpers.js";
 
 const BASE = SECURITY_HEADERS;
 
-function expectBaseline(res: Response, label: string) {
+function expectBaseline(res: Response, label: string, referrer = BASE["referrer-policy"]) {
   for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy", "referrer-policy"]) {
-    expect(res.headers.get(name), `${label}: ${name}`).toBe(BASE[name]);
+    expect(res.headers.get(name), `${label}: ${name}`).toBe(name === "referrer-policy" ? referrer : BASE[name]);
   }
   const csp = res.headers.get("content-security-policy") ?? "";
   expect(csp, `${label}: csp`).toContain("frame-ancestors 'none'");
@@ -20,10 +20,25 @@ describe("security headers on every Accounts answer", () => {
     const res = await env.app.request("/login");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);
-    expectBaseline(res, "GET /login");
+    expectBaseline(res, "GET /login", "strict-origin");
     // The page's own policy (same-origin styles), not the API default.
     expect(res.headers.get("content-security-policy")).toContain("style-src 'self'");
     expect(res.headers.get("content-security-policy")).not.toBe(DEFAULT_CSP);
+  });
+
+  it("keeps sign-in queries out of the referrer and rejects opaque and foreign origins", async () => {
+    const { app } = await setup();
+    const form = await app.request("/login/password?next=%2Ffiles");
+    expectBaseline(form, "GET /login/password", "strict-origin");
+    for (const origin of ["null", "https://foreign.example"]) {
+      const res = await app.request("/login", {
+        method: "POST",
+        headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+        body: "email=reader%40example.test",
+      });
+      expect(res.status).toBe(403);
+      expectBaseline(res, "refused POST");
+    }
   });
 
   it("JSON, redirects and Better Auth's own endpoints get the default set", async () => {

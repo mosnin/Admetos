@@ -125,7 +125,12 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
     const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
-    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP) });
+    // A browser can serialize Origin as "null" on a form navigation under
+    // no-referrer. Keep the exact-origin POST check and send only the
+    // origin on sign-in pages, never an OAuth query, path or code.
+    const headers = securityHeaders(opts.csp ?? AUTH_CSP);
+    if (body.includes('<form method="post"')) headers["referrer-policy"] = "strict-origin";
+    return new Response(html, { status, headers });
   }
   const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
   const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
