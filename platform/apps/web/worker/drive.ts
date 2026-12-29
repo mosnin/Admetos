@@ -521,11 +521,13 @@ export async function driveApi(
     const replace = b.replace === undefined || b.replace === null ? undefined : str(b.replace, 64);
     if (!name || !name.trim() || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0 || (folder !== null && !idOk(folder, "fld_")) || (replace !== undefined && !idOk(replace ?? undefined, "fil_"))) return json({ error: "invalid" }, 400);
     if (b.baseVersionId !== undefined && (!replace || typeof b.baseVersionId !== "string" || !idOk(b.baseVersionId, "ver_"))) return json({ error: "invalid" }, 400);
+    if (b.checkoutToken!==undefined && (!b.actor || !b.baseVersionId || b.sync!==undefined || b.product!==undefined ||
+       typeof b.checkoutToken!=="string" || !/^lck_[0-9a-f]{32}$/.test(b.checkoutToken)))return json({error:"invalid"},400);
     const sync=b.sync===undefined?null:SyncUpload.safeParse(b.sync);
     if(sync&&(!sync.success||!b.actor||b.product!==undefined))return json({error:"invalid"},400);
     const reviewed = b.product === undefined ? null : FileCreationApproval.safeParse(b.product);
     if(reviewed && (!b.actor || !reviewed.success || replace)) return json({error:"invalid"},400);
-    const r = await drive.startUpload(c, { ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    const r = await drive.startUpload(c, { ...(b.checkoutToken ? {checkoutToken:b.checkoutToken}:{}), ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
     if (!r.ok) return answer(r, () => null);
     const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return json(ticket, 201);

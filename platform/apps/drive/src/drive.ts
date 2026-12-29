@@ -594,17 +594,17 @@ function lockConflict(err:unknown):never {
 // Fail before reserving storage. The version trigger rechecks at publication,
 // which also covers links, long-running transfers and older integrations.
 async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
-  const lock=await d.db.prepare("SELECT holder,mode,version_id FROM files_content_lock WHERE file_id=? AND (expires_at IS NULL OR expires_at>?)")
-    .bind(id,d.now()).first<{holder:string;mode:string;version_id:string}>();
+  const lock=await d.db.prepare("SELECT holder,mode,version_id,token FROM files_content_lock WHERE file_id=? AND (expires_at IS NULL OR expires_at>?)")
+    .bind(id,d.now()).first<{holder:string;mode:string;version_id:string;token:string}>();
   if(!lock)return;
-  if(lock.mode==="checkout"&&p?.kind==="person"&&!p.guest&&p.userId===lock.holder&&base===lock.version_id)return;
+  if(lock.mode==="checkout"&&p?.kind==="person"&&!p.guest&&p.userId===lock.holder&&base===lock.version_id)return lock.token;
   throw new DriveError("conflict","Unlock the file or check in the current revision first");
 }
 
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -618,11 +618,16 @@ export async function startUpload(
   if(p.kind==="person"&&p.guest&&(!input.replaceFileId||!input.baseVersionId||input.replaceFileId!==p.guest.item))throw new DriveError("forbidden","An invited editor may replace only the selected revision");
   let place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null };
   let fileId: string;
+  let checkoutToken:string|undefined;
+  if (input.checkoutToken!==undefined && (!input.baseVersionId || !/^lck_[0-9a-f]{32}$/.test(input.checkoutToken)))
+    throw new DriveError("invalid","Check-in needs a valid check-out and base version");
   if (input.baseVersionId && !input.replaceFileId) throw new DriveError("invalid", "Only replacements can name a base version");
   if (input.replaceFileId) {
     const { file } = await fileFor(d, p, input.replaceFileId, CONTRIBUTE);
     if (input.baseVersionId && file.version_id !== input.baseVersionId) throw new DriveError("conflict", "The file has changed");
-    await checkContentLock(d,file.id,p,input.baseVersionId);
+    checkoutToken=await checkContentLock(d,file.id,p,input.baseVersionId);
+    if(input.checkoutToken!==undefined && checkoutToken!==input.checkoutToken)
+      throw new DriveError("conflict","The check-out changed. Review the file again");
     if (file.trashed_at !== null) throw new DriveError("conflict", "That file is in the trash");
     place = { kind: file.space_kind, ref: file.space_ref, folderId: file.folder_id };
     fileId = file.id;
@@ -634,7 +639,7 @@ export async function startUpload(
   if(input.sync&&(input.product||p.kind!=="person"||p.guest||input.folderId!==place.folderId))throw new DriveError("forbidden","Choose a sync folder");
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, ...(checkoutToken?{checkoutToken}:{}), resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
 }
 
 /**
@@ -647,7 +652,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; resumable?: boolean },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
@@ -672,13 +677,14 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
+    if(String(err).includes("files_content_locked"))throw new DriveError("conflict","The check-out changed. Review the file again");
     if(String(err).includes("incoming_copy"))throw new DriveError("conflict","This copy has already started");
     if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
     throw budgetError(err);

@@ -160,6 +160,36 @@ describe("content locks", () => {
     expect((await status()).lock).toBeUndefined();
     await expect(startUpload(d, bob, replace)).rejects.toMatchObject(conflict);
   });
+  it("does not commit an older check-in after release, expiry or a second check-out", async () => {
+    for (const change of ["release", "expire", "relock"]) {
+      const { d, bob, ref, checkout, clock, status, upload, replace, usageRow } = await fixture();
+      await command(d, bob, checkout);
+      const token = (await status()).lock!.token;
+      const finish = await upload();
+      if (change === "expire") clock.t += 2 * 3600000;
+      else await command(d, bob, { op: "unlockContent", ...ref, token });
+      if (change === "relock") await command(d, bob, checkout);
+      await expect(finish()).rejects.toMatchObject(conflict);
+      expect((await status()).version).toBe(ref.version);
+      expect(usageRow()?.reserved_bytes).toBe(0);
+      await expect(startUpload(d, bob, { ...replace, checkoutToken: token })).rejects.toMatchObject(conflict);
+      if (change === "relock") {
+        const current = (await status()).lock!.token;
+        expect(current).not.toBe(token);
+        const t = await startUpload(d, bob, { ...replace, checkoutToken: current });
+        await putPart(d, t.uploadId, t.token, 1, text("new"));
+        expect((await completeUpload(d, t.uploadId, t.token)).version).toBe(2);
+        expect((await status()).lock).toBeUndefined();
+      }
+    }
+  });
+  it("keeps a replacement started before check-out from consuming that new lock", async () => {
+    const { d, bob, status, upload, checkout } = await fixture();
+    const finish = await upload();
+    await command(d, bob, checkout);
+    await expect(finish()).rejects.toMatchObject(conflict);
+    expect((await status(bob)).lock?.mine).toBe(true);
+  });
   it("expires and never releases a later lock from a stale tab", async () => {
     const { d, bob, owner, ref, checkout, freeze, clock, status } = await fixture();
     await command(d, bob, checkout);

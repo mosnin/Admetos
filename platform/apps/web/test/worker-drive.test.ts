@@ -247,6 +247,20 @@ describe("/api/drive", () => {
     expect(calls).toEqual([]);
   });
 
+  it("only forwards a local check-in with a current actor, check-out and base version", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    const path="/api/drive/uploads", actor={workspace:CALLER.orgId,person:CALLER.userId};
+    const checkoutToken="lck_"+"a".repeat(32);
+    const target={actor,checkoutToken,replace:FILE,baseVersionId:VER,name:"Report.pdf",bytes:420};
+    for(const bad of [{actor:undefined},{checkoutToken:"bad"},{baseVersionId:undefined},{replace:undefined},{sync:{}}])
+      expect((await call("POST",path,{...target,...bad})).status).toBe(400);
+    expect((await call("POST",path,{...target,actor:{...actor,person:"usr_other"}})).status).toBe(403);
+    expect(calls).toEqual([]);
+    expect((await call("POST",path,target)).status).toBe(201);
+    expect(calls[0]).toMatchObject({method:"startUpload",args:[CALLER,{checkoutToken,baseVersionId:VER,replaceFileId:FILE}]});
+  });
+
   it("an upload's credential stays in the Worker: the page gets a sealed handle bound to the person", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);

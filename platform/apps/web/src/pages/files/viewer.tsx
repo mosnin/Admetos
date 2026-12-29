@@ -322,7 +322,8 @@ function Versions({
   const save = async (source: File, replacing: boolean, checkedOut?:{token:string;base:string}) => {
     // An extracted copy goes only to the viewer's own space, including for shared ZIPs.
     const target: UploadTarget = replacing
-      ? { folder: item.folder ?? null, replace: item.id, baseVersionId: checkedOut?.base??file.item.versionId }
+      ? { folder: item.folder ?? null, replace: item.id, baseVersionId: checkedOut?.base??file.item.versionId,
+          ...(checkedOut?{checkoutToken:checkedOut.token}:{}), ...(viewer ? {actor:{workspace:viewer.workspace.id,person:viewer.person.id}}:{}) }
       : { folder: null, space: personal ? "workspace" : "private" };
     let checked;
     try {
