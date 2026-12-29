@@ -132,11 +132,16 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   }
   const parent = mcpParentSelection(kind);
   const limits = relationOf(parent, before, after);
+  // Retain a credential change even on a disabled target. It may
+  // matter when a dormant selection is restored later.
+  const rank = (b: McpBoundary) => b.clients?.agents === false ? 0 : mcpAgentRank(b.clients?.agentReads ?? b.agentReads);
+  const prior = rank(before), future = rank(after);
   // A pause can hide unrelated edits. Compare the stored choices too.
   const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, agentReads: oldReads, ...a } = before;
   const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, agentReads: reads, ...b } = after;
   return {
     ...limits,
+    ...(prior !== future ? { agentCredentials: { mayExpand: prior < future, mayReduce: prior > future } } : {}),
     ...(oldInputs || inputs ? { changeInputs: {
       mayExpand: relaxesMcpInputLimits(oldInputs, inputs), mayReduce: relaxesMcpInputLimits(inputs, oldInputs),
     } } : {}),

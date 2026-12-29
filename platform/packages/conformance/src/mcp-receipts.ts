@@ -1,6 +1,6 @@
 import { z } from "zod";
 import {
-  MCP_SELECTION_FORMAT, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection, mcpInputRuleCount,
+  AgentId, MCP_SELECTION_FORMAT, McpAgentRule, mcpAgentRule, McpAgentRequirement, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection, mcpInputRuleCount,
   mcpBoundaryApplies, mcpBoundaryBytes, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES,
   MCP_FIXED_INPUT_BYTES, mcpFixedReadInputs, mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
 } from "@admetos/contracts";
@@ -49,10 +49,12 @@ async function verify({ bytes, expected }: McpReceiptFile) {
   return file;
 }
 
-function counts(b: McpBoundary) {
+function counts(b: McpBoundary, kind: z.output<typeof Receipt>["target"][0]) {
   const apps = b.mode === "custom" ? b.apps : [];
   return {
     mode: b.mode,
+    ...(kind === "agent" ? { agentRule: b.agentReads ?? "inherit" as const } :
+      kind === "workspace" ? { agentRule: mcpAgentRule(b.clients) } : {}),
     ...(b.inputLimits && { inputRules: mcpInputRuleCount(b.inputLimits), limitedProducts: b.inputLimits.length }),
     ...(b.changeApproval && { changeApproval: b.changeApproval }),
     ...(b.requireChangeReview && { requireChangeReview: true as const }),
@@ -72,7 +74,7 @@ const Expectation = z.discriminatedUnion("target", [
     readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES).optional(),
     allowGrouped: z.literal(true).optional() }).refine(e => !e.allowGrouped || !e.readInputs),
   z.strictObject({ target: z.literal("client"), readList }),
-  z.strictObject({ target: z.literal("agent"), readList }),
+  z.strictObject({ target: z.literal("agent"), readList, agentRule: McpAgentRequirement.or(z.literal("inherit")).optional() }),
 ]);
 
 /** For a key, null explicitly requires the absence of a lifetime ceiling.
@@ -85,6 +87,8 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
   if (!list || list.principal !== (expected.target === "agent" ? "agent" : "person")) return "invalid_expectation";
   if (file.target[0] !== expected.target) return "different_kind";
   const b = file.boundary;
+  if (expected.target === "agent" && expected.agentRule !== undefined &&
+      (b.agentReads ?? "inherit") !== expected.agentRule) return "different_agent_rule";
   if (b.mode !== "custom" || b.graph) return "different_selection";
   if (expected.target === "key" && (b.readGrantLimit ?? null) !== expected.readGrantLimit) return "different_limit";
   const grouped = mcpReadGroups(list);
@@ -132,7 +136,7 @@ export async function verifyMcpReceipt(input: McpReceiptFile, expected?: McpRece
   const committed = b.mode === "custom" && b.fixedReadListDigest !== undefined;
   return {
     ok: true, format: "admetos.mcp.receipt-check/v1", kind: file.target[0], revision: file.revision,
-    ...counts(b), requiresSelection: b.requireSelection === true, hasClientRules: !!b.clients,
+    ...counts(b, file.target[0]), requiresSelection: b.requireSelection === true, hasClientRules: !!b.clients,
     hasSelectionDeadline: b.mode !== "off" && b.expiresAt !== undefined,
     hasListCommitment: committed, hasFixedInputs: b.mode === "custom" && !!b.fixedReadInputs,
     checked: !selection ? "audit" : committed ? "audit_and_exact_reads" : "audit_and_grouped_reads",
@@ -159,9 +163,66 @@ export async function compareMcpReceipts(earlier: McpReceiptFile, later: McpRece
     ok: true,
     format: "admetos.mcp.comparison/v1",
     kind,
-    before: { revision: before.revision, ...counts(before.boundary) },
-    after: { revision: after.revision, ...counts(after.boundary) },
+    before: { revision: before.revision, ...counts(before.boundary, kind) },
+    after: { revision: after.revision, ...counts(after.boundary, kind) },
     skippedRevisions: after.revision - before.revision - 1,
     ...compareMcpBoundaries(kind, before.boundary, after.boundary),
+  } as const;
+}
+
+const AgentExpectation = z.strictObject({ rule: McpAgentRule, readList: readList.optional() });
+export type McpAgentReceiptExpectation = z.infer<typeof AgentExpectation>;
+
+/** Does the workspace's *saved* product selection cover each agent app,
+ * binding, local name and per-app scope union? Ignore time, safety, live
+ * declarations and credential class here. A missing named list is unknown. */
+function coversAgentApps(parent: McpBoundary, agent: McpBoundary) {
+  if (agent.mode !== "custom" || !agent.apps.length) return null;
+  if (parent.mode !== "custom") return parent.mode === "inherit";
+  const saved = new Map(parent.apps.map(p => [p.app, p]));
+  return agent.apps.every(({ app, binding, tools, scopes }) => {
+    const allowed = saved.get(app);
+    if (!allowed || allowed.binding !== binding) return false;
+    const names = new Set(allowed.tools), held = new Set(allowed.scopes);
+    return tools.every(name => names.has(name)) && scopes.every(scope => held.has(scope));
+  });
+}
+
+/** A pair of authenticated snapshots, not proof of simultaneous or live
+ * authority. Resolve the two audit fingerprints independently. The caller
+ * must obtain each fingerprint for the intended workspace, target and revision. */
+export async function verifyMcpAgentReceipts(
+  workspace: McpReceiptFile, agent: McpReceiptFile, expected: McpAgentReceiptExpectation,
+) {
+  let intent: McpAgentReceiptExpectation;
+  try { intent = AgentExpectation.parse(expected); }
+  catch { return { ok: false, problem: "invalid_expectation" } as const; }
+  const [w, a] = await Promise.all([verify(workspace).catch(() => undefined), verify(agent).catch(() => undefined)]);
+  if (!w || w.target[0] !== "workspace") return { ok: false, problem: "invalid_workspace_receipt" } as const;
+  if (!a || a.target[0] !== "agent" || !AgentId.safeParse(a.target[1]).success) {
+    return { ok: false, problem: "invalid_agent_receipt" } as const;
+  }
+  if (w.organizationId !== a.organizationId || w.nonce === a.nonce) {
+    return { ok: false, problem: "unrelated_receipts" } as const;
+  }
+  const rule = mcpAgentRule(w.boundary.clients, a.boundary.agentReads);
+  if (rule !== intent.rule) return { ok: false, problem: "different_combined_rule" } as const;
+  const covered = coversAgentApps(w.boundary, a.boundary);
+  if (intent.readList !== undefined) {
+    const problem = await matchExpectation(a, { target: "agent", readList: intent.readList })
+      .catch(() => "invalid_expectation" as const);
+    if (problem) return { ok: false, problem } as const;
+    if (!covered) return { ok: false, problem: "outside_workspace_selection" } as const;
+  }
+  const summary = ({ boundary: b, revision }: z.output<typeof Receipt>) => ({
+    revision, mode: b.mode, ...(b.safety && { safety: b.safety }),
+    hasSelectionDeadline: b.mode !== "off" && b.expiresAt !== undefined,
+  });
+  return {
+    ok: true, format: "admetos.mcp.agent-receipts/v1",
+    checked: intent.readList === undefined ? "credential_rules" : "credential_rules_and_grouped_reads",
+    rule, workspace: { ...summary(w), rule: mcpAgentRule(w.boundary.clients) },
+    agent: { ...summary(a), rule: a.boundary.agentReads ?? "inherit" },
+    requiresSelection: !!w.boundary.requireSelection, coversAgentApps: covered,
   } as const;
 }

@@ -190,25 +190,49 @@
       </details>
       <details id="receipt-check" class="sheet rounded-surface receipt-panel">
         <summary>Verify a saved receipt</summary>
-        <p>Choose one private receipt from Accounts. Copy the matching fingerprint separately from <strong>Audit log · MCP settings</strong>. A fixed key has just one revision.</p>
+        <p>Choose a private receipt from Accounts. For a combined agent rule include its workspace receipt as well. Copy each matching fingerprint separately from <strong>Audit log · MCP settings</strong>. A fixed key has just one revision.</p>
         <div class="pair">
           <div>
-            <label>Saved receipt<input id="saved-receipt" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label><span id="check-file-label">Saved receipt</span><input id="saved-receipt" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
             <label>Check against<select id="check-kind" class="rounded-control" autocomplete="off">
               <option value="audit">Audit fingerprint only</option>
               <option value="key">Fingerprint and exact fixed reads</option>
               <option value="grouped-key">Older or editable key · allow grouped scopes</option>
               <option value="client">Fingerprint and OAuth read list</option>
               <option value="agent">Fingerprint and agent read list</option>
+              <option value="pair">Agent and workspace rules</option>
             </select></label>
           </div>
           <div>
-            <label>Audit fingerprint<textarea id="saved-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label><span id="check-digest-label">Audit fingerprint</span><textarea id="saved-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
             <label id="check-grants-field" hidden>Expected lifetime read grants<input id="check-grants" class="rounded-control" maxlength="5" placeholder="1 to 10000 or none" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           </div>
         </div>
+        <label id="check-local-field" hidden>Expected rule on this agent<select id="check-local" class="rounded-control" autocomplete="off">
+          <option value="">Check the list only</option>
+          <option value="inherit">Follow workspace</option>
+          <option value="selected">Selected reads</option>
+          <option value="fixed">Exact inputs</option>
+          <option value="once">One ticket per tool</option>
+        </select></label>
+        <div id="check-pair-fields" hidden>
+          <div class="pair">
+            <div>
+              <label>Workspace receipt<input id="check-workspace" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
+              <label>Expected combined rule<select id="check-rule" class="rounded-control" autocomplete="off">
+                <option value="">Choose a rule</option>
+                <option value="general">General agent access</option>
+                <option value="selected">Selected reads</option>
+                <option value="fixed">Exact inputs</option>
+                <option value="once">One ticket per tool</option>
+                <option value="off">Block agents</option>
+              </select></label>
+            </div>
+            <label>Workspace audit fingerprint<textarea id="check-workspace-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          </div>
+        </div>
         <div id="check-list-field" hidden>
-          <label>Original read list<textarea id="check-read-list" class="rounded-control" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          <label><span id="check-list-label">Original read list</span><textarea id="check-read-list" class="rounded-control" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           <p id="check-list-help" class="meta"></p>
         </div>
         <div id="check-inputs-field" hidden>

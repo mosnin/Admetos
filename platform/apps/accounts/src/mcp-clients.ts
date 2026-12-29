@@ -1,7 +1,7 @@
 import { constantTimeEqual, makeSignature } from "better-auth/crypto";
 import { sql } from "kysely";
 import { AGENT_STATUS } from "./agent-authority.js";
-import { MCP_AUDIENCE, McpClientRules, Slug, canonicalJson, type McpBoundary } from "@admetos/contracts";
+import { MCP_AUDIENCE, McpAgentRequirement, McpClientRules, Slug, mcpAgentRule, canonicalJson, type McpBoundary } from "@admetos/contracts";
 import { findOrg } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { findOrgClaim, type Db } from "./org.js";
@@ -18,7 +18,10 @@ export interface ClientCard {
 }
 
 const ALL: McpClientRules = { oauth: "all", approved: [], keys: true, agents: true, specialists: true };
-export const agentMode = (rules: McpClientRules) => rules.agents ? rules.agentReads ?? "on" : "off";
+export function agentMode(rules: McpClientRules) {
+  const rule = mcpAgentRule(rules);
+  return rule === "general" ? "on" : rule;
+}
 
 /** Loose index scan over (referenceId, clientId). One seek per distinct
  * registration, even if a whole company consented to the same host.
@@ -173,7 +176,7 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
     const requireDpop = flag("dpop");
     if (requireDpop === undefined && (form.has("dpop") || editor.rules.requireDpop)) return;
     const agents = one(form, "agents");
-    const agentReads = agents === "selected" || agents === "fixed" || agents === "once" ? agents : undefined;
+    const agentReads = McpAgentRequirement.safeParse(agents).data;
     // Older binary controls cannot edit or clear a more specific rule.
     if ((editor.rules.agentReads || agentReads || form.has("agentPolicy")) && one(form, "agentPolicy") !== "1") return;
     const parsed = McpClientRules.safeParse({

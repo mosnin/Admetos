@@ -1,5 +1,5 @@
 import { MCP_SELECTION_REASONS } from "../../../packages/contracts/src/index.ts";
-import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
+import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
 
 function minimum(limit) {
   if (!limit) return "no added minimum";
@@ -7,7 +7,19 @@ function minimum(limit) {
     (limit.admins ? (limit.admins === 1 ? " including 1 admin" : " including " + limit.admins + " admins") : "");
 }
 
+const selections = { inherit: "Inherited", custom: "Selected apps", off: "Off" };
+const rules = {
+  inherit: "Follow workspace", off: "Block agents", general: "General agent access",
+  selected: "Selected reads", fixed: "Exact inputs", once: "One ticket per tool",
+};
+
 const messages = {
+  different_agent_rule: "The saved rule on this agent differs from the expected rule.",
+  invalid_workspace_receipt: "Check the workspace receipt and its independent audit fingerprint.",
+  invalid_agent_receipt: "Check the agent receipt and its independent audit fingerprint.",
+  unrelated_receipts: "Use distinct agent and workspace receipts from the same workspace.",
+  different_combined_rule: "The two credential rules do not give the expected combined rule.",
+  outside_workspace_selection: "The workspace selection does not cover the saved agent list. Check the app grants, versions, tools and scopes.",
   invalid_earlier: "Check the earlier file and its audit fingerprint. Use the unmodified receipt from Accounts.",
   invalid_later: "Check the later file and its audit fingerprint. Use the unmodified receipt from Accounts.",
   different_target: "Choose two revisions for the same setting in the same workspace.",
@@ -44,6 +56,10 @@ function startSingle({ byId, element, fill }) {
   const digest = byId("saved-digest");
   const kind = byId("check-kind");
   const grants = byId("check-grants");
+  const local = byId("check-local");
+  const rule = byId("check-rule");
+  const workspace = byId("check-workspace");
+  const otherDigest = byId("check-workspace-digest");
   const list = byId("check-read-list");
   const inputs = byId("check-inputs");
   const status = byId("check-saved-status");
@@ -53,14 +69,25 @@ function startSingle({ byId, element, fill }) {
   function reset() {
     request++;
     const audit = kind.value === "audit";
+    const pair = kind.value === "pair";
+    byId("check-pair-fields").hidden = !pair;
+    byId("check-local-field").hidden = kind.value !== "agent";
+    fill("check-file-label", pair ? "Agent receipt" : "Saved receipt");
+    fill("check-digest-label", pair ? "Agent audit fingerprint" : "Audit fingerprint");
+    fill("check-list-label", pair ? "Original agent read list (optional)" : "Original read list");
+    check.textContent = pair ? "Verify agent rules" : "Verify receipt";
+    fill("clear-saved", pair ? "Clear receipts" : "Clear receipt");
     const key = kind.value === "key" || kind.value === "grouped-key";
     byId("check-grants-field").hidden = !key;
     byId("check-list-field").hidden = audit;
     byId("check-inputs-field").hidden = kind.value !== "key";
-    fill("check-list-help", kind.value === "key" ?
+    fill("check-list-help", pair ?
+      "Include the list to check every selected tool and the combined scopes for each app against both receipts. This cannot detect two tools swapping scopes inside one app." :
+      kind.value === "key" ?
       "Check every tool and its own scopes against the fixed key’s original list. Enter none for a key with no grant limit." :
       "Check all apps, tools and each app’s combined scopes with graph access off. Grouped checks cannot detect a scope swap within one app.");
-    check.disabled = !file.files.length || !digest.value.trim() || (!audit && !list.value) || (key && !grants.value);
+    check.disabled = !file.files.length || !digest.value.trim() || (!audit && !pair && !list.value) ||
+      (key && !grants.value) || (pair && (!rule.value || !workspace.files.length || !otherDigest.value.trim()));
     fill("check-saved-status", "");
     status.removeAttribute("data-result");
     details.replaceChildren();
@@ -68,12 +95,15 @@ function startSingle({ byId, element, fill }) {
   }
   function clear() {
     file.value = digest.value = list.value = inputs.value = grants.value = "";
+    local.value = rule.value = workspace.value = otherDigest.value = "";
     kind.value = "audit";
     reset();
   }
-  for (const field of [file, digest, list, inputs, grants]) field.addEventListener(field === file ? "change" : "input", reset);
+  for (const field of [file, workspace, local, rule]) field.addEventListener("change", reset);
+  for (const field of [digest, list, inputs, grants, otherDigest]) field.addEventListener("input", reset);
   kind.addEventListener("change", () => {
     list.value = inputs.value = grants.value = "";
+    local.value = rule.value = workspace.value = otherDigest.value = "";
     reset();
   });
   byId("clear-saved").addEventListener("click", clear);
@@ -84,7 +114,10 @@ function startSingle({ byId, element, fill }) {
   function show(result) {
     status.dataset.result = result.ok ? "verified" : "failed";
     if (!result.ok) return fill("check-saved-status", messages[result.problem]);
-    fill("check-saved-status", result.checked === "audit" ? "Receipt matches the supplied fingerprint." :
+    const pair = result.format === "admetos.mcp.agent-receipts/v1";
+    fill("check-saved-status", pair ? result.checked === "credential_rules_and_grouped_reads"
+      ? "Both fingerprints, the combined rule and grouped reads match." : "Both fingerprints and the combined rule match." :
+      result.checked === "audit" ? "Receipt matches the supplied fingerprint." :
       result.checked === "audit_and_exact_reads" ? (result.hasFixedInputs ?
         "Fingerprint, exact reads, arguments and grant limit match." : "Fingerprint, exact reads and grant limit match.") :
         "Fingerprint and grouped read selection match.");
@@ -94,7 +127,23 @@ function startSingle({ byId, element, fill }) {
       row.append(element("dt", label), element("dd", String(value)));
       rows.append(row);
     };
+    if (pair) {
+      add("Combined rule", rules[result.rule]);
+      for (const [title, item] of [["Workspace", result.workspace], ["Agent", result.agent]]) {
+        add(title + " · revision " + item.revision, rules[item.rule]);
+        add(title + " selection", selections[item.mode]);
+        if (item.safety) add(title + " safety", item.safety);
+        if (item.hasSelectionDeadline) add(title + " deadline", "Set");
+      }
+      if (result.requiresSelection) add("Individual selection", "Required");
+      add("Workspace covers saved app choices", result.coversAgentApps === null ? "No saved app list" : result.coversAgentApps ? "Yes" : "No");
+      details.append(rows, element("p",
+        "These settings may come from different times. A pause, deadline or other rule can still block a request. Check live access in Accounts.", "warning"));
+      details.hidden = false;
+      return;
+    }
     add("Setting", result.kind === "client" ? "OAuth" : result.kind);
+    if (result.agentRule) add("Agent credentials", rules[result.agentRule]);
     add("Revision", result.revision);
     add("Rule", result.mode);
     if (result.requireChangeReview || result.changeApproval) add("Change preview", "Required");
@@ -145,7 +194,16 @@ function startSingle({ byId, element, fill }) {
     try {
       const grouped = kind.value === "grouped-key";
       const target = grouped ? "key" : kind.value;
+      if (target === "pair") {
+        const wanted = { rule: rule.value, ...(list.value && { readList: list.value }) };
+        const [parent, agent] = await Promise.all([readReceipt({ file: workspace, digest: otherDigest }), readReceipt({ file, digest })]);
+        if (id !== request) return;
+        const result = await verifyMcpAgentReceipts(parent, agent, wanted);
+        if (id === request) show(result);
+        return;
+      }
       const intent = target === "audit" ? undefined : { target, readList: list.value };
+      if (target === "agent" && local.value) intent.agentRule = local.value;
       if (target === "key") {
         if (grouped) intent.allowGrouped = true;
         else if (inputs.value) intent.readInputs = inputs.value;
@@ -200,7 +258,7 @@ export function startReceiptReview({ byId, element, fill }) {
   window.addEventListener("pagehide", clear);
   window.addEventListener("hashchange", clear);
 
-  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs }) {
+  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs, agentCredentials }) {
     status.dataset.result = "verified";
     fill("comparison-status", "Both files match the supplied fingerprints. " + headings[relation]);
     const rows = element("dl");
@@ -211,6 +269,12 @@ export function startReceiptReview({ byId, element, fill }) {
       const row = element("div");
       row.append(element("dt", label), element("dd", before[key] + " → " + after[key]));
       rows.append(row);
+    }
+    if (before.agentRule && after.agentRule) {
+      const line = "Agent credentials · " + rules[before.agentRule] + " → " + rules[after.agentRule];
+      details.append(element("p", line));
+      if (agentCredentials?.mayExpand) details.append(element("p",
+        "The later rule accepts more agent credential types when access is enabled.", "warning"));
     }
     if (skippedRevisions) details.append(element("p", "Intermediate revisions omitted · " + skippedRevisions, "warning"));
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");

@@ -1854,3 +1854,20 @@ Let `W` and `A` be the credential classes admitted by the workspace and the agen
 - `pnpm mcp:verify:agent-requirements` captures the actual [named-agent release statement](../../apps/accounts/test/mcp-agent-requirements.test.ts). Only the unchanged case among 32,768 combinations committed. Changes included reviewer role, membership version, verification, session, slug, workspace policy, principal identity, name, app, update time, agent status, saved revision, exact document, audit insertion and expiry. For each observation the single-change case and clean case require different answers at commit. An independent information model confirmed that postponing any one makes those two cases indistinguishable under this contract.
 - Stale saves, a new login, a second agent, direct replacement with SQLite recursive triggers off, a suppressed audit and workspace deletion have separate tests. The script-free 375 px browser exercised the new setting, review and confirmed relaxation. The compiled Workers exercised all five workspace choices and named restrictions with four previously issued credentials across two distinct agents. Local D1 matched all 11 stores after migration 0037.
 - These tests cover the finite admission rule and specified changes. They cannot establish clock correctness or database durability in a live region. Follow the [rollout](../runbooks/mcp.md#workspace-agent-rules) with real bindings before relying on them.
+
+## Agent receipt pairs
+
+Run `pnpm mcp:verify:agent-receipts` for [ADR 0200](../adr/0200-mcp-agent-receipts.md). The [receipt verifier](../../packages/conformance/test/mcp-receipts.test.ts) accepted exactly 20 of 100 expected credential rules across all five workspace and four individual choices. An independent Python model computed the same intersections on Node 22 and 24 observations.
+
+A second replay changed any subset of fourteen fields or conditions. Of 16,384 combinations, the clean pair alone passed. The verifier reported the first applicable reason in the following order. These counts overlap in the underlying changes and depend on the order of the checks.
+
+| First reason | Cases |
+| --- | ---: |
+| Workspace fingerprint or target | 12,288 |
+| Agent fingerprint, target or id | 3,584 |
+| Different organization or reused nonce | 384 |
+| Unexpected combined credential rule | 64 |
+| Graph enabled or wrong agent list | 48 |
+| Workspace missing an app, matching version, tool or scope | 15 |
+
+Local CLI tests exercised links, argument errors, credential changes underneath disabled selections and output privacy. [Browser checks](../../integrations/mcp/test/console.test.mjs) ran offline at 390 and 1,440 px in both themes, including a change while file reads were pending. An [end-to-end test](../../e2e/test/mcp-agent-reads.test.ts) used Accounts drafts, audit entries, private exports and an actual grant in the local application fixture. After a workspace block, the previous files continued to match and the live tool disappeared. A new workspace receipt no longer matched the old requirement.

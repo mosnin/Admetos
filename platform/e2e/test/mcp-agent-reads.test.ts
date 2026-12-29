@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { MCP_ORIGIN, MCP_GROUP_GRANTS_TYPE } from "@admetos/contracts";
+import { verifyMcpAgentReceipts, verifyMcpReceipt } from "@admetos/conformance";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { world, type Json, AGENT } from "./mcp-products-world.js";
 
@@ -160,5 +161,71 @@ it("issues one ticket per input across private and individual exchanges and reje
     expect(after.outcomes.every(o => o.state !== "success")).toBe(true);
     expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(3);
     expect(w.sqlite.prepare("select spent from mcpAgentReadUse").all()).toEqual([{ spent: 7 }]);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("matches exported policy files against the audit and distinguishes old snapshots from live access", async () => {
+  const w = await world(false, true);
+  try {
+    const { browser } = w.acme.owner;
+    const workspace = async (revision: number, agents: "fixed" | "off") => {
+      const fields = { org: "acme", list: "connected", action: "settings", revision: String(revision), intent: "preview",
+        oauth: "all", dpop: "off", keys: "on", agents, agentPolicy: "1", specialists: "on" };
+      const preview = await browser.post("/mcp-clients", fields);
+      expect(preview.status).toBe(200);
+      const confirmation = /name="confirmation" value="(v3\.[0-9]+\.[^"]+)"/.exec(await preview.text())?.[1]!;
+      expect(confirmation).toBeTruthy();
+      expect((await browser.post("/mcp-clients", { ...fields, confirmation, intent: "save" })).status).toBe(200);
+    };
+    const target = "agent:" + AGENT.id;
+    const page = (choice: string) => browser.fetch("/mcp-permissions?org=acme&target=" + choice).then(r => r.text());
+    const hidden = (html: string) => Object.fromEntries(Array.from(
+      html.matchAll(/type="hidden" name="([^"]+)" value="([^"]+)"/g), m => [m[1]!, m[2]!]));
+    const take = async (choice: string, revision: number) => {
+      const form = (await page(choice)).split('action="/mcp-permissions/receipt"')[1]?.split("</form>")[0];
+      expect(form).toBeTruthy();
+      const input = hidden(form!);
+      expect(input.revision).toBe(String(revision));
+      const res = await browser.post("/mcp-permissions/receipt", input);
+      expect(res.status).toBe(200);
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const expected = w.sqlite.prepare(`select json_extract(detail,'$.receipt') from auditLog
+        where organizationId=? and action='mcp_permissions.changed' and target=?
+          and json_extract(detail,'$.revision')=?`).pluck()
+        .get(w.acme.id, choice === "workspace" ? "workspace" : "agent", revision) as string;
+      expect(await (await browser.fetch("/orgs/acme/audit?kind=mcp")).text()).toContain(expected);
+      return { bytes, expected };
+    };
+
+    await workspace(0, "fixed");
+    const ws = await take("workspace", 1);
+    const binding = /name="seen\.drive" value="([^"]+)"/.exec(await page(target))?.[1]!;
+    expect(binding).toBeTruthy();
+    expect((await browser.post("/mcp-permissions", {
+      org: "acme", target, revision: "0", preset: "custom", "binding.drive": binding, tool: drive, scope: "drive/drive:read",
+    })).status).toBe(200);
+    const prior = await take(target, 1);
+    const ask = { org: "acme", target, revision: "1", step: "review", agentReads: "once" };
+    const confirm = hidden(await (await browser.post("/mcp-safety", ask)).text());
+    expect((await browser.post("/mcp-safety", confirm)).status).toBe(200);
+    const one = await take(target, 2);
+    const readList = single;
+    const match = { rule: "once" as const, readList };
+    expect(await verifyMcpReceipt(one, { target: "agent", agentRule: "once", readList })).toMatchObject({ ok: true });
+    expect(await verifyMcpAgentReceipts(ws, prior, match)).toEqual({ ok: false, problem: "different_combined_rule" });
+    const result = await verifyMcpAgentReceipts(ws, one, match);
+    expect(result).toMatchObject({ ok: true, workspace: { rule: "fixed" }, agent: { rule: "once" }, coversAgentApps: true });
+    const exact = JSON.stringify({ [drive]: {} });
+    await expect(w.mintRead(single, exact)).rejects.toThrow();
+    const run = await w.mintRead(single, exact, 120, true);
+    expect(await w.list(run)).toContain(drive);
+    await workspace(1, "off");
+    expect(await w.list(run)).not.toContain(drive);
+    expect(await verifyMcpAgentReceipts(ws, one, match)).toEqual(result);
+    expect(await verifyMcpAgentReceipts(await take("workspace", 2), one, match))
+      .toEqual({ ok: false, problem: "different_combined_rule" });
+    for (const secret of [AGENT.id, w.acme.id, run, binding, one.expected, ws.expected, drive]) {
+      expect(JSON.stringify(result)).not.toContain(secret);
+    }
   } finally { w.sqlite.close(); }
 }, 30_000);

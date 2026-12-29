@@ -74,6 +74,15 @@ export const McpClientRules = z.strictObject({
   agentReads: McpAgentRequirement.optional(),
 }).refine(r => r.agents || !r.agentReads);
 export type McpClientRules = z.infer<typeof McpClientRules>;
+export const McpAgentRule = z.enum(["off", ...McpAgentRequirement.options, "general"]);
+export type McpAgentRule = z.infer<typeof McpAgentRule>;
+
+/** Credential class only. Saved rules alone cannot establish live authority. */
+export function mcpAgentRule(clients?: McpClientRules, agentReads?: McpAgentRequirement): McpAgentRule {
+  if (clients?.agents === false) return "off";
+  return mcpAgentRequirement(clients?.agentReads, agentReads) ?? "general";
+}
+
 export type McpConnection =
   | { kind: "oauth"; dpop?: boolean; registration?: z.infer<typeof ClientPin> }
   | { kind: "key"; requiresSelection?: boolean }

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1078);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1088);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -1169,5 +1169,94 @@ test("the decision browser covers the entire map and bounds visible rows and pri
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
     await page.click("#clear-decisions");
     assert.deepEqual(await visible(), ids(decisions.slice(0, 24)));
+  });
+});
+
+test("agent and workspace receipts check the combined and local requirements offline", {
+  skip: process.env.MCP_BROWSER_TEST !== "1", timeout: 60_000,
+}, async t => {
+  const list = "admetos.read-list/v1 agent\ndrive_list_files drive:read\n";
+  const make = (revision, agentReads, workspace = false) => {
+    const apps = [{ app: "drive", binding: "sha256:" + "e".repeat(64), scopes: ["drive:read"], tools: ["list_files"] }];
+    const boundary = workspace ? { apps, clients: { agentReads, agents: true, approved: [], keys: true, oauth: "all", specialists: true },
+      graph: false, mode: "custom", version: 1 } : { agentReads, apps, graph: false, mode: "custom", version: 1 };
+    const buffer = Buffer.from(JSON.stringify({
+      boundary, format: "admetos.mcp.selection/v1", nonce: "00000000-0000-4000-8000-00000000000" + revision,
+      organizationId: "private-org", revision, target: workspace ? ["workspace"] : ["agent", "agt_private_identity"],
+      updatedAt: 1800000000000,
+    }));
+    return { buffer, name: workspace ? "workspace.json" : "agent.json", mimeType: "application/json" };
+  };
+  const agent = make(1, "fixed"), workspace = make(2, "once", true);
+  const sha = file => "sha256:" + digest(file.buffer);
+  await visitToolkit(t, async ({ page, view }) => {
+    await page.click("a[href='#tools']");
+    await page.click("#receipt-check summary");
+    const submit = async expected => {
+      await page.click("#check-saved");
+      await page.waitForFunction(want => document.querySelector("#check-saved-status").dataset.result === want, expected);
+      return page.textContent("#check-saved-status");
+    };
+    await page.setInputFiles("#saved-receipt", agent);
+    await page.fill("#saved-digest", sha(agent));
+    await page.selectOption("#check-kind", "agent");
+    await page.fill("#check-read-list", list);
+    await page.selectOption("#check-local", "once");
+    assert.match(await submit("failed"), /saved rule on this agent differs/);
+    await page.selectOption("#check-local", "fixed");
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-details"), /Agent credentialsExact inputs/);
+    await page.selectOption("#check-kind", "pair");
+    assert.equal(await page.inputValue("#check-read-list"), "");
+    assert.equal(await page.inputValue("#check-local"), "");
+    assert.ok(await page.isDisabled("#check-saved"));
+    await page.setInputFiles("#check-workspace", workspace);
+    await page.fill("#check-workspace-digest", sha(agent));
+    assert.ok(await page.isDisabled("#check-saved"));
+    await page.selectOption("#check-rule", "fixed");
+    assert.match(await submit("failed"), /workspace receipt/);
+    await page.fill("#check-workspace-digest", sha(workspace));
+    assert.match(await submit("failed"), /expected combined rule/);
+    await page.selectOption("#check-rule", "once");
+    assert.match(await submit("verified"), /combined rule match/);
+    await page.fill("#check-read-list", list);
+    assert.ok(await page.isHidden("#check-saved-details"));
+    assert.match(await submit("verified"), /combined rule and grouped reads match/);
+    const details = await page.textContent("#check-saved-details");
+    assert.match(details, /Combined ruleOne ticket per tool/);
+    assert.match(details, /Agent · revision 1Exact inputs/);
+    assert.match(details, /Workspace · revision 2One ticket per tool/);
+    assert.match(details, /different times/);
+    assert.doesNotMatch(details, /private|agt_|sha256:|drive|\.json/);
+    await page.locator("#check-saved-details").scrollIntoViewIfNeeded();
+    await view("agent-rules");
+    // An old asynchronous pair must never be shown for a new rule.
+    await page.evaluate(async () => {
+      const f = document.querySelector("#check-workspace").files[0];
+      const b = await f.arrayBuffer();
+      let finish;
+      f.arrayBuffer = () => new Promise(resolve => { finish = resolve; });
+      document.querySelector("#check-saved").click();
+      document.querySelector("#clear-saved").click();
+      finish(b);
+    });
+    await page.waitForFunction(() => !document.querySelector("#check-workspace").files.length);
+    for (const id of ["check-workspace-digest", "saved-digest", "check-rule", "check-local", "check-read-list"]) {
+      assert.equal(await page.inputValue("#" + id), "");
+    }
+    assert.equal(await page.textContent("#check-saved-details"), "");
+    assert.ok(await page.isDisabled("#check-saved"));
+    await page.click("#receipt-check summary");
+    await page.click("#receipts summary");
+    const relaxed = make(3, "selected");
+    for (const [where, f] of [["before", agent], ["after", relaxed]]) {
+      await page.setInputFiles("#receipt-" + where, f);
+      await page.fill("#digest-" + where, sha(f));
+    }
+    await page.click("#compare-files");
+    await page.waitForFunction(() => document.querySelector("#comparison-status").dataset.result === "verified");
+    assert.match(await page.textContent("#comparison-details"), /Exact inputs → Selected reads/);
+    assert.match(await page.textContent("#comparison-details"), /accepts more agent credential types/);
+    assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   });
 });

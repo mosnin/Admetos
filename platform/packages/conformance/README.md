@@ -536,6 +536,40 @@ When `hasFixedInputs` is true, a key list check also requires `readInputs` conta
 
 Results are aggregates. Check account, workspace, target, reported deadline and product versions privately in the receipt and Accounts. Neither the fingerprint nor a matching list proves authorization today, current key usage or the behavior of the product. Use [live checks](../../docs/specs/mcp-permissions.md#check-a-read-list-after-setup) separately.
 
+## Check agent requirements
+
+Use one receipt to check for an extra rule saved on a named agent, or two to check the combined requirement. Obtain the matching fingerprints independently from **Audit log → MCP settings** in the same trusted Accounts deployment. Confirm the intended organization, exact agent, workspace target, actor, time and revisions. A short identifier is a hint and can be ambiguous.
+
+```sh
+admetos-conformance --check-mcp-receipt agent.json --expect "$AGENT_AUDIT_DIGEST" \
+  --read-list agent.txt --target agent --agent-rule fixed
+
+admetos-conformance --check-mcp-agent agent.json --expect "$AGENT_AUDIT_DIGEST" \
+  --workspace workspace.json --expect-workspace "$WORKSPACE_AUDIT_DIGEST" \
+  --rule once --read-list agent.txt
+```
+
+The example expects a named requirement of `fixed` and a stricter combined rule of `once`. The first command checks the individual setting and the grouped read list. The optional `--agent-rule` accepts `inherit`, `selected`, `fixed` or `once`. In the API supply `agentRule` on an agent list expectation.
+
+The second command requires an exact combined credential class. Choose `general`, `selected`, `fixed`, `once` or `off`. A stronger class also differs and requires review. Omit `--read-list` to verify just the two rules. With a list, the agent must have a custom selection with graph off. Its apps, tool names and combined scopes per app must match. The workspace must inherit product access or cover these apps at the same installation bindings with all the named tools and scopes. A grouped check cannot detect a scope swap within one product. A read list saved on a boundary can be broader than one issued grant.
+
+```ts
+import { verifyMcpAgentReceipts } from "@admetos/conformance";
+
+const checked = await verifyMcpAgentReceipts(
+  { bytes: workspaceBytes, expected: workspaceAuditDigest },
+  { bytes: agentBytes, expected: agentAuditDigest },
+  { rule: "once", readList: approvedAgentList },
+);
+if (!checked.ok || checked.checked !== "credential_rules_and_grouped_reads") {
+  throw Error("Review the saved agent rules");
+}
+```
+
+The library takes the **workspace first**. The CLI takes the agent receipt first to keep the existing `--expect` convention. `coversAgentApps` is null without a nonempty custom agent selection. A rule-only result can have `coversAgentApps: false`. The result reports both selection modes, safety limits, deadline presence and enrollment requirement. The credential class is separate from these fields. A disabled selection can still retain a credential rule.
+
+These receipts establish the two supplied records against the chosen fingerprints. They may have been saved at different times. They provide no guarantee of simultaneous validity, current membership, unexpired authority, tool safety, available slots or successful delivery. Check live authorization before acting. The same file limits, privacy precautions and exit codes as the single-file check apply.
+
 ## Compare private permission receipts
 
 With [independent approvals](../../docs/specs/mcp-permissions.md#independent-approvals), inspect `changeApproval.changes` for ordinary writes and `changeApproval.irreversible` for higher risk. Each pair counts people including the required admins. A missing pair adds no minimum. The CLI includes a reduction on any axis in `underlying.relaxesSafety`, even under a pause. `--no-expansion` fails in that case. A receipt cannot confirm that any vote occurred.
@@ -550,7 +584,7 @@ admetos-conformance --compare-mcp-receipts earlier.json --from "$EARLIER_AUDIT_D
 ```
 
 - The inputs must be the original canonical UTF-8 bytes, at most 544 KiB each. The comparison checks the order and target without disclosing names, IDs, times, fingerprints or nonces. The API equivalent is `compareMcpReceipts({ bytes, expected }, { bytes, expected })`.
-- Without `--no-expansion` any verified pair passes, even if there is a gap or one rule is broader. With the option only adjacent pairs with no possible increase pass. Review both `mayExpand` and `mayReduce`. A mixed change adds some possibilities and removes others.
+- Without `--no-expansion` any verified pair passes, even if there is a gap or one rule is broader. With the option only adjacent pairs with no possible increase pass. A broader saved agent credential rule fails the gate even while the selection is off. Review both `mayExpand` and `mayReduce`. A mixed change adds some possibilities and removes others.
 - The CLI prints `verified` for a valid pair and `ok` for the requested check. Exit 0 passes, 1 rejects and 2 indicates invalid arguments or unreadable files. The command never applies a change or tests live authorization. Only compare files from the same trusted Accounts deployment. A supplied hash is not a signature.
 
 ### Test a single-use read store

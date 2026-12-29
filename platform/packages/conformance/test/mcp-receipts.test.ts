@@ -4,7 +4,7 @@ import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalJson, MCP_SELECTION_FORMAT } from "@admetos/contracts";
-import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "../src/mcp-receipts.js";
+import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "../src/mcp-receipts.js";
 import { runCli } from "../src/run.js";
 
 const privateId = "personal-identifier";
@@ -448,4 +448,152 @@ it("reports counts and input expansion alone, including swaps of equal size duri
   expect(swap).toMatchObject({ ok: true, before: { inputRules: 2 }, after: { inputRules: 2 },
     changeInputs: { mayReduce: true, mayExpand: true }, underlying: { identical: true, relaxesSafety: true } });
   expect(JSON.stringify([check, tighter, swap])).not.toMatch(/private-|hidden_|recipient|example|17263|sha256/);
+});
+
+const subject = "agt_private_identity";
+const agentList = intended.replace("person", "agent");
+const named = { version: 1, mode: "custom", graph: false, apps: saved.apps };
+const agentRecord = (rule = "inherit", version = 2, data: object = named) =>
+  receipt(version, { target: ["agent", subject], boundary: { ...data, ...(rule !== "inherit" && { agentReads: rule }) } });
+const workspaceRecord = (rule = "general", version = 1, data: object = named) =>
+  receipt(version, { target: ["workspace"], boundary: { ...data, clients: {
+    keys: true, oauth: "all", approved: [], specialists: true, agents: rule !== "off",
+    ...(!["off", "general"].includes(rule) && { agentReads: rule }),
+  } } });
+
+it("matches only the combined rule while distinguishing the saved local requirement", async () => {
+  const choices = ["off", "once", "fixed", "selected", "general"] as const;
+  const rows: number[] = [];
+  for (const [i, client] of choices.entries()) {
+    const parent = file(workspaceRecord(client));
+    for (const [k, agent] of ["once", "fixed", "selected", "inherit"].entries()) {
+      const local = file(agentRecord(agent));
+      expect(await verifyMcpReceipt(local, { target: "agent", readList: agentList, agentRule: "once" }))
+        .toMatchObject(agent === "once" ? { ok: true, agentRule: "once" } : { ok: false, problem: "different_agent_rule" });
+      expect(await verifyMcpReceipt(parent)).toMatchObject({ ok: true, agentRule: client });
+      for (const [j, rule] of choices.entries()) {
+        const result = await verifyMcpAgentReceipts(parent, local, { rule, readList: agentList });
+        if (j === Math.min(i, k + 1)) {
+          expect(result).toEqual({ ok: true, format: "admetos.mcp.agent-receipts/v1",
+            checked: "credential_rules_and_grouped_reads", rule, requiresSelection: false, coversAgentApps: true,
+            agent: { revision: 2, mode: "custom", hasSelectionDeadline: false, rule: agent },
+            workspace: { revision: 1, mode: "custom", hasSelectionDeadline: false, rule: client } });
+        } else expect(result).toEqual({ ok: false, problem: "different_combined_rule" });
+        rows.push(+result.ok);
+      }
+    }
+  }
+  if (process.env.MCP_AGENT_RECEIPTS === "1") console.log("MCP_AGENT_RECEIPT_RULES " + JSON.stringify({ rule: rows.join("") }));
+});
+
+it("checks dormant changes, grouped coverage, independence, exact bytes and caller snapshots", async () => {
+  const w = { version: 1, mode: "inherit", requireSelection: true, safety: "paused" };
+  const a = { version: 1, mode: "inherit", expiresAt: 1 };
+  const parent = file(workspaceRecord("fixed", 7, w));
+  const before = file(agentRecord("once", 5, a));
+  const intent = { rule: "once" as const };
+  expect(await verifyMcpAgentReceipts(parent, before, intent)).toMatchObject({
+    ok: true, workspace: { revision: 7, safety: "paused", rule: "fixed" },
+    requiresSelection: true, agent: { hasSelectionDeadline: true, rule: "once" }, coversAgentApps: null });
+  expect(await verifyMcpAgentReceipts(parent, before, { ...intent, readList: agentList }))
+    .toEqual({ ok: false, problem: "different_selection" });
+  const chosen = file(agentRecord("once"));
+  const expected = { rule: "once" as const, readList: agentList };
+  const result = verifyMcpAgentReceipts(parent, chosen, expected);
+  expected.readList = "";
+  chosen.bytes.fill(0);
+  parent.bytes.fill(0);
+  expect(await result).toMatchObject({ ok: true, coversAgentApps: true });
+  const other = file(agentRecord("once"));
+  const off = file(workspaceRecord("general", 2, { version: 1, mode: "off" }));
+  expect(await verifyMcpAgentReceipts(off, other, intent)).toMatchObject({ ok: true, coversAgentApps: false });
+  expect(await verifyMcpAgentReceipts(off, other, { ...intent, readList: agentList }))
+    .toEqual({ ok: false, problem: "outside_workspace_selection" });
+  for (const invalid of [{ rule: "inherit" }, {}, { ...intent, future: true }, { ...intent, readList: "" }]) {
+    expect(await verifyMcpAgentReceipts(off, other, invalid as never)).toEqual({ ok: false, problem: "invalid_expectation" });
+  }
+  for (const make of [agentRecord, workspaceRecord]) {
+    const empty = { version: 1, mode: "off" };
+    const changes = await compareMcpReceipts(file(make("once", 1, empty)), file(make("selected", 2, empty)));
+    expect(changes).toMatchObject({ ok: true, relation: "equivalent", agentCredentials: { mayExpand: true, mayReduce: false },
+      before: { agentRule: "once" }, after: { agentRule: "selected" } });
+  }
+});
+
+it.runIf(process.env.MCP_AGENT_RECEIPTS === "1")("rejects every tested alteration of a paired agent check without echoing contents", async () => {
+  const axes = ["workspaceDigest", "workspaceTarget", "agentDigest", "agentTarget", "principal", "organization",
+    "nonce", "credential", "graph", "list", "app", "binding", "tool", "scope"];
+  const outcomes = ["ok", "invalid_workspace_receipt", "invalid_agent_receipt", "unrelated_receipts", "different_combined_rule",
+    "different_selection", "outside_workspace_selection"];
+  const selected: number[] = [];
+  for (let mask = 0; mask < 2 ** axes.length; mask++) {
+    const bit = (i: number) => !!(mask & 2 ** i);
+    const [first, second] = saved.apps;
+    const parent = workspaceRecord("fixed", 1, { ...named, apps: [
+      { ...first, app: bit(10) ? "other" : first!.app, binding: bit(11) ? "sha256:" + "f".repeat(64) : pin,
+        tools: bit(12) ? ["another"] : first!.tools, scopes: bit(13) ? ["context:read"] : first!.scopes },
+      second,
+    ] });
+    const local = agentRecord(bit(7) ? "inherit" : "once", 1, { ...named, graph: bit(8) });
+    const w = file({ ...parent, ...(bit(1) && { target: ["team", privateId] }) });
+    const a = file({ ...local, target: [bit(3) ? "person" : "agent", bit(4) ? privateId : subject],
+      ...(bit(5) && { organizationId: "personal-workspace" }), ...(bit(6) && { nonce: parent.nonce }) });
+    if (bit(0)) w.expected = pin;
+    if (bit(2)) a.expected = pin;
+    const result = await verifyMcpAgentReceipts(w, a, {
+      rule: "once", readList: bit(9) ? agentList.replace("hidden_tool", "missing") : agentList,
+    });
+    const outcome = outcomes.indexOf(result.ok ? "ok" : result.problem);
+    if (result.ok !== !mask || outcome < 0 || !result.ok && Object.keys(result).length !== 2) throw Error("Unexpected decision at " + mask);
+    selected.push(outcome);
+  }
+  console.log("MCP_AGENT_RECEIPT_PAIRS " + JSON.stringify({ axes, outcomes, selected: selected.join("") }));
+}, 90_000);
+
+it("gates two local files and an optional list, flags a hidden relaxation and prints no private values", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "admetos-agent-"));
+  try {
+    const a = join(directory, "named.json"), w = join(directory, "workspace.json"), path = join(directory, "list");
+    const agent = file(agentRecord()), workspace = file(workspaceRecord("once"));
+    await Promise.all([writeFile(a, agent.bytes), writeFile(w, workspace.bytes), writeFile(path, agentList)]);
+    const run = async (...args: string[]) => {
+      const log: string[] = [];
+      let requests = 0;
+      const exit = await runCli(args, { out: v => log.push(v), err: v => log.push(v), fetch: () => { requests++; throw Error(); } });
+      expect(requests).toBe(0);
+      const text = log.join("\n");
+      for (const value of [directory, subject, privateId, "private-workspace", "private-app", "hidden_tool",
+        pin, agent.expected, workspace.expected, "not_a_rule"]) expect(text).not.toContain(value);
+      return { exit, text };
+    };
+    const args = ["--check-mcp-agent", a, "--expect", agent.expected, "--workspace", w,
+      "--expect-workspace", workspace.expected, "--rule"];
+    const list = ["--read-list", path];
+    expect(await run(...args, "once")).toMatchObject({ exit: 0, text: expect.stringContaining('"credential_rules"') });
+    expect(await run(...args, "once", ...list)).toMatchObject({
+      exit: 0, text: expect.stringContaining('"credential_rules_and_grouped_reads"') });
+    expect(await run(...args, "fixed")).toMatchObject({ exit: 1, text: expect.stringContaining("different_combined_rule") });
+    const single = ["--check-mcp-receipt", a, "--expect", agent.expected, ...list, "--target", "agent", "--agent-rule"];
+    expect(await run(...single, "inherit")).toMatchObject({ exit: 0, text: expect.stringContaining('"inherit"') });
+    expect(await run(...single, "once")).toMatchObject({ exit: 1, text: expect.stringContaining("different_agent_rule") });
+    for (const invalid of [args, [...args, "not_a_rule"], [...args, "once", "--rule", "general"],
+      [...args, "once", ...list, ...list], [...single, "off"], [...single, "once", "--allow-grouped"]]) {
+      expect((await run(...invalid)).exit).toBe(2);
+    }
+    await symlink(path, path + ".alias");
+    expect((await run(...args, "once", "--read-list", path + ".alias")).exit).toBe(2);
+    await link(w, w + ".alias");
+    expect((await run(...args, "once")).exit).toBe(2);
+    await rm(w + ".alias");
+    const inactive = { version: 1, mode: "off" };
+    const earlier = file(workspaceRecord("once", 3, inactive)), later = file(workspaceRecord("fixed", 4, inactive));
+    await Promise.all([writeFile(a, earlier.bytes), writeFile(w, later.bytes)]);
+    const diff = ["--compare-mcp-receipts", a, "--from", earlier.expected, "--later", w, "--to", later.expected];
+    expect((await run(...diff)).exit).toBe(0);
+    const refusal = await run(...diff, "--no-expansion");
+    expect(refusal.exit).toBe(1);
+    expect(JSON.parse(refusal.text)).toMatchObject({ ok: false, verified: true, agentCredentials: { mayExpand: true } });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });

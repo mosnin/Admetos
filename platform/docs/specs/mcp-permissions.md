@@ -437,6 +437,17 @@ A fixed key has just one revision. Use the [offline toolkit](../../integrations/
 
 The audit fingerprint binds an approval to file contents. It cannot establish authenticity without an independently trusted audit record. A copied receipt can be stale. The original grant limit is independent of today’s usage, and an early revocation can end access before the recorded deadline. [Library and CLI instructions](../../packages/conformance/README.md#verify-one-private-receipt) support the same checks.
 
+## Check an agent and its workspace
+
+Use **Product tools → Verify a saved receipt** in the offline toolkit. Obtain the two original files and independent [audit fingerprints](#verify-a-saved-revision) from the same Accounts deployment. Check the intended agent and each revision privately. If a level has no receipt, use live access review instead of inventing a default document.
+
+1. Choose **Agent and workspace rules**. Supply each receipt and the fingerprint from its own audit entry. Choose the exact combined credential rule the two levels should require.
+2. Optionally paste the approved agent read list. This checks the complete grouped selection saved for the agent and confirms that the workspace product selection covers it. It does not check argument values or compare with a running job.
+3. Choose **Verify agent rules**. Check both revision numbers, the rule saved at each level and the combined rule. A requirement for one ticket per tool can come from either level. Check safety limits, mode, deadlines and saved app coverage separately.
+4. For one agent file alone choose **Fingerprint and agent read list**. Set **Expected rule on this agent** to verify the individual requirement. Choose **Follow workspace** only if no extra rule should be saved.
+
+The files can describe different moments. A historical receipt remains verifiable when access has stopped. Check [the current rules](#require-a-credential-for-one-agent) before acting and clear the files after review. The [CLI and library](../../packages/conformance/README.md#check-agent-requirements) use the same verifier.
+
 ## Compare two saved revisions
 
 The **All saved pages** section in **Preview changes** and **Workspace clients** compares the whole draft with the saved rule. Read the potential increases first, then review the specific tools on the visible page. The summary includes other pages, access deadlines, bindings, client rules and enrollment. A section marked **Same limits** can still have different inactive choices. A change can both add and remove access.

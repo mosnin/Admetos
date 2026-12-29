@@ -4,9 +4,9 @@ import { open, readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
-import { canonicalJson } from "@admetos/contracts";
+import { canonicalJson, McpAgentRequirement, McpAgentRule } from "@admetos/contracts";
 import { verifyMcpMandateHistory, type McpMandateHistory } from "./mcp-mandate-history.js";
-import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
+import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
 import { scaffoldMcpStore } from "./mcp-store.js";
 import { scaffoldMcp } from "./scaffold.js";
@@ -31,6 +31,8 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
        admetos-conformance --check-mcp-mandate-history <file> --expect <capture-digest>
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file>|--allow-grouped]]]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target agent --agent-rule <inherit|selected|fixed|once>
+       admetos-conformance --check-mcp-agent <agent-receipt> --expect <audit-digest> --workspace <workspace-receipt> --expect-workspace <audit-digest> --rule <general|selected|fixed|once|off> [--read-list <file>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
@@ -49,7 +51,13 @@ With --read-list it checks the kind, graph off, exact names and scope union
 per app. Only key lists require --grants. Use none to require no ceiling.
 Key lists require an exact read commitment unless --allow-grouped permits
 an older or editable key. Use --inputs with the original private JSON
-when verifying a key restricted to exact arguments.
+when verifying a key restricted to exact arguments. For an agent list,
+--agent-rule also checks the individual requirement.
+
+--check-mcp-agent checks two saved levels in the same workspace against
+the exact combined credential rule. An optional list must match the agent's
+grouped selection and fit the workspace's saved products and bindings.
+Both fingerprints must come from an independent audit source.
 
 --compare-mcp-receipts checks two private files against independent sha256:
 values from Audit log · MCP settings. It compares one saved rule offline
@@ -200,6 +208,8 @@ async function mandateHistory(args: string[], io: CliIo) {
 
 async function singleReceipt(args: string[], io: CliIo) {
   const target = args[7];
+  const agentRule = target === "agent" && args.length === 10 && args[8] === "--agent-rule"
+    ? args[9] === "inherit" ? "inherit" : McpAgentRequirement.safeParse(args[9]).data : undefined;
   const grouped = args.length === 11 && args[10] === "--allow-grouped";
   const inputs = args.length === 12 && args[10] === "--inputs";
   const match = args.length === 8 || args.length === 10 || grouped || inputs;
@@ -209,7 +219,7 @@ async function singleReceipt(args: string[], io: CliIo) {
       (match && (args[4] !== "--read-list" || args[6] !== "--target" ||
         (target === "key"
           ? args[8] !== "--grants" || (limit !== null && (!/^[1-9][0-9]{0,4}$/.test(args[9]!) || limit > MCP_READ_GRANT_MAX))
-          : args.length !== 8 || (target !== "agent" && target !== "client"))))) {
+          : !agentRule && (args.length !== 8 || (target !== "agent" && target !== "client")))))) {
     io.err(USAGE);
     return 2;
   }
@@ -223,13 +233,40 @@ async function singleReceipt(args: string[], io: CliIo) {
         .decode(await localBytes(args[11]!, MCP_FIXED_INPUT_BYTES, true)) : undefined;
       selection = target === "key"
         ? { target, readList, readGrantLimit: limit, ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
-        : { target, readList };
+        : target === "agent" ? { target, readList, ...(agentRule && { agentRule }) } : { target, readList };
     }
     const result = await verifyMcpReceipt(input, selection);
     io.out(JSON.stringify(result, null, 2));
     return result.ok ? 0 : 1;
   } catch {
     io.err("Use regular local files with no links. Limit receipts to 544 KiB, read lists to 24 KiB and input JSON to 8 KiB.");
+    return 2;
+  }
+}
+
+async function agentReceipts(args: string[], io: CliIo) {
+  const withList = args.length === 12 && args[10] === "--read-list";
+  const rule = McpAgentRule.safeParse(args[9]);
+  if ((args.length !== 10 && !withList) || args[2] !== "--expect" || args[4] !== "--workspace" ||
+      args[6] !== "--expect-workspace" || args[8] !== "--rule" || !rule.success ||
+      args.some((s, i) => i % 2 === 1 && (!s || s.startsWith("-")))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const [agent, workspace, list] = await Promise.all([
+      localBytes(args[1]!, MCP_RECEIPT_BYTES, true),
+      localBytes(args[5]!, MCP_RECEIPT_BYTES, true),
+      withList ? localBytes(args[11]!, MCP_READ_LIST_BYTES, true) : undefined,
+    ]);
+    const result = await verifyMcpAgentReceipts(
+      { bytes: workspace, expected: args[7]! }, { bytes: agent, expected: args[3]! },
+      { rule: rule.data, ...(list && { readList: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(list) }) },
+    );
+    io.out(JSON.stringify(result, null, 2));
+    return result.ok ? 0 : 1;
+  } catch {
+    io.err("Use local files without links. Limit receipts to 544 KiB each and the read list to 24 KiB.");
     return 2;
   }
 }
@@ -247,7 +284,7 @@ async function receipts(args: string[], io: CliIo) {
       { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES, true), expected: args[7]! },
     );
     const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0 &&
-      !result.underlying?.mayExpand.length && !result.underlying?.relaxesSafety));
+      !result.agentCredentials?.mayExpand && !result.underlying?.mayExpand.length && !result.underlying?.relaxesSafety));
     io.out(JSON.stringify({ ...result, ok, verified: result.ok, noExpansionRequired: gate }, null, 2));
     return ok ? 0 : 1;
   } catch {
@@ -404,6 +441,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
     io.out(USAGE);
     return 0;
   }
+  if (args[0] === "--check-mcp-agent") return agentReceipts(args, io);
   if (args[0] === "--check-mcp-receipt") return singleReceipt(args, io);
   if (args[0] === "--check-mcp-mandate-history") return mandateHistory(args, io);
   if (args[0] === "--compare-mcp-receipts") return receipts(args, io);

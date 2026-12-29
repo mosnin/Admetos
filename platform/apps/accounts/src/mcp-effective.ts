@@ -1,7 +1,7 @@
 import {
   AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE,
   MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection, mcpInputFieldLookup,
-  mcpAccess, mcpAgentRequirement, mcpReadRow,
+  mcpAccess, mcpAgentRule, mcpReadRow,
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agents.js";
 import { accessKeyCheck } from "./access-keys.js";
@@ -88,8 +88,8 @@ export async function connectionLimits(
   const needsSelection = keySelection || layers.slice(0, -1).some(r => r.boundary.requireSelection);
   const missingSelection = needsSelection && connection.mode !== "custom";
   const clients = layers[0]!.boundary.clients;
-  const agentReads = via.kind === "agent" && clients?.agents !== false
-    ? mcpAgentRequirement(clients?.agentReads, connection.agentReads) : undefined;
+  const rule = via.kind === "agent" ? mcpAgentRule(clients, connection.agentReads) : undefined;
+  const agentReads = rule === "off" || rule === "general" ? undefined : rule;
   const clientBlocked = !agentReads && !!clients && !mcpClientAllowed(clients, via);
   // Display only. No running token exists on this page. For an agent
   // requiring selected reads, show the union of eligible singleton selections.

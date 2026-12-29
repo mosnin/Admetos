@@ -14,7 +14,7 @@ export {
   MCP_POLICY_SERVICE_FORMAT, type McpPolicyActor, type McpPolicyGrant, type McpPolicyProfile,
   type McpPolicySandbox, type McpPolicyServices,
 } from "./mcp-policy-profile.js";
-export { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptFile, type McpReceiptExpectation } from "./mcp-receipts.js";
+export { compareMcpReceipts, verifyMcpAgentReceipts, type McpAgentReceiptExpectation, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptFile, type McpReceiptExpectation } from "./mcp-receipts.js";
 export {
   verifyMcpPilotReads, type McpPilotReadFixture, type McpPilotReadCase, type McpPilotSubject,
   verifyMcpPilotIsolation, TEST_MCP_OTHER_ORG_ID, type McpPilotIsolationFixture, type McpPilotIsolationCase,

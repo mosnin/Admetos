@@ -230,6 +230,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1037–D1041](adr/0197-mcp-decision-browser.md) | How can operators search the entire decision history on a phone? | [Toolkit](../integrations/mcp/README.md#build-an-offline-toolkit) and [measurements](testing/mcp-evidence.md#offline-decision-browser) |
 | [D1042–D1060](adr/0198-mcp-agent-spend.md) | How can Govern cap each exact read at one ticket per run? | [Rules](specs/mcp-gateway.md#one-ticket-per-selected-tool) and [verification](testing/mcp-evidence.md#one-time-agent-reads) |
 | [D1061–D1078](adr/0199-mcp-agent-requirements.md) | How do workspace and individual agent requirements combine? | [Controls](specs/mcp-permissions.md#require-a-credential-for-one-agent) and [checks](testing/mcp-evidence.md#named-agent-requirements) |
+| [D1079–D1088](adr/0200-mcp-agent-receipts.md) | Do the two saved revisions require the expected credential? | [Offline review](specs/mcp-permissions.md#check-an-agent-and-its-workspace) and [checks](testing/mcp-evidence.md#agent-receipt-pairs) |
 
 ## Limits that affect a rollout
 

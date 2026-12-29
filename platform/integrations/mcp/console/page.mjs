@@ -297,6 +297,7 @@ const areas = new Map([
   ["0197", "Decision browser"],
   ["0198", "One ticket per read"],
   ["0199", "Agent credential rules"],
+  ["0200", "Agent receipt pairs"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

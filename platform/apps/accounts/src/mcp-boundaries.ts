@@ -1,6 +1,6 @@
 import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql, type RawBuilder } from "kysely";
-import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, McpClientRules, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpAgentReadIndex, type McpAgentReadGrant, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, McpClientRules, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpAgentReadIndex, mcpAgentRule, type McpAgentReadGrant, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { AGENT_STATUS } from "./agent-authority.js";
 import type { Sql } from "./limits.js";
@@ -116,8 +116,7 @@ export async function safetyBoundary(db: Sql, orgId: string, actor: string, targ
   const { witness, revision, boundary: source } = row;
   const policy = row.workspaceClients && row.workspaceClients !== "null"
     ? McpClientRules.safeParse(JSON.parse(row.workspaceClients)) : undefined;
-  const workspaceAgents = !agent ? undefined : !policy ? "general" as const : !policy.success ? "unknown" as const
-    : !policy.data.agents ? "off" as const : policy.data.agentReads ?? "general" as const;
+  const workspaceAgents = !agent ? undefined : policy && !policy.success ? "unknown" as const : mcpAgentRule(policy?.data);
   if (source === null && row.selector === null && revision === null) return { revision: 0, boundary: MCP_INHERIT, witness, source, workspaceAgents };
   if (row.selector !== id || !source || !revision || !Number.isSafeInteger(revision) || revision < 1) return;
   const boundary = McpBoundary.parse(JSON.parse(source));
