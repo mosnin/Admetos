@@ -5,8 +5,9 @@ import { useClient } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import type { Archive } from "./archive";
 import type { ArchiveDestination } from "./unpack";
+import { archiveLost, lostArchive } from "./archive-access";
 import type { Draft } from "./draft";
-import { displayBytes, extension, format, limits, protectedOffice } from "./formats";
+import { displayBytes, extension, format, limits, MiB, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
 import { useRendition } from "./rendition";
@@ -321,7 +322,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
-  const max = limits[reader];
+  const max = reader === "zip" && !item.versionId ? 64 * MiB : limits[reader];
   const size = item.sizeBytes ?? 0;
   const [query]=useSearchParams();
   const at=sourcePosition(query, item.versionId);
@@ -338,19 +339,32 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     const controller = new AbortController();
     const { signal } = controller;
     async function read(): Promise<Opened> {
-      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
-      signal.throwIfAborted();
-      if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
       if (reader === "zip") {
-        const zip=await import("./archive");
-        try{
-          archive=await zip.openArchive(bytes,signal,{browse:true});
-        }catch(error){
-          return {kind:"error",message:zip.archiveNotice(error)??unable};
+        const zip = await import("./archive");
+        const version = item.versionId;
+        signal.throwIfAborted();
+        try {
+          if (!local && version && size > 8 * MiB) {
+            archive = await zip.openRangedArchive({
+              size,
+              read: (offset, length, request) => client.driveRead(item.id, {
+                version, folderToken, limit: length, signal:request??signal, range: {offset,length,total:size},
+              }),
+            }, signal);
+          } else {
+            const data = local?.data ?? await client.driveRead(item.id, {folderToken,version,limit:version ? 8 * MiB : 64 * MiB,signal});
+            signal.throwIfAborted();
+            archive = await zip.openArchive(data, signal, { browse: true });
+          }
+        } catch (error) {
+          return { kind: "error", message: archiveLost(error) ? lostArchive : zip.archiveNotice(error) ?? unable };
         }
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
       }
+      const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
+      signal.throwIfAborted();
+      if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
       return decodeDocument(bytes,reader,ext,signal,item.mediaType);
     }
     void read().then(
@@ -427,6 +441,8 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     return (
       <ArchiveView
         archive={opened.archive}
+        origin={local ? undefined : {item,folderToken}}
+        expired={() => setOpened({kind:"error",message:lostArchive})}
         save={onExtract}
         name={item.name}
         destination={destination}

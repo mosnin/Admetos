@@ -1,4 +1,5 @@
 import { type SourceEntry, checkSources } from "../../lib/file-drop";
+import { maxPacked } from "./archive-range";
 import { memberLimit, safePath, supportedEntry, type Archive } from "./archive";
 import { isValidName, MiB } from "./formats";
 
@@ -28,7 +29,8 @@ export function planUnpack(
   const files = new Set<string>();
   const folders = new Set<string>();
   const filled = new Set<string>();
-  let bytes = 0;
+  let bytes = 0,
+    packed = 0;
   for (const entry of archive.entries.values()) {
     const path = entry.filename;
     if (selected && !selected.has(path)) {
@@ -58,6 +60,9 @@ export function planUnpack(
     if (!entry.directory) {
       if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0 || entry.uncompressedSize > memberLimit)
         throw new Error(tooLarge);
+      const compressed = entry.compressedSize ?? entry.uncompressedSize;
+      if (!Number.isSafeInteger(compressed) || compressed < 0 || compressed > maxPacked || (packed += compressed) > 80 * MiB)
+        throw new Error("The compressed data in this selection exceeds the reading limit. Select fewer items or download the ZIP.");
       files.add(path);
       bytes += entry.uncompressedSize;
     }
@@ -68,13 +73,20 @@ export function planUnpack(
   return { folder, files: [...files], empty: [...folders].filter((path) => !filled.has(path)), bytes };
 }
 
-export async function unpack(archive: Archive, plan: UnpackPlan, progress: (count: number) => void): Promise<SourceEntry[]> {
+export async function unpack(
+  archive: Archive,
+  plan: UnpackPlan,
+  progress: (count: number) => void,
+  signal?: AbortSignal,
+): Promise<SourceEntry[]> {
   const entries: SourceEntry[] = plan.empty.map((path) => ({ path: [plan.folder, ...path.split("/")] }));
   let ready = 0;
   for (const path of plan.files) {
     const parts = path.split("/");
     const filename = parts.pop()!;
-    const data = await archive.read(path);
+    signal?.throwIfAborted();
+    const data = await archive.read(path, undefined, signal);
+    signal?.throwIfAborted();
     entries.push({ path: [plan.folder, ...parts], file: new File([data], filename, { type: "application/octet-stream" }) });
     progress(++ready);
   }

@@ -32,6 +32,7 @@ describe("format advice", () => {
     expect(previewAdvisory(input("receipt.pdf", 513), usage)).toContain("512 MiB");
     expect(previewAdvisory(input("sheet.xls"), usage)).toContain("Download");
     expect(previewAdvisory(input("sheet.xls"), { ...usage, renderer: true })).toBeNull();
+    expect(previewAdvisory(input("science.zip", 460, "application/zip"), usage)).toBeNull();
     expect(previewAdvisory(input("movie.mp4", 500, "video/mp4"), usage)).toBeNull();
     expect(previewAdvisory(input("report.md"), usage)).toContain("4 MiB");
   });

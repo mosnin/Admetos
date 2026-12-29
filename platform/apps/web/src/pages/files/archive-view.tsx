@@ -4,6 +4,8 @@ import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./
 import { Button, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { archiveNotice, openArchive, type Archive } from "./archive";
+import type { DriveItem } from "../../client/types";
+import { checkArchive, archiveLost } from "./archive-access";
 import { archiveDirectory, top, pageSize, type Place, type Sort, type EntryRow } from "./archive-directory";
 import { SymbolIcon } from "./symbol";
 import { GridFormat } from "./tiles";
@@ -23,28 +25,38 @@ const download = (file: File) => {
 };
 export function ArchiveView({
   archive: root,
+  origin,
+  expired,
   save,
   name: original,
   destination,
   preview,
 }: {
   archive: Archive;
+  origin?: { item: DriveItem; folderToken?: string };
+  expired: () => void;
   save?: (file: File) => void;
   name: string;
   destination?: ArchiveDestination;
   preview: (name: string, data: ArrayBuffer) => ReactNode;
 }) {
   const client = useClient();
+  const authorize = async (copy: boolean, signal: AbortSignal) => {
+    if (origin) await checkArchive(client, origin.item, copy, origin.folderToken, signal);
+    signal.throwIfAborted();
+  };
   const [plan, setPlan] = useState<UnpackPlan>();
   const [count, setCount] = useState(0);
   const [stack, update] = useState<Level[]>([]);
   const readers = useRef(new Set<Archive>());
   const life = useRef<AbortController | undefined>(undefined);
+  const transfer = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     const task = new AbortController();
     life.current = task;
     return () => {
       task.abort();
+      transfer.current?.abort();
       for (const reader of readers.current) void reader.close().catch(() => undefined);
       readers.current.clear();
     };
@@ -58,6 +70,27 @@ export function ArchiveView({
   const [member, open] = useState<Member>();
   const [busy, hold] = useState(false);
   const [error, warn] = useState("");
+  const [notice, announce] = useState("");
+  const begin = () => {
+    if (!life.current || life.current.signal.aborted || transfer.current) return;
+    const task = new AbortController();
+    transfer.current = task;
+    hold(true);
+    announce("");
+    warn("");
+    return task.signal;
+  };
+  const stop = () => {
+    if (transfer.current) transfer.current.abort();
+    else setPlan(undefined);
+  };
+  const finish = (signal: AbortSignal, extracting = false) => {
+    if (life.current?.signal.aborted || transfer.current?.signal !== signal) return;
+    transfer.current = undefined;
+    if (extracting) setPlan(undefined);
+    if (signal.aborted) announce(extracting ? "Extraction stopped. No files were added." : "Reading stopped.");
+    hold(false);
+  };
   const [restore, focus] = useState<string>();
   const list = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -69,6 +102,7 @@ export function ArchiveView({
   const start = page * pageSize;
   const visible = directory.slice(start, start + pageSize);
   const go = (where: Partial<Place>) => {
+    announce("");
     browse({ ...place, page: 0, ...where });
     list.current?.scrollTo(0, 0);
     warn("");
@@ -122,12 +156,15 @@ export function ArchiveView({
     warn("");
   };
   const read = async (row: EntryRow, action: Action) => {
-    const signal = life.current?.signal;
-    if (busy || row.issue || row.folder || !signal || signal.aborted || (action === "preview" && !row.canPreview)) return;
-    hold(true);
-    warn("");
+    if (busy || row.issue || row.folder || (action === "preview" && !row.canPreview)) return;
+    const signal = begin();
+    if (!signal) return;
     try {
-      const bytes = member?.entry.path === row.path ? member.bytes : (await archive.read(row.path)).buffer;
+      // A direct ranged member read checks the grant on every request.
+      // Recheck before using a buffered member or opening a nested ZIP.
+      const cached = member?.entry.path === row.path ? member.bytes : undefined;
+      if (cached || !archive.ranged || action === "save") await authorize(action === "save", signal);
+      const bytes = cached ?? (await archive.read(row.path, undefined, signal)).buffer;
       signal.throwIfAborted();
       if (action === "preview") {
         if (row.nested) {
@@ -149,13 +186,16 @@ export function ArchiveView({
       const file = new File([bytes], row.name, { type: "application/octet-stream" });
       if (action === "save") save?.(file);
       else download(file);
-    } catch(error) {
-      if (!signal.aborted) warn(archiveNotice(error)??"This entry could not be read or verified. Download the original archive to continue.");
+    } catch (error) {
+      if (!signal.aborted && archiveLost(error)) expired();
+      else if (!signal.aborted)
+        warn(archiveNotice(error) ?? "This entry could not be read or verified. Download the original archive to continue.");
     } finally {
-      if (!signal.aborted) hold(false);
+      finish(signal);
     }
   };
   const inspect = () => {
+    announce("");
     warn("");
     setCount(0);
     try {
@@ -165,10 +205,11 @@ export function ArchiveView({
     }
   };
   const extract = async () => {
-    const signal = life.current?.signal;
-    if (!destination || !plan || busy || !signal || signal.aborted) return;
-    hold(true);
+    if (!destination || !plan || busy) return;
+    const signal = begin();
+    if (!signal) return;
     try {
+      await authorize(true, signal);
       const usage = await client.driveUsage();
       signal.throwIfAborted();
       const used = usage.bytes + (usage.reservedBytes ?? 0);
@@ -180,21 +221,27 @@ export function ArchiveView({
         warn("There isn’t enough storage to extract this ZIP. Free up space or save individual files.");
         return;
       }
-      const entries = await unpack(archive, plan, setCount);
+      const entries = await unpack(archive, plan, setCount, signal);
+      await authorize(true, signal);
       if (!signal.aborted) destination.save(entries);
-    } catch {
-      if (!signal.aborted) warn("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
+    } catch (error) {
+      if (!signal.aborted && archiveLost(error)) expired();
+      else if (!signal.aborted)
+        warn("Couldn’t prepare the folder. No files were added. Download the original ZIP or save individual files.");
     } finally {
-      if (!signal.aborted) {
-        setPlan(undefined);
-        hold(false);
-      }
+      finish(signal, true);
     }
   };
-  const message = error && (
-    <p role="alert" className="files-warning">
-      {error}
+  const message = notice ? (
+    <p className="files-notice" role="status">
+      {notice}
     </p>
+  ) : (
+    error && (
+      <p role="alert" className="files-warning">
+        {error}
+      </p>
+    )
   );
   if (member) {
     const { entry } = member;
@@ -236,6 +283,11 @@ export function ArchiveView({
             </div>
           )}
           <div className="files-zip-actions">
+            {busy && (
+              <Button size="sm" onClick={stop}>
+                Stop reading
+              </Button>
+            )}
             <Button size="sm" disabled={busy} onClick={() => void read(entry, "download")}>
               Download
             </Button>
@@ -259,14 +311,10 @@ export function ArchiveView({
         <Modal
           title={selected.size ? "Extract selected items?" : "Extract all files?"}
           open
-          onClose={() => {
-            if (!busy) setPlan(undefined);
-          }}
+          onClose={stop}
           footer={
             <>
-              <Button disabled={busy} onClick={() => setPlan(undefined)}>
-                Cancel
-              </Button>
+              <Button onClick={stop}>{busy ? "Stop extraction" : "Cancel"}</Button>
               <Button variant="primary" loading={busy} onClick={() => void extract()}>
                 Extract files
               </Button>
@@ -354,6 +402,12 @@ export function ArchiveView({
                   ? " item"
                   : " items")}
         </span>
+        {busy && !plan && (
+          <Button size="sm" onClick={stop}>
+            Stop reading
+          </Button>
+        )}
+        {archive.ranged && !busy && <span>Loading in parts · Only selected files are extracted</span>}
         {archive.duplicates.size > 0 && <span>This ZIP contains duplicate paths. Only unique items can be opened.</span>}
         {directory.length > pageSize && (
           <div className="files-zip-actions">

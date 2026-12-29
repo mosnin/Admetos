@@ -1,13 +1,25 @@
-import { ERR_UNSAFE_FILENAME, ERR_ENCRYPTED_CENTRAL_DIRECTORY, Uint8ArrayReader, ZipReader, getSupportedCompressionMethods, type Entry } from "@zip.js/zip.js/index-native.js";
+import {
+  ERR_UNSAFE_FILENAME,
+  ERR_ENCRYPTED_CENTRAL_DIRECTORY,
+  Uint8ArrayReader,
+  ZipReader,
+  getSupportedCompressionMethods,
+  type Entry,
+} from "@zip.js/zip.js/index-native.js";
 import { MiB, isValidName } from "./formats";
+import { ZipRanges, ZipReadError, maxPacked, type ZipSource } from "./archive-range";
 
 const ENTRY_LIMIT = 10_000;
 export const memberLimit = 24 * MiB;
-export function archiveNotice(error:unknown){
-  if(!(error instanceof Error))return;
-  if(error.message===ERR_UNSAFE_FILENAME)return "This ZIP contains an unsafe path. Files blocked browsing and extraction to keep files inside the chosen folder.";
-  if(error.message===ERR_ENCRYPTED_CENTRAL_DIRECTORY)return "This ZIP directory is encrypted. Download it to open with a compatible app.";
-  if(error.message==="Invalid or oversized archive directory")return "This ZIP exceeds the directory limit of 10,000 entries or 1,048,576 characters in names.";
+export function archiveNotice(error: unknown) {
+  if (error instanceof ZipReadError) return error.message;
+  if (!(error instanceof Error)) return;
+  if (error.message === ERR_UNSAFE_FILENAME)
+    return "This ZIP contains an unsafe path. Files blocked browsing and extraction to keep files inside the chosen folder.";
+  if (error.message === ERR_ENCRYPTED_CENTRAL_DIRECTORY)
+    return "This ZIP directory is encrypted. Download it to open with a compatible app.";
+  if (error.message === "Invalid or oversized archive directory")
+    return "This ZIP exceeds the directory limit of 10,000 entries or 1,048,576 characters in names.";
 }
 const methods = new Set(
   getSupportedCompressionMethods()
@@ -24,7 +36,7 @@ export function entryIssue(path: string, entry?: Entry, duplicates?: ReadonlySet
   if (entry.directory) return;
   if (!supportedEntry(entry)) return "Unsupported compression";
   if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0) return "Invalid size";
-  if (entry.uncompressedSize > memberLimit) return "Download the ZIP to extract";
+  if (entry.uncompressedSize > memberLimit || entry.compressedSize > maxPacked) return "Download the ZIP to extract";
 }
 export function safePath(path: string) {
   const parts = path.replace(/\/$/, "").split("/");
@@ -34,9 +46,19 @@ export function safePath(path: string) {
 /** Names are a directory listing only. Opening a ZIP never extracts its members.
  * Refuse unsafe paths, encrypted members and oversized output on individual reads. */
 export async function openArchive(bytes: ArrayBuffer, signal?: AbortSignal, options?: { browse: boolean }) {
-  const reader = new ZipReader(new Uint8ArrayReader(new Uint8Array(bytes)), {
+  return inspect(new Uint8ArrayReader(new Uint8Array(bytes)), signal, options?.browse);
+}
+
+export async function openRangedArchive(source: ZipSource, signal?: AbortSignal) {
+  return inspect(new ZipRanges(source, signal), signal, true);
+}
+
+async function inspect(source: Uint8ArrayReader | ZipRanges, signal?: AbortSignal, browse = false) {
+  const remote = source instanceof ZipRanges ? source : undefined;
+  const reader = new ZipReader(source, {
     useWebWorkers: false,
     checkCrc32: true,
+    ...(remote ? { checkLocalFilename: true, maxAppendedDataSize: 65535 } : {}),
     signal,
   });
   const entries = new Map<string, Entry>();
@@ -51,17 +73,21 @@ export async function openArchive(bytes: ArrayBuffer, signal?: AbortSignal, opti
       if (entries.has(entry.filename)) {
         // Browsing can show a conflict but must never choose which bytes
         // to read. Structured documents require a unique part directory.
-        if (!options?.browse) throw new Error("Duplicate ZIP path");
+        if (!browse) throw new Error("Duplicate ZIP path");
         duplicates.add(entry.filename);
         continue;
       }
       entries.set(entry.filename, entry);
     }
   } catch (error) {
+    remote?.stop();
     await reader.close();
     throw error;
   }
-  const read = async (name: string, limit = memberLimit) => {
+  remote?.listed();
+  const inflate = async (name: string, limit = memberLimit, request = signal) => {
+    request?.throwIfAborted();
+    signal?.throwIfAborted();
     const entry = entries.get(name);
     if (
       !entry ||
@@ -69,6 +95,9 @@ export async function openArchive(bytes: ArrayBuffer, signal?: AbortSignal, opti
       entry.symlink ||
       entry.directory ||
       entry.encrypted ||
+      !Number.isSafeInteger(entry.compressedSize) ||
+      entry.compressedSize < 0 ||
+      (browse && (entry.compressedSize > maxPacked || entry.uncompressedSize > memberLimit)) ||
       !safePath(name) ||
       entry.uncompressedSize > limit ||
       !Number.isSafeInteger(entry.uncompressedSize) ||
@@ -80,17 +109,31 @@ export async function openArchive(bytes: ArrayBuffer, signal?: AbortSignal, opti
     await entry.getData(
       new WritableStream<Uint8Array>({
         write(chunk) {
-          signal?.throwIfAborted();
+          request?.throwIfAborted();
           if (position + chunk.byteLength > result.byteLength) throw new Error("Archive size mismatch");
           result.set(chunk, position);
           position += chunk.byteLength;
         },
       }),
-      { signal },
+      { signal: request },
     );
+    request?.throwIfAborted();
     if (position !== result.length) throw new Error("Archive size mismatch");
     return result;
   };
-  return { entries, duplicates, read, close: () => reader.close() };
+  return {
+    entries,
+    duplicates,
+    ranged: !!remote,
+    read: (name: string, limit?: number, task?: AbortSignal) => {
+      const request = signal && task && AbortSignal.any ? AbortSignal.any([task, signal]) : (task ?? signal);
+      const run = () => inflate(name, limit, request);
+      return remote ? remote.extract(run, request) : run();
+    },
+    close: () => {
+      remote?.stop();
+      return reader.close();
+    },
+  };
 }
 export type Archive = Awaited<ReturnType<typeof openArchive>>;

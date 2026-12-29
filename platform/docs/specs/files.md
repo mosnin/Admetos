@@ -89,7 +89,15 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | Word and related documents | Text and tables, document editor, headings, lists, images, page breaks and DOCX output. | Reader up to 24 MiB. Optional page layout. |
 | Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
-| ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 64 MiB, 10,000 entries and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
+| ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
+
+### Open a large ZIP
+
+Files loads archives above 8 MiB in parts. It requests the directory first and reads individual entries as you open or extract them. Each request uses your current access to the same version. If your connection drops, open the entry again. If access has changed, reopen the ZIP. A folder view link can read entries while the link is valid.
+
+**Extract selected** preserves folders, including empty ones. The review shows the expanded size and destination before any upload. **Stop extraction** cancels preparation and keeps your selection. Once uploads have started, use the transfer controls. ZIPs inside the archive stay compressed when extracted.
+
+Very long directories, unsupported compression, encrypted entries, unsafe names, duplicate paths and oversized members may require the original ZIP. Files checks the checksum and expanded length before giving you an entry. The reader limits compressed data to 32 MiB per member and 80 MiB per extraction, in addition to the expanded limits above.
 
 ### Play photos
 

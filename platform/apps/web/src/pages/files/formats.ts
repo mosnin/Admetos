@@ -24,7 +24,7 @@ export const limits: Partial<Record<Reader, number>> = {
   table: 8 * MiB,
   office: 24 * MiB,
   pdf: 48 * MiB,
-  zip: 64 * MiB,
+  zip: 5 * 1024 * MiB,
 };
 export const extension = (name: string) => (name.includes(".") ? name.split(".").at(-1)!.toLowerCase() : "");
 export function protectedOffice(name: string, data: ArrayBuffer) {

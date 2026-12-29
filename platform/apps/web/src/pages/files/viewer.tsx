@@ -11,6 +11,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { useReaderSource } from "./reader-source";
 import { photos, type Reel } from "./photo-model";
+import { checkArchive } from "./archive-access";
 import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
 import { allowed } from "./team-rights";
@@ -383,6 +384,9 @@ function Versions({
       "Saving",
       async () => {
         try {
+          // The permission can change with the confirmation or intake
+          // review still open. Recheck before submitting the first byte.
+          if (extract && source === extract) await checkArchive(client, item, true);
           if(checkedOut){
             const latest=await client.files({op:"approvals",id:item.id});
             if(latest.version!==checkedOut.base||latest.lock?.token!==checkedOut.token||!latest.lock.mine||!latest.writable){

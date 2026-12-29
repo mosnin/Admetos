@@ -122,7 +122,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     zip: legend(
       "ZIP archives",
       "ZIP",
-      "Browse and search up to 64 MiB and 10,000 entries. Preview eligible files and two nested ZIP levels.",
+      "Browse up to 5 GiB, 10,000 entries and an 8 MiB directory. Open files up to 24 MiB and two nested ZIP levels. Larger archives load in parts.",
       names,
       "Extract selected files and folders to a private location",
       "Original · Eligible entries up to 24 MiB",
