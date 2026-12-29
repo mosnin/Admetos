@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CSP, SECURITY_HEADERS } from "@admetos/sdk/headers";
+import { DEFAULT_CSP, SECURITY_HEADERS, withSecurityHeaders } from "@admetos/sdk/headers";
+import { page } from "../src/pages.js";
 import { setup } from "./helpers.js";
 
 const BASE = SECURITY_HEADERS;
 
-function expectBaseline(res: Response, label: string) {
-  for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy", "referrer-policy"]) {
+function expectBaseline(res: Response, label: string, referrer = BASE["referrer-policy"]) {
+  expect(res.headers.get("referrer-policy"), label).toBe(referrer);
+  for (const name of ["strict-transport-security", "x-content-type-options", "x-frame-options", "permissions-policy"]) {
     expect(res.headers.get(name), `${label}: ${name}`).toBe(BASE[name]);
   }
   const csp = res.headers.get("content-security-policy") ?? "";
@@ -20,10 +22,30 @@ describe("security headers on every Accounts answer", () => {
     const res = await env.app.request("/login");
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/html/);
-    expectBaseline(res, "GET /login");
+    expectBaseline(res, "GET /login", "strict-origin");
     // The page's own policy (same-origin styles), not the API default.
     expect(res.headers.get("content-security-policy")).toContain("style-src 'self'");
     expect(res.headers.get("content-security-policy")).not.toBe(DEFAULT_CSP);
+  });
+
+  it("uses an origin-only policy for native forms in either page layout", () => {
+    for (const layout of ["auth", "console"] as const) {
+      const form = page("Confirm", '<form method="post" action="/logout"></form>', 200, { layout });
+      expectBaseline(withSecurityHeaders(form), layout, "strict-origin");
+      expectBaseline(withSecurityHeaders(page("Done", "<p>Saved</p>", 200, { layout })), layout);
+    }
+  });
+
+  it("keeps the same-origin requirement for form submissions", async () => {
+    const { app } = await setup();
+    for (const origin of ["null", "https://other.example"]) {
+      const res = await app.request("/login", {
+        method: "POST",
+        headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+        body: "email=member%40example.com",
+      });
+      expect(res.status).toBe(403);
+    }
   });
 
   it("JSON, redirects and Better Auth's own endpoints get the default set", async () => {
