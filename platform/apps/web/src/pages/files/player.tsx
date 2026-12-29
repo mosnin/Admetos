@@ -11,7 +11,8 @@ import { cueText } from "./captions";
 import { Transcript, type Publish } from "./transcript";
 import { useUnsupported } from "./guide";
 import { usePosition } from "./position";
-import { duration } from "./review";
+import { duration } from "./comment-position";
+import { CommentMoments } from "./moments";
 import "./player.css";
 import {PlayCounts} from "./play-counts";
 import { useRendition } from "./rendition";
@@ -297,7 +298,6 @@ export default function Player({
   };
   const clockText = duration(now / 1000);
   const active = track?.cues.find((c) => c.start <= now && c.end > now);
-  const moments = review?.points.filter((p) => p.at.timeMs !== undefined) ?? [];
   const captioned = !!tracks?.length;
   useUnsupported(item,failed);
   if (failed)
@@ -385,12 +385,13 @@ export default function Player({
             {captioned ? "Transcript" : "Captions"}
           </Button>
         )}
-        {review?.canComment && (
+        {review?.canComment && now <= 604800000 && (
           <Button
             size="sm"
             onClick={() => {
               el?.pause();
-              review.comment({ timeMs: Math.round((el?.currentTime ?? 0) * 1000) });
+              const timeMs = Math.round((el?.currentTime ?? 0) * 1000);
+              if (Number.isSafeInteger(timeMs) && timeMs >= 0 && timeMs <= 604800000) review.comment({ timeMs });
             }}
           >
             Comment at {clockText}
@@ -419,24 +420,7 @@ export default function Player({
               {active?.text}
             </div>
           )}
-          {!!moments.length && (
-            <div className="files-moments" aria-label="Comments by time">
-              {moments
-                .sort((a, b) => a.at.timeMs! - b.at.timeMs!)
-                .map(({ thread, at }) => (
-                  <button
-                    key={thread.id}
-                    aria-pressed={thread.id === review?.active}
-                    onClick={() => {
-                      el?.pause();
-                      review?.jump(thread);
-                    }}
-                  >
-                    <time>{duration(at.timeMs! / 1000)}</time> {thread.comments[0]?.body.slice(0, 80)}
-                  </button>
-                ))}
-            </div>
-          )}
+          {review && <CommentMoments review={review} media={el} seconds={total} clockMs={now} />}
           {scenes && Number.isFinite(total) && total > 0.01 && <Scenes src={selected} total={total} seek={seek} />}
         </div>
         {personal && show && tracks && (

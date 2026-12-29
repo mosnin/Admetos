@@ -7,17 +7,9 @@ import { ThreadTask, useThreadTasks } from "./work-items";
 import { useCollab, useThreads } from "../../lib/collab";
 import { useResource } from "../../lib/data";
 import { useFileMatchLocation,useFileReview, type ReviewTools } from "../../lib/file-review";
-import { columnLabel } from "./table";
+import { positionLabel } from "./comment-position";
 import { format } from "./formats";
 import { Button } from "../../components/ui";
-
-export function duration(seconds: number) {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const h = Math.floor(seconds / 3600),
-    m = Math.floor(seconds / 60) % 60,
-    s = Math.floor(seconds) % 60;
-  return [h || null, h ? String(m).padStart(2, "0") : String(m), String(s).padStart(2, "0")].filter((v) => v !== null).join(":");
-}
 
 export function useReview(
   file: DriveFileDetail,
@@ -50,11 +42,8 @@ export function useReview(
     if (!p) return "File";
     const v = file.versions.find((v) => v.id === p.versionId);
     const parts = [v ? "Version " + v.version + (v.current ? "" : " · older") : "Version unavailable"];
-    if (p.page) parts.push((format(file.item).kind === "slides" ? "Slide " : "Page ") + p.page);
-    if (p.timeMs !== undefined) parts.push(duration(p.timeMs / 1000));
-    if (p.paragraph) parts.push("Paragraph " + p.paragraph);
-    if (p.cell) parts.push("Sheet " + (p.cell.tab + 1) + " · " + columnLabel(p.cell.column) + (p.cell.row + 1));
-    if (p.region) parts.push("Marked area");
+    const location = positionLabel(p, format(file.item).kind === "slides");
+    if (location) parts.push(location);
     return parts.join(" · ");
   };
   const jump = (thread: CollabThread) => {

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { fileRoomId } from "@admetos/collab/files";
+import { plainComment, positionLabel, timelineGroups } from "../src/pages/files/comment-position";
 import { toNotices } from "../src/client/collab";
 
 describe("trusted file comments in the inbox and chat", () => {
@@ -22,5 +23,30 @@ describe("trusted file comments in the inbox and chat", () => {
       new Map([["ordinary", { id: "ordinary", metadata: data }]]),
     );
     expect(test.map((n) => n.subject)).toEqual([null, null]);
+  });
+});
+
+describe("file review locations", () => {
+  it("names the same cell, region and frame in the activity list and the reader", () => {
+    expect(positionLabel({ cell: { tab: 1, row: 4, column: 28 } }, false)).toBe("Sheet 2 · AC5");
+    expect(positionLabel({ surface: "slide", page: 4, region: { x: 0, y: 5, width: 15, height: 42, rotation: 0 } }, false)).toBe(
+      "Slide 4 · Marked area",
+    );
+    expect(positionLabel({ page: 6 }, false)).toBe("Page 6");
+    expect(positionLabel({ timeMs: 0 }, false)).toBe("0:00");
+    expect(positionLabel({ timeMs: 3712999 }, false)).toBe("1:01:52");
+    expect(plainComment("See @[Lena](usr_lena) and @[Sam Lee](agent:team.one)")).toBe("See @Lena and @Sam Lee");
+  });
+
+  it("groups nearby times into non-overlapping buttons without losing timestamps", () => {
+    const times = [0, 0, 200, 3100, 3500, 6000, 10000, 11000];
+    expect(timelineGroups(times, 10000, 100)).toEqual([
+      { pct: 0, indices: [0, 1, 2, 3, 4] },
+      { pct: 60, indices: [5] },
+      { pct: 100, indices: [6] },
+    ]);
+    expect(timelineGroups(times, 10000, 1000).map((g) => g.indices)).toEqual([[0, 1, 2], [3], [4], [5], [6]]);
+    expect(timelineGroups(times, Infinity, 50)).toEqual([]);
+    expect(timelineGroups(times, 0, 50)).toEqual([]);
   });
 });

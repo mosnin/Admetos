@@ -4,7 +4,7 @@ import { useShell } from "../../shell";
 import type { SpeechLanguage, CaptionTrack } from "@admetos/contracts";
 import { Button, Input } from "../../components/ui";
 import { ClientError } from "../../client/port";
-import { duration } from "./review";
+import { duration } from "./comment-position";
 import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
 import { SymbolIcon } from "./symbol";
 

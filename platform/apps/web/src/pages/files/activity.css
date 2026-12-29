@@ -158,3 +158,17 @@
 .files-chat-requests [role="alert"] {
   color: hsl(var(--destructive));
 }
+
+.files-thread-location {
+  display:inline-flex;
+  align-items:center;
+  background:hsl(var(--muted));
+  color:hsl(var(--foreground));
+  padding:3px 8px;
+  margin-inline-end:10px;
+  margin-block-end:6px;
+  border-radius:7px;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  font-weight:580;
+}

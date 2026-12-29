@@ -9,6 +9,7 @@ import { Button, inputCls } from "../../components/ui";
 import { Sheet } from "../../components/sheet";
 import { Decision, type Job } from "./access-decision";
 import { SymbolIcon } from "./symbol";
+import { plainComment, positionLabel } from "./comment-position";
 import { parseFileAnchor } from "@admetos/collab/files";
 import { toggleDigest } from "../../components/file-digest";
 import "./activity.css";
@@ -79,6 +80,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
   if (!thread) return <p role="status">Opening discussion…</p>;
   const comments = thread.comments.filter((c) => !c.deleted);
   const original = thread.anchor && parseFileAnchor(thread.anchor);
+  const location = original && positionLabel(original, /\.(pptx?|odp)$/i.test(file.name));
   const link =
     "/files?" +
     new URLSearchParams({
@@ -120,6 +122,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
   };
   return (
     <div className="files-activity-discussion">
+      {location && <span className="files-thread-location">{location}</span>}
       <Link to={link}>
         Open in Files <SymbolIcon name="external" size={14} />
       </Link>
@@ -131,7 +134,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
                 {m.author.id === viewer.person.id ? "You" : m.author.name} · {stamp(m.at)}
                 {m.edited ? " · edited" : ""}
               </small>
-              <p dir="auto">{m.body.replace(/@\[([^\]]*)\]\([a-zA-Z0-9_-]+\)/g, "@$1")}</p>
+              <p dir="auto">{plainComment(m.body)}</p>
             </li>
           ))}
         </ol>

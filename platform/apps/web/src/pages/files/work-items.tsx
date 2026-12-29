@@ -6,6 +6,7 @@ import { useClient, useOnline, useResource } from "../../lib/data";
 import { useCollab } from "../../lib/collab";
 import { taskLabels } from "../../lib/files-search";
 import { useShell } from "../../shell";
+import { plainComment } from "./comment-position";
 import "./work-items.css";
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -292,7 +293,7 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
               <li key={t.thread}>
                 <Link to={link} title="Open comment in Files">
                   <b>{t.name}</b>
-                  <span>{t.excerpt.replace(/@\[([^\]]*)\]\([a-zA-Z0-9_-]+\)/g, "@$1")}</span>
+                  <span>{plainComment(t.excerpt)}</span>
                   <small>
                     <time dateTime={t.day} data-late={!t.resolved && t.day < today()}>
                       {when(t.day, t.resolved)}
