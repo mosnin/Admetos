@@ -78,36 +78,42 @@ try {
   assert.ok(ticket);
   const sw = ctx.serviceWorkers().find((w) => w.url().endsWith("/files-notifications/alerts.js"));
   assert.ok(sw);
-  const result = await sw.evaluate(async (ticket) => {
-    let posted, target, promise;
-    Object.defineProperty(self.registration, "showNotification", {
-      value: async (title, options) => {
-        posted = { title, options };
-      },
-    });
+  const devtools = await ctx.newCDPSession(page);
+  let reg;
+  devtools.on("ServiceWorker.workerRegistrationUpdated", ({ registrations }) => {
+    for (const r of registrations) if (r.scopeURL === origin + "/files-notifications/" && !r.isDeleted) reg = r.registrationId;
+  });
+  await devtools.send("ServiceWorker.enable");
+  for (let i = 0; i < 100 && !reg; i++) await page.waitForTimeout(50);
+  assert(reg, "Expected the Files service worker to be active.");
+  const push = (data) => devtools.send("ServiceWorker.deliverPushMessage", { origin, registrationId: reg, data: JSON.stringify(data) });
+  await push({ ticket });
+  await page.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.getRegistration("/files-notifications/");
+    return (await reg.getNotifications({ tag: "admetos-files" })).length === 1;
+  });
+  const result = await sw.evaluate(async () => {
+    let target, promise;
+    const [notice] = await self.registration.getNotifications({ tag: "admetos-files" });
+    const posted = { title: notice.title, options: { body: notice.body, data: notice.data, actions: notice.actions } };
+    // Simulate just the physical click so no native notification interaction is needed.
     Object.defineProperty(self.clients, "openWindow", {
       value: async (url) => {
         target = url;
       },
     });
-    const event = (type, props) => {
-      const e = new Event(type);
-      Object.assign(
-        e,
-        {
-          waitUntil: (p) => {
-            promise = p;
-          },
-        },
-        props,
-      );
-      self.dispatchEvent(e);
-      return promise;
-    };
-    await event("push", { data: { json: () => ({ ticket }) } });
-    await event("notificationclick", { notification: { data: posted.options.data, close() {} } });
+    const e = new Event("notificationclick");
+    Object.assign(e, {
+      notification: notice,
+      waitUntil: (p) => {
+        promise = p;
+      },
+    });
+    self.dispatchEvent(e);
+    await promise;
     return { posted, target };
-  }, ticket);
+  });
+  await devtools.detach();
   assert.equal(result.posted.title, "Admetos");
   assert.equal(result.posted.options.body, "You have new activity in Files.");
   assert.deepEqual(result.posted.options.data, { ticket });
@@ -125,7 +131,9 @@ try {
   const req = (await owner.post("/actions", { op: "inbox" })).requests.find((r) => r.target.id === file.id);
   await owner.post("/actions", { op: "decideAccess", id: req.id, role: null });
   assert.deepEqual(errors, []);
-  console.log("Device registration, private notification, service worker click, authenticated workspace target, revocation and opt-out passed");
+  console.log(
+    "Device registration, private notification, service worker click, authenticated workspace target, revocation and opt-out passed",
+  );
 } catch (e) {
   console.error((await page.locator("body").innerText()).slice(-700), errors);
   await snap("device-failed");
