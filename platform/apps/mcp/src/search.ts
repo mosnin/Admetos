@@ -283,6 +283,9 @@ export function searchPage(tools: readonly IndexedTool[], query: string, k: numb
 export function summary(t: IndexedTool): Record<string, unknown> {
   const schema = t.tool.inputSchema as { properties?: Record<string, unknown>; required?: unknown } | undefined;
   const required = new Set(Array.isArray(schema?.required) ? (schema.required as unknown[]).filter((r): r is string => typeof r === "string") : []);
+  // Keep the provider schema intact. The short argument list describes
+  // the requirements of this connection, including explicit values.
+  for (const field of t.restrictedInputs ?? []) required.add(field.argument);
   const props = schema && typeof schema.properties === "object" && schema.properties ? Object.keys(schema.properties) : [];
   const description = typeof t.tool.description === "string" ? clip(t.tool.description, 280) : undefined;
   const title = typeof t.tool.title === "string" ? t.tool.title : undefined;

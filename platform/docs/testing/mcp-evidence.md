@@ -1766,3 +1766,9 @@ The [compiled benchmark](../../packages/contracts/bench/mcp-inputs.mjs) checks e
 | v22.24.0 | 500 | 1120 | 2753.11 / 5798.98 | 180.85 / 500.78 | 5268.97 / 11876.69 | 119 |
 
 The largest case uses 35 levels, including 32 teams, with 32 distinct rules per level. The new path won 239 of 240 pairs there. A few-rule projection has small, mixed changes, including a regression for one rule on Node 24. Treat the timings as local capacity inputs, never a production latency guarantee.
+
+## Review requirements in search
+
+The [official bridge fixture](../../e2e/test/mcp-app.test.ts) loads the 23,428-byte MCP App under an opaque origin. It exercises filtering, keyboard expansion, admin counts, all three requirement filters, hidden field values and invalid shapes. A mixed page with malformed requirements is discarded as a whole. Viewport checks include 240, 320 and 640 CSS pixels and both color themes. Only initialization, resize notifications and an empty teardown reply leave the iframe. This checks the local host fixture, without validating a hosted client's rendering or install policy.
+
+The [product test](../../e2e/test/mcp-input-limits.test.ts) additionally checks Research’s `start_task`. Its product-level `processor` stays optional in the original schema. A permission that limits it makes the summary and preview require an explicit value. Run `pnpm mcp:view` after an intentional view edit, review the generated artifact, then run `MCP_BROWSER_TEST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-app.test.ts test/mcp-input-limits.test.ts` with the local browser prerequisites.

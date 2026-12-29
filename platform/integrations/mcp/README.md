@@ -114,7 +114,7 @@ The OpenAI [plugin guide](https://developers.openai.com/plugins/build/plugins) s
 
 ### In-chat search
 
-Supported hosts can offer an [interactive search view](../../docs/specs/mcp-gateway.md#optional-search-view). It filters one response locally. Expanding a tool shows its inputs and effect. The host still presents and authorizes every operation separately. No UI installation is required in these packages. The gateway serves a versioned MCP Apps resource when enabled. Check the target client's rendering policy before promising an inline display. For a public ChatGPT submission, follow the [operator checks](../../docs/runbooks/mcp.md#search-display-rollout).
+Supported hosts can offer an [interactive search view](../../docs/specs/mcp-gateway.md#optional-search-view). It filters one response locally by text, effect, required preview, minimum approvals or restricted inputs. Expanding a tool shows the connection’s required fields and any independent approval minimum alongside the product information. The host still presents and authorizes every operation separately. No UI installation is required in these packages. The gateway serves a versioned MCP Apps resource when enabled. Check the target client's rendering policy before promising an inline display. For a public ChatGPT submission, follow the [operator checks](../../docs/runbooks/mcp.md#search-display-rollout).
 
 ### Adapter limits
 

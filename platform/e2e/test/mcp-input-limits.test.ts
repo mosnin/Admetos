@@ -84,6 +84,12 @@ it("combines research caps with an independent admin decision and captures one s
   await set("research", ["start_task"], "processor", { allow: "lite" });
   await set("research", ["search_web"], "maxCostMicros", { max: "6000" }, "me");
 
+  const results = await client.search({ ...auth, app: "research", query: "start_task", includeSchemas: true });
+  const task = results.hits.find(hit => hit.name === "research_start_task");
+  expect(task?.arguments).toContain("processor");
+  expect(task?.arguments).not.toContain("processor?");
+  expect(task?.details?.inputSchema.required).not.toContain("processor");
+  expect(JSON.stringify(results)).not.toMatch(/"max":|"allow":|6000|9000/);
   const report = await client.reviewChange({ ...auth, change, requireApprovalCheck: true });
   expect(report.check.restrictedInputs).toEqual([{ argument: "maxCostMicros", type: "amount" }]);
   expect(report.check.requiresApproval).toEqual({ people: 1, admins: 1 });

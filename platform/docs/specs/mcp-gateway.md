@@ -102,6 +102,8 @@ Supply `Mcp-Method` on each request. Only the file read uses `Mcp-Name` in this 
 
 In a host that renders [MCP Apps](https://modelcontextprotocol.io/extensions/apps/overview), `admetos_search` can open a directory. A person can filter the current results by text and effect, compare the exact names and open a row to inspect inputs. With `includeSchemas: true`, the view can also show required scopes and handling instructions for some sensitive operations. These are the same data available to the host. **Previous** and **Next** move within that response. Ask the agent to follow `nextCursor` for a further search. No control in the directory runs a tool.
 
+Use **Needs preview**, **Needs approval** or **Limited inputs** to see matching connection requirements on this page. Expand a row to inspect the minimum people, its admin subset and explicit fields. The summary omits the optional `?` suffix on a restricted field. The schema still describes the product’s own requirements. A missing hint never establishes that policy permits a change. The view discards an inconsistent page and never offers execution. See [D989–D994](../adr/0194-mcp-review-view.md).
+
 For [exact read checks](#check-exact-product-reads), the same sandbox shows a row for each requested name in order, its schema status and, when listed, the required scopes and up to 30 argument names. No input values or product prose are needed. A partial check remains visible as incomplete.
 
 `MCP_SEARCH_VIEW` controls the gateway's display policy.

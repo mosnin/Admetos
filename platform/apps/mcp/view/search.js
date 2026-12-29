@@ -24,6 +24,36 @@
   const fields = values => Array.isArray(values)
     ? values.slice(0, 30).map(s => clean(s, 80)).filter(Boolean).join(", ") : "";
   const effects = new Map([["read", "Read"], ["write", "Write"], ["external", "External"], ["destructive", "Destructive"]]);
+  function requirements(entry) {
+    const { requiresChangeReview: preview, requiresApproval: votes, restrictedInputs: rules } = entry;
+    if (preview === undefined && votes === undefined && rules === undefined) return {};
+    if (preview !== true || entry.effect === "read" || entry.nativeName !== undefined || entry.details?.returnsCredential) return;
+    const tags = ["Needs preview"];
+    let quorum;
+    if (votes !== undefined) {
+      if (!record(votes) || Object.keys(votes).length !== 2) return;
+      const { people: n, admins: a } = votes;
+      if (!Number.isInteger(n) || !Number.isInteger(a) || n < 1 || n > 5 || a < 0 || a > n) return;
+      tags.push(n + (n === 1 ? " approval" : " approvals"));
+      quorum = "At least " + n + (n === 1 ? " person" : " people") +
+        (a ? ", including " + a + (a === 1 ? " admin" : " admins") : "") + ". Policy can require more.";
+    }
+    const types = new Map([["amount", "amount"], ["count", "count"], ["domain", "exact domain"], ["enum", "exact choice"]]);
+    const names = new Set(), inputs = [];
+    if (rules !== undefined) {
+      if (!Array.isArray(rules) || !rules.length || rules.length > 8) return;
+      for (const r of rules) {
+        if (!record(r) || Object.keys(r).length !== 2 || !types.has(r.type)) return;
+        const s = r.argument;
+        if (typeof s !== "string" || !/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/.test(s) ||
+            ["idempotencyKey", "prototype", "constructor"].includes(s) || names.has(s)) return;
+        names.add(s);
+        inputs.push(s + " · " + types.get(r.type));
+      }
+      tags.push("Limited inputs");
+    }
+    return { tags: tags.join(" · "), quorum, inputs: inputs.join("\n"), names };
+  }
   function row(entry, apps, check) {
     if (!record(entry)) return;
     const id = apps ? entry.id : entry.app;
@@ -42,12 +72,15 @@
     const short = name.slice(id.length + 1).replace(/[._-]+/g, " ").trim();
     const title = clean(entry.title, 100) || short.charAt(0).toUpperCase() + short.slice(1) || name;
     const description = clean(entry.description, 280);
+    const req = requirements(entry);
+    if (!req) return;
     const panel = node("details");
     panel.name = "directory";
     const summary = node("summary");
     const badge = node("span", check ? check.label : effects.get(effect), "effect");
     badge.dataset.effect = check && !check.ready ? "unknown" : effect;
     label.append(node("strong", title), node("code", name));
+    if (req.tags) label.append(node("span", req.tags, "limits"));
     summary.append(label, badge);
     const dl = node("dl");
     function item(k, v) {
@@ -57,8 +90,13 @@
       dl.append(pair);
     }
     item("App", id);
+    if (req.tags) item("Change", "Requires a matching preview. Direct changes and automatic undo are unavailable.");
+    item("Approval", req.quorum);
+    item("Required here", req.inputs);
     item(check ? "Status" : "Description", description);
-    item("Inputs", fields(entry.arguments));
+    const args = Array.isArray(entry.arguments) ? entry.arguments.slice(0, 30).map(a =>
+      typeof a === "string" && a.endsWith("?") && req.names?.has(a.slice(0, -1)) ? a.slice(0, -1) : a) : [];
+    item("Inputs", fields(args));
     if (record(entry.details)) {
       const info = entry.details;
       item("Scopes", fields(info.requiredScopes));
@@ -68,7 +106,8 @@
     item("Native name", clean(entry.nativeName));
     panel.append(summary, dl);
     li.append(panel);
-    return { li, effect, search: [name, title, description, clean(entry.nativeName)].join(" ").toLowerCase() };
+    return { li, effect, review: req.tags, votes: req.quorum, limited: req.inputs,
+      search: [name, title, description, req.inputs, clean(entry.nativeName)].join(" ").toLowerCase() };
   }
 
   // Project a bounded set of schema checks. Do not display input values,
@@ -80,7 +119,8 @@
     const found = [], seen = new Set(), guards = new Set();
     let complete = true;
     for (const value of data.reads) {
-      if (!record(value) || typeof value.name !== "string" || value.name.length > 192 || seen.has(value.name)) return;
+      if (!record(value) || typeof value.name !== "string" || value.name.length > 192 || seen.has(value.name) ||
+          value.requiresChangeReview !== undefined || value.requiresApproval !== undefined || value.restrictedInputs !== undefined) return;
       const { state, name, details } = value;
       if (conditional && state === "listed") {
         const key = value.ifReadMatches;
@@ -134,7 +174,8 @@
     const mode = apps ? "" : effect.value;
     let shown = 0;
     for (const item of rows) {
-      const match = (!query || item.search.includes(query)) && (!mode || mode === item.effect);
+      const match = (!query || item.search.includes(query)) &&
+        (!mode || mode === item.effect || (["review", "votes", "limited"].includes(mode) && item[mode]));
       item.li.hidden = !match || shown < offset || shown >= offset + step;
       if (item.li.hidden) item.li.querySelector("details")?.removeAttribute("open");
       if (match) shown++;

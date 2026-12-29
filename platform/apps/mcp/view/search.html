@@ -63,6 +63,7 @@ summary::after { content:""; flex:none; width:6px; height:6px; margin:0 0 2px; t
   border-inline-end:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted) }
 details[open] summary::after { transform:rotate(225deg) }
 .name { flex:1; min-width:0; display:grid; gap:4px }
+.limits { color:var(--warn); font-size:12px; line-height:16px; font-weight:550 }
 strong { font-weight:590 }
 code { font-family:ui-monospace,monospace; user-select:all; unicode-bidi:isolate; direction:ltr }
 .effect { color:var(--warn); font-weight:550; flex:none }
@@ -110,12 +111,15 @@ footer { margin-top:12px; line-height:18px }
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4 4"/></svg>
       <input id="filter" type="search" maxlength="128" placeholder="Filter this page" aria-label="Filter this page" autocomplete="off" autocapitalize="off" spellcheck="false">
     </label>
-    <select id="effect" aria-label="Filter by effect">
+    <select id="effect" aria-label="Filter by effect or requirement">
       <option value="">All effects</option>
       <option value="read">Read</option>
       <option value="write">Write</option>
       <option value="external">External</option>
       <option value="destructive">Destructive</option>
+      <option value="review">Needs preview</option>
+      <option value="votes">Needs approval</option>
+      <option value="limited">Limited inputs</option>
     </select>
     <button id="reset" type="button" hidden>Reset</button>
   </div>

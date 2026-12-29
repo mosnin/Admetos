@@ -254,6 +254,54 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     await tab.keyboard.press("Enter");
     await frame.getByText("drive:read", { exact: true }).first().waitFor();
     await fits();
+    const guarded = {
+      name: "candor_review_submit", app: "candor", effect: "external", title: "Submit a review",
+      arguments: ["review", "recipientDomain?", "itemCount?", "note?"],
+      requiresChangeReview: true, requiresApproval: { people: 2, admins: 1 },
+      restrictedInputs: [{ argument: "itemCount", type: "count" }, { argument: "recipientDomain", type: "domain" }],
+    };
+    const counterpart = { name: "notes_update", effect: "write", app: "notes", requiresChangeReview: true };
+    const observed = { name: "notes_list", effect: "read", app: "notes" };
+    const deliver = (...tools: object[]) => send("result", { content: [], structuredContent: { tools } });
+    await deliver(guarded, counterpart, observed);
+    await frame.getByText("Needs preview · 2 approvals · Limited inputs").waitFor();
+    await fits();
+    await effect.selectOption("review");
+    expect(await tools.count()).toBe(2);
+    await effect.selectOption("votes");
+    expect(await tools.count()).toBe(1);
+    await effect.selectOption("limited");
+    expect(await tools.count()).toBe(1);
+    await search.fill("recipientDomain");
+    await tools.first().focus();
+    await tab.keyboard.press("Enter");
+    await frame.getByText("At least 2 people, including 1 admin.", { exact: false }).waitFor();
+    await frame.getByText("recipientDomain · exact domain", { exact: false }).waitFor();
+    await frame.getByText("review, recipientDomain, itemCount, note?", { exact: true }).waitFor();
+    await fits();
+    await tab.setViewportSize({ width: 240, height: 840 });
+    await fits();
+    await tab.setViewportSize({ width: 640, height: 840 });
+    await send("theme", "light");
+    await fits();
+    await tab.setViewportSize({ width: 320, height: 840 });
+    for (const bad of [
+      { nativeName: "submit" }, { effect: "read" }, { requiresChangeReview: false },
+      { requiresApproval: { people: 1, admins: 2 } }, { requiresApproval: { people: 6, admins: 1 } },
+      { requiresApproval: { people: 2, admins: 1, names: ["private.example"] } },
+      { restrictedInputs: [] }, { restrictedInputs: [guarded.restrictedInputs[0], guarded.restrictedInputs[0]] },
+      { restrictedInputs: [{ argument: "domain", type: "domain", allow: ["private.example"] }] },
+      { restrictedInputs: [{ argument: "<b>recipientDomain</b>", type: "enum" }] },
+      { restrictedInputs: [{ argument: "address", type: "email" }] },
+    ]) {
+      await deliver(observed, { ...guarded, ...bad });
+      await frame.getByText("No directory results to show.", { exact: false }).waitFor();
+      expect(await tools.count()).toBe(0);
+      expect(await frame.locator("body").innerHTML()).not.toContain("private.example");
+    }
+    await deliver({ ...guarded, requiresApproval: { people: 1, admins: 0 } });
+    await tools.first().click();
+    await frame.getByText("At least 1 person. Policy can require more.").waitFor();
     await send("result", checks);
     await frame.getByRole("heading", { name: "Read checks" }).waitFor();
     expect(await frame.getByRole("combobox").count()).toBe(0);
@@ -280,6 +328,10 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     await frame.getByText("Describe", { exact: true }).waitFor();
     await tools.first().click();
     await frame.getByText("The schema was too large.", { exact: false }).waitFor();
+    await send("result", { content: [], structuredContent: {
+      readCheck: 1, complete: false, reads: [{ name: "drive_read_file", state: "schema_omitted", effect: "read", requiresChangeReview: true }],
+    } });
+    await frame.getByText("No directory results to show.", { exact: false }).waitFor();
     await send("result", { content: [], structuredContent: { ...(checks.structuredContent as Record<string, unknown>), complete: true } });
     await frame.getByText("No directory results to show.", { exact: false }).waitFor();
     expect(await tools.count()).toBe(0);
@@ -343,7 +395,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
       if (r.method === "ui/notifications/size-changed") expect(Object.keys(r.params!).sort()).toEqual(["height", "width"]);
       if (!r.method) expect(r.result).toEqual({});
     }
-    expect(JSON.stringify(reports)).not.toMatch(/drive|notes|Hidden|Local input|not in results|list_files/);
+    expect(JSON.stringify(reports)).not.toMatch(/drive|notes|Hidden|Local input|not in results|list_files|candor|recipientDomain|private\.example/);
     expect(errors).toEqual([]);
     expect(outside).toEqual([]);
     expect(context.serviceWorkers()).toHaveLength(0);

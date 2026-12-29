@@ -21,6 +21,16 @@ const TOOLS = [
 const top = (q: string) => rank(TOOLS, q).map((r) => r.tool.name);
 
 describe("tool search", () => {
+  it("shows connection-required inputs without mutating the product schema or a shared search entry", () => {
+    const original = t("reports", "publish", "Publish a report", { id: {}, count: {}, recipientDomain: {}, note: {} }, ["id"]);
+    const limited: IndexedTool = { ...original, restrictedInputs: [
+      { argument: "count", type: "count" }, { argument: "recipientDomain", type: "domain" },
+    ] };
+    expect(summary(limited).arguments).toEqual(["id", "count", "recipientDomain", "note?"]);
+    expect(summary(original).arguments).toEqual(["id", "count?", "recipientDomain?", "note?"]);
+    expect(limited.tool.inputSchema).toMatchObject({ required: ["id"] });
+  });
+
   it("splits names, drops filler and stems", () => {
     expect(words("searchMemories for the tasks")).toEqual(["search", "memory", "task"]);
   });
