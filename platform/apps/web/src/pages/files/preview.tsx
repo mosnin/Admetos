@@ -422,7 +422,7 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onExtract,
           />
         </>
       ) : (
-        <TextView version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+        <TextView allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
       )}
     </div>
   );

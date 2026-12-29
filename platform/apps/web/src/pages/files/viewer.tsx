@@ -6,7 +6,8 @@ import { Discussion, PresenceStack } from "../../components/collab";
 import { Menu } from "../../components/data";
 import { Load } from "../../components/load";
 import { Button, Modal } from "../../components/ui";
-import { useClient, useResource } from "../../lib/data";
+import { useClient } from "../../lib/data";
+import { useReaderSource } from "./reader-source";
 import { appName, stamp } from "../../lib/format";
 import { type UploadTarget, uploadFile } from "../../lib/upload";
 import { allowed } from "./team-rights";
@@ -59,9 +60,8 @@ export function Viewer(props: Props) {
   const { id, onClose, gallery, onStep, tick } = props;
   const offline = useOfflinePanel();
   const client = useClient();
-  const resource = useResource("drive:file:" + id, (c) => c.driveFile(id));
+  const resource = useReaderSource(id,tick);
   const controls = useRevisionControls(id, resource.data?.external ? undefined : resource.data?.item.versionId, tick);
-  const previousTick = useRef(tick);
   const visited = useRef<string | null>(null);
   const [details, setDetails] = useState(props.details);
   const [pending, setPending] = useState(false);
@@ -76,12 +76,6 @@ export function Viewer(props: Props) {
   const position = index >= 0 && gallery.length > 1 ? (index + 1) + " of " + gallery.length : "";
   const previous = gallery[index - 1];
   const next = index < 0 ? undefined : gallery[index + 1];
-  useEffect(() => {
-    if (tick !== previousTick.current) {
-      previousTick.current = tick;
-      resource.reload();
-    }
-  }, [resource.reload, tick]);
   useEffect(() => {
     const latest = resource.data?.item.versionId;
     if (

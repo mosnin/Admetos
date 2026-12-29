@@ -10,7 +10,7 @@ The integrated run uses local Chromium. To test other browser engines with
 the same fixture, install the matching Playwright engines and system
 dependencies on a test machine. Run the same suite with
 `FILES_ENGINE=firefox` or `FILES_ENGINE=webkit`. That flag switches
-`navigation.mjs` only. Set `FILES_CAPTURE_DIR` to an existing temporary
+`navigation.mjs` and `side-reader.mjs`. Set `FILES_CAPTURE_DIR` to an existing temporary
 directory to collect screenshots. These can contain fixture names.
 
 - `navigation.mjs` checks one tab stop in each layout, arrow navigation,
@@ -23,9 +23,14 @@ directory to collect screenshots. These can contain fixture names.
   touch, a bottom action sheet, focus and Back. It runs with touch events
   in narrow browser views. Device gestures, physical keyboards and screen
   reader touch exploration need separate checks.
+- `side-reader.mjs` opens a preview from Alt+P, the row menu and the
+  inspector. It checks list position, keyboard navigation, PDF and sheet
+  controls, a pinned account link, a narrow screen and unchanged Recent
+  results. An independent viewer tests a change from copy restrictions
+  to download restrictions, then the withdrawal of the grant.
 - `accessibility.mjs` runs axe-core in Chromium with WCAG A and AA rules
-  through 2.2. Each of the four settings covers 11 Files surfaces. These
-  include the folder, three menus, inspector, selection, grid, preview,
+  through 2.2. Each of the four settings covers 12 Files surfaces. These
+  include the folder, three menus, inspector, side preview, selection, grid, full preview,
   sharing, suggestions and storage. The settings include light, dark,
   a 320-pixel viewport, forced colors and reduced motion. A clean scan
   cannot establish WCAG conformance. The rest of the shell, third-party

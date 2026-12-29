@@ -81,6 +81,9 @@ async function scenario(theme, width, forcedColors = "none") {
   await act("View details").click();
   await btn("Close details").waitFor();
   await verify(page, key + "-inspector", ".files-inspector");
+  await page.locator(".files-inspector").getByRole("button",{name:"Preview",exact:true}).click();
+  await page.locator(".files-side-reader").getByText("Project brief",{exact:true}).waitFor();
+  await verify(page, key + "-side-preview", ".files-inspector");
   await btn("Close details").click();
   await page.getByLabel("Select " + title, { exact: true }).check();
   await verify(page, key + "-selection");

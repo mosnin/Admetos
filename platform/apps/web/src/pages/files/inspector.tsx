@@ -5,6 +5,7 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { activityLine, Author } from "./actions";
 import { displayBytes, format } from "./formats";
+import { SideReader } from "./side-reader";
 import { Tile } from "./browser";
 import { Place, useOrganizer } from "./organization";
 import { SymbolIcon } from "./symbol";
@@ -24,23 +25,72 @@ const sources = {
 };
 const roles = { none: "No access", viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
 export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveItem) => void }) {
-  const client = useClient();
-  const { profile, rootName, closeDetails, commands, select, tick } = useOrganizer();
-  const resource = useResource("files:inspect:" + d.id, async (c) => {
-    const [meta, access, history] = await Promise.all([
-      c.files({ op: "metadata", id: d.id }),
-      c.files({ op: "access", id: d.id }),
-      c.driveActivity(d.id),
-    ]);
-    return { meta, access, history: history.items };
-  });
+  const { closeDetails, sidePreview, inspectorTab: tab, showInspectorTab: show } = useOrganizer();
+  const available = d.kind !== "folder" && !d.trashedAt && !!d.versionId;
+  const [activeTitle, title] = useState<string>();
   const [draft, change] = useState<string>();
-  const [tab, show] = useState<"details" | "activity">("details");
-  const [error, report] = useState("");
   const close = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    close.current?.focus({ preventScroll: true });
+    if (sidePreview !== "previous" && sidePreview !== "next") close.current?.focus({ preventScroll: true });
   }, []);
+  return (
+    <aside className="files-inspector" aria-label="Item details" data-preview={tab === "preview"}>
+      <header>
+        <h3 dir="auto">{tab === "preview" ? (activeTitle ?? "File preview") : d.name}</h3>
+        <button ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
+          <SymbolIcon name="close" />
+        </button>
+      </header>
+      <div className="files-inspector-tabs">
+        <button aria-pressed={tab === "details"} onClick={() => show("details")}>
+          Details
+        </button>
+        {available && (
+          <button aria-pressed={tab === "preview"} onClick={() => show("preview")}>
+            Preview
+          </button>
+        )}
+        <button aria-pressed={tab === "activity"} onClick={() => show("activity")}>
+          Activity
+        </button>
+      </div>
+      {tab === "preview" ? (
+        <SideReader key={d.versionId} d={d} onOpen={onOpen} title={title} />
+      ) : (
+        <Information d={d} onOpen={onOpen} tab={tab} draft={draft} change={change} />
+      )}
+    </aside>
+  );
+}
+
+function Information({
+  d,
+  onOpen,
+  tab,
+  draft,
+  change,
+}: {
+  d: DriveItem;
+  onOpen: (item: DriveItem) => void;
+  tab: "details" | "activity";
+  draft?: string;
+  change: (s?: string) => void;
+}) {
+  const client = useClient();
+  const { profile, rootName, commands, select, tick } = useOrganizer();
+  const resource = useResource(
+    "files:inspect:" + d.id,
+    async (c) => {
+      const [meta, access, history] = await Promise.all([
+        c.files({ op: "metadata", id: d.id }),
+        c.files({ op: "access", id: d.id }),
+        c.driveActivity(d.id),
+      ]);
+      return { meta, access, history: history.items };
+    },
+    "fresh",
+  );
+  const [error, report] = useState("");
   useEffect(() => {
     if (tick) resource.reload();
   }, [tick]);
@@ -51,21 +101,7 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
     ),
   );
   return (
-    <aside className="files-inspector" aria-label="Item details">
-      <header>
-        <h3 dir="auto">{d.name}</h3>
-        <button ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
-          <SymbolIcon name="close" />
-        </button>
-      </header>
-      <div className="files-inspector-tabs">
-        <button aria-pressed={tab === "details"} onClick={() => show("details")}>
-          Details
-        </button>
-        <button aria-pressed={tab === "activity"} onClick={() => show("activity")}>
-          Activity
-        </button>
-      </div>
+    <>
       {resource.error ? (
         <div className="files-form-stack">
           <p role="alert">Details unavailable. Check your access.</p>
@@ -77,7 +113,9 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
         <>
           <div className="files-inspect-tile">
             <Tile d={d} large />
-            <button className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>Open <SymbolIcon name="external" size={13}/></button>
+            <button className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
+              Open <SymbolIcon name="external" size={13} />
+            </button>
           </div>
           <dl className="files-info-list">
             <div>
@@ -218,6 +256,6 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
           {!data.history.length && <li>No activity yet.</li>}
         </ol>
       )}
-    </aside>
+    </>
   );
 }

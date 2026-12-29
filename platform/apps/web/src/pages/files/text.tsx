@@ -111,6 +111,7 @@ function lineOffset(text: string, line: number) {
 
 export function TextView({
   version,
+  allowCopy=true,
   text,
   ext,
   markdown = false,
@@ -118,6 +119,7 @@ export function TextView({
   action,
 }: {
   version?: string;
+  allowCopy?:boolean;
   action?: React.ReactNode;
   text: string;
   ext: string;
@@ -195,7 +197,7 @@ export function TextView({
             {wrap ? "Unwrap" : "Wrap"}
           </Button>
         )}
-        <Button
+        {allowCopy&&<Button
           size="sm"
           onClick={async () => {
             try {
@@ -208,7 +210,7 @@ export function TextView({
           }}
         >
           {copy}
-        </Button>
+        </Button>}
         {action}
       </div>
       <div className="files-reader-body">

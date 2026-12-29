@@ -361,11 +361,12 @@ function Files() {
           {org.details && (
             <Inspector
               d={org.details}
-              key={org.details.id}
+              key={org.details.id+":"+org.sidePreview}
               onOpen={(item) => {
                 if (item.kind === "folder") org.visit({ folder: item.id, space: item.space });
                 else {
-                  setGallery([item]);
+                  setGallery(org.neighbors.length ? org.neighbors : [item]);
+                  org.inspect(undefined);
                   preview(item);
                 }
               }}

@@ -270,6 +270,14 @@ export function Browser(props: Props) {
     if(frozen && checkedAt.current!==org.tick) clear();
   },[org.tick,frozen]);
   const all = items;
+  const inspectHere=(d:DriveItem,preview=false)=>org.inspect(d,false,
+    d.kind==="folder"||trash ? []:all.filter(item=>item.kind!=="folder"&&!item.trashedAt),
+    preview?"preview":"");
+  const inspected=org.details?.id;
+  const previewing=!!inspected&&org.inspectorTab==="preview";
+  useEffect(()=>{
+    if(previewing)document.querySelector(".files-entry[data-inspected=true]")?.scrollIntoView({block:"nearest"});
+  },[inspected,previewing]);
   const shown = [...all];
   if (layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
   const rows = draft ? [draft, ...shown] : shown;
@@ -361,6 +369,7 @@ export function Browser(props: Props) {
       return;
     }
     if (offline&&!offline.online&&offline.has(d.id)&&!details){offline.view(d.id);return;}
+    if(previewing)org.inspect(undefined);
     onOpen(
       d,
       all.filter((i) => i.kind !== "folder"),
@@ -375,7 +384,7 @@ export function Browser(props: Props) {
       ...opts,
     });
     if (trash)
-      return mayPurge(d) ? [...(allowed(d,"remove")?[action("Restore", "restore")]:[]), action("Delete forever", "purge", { danger: true, separator: true })] : [{label:"View details",onSelect:()=>org.inspect(d)}];
+      return mayPurge(d) ? [...(allowed(d,"remove")?[action("Restore", "restore")]:[]), action("Delete forever", "purge", { danger: true, separator: true })] : [{label:"View details",onSelect:()=>inspectHere(d)}];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
     if (org.workspaceId && !props.choose && !props.chooseFolder) {
       const href = folder
@@ -385,7 +394,9 @@ export function Browser(props: Props) {
     }
     if (props.chooseFolder && folder && !d.limited) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
     if (props.choose && !folder && d.versionId) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
-    list.push({ label: "View details", onSelect: () => org.inspect(d) });
+    list.push({ label: "View details", onSelect: () => inspectHere(d) });
+    if(!folder&&d.versionId&&!props.choose&&!props.chooseFolder)
+      list.push({label:"Preview beside list",onSelect:()=>inspectHere(d,true)});
     if (folder) list.push(action("Search in folder", "within"));
     if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
     if(!folder && !props.choose && !props.chooseFolder && d.versionId && d.app==="drive")list.push(action("Plan file actions…","plan"));
@@ -396,7 +407,7 @@ export function Browser(props: Props) {
       list.push({label:"Sync folder",onSelect:()=>org.syncFolder({root:d.id,name:d.name,space:d.space!})});
       if(!blocked.includes("external"))list.push({label:"Connect to computer",onSelect:()=>org.showDesktop({root:d.id,name:d.name})});
     }
-    if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?org.inspect(d):open(d,true)});
+    if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?inspectHere(d):open(d,true)});
     if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (exposures[d.id]?.length && allowed(d,"share")) list.push(action("Manage external access","share"));
@@ -439,6 +450,7 @@ export function Browser(props: Props) {
   const choose = (e: MouseEvent, d: DriveItem) => {
     if(touch.click(e,d)){e.preventDefault();return}
     if (e.shiftKey || e.ctrlKey || e.metaKey) toggle(d, e.shiftKey);
+    else if (previewing && e.detail===1 && !trash && d.kind!=="folder" && d.versionId)inspectHere(d,true);
     else open(d);
   };
   const row = (d: DriveItem) => {
@@ -456,6 +468,7 @@ export function Browser(props: Props) {
         onFocusCapture={() => setFocus(d.id)}
         data-kind={format(d).kind}
         data-selected={marked}
+        data-inspected={inspected===d.id}
         data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
@@ -564,13 +577,17 @@ export function Browser(props: Props) {
                   tabIndex={d.id===tabStop?0:-1}
                   aria-keyshortcuts="Space Enter Alt+Enter Shift+F10"
                   aria-pressed={marked}
+                  aria-current={inspected===d.id?"true":undefined}
                   title={d.name}
                   dir="auto" aria-label={d.name}
                   aria-describedby={"row-hint-"+d.id+(exposures[d.id]?" access-"+d.id:"")}
                   onClick={(e) => choose(e, d)}
                   onKeyDown={(e) => {
                     touch.reset();
-                    if(e.key==="Enter"&&e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();org.inspect(d);return}
+                    if(e.key.toLowerCase()==="p"&&e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!props.choose&&!props.chooseFolder&&d.kind!=="folder"&&!trash&&d.versionId){
+                      e.preventDefault();inspectHere(d,true);return;
+                    }
+                    if(e.key==="Enter"&&e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();inspectHere(d);return}
                     if (e.key === " " && !e.ctrlKey && !e.metaKey) {
                       e.preventDefault();
                       toggle(d, e.shiftKey);
@@ -627,7 +644,7 @@ export function Browser(props: Props) {
                   <button tabIndex={-1} className="files-glyph" aria-label={"Copy link to " + d.name} title="Copy link" onClick={() => onAction("link", [d])}>
                     <SymbolIcon name="link" size={16} />
                   </button>
-                  <button tabIndex={-1} className="files-glyph" aria-label={"Inspect " + d.name} title="View details" onClick={() => org.inspect(d)}>
+                  <button tabIndex={-1} className="files-glyph" aria-label={"Inspect " + d.name} title="View details" onClick={() => inspectHere(d)}>
                     <SymbolIcon name="info" size={16} />
                   </button>
                 </div>
@@ -788,7 +805,7 @@ export function Browser(props: Props) {
                     ...(org.profile.labels.length
                       ? [{ label: "Apply label", onSelect: () => org.select({ action: "label", items: chosen }) }]
                       : []),
-                    ...(chosen.length === 1 ? [{ label: "View details", onSelect: () => org.inspect(chosen[0]!) }] : []),
+                    ...(chosen.length === 1 ? [{ label: "View details", onSelect: () => inspectHere(chosen[0]!) }] : []),
                   ]}
                   buttonClass="files-sort"
                 >

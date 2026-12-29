@@ -82,9 +82,15 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const [syncRoot,syncFolder]=useState<{root:string;name:string;space:DriveSpaceChoice}>();
   const [selection, select] = useState<Selection>();
   const [details, setDetails] = useState<DriveItem>();
+  const [neighbors,order]=useState<DriveItem[]>([]);
+  const [inspectorTab,showInspectorTab]=useState<"details"|"activity"|"preview">("details");
+  const [sidePreview,side]=useState<""|"preview"|"previous"|"next">("");
   const fromSuggestion = useRef(false);
-  const inspect = (item?: DriveItem, suggested = false) => {
+  const inspect = (item?: DriveItem, suggested = false, files?:DriveItem[], mode:typeof sidePreview="") => {
     fromSuggestion.current = suggested;
+    order(files??[]);
+    side(mode);
+    showInspectorTab(mode?"preview":"details");
     setDetails(item);
   };
   const [drawer, openDrawer] = useState(false);
@@ -185,7 +191,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     show,
     panel,
     desktop,showDesktop,syncRoot,syncFolder,accountCopies,copySource,
-    inspect,
+    inspect,neighbors,sidePreview,inspectorTab,showInspectorTab,
     details,
     drawer,
     openDrawer,
@@ -243,6 +249,7 @@ const shortcuts = [
   ["Space", "Toggle selection"],
   ["Shift + arrows", "Select a range"],
   ["Alt + Enter", "Inspect without opening"],
+  ["Alt + P", "Preview beside the file list"],
   ["Ctrl / ⌘ + A", "Select items or review all pages"],
   ["Ctrl / ⌘ + C / X", "Copy or cut files"],
   ["Ctrl / ⌘ + V", "Paste into this folder"],
