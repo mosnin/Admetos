@@ -111,7 +111,7 @@ Removing a shortcut leaves the source untouched. Removing a folder removes its p
 
 ## Add a reviewed action to Open with
 
-A tool can declare its purpose, the media types it accepts, its registered HTTPS page and one of two access levels. Add `drive:app` to the manifest and install it in the workspace. The app endpoint must be on a registered host, with no credentials, query string, template or fragment.
+A tool can declare its purpose, the media types it accepts, its registered HTTPS page and an access mode (`read`, `edit` or `copy`). Add `drive:app` to the manifest and install it in the workspace. The app endpoint must be on a registered host, with no credentials, query string, template or fragment.
 
 ```json
 {
@@ -126,7 +126,7 @@ A tool can declare its purpose, the media types it accepts, its registered HTTPS
 }
 ```
 
-Files renders the action itself and asks the user to confirm one or seven days of access. **Read** pins only the selected revision. **Edit** follows the latest version and requires saving against a base version. The viewer rechecks installation, authorization, declaration, type and version. It opens a separate tab without an opener. The original tab and folder stay in place. The browser may close the new tab after granting access, so the user can always check **Connected apps** for the actual grant.
+For read and edit, Files renders the action and asks the user to confirm one or seven days of access. **Read** pins only the selected revision. **Edit** follows the latest version and requires saving against a base version. The viewer rechecks installation, authorization, declaration, type and version. It opens a separate tab without an opener. The original tab and folder stay in place. The browser may close the new tab after granting access, so the user can always check **Connected apps** for the actual grant.
 
 In the registered page, call `takeFileAction()` from `@admetos/sdk/files` as early as possible. It returns the opaque selection ID from the fragment and removes it from the address bar. Pass this ID to the app backend under the signed-in product session. Treat it as untrusted input. Check the expected workspace and the provider’s own access rules before displaying any details.
 
@@ -146,6 +146,26 @@ await client.upload({
 ```
 
 The backend needs its own current workspace machine credential. A selection ID alone provides no access. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.
+
+## Review a copy in a connected product
+
+Set `"access": "copy"` on the `run` action when the product needs an independent attachment. Add `"managersOnly": true` to restrict delivery to workspace owners and admins. The declaration still needs `drive:app`. `apps/candor/admetos-app.json` includes a working **Prepare evidence** example. Register the revised manifest in Accounts before looking for the action in **Open with**.
+
+The user reviews the product, purpose, destination, version and audience. **Send copy and open** creates one item in the product’s App files. The same confirmation can safely be retried. A changed revision, access path, account, session or installation requires a fresh review. The original stays open in Files. The attachment persists even if the user closes the new tab or disconnects the product. Subsequent edits on either side stay separate. No grant to the source is created.
+
+Files appends a single `admetosCopy` query parameter to the registered HTTPS page. Use a server-rendered page with `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Keep the routing ID out of logs. On the product backend, use the authenticated member’s workspace to obtain the installed product’s `drive:app` token for Files. Read the subject from that same member session.
+
+```ts
+const receipt = new URL(request.url).searchParams.get("admetosCopy")
+if (!receipt) throw new Error("Missing delivery")
+const copy = await client.receivedCopy({
+  receipt, action: "evidence", person: session.subject
+})
+const metadata = await client.metadata(copy.id)
+if (metadata.file.versionId !== copy.versionId) throw new Error("The copy changed")
+```
+
+`POST /v1/received-files` resolves the receipt for 15 minutes. It checks the original installation and action, sender membership, workspace, app and current clean copy. A receipt alone cannot access a file. Require the product’s own permissions before displaying the draft. Review the downstream audience in a separate form and check the same version again on submission. Opening a URL must never publish or change a record. If the receipt expires, look for the existing attachment before making another copy.
 
 ## Start a template or form from Files
 

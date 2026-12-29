@@ -229,6 +229,37 @@ describe("who may set up", () => {
 });
 
 describe("Admetos Files handoff",()=>{
+ it("opens a copy from Files only in its sending account and does not publish on GET",async()=>{
+   const w=await world(),b=await signedIn(w),member=await signedIn(w,MEMBER);
+   const receipt="fcr_"+"a".repeat(24);
+   const copy=w.drive.add({org:ORG_A});
+   const path="/app/evidence/copied?admetosCopy="+receipt;
+   const resolved:string[]=[];
+   w.drive.port.receivedCopy=async (workspace,person,input)=>{
+     resolved.push(input);
+     expect(workspace).toBe(ORG_A);
+     expect(person).toBe(ADA);
+     return w.drive.port.file(workspace,copy.id);
+   };
+   expect((await member.get(path)).status).toBe(403);
+   expect((await b.get(path+"&person=BOB")).status).toBe(409);
+   expect((await b.get(path+"x")).status).toBe(409);
+   expect(resolved).toEqual([]);
+   const ready=await b.get(path);
+   expect(ready.status).toBe(200);
+   expect(resolved).toEqual([receipt]);
+   expect(ready.text).toContain("Review the title");
+   expect(ready.text).toContain(w.drive.urn(copy));
+   expect(ready.text).not.toContain(receipt);
+   expect(w.rows("SELECT id FROM evidence")).toHaveLength(0);
+   const form={title:"Meeting overview",tier:"nda",driveUrn:w.drive.urn(copy),selectedVersion:copy.versionId};
+   w.drive.version(copy.id,"changed");
+   expect((await b.post("/app/evidence/add",form)).status).toBe(409);
+   expect(w.rows("SELECT id FROM evidence")).toHaveLength(0);
+   copy.trashed=true;
+   expect((await b.get(path)).status).toBe(409);
+ });
+
  it("takes a session-bound, single-use return, then asks the owner to review the copy before publishing",async()=>{
   const w=await world(),b=await signedIn(w);
   const page=await b.get("/app/evidence");
@@ -264,7 +295,7 @@ describe("Admetos Files handoff",()=>{
   await member.get("/app/evidence");
   expect((await member.post("/app/evidence/choose")).status).toBe(403);
   await b.get("/app/evidence");
-  for(const file of [w.drive.add({org:ORG_B}),w.drive.add({org:ORG_A,scan:"pending"}),w.drive.add({org:ORG_A,space:"other"})]){
+  for(const file of [w.drive.add({org:ORG_B}),w.drive.add({org:ORG_A,scan:"pending"}),w.drive.add({org:ORG_A,space:"other-app"})]){
    const start=await b.post("/app/evidence/choose");
    const state=new URL(start.location!).searchParams.get("request")!;
    expect((await b.get("/app/evidence/from-files?"+new URLSearchParams({state,id:file.id,version:file.versionId}))).status).toBe(409);

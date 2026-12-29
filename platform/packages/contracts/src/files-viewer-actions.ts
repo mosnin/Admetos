@@ -11,23 +11,27 @@ const media = z
   .max(160)
   .regex(/^[a-z0-9][a-z0-9!#$&^_.+-]{0,63}\/(\*|[a-z0-9][a-z0-9!#$&^_.+-]{0,126})$/);
 const secure = (v: string) => URL.canParse(v) && new URL(v).protocol === "https:";
-export const FileViewerTool = z.strictObject({
-  id,
-  label: text.max(40),
-  purpose: text.max(180),
-  types: z.array(media).min(1).max(20),
-  access: z.enum(["read", "edit"]),
-  /** Optional creation action for a separate, reviewed derivative of this pinned selection. */
-  creates: id.optional(),
-  url: z
-    .string()
-    .max(300)
-    .refine((u) => {
-      if (!secure(u) || /[{}?#\\]/.test(u)) return false;
-      const target = new URL(u);
-      return !target.username && !target.password && u === target.href;
-    }, "Use an exact HTTPS page without credentials, query or fragment"),
-});
+export const FileViewerTool = z
+  .strictObject({
+    id,
+    label: text.max(40),
+    purpose: text.max(180),
+    types: z.array(media).min(1).max(20),
+    access: z.enum(["read", "edit", "copy"]),
+    /** Requires the sender to be a current owner or administrator. */
+    managersOnly: z.literal(true).optional(),
+    /** Optional creation action for a separate, reviewed derivative of this pinned selection. */
+    creates: id.optional(),
+    url: z
+      .string()
+      .max(300)
+      .refine((u) => {
+        if (!secure(u) || /[{}?#\\]/.test(u)) return false;
+        const target = new URL(u);
+        return !target.username && !target.password && u === target.href;
+      }, "Use an exact HTTPS page without credentials, query or fragment"),
+  })
+  .refine((v) => !v.managersOnly || v.access === "copy", "Manager-only delivery requires a copy action");
 export type FileViewerTool = z.infer<typeof FileViewerTool>;
 const input = {
   actor: z.strictObject({ workspace: text.max(128), person: text.max(128) }),
@@ -42,6 +46,12 @@ const input = {
 };
 export const ViewerToolActions = [
   z.strictObject({ op: z.literal("reviewFileAction"), ...input }),
+  z.strictObject({
+    op: z.literal("sendFileCopy"),
+    ...input,
+    expires: z.number().int().positive(),
+    proof: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
   z.strictObject({
     op: z.literal("approveFileAction"),
     ...input,
@@ -63,6 +73,20 @@ export interface ViewerToolReplies {
     proof: string;
   };
   approveFileAction: { url: string; grant: string; expiresAt: string };
+  sendFileCopy: { url: string; receipt: string; expiresAt: string };
+}
+
+/** The receiver resolves a routing hint using its app-only credential and
+ * the subject from its own authenticated session, never a URL parameter. */
+export const FileCopyRequest = z.strictObject({
+  receipt: z.string().regex(/^fcr_[A-Za-z0-9]{24}$/),
+  action: id,
+  person: text.max(128),
+});
+export type FileCopyRequest = z.infer<typeof FileCopyRequest>;
+export interface ReceivedFileCopy {
+  id: string;
+  versionId: string;
 }
 
 /** Office containers use a verified ZIP type in storage. Only matching

@@ -3271,6 +3271,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         d.db.prepare(`INSERT OR IGNORE INTO departed (org_id, user_id, at) SELECT ?, ?, ? WHERE ${f.guard.when}`).bind(org, data.userId, d.now(), ...f.guard.args),
         guarded(f.guard, "DELETE FROM share WHERE org_id = ? AND grantee_kind = 'person' AND grantee_id = ?", org, data.userId),
         guarded(f.guard, "DELETE FROM team_member WHERE org_id = ? AND user_id = ?", org, data.userId),
+        guarded(f.guard,"DELETE FROM files_app_receipt WHERE org_id=? AND person=?",org,data.userId),
         guarded(f.guard,"UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND owner=? AND revoked_at IS NULL",d.now(),org,data.userId),
         guarded(f.guard,"UPDATE file_invitation SET state='revoked',updated_at=? WHERE ((org_id=? AND sender_id=?) OR (accepted_org=? AND accepted_by=?)) AND state IN ('accepted','pending')",d.now(),org,data.userId,org,data.userId),
         auditStmt(d, org, actor, "member.departed", data.userId!, {}, f.guard),
@@ -3367,7 +3368,8 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       break;
     case ACCOUNTS_EVENT_TYPES.installationRemoved:
       // The app's attachments stay the workspace's; its owners and admins see them in the app's space.
-      stmts.push(d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND app_id=? AND revoked_at IS NULL").bind(d.now(),org,data.appId),
+      stmts.push(d.db.prepare("DELETE FROM files_app_receipt WHERE org_id=? AND app_id=?").bind(org,data.appId),
+        d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE org_id=? AND app_id=? AND revoked_at IS NULL").bind(d.now(),org,data.appId),
         d.db.prepare("UPDATE files_linked_item SET urn=NULL,installation=NULL WHERE org_id=? AND app_id=? AND substr(installation,1,instr(installation,'.')-1)=?").bind(org,data.appId,data.installationId??""),
         auditStmt(d, org, actor, "installation.removed", data.appId!));
       break;
@@ -3375,7 +3377,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
       await ensureOrg(d, org, false);
       stmts.push(d.db.prepare("DELETE FROM files_digest WHERE org_id=?").bind(org));
       stmts.push(d.db.prepare("DELETE FROM files_display WHERE org_id=?").bind(org), d.db.prepare("DELETE FROM file_preference WHERE org_id=?").bind(org));
-      stmts.push(d.db.prepare("UPDATE org_usage SET deleting = 1 WHERE org_id = ?").bind(org), d.db.prepare("DELETE FROM share WHERE org_id = ? OR (grantee_kind = 'workspace' AND grantee_id = ?)").bind(org, org), auditStmt(d, org, actor, "organization.deleting", org));
+      stmts.push(d.db.prepare("DELETE FROM files_app_receipt WHERE org_id=?").bind(org),d.db.prepare("UPDATE org_usage SET deleting = 1 WHERE org_id = ?").bind(org), d.db.prepare("DELETE FROM share WHERE org_id = ? OR (grantee_kind = 'workspace' AND grantee_id = ?)").bind(org, org), auditStmt(d, org, actor, "organization.deleting", org));
       break;
     default:
       await seen().run();
@@ -4355,6 +4357,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await pruneVersions(d,v.file_id,v.created_by_type==="link");
   }
   await endTrashedEditLinks(d, null, { type: "system", id: DRIVE_APP });
+  await d.db.prepare("DELETE FROM files_app_receipt WHERE id IN(SELECT id FROM files_app_receipt WHERE expires_at<=? LIMIT 500)").bind(now).run();
   await d.db.prepare("DELETE FROM files_template_start WHERE id IN(SELECT id FROM files_template_start WHERE expires_at<=? LIMIT 500)").bind(d.now()).run();
   await d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id IN (SELECT id FROM files_app_grant WHERE revoked_at IS NULL AND expires_at<=? LIMIT 250)").bind(now,now).run();
   const { results: expired } = await d.db.prepare("SELECT * FROM upload WHERE status = 'open' AND expires_at <= ? LIMIT 100").bind(now).all<UploadRow>();

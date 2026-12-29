@@ -47,6 +47,8 @@ export interface DrivePort {
   upload(org: string, input: { name: string; data: Uint8Array; mediaType?: string }): Promise<DriveOutcome<DriveFileInfo>>;
   /** A file's state, as Drive answers Candor's token for it. */
   file(org: string, fileId: string): Promise<DriveOutcome<DriveFileInfo>>;
+  /** Resolve a time-limited routing receipt under the manager's current session. */
+  receivedCopy?(org: string, person: string, receipt: string): Promise<DriveOutcome<DriveFileInfo>>;
   /** The bytes of `versionId`, through a short-lived signed URL that stays inside the Worker. */
   read(org: string, fileId: string, versionId: string): Promise<DriveOutcome<DriveBytes>>;
   /** Trash a file Candor made (a rendition at grant end, M4); `forever` purges it too. */
@@ -151,6 +153,21 @@ export function httpDrive(opts: { baseUrl: string; tokenFor: (org: string) => Pr
       const parsed = DriveFile.safeParse(await res.json().catch(() => null));
       if (!parsed.success) return failure(502, "Drive's answer did not parse");
       return { ok: true, value: info(parsed.data) };
+    },
+
+    async receivedCopy(org, person, receipt) {
+      if (!/^fcr_[A-Za-z0-9]{24}$/.test(receipt)) return failure(404,"Invalid copy receipt");
+      const r = await call<{id?:unknown;versionId?:unknown}>(org,"POST","/v1/received-files",{person,receipt,action:"evidence"});
+      if (!r.ok) return r;
+      const copy = r.value;
+      if (typeof copy?.id !== "string" || typeof copy.versionId !== "string" || !/^ver_[A-Za-z0-9]{16,40}$/.test(copy.versionId))
+        return failure(502, "Invalid copy details");
+      const result = await port.file(org,copy.id);
+      if (!result.ok) return result;
+      const file = result.value;
+      if (!file.inCandorSpace || file.id!==copy.id || file.versionId !== copy.versionId || file.trashed || file.scan !== "clean")
+        return failure(409,"This attachment is unavailable");
+      return result;
     },
 
     async file(org, fileId) {

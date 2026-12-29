@@ -1,5 +1,6 @@
 import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand, type ViewerToolReplies } from "@admetos/contracts";
 import { canRead, canWrite, getFile, DriveError, sharingControls, type Drive } from "./drive.js";
+import { copyState, sendAppCopy } from "./app-receipts.js";
 import { connect, toolStamp } from "./connections.js";
 import { enforce } from "./delivery.js";
 import type { Person } from "./guest.js";
@@ -22,6 +23,7 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
   const action = parsed.data,
     file = detail.file;
   if (
+    (action.managersOnly && p.role === "member") ||
     file.orgId !== p.orgId ||
     file.space.kind === "app" ||
     file.trashedAt ||
@@ -31,7 +33,10 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
     !opensMediaType(action.types, viewerMediaType(file.name, file.mediaType))
   )
     throw unavailable();
-  await enforce(d, p, p.orgId, file.id, ["apps", "download", "share"], true);
+  const copy = action.access === "copy";
+  if ((a.op === "sendFileCopy" && !copy) || (a.op === "approveFileAction" && copy)) throw unavailable();
+  const snapshot = copy ? await copyState(d, p, file) : undefined;
+  await enforce(d, p, p.orgId, file.id, copy ? ["copy", "apps", "download", "share"] : ["apps", "download", "share"], true);
   if (
     !controls.canShare ||
     (file.space.kind === "team" && p.role === "member") ||
@@ -39,7 +44,7 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
   )
     throw new DriveError("forbidden", "Ask the file owner or manager to connect this tool");
   if (a.version !== file.versionId) throw changed();
-  const expires = a.op === "approveFileAction" ? a.expires : d.now() + 10 * 60000;
+  const expires = a.op === "reviewFileAction" ? d.now() + 10 * 60000 : a.expires;
   const proof = await hmacSha256Hex(
     d.urlSecret,
     "files.viewer.v1\n" +
@@ -54,11 +59,14 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
         action,
         provider: recipient.name,
         epoch: recipient.epoch,
+        ...(snapshot ? { state: snapshot.state, path: snapshot.seal?.value ?? null, session: p.filesSession ?? null } : {}),
       }),
   );
   if (a.op === "reviewFileAction")
     return { app: a.app, provider: recipient.name, name: file.name, version: file.version, bytes: file.bytes, action, proof, expires };
   if (expires <= d.now() || !constantTimeEqual(a.proof, proof)) throw changed();
+  if (a.op === "sendFileCopy" && snapshot) return sendAppCopy(d, p, a, action, recipient.epoch, snapshot);
+  if (a.op !== "approveFileAction" || action.access === "copy") throw unavailable();
   const granted = await connect(
     d,
     p,

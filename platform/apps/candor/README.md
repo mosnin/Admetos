@@ -19,6 +19,10 @@ Customer security reviews: share security evidence with outside reviewers under 
 - `src/watermark.ts`: pdf-lib renditions stamped with the guest's pseudonym; watermarks deter and trace copying, they do not prevent it. `src/mailer.ts`: the guest mailer port and its Postmark adapter. `src/events.ts`: the event types and the Inbox work card.
 - `src/reviews.ts`: security reviews (M5): import from Drive (CSV, or XLSX through `src/xlsx.ts`, which needs no dependency), drafting by the deterministic matcher, a person approving each item (cite or reject), submit once and logged, the answer library, and staleness when Company OS commits a cited document. `src/drafting.ts`: the LLM `Drafter` port, off unless the workspace opts in, and its gateway adapter. `src/meter.ts`: the wallet port and the meter outbox (`candor.review`, `candor.answer_draft`, `candor.trust_page_day`).
 
+## Add evidence from Admetos Files
+
+Install the updated manifest with `drive:app` after applying Files migration 0065. A workspace owner or admin who can share the source can choose **Open with → Prepare evidence** in Files. Confirmation creates an independent attachment in Candor’s App files. Candor resolves the 15-minute delivery using the signed-in manager’s subject and the workspace’s installed app token. Review the title, tier, expiry and download settings before selecting **Add as evidence**. Leaving the form keeps the attachment and creates no evidence record. See [receiving a copy](../../docs/specs/files-products.md#review-a-copy-in-a-connected-product).
+
 ## Security and compliance documents
 
 - `docs/threat-model.md`: STRIDE over the portal, the log, evidence, members, agents and imports; every row names the test that shows its mitigation, and the accepted risks are stated.

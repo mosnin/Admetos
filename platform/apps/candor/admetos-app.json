@@ -13,6 +13,17 @@
     "scopes": ["openid", "profile", "email", "org:read", "events:publish", "events:subscribe", "wallet:read", "wallet:charge", "drive:app"],
     "agents": { "scopes": ["drive:app"] }
   },
+  "fileActions": {
+    "run": [{
+      "id": "evidence",
+      "label": "Prepare evidence",
+      "purpose": "Review the copy, its title and its audience in Candor before adding it as evidence.",
+      "types": ["text/*", "image/*", "video/*", "audio/*", "application/*"],
+      "access": "copy",
+      "managersOnly": true,
+      "url": "https://candor.sh/app/evidence/copied"
+    }]
+  },
   "events": {
     "publishes": [
       { "type": "com.admetos.candor.evidence.added" },

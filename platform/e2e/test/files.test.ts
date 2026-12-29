@@ -1,3 +1,4 @@
+import { candorDelivery } from "./files-candor.js";
 import { afterEach, expect, it, vi } from "vitest";
 import { Browser, ISSUER, follow, location, manifest, org, queryOf, register, setup, verifier } from "@admetos/accounts/test/helpers.js";
 import { filesPrincipal } from "@admetos/accounts/src/files-authority.js";
@@ -205,6 +206,11 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
     accessToken: async () => issuedToken.access_token,
     fetch: (request, init) => Promise.resolve(productApi.request(new Request(request, init))),
   });
+  await candorDelivery({
+    accounts,actor:{person:studio.owner.id,workspace:studio.id},home,owner,member,file,call,
+    apiWeb:request=>web.fetch(request,env),
+    api:(request,init)=>Promise.resolve(productApi.request(new Request(request,init))),
+  });
   const shareWithProduct = async () => {
     const grant = await call(pick, owner, {
       ...target,
@@ -307,4 +313,4 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   expect((await call("/auth/logout", owner, {})).status).toBe(303);
   expect((await call(bytes, owner)).status).toBe(401);
   expect((await native()).status).toBe(401);
-}, 30000);
+}, process.env.FILES_APP_BROWSER==="1" ? 75000:30000);

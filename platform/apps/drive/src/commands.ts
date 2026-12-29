@@ -98,6 +98,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return handleProjects(d,p,request,context);
     case "reviewFileAction":
     case "approveFileAction":
+    case "sendFileCopy":
       return handleViewerTool(d,p,request);
     case "previewLinked":
     case "pinLinked":

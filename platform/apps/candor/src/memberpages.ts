@@ -590,6 +590,22 @@ export function createMemberPages(deps: MemberPagesDeps) {
     target.search=new URLSearchParams({app:"candor",origin:new URL(deps.publicUrl).origin,workspace:p.org,request:state,pick:"copy",handoff:"candor-evidence"}).toString();
     return seeOther(target.href,{"set-cookie":flowCookie(await flowValue(state,member)),"referrer-policy":"no-referrer"});
   });
+  // The opaque reference is useful only with this installation, workspace
+  // and person. This GET prepares a draft. The existing CSRF-protected
+  // evidence form checks the selected version again before publication.
+  app.get("/evidence/copied",async c=>{
+    const {principal:p}=c.get("member");
+    const receipt=c.req.query("admetosCopy")??"";
+    if(!isAdmin(p))return refusal(c,{code:"forbidden",message:"Only workspace managers can prepare evidence."},"/app/evidence");
+    const parameters=new URL(c.req.url).searchParams;
+    const result=/^fcr_[A-Za-z0-9]{24}$/.test(receipt)&&parameters.size===1
+      ? await deps.drive.receivedCopy?.(p.org,p.id,receipt) : null;
+    if(!result?.ok||!result.value.inCandorSpace||result.value.scan!=="clean"||result.value.trashed)
+      return refusal(c,{code:"file_not_ready",message:"This delivery expired, changed or belongs to another account. Check App files before sending another copy."},"/app/evidence");
+    const file=result.value;
+    return addAgain(c,file.urn,{title:file.name?.slice(0,200)??"",selectedVersion:file.versionId,tier:"nda"},
+      "Copied from Admetos Files. Review the title and who can access this copy before adding it as evidence.");
+  });
   app.get("/evidence/from-files",async c=>{
     const member=c.get("member"),p=member.principal,state=c.req.query("state")??"";
     if(!isAdmin(p)||!/^[0-9a-f-]{36}$/.test(state)||readCookie(c.req.raw,pickerCookie)!==await flowValue(state,member))

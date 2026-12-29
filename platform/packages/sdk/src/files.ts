@@ -321,6 +321,11 @@ export function filesClient(options: FilesClientOptions) {
     createFolder(input: FolderInput): Promise<DriveFolder> {
       return json("folders", { ...input, parent: input.parent == null ? null : id(input.parent, "folder") });
     },
+    /** Resolve one already-approved attachment. The ticket itself is not a
+     * credential. Pass the person from the signed-in product session. */
+    receivedCopy(input:import("@admetos/contracts").FileCopyRequest):Promise<import("@admetos/contracts").ReceivedFileCopy> {
+      return json("received-files",input);
+    },
     selection(grant: string): Promise<GrantedFile> {
       return json(grantPath(grant));
     },

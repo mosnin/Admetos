@@ -22,7 +22,7 @@ const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/
 if (!chrome) throw new Error("Set CHROMIUM_PATH or run pnpm --filter @admetos/e2e exec playwright-core install chromium");
 const port = Number(new URL(origin).port);
 const state = await mkdtemp(join(tmpdir(), "admetos-files-"));
-const env = { ...process.env, WRANGLER_SEND_METRICS: "false", CHROMIUM_PATH: chrome };
+const env = { ...process.env, FILES_APP_BROWSER:"1", WRANGLER_SEND_METRICS: "false", CHROMIUM_PATH: chrome };
 const children = new Set();
 
 function start(command, args, quiet = false) {

@@ -24,7 +24,10 @@ function Confirm({ item, opener, close, changed }: Request) {
     "fresh",
   );
   const plan = review.data;
-  const ready = opener.action ? !!plan && plan.action.url === url.href && plan.action.label === opener.label : true;
+  const sending = plan?.action.access === "copy";
+  const ready = opener.action
+    ? !!plan && plan.action.url === url.href && plan.action.label === opener.label && plan.name === item.name
+    : true;
   const ok = async () => {
     if (busy || !ready) return;
     wait(true);
@@ -39,7 +42,13 @@ function Confirm({ item, opener, close, changed }: Request) {
     tab.opener = null;
     try {
       let destination = url;
-      if (opener.action && plan) {
+      if (opener.action && plan && sending) {
+        const result = await client.files({ op: "sendFileCopy", ...input, proof: plan.proof, expires: plan.expires });
+        destination = new URL(result.url);
+        const expected = new URL(url.href);
+        expected.searchParams.set("admetosCopy", result.receipt);
+        if (!/^fcr_[A-Za-z0-9]{24}$/.test(result.receipt) || expected.href !== destination.href) throw new Error();
+      } else if (opener.action && plan) {
         const approved = await client.files({ op: "approveFileAction", ...input, days, proof: plan.proof, expires: plan.expires });
         grant = approved.grant;
         destination = new URL(approved.url);
@@ -60,7 +69,7 @@ function Confirm({ item, opener, close, changed }: Request) {
       }
       if (tab.closed) throw new Error();
       tab.location.replace(destination.href);
-      if (grant) changed();
+      if (grant || sending) changed();
       close();
     } catch {
       if (!tab.closed) tab.close();
@@ -70,9 +79,11 @@ function Confirm({ item, opener, close, changed }: Request) {
           revoked = false;
         });
       fail(
-        revoked
-          ? "We couldn’t open this version. Check the app installation and your file permissions."
-          : "Review access in Connected apps. The app could not open, and its access may still be active.",
+        sending
+          ? "The app couldn’t open. The copy may already be in App files. Retry this delivery or check there before starting another."
+          : revoked
+            ? "We couldn’t open this version. Check the app installation and your file permissions."
+            : "Review access in Connected apps. The app could not open, and its access may still be active.",
       );
     } finally {
       wait(false);
@@ -90,8 +101,8 @@ function Confirm({ item, opener, close, changed }: Request) {
           <Button disabled={busy} onClick={close}>
             Cancel
           </Button>
-          <Button variant="primary" loading={busy} disabled={!ready || !!error} onClick={() => void ok()}>
-            {opener.action ? "Allow and open" : "Open app"}
+          <Button variant="primary" loading={busy} disabled={!ready || (!!error && !sending)} onClick={() => void ok()}>
+            {sending ? (error ? "Retry delivery" : "Send copy and open") : opener.action ? "Allow and open" : "Open app"}
           </Button>
         </>
       }
@@ -123,24 +134,45 @@ function Confirm({ item, opener, close, changed }: Request) {
                 <h3>From {plan.provider}</h3>
                 <p dir="auto">{plan.action.purpose}</p>
               </div>
-              <div>
-                <h3>{plan.action.access === "edit" ? "Read and save changes" : "Read this version"}</h3>
-                <p>
-                  {plan.action.access === "edit"
-                    ? "The app can download the original and publish new versions. It can also read future changes."
-                    : "The app can download the selected version. Files will keep that revision until you release it after access ends."}{" "}
-                  No other files or folders are included.
-                </p>
-              </div>
-              {plan.action.creates&&<p>The app can offer a separate edited file. You’ll review the folder and audience before saving it.</p>}
-              <label>
-                Allow access for
-                <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>
-                  <option value="1">1 day</option>
-                  <option value="7">7 days</option>
-                </Select>
-              </label>
-              <p>Stop access in Files settings → Connected apps. The app may keep copies it already downloaded. Your file stays open here.</p>
+              {sending ? (
+                <div>
+                  <h3>Send an independent copy</h3>
+                  <p>
+                    {plan.provider} and workspace managers can access the new attachment in App files. The original, its history and later
+                    changes stay private to the current audience.
+                  </p>
+                  <p>
+                    Opening the app starts a 15-minute review. Closing it or disconnecting the app leaves the copy in Files. Your original
+                    stays open here.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div>
+                    <h3>{plan.action.access === "edit" ? "Read and save changes" : "Read this version"}</h3>
+                    <p>
+                      {plan.action.access === "edit"
+                        ? "The app can download the original and publish new versions. It can also read future changes."
+                        : "The app can download the selected version. Files will keep that revision until you release it after access ends."}{" "}
+                      No other files or folders are included.
+                    </p>
+                  </div>
+                  {plan.action.creates && (
+                    <p>The app can offer a separate edited file. You’ll review the folder and audience before saving it.</p>
+                  )}
+                  <label>
+                    Allow access for
+                    <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>
+                      <option value="1">1 day</option>
+                      <option value="7">7 days</option>
+                    </Select>
+                  </label>
+                  <p>
+                    Stop access in Files settings → Connected apps. The app may keep copies it already downloaded. Your file stays open
+                    here.
+                  </p>
+                </>
+              )}
             </>
           ) : review.status === "loading" ? (
             <p role="status">Checking the action and file…</p>
@@ -149,8 +181,8 @@ function Confirm({ item, opener, close, changed }: Request) {
           )
         ) : (
           <p>
-            The app will receive the file’s Admetos identifier and use its existing permissions. No new access will be granted. Your file stays
-            open here.
+            The app will receive the file’s Admetos identifier and use its existing permissions. No new access will be granted. Your file
+            stays open here.
           </p>
         )}
         {error && <p role="alert">{error}</p>}

@@ -74,7 +74,7 @@ export interface Opener {
  * through Drive, as the person, when the page opens. Each URL is checked against the app's registered hosts,
  * and an app that is not installed in the org is never offered.
  */
-export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>, canRun:ReadonlySet<string>=new Set()): Promise<Opener[] | null> {
+export async function openersFor(db: Db, urn: string, mediaType: string, installed: ReadonlySet<string>, canRun:ReadonlySet<string>=new Set(), manager=false): Promise<Opener[] | null> {
   const parsed = parseUrn(urn);
   if (!parsed || parsed.app !== "drive" || parsed.kind !== "file" || !/^[\w.+-]+\/[\w.+-]+/.test(mediaType)) return null;
   const clients = await db.findMany<{ uri?: string | null; scopes?:unknown; redirectUris?: unknown; metadata?: unknown; disabled?: boolean | null }>({
@@ -87,6 +87,7 @@ export async function openersFor(db: Db, urn: string, mediaType: string, install
     if (!meta || !installed.has(meta.appId)) continue;
     if(canRun.has(meta.appId)&&list(client.scopes).includes("drive:app")){
       for(const action of meta.fileActions?.run??[]){
+        if(action.managersOnly && !manager)continue;
         if(opensMediaType(action.types,mediaType)&&onAppHost(action.url,[client.uri??"",...list(client.redirectUris)]))
           out.push({app:meta.appId,action:action.id,label:action.label,url:action.url});
       }

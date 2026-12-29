@@ -45,6 +45,7 @@ import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
 import { findSelectionProperties,selectionProperties,setSelectionProperties } from "./properties.js";
+import { receivedAppCopy } from "./app-receipts.js";
 import { selectedContent, selectedFile, selectedUpload, selectionChanges } from "./connections.js";
 import { contentResponse, parseRange } from "./content.js";
 import { currentActor } from "./current.js";
@@ -283,6 +284,11 @@ export function createApp(deps: Deps) {
   // Product selections do not grant rights on /v1/files, listing,
   // history or sharing. An app token, the grant and the installation
   // generation all have to match at the time of each request.
+  app.post("/v1/received-files",async c=>{
+    const p=await caller(c);if(p instanceof Response)return p;
+    try{c.header("cache-control","no-store");return c.json(await receivedAppCopy(d,p,await json(c,1024)))}
+    catch(err){return failed(c,err)}
+  });
   app.get("/v1/selections",async c=>{
     const p=await caller(c);if(p instanceof Response)return p;
     try{c.header("cache-control","no-store");return c.json(await selectionChanges(d,p,c.req.query("cursor")??"0"))}

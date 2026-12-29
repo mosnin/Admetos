@@ -67,11 +67,11 @@ describe("no Drive share (decision 4)", () => {
 
   it("gives the Drive port no way to share, and its token only drive:app", () => {
     const port = httpDrive({ baseUrl: "https://drive.test", tokenFor: async () => "t", fetch: (async () => new Response(null, { status: 404 })) as typeof fetch });
-    expect(Object.keys(port).sort()).toEqual(["file", "read", "remove", "startUpload", "upload"]);
+    expect(Object.keys(port).sort()).toEqual(["file", "read", "receivedCopy", "remove", "startUpload", "upload"]);
     expect(DRIVE_TOKEN).toEqual({ audience: "urn:admetos:app:drive", scopes: ["drive:app"] });
   });
 
-  it("reaches only the upload, file, signed-URL and trash routes of Drive", async () => {
+  it("reaches only the upload, file, copy receipt, signed-URL and trash routes of Drive", async () => {
     const seen: string[] = [];
     const fileId = "fil_0000000000000000abcd";
     const version = "ver_0000000000000000abcd";
@@ -79,6 +79,11 @@ describe("no Drive share (decision 4)", () => {
     const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const u = new URL(String(input));
       seen.push(`${init?.method ?? "GET"} ${u.pathname}`);
+      if (u.pathname === "/v1/received-files") {
+        expect(u.search).toBe("");
+        expect(JSON.parse(String(init?.body))).toEqual({receipt:"fcr_"+"a".repeat(24),person:"usr_owner",action:"evidence"});
+        return Response.json({id:fileId,versionId:version});
+      }
       if (u.pathname === "/v1/uploads") return Response.json({ uploadId: "upl_1", url: "https://drive.test/v1/uploads/upl_00000000000000000001", token: `dut_${"a".repeat(32)}`, partBytes: 2, parts: 2, expiresAt: "2026-12-20T00:00:00.000Z" }, { status: 201 });
       if (u.pathname.endsWith("/complete")) return Response.json(file);
       if (u.pathname.includes("/parts/")) return Response.json({ ok: true });
@@ -91,6 +96,7 @@ describe("no Drive share (decision 4)", () => {
     const port = httpDrive({ baseUrl: "https://drive.test", tokenFor: async () => "t", fetch: fetcher });
     expect((await port.upload("org_a", { name: "r.pdf", data: new Uint8Array([1, 2, 3]) })).ok).toBe(true);
     expect((await port.file("org_a", fileId)).ok).toBe(true);
+    expect((await port.receivedCopy!("org_a","usr_owner","fcr_"+"a".repeat(24))).ok).toBe(true);
     const read = await port.read("org_a", fileId, version);
     expect(read.ok).toBe(true);
     if (read.ok) {
@@ -99,7 +105,7 @@ describe("no Drive share (decision 4)", () => {
       expect(Object.keys(read.value).sort()).toEqual(["body", "bytes", "mediaType", "versionId"]);
     }
     expect((await port.remove("org_a", fileId, true)).ok).toBe(true);
-    for (const s of seen) expect(s).toMatch(/^(POST \/v1\/uploads|PUT \/v1\/uploads\/upl_\w+\/parts\/\d|POST \/v1\/uploads\/upl_\w+\/complete|GET \/v1\/files\/fil_\w+|POST \/v1\/files\/fil_\w+\/url|GET \/c\/fil_\w+\/ver_\w+|DELETE \/v1\/files\/fil_\w+)$/);
+    for (const s of seen) expect(s).toMatch(/^(POST \/v1\/received-files|POST \/v1\/uploads|PUT \/v1\/uploads\/upl_\w+\/parts\/\d|POST \/v1\/uploads\/upl_\w+\/complete|GET \/v1\/files\/fil_\w+|POST \/v1\/files\/fil_\w+\/url|GET \/c\/fil_\w+\/ver_\w+|DELETE \/v1\/files\/fil_\w+)$/);
     expect(seen.some((s) => /share|\/l\/|\/r\//.test(s))).toBe(false);
   });
 

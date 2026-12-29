@@ -5,7 +5,7 @@ For concurrency, latency and operation counts see [Files performance](files-perf
 
 For tested library sizes, action limits, timing and access checks, see [Planning a Files library](files-scale.md).
 
-Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. Chromium is required for the browser scenarios. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
+Run from `platform/` in a full Admetos checkout with Node 24 and pnpm 10.28.0. The Web build calls `../scripts/sync-jiggicons.mjs`. The browser scenarios need Chromium and OpenSSL with `req -addext` for an ephemeral loopback certificate. Use a system installation, set `CHROMIUM_PATH`, or install the browser used by Playwright.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -25,6 +25,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | Check | Coverage |
 | --- | --- |
 | `e2e/test/files.test.ts` | In-process Accounts, OAuth, Web session vault, Files, product SDK and Collab on local test stores. Exercises personal and two team contexts, role changes, removal, signed app access, individual revocation, comments, native reads, uninstall and logout. |
+| `e2e/test/files-candor.ts` | Signed app delivery to Candor. With `FILES_APP_BROWSER=1` the built Web UI opens a loopback-only TLS receiver. Chromium sends real cookies and same-origin headers. Checks cancellation, review, submission, original privacy and removal. |
 | `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |
 | `e2e/files/large.mjs` | Optional boundary checks. Reserve two 5 GiB uploads, reject one byte over the quota and file limits, then send either 256 MiB plus 313 bytes in 33 parts or exactly 5 GiB in 640 parts. Complete twice, restart the Workers, seek across an R2 part boundary (4 GiB in the full test), cancel a preview, check the complete stream against its SHA-256 digest, trash, delete and verify storage reclamation. |
 | `e2e/files/workspaces.mjs` | Workspace chooser, personal and team destinations, return link, mismatched tab, stale write and membership loss. Includes six accessibility checks. |
