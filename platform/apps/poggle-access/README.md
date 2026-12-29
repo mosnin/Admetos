@@ -74,6 +74,14 @@ An owner or administrator can request a comparison through the private binding f
 
 Run `POGGLE_METRICS_BENCH=1 pnpm exec vitest run test/metrics.test.ts` for 1,440 stored minutes, a page budget and the transfer bound. With the compiled Poggle Worker and the local Accounts fixture, set `POGGLE_METRICS_E2E=1` on the integrated worker test to rehearse a restore. Use a disposable database. Keep the original records for investigation when the views disagree. Never repair a discrepancy by writing a replacement receipt. A partial period, an unsafe aggregate or missing store cannot establish agreement.
 
+### Poggle health in Accounts
+
+Deploy this addition in dependency order. Publish the Poggle Worker with the private `PoggleReceipts` entrypoint. Bind it as `POGGLE_RECEIPTS` on this service and deploy its `PoggleMeters` entrypoint. Then bind `POGGLE_METERS` on Accounts. None of these steps creates a public data endpoint or changes the client or workspace grant. Roll back in reverse order. Existing Monitoring remains independent of the two optional bindings.
+
+Accounts can request a fresh comparison of 60, 360 or 1,440 closed UTC minutes for one current manager. The receiver confirms membership before and after reading the two histories. It verifies each retained window, computes totals without building the chart and compares the ordered receipts with the workspace object. Waiting, mismatched or truncated evidence, an unavailable store or a changed manager all suppress usage and outcome totals. No task content, project, agent, receipt identifiers, traces, cost details by principal or tenant lists go to the page. The workspace identifier confirms the private response scope.
+
+Run `POGGLE_METRICS_BENCH=1 pnpm exec vitest run test/workspace-meters.test.ts test/metrics.test.ts` to compare projection and monitor for up to 180,000 bins. Set `POGGLE_METRICS_E2E=1` in the paired Worker exercise to check a real local receipt, changed storage, recovery, ordinary member refusal and the Accounts HTML.
+
 ### Poggle incident monitoring
 
 Deploy this receiver first. It accepts five additional integer counters for open, acknowledgement, recovery, resolution and disabling a rule with a live incident. No schema migration is needed. The public Worker computes each transition from its closed UTC minutes or indexed workspace state, irrespective of a transient receiver failure. Rules, incident IDs, reviewers, dispositions and workspace payloads stay in the originating object.

@@ -37,7 +37,9 @@ it.skipIf(!project)(
     )
     const operatorReview = process.env.POGGLE_OPERATOR_E2E === '1'
     let fetchPoggle: (target: string) => Promise<Response> = async () => new Response(null, { status: 503 })
+    let throughWorker: (viewer: string, org: string, minutes: number) => Promise<unknown> = async () => null
     const auth = await setup({
+      poggleMeters: { overview: (viewer, org, minutes) => throughWorker(viewer, org, minutes) },
       ...(operatorReview
         ? {
             manifestFetcher: {
@@ -148,6 +150,7 @@ it.skipIf(!project)(
       script: readFileSync(resolve(root, 'dist/index.js'), 'utf-8'),
       bindings: { POGGLE_CLIENT_ID: machine.clientId, POGGLE_CLIENT_SECRET: machine.clientSecret! },
       serviceBindings: {
+        POGGLE_RECEIPTS: { name: 'poggle-platform', entrypoint: 'PoggleReceipts' },
         ACCOUNTS: fixture,
         EVENTS: async (req: Request) => {
           expect(new URL(req.url).origin).toBe('https://events.admetos.si')
@@ -168,6 +171,15 @@ it.skipIf(!project)(
     const m = await runtime({
       artifact: resolve(project!, 'dist/index.js'),
       access,
+      extra: [
+        {
+          name: 'dashboard',
+          compatibilityDate: '2026-12-01',
+          modules: true,
+          script: `export default {async fetch(r,env){return Response.json(await env.POGGLE_METERS.overview(...await r.json()))}}`,
+          serviceBindings: { POGGLE_METERS: { name: 'access', entrypoint: 'PoggleMeters' } },
+        },
+      ],
       model: readingFixture?.model,
     })
     try {
@@ -209,6 +221,29 @@ it.skipIf(!project)(
       await dir.prepare('CREATE TABLE appInstallation(organizationId,appId,scopes,status,tools)').run()
       const open = async (url: string, cookie?: string) =>
         m.dispatchFetch(url, { redirect: 'manual', headers: cookie ? { cookie } : {} })
+      const dashboard = await m.getWorker('dashboard')
+      const overview = async (user: string = team.owner.id, org: string = team.id, minutes = 60) => {
+        const res = await dashboard.fetch('https://test.invalid/overview', {
+          method: 'POST',
+          body: JSON.stringify([user, org, minutes]),
+        })
+        expect(res.status).toBe(200)
+        return res.json()
+      }
+      throughWorker = overview
+      const healthPage =
+        '/dashboard/products/poggle?org=' + encodeURIComponent(team.slug) + '&view=health&minutes=60'
+      const health = async () => {
+        const response = await team.owner.browser.fetch(healthPage)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('cache-control')).toContain('no-store')
+        return response.text()
+      }
+      expect((await team.member.browser.fetch(healthPage)).status).toBe(403)
+      expect(await health()).toContain('No receipts in this period')
+      expect(await overview(team.member.id)).toBeNull()
+      expect(await overview(team.owner.id, 'org_missing')).toBeNull()
+      expect(await overview()).toMatchObject({ status: 'empty', unobserved: 60, matched: 0 })
       const readiness = await open(origin + '/api/ready')
       expect(readiness.status).toBe(200)
       expect(await readiness.json()).toMatchObject({ service: 'poggle', status: 'ready' })
@@ -217,7 +252,11 @@ it.skipIf(!project)(
           '/auth/start?workspace=' +
           team.id +
           '&next=' +
-          encodeURIComponent('/app/suite/report?project=project_a&version=2&q=ephemeral'),
+          encodeURIComponent(
+            operatorReview
+              ? '/app/monitor?minutes=360&q=ephemeral'
+              : '/app/suite/report?project=project_a&version=2&minutes=360&q=ephemeral',
+          ),
       )
       if (start.status !== 303) throw Error(JSON.stringify((await start.json()).error))
       const handle = start.headers.get('set-cookie').split(';')[0]
@@ -226,7 +265,9 @@ it.skipIf(!project)(
       expect(new URL(step.url).pathname).toBe('/consent')
       const callback = await consent(team.owner.browser, step.url)
       const browser = await open(callback, handle)
-      expect(browser.headers.get('location')).toBe('/app/suite/report?project=project_a&version=2')
+      expect(browser.headers.get('location')).toBe(
+        operatorReview ? '/app/monitor?minutes=360' : '/app/suite/report?project=project_a&version=2',
+      )
       const session = browser.headers
         .getSetCookie()
         .find((s: string) => s.startsWith('__Host-poggle-session='))
@@ -325,6 +366,40 @@ it.skipIf(!project)(
           outstanding: 0,
           discrepancies: 0,
         })
+        const summary = await overview()
+        expect(summary).toMatchObject({
+          schema: 'poggle.workspace-meters/1',
+          org: team.id,
+          status: 'matched',
+          values: { signals: { planned: 1 } },
+          discrepancies: 0,
+          outstanding: 0,
+        })
+        expect(summary.matched).toBeGreaterThan(0)
+        const page = await health()
+        expect(page).toContain('Receipts matched')
+        expect(page).toContain('Checks passed')
+        for (const value of [
+          report.queue.lastDigest,
+          team.owner.email,
+          'Private acceptance activity',
+          team.owner.id,
+          'receiptList',
+        ])
+          expect(page).not.toContain(value)
+        for (const excluded of [
+          team.owner.id,
+          'Private acceptance activity',
+          report.queue.lastDigest,
+          'receiptList',
+          'operations',
+          'payload',
+          'lastDigest',
+        ])
+          expect(JSON.stringify(summary)).not.toContain(excluded)
+        expect(await overview(team.owner.id, home.id)).not.toMatchObject({
+          values: { signals: { planned: 1 } },
+        })
         expect(report.collection.counts.matched).toBe(report.windows)
         expect(report.collection.counts.matched + report.collection.counts.unobserved).toBe(60)
         expect(report.collection.end).toBe(report.since + 60 * 60000)
@@ -377,11 +452,18 @@ it.skipIf(!project)(
           const mismatch = await monitor()
           expect(mismatch.collection).toMatchObject({ status: 'review', counts: { invalid: 1 } })
           expect(mismatch.signals.planned).toBeUndefined()
+          const incomplete = await overview()
+          expect(incomplete).toMatchObject({ status: 'review', discrepancies: 1 })
+          expect(incomplete).not.toHaveProperty('values')
+          const held = await health()
+          expect(held).toContain('Receipt comparison needs attention')
+          expect(held).not.toContain('Checks passed')
           expect(await check()).toMatchObject({ status: 'review', historical: true, review: 1 })
         } finally {
           await update(stored)
         }
         expect(await check()).toMatchObject({ status: 'matched' })
+        expect(await health()).toContain('Receipts matched')
       }
       const grant = await api.post(
         '/api/v1/grants',

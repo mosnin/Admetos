@@ -58,6 +58,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       title:"Plan a mixed fleet", href:openWorkspace + "&next=%2Fapp%2Fsettings%2Fagents%3Ftab%3Dfleet",
       metaHtml:["Check skills and preview the first group of tasks."],
     }) + (manager ? row({
+      title:"Poggle health", href:base + "/poggle?org=" + org + "&view=health",
+      metaHtml:["Compare telemetry receipts and review workload, quality and usage."],
+    }) + row({
       title:"Check service access", href:openWorkspace + "&next=%2Fapp%2Fsettings%2Factivation",
       metaHtml:["Review workspace installation, scopes and project grants."],
     }) : "") + row({

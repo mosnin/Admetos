@@ -49,6 +49,9 @@ export function destination(path: unknown) {
     const value = incoming.get(key)
     if (value && /^[a-zA-Z0-9_-]{1,96}$/.test(value)) clean.set(key, value)
   }
+  const minutes = incoming.get('minutes')
+  if (name === '/app/monitor' && minutes && ['60', '360', '1440'].includes(minutes))
+    clean.set('minutes', minutes)
   return name + (clean.size ? '?' + clean.toString() : '')
 }
 // Each cookie is an opaque, random handle. The browser never receives the

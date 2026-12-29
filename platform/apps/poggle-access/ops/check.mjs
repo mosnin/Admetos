@@ -10,7 +10,7 @@ const printProgram = () =>
   `async () => { ${observeCloudflare.toString()}\nreturn await observeCloudflare(cloudflare, accountId) }`
 const usage = `node ops/check.mjs --program
 node ops/check.mjs (--deployment snapshot.json | --live) --release release.json
-   [--scope platform|fleet|hosted|team|events|operate] [--html copy.html] [--compact]
+   [--scope platform|fleet|health|hosted|team|events|operate] [--html copy.html] [--compact]
 
 Use the Cloudflare connector program or a read-only account token.
 The --release file is the JSON output of Poggle's production release test.

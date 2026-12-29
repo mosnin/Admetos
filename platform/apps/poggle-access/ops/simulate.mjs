@@ -54,6 +54,8 @@ const source = {
       'rate_limits',
       'private_rpc',
       'issuer_service',
+      'meter_receipts',
+      'manager_view',
       'directory_matches',
       'control',
       'directory',
@@ -75,7 +77,7 @@ const source = {
     ].map((k) => [k, true]),
   ),
 }
-const counts = { platform: 0, fleet: 0, hosted: 0, team: 0, events: 0, operate: 0 }
+const counts = { platform: 0, health: 0, fleet: 0, hosted: 0, team: 0, events: 0, operate: 0 }
 const checks = [
   // Global prerequisites. A release mismatch, stale window or privacy change
   // affects every use. A shared gateway outage leaves direct paths alone.
@@ -111,6 +113,8 @@ const checks = [
   },
   { id: 'storage_boundary' },
   { id: 'version_binding' },
+  { id: 'meter_receipts' },
+  { id: 'manager_view' },
   { id: 'grant_indexes' },
   { id: 'ai' },
   { id: 'app_registration' },
@@ -147,6 +151,7 @@ for (let mask = 0; mask < scenarios; mask++) {
   const events = app && passes('events_service', 'events_identity')
   const expected = {
     platform: base,
+    health: base && passes('meter_receipts', 'manager_view'),
     fleet: base && passes('grant_indexes'),
     hosted: base && passes('ai'),
     team: app && passes('resource', 'gateway', 'team_mount', 'gateway_client', 'govern_policy'),
@@ -170,7 +175,7 @@ for (let mask = 0; mask < scenarios; mask++) {
     if (v.configuration === 'checked') counts[v.id]++
     for (const k of v.missing) if (!planned.has(k)) throw Error('Remediation missing for ' + k)
   }
-  assert.equal(assessed.size, 6)
+  assert.equal(assessed.size, Object.keys(expected).length)
 }
 const validBefore = evaluate(source, release, slot + lifetime - 1)
 assert.equal(validBefore.expiresAt, slot + lifetime)
@@ -180,7 +185,7 @@ console.log(
   JSON.stringify({
     synthetic: true,
     scenarios,
-    decisions: scenarios * 6,
+    decisions: scenarios * Object.keys(counts).length,
     configurationChecked: counts,
     workspaceApprovals: 0,
     elapsedMs: Math.round(performance.now() - start),

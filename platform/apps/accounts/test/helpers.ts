@@ -72,6 +72,7 @@ export async function setup(
     connections?: AppOptions["connections"];
     autonomy?: AppOptions["autonomy"];
     poggle?: AppOptions["poggle"];
+    poggleMeters?: AppOptions["poggleMeters"];
     library?: D1Database;
     mcpOrigin?: AppOptions["mcpOrigin"];
     cards?: AppOptions["cards"];

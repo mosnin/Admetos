@@ -42,6 +42,7 @@ async function main() {
   const poggle = process.env.POGGLE_MANIFEST_JSON
     ? require("./verify-poggle.cjs")(process.env.POGGLE_MANIFEST_JSON, process.env.POGGLE_MANIFEST_PIN)
     : null;
+  const health = process.env.POGGLE_HEALTH_BROWSER === "1" ? require("./verify-poggle-health.cjs") : null;
   const messages = [];
   let grant = "";
   const mf = new Miniflare({
@@ -63,7 +64,10 @@ async function main() {
               });
               return result.json();
             }};
-            return accounts.fetch(request, { ...env, EMAIL, COMPANY_HOME:request.headers.get("x-test-home"), PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
+            const POGGLE_METERS = env.TEST_HEALTH && { async overview(...args) {
+              return (await env.TEST_HEALTH.fetch("https://example.invalid/", {method:"POST", body:JSON.stringify(args)})).json();
+            }};
+            return accounts.fetch(request, { ...env, EMAIL, POGGLE_METERS, COMPANY_HOME:request.headers.get("x-test-home"), PLATFORM_OWNER_IDS: owner, OPERATOR_USER_IDS: owner }, ctx);
           }
         };` },
       { type: "ESModule", path: "accounts.mjs", contents: fs.readFileSync(process.argv[2], "utf8") },
@@ -74,6 +78,7 @@ async function main() {
     outboundService: poggle?.outboundService ?? (() => new Response("External traffic disabled", { status: 503 })),
     serviceBindings: {
       TEST_ROLE: async () => new Response(grant),
+      ...(health ? { TEST_HEALTH: async(request) => Response.json(health.report(...await request.json())) } : {}),
       CAPTURE: async (request) => {
         messages.push(await request.json());
         return Response.json({ messageId: "local" });
@@ -162,6 +167,7 @@ async function main() {
       "CREATE TABLE poggle_pages(organization TEXT,subject TEXT,revision TEXT,id TEXT,title TEXT,space TEXT,parent TEXT,version INTEGER,updated TEXT,url TEXT,body TEXT)",
       "CREATE TABLE poggle_checkpoints(organization TEXT,subject TEXT,id TEXT,page TEXT,title TEXT,body TEXT,updated TEXT,PRIMARY KEY(organization,subject,id))"
     ]) await library.prepare(sql).run();
+    if (health) await health.verify({mf,issuer,jar,personal,db});
     await library.prepare("INSERT INTO poggle_library VALUES(?,?,'test')").bind(personal.id,grant).run();
     await library.prepare("INSERT INTO poggle_pages VALUES(?,?,'test','brief','Example plan','Studio',null,3,?,'','private body')")
       .bind(personal.id,grant,new Date().toISOString()).run();

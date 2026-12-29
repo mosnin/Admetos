@@ -2,6 +2,7 @@ import type { BrowserSession } from './session.js'
 export interface Env {
   ACCOUNTS: Fetcher
   EVENTS?: Fetcher
+  POGGLE_RECEIPTS?: import('./workspace-meters.js').WorkspaceReceipts
   POGGLE_CLIENT_ID?: string
   POGGLE_CLIENT_SECRET?: string
   OPERATE_PROOF_KEYS?: string

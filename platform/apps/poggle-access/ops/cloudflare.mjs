@@ -109,6 +109,18 @@ export async function observeCloudflare(cloudflare, accountId) {
       byName('project', 'ACCESS')?.entrypoint === 'PoggleAccess',
   )
   put('issuer_service', 'access', service('access', 'ACCOUNTS', names.accounts))
+  put(
+    'meter_receipts',
+    'access',
+    service('access', 'POGGLE_RECEIPTS', names.project) &&
+      byName('access', 'POGGLE_RECEIPTS')?.entrypoint === 'PoggleReceipts',
+  )
+  put(
+    'manager_view',
+    'accounts',
+    service('accounts', 'POGGLE_METERS', names.access) &&
+      byName('accounts', 'POGGLE_METERS')?.entrypoint === 'PoggleMeters',
+  )
   put('events_service', 'access', service('access', 'EVENTS', 'admetos-events'))
   put(
     'events_identity',

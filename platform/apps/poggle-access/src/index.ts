@@ -1,4 +1,5 @@
 import { connection, inspectDocument, publish, observe, confirm, type Verification } from './event-link.js'
+import { workspaceMeters } from './workspace-meters.js'
 import { activation, type Probe } from './activation.js'
 import { WorkerEntrypoint } from 'cloudflare:workers'
 import type { SpaceInput } from './library.js'
@@ -39,6 +40,12 @@ async function identity(env: Env, auth: Credential): Promise<BrowserIdentity> {
 // No public HTTP entrypoint, including on workers.dev. Only explicitly bound
 // services can resolve a handle or emit a normalized telemetry window.
 export default { fetch: () => new Response(null, { status: 404 }) }
+// Bound only to the Accounts dashboard, with no HTTP handler or product grant operations.
+export class PoggleMeters extends WorkerEntrypoint<Env> {
+  async overview(user: string, org: string, minutes: number) {
+    return workspaceMeters(this.env, user, org, minutes)
+  }
+}
 export class PoggleAccess extends WorkerEntrypoint<Env> {
   async start(path: string, workspace?: string) {
     return safe(async () => {

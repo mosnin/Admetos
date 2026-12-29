@@ -8,6 +8,7 @@ import {integrations,InvalidIntegration} from "./company-integrations.js";
 import { openLibrary, libraryView } from "./library.js";
 import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
+import { meterPeriod, poggleHealth, type PoggleMeterSource } from "./poggle-health.js";
 import { productPage } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
@@ -288,6 +289,7 @@ export interface AppOptions {
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
   poggle?: PoggleReader;
+  poggleMeters?: PoggleMeterSource;
   library?: D1Database;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
   operators?: Pick<AuthEnv, "OPERATOR_USER_IDS" | "PLATFORM_OWNER_IDS">;
@@ -1594,7 +1596,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!claim || claim.role === "app" || claim.role === "agent") return forbiddenPage(NOT_MEMBER);
     const owner = isPlatformOwner(options.operators, user.id);
     const manager = isManager(claim.role);
+    const health = c.req.param("product") === "poggle" && url.searchParams.get("view") === "health";
+    const minutes = meterPeriod(c.req.query("minutes"));
     const picker = spaces.length < 2 ? "" : `<form class="space-picker" method="get" action="${esc(url.pathname)}">
+      ${health ? `<input type="hidden" name="view" value="health"><input type="hidden" name="minutes" value="${minutes}">` : ""}
       <label for="space">Workspace</label><select id="space" name="org">${spaces.map(o =>
         `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
       <button class="ui-btn" type="submit">Switch</button></form>`;
@@ -1615,6 +1620,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
     if (url.pathname.startsWith("/dashboard/products")) {
+      if (health) {
+        if (!manager) return forbiddenPage("Only workspace owners and admins can view Poggle health.");
+        return poggleHealth(common, options.poggleMeters, user.id, minutes);
+      }
       if (product && options.operators && isOperator(options.operators, user.id)) {
         const signInSetup = product === "poggle" ? pogglePath : signInApps.some(app => app.id === product)
           ? signInPath + "?app=" + encodeURIComponent(product) : signInPath + "#pending";

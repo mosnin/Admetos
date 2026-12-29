@@ -1,3 +1,4 @@
+import type { PoggleMeterSource } from "./poggle-health.js";
 import { poggleReader } from "./poggle.js";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { D1Dialect } from "kysely-d1";
@@ -35,6 +36,8 @@ export interface Env extends TracingEnv {
   DB: D1Database;
   /** Dedicated Poggle build box. The personal owner can add checkpoints to their own snapshot. */
   POGGLE_CONTEXT?: D1Database;
+  /** Named PoggleMeters binding. No grant, secret or direct telemetry database access. */
+  POGGLE_METERS?: PoggleMeterSource;
   COMPANY_HOME?: string;
   CLOUD_AGENTS?: string;
   /** Optional read path for the opt-in cloud console only. */
@@ -147,6 +150,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
       companyHome:env.COMPANY_HOME==="true",cloudAgents:env.CLOUD_AGENTS==="true",composioKey:env.COMPOSIO_API_KEY,
       mailer,
       operators: env,
+      ...(env.POGGLE_METERS ? { poggleMeters: env.POGGLE_METERS } : {}),
       ...(env.POGGLE_CONTEXT ? { poggle: poggleReader(env.POGGLE_CONTEXT), library: env.POGGLE_CONTEXT } : {}),
       ...(env.MCP_ORIGIN ? { mcpOrigin: env.MCP_ORIGIN } : {}),
       ...(activity ? { activity: { ...activity, fetch: tracedFetch(fetch) } } : {}),

@@ -31,6 +31,8 @@ const label = {
   rate_limits: 'Sign-in and API requests have separate rate limits',
   private_rpc: 'The public Worker calls the private PoggleAccess entrypoint',
   issuer_service: 'Poggle resolves identity with Admetos Accounts',
+  meter_receipts: 'The meter service compares closed minutes with PoggleReceipts',
+  manager_view: 'Accounts reads workspace health through PoggleMeters',
   directory_matches: 'The receiver and Accounts use the same directory',
   control: 'The project access database matches the release',
   directory: 'The identity database matches the release',
@@ -74,6 +76,13 @@ export const paths = {
     owner: 'Project administrator and fleet operator',
     acceptance:
       'Check every distinct grant and role in a small first group. Confirm leases, limits, coverage, interrupted work and current signed results. Increase the group only while the queue, telemetry and independent review remain within limits. For delegated work, also require the team MCP checks.',
+  },
+  health: {
+    name: 'Poggle health in Admetos',
+    checks: [...runtime, 'meter_receipts', 'manager_view'],
+    owner: 'Workspace administrator and reliability operator',
+    acceptance:
+      'Use a manager account and compare a closed minute with Monitoring. Check a second workspace separately. Verify that a regular member cannot see the report and that an incomplete receipt withholds totals.',
   },
   hosted: {
     name: 'Hosted evidence reading',
@@ -129,6 +138,11 @@ const remediation = [
     'grant_indexes',
     'Database operator',
     'Check the grant read migration in the private Poggle control store. Confirm the query plans before expanding the fleet.',
+  ],
+  [
+    'meter_receipts manager_view',
+    'Reliability operator',
+    'Deploy PoggleReceipts on Poggle, then bind it to the private meter service. Bind PoggleMeters to Accounts last. Preserve each existing identity and workspace binding and repeat the receipt check.',
   ],
   [
     'telemetry',

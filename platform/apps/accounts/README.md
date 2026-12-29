@@ -100,6 +100,12 @@ Tokens:
   `specs/mcp-gateway.md`. Register the gateway's manifest to give its client
   the grant.
 
+## Poggle workspace health
+
+Open **Products → Poggle → Poggle health** as a workspace owner or admin. The signed-in GET view selects a workspace by its current slug and accepts `minutes=60`, `360` or `1440`. Sign-in and membership are required even for a direct link. The server reads the private `PoggleMeters` service only for this view. The report has no browser scripts, remote data API or shared response cache. Unknown, missing or changed data withholds totals. **Open Monitoring** starts Poggle sign-in with the same workspace and period.
+
+Deploy the two private Workers before this binding, following [Poggle access](../poggle-access/README.md). To run the local browser exercise use `POGGLE_HEALTH_BROWSER=1` with `scripts/verify-signup.cjs` and a fresh Accounts bundle. The exercise uses a local session and synthetic reports for its three viewport sizes. The paired Worker integration uses the actual local stores and receipt RPCs.
+
 ## Poggle service review
 
 A verified platform operator can open `/operator/apps?product=poggle` or use the link from Poggle’s Service access page with the independent `pin`. The page shows the confidential service, separate from the existing PKCE browser client and any workspace installations. Only the canonical Poggle origin is fetched. Review the return addresses, service and agent scopes, event types and tool policy changes. Confirm explicitly within ten minutes. The server compares the fetched declaration again and checks the previous registration. A changed, disabled or duplicate client requires a fresh review or resolution by the platform owner. A matching client requires no write.
@@ -199,6 +205,7 @@ nobody can sign in by code, reset a password or be invited.
 | `MAIL_FROM` | var | Sender address (a Postmark sender signature) |
 | `MCP_ORIGIN` | var | Origin of the MCP gateway; defaults to `https://mcp.admetos.org` |
 | `EVENTS_URL` | var | The event bus: the console's activity feed, and where Accounts publishes its own events. Unset: they wait in the outbox |
+| `POGGLE_METERS` | service binding | The private Poggle access service’s `PoggleMeters` entrypoint. Optional. Missing data leaves the workspace health page unavailable. |
 | `GATEWAY_METERS` | service binding | The gateway's `AutonomyReports` entrypoint (`admetos-mcp`), for the Autonomy report. Unset: the page says the meters are not connected |
 | `CARDS` | service binding | The card vault's `CardVault` entrypoint (`admetos-cards`, ADR 0036): the Cards pages, and Accounts' lifecycle events handed to it. Unset: no Cards pages or links |
 | `AUDIT_RETENTION_DAYS` | var | Days the audit log keeps a row; default 400, never under 365 |

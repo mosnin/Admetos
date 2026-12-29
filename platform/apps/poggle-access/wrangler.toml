@@ -22,6 +22,13 @@ service = "admetos-accounts"
 binding = "EVENTS"
 service = "admetos-events"
 
+# Read-only status for the Accounts workspace manager view. Deploy the
+# PoggleReceipts entrypoint before enabling this binding.
+[[services]]
+binding = "POGGLE_RECEIPTS"
+service = "poggle-platform"
+entrypoint = "PoggleReceipts"
+
 [[d1_databases]]
 binding = "DIRECTORY"
 database_name = "admetos-accounts"

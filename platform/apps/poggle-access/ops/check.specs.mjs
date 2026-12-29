@@ -58,6 +58,7 @@ const make = () => ({
   ],
   'admetos-poggle-access': [
     storage('BROWSERS', 'BrowserSession'),
+    { ...service('POGGLE_RECEIPTS', '', 'PoggleReceipts'), service: 'poggle-platform' },
     service('ACCOUNTS', 'accounts'),
     service('EVENTS', 'events'),
     db('CONTROL', control),
@@ -68,7 +69,12 @@ const make = () => ({
     config('OPERATE_PROOF_ORIGIN', 'https://operate.example'),
     secret('OPERATE_PROOF_KEYS'),
   ],
-  'admetos-accounts': [db('DB', dir), config('ISSUER', server), config('MCP_ORIGIN', mount)],
+  'admetos-accounts': [
+    service('POGGLE_METERS', 'poggle-access', 'PoggleMeters'),
+    db('DB', dir),
+    config('ISSUER', server),
+    config('MCP_ORIGIN', mount),
+  ],
   'admetos-mcp': [
     config('ISSUER', server),
     config('PUBLIC_ORIGIN', mount),
@@ -185,6 +191,34 @@ test('the offline handoff includes only the verified public manifest for a fresh
   }
   current.next[0].review = 'https://example.com'
   assert.ok(!report(current).includes('Review in Admetos'))
+})
+
+test('both manager bindings must point at the intended production service and entrypoint', async () => {
+  for (const [worker, name, id] of [
+    ['admetos-accounts', 'POGGLE_METERS', 'manager_view'],
+    ['admetos-poggle-access', 'POGGLE_RECEIPTS', 'meter_receipts'],
+  ]) {
+    for (const change of [
+      { service: 'other' },
+      { entrypoint: 'PoggleAccess' },
+      { environment: 'staging' },
+      { type: 'plain_text' },
+      null,
+    ]) {
+      const bindings = make()
+      const target = bindings[worker].find((b) => b.name === name)
+      if (change) Object.assign(target, change)
+      else bindings[worker].push({ ...target })
+      const { snapshot, release } = await exercise({ bindings })
+      assert.equal(snapshot.evidence[id], false)
+      const decisions = evaluate(snapshot, release).decisions
+      assert.deepEqual(
+        decisions.filter((d) => d.configuration === 'hold').map((d) => d.id),
+        ['health'],
+      )
+      assert.deepEqual(decisions.find((d) => d.id === 'health').missing, [id])
+    }
+  }
 })
 
 test('mixed versions and stale evidence hold release, independently for every path', async () => {

@@ -100,5 +100,32 @@ body.platform{
  .platform .ui-seg{flex-wrap:wrap;width:100%}
  .platform .ui-seg > *{flex:1 auto;justify-content:center;min-height:40px;padding-inline:9px}
 }
+/* Workspace health uses the platform controls and the width of its own column. */
+.platform [data-poggle-health] .ui-stack{padding-top:0;gap:20px}
+.platform .poggle-filters,.platform .poggle-interval{display:flex;align-items:center;gap:10px;min-width:0}
+.platform .poggle-filters{flex-wrap:wrap;justify-content:space-between}
+.platform .poggle-filters .space-picker{flex:1 1 280px;min-width:0}
+.platform .poggle-interval .ui-btn{min-height:38px}
+.platform [data-poggle-health] .ui-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;padding:14px 20px}
+.platform [data-poggle-health] .ui-facts>div{display:grid;align-content:start;gap:5px}
+.platform [data-poggle-health] .ui-facts :is(dd,dt){padding:0}
+.platform [data-poggle-health] .ui-kpi{gap:6px;padding:16px 18px}
+.platform [data-poggle-health] .ui-kpi dd{min-width:0;gap:10px}
+.platform [data-poggle-health] .ui-kpi-v{white-space:normal;font-size:clamp(20px,3.5cqi,28px);font-variant-numeric:tabular-nums}
+@media(max-width:950px) {
+ /* The restricted report works without scripts. Keep the main links in one scrollable row. */
+ .platform:has([data-poggle-health]) .ad-rail .ad-menu:not([popover]){display:grid;grid-template-columns:minmax(0,1fr) auto}
+ .platform:has([data-poggle-health]) .ad-rail .ad-top{padding:0 14px;min-height:52px}
+ .platform:has([data-poggle-health]) .ad-rail .ad-exit{grid-column:2;grid-row:1;border-bottom:1px solid var(--rail-line);display:flex;align-items:center;padding:0 8px}
+ .platform:has([data-poggle-health]) .ad-rail .ad-menu:not([popover]) [role=navigation]{grid-column:1/-1;flex-wrap:nowrap;overflow-x:auto;min-width:0;scrollbar-width:thin}
+ .platform:has([data-poggle-health]) .ad-rail [role=navigation] a{flex:none}
+}
+@container (max-width:580px) {
+ .platform .poggle-filters .space-picker,.platform .poggle-interval{width:100%;flex:1 1 100%}
+ .platform .poggle-interval .ui-seg{flex:1;flex-wrap:nowrap}
+ .platform .poggle-interval .ui-seg>*{flex:1;justify-content:center;padding-inline:5px}
+ .platform [data-poggle-health] .ui-kpi{padding:12px}
+ .platform [data-poggle-health] .ui-facts{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px 16px}
+}
 @media(max-width:660px){.platform .space-picker label{width:100%}.platform .space-picker select{font-size:16px}.platform .product{padding:16px;min-height:124px}}
 `;

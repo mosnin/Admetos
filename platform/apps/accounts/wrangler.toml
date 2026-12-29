@@ -67,6 +67,12 @@ binding = "GATEWAY_METERS"
 service = "admetos-mcp"
 entrypoint = "AutonomyReports"
 
+# Only the workspace meter report is reachable over this read-only binding.
+[[services]]
+binding = "POGGLE_METERS"
+service = "admetos-poggle-access"
+entrypoint = "PoggleMeters"
+
 # The card vault (apps/cards, ADR 0036), over RPC from its named entrypoint: the
 # Cards pages, and Accounts' lifecycle events handed to it as they are published.
 # Without this binding there are no Cards pages.

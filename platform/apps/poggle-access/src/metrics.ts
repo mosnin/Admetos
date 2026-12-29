@@ -259,6 +259,7 @@ export async function monitor(
   minutes: number,
   now = Date.now(),
   closedEnd?: number,
+  detail: 'report' | 'totals' = 'report',
 ) {
   allow([60, 360, 1440].includes(minutes), 400, 'invalid_range')
   const key = await partition(org)
@@ -311,20 +312,29 @@ export async function monitor(
       rowid = r.seq
       // Recheck the exact retained bytes, tenant partition and time. Discard
       // a changed row before it can affect the counters or a rule preview.
-      const frame = JSON.parse(r.payload) as Frame
       const actual = createHash('sha256')
         .update(key + '\n' + r.payload)
         .digest('base64url')
-      const intact = actual === r.digest && frame?.start === r.start_ms
+      const frame = actual === r.digest ? (JSON.parse(r.payload) as Frame) : null
+      const intact = frame?.start === r.start_ms
       if (closedEnd !== undefined) receiptRows.push([r.start_ms, intact ? actual : null, r.received * 1000])
-      if (!intact) {
+      if (!frame || !intact) {
         damaged++
         continue
       }
       lastReceipt = Math.max(lastReceipt, r.received * 1000)
+      // The manager page needs the exact totals, channel split and receipt
+      // comparison only. Still validate every retained window in the range.
+      if (frame.signals) addSignals(signals, frame.signals)
+      if (detail === 'totals') {
+        for (const b of frame.bins) {
+          add(summary, b)
+          add((channels[b.channel] ??= empty()), b)
+        }
+        continue
+      }
       const time = String(Math.floor(r.start_ms / (group * 60000)) * group * 60000)
       if (frame.signals) {
-        addSignals(signals, frame.signals)
         addSignals((byTime[time] ??= {}), frame.signals)
         history[time] ??= empty()
       }
