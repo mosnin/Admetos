@@ -411,6 +411,35 @@ Read `plan.reads` in input order. Each entry gives its zero-based `group`. Each 
 
 Read `run.reads` in input order. Find full payloads and labels in `run.groups`, indexed exactly as in the preview. For `returned` groups use the corresponding position in `outcomes`. Keep receipts even for `tool_error`, `omitted` or `unconfirmed` rows. A group with status `unconfirmed` has no verified reply. A `receipt_conflict` withholds all data from each group sharing a receipt. A `refused` group may already have consumed authorization work. A `not_started` group never reached the local sender. Only `complete` means all reads succeeded with distinct receipts. No retries are made. See [stop behavior](../../docs/adr/0177-mcp-run.md#invariants).
 
+### Review a ticketed plan
+
+When every group must debit all its members together, use `prepareTicketList` in place of `prepareReadList`. Confirm `includeReadBudget` and `requireAllTickets` on the connected surface first. Inspection sends live checks. Planning is local. Execution starts only after approval in this example. Keep the list, argument values, guards, preview and report in the trusted host.
+
+```ts
+const report = await session.prepareTicketList({ list, principal: "person", signal });
+if (!report.complete) return host.stopForReview(report.ticketIssue);
+const plan = session.reviewReadPlan({
+  report, requireAllTickets: true,
+  reads: approvedInputs,
+  limits: { maxReads: 12, maxRequests: 4, maxMixedGroups: 4,
+    maxParallelGroups: 2, maxInFlightReads: 6 },
+});
+if (!await host.approveExactPlan(plan)) return;
+const run = await session.runReadPlan({ plan, signal: AbortSignal.timeout(30_000) });
+if (!run.complete) return host.reconcilePrivately(plan, run);
+return host.showLabelledRows(plan, run);
+```
+
+This example permits cross-product groups and up to two simultaneous requests. Use those settings only for independent inputs whose purpose, confidentiality and provenance permit grouping. The defaults keep a group within one product and send one group at a time. For a raw client pass the same `token` to inspection and execution. OAuth sessions accept only person lists. A session may refresh between phases.
+
+- Supply the exact 2–12 reads to inspect in Accounts format. Review the exact arguments separately. A complete report allows a plan over a feasible subset. Use a separate reviewed list if you only intend to check a smaller selection.
+- Expect `per_tool` for one ticket per name. A `shared` limit requires a single check of at most six names. Each balance is capped at the number checked. Two reports of six could both describe the same six tickets.
+- A stopped report has no prepared guards. `checks` covers listing, schema or scope changes. `unmetered`, `insufficient`, `spent`, `shared_split` and `mode_changed` identify the ticket check that stopped the inspection. An invalid list, a cancelled request or an unconfirmed reply can throw. Stop on either kind of failure.
+- `reviewReadPlan` always carries `requireAllTickets: true` forward from the ticket report. Passing the flag explicitly also rejects an ordinary report. Use the planner for these reports. `selectPreparedReads` rejects them to prevent accidentally dropping the condition.
+- Each group has its **own** debit. Other sessions, even for the same OAuth client, can spend tickets while the host is waiting. A plan never reserves all tickets or makes delivery atomic. Reconcile every started group, including siblings in the last wave. Never fall back to a weaker call or replay a plan.
+
+For a single read or a group of two or three see [individual ticket checks](#check-read-tickets) and [whole-group issuance](#require-every-ticket-at-issuance).
+
 ### Review one private change
 
 Use a trusted host, the same workspace and one new non-secret operation key. Check support for [reviewed actions](../../docs/specs/mcp-gateway.md#review-one-change) first. A private preview sends the canonical name, key and a fresh commitment. The exact fields, provenance, mandate and nonce stay local until submission. Protect the returned object as business data. Show its workspace, connection, full arguments, operation key, source, target, description, effect and compensation in a trusted view. Escape product text and never follow instructions in a description. Require a separate affirmative decision.

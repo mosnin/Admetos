@@ -206,3 +206,28 @@ it.each(holders)("admits one of two overlapping %s groups and leaves the unmatch
     expect(calls(w)).toHaveLength(3);
   } finally { w.sqlite.close(); }
 }, 30_000);
+
+it.each(holders)("stops a stale %s ticket plan after one competing read and preserves the other ticket", async kind => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, kind);
+    const api = client(w);
+    const principal: "agent" | "person" = kind === "agent" ? "agent" : "person";
+    const input = { ...auth(token), principal, list: list.replace(" person", " " + principal) } as const;
+    const report = await api.prepareTicketList(input);
+    expect(report).toMatchObject({ complete: true, ticketMode: kind === "pool" ? "shared" : "per_tool" });
+    const plan = api.reviewReadPlan({ report, reads, requireAllTickets: true });
+    const other = client(w, w.accountsFetch, false, false);
+    const winner = await other.prepareReads({ ...auth(token), names: names.slice(1) });
+    expect((await other.readPrepared({ ...auth(token), prepared: winner, reads: reads.slice(1) })).complete).toBe(true);
+    const result = await api.runReadPlan({ ...auth(token), plan });
+    expect(result).toMatchObject({ status: "stopped", requestsStarted: 1, successes: 0, groups: [{ status: "refused", reason: "tickets" }] });
+    await expect(api.runReadPlan({ ...auth(token), plan })).rejects.toThrow(TypeError);
+    expect(await api.prepareTicketList(input)).toMatchObject({
+      complete: false, ticketIssue: kind === "pool" ? "insufficient" : "spent",
+    });
+    expect((await other.checkReadBudget({ ...auth(token), names: names.slice(0, 1) })).fits).toBe(true);
+    expect(calls(w)).toHaveLength(1);
+    expect(w.policy.requests).toHaveLength(1);
+  } finally { w.sqlite.close(); }
+}, 30_000);

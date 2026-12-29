@@ -23,6 +23,84 @@ export async function installRecordWorkers(env: Env, acme: Workspace, registrati
   }
 }
 
+/** Use the same twelve deployments and exact inputs with separate
+ * disposable keys. No simulation of budget, dispatch or redemption. */
+async function ticketPlans(stack: Stack, acme: Workspace, url: string, paused: boolean, list: string,
+  exact: string, reads: { name: string; arguments: { id: string } }[]) {
+  const db = await stack.db("accounts");
+  const ledgers = async () => (await db.prepare(
+    "select readGrantsUsed as used, readGrantMask as mask from mcpAccessKey where readGrantLimit=12 order by readGrantsUsed",
+  ).all<{ used: number; mask: number }>()).results;
+  const totals: { used: number; mask: number }[] = [];
+  const delivered = new Map(recordApps.map(app => [app, 0]));
+  const receipts = new Set<string>();
+  for (const competing of paused ? [false] : [false, true]) {
+    const token = await stack.fixedRead(acme.member.browser, "acme", list, undefined, exact, true);
+    const auth = () => ({ token, signal: AbortSignal.timeout(30_000) });
+    let requests = 0;
+    const api = createGatewayClient({ url, client: { name: "ticket-list", version: "1" },
+      fetch: (input, init) => requests++ % 2 ? stack.replica(input, init) : stack.send("mcp", String(input), init) });
+    const report = await api.prepareTicketList({ ...auth(), principal: "person", list });
+    expect(requests).toBe(2);
+    const control = { paused, competing, checks: requests };
+    if (paused) {
+      expect(report).toMatchObject({ complete: false, ticketIssue: "checks" });
+      expect(report).not.toHaveProperty("prepared");
+      expect(() => api.reviewReadPlan({ report, reads })).toThrow(TypeError);
+      totals.push({ used: 0, mask: 0 });
+      expect(await ledgers()).toEqual(totals);
+      console.log("MCP_TICKET_PLAN " + JSON.stringify({ ...control, requests, groups: 0, successes: 0, spent: 0 }));
+      continue;
+    }
+    expect(report).toMatchObject({ complete: true, ticketMode: "per_tool" });
+    const plan = api.reviewReadPlan({ report, reads, requireAllTickets: true,
+      limits: { maxMixedGroups: 4, maxParallelGroups: competing ? 1 : 2, maxInFlightReads: 6 } });
+    expect(plan).toMatchObject({ requireAllTickets: true, requests: 4, waveCount: competing ? 4 : 2 });
+    const charged: number[] = [];
+    if (competing) {
+      const rival = createGatewayClient({ url, client: { name: "competing", version: "1" }, fetch: stack.replica });
+      const index = plan.groups[1]!.reads[0]!;
+      const read = reads[index]!;
+      const prepared = await rival.prepareReads({ ...auth(), names: [read.name] });
+      const winner = await rival.readPrepared({ ...auth(), prepared, reads: [read] });
+      expect(winner.complete).toBe(true);
+      charged.push(index);
+    }
+    const run = await api.runReadPlan({ ...auth(), plan });
+    expect(run).toMatchObject({ status: competing ? "stopped" : "complete", wavesStarted: 2,
+      requestsStarted: competing ? 2 : 4, successes: competing ? 3 : 12 });
+    if (competing) expect(run.groups).toMatchObject([
+      { status: "returned" }, { status: "refused", reason: "tickets" }, { status: "not_started" }, { status: "not_started" },
+    ]);
+    for (const group of run.groups) {
+      if (group.status !== "returned") continue;
+      for (const item of group.outcomes) {
+        const index = reads.findIndex(r => r.name === item.name);
+        const app = recordApps[index]!;
+        expect(item).toMatchObject({
+          state: "success", untrustedOutput: { app, tool: "get_record" }, structuredContent: { title: "Title " + app },
+        });
+        receipts.add(item.receipt);
+        charged.push(index);
+      }
+    }
+    expect(JSON.stringify(run)).not.toContain("Other tenant");
+    expect(receipts.size).toBe(competing ? 15 : 12);
+    await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+    expect(requests).toBe(competing ? 4 : 6);
+    const mask = charged.reduce((sum, i) => sum | 1 << i, 0);
+    totals.unshift({ used: charged.length, mask });
+    expect(await ledgers()).toEqual(totals);
+    for (const index of charged) {
+      const app = recordApps[index]!;
+      delivered.set(app, delivered.get(app)! + 1);
+    }
+    console.log("MCP_TICKET_PLAN " + JSON.stringify({ ...control, requests, groups: run.requestsStarted,
+      successes: run.successes, spent: charged.length }));
+  }
+  return { delivered, ledgers, totals };
+}
+
 export async function exerciseRecordWorkers(stack: Stack, acme: Workspace, env: Env, gateway: string, paused: boolean) {
   const issuer = env.config.ISSUER;
   const { id: user, browser } = acme.member;
@@ -44,9 +122,6 @@ export async function exerciseRecordWorkers(stack: Stack, acme: Workspace, env: 
         db.prepare("insert into record_access values (?,?,'same-id',0)").bind(local, local),
       ]);
     }
-    if (app === missing) await db.prepare(`create trigger withdraw after insert on admetos_mcp_read_redemptions begin
-      update local_links set active=0, revision=revision+1 where grant_id='main';
-    end`).run();
   }
   const name = (app: string) => app + "_get_record";
   const args = { id: "same-id" };
@@ -54,9 +129,13 @@ export async function exerciseRecordWorkers(stack: Stack, acme: Workspace, env: 
     principal: "person", rows: recordApps.map(app => ({ name: name(app), scopes: ["context:read"] })),
   });
   const exact = JSON.stringify(Object.fromEntries(recordApps.map(app => [name(app), args])));
+  const url = gateway + "/acme";
+  const trials = await ticketPlans(stack, acme, url, paused, list, exact, recordApps.map(app => ({ name: name(app), arguments: args })));
+  await (await stack.db(missing)).prepare(`create trigger withdraw after insert on admetos_mcp_read_redemptions begin
+    update local_links set active=0, revision=revision+1 where grant_id='main';
+  end`).run();
   const token = await stack.fixedRead(browser, "acme", list, undefined, exact, true);
   const auth = () => ({ token, signal: AbortSignal.timeout(30_000) });
-  const url = gateway + "/acme";
   let requests = 0;
   const api = createGatewayClient({
     client: { name: "private-record-trial", version: "1" }, url,
@@ -94,16 +173,15 @@ export async function exerciseRecordWorkers(stack: Stack, acme: Workspace, env: 
   }
   expect(receipts.size).toBe(active.length);
   expect(deliveries).toBe(active.length - 1);
-  const accounts = await stack.db("accounts");
-  const usage = await accounts.prepare("select readGrantsUsed, readGrantMask from mcpAccessKey where readGrantLimit=12").first();
-  expect(usage).toEqual({ readGrantsUsed: active.length, readGrantMask: (1 << active.length) - 1 });
+  const ledgers = await trials.ledgers();
+  expect(ledgers).toEqual([...trials.totals, { used: active.length, mask: (1 << active.length) - 1 }]);
   for (const app of recordApps) {
     const db = await stack.db(app);
     const count = await db.prepare("select count(*) as used from admetos_mcp_read_redemptions").first();
-    expect(count).toEqual({ used: Number(active.includes(app)) });
+    expect(count).toEqual({ used: trials.delivered.get(app)! + Number(active.includes(app)) });
   }
   console.log("MCP_TARGET_RECORDS " + JSON.stringify({
     paused, installed: recordApps.length, active: active.length, delivered: deliveries, receipts: receipts.size,
-    mask: usage!.readGrantMask, withdrawn: 1, requests, approved: false, live: false,
+    mask: ledgers.at(-1)!.mask, withdrawn: 1, requests, approved: false, live: false,
   }));
 }

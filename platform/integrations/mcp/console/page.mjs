@@ -319,6 +319,7 @@ const areas = new Map([
   ["0219", "Streaming registration inputs"],
   ["0220", "Full workspace rehearsals"],
   ["0221", "Private service handoff"],
+  ["0222", "Ticketed read plans"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

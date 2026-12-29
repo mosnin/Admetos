@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { createReadPlanScope } from "../src/mcp-read-plan.js";
 import {
-  ACCEPT_CREDENTIAL_META, UNTRUSTED_OUTPUT_META, mcpReadGroupDigest, mcpReadGroupLabel,
-  type McpReadGroupRequest, type McpReadGroupOutcome, type McpReadGroup,
+  mcpReadBudgetFits, projectMcpReadBudget, ACCEPT_CREDENTIAL_META, UNTRUSTED_OUTPUT_META, mcpReadGroupDigest, mcpReadGroupLabel,
+  type McpReadBudget, type McpReadGroupRequest, type McpReadGroupOutcome, type McpReadGroup,
 } from "@admetos/contracts";
 import { createGatewayClient, type GatewayReadReview, type GatewayReadRun } from "../src/mcp-client.js";
 
@@ -11,8 +11,9 @@ const auth = () => ({ token: "original", signal: AbortSignal.timeout(10000) });
 const label = { app: "source", tool: "list", since: "2026-12-25T12:00:00.000Z" };
 const makeNames = (n: number, apps = 1) => Array.from({ length: n }, (_, i) => "product-" + i % apps + "_report." + i);
 const guard = (i: number) => "sha256:" + i.toString(16).padStart(64, "0");
-type Behavior = "ok" | "throw" | "refuse" | "partial" | "repeat";
-async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroupRequest) => Promise<Behavior> = async () => "ok") {
+type Behavior = "ok" | "throw" | "refuse" | "tickets" | "partial" | "repeat";
+async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroupRequest) => Promise<Behavior> = async () => "ok",
+  budget?: Extract<McpReadBudget["mode"], "shared" | "per_tool">) {
   const names = makeNames(n, apps);
   const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read")].join("\n");
   const sends: McpReadGroupRequest[] = [];
@@ -32,6 +33,11 @@ async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroup
           details: { areas: [], output: "untrusted", requiredScopes: ["drive:read"], principals: ["person"],
             returnsCredential: false, inputSchema: { type: "object", properties: { id: {} }, required: ["id"], additionalProperties: false } },
         }));
+        if (budget) {
+          expect(params.arguments).toEqual({ reads: params.arguments.reads, includeReadBudget: true });
+          return reply({ readCheck: 3, complete: true, fits: true, reads,
+            budget: budget === "per_tool" ? { mode: budget, spent: [] } : { mode: budget, available: reads.length } });
+        }
         return reply({ readCheck: 2, complete: true, reads });
       }
       expect(params.name).toBe("admetos_read_group");
@@ -43,7 +49,9 @@ async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroup
         const behavior = await respond(index, args);
         if (behavior === "throw") throw Error("never include credential or network details");
         const base = { readGroup: 1, request: await mcpReadGroupDigest(args) };
-        if (behavior === "refuse") return reply({ ...base, complete: false, status: "refused", reason: "policy" }, {}, true);
+        if (behavior === "refuse" || behavior === "tickets") {
+          return reply({ ...base, complete: false, status: "refused", reason: behavior === "tickets" ? behavior : "policy" }, {}, true);
+        }
         const outcomes = args.reads.map(({ name }, i): McpReadGroupOutcome => {
           const receipt = "pdr_" + (behavior === "repeat" && !i ? 0 : 3 * index + i);
           const [app, tool] = name.split("_");
@@ -55,7 +63,7 @@ async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroup
       } finally { busy--; open -= args.reads.length; }
     },
   });
-  const report = await api.prepareReadList({ ...auth(), principal: "person", list });
+  const report = await (budget ? api.prepareTicketList : api.prepareReadList)({ ...auth(), principal: "person", list });
   const reads = names.map((name, id) => ({ name, arguments: { id: { row: [id] } } })).reverse();
   return { api, sends, report, reads, names, counts: () => ({ busy, peak, open, max, checks }) };
 }
@@ -294,3 +302,94 @@ it.runIf(process.env.MCP_RUN_AUDIT === "1")("settles all seven response classes,
   const digest = await hash(blocks.join(""));
   console.log("MCP_READ_RUNS " + JSON.stringify({ histories, prefixes, completed, cancelled, started, digest }));
 }, 120_000);
+
+it.each(["shared", "per_tool"] as const)("binds every group to whole-group issuance with %s tickets", async mode => {
+  const size = mode === "shared" ? 6 : 12;
+  const { api, report, reads, sends, counts } = await fixture(size, size, undefined, mode);
+  const limits = { maxMixedGroups: 4, maxParallelGroups: 2, maxInFlightReads: 6 };
+  const plan = api.reviewReadPlan({ report, reads, limits });
+  expect(plan).toMatchObject({ ticketMode: mode, requireAllTickets: true, requests: size / 3, peakGroups: 2 });
+  expect(JSON.stringify(plan)).not.toMatch(/original|sha256:|ifReadMatches/);
+  expect(counts().checks).toBe(size / 6);
+  expect(sends).toHaveLength(0);
+  expect(() => { delete plan.requireAllTickets; }).toThrow(TypeError);
+  expect(() => api.reviewReadPlan({ report, reads, limits, requireAllTickets: false as never })).toThrow(TypeError);
+  expect(() => api.reviewReadPlan({ report: { ...report }, reads, limits })).toThrow(TypeError);
+  const run = await api.runReadPlan({ ...auth(), plan });
+  expect(run).toMatchObject({ status: "complete", requestsStarted: size / 3, successes: size, wavesStarted: size / 6 });
+  expect(sends.map(g => g.requireAllTickets)).toEqual(Array(size / 3).fill(true));
+  expect(sends.flatMap(g => g.reads).map(r => r.name).sort()).toEqual(reads.map(r => r.name).sort());
+  expect(new Set(run.reads.map(r => r.receipt)).size).toBe(size);
+  await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+});
+
+it("settles siblings and never downgrades, replays or starts another wave after a ticket refusal", async () => {
+  const { api, report, reads, sends } = await fixture(12, 1, async i => i ? "ok" : "tickets", "per_tool");
+  const plan = api.reviewReadPlan({ report, reads, requireAllTickets: true, limits: { maxParallelGroups: 2 } });
+  const result = await api.runReadPlan({ ...auth(), plan });
+  expect(result).toMatchObject({ status: "stopped", requestsStarted: 2, successes: 3, wavesStarted: 1 });
+  expect(result.groups).toMatchObject([
+    { status: "refused", reason: "tickets" }, { status: "returned" }, { status: "not_started" }, { status: "not_started" },
+  ]);
+  expect(sends.map(g => g.requireAllTickets)).toEqual([true, true]);
+  const ordinary = await fixture(6);
+  const input = { report: ordinary.report, reads: ordinary.reads };
+  expect(() => ordinary.api.reviewReadPlan({ ...input, requireAllTickets: true })).toThrow(TypeError);
+  expect(ordinary.api.reviewReadPlan(input)).not.toHaveProperty("requireAllTickets");
+  expect(ordinary.sends).toHaveLength(0);
+});
+
+// Enumerate every spent set including non-prefixes and each distinct
+// shared balance observable at this width. The proof reader separately
+// reconstructs every stop point and the ambiguity of saturated counts.
+it.runIf(process.env.MCP_RUN_AUDIT === "1")("never adds saturated shared observations or ignores a spent slot", async () => {
+  const trials = [];
+  let cases = 0;
+  for (let width = 2; width <= 12; width++) {
+    const names = Array.from({ length: width }, (_, i) => "reports_read" + String(i).padStart(2, "0"));
+    const list = ["admetos.read-list/v1 person", ...names.map(n => n + " drive:read").reverse()].join("\n");
+    const signal = AbortSignal.timeout(90_000);
+    let current: McpReadBudget, queries: string[][] = [];
+    const api = createGatewayClient({ url: "https://mcp.example.org/team", client: { name: "review", version: "1" },
+      fetch: async (_, init) => {
+        const { id, params } = JSON.parse(String(init?.body));
+        if (params.name !== "admetos_search" || params.arguments.includeReadBudget !== true) throw Error("Expected budget check");
+        const selected = params.arguments.reads as string[];
+        queries.push(selected);
+        const budget = projectMcpReadBudget(current, selected);
+        const reads = selected.map(name => ({
+          name, state: "listed", effect: "read", ifReadMatches: guard(names.indexOf(name)),
+          details: { areas: [], output: "untrusted", requiredScopes: ["drive:read"], principals: ["person"],
+            returnsCredential: false, inputSchema: { type: "object", additionalProperties: false } },
+        }));
+        const structuredContent = { readCheck: 3, complete: true, fits: mcpReadBudgetFits(budget, selected.length), budget, reads };
+        return Response.json({ jsonrpc: "2.0", id, result: { content: [], resultType: "complete", structuredContent } });
+      } });
+    async function check(value: McpReadBudget, expected: string) {
+      cases++;
+      current = value;
+      queries = [];
+      const result = await api.prepareTicketList({ signal, token: "fixture", list, principal: "person" });
+      const code = result.complete ? result.ticketMode === "shared" ? "s" : "p"
+        : result.ticketIssue === "insufficient" ? "i" : result.ticketIssue === "shared_split" ? "x"
+        : result.ticketIssue === "spent" ? String(result.checkedGroups) : "?";
+      const examined = queries.flat();
+      if (code !== expected || queries.length !== result.checkedGroups || result.checkedGroups !== (code === "p" ? Math.ceil(width / 6) :
+          code === "2" ? 2 : 1) || examined.join() !== names.slice(0, queries.length * 6).join() ||
+          (!result.complete && ("prepared" in result || JSON.stringify(result).includes("sha256:")))) {
+        throw Error("Unexpected decision or inspection at case " + cases);
+      }
+      return code;
+    }
+    let personal = "", shared = "";
+    for (let mask = 0; mask < 2 ** width; mask++) {
+      const spent = names.filter((_, i) => (mask & (1 << i)) !== 0);
+      personal += await check({ mode: "per_tool", spent }, !mask ? "p" : (mask & 63) ? "1" : "2");
+    }
+    for (const available of [...Array.from({ length: width + 2 }, (_, i) => i), 10_000]) {
+      shared += await check({ mode: "shared", available }, available < Math.min(width, 6) ? "i" : width > 6 ? "x" : "s");
+    }
+    trials.push({ width, personal, shared });
+  }
+  console.log("MCP_PLAN_BUDGETS " + JSON.stringify({ cases, trials }));
+}, 180_000);

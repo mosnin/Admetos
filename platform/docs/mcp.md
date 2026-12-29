@@ -13,6 +13,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
 | Check if a group of reads fits its remaining tickets | [User guide](specs/mcp-permissions.md#check-remaining-read-tickets) and [host API](../packages/sdk/README.md#check-read-tickets) |
+| Run a larger ticketed plan | [Check the limits](specs/mcp-permissions.md#review-several-ticketed-groups) and [review a plan](../packages/sdk/README.md#review-a-ticketed-plan) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | End one OAuth authorization across devices | [Disconnect a client](specs/mcp-permissions.md#disconnect-an-oauth-client) |
@@ -260,6 +261,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1409–D1416](adr/0219-mcp-target-payload.md) | How are large local registration requests read safely? | [Compiler inputs](runbooks/mcp-targets.md#local-registration-streams) and [tests](testing/mcp-evidence.md#registration-streams) |
 | [D1417–D1430](adr/0220-mcp-fixture-modules.md) | What does a complete local workspace run prove? | [Trusted test setup](runbooks/mcp-owner-targets.md#trusted-test-modules) and [observations](testing/mcp-evidence.md#compiled-workspace) |
 | [D1431–D1448](adr/0221-mcp-service-package.md) | How can one product package a private Worker for admission? | [Scoped handoff](runbooks/mcp-service-package.md) and [verification](testing/mcp-evidence.md#private-service-packaging) |
+| [D1449–D1463](adr/0222-mcp-ticket-plans.md) | How can a host require every ticket in each group of a larger read plan? | [Inspection](specs/mcp-gateway.md#check-tickets-across-a-plan) and [verification](testing/mcp-evidence.md#ticketed-read-plans) |
 
 ## Limits that affect a rollout
 

@@ -4,13 +4,15 @@ import {
   type McpReadSchedule, type McpSearchDetails, type TaintLabel,
 } from "@admetos/contracts";
 import { snapshotReadGroup, type GatewayReadGroup } from "./mcp-read-group.js";
-import { selectPreparedReads, type GatewayReadListReport } from "./mcp-read-list.js";
+import { selectGroupReads, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
 import { dense, fields, json, own, freezeReview } from "./mcp-review-input.js";
 import type { GatewayRead } from "./mcp-reads.js";
 
 export interface GatewayReadReview {
-  /** Original, complete result of this connection's prepareReadList. */
-  report: GatewayReadListReport;
+  /** Original complete prepareReadList or prepareTicketList on this connection. */
+  report: GatewayReadListReport | GatewayTicketListReport;
+  /** Reject ordinary reports. A ticket report always enforces this condition. */
+  requireAllTickets?: true;
   /** Independent, freely reorderable reads of one provenance and purpose. */
   reads: readonly GatewayRead[];
   /** Default no mixed groups and one group at a time. */
@@ -25,6 +27,9 @@ export interface GatewayReadReview {
 /** Private local preview. References are zero-based. No grant or token. */
 export interface GatewayReadPlan extends McpReadRunCost, McpReadSchedule {
   version: 1;
+  /** Each group separately requires a whole-group ticket debit. */
+  requireAllTickets?: true;
+  ticketMode?: GatewayTicketListReport["ticketMode"];
   /** Original input order. */
   reads: {
     name: string;
@@ -71,6 +76,10 @@ function arrange(input: GatewayReadReview) {
   const { report, reads, requests, limits = {}, priority = "requests", untrustedInput } = input;
   if (!Array.isArray(reads) || reads.length < 2 || reads.length > MCP_READ_LIST_LIMIT ||
       (priority !== "requests" && priority !== "waves")) throw invalid();
+  const ticketed = Object.hasOwn(report, "requireAllTickets");
+  if (Object.hasOwn(input, "requireAllTickets") && (!ticketed || input.requireAllTickets !== true)) throw invalid();
+  const debit = ticketed ? { requireAllTickets: true as const } : {};
+  const ticket = ticketed && "ticketMode" in report ? { ticketMode: report.ticketMode } : {};
   const count = dense(reads);
   const items = Array.from({ length: count }, (_, i) => {
     const { name, arguments: args = {} } = fields(own(reads, i) as GatewayRead, ["name", "arguments"]);
@@ -87,12 +96,12 @@ function arrange(input: GatewayReadReview) {
   const index = new Map(items.map((r, i) => [r.name, i]));
   const waves: number[] = [];
   schedule.waves.forEach((wave, i) => wave.groups.forEach(g => { waves[g] = i; }));
-  const preview: GatewayReadPlan = { version: 1, ...schedule, reads: [], groups: [] };
+  const preview: GatewayReadPlan = { version: 1, ...schedule, reads: [], groups: [], ...debit, ...ticket };
   const signal = new AbortController().signal;
   const dispatch = groups.map(({ names }, group) => {
     const positions = names.map(name => index.get(name)!);
-    const prepared = selectPreparedReads(report, names);
-    const snapshot = snapshotReadGroup({ signal, prepared, reads: positions.map(i => items[i]!), ...label });
+    const prepared = selectGroupReads(report, names);
+    const snapshot = snapshotReadGroup({ ...debit, signal, prepared, reads: positions.map(i => items[i]!), ...label });
     preview.groups.push({ wave: waves[group]!, reads: positions });
     if (snapshot.untrustedInput) preview.untrustedInput = snapshot.untrustedInput;
     for (const [i, read] of snapshot.reads.entries()) {
@@ -159,14 +168,14 @@ async function execute(plan: GatewayReadPlan, dispatch: Dispatch[], signal: Abor
 /** Instance-local provenance and consumption. Neither map owns a strong
  * reference to a report or plan. No credentials enter either map. */
 export function createReadPlanScope() {
-  const reviews = new WeakSet<GatewayReadListReport>();
+  const reviews = new WeakSet<GatewayReadReview["report"]>();
   const pending = new WeakMap<GatewayReadPlan, Dispatch[]>();
-  function remember(report: GatewayReadListReport) {
+  function remember<T extends GatewayReadReview["report"]>(report: T): T {
     if (report.complete) reviews.add(report);
     return report;
   }
   function reviewReadPlan(input: GatewayReadReview) {
-    const request = fields(input, ["report", "reads", "limits", "priority", "requests", "untrustedInput"]);
+    const request = fields(input, ["report", "reads", "limits", "priority", "requests", "untrustedInput", "requireAllTickets"]);
     if (!reviews.has(request.report)) throw invalid();
     const { preview, dispatch } = arrange(request);
     pending.set(preview, dispatch);

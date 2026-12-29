@@ -11,7 +11,7 @@ import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
-import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+import { inspectReadList, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
 import type { GatewayApprovalInput, GatewayResumeInput } from "./mcp-approval.js";
 export type { GatewayApprovalInput, GatewayApprovalInspection, GatewayPendingChange, GatewayResumeInput, GatewayResumeResult } from "./mcp-approval.js";
 import { checkChangeTime, createChangeScope, type GatewayChangeInput, type GatewayChangeSubmission } from "./mcp-change.js";
@@ -19,7 +19,7 @@ export type { GatewayChangeInput, GatewayChangeSubmission, GatewayChangeReview, 
 export type { McpChangeDraft, McpChangeCheck } from "@admetos/contracts";
 import { createReadPlanScope, type GatewayReadRun } from "./mcp-read-plan.js";
 export type { GatewayReadReview, GatewayReadPlan, GatewayReadRun, GatewayReadRunReport } from "./mcp-read-plan.js";
-export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
 export {
   mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan,
   scheduleMcpReadGroups, type McpReadSchedule, type McpReadWaveLimits,
@@ -233,9 +233,14 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return result;
   }
 
-  async function checkReadBudget(input: Inspect): Promise<GatewayReadBudget> {
+  async function inspectBudget(input: Inspect): Promise<McpReadBudgetCheck> {
     const result = await inspectReads(input, "budget");
     if (result.readCheck !== 3) throw new Error("Unexpected read budget check");
+    return result;
+  }
+
+  async function checkReadBudget(input: Inspect): Promise<GatewayReadBudget> {
+    const result = await inspectBudget(input);
     if (!result.fits) return result;
     return { ...result, prepared: { readCheck: 2, complete: true, reads: structuredClone(result.reads) } };
   }
@@ -243,6 +248,11 @@ export function createGatewayClient(options: GatewayClientOptions) {
   async function prepareReadList(input: GatewayReadList): Promise<GatewayReadListReport> {
     const { token, signal, principal, list } = input;
     return plans.remember(await inspectReadList({ signal, principal, list }, names => prepareReads({ token, signal, names })));
+  }
+
+  async function prepareTicketList(input: GatewayReadList): Promise<GatewayTicketListReport> {
+    const { token, signal, principal, list } = input;
+    return plans.remember(await inspectReadList({ signal, principal, list }, names => inspectBudget({ token, signal, names }), true));
   }
 
   async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
@@ -440,7 +450,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
+  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, prepareTicketList, checkWorkflow, prepareWorkflow,
     readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard,
     inspectApproval, resumeChange, discardApproval: changes.discardApproval, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

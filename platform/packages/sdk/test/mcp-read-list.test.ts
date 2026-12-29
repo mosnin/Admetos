@@ -12,7 +12,7 @@ const row = (name: string) => ({
     requiredScopes: ["drive:read", "context:read"], principals: ["person"], returnsCredential: false },
 });
 
-function fixture(script?: (reads: ReturnType<typeof row>[], index: number) => unknown) {
+function fixture(script?: (reads: ReturnType<typeof row>[], index: number) => unknown, tickets = false) {
   const calls: string[][] = [];
   let pending = false;
   const api = createGatewayClient({
@@ -28,7 +28,7 @@ function fixture(script?: (reads: ReturnType<typeof row>[], index: number) => un
       expect(params.name).toBe("admetos_search");
       expect(params._meta[ACCEPT_CREDENTIAL_META]).toBe(false);
       const checked = params.arguments.reads as string[];
-      expect(params.arguments).toEqual({ reads: checked, includeReadGuards: true });
+      expect(params.arguments).toEqual(tickets ? { reads: checked, includeReadBudget: true } : { reads: checked, includeReadGuards: true });
       calls.push(checked);
       const reads = checked.map(row);
       const structuredContent = script?.(reads, calls.length - 1) ?? { readCheck: 2, complete: true, reads };
@@ -151,5 +151,67 @@ it("rejects a repeated guard across groups, an uncertain reply or cancellation w
     });
     await expect(api.prepareReadList({ ...input(), signal: controller.signal })).rejects.toThrow();
     expect(calls).toHaveLength(2);
+  }
+});
+
+const ticketList = (n = 12) => ({ ...input(), list: list.split("\r\n").slice(0, n + 1).join("\n") });
+const tickets = (reads: ReturnType<typeof row>[]) => ({
+  reads, readCheck: 3, complete: true, fits: true, budget: { mode: "per_tool", spent: [] },
+});
+
+it("preserves both budget queries but restricts selection to the ticket-aware planner", async () => {
+  const { api, calls } = fixture(tickets, true);
+  const report = await api.prepareTicketList(ticketList());
+  expect(report).toMatchObject({ complete: true, checkedGroups: 2, requireAllTickets: true, ticketMode: "per_tool" });
+  expect(report.plan.groups).toEqual(calls.map(reads => ({ reads, includeReadBudget: true })));
+  expect(report.prepared).toHaveLength(2);
+  expect(Object.isFrozen(report.prepared?.[1]?.reads)).toBe(true);
+  expect(() => selectPreparedReads(report as never, calls[0]!)).toThrow(TypeError);
+});
+
+it.each(["checks", "unmetered", "spent", "insufficient", "shared_split", "mode_changed"] as const)(
+  "withholds every guard, stops on %s and cannot produce a plan", async issue => {
+    const { api, calls } = fixture((reads, index) => {
+      const reply = tickets(reads);
+      if (issue === "shared_split" || issue === "insufficient") {
+        const fits = issue === "shared_split";
+        return { ...reply, fits, budget: { mode: "shared", available: reads.length - Number(!fits) } };
+      }
+      if (issue === "unmetered") return { ...reply, budget: { mode: "no_ticket_limit" } };
+      if (index === 0) return reply;
+      if (issue === "spent") return { ...reply, fits: false, budget: { mode: "per_tool", spent: [reads[0]!.name] } };
+      if (issue === "mode_changed") return { ...reply, budget: { mode: "shared", available: reads.length } };
+      reads[0]!.details.requiredScopes.pop();
+      return reply;
+    }, true);
+    const report = await api.prepareTicketList(ticketList());
+    const count = ["checks", "spent", "mode_changed"].includes(issue) ? 2 : 1;
+    expect(calls).toHaveLength(count);
+    expect(report).toMatchObject({ complete: false, requireAllTickets: true, checkedGroups: count, ticketIssue: issue });
+    expect(report).not.toHaveProperty("prepared");
+    expect(JSON.stringify(report)).not.toMatch(/sha256:|ifReadMatches|original/);
+    expect(report.reads.filter(r => r.state === "not_checked")).toHaveLength(count === 1 ? 6 : 0);
+    expect(() => api.reviewReadPlan({ report, reads: calls[0]!.map(name => ({ name })) })).toThrow(TypeError);
+    expect(Object.isFrozen(report)).toBe(true);
+  });
+
+it("rejects invalid widths and lists locally, and never falls back on unsupported or inconsistent checks", async () => {
+  const { api, calls } = fixture(tickets, true);
+  for (const params of [ticketList(1), ticketList(13), { ...ticketList(), principal: "agent" as const }]) {
+    await expect(api.prepareTicketList(params)).rejects.toThrow(TypeError);
+  }
+  expect(calls).toHaveLength(0);
+  for (const reason of ["v2", "fits", "order", "guard"]) {
+    let saved = "";
+    const bad = fixture((reads, index) => {
+      if (!index) saved = reads[0]!.ifReadMatches;
+      else if (reason === "v2") return { reads, readCheck: 2, complete: true };
+      else if (reason === "fits") return { ...tickets(reads), fits: false };
+      else if (reason === "order") reads.reverse();
+      else reads[0]!.ifReadMatches = saved;
+      return tickets(reads);
+    }, true);
+    await expect(bad.api.prepareTicketList(ticketList())).rejects.toThrow();
+    expect(bad.calls).toHaveLength(2);
   }
 });

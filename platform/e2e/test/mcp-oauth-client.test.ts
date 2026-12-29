@@ -35,7 +35,7 @@ const redirectUri = "http://127.0.0.1:61231/oauth/callback";
 const url = MCP_ORIGIN + "/acme";
 const signal = () => AbortSignal.timeout(15_000);
 
-async function world(installDrive = false) {
+async function world(installDrive = false, grouped = false) {
   const env = await setup({ publicRecheck: "compare" });
   const { owner } = await org(env, "acme");
   const service = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -63,6 +63,7 @@ async function world(installDrive = false) {
     accounts: httpAccounts({
       issuer: ISSUER, clientId: service.clientId, clientSecret: service.clientSecret!,
       privateSubjects: true, requireAccessVersion: true, checkListing: routes?.checkListing,
+      groupService: grouped ? routes?.readService : undefined,
       fetch: async (input, init) => {
         const req = new Request(input, init);
         return gatewayRequest(req, ISSUER, () => Promise.resolve(env.app.request(req)));
@@ -95,8 +96,21 @@ async function world(installDrive = false) {
     client: { name: "Local reader", version: "1" }, signal: signal(),
     scopes: ["drive:read", "offline_access"], authorize: approve, fetch: network,
   };
+  const readConsent = (list: string, inputs?: string): GatewayOAuthOptions["authorize"] => async ({ url }) => {
+    const page = await follow(owner.browser, url);
+    const stamp = /name="mcp_review" value="([^"]+)"/.exec(await page.res.text())![1]!;
+    const fields = new URLSearchParams({ oauth_query: queryOf(page.url), mcp_review: stamp });
+    const post = (body: URLSearchParams) => owner.browser.fetch("/consent/reads", {
+      method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
+      body: body.toString(),
+    });
+    await approveReadFields(fields, list, post, inputs);
+    const response = await post(fields);
+    expect(response.status).toBe(303);
+    return response.headers.get("location")!;
+  };
   const login = (overrides?: Partial<GatewayOAuthOptions>) => connectGatewayOAuth({ ...options, ...overrides });
-  return { env, owner, network, approve, login, paths, store, rejected, calls };
+  return { env, owner, network, approve, login, paths, store, rejected, calls, readConsent };
 }
 
 describe("a proof-bound Admetos OAuth client", () => {
@@ -105,19 +119,7 @@ describe("a proof-bound Admetos OAuth client", () => {
     const name = "drive_list_files";
     const session = await w.login({
       scopes: ["drive:read", "drive:write", "events:read", "offline_access"],
-      authorize: async ({ url }) => {
-        const page = await follow(w.owner.browser, url);
-        const stamp = /name="mcp_review" value="([^"]+)"/.exec(await page.res.text())![1]!;
-        const fields = new URLSearchParams({ oauth_query: queryOf(page.url), mcp_review: stamp });
-        const post = (body: URLSearchParams) => w.owner.browser.fetch("/consent/reads", {
-          method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" },
-          body: body.toString(),
-        });
-        await approveReadFields(fields, "admetos.read-list/v1 person\ndrive_list_files drive:read\n", post);
-        const response = await post(fields);
-        expect(response.status).toBe(303);
-        return response.headers.get("location")!;
-      },
+      authorize: w.readConsent("admetos.read-list/v1 person\ndrive_list_files drive:read\n"),
     });
     expect(session.info().scopes).toEqual(["openid", "offline_access", "drive:read"]);
     const prepared = await session.prepareReads({ signal: signal(), names: [name] });
@@ -132,6 +134,46 @@ describe("a proof-bound Admetos OAuth client", () => {
     await session.disconnect(signal());
     w.env.sqlite.close();
   });
+
+  it("requires current tickets on a reviewed OAuth plan across refresh, with no unmetered fallback", async () => {
+    const w = await world(true, true);
+    try {
+      const list = "admetos.read-list/v1 person\ndrive_list_files drive:read\ndrive_search_files drive:read\n";
+      const args = { query: "approved" };
+      const reads = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: args }];
+      const inputs = JSON.stringify({ drive_list_files: {}, drive_search_files: args });
+      const session = await w.login({ authorize: w.readConsent(list, inputs) });
+      const sibling = await w.login({ clientId: session.clientId });
+      const open = await w.login();
+      expect(open.clientId).not.toBe(session.clientId);
+      const inspect = () => ({ signal: signal(), list, principal: "person" as const });
+      const paths = w.paths.length;
+      await expect(session.prepareTicketList({ ...inspect(), principal: "agent" as "person" })).rejects.toThrow(TypeError);
+      await expect(session.prepareTicketList({ ...inspect(), list: list.replace("person", "agent") })).rejects.toThrow(TypeError);
+      expect(w.paths).toHaveLength(paths);
+      expect(await open.prepareTicketList(inspect())).toMatchObject({ complete: false, ticketIssue: "unmetered" });
+      expect(await sibling.prepareTicketList(inspect())).toMatchObject({ complete: true, ticketMode: "per_tool" });
+      const report = await session.prepareTicketList(inspect());
+      expect(report).toMatchObject({ complete: true, ticketMode: "per_tool" });
+      const plan = session.reviewReadPlan({ report, reads, requireAllTickets: true });
+      expect(() => open.reviewReadPlan({ report, reads })).toThrow(TypeError);
+      expect(() => sibling.reviewReadPlan({ report, reads })).toThrow(TypeError);
+      await expect(open.runReadPlan({ plan, signal: signal() })).rejects.toThrow(TypeError);
+      await session.refresh(signal());
+      const before = w.store.size;
+      expect(await session.runReadPlan({ plan, signal: signal() })).toMatchObject({
+        status: "complete", successes: 2, requestsStarted: 1,
+      });
+      expect(w.store.size).toBe(before + 1);
+      expect(await session.prepareTicketList(inspect())).toMatchObject({ complete: false, ticketIssue: "spent" });
+      expect(await sibling.prepareTicketList(inspect())).toMatchObject({ complete: false, ticketIssue: "spent" });
+      expect(w.calls.filter(m => m === "tools/call")).toHaveLength(2);
+      expect(w.rejected.size).toBe(0);
+      await session.disconnect(signal());
+      await sibling.disconnect(signal());
+      await open.disconnect(signal());
+    } finally { w.env.sqlite.close(); }
+  }, 30_000);
 
   it("keeps a reviewed change private through OAuth refresh and refuses a second session before delivery", async () => {
     const w = await world(true);

@@ -544,6 +544,18 @@ After successful issuance, products still execute independently. One can return 
 
 [Accounting invariant](../adr/0209-mcp-group-tickets.md#invariant) · [SDK usage](../../packages/sdk/README.md#require-every-ticket-at-issuance) · [Operator checks](../runbooks/mcp.md#whole-group-debit-rollout)
 
+### Check tickets across a plan
+
+Use the [TypeScript ticket planner](../../packages/sdk/README.md#review-a-ticketed-plan) for 2–12 independently selected reads when **each** group requires a whole-group debit. Check the live search and group schemas first. A host can also implement this rule from the wire contract.
+
+1. Canonicalize the entire approved list. Reject duplicates, aliases, mixed principals and unsupported sizes before network access. Divide it into the minimum number of disjoint inspections of at most six names. Send `includeReadBudget: true` on each in sequence.
+2. Require version 3, exact order and length, distinct guards across *all* replies, complete details, the same principal, matching required scopes, a fitting balance and a consistent ticket mode. Stop on the first missing condition. Never retain a partial selection for dispatch. An unmetered grant does not meet this condition.
+3. A `shared` count is saturated at the visible width. A six-name page and a four-name page can report six and four even when only six tickets remain. Require one check covering the entire list for this mode. With `per_tool` the names are distinct and each page can establish its own observation. Pages have no common snapshot or reservation.
+4. Review exact inputs, labels, allowed combinations, service eligibility and concurrency locally. Bind `requireAllTickets: true` and the observed guards to each ordered group. This condition participates in the request digest. Never retry using a weaker operation.
+5. Reauthorize and debit each group independently. Wait for every started sibling at a wave boundary. Stop on any refusal, loss, partial delivery, cancellation or conflicting receipt. Keep delivered records separate and reconcile ambiguous results. The protocol offers no multi-group transaction.
+
+[Decision and bounds](../adr/0222-mcp-ticket-plans.md) · [Verification](../testing/mcp-evidence.md#ticketed-read-plans)
+
 ### Run a guarded read group
 
 Use `admetos_read_group` for two or three small, independent product reads that the user has already authorized. Do not group steps that depend on another answer, have different input provenance, carry a file or may need a credential. A read can incur cost or send a query to a provider. Review each destination, query and cost before dispatch. The [SDK](../../packages/sdk/README.md#guarded-read-groups) exposes this operation as `readGroup`. Existing `readPrepared` calls still schedule separate requests.

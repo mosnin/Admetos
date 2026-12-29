@@ -430,6 +430,12 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
       if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
       return plans.remember(await inspectReadList({ signal, principal, list }, async names => api.prepareReads(await bind({ signal, names }))));
     },
+    async prepareTicketList(input: Input<"prepareTicketList"> & { principal: "person" }) {
+      const { signal, principal, list } = input;
+      if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
+      return plans.remember(await inspectReadList({ signal, principal, list }, async names =>
+        api.checkReadBudget(await bind({ signal, names })), true));
+    },
     async checkWorkflow(input: Input<"checkWorkflow">) {
       const { signal } = input;
       return verifyWorkflow(o.url, input, async names => api.checkReads(await bind({ signal, names })));

@@ -1,6 +1,6 @@
 import { freezeReview } from "./mcp-review-input.js";
 import {
-  MCP_PREPARED_READ_VERSION, parseMcpReadList, planMcpReadChecks,
+  MCP_FIXED_INPUT_TOOLS, MCP_PREPARED_READ_VERSION, type McpReadBudgetCheck, parseMcpReadList, planMcpReadChecks,
   type McpPreparedReads, type McpReadPlan, type McpReadPrincipal,
 } from "@admetos/contracts";
 import { snapshotReadNames } from "./mcp-reads.js";
@@ -21,24 +21,46 @@ type Observation = {
   state: "matches" | "changed" | "unavailable" | "schema_omitted" | "not_checked";
 };
 
-/** Complete reports are immutable and private to this review. */
-export type GatewayReadListReport = {
-  plan: McpReadPlan;
+type Observations = {
   /** Canonical list order even if the check groups have a different order. */
   reads: Observation[];
   checkedGroups: number;
+};
+
+type Prepared = { complete: true; prepared: McpPreparedReads[] };
+type Stopped = { complete: false; prepared?: never };
+
+/** Complete reports are immutable and private to this review. */
+export type GatewayReadListReport = Observations & { plan: McpReadPlan } & (Prepared | Stopped);
+
+/** Whole-group debits only. Observations do not reserve a ticket. */
+export type GatewayTicketListReport = Observations & {
+  plan: Omit<McpReadPlan, "groups"> & { groups: { reads: string[]; includeReadBudget: true }[] };
+  requireAllTickets: true;
 } & (
-  | { complete: true; prepared: McpPreparedReads[] }
-  | { complete: false; prepared?: never }
+  | (Prepared & { ticketMode: "per_tool" | "shared"; ticketIssue?: never })
+  | (Stopped & {
+      ticketMode?: never;
+      ticketIssue: "checks" | "unmetered" | "spent" | "insufficient" | "shared_split" | "mode_changed";
+    })
 );
 
+type Report = GatewayReadListReport | GatewayTicketListReport;
+type Input = Omit<GatewayReadList, "token">;
+
 type Listed = Extract<McpPreparedReads["reads"][number], { state: "listed" }>;
-const indexes = new WeakMap<GatewayReadListReport, Map<string, Listed>>();
+const indexes = new WeakMap<Report, Map<string, Listed>>();
 
 /** Locally select 1–6 independent reads from one complete prepareReadList
  * result. Preserve caller order across check boundaries. The returned
  * copy carries the original guards. Execution still checks each one. */
 export function selectPreparedReads(report: GatewayReadListReport, names: readonly string[]): McpPreparedReads {
+  if (Object.hasOwn(report, "requireAllTickets")) throw new TypeError("Use reviewReadPlan for a ticket list");
+  return selectGroupReads(report, names);
+}
+
+// Internal to the planner. Only that path preserves the debit condition.
+export function selectGroupReads(report: Report, names: readonly string[]): McpPreparedReads {
   const index = indexes.get(report);
   if (!index) throw new TypeError("Use the original complete read-list report from this SDK instance");
   const reads = snapshotReadNames(names).map(name => {
@@ -52,12 +74,23 @@ export function selectPreparedReads(report: GatewayReadListReport, names: readon
 /** Strictly parse the entire proposal before the first await, including
  * OAuth refresh. No execution, retry, reordering of actions or authority
  * derived from the proposed scopes. A gap withholds all prepared groups. */
-export async function inspectReadList({ list, principal, signal }: Omit<GatewayReadList, "token">,
-  prepare: (names: string[]) => Promise<McpPreparedReads>): Promise<GatewayReadListReport> {
+export function inspectReadList(input: Input, prepare: (names: string[]) => Promise<McpPreparedReads>): Promise<GatewayReadListReport>;
+export function inspectReadList(input: Input, prepare: (names: string[]) => Promise<McpReadBudgetCheck>,
+  requireAllTickets: true): Promise<GatewayTicketListReport>;
+export async function inspectReadList({ list, principal, signal }: Input,
+  prepare: (names: string[]) => Promise<McpPreparedReads | McpReadBudgetCheck>, requireAllTickets = false): Promise<Report> {
   signal.throwIfAborted();
   const parsed = parseMcpReadList(list);
   if (!parsed || principal !== parsed.principal) throw new TypeError("Invalid read list for this caller");
+  if (requireAllTickets && (parsed.rows.length < 2 || parsed.rows.length > MCP_FIXED_INPUT_TOOLS)) {
+    throw new TypeError(`A ticket plan requires 2 to ${MCP_FIXED_INPUT_TOOLS} distinct reads`);
+  }
   const plan = planMcpReadChecks(parsed.rows.map(row => row.name));
+  const tickets = requireAllTickets ? {
+    requireAllTickets: true as const,
+    plan: { ...plan, groups: plan.groups.map(({ reads }) => ({ reads, includeReadBudget: true as const })) },
+  } : undefined;
+  let ticketMode: GatewayTicketListReport["ticketMode"];
   const expected = new Map(parsed.rows.map(row => [row.name, row.scopes]));
   const observations = new Map<string, Observation>();
   for (const [group, { reads }] of plan.groups.entries()) {
@@ -67,6 +100,10 @@ export async function inspectReadList({ list, principal, signal }: Omit<GatewayR
   const prepared: McpPreparedReads[] = [];
   const index = new Map<string, Listed>();
   const seen = new Set<string>();
+  function stop(ticketIssue: NonNullable<GatewayTicketListReport["ticketIssue"]>): Report {
+    const result = { complete: false as const, reads, checkedGroups: prepared.length + 1 };
+    return tickets ? freezeReview({ ...result, ...tickets, ticketIssue }) : { ...result, plan };
+  }
   for (const names of plan.groups) {
     signal.throwIfAborted();
     const checked = await prepare(names.reads);
@@ -92,10 +129,31 @@ export async function inspectReadList({ list, principal, signal }: Omit<GatewayR
         index.set(row.name, row);
       }
     }
-    if (!matches || !checked.complete) return { complete: false, plan, reads, checkedGroups: prepared.length + 1 };
-    prepared.push(checked);
+    if (!matches || !checked.complete) return stop("checks");
+    if (checked.readCheck === MCP_PREPARED_READ_VERSION) {
+      if (tickets) throw new Error("Missing ticket check");
+      prepared.push(checked);
+      continue;
+    }
+    if (!tickets) throw new Error("Unexpected ticket check");
+    const { mode } = checked.budget;
+    if (ticketMode && mode !== ticketMode) return stop("mode_changed");
+    if (mode === "no_ticket_limit") return stop("unmetered");
+    if (!checked.fits) return stop(mode === "shared" ? "insufficient" : "spent");
+    // Multiple saturated projections can all describe the same shared
+    // tickets. Only per-tool checks compose over disjoint canonical names.
+    if (mode === "shared" && plan.groups.length > 1) return stop("shared_split");
+    ticketMode = mode;
+    prepared.push({ readCheck: MCP_PREPARED_READ_VERSION, complete: true, reads: checked.reads });
   }
-  const report = freezeReview({ complete: true as const, plan, reads, checkedGroups: prepared.length, prepared });
+  const result = { complete: true as const, reads, checkedGroups: prepared.length, prepared };
+  let report: Report;
+  if (tickets) {
+    if (!ticketMode) throw new Error("Missing ticket budget");
+    report = freezeReview({ ...result, ...tickets, ticketMode });
+  } else {
+    report = freezeReview({ ...result, plan });
+  }
   indexes.set(report, index);
   return report;
 }

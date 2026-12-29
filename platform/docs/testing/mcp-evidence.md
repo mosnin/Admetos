@@ -2213,3 +2213,21 @@ The repository-owned `pnpm mcp:target:rehearse:owners --store "$(pnpm store path
 On 29 December, `mcp-owner`, `mcp-services`, `mcp-pilot` and `mcp-adoption` passed 28 focused tests with two optional service sweeps excluded. Synthetic rehearsal, staging and production-shaped examples reproduced a five-file export and refused stale control decisions, version and identity drift, public routes, substitutions, extra files, links and duplicate JSON members. A byte-only manifest change preserved the semantic release ID and changed the review subject.
 
 The independent controller issued two single-app requests for distinct publisher classes. Its Python intake and the TypeScript packager reproduced each other's artifact, D1 identity and product release ID. Both apps passed grouped review on one base. The synthetic Worker contained a throw statement that must stay inert. No submitted JavaScript appeared in the compiled overlay. See [the handoff](../runbooks/mcp-service-package.md) for operational checks.
+
+## Ticketed read plans
+
+Reproduce the [host inspection](../specs/mcp-gateway.md#check-tickets-across-a-plan) with `pnpm mcp:verify:runs`. `MCP_PLAN_BUDGETS` records each decision in [the SDK test](../../packages/sdk/test/mcp-read-plan.test.ts). For each width from two through twelve, `personal` enumerates masks in increasing order. Bit zero corresponds to the first canonical name. `p` accepts the ticket check and `1` or `2` indicates the first check exposing a spent slot. `shared` covers balances zero through width plus one, followed by 10,000. `s` accepts, `i` signals known insufficiency and `x` stops on a split balance.
+
+On 29 December the independent finite model agreed on all 8,188 per-tool masks and 110 shared cases. A minimal-observation search required each disjoint per-tool result. For widths seven through twelve even *all* capped counts together failed to distinguish enough shared tickets from six. The proof assumes an unchanged balance during observation. The server must check again at issuance.
+
+The [list](../../packages/sdk/test/mcp-read-list.test.ts) and [planner](../../packages/sdk/test/mcp-read-plan.test.ts) tests cover malformed budgets, repeated guards, authority changes, copies, sibling completion and refusals. [Issuer trials](../../e2e/test/mcp-ticket-groups.test.ts) spend one competing ticket before dispatch with a shared key, per-tool key, delegated agent and OAuth consent. Each refusal preserves the other ticket. [OAuth tests](../../e2e/test/mcp-oauth-client.test.ts) distinguish separate registrations, two sessions on the same consent, rotation and local ownership of a preview.
+
+In `pnpm mcp:target:rehearse:records --store "$(pnpm store path)"`, [the local D1 trial](../../e2e/test/mcp-target-records.ts) uses a separate key for each plan. `MCP_TICKET_PLAN` counts requests from the plan's host. The competing credential holder uses the same key and a different client. Its own check and call are excluded from the host count and its debit is included in the database total.
+
+| Twelve installed record services | Inspections | Group requests | Results delivered to plan | Tickets spent |
+| --- | ---: | ---: | ---: | ---: |
+| All eligible | 2 | 4 | 12 | 12 |
+| A competitor takes one slot in the second group | 2 | 2 | 3 | 4 |
+| Last service suspended | 2 | 0 | 0 | 0 |
+
+The full plan used six host requests. Inspecting the complete list and then checking the budget separately before each of four groups uses ten. This saves four host calls at the current wire widths. The latter path also exercises withdrawal at redemption, so this comparison concerns request count only. The run does not estimate a wall-clock speedup or production throughput.

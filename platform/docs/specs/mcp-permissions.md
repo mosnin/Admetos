@@ -237,6 +237,16 @@ The setting applies to one request for two or three independent reads on a limit
 
 [Host steps](mcp-gateway.md#request-a-whole-group-debit) · [Operator checks](../runbooks/mcp.md#whole-group-debit-rollout)
 
+## Review several ticketed groups
+
+For more than three independent reads, decide whether separate groups are acceptable. Each group spends its own tickets. A later failure cannot restore tickets from an earlier group. If every read must succeed together, stop.
+
+- With a shared limit, use a list of up to six names so the host can check them together. The same balance can appear on several pages. Never add those numbers.
+- With one ticket per tool, a trusted host can check up to twelve distinct names in two requests. Other sessions using the same client and consent can spend tickets before you send the plan.
+- Review the arguments, grouping, product names and parallel calls before approving. Keep the original preview on the same host connection. Stop on a changed approval, lost result, or incomplete check. Check pending requests and issued tickets before deciding what to do next.
+
+[How a host preserves the requirement](mcp-gateway.md#check-tickets-across-a-plan)
+
 ## When a product requires a ticket
 
 For a host using OAuth, choose [one-time reads](#choose-one-time-oauth-reads) to satisfy either ticket requirement. An ordinary OAuth connection cannot use those reads. For a key, choose a sufficiently narrow **Fixed read key**. A pasted list is subject to the same checks. On the key page look for the following labels.
