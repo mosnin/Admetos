@@ -271,6 +271,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1515–D1538](adr/0226-mcp-ticket-snapshot.md) | How can a host check seven to twelve tickets at once? | [Host API](../packages/sdk/README.md#check-a-whole-ticket-plan) and [verification](testing/mcp-evidence.md#one-ticket-decision) |
 | [D1539–D1550](adr/0227-mcp-ticket-evidence.md) | How much issuer work and latency did a single ticket check save, and what can a missing response mean? | [Measurements and model](testing/mcp-evidence.md#ticket-inspection-latency) |
 | [D1551–D1558](adr/0228-mcp-ticket-view.md) | What can an in-chat display say about a ticket check? | [Display checks](testing/mcp-evidence.md#ticket-display) |
+| [D1559–D1573](adr/0229-mcp-concurrent-inspections.md) | How much repeated signing can a gateway avoid without waiting on another caller? | [Cold bursts](testing/mcp-evidence.md#simultaneous-ticket-checks) |
 
 ## Limits that affect a rollout
 

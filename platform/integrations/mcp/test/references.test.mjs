@@ -151,6 +151,7 @@ const adrs = [
   "docs/adr/0226-mcp-ticket-snapshot.md",
   "docs/adr/0227-mcp-ticket-evidence.md",
   "docs/adr/0228-mcp-ticket-view.md",
+  "docs/adr/0229-mcp-concurrent-inspections.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -184,7 +185,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1558);
+  assert.ok(decisions.length >= 1573);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -502,5 +503,47 @@ test("replays all twelve ticket plan workloads and rejects missing, reordered or
   assert.deepEqual(collectPlanRun(line + done), dataset.runs[0]);
   for (const invalid of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectPlanRun(invalid));
+  }
+});
+
+test("validates both cold inspection releases and their issuer grant distributions", async () => {
+  const { collectBurstRun, report } = await import("../../../apps/mcp/bench/bursts.mjs");
+  const raw = read("docs/testing/mcp-burst-trials.json");
+  const dataset = JSON.parse(raw);
+  const [before, after] = report(dataset);
+  assert.equal(before.separate.grants, 216);
+  assert.deepEqual(before.runs.map(r => r.combined.grants), [132, 132, 140]);
+  assert.equal(before.combined.most, 16);
+  assert.equal(after.separate.grants, 216);
+  assert.deepEqual(after.runs.map(r => r.combined.grants), [96,92,98]);
+  assert.equal(after.combined.most, 4);
+  assert.deepEqual(after.cases.map(c => [c.combined.repeated, c.wins, c.medianSavedUs]), [
+    [4,12,24309], [6,13,45569], [5,9,-21457], [7,12,20735], [6,13,31853], [7,13,32342]
+  ]);
+  for (const change of [
+    d => d.baseline.runs.pop(), d => d.baseline.node = "v1",
+    d => d.scheduled.runs[0] = d.scheduled.runs[1],
+    d => d.scheduled.runs[1] = d.baseline.runs[1],
+    d => d.baseline.runs[2].observations.reverse(),
+    d => d.baseline.runs[1].observations[2].order = "invalid",
+    d => d.baseline.runs[1].observations[21].kind = "owner",
+    d => d.scheduled.runs[0].observations[10].separate.times.pop(),
+    d => d.scheduled.runs[1].observations[11].combined.times[6] = 0,
+    d => d.scheduled.runs[0].observations[5].combined.grants.shift(),
+    d => d.scheduled.runs[0].observations[0].separate.grants.push(1),
+    d => d.scheduled.runs[0].observations[1].combined.grants[0] = 0,
+    d => d.scheduled.runs[2].observations[6].combined.grants[1] = 9,
+    d => d.scheduled.runs[0].observations[4].separate.identity = "private",
+    d => d.scheduled.runs[1].observations[1].extra = 1,
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_BURST_TRIALS " + JSON.stringify(dataset.scheduled.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectBurstRun(line + done), dataset.scheduled.runs[0]);
+  for (const invalid of [done + line, line, line + done + done, line + "\n" + line + done]) {
+    assert.throws(() => collectBurstRun(invalid));
   }
 });

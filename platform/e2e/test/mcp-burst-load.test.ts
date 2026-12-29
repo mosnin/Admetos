@@ -84,6 +84,6 @@ it.skipIf(!bundles)("measures eight concurrent ticket inspections on each cold c
     expect((await stack.health()).operations.find(op => op.operation === "admetos_search")).toMatchObject({
       requests: 2 * observations.length * (burst + 1), serverFailures: 0, clientErrors: 0, rpcErrors: 0, toolErrors: 0,
     });
-    console.log("MCP_BURST_TRIALS " + JSON.stringify({ format: "admetos.burst-load/v1", cohorts, burst, observations }));
+    console.log("MCP_BURST_TRIALS " + JSON.stringify({ format: "admetos.burst-load/v2", cohorts, burst, observations }));
   } finally { await close(); }
 }, 600_000);

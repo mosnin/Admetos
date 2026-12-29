@@ -118,7 +118,7 @@ import { groupCharge, groupDelivery, groupMemberResult, groupTool, ordinaryGroup
 import { tierFor, type RateDecision, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { guardedFetch, workersConnect, type PinnedFetch, type Resolver } from "@admetos/sdk/ssrf";
 import { toolRequirements, searchDetails } from "./tool-details.js";
-import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, listingCache, loadListing, ONLY_READS, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
+import { accessible, credentialListingKey, credentialMetadata, type MetadataCache, DISCOVERY_BUDGET, earlyListingHints, listingCache, loadListing, ONLY_READS, parallelMap, present, weight, withDeadline, type ListingCounts, type Tool } from "./catalog.js";
 import { protocol, statelessParams, modernResult, type RpcMessage } from "@admetos/sdk/mcp-wire";
 import { MAX_REQUEST_BYTES, argumentNamesMatch, readJson, record, TooLarge, TooDeep } from "@admetos/sdk/mcp-wire";
 import { DownstreamError, RpcError, openSession, type DownstreamSession } from "./downstream.js";
@@ -533,7 +533,7 @@ function discoveryWave(accounts: Accounts, token: string, signal: AbortSignal): 
 function discoveryRun(ms: number) {
   const counts: ListingCounts = { hits: 0, joined: 0, loads: 0, busy: 0 };
   return {
-    end: Date.now() + ms, deadline: AbortSignal.timeout(ms), counts,
+    end: Date.now() + ms, deadline: AbortSignal.timeout(ms), counts, clearHint: undefined as (() => void) | undefined,
     windows: 0, waves: 0, apps: 0, tools: 0, unavailable: 0,
   };
 }
@@ -776,10 +776,22 @@ export function createGateway(deps: GatewayDeps) {
     return { identity, partition: identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()) };
   }
 
-  async function allCold(ids: readonly string[], partition: Promise<string> | string, signal: AbortSignal) {
+  const beginEarlyListing = earlyListingHints();
+  async function preissue(ids: readonly string[], names: readonly string[], partition: Promise<string> | string,
+    signal: AbortSignal, run: ReturnType<typeof discoveryRun>) {
     const digest = await partition;
     signal.throwIfAborted();
-    return ids.every(id => deps.routes?.hasProvider?.(id) || !lists.mayReuse(listPartition(digest, id)));
+    let provider = false;
+    for (const id of ids) {
+      if (deps.routes?.hasProvider?.(id)) provider = true;
+      else if (lists.mayReuse(listPartition(digest, id))) return false;
+    }
+    // Never delay another authority request. An overlapping check can
+    // load the product itself if it finishes the directory lookup first.
+    // Provider-backed selections still take their original path.
+    if (provider) return true;
+    run.clearHint = beginEarlyListing(digest, names, run.end);
+    return !!run.clearHint;
   }
 
   type ReadTargets = ReturnType<typeof mcpReadTargets>;
@@ -798,7 +810,7 @@ export function createGateway(deps: GatewayDeps) {
         // A budget always requires its own live authority decision.
         // Pre-issue selected listing tokens only when every target is
         // cold or must return to its provider for a fresh schema.
-        const cold = resolve || (budgetNames && trackPartitions && await allCold(ids, partition, signal));
+        const cold = resolve || (budgetNames && trackPartitions && run && await preissue(ids, budgetNames, partition, signal, run));
         const combined = cold && deps.enterprise && view === "read" && deps.routes?.readService
           ? await deps.accounts.resolveReads?.(token, signal, caller.org, only, budgetNames ? true : undefined) : undefined;
         if (budgetNames) {
@@ -2641,7 +2653,7 @@ export function createGateway(deps: GatewayDeps) {
     const run = discoveryRun(t.list);
     const targets = mcpReadTargets(input.data);
     const { tools, exact, budget } = await federated(caller, token, targets, undefined, "read", run,
-      false, withBudget ? input.data : undefined);
+      false, withBudget ? input.data : undefined).finally(() => run.clearHint?.());
     const reads = await readSlots(caller, input.data, tools, exact, guarded);
     const listed = reads.filter(row => row.state === "listed").length;
     setSpanAttributes({
@@ -2669,9 +2681,15 @@ export function createGateway(deps: GatewayDeps) {
         args.ticketReads.length > MCP_TICKET_PLAN_LIMIT) return fail("Use ticketReads alone.");
     const input = McpTicketPlanNames.safeParse(args.ticketReads);
     if (!input.success) return fail("Supply seven to twelve distinct canonical product read names.");
-    const names = input.data;
-    const targets = mcpReadTargets(names);
     const run = discoveryRun(t.list);
+    try {
+      return await inspectTicketPlan(caller, token, input.data, run, inspect);
+    } finally { run.clearHint?.(); }
+  }
+
+  async function inspectTicketPlan(caller: Caller, token: string, names: string[], run: ReturnType<typeof discoveryRun>,
+    inspect: NonNullable<Accounts["catalogTicketPlan"]>) {
+    const targets = mcpReadTargets(names);
     const signal = t.accounts < t.list ? AbortSignal.timeout(t.accounts) : run.deadline;
     const planWindows = planMcpReadChecks(names);
     if (planWindows.groups.length !== 2) throw new CatalogFailure(503);
@@ -2682,7 +2700,7 @@ export function createGateway(deps: GatewayDeps) {
     // together only with reviewed services and private resolution enabled.
     const obtain = async (): Promise<PlanSnapshot> => {
       if (disjoint && deps.accounts.resolveTicketPlan && (listCacheMs === 0 || (trackPartitions &&
-          await allCold([...targets.keys()], catalogPartition(caller, token).partition, signal)))) {
+          await preissue([...targets.keys()], names, catalogPartition(caller, token).partition, signal, run)))) {
         const row = await deps.accounts.resolveTicketPlan(token, signal, caller.org, targets);
         if (!row || typeof row.listing !== "function") throw Error("Missing private plan");
         return row;

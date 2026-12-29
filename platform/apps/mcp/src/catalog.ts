@@ -53,6 +53,31 @@ export interface ListingCounts {
   received?: number; pressure?: number;
 }
 
+// A scheduling hint covers the gap before an exact static listing can
+// appear in the metadata cache. Keep no pending request, response, token,
+// ticket decision or waiter. A miss here still needs fresh authority.
+// The real listing cache below is the only component that can supply data.
+export function earlyListingHints(now = Date.now, limit = MAX_CONCURRENT_LOADS) {
+  const active = new Map<string, { end: number }>();
+  return function start(partition: string, names: readonly string[], end: number) {
+    const time = now();
+    if (time >= end) return;
+    const key = JSON.stringify([partition, ...[...names].sort()]);
+    const previous = active.get(key);
+    if (previous && previous.end > time) return;
+    if (active.size >= limit) {
+      for (const [k, entry] of active) if (entry.end <= time) active.delete(k);
+      if (active.size >= limit) return;
+    }
+    const entry = { end };
+    active.set(key, entry);
+    return () => {
+      // A late finally must never release a newer inspection.
+      if (active.get(key) === entry) active.delete(key);
+    };
+  };
+}
+
 /** A bounded LRU of immutable discovery data. Only metadata reads for the
  * same authorization context share a flight. No tool execution or decision
  * is deduplicated here. Rejections are removed even when a consumer leaves. */

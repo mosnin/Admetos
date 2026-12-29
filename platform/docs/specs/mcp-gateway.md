@@ -523,7 +523,8 @@ The private issuer receives a [bounded request](../../packages/contracts/src/mcp
 
 | Situation | Work for version 3 |
 | --- | --- |
-| All requested products require fresh listings and every target has a reviewed private route | One private resolution including budget. One metadata request per eligible product. |
+| All requested products require fresh listings, every target has a reviewed private route and early signing is available | One private resolution including budget. One metadata request per eligible product. |
+| An overlapping selection or scheduling pressure rules out early signing | Start a fresh budget directory check immediately. Load missing listings under current authority. |
 | A static product may already have metadata | One live budget directory request. Only missing listings need fresh credentials. |
 | Provider-defined fields | Fetch a fresh owner listing even when the static part of the catalog is warm. |
 | Any requested product lacks a private service route | Choose the ordinary budget directory before sending any resolution. Apply all existing route restrictions. |
@@ -532,6 +533,8 @@ The private issuer receives a [bounded request](../../packages/contracts/src/mcp
 On a cold request the gateway and issuer derive the same sorted canonical names from the selected local names. The digest includes the nonce, workspace, exact targets, destination digests and budget request. Accounts checks the actor and projects the budget from one fresh statement. Only current listing credentials survive the issuer's next projection. The gateway verifies the envelope, expected ticket mode and visible names before the first product lookup. It projects again after product responses and restores the original name order. A spent name can still be listed.
 
 Under a metadata cache, an auxiliary index counts active cacheable loads and retained listings per verified credential digest and app. Its size cannot exceed the number of active loads plus retained entries. A possible hit, even for another selection in the same partition, conservatively chooses the ordinary path. A concurrent fill can finish after scheduling. A hint never returns a schema, grants access or skips an issuer check. Retention still requires a matching full key, live policy and a supported static definition.
+
+[Simultaneous checks](../adr/0229-mcp-concurrent-inspections.md) of versions 3 and 4 can arrive before even a pending listing is visible. When the gateway tracks reusable metadata, a second scheduling hint covers the same verified partition and same sorted names while the first static inspection resolves. It holds up to 64 expiration markers per isolate. A match or a full table selects ordinary authorization. There are no waiters or retained responses. If both callers require independent listing grants, both must still obtain them. Dynamic providers skip this additional scheduling step.
 
 Use [paired local evidence](../testing/mcp-evidence.md#budget-discovery-cost) to plan a [staging comparison](../runbooks/mcp.md#read-budget-rollout). Cold single-product checks can use more bytes even when issuer work falls.
 

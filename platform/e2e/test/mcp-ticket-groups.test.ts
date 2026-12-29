@@ -649,7 +649,7 @@ it.each([3, 4])("authorizes overlapping version %i checks independently when the
     } finally { release(); }
     expect(await first).toMatchObject({ readCheck: version, complete: true, fits: true });
     expect(await check()).toMatchObject({ readCheck: version, complete: true, fits: false });
-    expect(observations).toHaveLength(3);
+    expect(observations.map(r => r.combined)).toEqual([true, false, false]);
     expect(calls(w)).toHaveLength(1);
     if (process.env.MCP_EVIDENCE) console.log("MCP_OVERLAP " + JSON.stringify({ version, issuedWithLookup: observations.map(r => r.combined) }));
   } finally { release(); w.sqlite.close(); }
@@ -686,9 +686,67 @@ it.each([3, 4])("rechecks all eight version %i requests before any early issuer 
     }));
     for (const result of replies) expect(result).toEqual(replies[0]);
     expect(nonces.size).toBe(8);
+    expect(resolved).toBe(1);
     expect(w.listings).toHaveLength(2);
     expect(calls(w)).toHaveLength(0);
     expect(w.policy.requests).toHaveLength(0);
     if (process.env.MCP_EVIDENCE) console.log("MCP_BARRIER " + JSON.stringify({ version, resolved, checks: nonces.size, listings: w.listings.length }));
   } finally { w.sqlite.close(); }
+}, 30_000);
+
+it.each([3, 4])("releases the early hint after rejected version %i resolution without retrying it", async version => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, "agent", 7, planList, JSON.stringify(planInput));
+    const observed: string[] = [];
+    const api = client(w, async (input, init) => {
+      const combined = new URLSearchParams(String(init?.body)).get("requested_token_type") === MCP_READ_RESOLUTION_TYPE;
+      observed.push(combined ? "early" : String(input).endsWith("/mcp/apps") ? "directory" : "other");
+      if (observed.length === 1) return Response.json({ error: "temporarily_unavailable" }, { status: 503 });
+      return w.accountsFetch(input, init);
+    });
+    const inspect = () => version === 3 ? api.checkReadBudget({ ...auth(token), names })
+      : api.checkTicketPlan({ ...auth(token), names: planNames });
+    await expect(inspect()).rejects.toThrow(/503/);
+    expect(observed).toEqual(["early"]);
+    expect(w.listings).toHaveLength(0);
+    const full = await inspect();
+    expect(full).toMatchObject({ readCheck: version, complete: true, fits: true });
+    expect(await inspect()).toEqual(full);
+    expect(observed).toEqual(["early", "early", "directory"]);
+    expect(w.listings).toHaveLength(version === 3 ? 1 : 2);
+    expect(calls(w)).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("keeps separate verified partitions, selections and protocols out of an existing early hint", async () => {
+  const w = await world(false, true);
+  let resume!: () => void;
+  const pending = new Promise<void>(resolve => { resume = resolve; });
+  try {
+    const agent = await issue(w, "agent", 7, planList, JSON.stringify(planInput));
+    const person = await issue(w, "oauth", 7, planList, JSON.stringify(planInput));
+    let decisions = 0, early = 0;
+    const api = client(w, async (input, init) => {
+      const combined = new URLSearchParams(String(init?.body)).get("requested_token_type") === MCP_READ_RESOLUTION_TYPE;
+      if (combined || String(input).endsWith("/mcp/apps")) {
+        if (combined) early++;
+        if (++decisions === 4) resume();
+        await pending;
+      }
+      return w.accountsFetch(input, init);
+    });
+    const different = await Promise.all([
+      api.checkReadBudget({ ...auth(agent), names }),
+      api.checkReadBudget({ ...auth(agent), names: names.slice(1) }),
+      api.checkTicketPlan({ ...auth(agent), names: planNames }),
+      api.checkReadBudget({ ...auth(person), names }),
+    ]);
+    expect(early).toBe(4);
+    expect(decisions).toBe(4);
+    expect(different.every(d => d.complete && d.fits)).toBe(true);
+    expect(different.map(d => d.reads.length)).toEqual([2, 1, 7, 2]);
+    expect(different[0]!.reads).not.toEqual(different[3]!.reads);
+    expect(calls(w)).toHaveLength(0);
+  } finally { resume(); w.sqlite.close(); }
 }, 30_000);

@@ -18,6 +18,8 @@
     "mcp:bench:groups:report": "node apps/mcp/bench/read-group.mjs",
     "mcp:bench:budgets:report": "node apps/mcp/bench/read-budgets.mjs",
     "mcp:bench:budgets": "node e2e/workerd/check.mjs --budgets",
+    "mcp:verify:bursts": "MCP_EVIDENCE=1 pnpm --filter @admetos/mcp exec vitest run test/inspection-order.test.ts --reporter=verbose --silent=false && MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-ticket-groups.test.ts --reporter=verbose --silent=false -t 'overlapping version|rechecks all eight|early hint'",
+    "mcp:bench:bursts:report": "node apps/mcp/bench/bursts.mjs",
     "mcp:bench:bursts": "node e2e/workerd/check.mjs --bursts",
     "mcp:bench:ticket-plans": "node e2e/workerd/check.mjs --plans",
     "mcp:bench:ticket-plans:cost": "MCP_PLAN_COST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-plan-cost.test.ts --reporter=verbose --silent=false",

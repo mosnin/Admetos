@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import fc from "fast-check";
 import { MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE, MCP_STATELESS_VERSION, MCP_TOOL_SCOPES_META, knownSecrets, scrubToolOutput } from "@admetos/contracts";
-import { type ListingCounts, credentialListingKey, credentialMetadata, listingCache, loadListing, parallelMap, present, withDeadline } from "../src/catalog.js";
+import { type ListingCounts, credentialListingKey, credentialMetadata, earlyListingHints, listingCache, loadListing, parallelMap, present, withDeadline } from "../src/catalog.js";
 import { openSession, type DownstreamSession } from "../src/downstream.js";
 
 const app = { id: "notes", name: "Notes", mcp: "https://notes.example.org/mcp", scopes: ["context:read"] };
@@ -327,4 +327,36 @@ it("removes the oldest scheduling hint at the entry bound, independent of byte p
   expect(cache.mayReuse("credential-1")).toBe(true);
   for (let i = 0; i < 1001; i++) cache.forget("listed-" + i);
   expect(Array.from({ length: 1001 }, (_, i) => cache.mayReuse("credential-" + i)).some(Boolean)).toBe(false);
+});
+
+it("bounds speculative listing hints, normalizes order and ignores a stale release", () => {
+  let clock = 100;
+  const begin = earlyListingHints(() => clock, 2);
+  const reads = ["notes_z", "notes_a"];
+  const first = begin("one", reads, 200)!;
+  expect(first).toBeTypeOf("function");
+  expect(reads).toEqual(["notes_z", "notes_a"]);
+  expect(begin("one", reads.slice().reverse(), 199)).toBeUndefined();
+  const second = begin("two", reads, 201)!;
+  expect(second).toBeTypeOf("function");
+  expect(begin("three", reads, 500)).toBeUndefined();
+  first();
+  first();
+  const another = begin("two", ["notes_z"], 210)!;
+  expect(another).toBeTypeOf("function");
+  expect(begin("two", reads, 201)).toBeUndefined();
+  clock = 201;
+  const replacement = begin("two", reads, 270)!;
+  expect(replacement).toBeTypeOf("function");
+  second();
+  expect(begin("two", reads, 230)).toBeUndefined();
+  expect(begin("three", reads, 500)).toBeUndefined();
+  clock = 210;
+  const later = begin("three", reads, 500)!;
+  expect(later).toBeTypeOf("function");
+  another();
+  replacement();
+  later();
+  expect(begin("two", reads, 210)).toBeUndefined();
+  expect(begin("two", reads, 300)).toBeTypeOf("function");
 });
