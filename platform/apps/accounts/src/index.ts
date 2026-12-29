@@ -41,6 +41,8 @@ export interface Env extends TracingEnv {
   CLOUD_EVENTS?: Fetcher;
   COMPOSIO_API_KEY?: string;
   ISSUER: string;
+  /** Isolated test issuers only. Must exactly match this Worker's ISSUER. */
+  SCALAR_PREVIEW_ISSUER?: string;
   BETTER_AUTH_SECRET: string;
   OPERATOR_USER_IDS?: string;
   PLATFORM_OWNER_IDS?: string;
@@ -142,6 +144,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     auth,
     bus,
     app: createApp(auth, env.ISSUER, {
+      ...(env.SCALAR_PREVIEW_ISSUER !== undefined ? { scalarPreviewIssuer: env.SCALAR_PREVIEW_ISSUER } : {}),
       cloudEvents:env.CLOUD_EVENTS ? {eventsUrl:"https://events.admetos.org",fetch:(input,init)=>env.CLOUD_EVENTS!.fetch(input,init)} : undefined,
       companyHome:env.COMPANY_HOME==="true",cloudAgents:env.CLOUD_AGENTS==="true",composioKey:env.COMPOSIO_API_KEY,
       mailer,

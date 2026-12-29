@@ -5,3 +5,12 @@ dist/
 
 # Accounts skin: built from a licensed theme in a private repository, copied in at deploy.
 apps/accounts/public/assets/skin/
+
+# Generated for Accounts by apps/web/scripts/build-feedback.mjs during tests and deploy.
+apps/accounts/public/assets/feedback.css
+apps/accounts/public/assets/feedback.js
+apps/accounts/public/assets/floor.css
+apps/accounts/public/assets/floor.js
+apps/accounts/public/assets/navigation.css
+apps/accounts/public/assets/progressive-blur.css
+apps/accounts/public/assets/signup-wave.js

@@ -1,5 +1,6 @@
 import registry from "../../../packages/site-kit/ecosystem.json";
 import { shell } from "./dashboard.js";
+import { preview, scalarPath, type ScalarSite } from "./scalar-site.js";
 import type { Db } from "./org.js";
 import { findApp, listInstallations } from "./installations.js";
 import { esc } from "./pages.js";
@@ -13,6 +14,7 @@ export interface WorkspaceView {
   picker:string;
   hasPoggle?:boolean;
   signInSetup?:string;
+  scalarDestination?:ScalarSite;
 }
 
 // The catalog describes products. Installation comes exclusively from the workspace.
@@ -24,7 +26,26 @@ export const catalog = [
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
 ];
 
-export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
+/** Only an installed first-party Scalar can receive a workspace hint. The
+ * destination is fixed by the issuer, independent of client metadata.
+ * Scalar verifies the signed organization claim at the OAuth callback. */
+async function scalarLinks(db:Db, space:WorkspaceView["space"], installed:boolean, site?:ScalarSite) {
+  const client = installed ? await findApp(db,"scalar") : undefined;
+  const launchable = site && client?.firstParty && client.mcpUrl === site+"/api/mcp/mcp";
+  const entry = (redirect_url:string) => site+"/api/auth/admetos/login?" +
+    new URLSearchParams({org_hint:space.id,redirect_url});
+  const launch = launchable ? primaryLink("Open Sales desk",entry("/sales")) : "";
+  const agent = launchable ? row({
+    title:"Review agent access", href:entry("/settings?tab=agent"),
+    metaHtml:["Workspace keys, permissions and call history"],
+  }) : "";
+  const details = panel({id:"sales",label:"Scalar",bodyHtml:rows(agent + row({
+    title:"Scalar documentation", href:"https://docs.admetos.si/scalar/install",
+  }))});
+  return {launch,details};
+}
+
+export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup: setup, scalarDestination }: WorkspaceView, id?:string, category?:string) {
   const installed = await listInstallations(db,space.id);
   const active = new Map(installed.map(i => [i.appId,i]));
   const org = encodeURIComponent(space.slug);
@@ -34,13 +55,17 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const manage = "/orgs/" + org + "#apps";
   const options = { owner, current:"products", org:space.slug };
   if (id) {
-    const product = catalog.find(p => p.id === id);
+    const match = catalog.find(p => p.id === id);
+    const product = match && id === "scalar" && scalarDestination === preview
+      ? {...match, name:"Scalar Preview", domain:new URL(preview).hostname} : match;
+    const signInSetup = id === "scalar" ? undefined : setup;
     if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products",back)),{ ...options, status:404 });
     const install = active.get(id);
+    const scalar = id === "scalar" ? await scalarLinks(db,space,!!install,scalarDestination) : undefined;
     const registered = !install && manager ? await findApp(db,id) : undefined;
     const connection = row({
       title:space.name, valueHtml:stateWord(install ? "Connected" : "Not connected",install ? "good" : "neutral"),
-      metaHtml:[install ? "Review the permissions granted in this workspace." :
+      metaHtml:[scalar?.launch ? accessLabel : install ? "Review the permissions granted in this workspace." :
         registered ? "Review the permissions this product requests before connecting." :
         manager ? "Installation is unavailable until the product is registered." : "A workspace administrator manages product access."],
       ...(install ? { href:manage } : registered ? { href:"/install?app=" + encodeURIComponent(id) + "&org=" + org } : {}),
@@ -55,8 +80,12 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({
       title:product.name, answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
-      actionHtml:install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : "",
+      actionHtml:scalar?.launch || (install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : ""),
       bodyHtml:picker + panel({id:"access",label:"Workspace access",bodyHtml:rows(connection)}) +
+        (scalar?.details ?? "") +
+        (scalar && setup ? panel({id:"register-scalar",label:"Operator",bodyHtml:rows(row({
+          title:"Review Scalar registration",href:scalarPath,metaHtml:["Check the release and tool permissions."],
+        }))}) : "") +
         (scopeList ? panel({id:"permissions",label:"Granted permissions",bodyHtml:rows(scopeList)}) : "") +
         panel({id:"links",label:"Explore",bodyHtml:rows(links)}),
     }),options);

@@ -206,3 +206,23 @@ hits, the append-only audit log and the event outbox, which are Accounts' own ta
 `test/migration.test.ts` fails if it drifts or a file is not applied.
 
 Specs: `docs/specs/tokens.md`, `docs/specs/sign-in.md` and `docs/specs/console.md`.
+
+## Review and launch Scalar
+
+Use [Scalar's installation guide](https://docs.admetos.si/scalar/install) with the independent release check in its checkout. Scalar has two fixed destinations. Both use the application ID `scalar` and require separate Accounts installations with separate databases.
+
+| Environment | Accounts configuration | Sales destination |
+| --- | --- | --- |
+| Production | The standard Accounts issuer or the hosted Admetos issuer. Leave `SCALAR_PREVIEW_ISSUER` unset. | `https://www.tryscalar.xyz` |
+| Isolated preview | On the dedicated test Worker only, set `SCALAR_PREVIEW_ISSUER` to that Worker's exact `ISSUER` HTTPS origin. Pin the same value in the isolated Scalar preview. | `https://scalar-sales-preview.vercel.app` |
+
+1. A platform operator opens the `reviewPath` returned by a passing `pnpm release:check preview` or `pnpm release:check production` on the corresponding Accounts site. Alternatively open `/operator/scalar` and enter the reported `manifestDigest`. Inspect the issuer and site first. A GET performs no discovery or registration.
+2. Select **Check release**. Accounts compares the served bytes with that digest, validates the product profile, and shows the callback, logout destinations, scopes, subscriptions and declared tools. Expand an effect group to read its tool names. Confirm within ten minutes. A fresh fetch must match the release. The operator, issuer and prior registration must still agree. Restart the review after any change. This flow cannot move or rotate the client.
+3. On creation, put the client ID and one-time secret directly into the matching Scalar server settings. The credential page has no scripts and is never cached. An update keeps the existing client secret. After redeploying Scalar, check the sign-in callback and logout on that site.
+4. Each workspace owner or administrator reviews the installation separately. Changes to the declared tools still require the usual workspace review. **Products > Scalar** supplies the immutable workspace hint only for an installed, first-party client with the expected MCP endpoint. Scalar must verify the returned organization and membership on every sign-in.
+
+### Rehearse without a live client
+
+Follow [the bundled signup exercise](../../docs/signup-pilot.md) from the platform workspace. Save the public document matching the release on the test machine. Repeat the signup exercise with `SCALAR_MANIFEST_JSON` set to that local file and `SCALAR_MANIFEST_PIN` set to the independently reviewed `sha256:...` digest. Use the intended site’s served bytes, including whitespace. Run preview and production in separate processes.
+
+The optional `SCALAR_BROWSER=1` with Playwright and `CHROMIUM_PATH` exercises the native forms at 320, 390 and 1280 pixels. `HOME_CAPTURE` is an optional screenshot filename prefix. The harness refuses credential screenshots. It uses only disposable Miniflare D1, local DNS answers, local delivery capture and a copy of the public manifest. It verifies operator separation, drift, replay, registration, separate installation and workspace launch. It never configures a hosted issuer or delivers an email.

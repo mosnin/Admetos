@@ -5,7 +5,10 @@ const fs = require("node:fs");
 const assert = require("node:assert/strict");
 const { createHmac, randomBytes } = require("node:crypto");
 const { execFileSync } = require("node:child_process");
-const issuer = "https://admetos.si";
+const scalar = process.env.SCALAR_MANIFEST_JSON
+  ? require("./verify-scalar.cjs")(process.env.SCALAR_MANIFEST_JSON, process.env.SCALAR_MANIFEST_PIN)
+  : undefined;
+const issuer = scalar?.issuer ?? "https://admetos.si";
 const email = "trial@example.com";
 
 function totp(key, at = Date.now()) {
@@ -76,8 +79,10 @@ async function main() {
         return Response.json({ messageId: "local" });
       },
     },
+    ...(scalar ? { outboundService: scalar.outboundService } : {}),
     bindings: {
       ISSUER: issuer,
+      ...scalar?.bindings,
       BETTER_AUTH_SECRET: randomBytes(32).toString("base64"),
       OPERATOR_USER_IDS: "",
       MAIL_FROM: "accounts@notify.admetos.si",
@@ -110,8 +115,11 @@ async function main() {
     }
     // A cold request that never awaits auth initialization must not break subsequent calls.
     assert.equal((await request("/healthz")).status, 200);
-    assert.equal((await request("/dashboard")).loc, "/login?next=%2Fdashboard");
-    assert((await request("/login")).body.includes('value="/dashboard"'));
+    const loginForDashboard = (await request("/dashboard")).loc;
+    assert.equal(loginForDashboard, "/login?next=%2Fdashboard");
+    // Only the hosted apex makes the bare login path a dashboard shortcut.
+    const apex = issuer === "https://admetos.si";
+    assert((await request(apex ? "/login" : loginForDashboard)).body.includes('value="/dashboard"'));
     const login = await request("/login?next=%2Faccount");
     assert.equal(login.status, 200);
     assert.equal((await request("/")).loc, "/login");
@@ -139,11 +147,13 @@ async function main() {
     assert(!dashboard.body.includes('href="/admin"'));
     assert.equal((await request("/admin")).status, 404);
     assert.equal((await request("/assets/platform.css")).status, 200);
-    assert.equal((await request("/login")).loc, "/dashboard");
+    if (apex) assert.equal((await request("/login")).loc, "/dashboard");
+    else assert.equal((await request("/login")).status, 200);
     const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" }, account);
     assert.equal(org.loc, "/orgs/pilot-workspace");
     assert.equal((await request(org.loc)).status, 200);
     assert((await request("/dashboard")).body.includes("Pilot Workspace"));
+    if (scalar) await scalar.unauthorized(request);
     assert([403, 404].includes((await request("/operator/apps")).status));
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n, 1);
     console.log("PASS local signup, dashboard, organization creation and operator separation");
@@ -191,6 +201,8 @@ async function main() {
     assert(saved.body.includes("Continue to administration"));
     const prompt = await request("/admin");
     assert.equal((await request("/admin/verify", { code: totp(key) }, prompt)).loc, "/admin");
+    if (scalar) await scalar.verify(request, db,
+      process.env.SCALAR_BROWSER === "1" ? { mf, issuer, jar } : undefined);
     assert.equal((await request("/operator/apps")).status, 200);
     const now = new Date().toISOString();
     await db.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,1,?,?)")
