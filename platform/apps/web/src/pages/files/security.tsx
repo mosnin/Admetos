@@ -32,7 +32,7 @@ export function useExposures(items: DriveItem[], tick: number, skip: boolean) {
         Object.assign(map, await client.files({ op: "exposure", ids: ids.slice(start, start + 100) }, signal));
         if (!signal.aborted) set({ key, map: { ...map } });
       }
-    }, 130);
+    });
   }, [client, key]);
   return data?.key === key ? data.map : {};
 }

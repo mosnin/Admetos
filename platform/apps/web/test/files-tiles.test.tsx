@@ -51,24 +51,22 @@ describe("Listing previews", () => {
 describe("Per-listing badge refresh", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.useRealTimers();
   });
   it("does not start after pagehide, resumes once on restore and stops old reads", async () => {
     const page = new EventTarget(),
-      doc = Object.assign(new EventTarget(), { hidden: false });
+      doc = Object.assign(new EventTarget(), { hidden: true });
     vi.stubGlobal("window", page);
     vi.stubGlobal("document", doc);
-    vi.useFakeTimers();
     const signals: AbortSignal[] = [];
     const stop = visibleRead(async (signal) => {
       signals.push(signal);
-    }, 130);
+    });
     page.dispatchEvent(new Event("pagehide"));
-    vi.advanceTimersByTime(180);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event("visibilitychange"));
     expect(signals).toHaveLength(0);
     page.dispatchEvent(new Event("pageshow"));
     doc.dispatchEvent(new Event("visibilitychange"));
-    vi.advanceTimersByTime(180);
     expect(signals).toHaveLength(1);
     expect(signals[0]!.aborted).toBe(false);
     doc.hidden = true;
@@ -76,12 +74,10 @@ describe("Per-listing badge refresh", () => {
     expect(signals[0]!.aborted).toBe(true);
     doc.hidden = false;
     doc.dispatchEvent(new Event("visibilitychange"));
-    vi.advanceTimersByTime(180);
     expect(signals).toHaveLength(2);
     stop();
     expect(signals[1]!.aborted).toBe(true);
     page.dispatchEvent(new Event("pageshow"));
-    vi.advanceTimersByTime(180);
     expect(signals).toHaveLength(2);
   });
   it("passes cancellation through to the authenticated fetch", async () => {

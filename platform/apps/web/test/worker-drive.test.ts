@@ -200,6 +200,16 @@ describe("/api/drive", () => {
     }
   });
 
+  it("names a visible current parent in details without inferring a hidden ancestor", () => {
+    const current = folder(), viewer = { id: record.sub, name: record.name };
+    const listing = { folder: current, folders: [], files: [file({ folderId: FOLDER })] };
+    expect(toDriveItems(listing, viewer)[0]?.parentName).toBe(current.name);
+    const protectedItem = toDriveItems({ ...listing, locations: { [FILE]: null } }, viewer)[0]!;
+    expect(protectedItem.restrictedParent).toBe(true);
+    expect(protectedItem.parentName).toBeUndefined();
+    expect(protectedItem.folder).toBeUndefined();
+  });
+
   it("a personal workspace has no private space of its own: its Drive already is one", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE, { ...record, org: { ...record.org!, personal: true, slug: "p-abcdefabcdef", role: "owner" } });
