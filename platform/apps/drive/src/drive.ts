@@ -3,7 +3,7 @@ import { currentActor } from "./current.js";
 import { continueSections, firstTextBytes, indexSections, searchableBytes } from "./text-sections.js";
 import { beginProduct, publishProduct } from "./products.js";
 import { agentPageAccess,pageAccess,type PageAccess } from "./page-access.js";
-import { requireLinks,stillInvited,type Guest } from "./guest.js";
+import { policy as sharingPolicy,requireLinks,stillInvited,type Guest } from "./guest.js";
 import {
   ACCOUNTS_EVENT_DATA,
   ACCOUNTS_EVENT_TYPES,
@@ -2643,6 +2643,22 @@ function mayLink(kind: Principal["kind"], level: number, space: FileRow["space_k
   return level >= EDITOR && (kind !== "person" || level >= MANAGER || space === "workspace");
 }
 
+// People may review the requests they can still administer. Shared
+// workspace editors can see only their own requests. A folder viewer,
+// guest, app or agent cannot inspect anonymous activity.
+export async function uploadLinkScope(d: Drive, p: Principal, id: string) {
+  if (p.kind !== "person" || p.guest || !canRead(p)) throw new DriveError("not_found", "Unavailable");
+  const { folder, level } = await folderFor(d, p, id, EDITOR);
+  if (folder.trashed_at !== null || folder.space_kind === "app" || !mayLink(p.kind, level, folder.space_kind))
+    throw new DriveError("not_found", "Unavailable");
+  await requireShare(d, p, id, level, "link");
+  const [settings, flags] = await Promise.all([
+    sharingPolicy(d, p.orgId),
+    restricted(d, null, p.orgId, [id], ["external"]),
+  ]);
+  return { all: level >= MANAGER, paused: !settings.links || !!flags.size };
+}
+
 // ---- file requests ----------------------------------------------------------------
 
 /**
@@ -4531,6 +4547,9 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare(`UPDATE file_invitation SET state='declined',updated_at=?1 WHERE id IN
      (SELECT id FROM file_invitation WHERE state='pending' AND spam_at IS NOT NULL
        AND min(expires_at, spam_at+2592000000)<=?1 LIMIT 250)`).bind(now),
+    // Each request can own at most 1,000 small receipts. Expiry also
+    // bounds history after a link was withdrawn before its end date.
+    d.db.prepare("DELETE FROM files_intake WHERE id IN (SELECT id FROM files_intake WHERE expires_at<=? ORDER BY expires_at LIMIT 10)").bind(now-30*86400000),
     d.db.prepare("DELETE FROM files_archive_part WHERE rowid IN (SELECT rowid FROM files_archive_part WHERE expires_at<=? LIMIT 500)").bind(now),
     d.db.prepare("DELETE FROM files_selection WHERE id IN (SELECT id FROM files_selection WHERE expires<=? LIMIT 30)").bind(now),
     d.db.prepare(`DELETE FROM files_trash_job WHERE id IN (SELECT id FROM files_trash_job t

@@ -651,6 +651,7 @@ const Attendees=lazy(()=>import("./attendees"));
 type ShareTo = "team" | "person" | "agent" | "workspace" | "link" | "request";
 const DAYS = ["1", "7", "30", "90"] as const;
 /** A file request ends within 30 days. */
+const UploadLinks=lazy(()=>import("./upload-links").then(m=>({default:m.UploadLinks})));
 const REQUEST_DAYS = ["1", "7", "30"] as const;
 
 /**
@@ -786,6 +787,11 @@ export function ShareSheet({
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
   const picked = people?.find((p) => p.value === who)?.label ?? null;
   const [note, setNote] = useState("");
+  const [history, reviewLinks] = useState(false);
+  const [filesCap, setFilesCap] = useState("100");
+  const [sizeCap, setSizeCap] = useState("1024");
+  const invalidCaps = to === "request" && (!/^\d+$/.test(filesCap) || Number(filesCap) < 1 || Number(filesCap) > 1000 ||
+    !/^\d+$/.test(sizeCap) || Number(sizeCap) < 1 || Number(sizeCap) > 10240);
   const grantee: DriveGranteeInput | null =
     to === "request"
       ? null
@@ -800,7 +806,7 @@ export function ShareSheet({
   const blocked = to === "link" && role === "editor" && !allow;
   const prevented = pauseGrants || (to==="agent"&&audience.includes("apps")) || ((to==="link"||to==="request")&&pauseInvites) || (to==="link"&&audience.includes("download"));
   const existing = (to==="person"||to==="agent"||to==="team")&&!!who&&detail.data?.some(x=>x.kind===to&&x.ref===who);
-  const ready = !expiry.error && !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
+  const ready = !invalidCaps && !expiry.error && !existing && !readOnly && !rules.error && !prevented && !blocked && !issued && (to === "request" || grantee !== null);
   const known = detail.status === "ready" ? detail.data : [];
   const shares = [...known, ...added.filter((x) => !known.some((k) => k.id === x.id))];
   const share = async () => {
@@ -810,7 +816,7 @@ export function ShareSheet({
     try {
       const r = grantee
         ? await client.driveShare(item.id, grantee, role,{...(grantee.kind==="person"&&notify?{message}:{}),...(["person","agent","team"].includes(grantee.kind)&&expiry.value?{expiresAt:expiry.value}:{})})
-        : await client.driveRequestFiles(item.id, { days: Number(days), ...(note.trim() ? { note: note.trim() } : {}) });
+        : await client.driveRequestFiles(item.id, { days: Number(days), maxFiles:Number(filesCap),maxBytes:Number(sizeCap)*1024**2, ...(note.trim() ? { note: note.trim() } : {}) });
       setAdded((a) => [...a, r.share]);
       detail.reload();
       setIssued(r.linkUrl ? { id: r.share.id, url: r.linkUrl } : null);
@@ -859,6 +865,16 @@ export function ShareSheet({
         {rules.data?.inherited&&<p className="files-notice">A parent folder limits changes to managers.</p>}
         {readOnly?<><p className="files-notice">Ask a manager to change access.</p><Shares id={item.id} shares={shares}/></>:<>
         {isFile&&item.app==="drive"&&!limited&&<ConnectedApps file={item.id}/>}
+        {!isFile&&!external&&!limited&&!teamInternal&&item.app==="drive"&&!item.sharedSpace&&rules.data?.canShare&&
+          <div><button type="button" className="files-link" onClick={()=>reviewLinks(true)}>Upload history</button></div>}
+        {history&&<Suspense fallback={<p role="status">Opening upload history…</p>}>
+          <UploadLinks folder={item.id} name={item.name} close={()=>reviewLinks(false)} revoked={id=>{
+            setIssued(value=>value?.id===id?null:value);
+            setAdded(list=>list.filter(s=>s.id!==id));
+            detail.reload();
+            onChange();
+          }}/>
+        </Suspense>}
         {!teamInternal&&item.app==="drive"&&!limited&&<div><button type="button" className="files-link" onClick={()=>outside(!external)}>{external?"‹ Other sharing options":pauseInvites?"Review existing invitations":"Invite an Admetos account by email"}</button></div>}
         {!external&&!pauseGrants&&item.app==="drive"&&(!solo||!pauseInvites)&&<div>
           <button type="button" className="files-link" disabled={!rules.data?.canShare||!!rules.error} onClick={()=>attend(true)}>Share with meeting attendees</button>
@@ -1009,6 +1025,22 @@ export function ShareSheet({
           {notify&&<label>Message (optional)<textarea rows={2} aria-label="Share message" maxLength={500} value={message} onChange={e=>setMessage(e.target.value)}/></label>}</>}
         </div>}
         {to === "request" ? (
+          <>
+          <fieldset disabled={!!issued} className="flex flex-wrap gap-3">
+            <legend className="mb-2 t-meta font-medium">Upload limits for this link</legend>
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="t-meta text-faint">Files</span>
+              <input type="number" inputMode="numeric" aria-label="Maximum files" className={inputCls+" min-w-0 w-full"}
+                value={filesCap} onChange={e=>setFilesCap(e.target.value)} min="1" max="1000" step="1"/>
+            </label>
+            <label className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <span className="t-meta text-faint">Total MiB</span>
+              <input type="number" inputMode="numeric" aria-label="Total upload limit in MiB" className={inputCls+" min-w-0 w-full"}
+                value={sizeCap} onChange={e=>setSizeCap(e.target.value)} min="1" max="10240" step="1"/>
+            </label>
+          </fieldset>
+          {invalidCaps?<p role="alert">Choose 1–1,000 files and 1–10,240 MiB in whole numbers.</p>:
+            <small className="text-muted-foreground">Each upload uses space in this account. One GiB is 1,024 MiB.</small>}
           <label className="flex flex-col gap-1.5">
             <span className="t-meta text-faint">Note</span>
             <input
@@ -1022,6 +1054,7 @@ export function ShareSheet({
               autoComplete="off"
             />
           </label>
+          </>
         ) : null}
         {issued ? (
           <div className="flex flex-col gap-1.5">

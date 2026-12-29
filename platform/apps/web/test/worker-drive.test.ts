@@ -584,6 +584,19 @@ describe("file requests (ADR 0053 decision 18)", () => {
     expect((await call("POST", `/api/drive/folders/${FOLDER}/requests`, { days: 7 }, "https://evil.test")).status).toBe(403);
   });
 
+  it("passes reviewed upload caps and rejects invalid values before contacting storage", async () => {
+    const { calls, DRIVE } = setup({ requestFiles: () => ok({ shareId: SHARE, token: TOKEN, expiresAt: at }) });
+    const { call } = await harness(DRIVE);
+    const path = "/api/drive/folders/" + FOLDER + "/requests";
+    for (const bad of [{maxFiles:0},{maxFiles:1.1},{maxFiles:1001},{maxBytes:"1"},{maxBytes:-1},{maxBytes:10 * 1024 ** 3+1}]) {
+      expect((await call("POST", path, {days:1,...bad})).status).toBe(400);
+    }
+    const caps={maxFiles:2,maxBytes:1024**2};
+    expect((await call("POST",path,{days:7,...caps})).status).toBe(200);
+    expect(calls.filter(c=>c.method==="requestFiles")).toHaveLength(1);
+    expect(calls.at(-1)).toMatchObject({method:"requestFiles", args:[CALLER,FOLDER,caps]});
+  });
+
   it("serves the holder without a session, through a handle bound to the request, and nothing else", async () => {
     const { calls, DRIVE } = setup(holder);
     const { env } = await harness(DRIVE);

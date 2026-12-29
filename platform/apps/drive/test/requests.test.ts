@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { command } from "../src/commands.js";
+import type { ReceiptReplies } from "@admetos/contracts";
 import { DRIVE_EVENT_DATA, DRIVE_PART_BYTES, DRIVE_REQUEST } from "@admetos/contracts";
 import { memoryLimiter } from "@admetos/sdk/ratelimit";
 import {
@@ -11,6 +13,8 @@ import {
   fileRequest,
   getFile,
   listFolder,
+  moveFile,
+  purge,
   putPart,
   readContent,
   readLink,
@@ -507,5 +511,115 @@ describe("submission inspection",()=>{
     expect(await w.service.command(owner,{op:"inspectUpload",id:file.id,action:"retry"})).toMatchObject({ok:false});
     expect(await w.service.command(owner,{op:"inspectUpload",id:file.id,action:"discard"})).toMatchObject({ok:true});
     expect((await w.service.usage(owner)).bytes).toBe(0);
+  });
+});
+
+describe("upload link management", () => {
+  async function review(maxFiles = 3, maxBytes = 100) {
+    const w = world(),
+      d = w.drive;
+    const q = await requested(w, { maxFiles, maxBytes, note: "Send receipts" });
+    const overview = (as = person(ADA)) =>
+      command(d, as, { op: "uploadLinks", folder: q.folder.id }) as Promise<ReceiptReplies["uploadLinks"]>;
+    const history = (as = person(ADA), folder = q.folder.id) =>
+      command(d, as, { op: "uploadReceipts", folder, request: q.shareId }) as Promise<ReceiptReplies["uploadReceipts"]>;
+    return { ...q, ...w, d, overview, history };
+  }
+  it("uses enforced caps including reservations, counts a completion only once and keeps its receipt on close", async () => {
+    const { d, token, shareId, overview, history } = await review(2, 20);
+    expect((await overview()).items).toMatchObject([{ state: "open", remainingFiles: 2, remainingBytes: 20, received: 0, mine: true }]);
+    const part = await startRequestUpload(d, token, { name: "Hold", bytes: 18 });
+    expect((await history()).request).toMatchObject({
+      remainingFiles: 1,
+      remainingBytes: 2,
+      received: 0,
+      reservedFiles: 1,
+      reservedBytes: 18,
+    });
+    await abortRequestUpload(d, token, part.uploadId, part.token);
+    const { ticket } = await send(d, token, "Fare.txt", "Airport");
+    await completeRequestUpload(d, token, ticket.uploadId, ticket.token);
+    expect((await history()).items).toMatchObject([{ bytes: 7, result: "delivered", file: { name: "Fare.txt" } }]);
+    const hold = await startRequestUpload(d, token, { name: "Wait", bytes: 1 });
+    expect((await history()).request).toMatchObject({
+      state: "full",
+      remainingFiles: 0,
+      remainingBytes: 12,
+      reservedFiles: 1,
+      reservedBytes: 1,
+      received: 1,
+      receivedBytes: 7,
+      blocked: 0,
+    });
+    await unshare(d, person(ADA), shareId);
+    await expect(fileRequest(d, token)).rejects.toThrow();
+    await expect(requestUploadStatus(d, token, hold.uploadId, hold.token)).rejects.toThrow();
+    const result = await history();
+    expect(result.request).toMatchObject({ state: "closed", received: 1 });
+    expect(result.items).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toMatch(/Send receipts|dfr_|link_hash|Wait/);
+  });
+  it("checks current authority for every page and separates other workspace editors' requests", async () => {
+    const { d, folder, overview, history } = await review();
+    const bob = person(BOB);
+    const their = await requestFiles(d, bob, folder.id, {});
+    expect((await overview()).items).toHaveLength(1);
+    expect((await overview(bob)).items).toMatchObject([{ id: their.shareId }]);
+    expect((await overview(person(CAROL, "admin"))).items).toHaveLength(2);
+    await expect(history(bob)).rejects.toThrow();
+    await expect(overview(agent())).rejects.toThrow();
+    await expect(overview(appP())).rejects.toThrow();
+    await expect(history(person(ADA, "owner", "org_other"))).rejects.toThrow();
+    const another = await createFolder(d, person(ADA), { parentId: null, name: "Other" });
+    await expect(history(person(ADA), another.id)).rejects.toThrow();
+    await trash(d, person(ADA), folder.id);
+    await expect(history()).rejects.toThrow();
+  });
+  it("conceals blocked, moved and deleted filenames and never exposes a new location", async () => {
+    const { d, token, history } = await review(4, 500);
+    await send(d, token, "Blocked.exe", EICAR);
+    await send(d, token, "Move.txt", "A");
+    await send(d, token, "Trash.txt", "B");
+    const before = await history();
+    expect(before.request).toMatchObject({ blocked: 1, received: 3 });
+    expect(JSON.stringify(before)).not.toContain("Blocked.exe");
+    const id = (name: string) => before.items.find((e) => e.file?.name === name)!.file!.id;
+    await moveFile(d, person(ADA), id("Move.txt"), null);
+    await trash(d, person(ADA), id("Trash.txt"));
+    const hidden = await history();
+    expect(hidden.items.filter((e) => e.result === "unavailable")).toHaveLength(2);
+    expect(JSON.stringify(hidden.items)).not.toMatch(/fil_|\.exe|\.txt/);
+    await purge(d, person(ADA, "owner"), id("Trash.txt"));
+    expect((await history()).items).toEqual(hidden.items);
+  });
+  it("uses stable page cursors and removes history after the retention period", async () => {
+    const { d, folder, shareId, history, overview, clock, raw } = await review(100, 1000);
+    for (let i = 0; i < 13; i++) await requestFiles(d, person(ADA), folder.id, {});
+    const first = await overview();
+    expect(first.items).toHaveLength(12);
+    const rest = (await command(d, person(ADA), {
+      op: "uploadLinks",
+      folder: folder.id,
+      before: first.next,
+    })) as ReceiptReplies["uploadLinks"];
+    expect(new Set([...first.items, ...rest.items].map((i) => i.id)).size).toBe(14);
+    const insert = raw.prepare("INSERT INTO files_receipt(id,request,at,bytes,blocked) VALUES(?,?,?,?,0)");
+    for (let i = 0; i < 52; i++) insert.run(String(i).padStart(24, "0"), shareId, clock.t, i);
+    const page = await history();
+    expect(page.items).toHaveLength(50);
+    const tail = (await command(d, person(ADA), {
+      op: "uploadReceipts",
+      request: shareId,
+      folder: folder.id,
+      before: page.next,
+    })) as ReceiptReplies["uploadReceipts"];
+    expect(tail.items.map((i) => i.bytes)).toEqual([1, 0]);
+    clock.t += 8 * DAY;
+    expect((await history()).request.state).toBe("expired");
+    clock.t += 30 * DAY;
+    await expect(history()).rejects.toThrow();
+    await sweep(d);
+    await sweep(d);
+    expect(raw.prepare("SELECT count(*) AS n FROM files_receipt").get()).toEqual({ n: 0 });
   });
 });

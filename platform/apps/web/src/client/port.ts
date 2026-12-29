@@ -174,7 +174,7 @@ export interface AdmetosClient {
   driveShare(id: string, to: DriveGranteeInput, role: "viewer" | "commenter" | "editor",options?:{message?:string;expiresAt?:string}): Promise<{ share: DriveShareView; linkUrl: string | null }>;
   driveUnshare(shareId: string): Promise<void>;
   /** A file request on a folder (ADR 0053 decision 18): its link answers once and is never shown again. */
-  driveRequestFiles(folderId: string, input: { days: number; note?: string }): Promise<{ share: DriveShareView; linkUrl: string }>;
+  driveRequestFiles(folderId: string, input: { days: number; note?: string; maxFiles?: number; maxBytes?: number }): Promise<{ share: DriveShareView; linkUrl: string }>;
   /** The request a link names, for whoever holds it, signed in or not. */
   folderLink(token: string, folder?: string, cursor?: string): Promise<import("@admetos/contracts").FolderLinkPage>;
   fileRequest(token: string): Promise<DriveRequestView>;

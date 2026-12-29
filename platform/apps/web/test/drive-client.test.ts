@@ -330,7 +330,7 @@ describe("the fake Drive", () => {
 describe("file requests through the port", () => {
   it("makes one on a folder, sends a file in through its link, and the file lands attributed to the link", async () => {
     const c = fakeClient("org");
-    const made = await c.driveRequestFiles("fld_reports", { days: 7, note: "Receipts" });
+    const made = await c.driveRequestFiles("fld_reports", { days: 7, note: "Receipts", maxFiles: 1, maxBytes: 12 * MiB });
     expect(made.share).toMatchObject({ kind: "link", role: "upload" });
     const token = made.linkUrl.split("/r/")[1]!;
     expect(await c.fileRequest(token)).toMatchObject({ folder: "Reports", note: "Receipts" });
@@ -339,7 +339,18 @@ describe("file requests through the port", () => {
     expect(sent.at(-1)).toBe(10 * MiB);
     expect((await c.drive({ folder: "fld_reports" })).items.find((d) => d.name === "scan.pdf")?.by).toEqual({ kind: "link", name: null });
     await expect(c.driveRequestFiles("fld_reports", { days: 90 })).rejects.toMatchObject({ code: "invalid" });
+    const receipts = () => c.files({ op: "uploadReceipts", folder: "fld_reports", request: made.share.id });
+    expect((await c.files({ op: "uploadLinks", folder: "fld_reports" })).items.find(r => r.id === made.share.id)).toMatchObject({
+      state: "full", remainingFiles: 0, remainingBytes: 2 * MiB, received: 1, reservedFiles: 0, note: "Receipts",
+    });
+    await expect(c.requestStartUpload(token, { name: "more", bytes: 100 })).rejects.toMatchObject({ code: "full" });
+    await expect(c.driveRequestFiles("fld_reports", { days: 7, maxFiles: 1001 })).rejects.toMatchObject({ code: "invalid" });
     await c.driveUnshare(made.share.id);
+    expect(await receipts()).toMatchObject({
+      request: { id: made.share.id, state: "closed", receivedBytes: 10 * MiB },
+      items: [{ bytes: 10 * MiB, result: "delivered", file: { name: "scan.pdf" } }],
+    });
+    expect((await receipts()).request.note).toBeUndefined();
     await expect(c.fileRequest(token)).rejects.toMatchObject({ code: "not_found" });
   });
 

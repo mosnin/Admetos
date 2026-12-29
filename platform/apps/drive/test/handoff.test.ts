@@ -65,7 +65,9 @@ describe("workspace handoff", () => {
     });
     const token = share1.linkUrl!.split("/").at(-1)!;
     await share(d, manager, file.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
-    await requestFiles(d, manager, sub.id, {});
+    const intake = await requestFiles(d, manager, sub.id, {});
+    const requests = (p: typeof manager) => command(d, p, { op: "uploadLinks", folder: sub.id });
+    expect(await requests(manager)).toMatchObject({ items: [{ id: intake.shareId }] });
     const url = new URL((await signedUrl(d, manager, file.id)).url);
     const signed = () =>
       readSigned(d, file.id, file.versionId, Number(url.searchParams.get("exp")), url.searchParams.get("d")!, url.searchParams.get("sig")!);
@@ -80,6 +82,8 @@ describe("workspace handoff", () => {
     await expect(command(d, reader, { op: "answerHandoff", id, sender: ADA, decision: "accept" }, role)).rejects.toThrow();
     await expect(command(d, recipient, { op: "answerHandoff", id, sender: ADA, decision: "accept" })).rejects.toThrow();
     await accept(id);
+    expect(await requests(recipient)).toEqual({ items: [] });
+    await expect(requests(manager)).rejects.toThrow();
     expect((await pending()).items).toEqual([]);
     await expect(accept(id)).rejects.toThrow();
     expect((await getFile(d, recipient, file.id)).versions.map((v) => v.version)).toEqual([2, 1]);

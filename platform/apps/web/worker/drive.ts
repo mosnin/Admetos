@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { DRIVE_REQUEST, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -538,7 +538,14 @@ export async function driveApi(
     const days = b.days;
     const note = b.note === undefined || b.note === null || b.note === "" ? undefined : str(b.note, 200);
     if (typeof days !== "number" || !REQUEST_DAYS.includes(days) || note === null) return json({ error: "invalid" }, 400);
-    const r = await drive.requestFiles(c, seg[1], { expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(), ...(note ? { note } : {}) });
+    const { maxFiles, maxBytes } = b;
+    if ((maxFiles !== undefined && (typeof maxFiles !== "number" || !Number.isSafeInteger(maxFiles) || maxFiles < 1 || maxFiles > DRIVE_REQUEST.files.max)) ||
+      (maxBytes !== undefined && (typeof maxBytes !== "number" || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > DRIVE_REQUEST.bytes.max)))
+      return json({ error: "invalid" }, 400);
+    const r = await drive.requestFiles(c, seg[1], {
+      expiresAt: new Date(Date.now() + days * 86_400_000).toISOString(),
+      ...(note ? { note } : {}), ...(maxFiles !== undefined ? { maxFiles } : {}), ...(maxBytes !== undefined ? { maxBytes } : {}),
+    });
     // The link is the app's own page for it: shown once here, never again.
     return answer(r, (v) => ({
       share: toDriveShare({ id: v.shareId, target: { kind: "folder", id: seg[1]! }, grantee: { kind: "link" }, role: "upload", expiresAt: v.expiresAt, createdAt: new Date().toISOString() }, workspace),

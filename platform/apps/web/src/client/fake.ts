@@ -502,7 +502,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
   const uploads = new Map<string, { chunks: Map<number, Blob>; input: { name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string }; parts: number; received: Set<number>; done: boolean; file?: string; version?: string }>();
   /** File requests by token: the folder they send into and what the holder may read. One is seeded so a preview can open /r/<token>. */
   const views = new Map<string, { share: string; folder: string; expiresAt: string }>();
-  const requests = new Map<string, { share: string; folder: string; note: string | null; expiresAt: string }>();
+  type RequestRecord = {share:string;folder:string;note:string|null;expiresAt:string;maxFiles?:number;maxBytes?:number;created?:string};
+  const requests = new Map<string, RequestRecord>();
+  const closedRequests = new Map<string,RequestRecord>();
   if (scenario !== "new") requests.set(PREVIEW_REQUEST, { share: "shr_request", folder: "fld_reports", note: "November receipts, please", expiresAt: new Date(FAKE_NOW + 7 * 86_400_000).toISOString() });
   const copyPlans = new Map<string, { folder: string; to: DrivePlace }>();
   let editLinks = false;
@@ -512,7 +514,23 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     + [...uploads.values()].reduce((s, u) => u.done ? s : s + u.input.bytes, 0);
   // A copy's undo trashes the folder it made, with what is in it.
   const undoPlans = new Map<string, string>();
-  const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean }>();
+  const sent = new Map<string, { token: string; name: string; bytes: number; parts: number; received: Set<number>; done: boolean; file?:string; at?:string }>();
+  const receiptsFor = (token:string,r:RequestRecord) => {
+    const all=[...sent.values()].filter(row=>row.token===token);
+    const items=all.filter(row=>row.done).reverse().map(row=>{
+      const f=row.file?nodes.get(row.file):undefined;
+      return {at:row.at,bytes:row.bytes,...(f&&f.parent===r.folder&&!hidden(f)?{result:"delivered",file:{id:f.item.id,name:f.item.name}}:{result:"unavailable"})};
+    });
+    const maxFiles=r.maxFiles??100,maxBytes=r.maxBytes??1024**3;
+    const remainingFiles=maxFiles-all.length,remainingBytes=maxBytes-all.reduce((sum,e)=>sum+e.bytes,0);
+    const closed=closedRequests.has(token);
+    return {request:{
+      id:r.share,mine:true,state:closed?"closed":remainingBytes&&remainingFiles?"open":"full",created:r.created??new Date(FAKE_NOW).toISOString(),
+      expires:r.expiresAt,...(!closed&&r.note?{note:r.note}:{}),maxFiles,maxBytes,remainingFiles,remainingBytes,received:items.length,
+      reservedFiles:all.length-items.length,reservedBytes:all.reduce((sum,e)=>sum+(e.done?0:e.bytes),0),
+      receivedBytes:items.reduce((n,item)=>n+item.bytes,0),blocked:0
+    }, items};
+  };
   const need = (nid: string) => {
     const n = nodes.get(nid);
     if (!n) throw new ClientError("not_found");
@@ -628,6 +646,16 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
         drafts.delete(input.id);
         return null as never;
       }
+      if(input.op==="uploadLinks"||input.op==="uploadReceipts"){
+        const folder=need(input.folder);
+        if(folder.item.kind!=="folder"||hidden(folder))throw new ClientError("not_found");
+        const all=[...requests,...closedRequests].filter(([,r])=>r.folder===input.folder).map(([t,r])=>receiptsFor(t,r)).reverse();
+        if(input.op==="uploadLinks")return {items:all.map(q=>q.request)} as never;
+        const current=all.find(q=>q.request.id===input.request);
+        if(!current)throw new ClientError("not_found");
+        return current as never;
+      }
+      if(input.op==="spamInvitations")return {items:[]} as never;
       if(input.op==="policy")return (input.value??{external:false,links:true,externalEdits:false,privateStart:false}) as never;
       if(input.op==="apps")return [] as never;
       if(input.op==="sharing")return {manager:false,canShare:true,locked:false,inherited:false,limited:false} as never;
@@ -1108,17 +1136,23 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
     driveUnshare: (sid: string) =>
       wait(() => {
         for (const n of nodes.values()) n.shares = n.shares.filter((x) => x.id !== sid);
-        for (const [t, r] of requests) if (r.share === sid) requests.delete(t);
+        for (const [t, r] of requests) if (r.share === sid) {
+          closedRequests.set(t,r);
+          requests.delete(t);
+          for(const [id,row] of sent)if(row.token===t&&!row.done)sent.delete(id);
+        }
         for (const [t, r] of views) if (r.share === sid) views.delete(t);
       }),
-    driveRequestFiles: (fid: string, input: { days: number; note?: string }) =>
+    driveRequestFiles: (fid: string, input: { days: number; note?: string; maxFiles?:number; maxBytes?:number }) =>
       wait(() => {
         const n = need(fid);
         if (n.item.kind !== "folder" || ![1, 7, 30].includes(input.days) || (input.note?.length ?? 0) > 200) throw new ClientError("invalid");
         const expiresAt = new Date(FAKE_NOW + input.days * 86_400_000).toISOString();
         const share: DriveShareView = { id: id("shr_req"), kind: "link", ref: null, name: null, role: "upload", expiresAt };
         const token = `dfr_${share.id.slice(4).padEnd(32, "0")}`;
-        requests.set(token, { share: share.id, folder: fid, note: input.note?.trim() || null, expiresAt });
+        const maxFiles=input.maxFiles??100,maxBytes=input.maxBytes??1024**3;
+        if(!Number.isSafeInteger(maxFiles)||!Number.isSafeInteger(maxBytes)||maxFiles<1||maxBytes<1||maxFiles>1000||maxBytes>10*1024**3)throw new ClientError("invalid");
+        requests.set(token, { share: share.id, folder: fid, note: input.note?.trim() || null, expiresAt,maxFiles,maxBytes,created:clock() });
         n.shares = [...n.shares, share];
         return { share, linkUrl: `https://app.example.com/r/${token}` };
       }),
@@ -1148,9 +1182,13 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       }),
     requestStartUpload: (token: string, input: { name: string; bytes: number; mediaType?: string }) =>
       wait(() => {
-        if (!requests.has(token)) throw new ClientError("not_found");
-        const name = valid(input.name);
+        const r=requests.get(token);
+        if(!r||hidden(need(r.folder)))throw new ClientError("not_found");
+        if (!Number.isSafeInteger(input.bytes)||input.bytes<0) throw new ClientError("invalid");
         if (input.bytes > 5 * 1024 ** 3) throw new ClientError("too_large");
+        const {request}=receiptsFor(token,r);
+        if(!request.remainingFiles||request.remainingBytes<input.bytes)throw new ClientError("full");
+        const name = valid(input.name);
         const partBytes = 8 * 1024 * 1024;
         const parts = Math.max(1, Math.ceil(input.bytes / partBytes));
         const handle = id("req_");
@@ -1180,6 +1218,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           u.done = true;
           const at = clock();
           const fid = id("fl_req");
+          u.at=at;u.file=fid;
           const vid = id("ver_req");
           nodes.set(fid, {
             item: { id: fid, urn: `urn:admetos:drive:file:${fid}` as DriveItem["urn"], name: u.name, kind: kindOf(u.name, ""), sizeBytes: u.bytes, app: "drive", updatedAt: at, by: { kind: "link", name: null } },
@@ -1195,7 +1234,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       }),
     requestAbortUpload: (token: string, handle: string) =>
       wait(() => {
-        if (sent.get(handle)?.token === token) sent.delete(handle);
+        if (sent.get(handle)?.token === token && !sent.get(handle)?.done) sent.delete(handle);
       }),
   };
 }
