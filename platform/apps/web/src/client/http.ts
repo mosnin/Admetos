@@ -3,6 +3,7 @@
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
 import { type AdmetosClient, type ContentOptions, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
 import type { DriveShareView, Viewer } from "./types";
+import { partTransport } from "./part-progress";
 
 const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full", 451: "blocked" };
 
@@ -34,16 +35,17 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
   const invalidate = (reason: string) => {
     if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("admetos:files-context", { detail: reason }));
   };
-  const fetcher: typeof fetch = async (input, init) => {
-    if (!filesContext || typeof input !== "string" || !/^\/api\/drive(?:[/?]|$)/.test(input)) return transport(input, init);
+  const withContext = (send: typeof fetch): typeof fetch => async (input, init) => {
+    if (!filesContext || typeof input !== "string" || !/^\/api\/drive(?:[/?]|$)/.test(input)) return send(input, init);
     const headers = new Headers(init?.headers);
     headers.set("x-files-context", filesContext);
-    const response = await transport(input, { ...init, headers });
+    const response = await send(input, { ...init, headers });
     const status = response.headers.get("x-files-context");
     if (status === "changed" || status === "ended") invalidate(status);
     else if (response.status === 401) invalidate("ended");
     return response;
   };
+  const fetcher = withContext(transport);
   const pending = (name: Surface) => () => Promise.reject(new ClientError("pending", SURFACES[name].source));
   const get = <T>(path: string) => api<T>(path, {}, fetcher);
   const post = <T>(path: string, body: unknown, key?: string, signal?: AbortSignal) => api<T>(path, { method: "POST", ...(signal ? { signal } : {}), body: JSON.stringify(body), headers: key ? { "idempotency-key": key } : {} }, fetcher);
@@ -172,7 +174,13 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     driveResumeTransfer: (input, signal) => post("/api/drive/transfers/resume", input, undefined, signal),
     driveDiscardTransfer: (id, revision) => post("/api/drive/transfers/discard", { id, revision }).then(() => undefined),
     driveStartUpload: (input) => post("/api/drive/uploads", input),
-    driveSendPart: (handle, n, bytes) => api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, { method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" } }, fetcher).then(() => undefined),
+    driveSendPart: (handle, n, bytes, onSending) => {
+      const send = onSending && transport === fetch && typeof XMLHttpRequest !== "undefined"
+        ? withContext(partTransport(onSending)) : fetcher;
+      return api(`/api/drive/uploads/${encodeURIComponent(handle)}/parts/${n}`, {
+        method: "POST", body: bytes, headers: { "content-type": "application/octet-stream" }
+      }, send).then(() => undefined);
+    },
     driveUploadStatus: (handle) => get(`/api/drive/uploads/${encodeURIComponent(handle)}`),
     driveFinishUpload: (handle) => post(`/api/drive/uploads/${encodeURIComponent(handle)}/complete`, {}),
     driveAbortUpload: (handle) => post(`/api/drive/uploads/${encodeURIComponent(handle)}/abort`, {}).then(() => undefined),

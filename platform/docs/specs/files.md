@@ -170,7 +170,14 @@ The existing service defaults apply. They are defined in `packages/contracts/src
 | Trash retention | 30 days |
 | Ordinary version history | 50 recent versions per file. Edit-link revisions are pruned separately. |
 
-An open transfer reserves its entire size. The queue lives in the shell and can keep sending after navigating to another Admetos panel. Pause waits for in-flight parts before resuming. To recover a queued upload after losing the tab, use **Storage → Unfinished uploads → Choose original**. To recover several uploads, use **Review originals** or **Find in folder** in the same section. Files considers the latest 20 open reservations. It matches names and sizes on the device. Unrelated files and local folder paths stay on the device. Choose an ambiguous match individually. If no part arrived before the interruption, confirm the original yourself. Files that never received a reservation normally need a new upload.
+An open transfer reserves its entire size. Uploads continue while you visit other Admetos panels.
+
+- In the **Uploads** tray, the lighter bar shows bytes sent by your browser. The darker bar and confirmed count show what Files can resume. A file is ready when it says **Uploaded**.
+- On longer transfers the tray estimates speed and time left from recent progress. Retry, pause and connection changes can reset the estimate. Finishing, safety checks and saving may take longer.
+- Choose **Pause all** to stop starting new work. Parts already in flight can finish. If all parts arrived while pausing, use **Resume** to finish saving. **Resume all** continues paused items. **Retry failed** retries eligible failures.
+- **Cancel all** shows how many uploads it will stop. It leaves completed files and uploads added after you opened the review alone. Choose **Keep uploads** or press Escape to go back.
+
+To recover a queued upload after losing the tab, use **Storage → Unfinished uploads → Choose original**. To recover several uploads, use **Review originals** or **Find in folder** in the same section. Files considers the latest 20 open reservations. It matches names and sizes on the device. Unrelated files and local folder paths stay on the device. Choose an ambiguous match individually. If no part arrived before the interruption, confirm the original yourself. Files that never received a reservation normally need a new upload.
 
 To keep waiting files as part of a folder upload, leave **Resume this folder after a restart** selected. This option appears for a single folder with at least two files when its paths fit unchanged. You can still keep both top-level folders if the destination has a matching name. Split paths, mixed top-level selections and encrypted uploads do not offer folder recovery. Before sending bytes, Files stores the final top folder name, counts, total size, a combined salted fingerprint and progress for up to 24 hours. A workspace allows each uploader 12 active folder recoveries and 256 unexpired records. Only files that start reserve space.
 

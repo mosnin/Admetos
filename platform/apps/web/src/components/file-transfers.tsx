@@ -9,6 +9,7 @@ import { type UploadTarget, uploadFile, PrivateIdentityError } from "../lib/uplo
 import { checkSources, type SourceEntry } from "../lib/file-drop";
 import { entryApproval } from "../lib/folder-transfer";
 import { displayBytes } from "../lib/file-format";
+import { TransferRate, timeRemaining, type Sending } from "../lib/transfer-rate";
 import "./file-transfers.css";
 
 type State = "queued" | "waiting" | "sending" | "pausing" | "paused" | "failed" | "done";
@@ -19,6 +20,7 @@ type Progress = {
   size: number;
   state: State;
   sent: number;
+  sending?: Sending;
   error?: string;
   expiresAt?: string;
   retry?: boolean;
@@ -76,6 +78,7 @@ export class TransferQueue {
   private warning = "";
   private value: { rows: Progress[]; open: boolean; warning?: string } = { rows: [], open: true };
   private timer?: ReturnType<typeof setTimeout>;
+  private progressTimer?: ReturnType<typeof setTimeout>;
   private closed = false;
   private online = true;
   readonly changes = new EventTarget();
@@ -92,8 +95,15 @@ export class TransferQueue {
     };
   };
   private publish(open = this.value.open) {
+    clearTimeout(this.progressTimer);
+    this.progressTimer = undefined;
     this.value = { rows: Array.from(this.rows.values(), (r) => ({ ...r })), open, ...(this.warning ? { warning: this.warning } : {}) };
     for (const observer of this.observers) observer();
+  }
+  private progress() {
+    // Only the tray and picker need provisional byte counts. Bound the
+    // updates across all six possible network requests.
+    this.progressTimer ??= setTimeout(() => this.publish(), 180);
   }
   private changed() {
     if (this.timer === undefined)
@@ -190,6 +200,8 @@ export class TransferQueue {
       job.waiting = false;
       row.state = "sending";
       row.error = undefined;
+      delete row.sending;
+      const rate = new TransferRate();
       const stop = (job.stop = new AbortController());
       void job
         .destination()
@@ -214,6 +226,11 @@ export class TransferQueue {
             onHandle: (h) => {
               job.handle = h;
               this.changed();
+            },
+            onSending: (confirmed, inFlight) => {
+              if (row.state !== "sending" || this.closed || this.jobs.get(row.key) !== job) return;
+              row.sending = rate.update(Math.min(row.size, confirmed + inFlight));
+              this.progress();
             },
             onProgress: (sent) => {
               // A late success while pausing still counts. The old worker
@@ -245,11 +262,13 @@ export class TransferQueue {
                 : e instanceof ClientError
                   ? ERROR_COPY[e.code]
                   : "Upload failed. Try again.";
-          if (e instanceof ClientError && ["not_found", "conflict", "blocked"].includes(e.code)) {
+          if (e instanceof PrivateIdentityError || (e instanceof ClientError && e.code === "blocked")) {
+            row.retry = false;
+          } else if (e instanceof ClientError && ["not_found", "conflict"].includes(e.code)) {
             if (job.handle || job.recovered || (job.reviewed && e.code === "conflict")) {
               // Never restart a retired ticket as a fresh upload without
               // the user's explicit selection and a new audience check.
-              if (e.code !== "blocked" && !(job.reviewed && e.code === "conflict"))
+              if (!(job.reviewed && e.code === "conflict"))
                 row.error = "This transfer changed or expired. Review unfinished uploads in Storage or select the file again.";
               row.retry = false;
             }
@@ -257,6 +276,7 @@ export class TransferQueue {
         })
         .finally(() => {
           if (!this.rows.has(row.key)) return;
+          delete row.sending;
           job.stop = undefined;
           this.changed();
           this.pump();
@@ -265,13 +285,30 @@ export class TransferQueue {
     this.publish(open);
   }
   pause(key: string) {
+    this.hold(key);
+    this.publish();
+  }
+  private hold(key: string) {
     const row = this.rows.get(key);
+    const job = this.jobs.get(key);
+    if (job && row?.state === "pausing") job.waiting = false;
     if (row?.state === "queued" || row?.state === "waiting") row.state = "paused";
     if (row?.state === "sending") {
       row.state = "pausing";
       this.jobs.get(key)?.stop?.abort();
     }
+  }
+  pauseAll() {
+    for (const key of this.jobs.keys()) this.hold(key);
     this.publish();
+  }
+  resumeAll() {
+    for (const row of this.rows.values()) if (row.state === "paused") row.state = "queued";
+    this.pump();
+  }
+  retryAll() {
+    for (const row of this.rows.values()) if (row.state === "failed" && row.retry !== false) row.state = "queued";
+    this.pump();
   }
   retry(key: string) {
     const row = this.rows.get(key);
@@ -318,10 +355,11 @@ export class TransferQueue {
     for (const row of this.rows.values()) if (row.state === "done" && (!keys || keys.has(row.key))) this.rows.delete(row.key);
     this.publish();
   }
-  cancelAll() {
-    this.dismissEntries(this.jobs.keys());
-    for (const key of this.jobs.keys()) this.cancel(key);
-    this.publish();
+  cancelAll(keys: readonly string[] = [...this.jobs.keys()]) {
+    const pending = keys.filter((key) => this.jobs.has(key));
+    this.dismissEntries(pending);
+    for (const key of pending) this.cancel(key);
+    this.pump();
     this.changed();
   }
   activate() {
@@ -428,6 +466,118 @@ export function useUploads(refresh: () => void, onError: (message: string) => vo
   };
 }
 
+function Meter({ row }: { row: Progress }) {
+  const { name, size, sent, sending } = row;
+  const [expired, setExpired] = useState<number>();
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setTimeout(() => setExpired(sending.at), Math.max(0, 15000 + sending.at - performance.now()));
+    return () => clearTimeout(timer);
+  }, [sending]);
+  const through = Math.max(sent, sending?.bytes ?? 0);
+  const speed = sending && expired !== sending.at && performance.now() - sending.at < 15000 ? sending.rate : 0;
+  const held = displayBytes(sent) + " of " + displayBytes(size) + " confirmed";
+  return (
+    <>
+      <div className="files-transfer-line" title={held}>
+        <span aria-hidden style={{ width: (100 * through) / Math.max(1, size) + "%" }} />
+        <progress aria-label={name} aria-valuetext={held} value={sent} max={Math.max(1, size)} />
+      </div>
+      <small className="files-transfer-speed">
+        {sent >= size && sending
+          ? "Saving…"
+          : through >= size && sending
+            ? "Waiting for confirmation…"
+            : speed > 0
+              ? displayBytes(speed) + "/s · " + timeRemaining(size - through, speed)
+              : expired !== undefined && expired === sending?.at
+                ? "Waiting for progress…"
+                : sending
+                  ? "Sending…"
+                  : "Preparing…"}
+      </small>
+    </>
+  );
+}
+
+function BatchActions({ queue, items }: { queue: TransferQueue; items: Progress[] }) {
+  const [confirm, request] = useState<Set<string>>();
+  const cancel = useRef<HTMLButtonElement>(null);
+  const keep = useRef<HTMLButtonElement>(null);
+  const returnFocus = useRef(false);
+  function dismiss() {
+    returnFocus.current = true;
+    request(undefined);
+  }
+  useEffect(() => {
+    // React can reuse an action button across both states. Do not rely
+    // on autoFocus, which only runs when a new element mounts.
+    if (confirm) keep.current?.focus();
+    else if (returnFocus.current) {
+      returnFocus.current = false;
+      cancel.current?.focus();
+    }
+  }, [confirm]);
+  const active = items.filter((row) => row.state !== "done");
+  const pending = confirm && active.filter((row) => confirm.has(row.key));
+  const hold = active.some((row) => ["queued", "waiting", "sending"].includes(row.state));
+  const resume = active.some((row) => row.state === "paused");
+  const retry = active.some((row) => row.state === "failed" && row.retry !== false);
+  if (pending?.length)
+    return (
+      <div
+        className="files-transfer-actions"
+        role="group"
+        aria-label="Cancel uploads"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            e.preventDefault();
+            dismiss();
+          }
+        }}
+      >
+        <span>Cancel {pending.length === 1 ? "this upload" : pending.length + " uploads"}? Completed files will stay in Files.</span>
+        <Button size="sm" ref={keep} onClick={dismiss}>
+          Keep uploads
+        </Button>
+        <Button
+          size="sm"
+          variant="danger"
+          onClick={() => {
+            queue.cancelAll(pending.map((r) => r.key));
+            request(undefined);
+          }}
+        >
+          Confirm cancellation
+        </Button>
+      </div>
+    );
+  if (active.length < 2) return null;
+  return (
+    <div className="files-transfer-actions" role="group" aria-label="Manage uploads">
+      {hold && (
+        <Button size="sm" variant="ghost" onClick={() => queue.pauseAll()}>
+          Pause all
+        </Button>
+      )}
+      {resume && (
+        <Button size="sm" variant="ghost" onClick={() => queue.resumeAll()}>
+          Resume all
+        </Button>
+      )}
+      {retry && (
+        <Button size="sm" variant="ghost" onClick={() => queue.retryAll()}>
+          Retry failed
+        </Button>
+      )}
+      <Button size="sm" variant="ghost" ref={cancel} onClick={() => request(new Set(active.map((r) => r.key)))}>
+        Cancel all
+      </Button>
+    </div>
+  );
+}
+
 function Uploads({ queue }: { queue: TransferQueue }) {
   const u = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot);
   const [count, setCount] = useState(8);
@@ -465,13 +615,9 @@ function Uploads({ queue }: { queue: TransferQueue }) {
               Clear
             </Button>
           )}
-          {u.rows.length - done > 1 && (
-            <Button size="sm" variant="ghost" onClick={() => queue.cancelAll()}>
-              Cancel all
-            </Button>
-          )}
         </div>
       )}
+      {u.open && <BatchActions queue={queue} items={u.rows} />}
       {u.open && !!u.rows.length && (
         <ul>
           {rows.slice(0, count).map((row) => (
@@ -500,16 +646,18 @@ function Uploads({ queue }: { queue: TransferQueue }) {
                             ? "Paused · " + displayBytes(row.sent) + " of " + displayBytes(row.size)
                             : row.state === "done"
                               ? "Uploaded · " + displayBytes(row.size)
-                              : displayBytes(row.sent) + " of " + displayBytes(row.size)}
+                              : displayBytes(row.sent) + " of " + displayBytes(row.size) + " confirmed"}
                   </small>
                 )}
                 {!row.folder && (row.state === "waiting" || row.state === "paused" || (row.state === "failed" && row.retry !== false)) && (
                   <small className="files-transfer-left">
-                    {displayBytes(Math.max(0, row.size - row.sent))} remaining
+                    {row.size > 0 && row.sent >= row.size
+                      ? "Ready to finish saving"
+                      : displayBytes(Math.max(0, row.size - row.sent)) + " remaining"}
                     {row.expiresAt && <time dateTime={row.expiresAt}>Expires {new Date(row.expiresAt).toLocaleString()}</time>}
                   </small>
                 )}
-                {row.state === "sending" && <progress aria-label={row.name} value={row.sent} max={Math.max(1, row.size)} />}
+                {row.state === "sending" && !row.folder && <Meter row={row} />}
               </div>
               {(row.state === "queued" || row.state === "waiting" || row.state === "sending") && (
                 <Button size="sm" onClick={() => queue.pause(row.key)}>

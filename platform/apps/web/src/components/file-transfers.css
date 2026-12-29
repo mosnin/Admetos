@@ -45,3 +45,48 @@
 .files-transfer-slot .files-transfers li > div {
   flex-basis: 98px;
 }
+
+.files-transfer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 12px 8px;
+}
+.files-transfer-actions span {
+  flex: 1 0 100%;
+  padding: 2px 4px 6px;
+}
+.files-transfer-actions button:last-child { margin-left: auto; }
+.files-transfer-line {
+  position: relative;
+  height: 6px;
+  margin: 6px 0 2px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: hsl(var(--foreground) / .08);
+}
+.files-transfer-line span {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  background: hsl(var(--primary) / .32);
+}
+.files-transfer-line progress {
+  appearance: none;
+  background: transparent;
+  border: none;
+  height: 100%;
+  position: relative;
+}
+.files-transfer-line progress::-webkit-progress-bar { background: transparent; }
+.files-transfer-line progress::-webkit-progress-value { background: hsl(var(--primary)); }
+.files-transfer-line progress::-moz-progress-bar { background: hsl(var(--primary)); }
+.files-transfer-speed { display: block; font-variant-numeric: tabular-nums; }
+@media (forced-colors: active) {
+  .files-transfer-line progress { appearance: auto; }
+  .files-transfer-line span { display:none; }
+}
+@media (max-height: 510px) {
+  .files-transfers { max-height: min(78dvh, 340px); overflow: auto; }
+}

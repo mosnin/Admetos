@@ -139,7 +139,7 @@ export interface AdmetosClient {
   /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
   driveStartUpload(input: { startIntent?: string; drop?:import("@admetos/contracts").DropApproval; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval; actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string; checkoutToken?: string }): Promise<DriveUploadTicket>;
   /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
-  driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
+  driveSendPart(handle: string, n: number, bytes: Blob, onSending?: (loaded: number) => void): Promise<void>;
   /** Which parts Drive holds; once finished, the version it made (finishing again answers the same file). */
   driveUploadStatus(handle: string): Promise<DriveUploadState>;
   driveFinishUpload(handle: string): Promise<DriveItem>;

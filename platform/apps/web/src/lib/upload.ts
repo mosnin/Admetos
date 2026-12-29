@@ -32,6 +32,8 @@ export interface UploadOptions {
   onExpiry?: (expires: string) => void;
   /** Bytes Drive holds so far, after each part lands. */
   onProgress?: (sent: number) => void;
+  /** Separate network estimates from bytes safe to resume. */
+  onSending?: (confirmed: number, inFlight: number) => void;
   /** The handle once Drive has begun the upload, so a failed one can resume. */
   onHandle?: (handle: string) => void;
   /** Resume this upload rather than begin another. */
@@ -65,7 +67,7 @@ async function retried<T>(work: () => Promise<T>, signal: AbortSignal | undefine
  */
 interface Transfer<T> {
   start(): Promise<{ handle: string; parts: number; partBytes: number; expiresAt?: string }>;
-  part(handle: string, n: number, bytes: Blob): Promise<void>;
+  part(handle: string, n: number, bytes: Blob, progress?: (loaded: number) => void): Promise<void>;
   status(handle: string): Promise<{ state: "open" | "completed"; received: number[]; expiresAt?: string }>;
   finish(handle: string): Promise<T>;
   abort(handle: string): Promise<void>;
@@ -95,7 +97,7 @@ export async function uploadFile(
           ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}),
           ...(target.checkoutToken ? { checkoutToken: target.checkoutToken } : {}),
         }),
-      part: (h, n, b) => client.driveSendPart(h, n, b),
+      part: (h, n, b, progress) => (progress ? client.driveSendPart(h, n, b, progress) : client.driveSendPart(h, n, b)),
       status: (h) => client.driveUploadStatus(h),
       finish: (h) => client.driveFinishUpload(h),
       abort: (h) => client.driveAbortUpload(h),
@@ -153,12 +155,20 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
   if (status?.expiresAt) opts.onExpiry?.(status.expiresAt);
   // Finished already, its answer lost on the way back: finishing again answers the same, nothing resent.
   if (status?.state === "completed") {
+    opts.onSending?.(file.size, 0);
     opts.onProgress?.(file.size);
     return retried(() => t.finish(handle), opts.signal, sleep);
   }
   const held = new Set(status?.received ?? []);
   const size = (n: number) => Math.min(partBytes, file.size - (n - 1) * partBytes);
   let sent = [...held].reduce((s, n) => s + Math.max(0, size(n)), 0);
+  const transmitting = new Map<number, number>();
+  const report = () =>
+    opts.onSending?.(
+      sent,
+      [...transmitting.values()].reduce((a, b) => a + b, 0),
+    );
+  report();
   opts.onProgress?.(sent);
   const queue = Array.from({ length: parts }, (_, i) => i + 1).filter((n) => !held.has(n));
   // Before exposing Resume, drain parts already in flight. Otherwise an old
@@ -168,8 +178,32 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
     while (!failure && queue.length) {
       const part = queue.shift()!;
       try {
-        await retried(() => t.part(handle, part, file.slice((part - 1) * partBytes, part * partBytes)), opts.signal, sleep);
+        const bytes = file.slice((part - 1) * partBytes, part * partBytes);
+        await retried(
+          async () => {
+            // Failed attempts contribute nothing to the next try. Late
+            // progress from an earlier request must not inflate the total.
+            let live = true;
+            const loaded = (n: number) => {
+              if (!live || !Number.isFinite(n)) return;
+              transmitting.set(part, Math.min(bytes.size, Math.max(0, n)));
+              report();
+            };
+            try {
+              await t.part(handle, part, bytes, opts.onSending ? loaded : undefined);
+            } catch (e) {
+              if (transmitting.delete(part)) report();
+              throw e;
+            } finally {
+              live = false;
+            }
+          },
+          opts.signal,
+          sleep,
+        );
+        transmitting.delete(part);
         sent += size(part);
+        report();
         opts.onProgress?.(sent);
       } catch (error) {
         failure ??= { error };
