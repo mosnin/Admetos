@@ -7,17 +7,27 @@ const members = [
 ];
 describe("Files refinements", () => {
   it("suggests a recognized type or a real member and replaces just the targeted filter", () => {
-    expect(searchHints("Plan type:she", [], [])).toEqual([{ name: "Spreadsheets", kind: "type", action: "File type", next: "Plan type:sheet" }]);
+    expect(searchHints("Plan type:she", [], [])).toEqual([
+      { name: "Spreadsheets", kind: "type", action: "File type", next: "Plan type:sheet" },
+    ]);
     expect(searchHints("Plan ge", [], members)).toEqual([]);
+    expect(searchHints("Plan type:document", ["within:fld_1234567890123456"], members)).toEqual([]);
     expect(searchHints('Plan "le', [], members)).toEqual([]);
     expect(searchHints("Plan by:me from:le", [], members)[0]?.next).toBe("Plan from:usr_51a");
     expect(searchHints("Plan type:pdf to:le", ["from:usr_y"], members)[0]?.next).toBe("Plan type:pdf from:usr_y to:usr_51a");
+    expect(searchHints("Plan sharedby:le", ["from:usr_y", "to:usr_x", "via:folder"], members)).toEqual([
+      { kind: "person", name: "Lee", action: "Shared by", next: "Plan from:usr_y to:usr_x sharedby:usr_51a via:folder" },
+    ]);
+    expect(parseSearch("via:memo sharedby:guest")).toEqual({ query: "via:memo sharedby:guest" });
   });
   it("keeps phrases and literals with filters round-trippable, including a label containing spaces", () => {
     const filters = {
       label: "lbl_1234567890123456",
       value: "Ready to review",
       creator: "usr_51a",
+      recipient: "usr_51a",
+      via: "either" as const,
+      sharedBy: "usr_52",
       modifiedDays: 7,
       product: "drive",
       exclude: ["trial"],

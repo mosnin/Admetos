@@ -66,3 +66,28 @@
     padding: 9px;
   }
 }
+.files-search-sharing {
+  border-block: 1px solid hsl(var(--border));
+  padding-block: 10px;
+}
+.files-search-sharing summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.files-search-sharing > div {
+  margin-top: 10px;
+  display: grid;
+  gap: 10px 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr));
+}
+.files-search-sharing > div label {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.files-search-sharing p {
+  font-size: 12px;
+  color: hsl(var(--muted-foreground));
+  align-self: center;
+  line-height: 1.45;
+}

@@ -212,6 +212,8 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   }
   for (const filters of [at.filters, browse?.filters]) {
     if (!filters) continue;
+    if ((filters.recipient || filters.sharedBy || filters.via) && (!search || p.guest))
+      throw new DriveError("invalid", "Search active files to filter shares");
     if (filters.within && !(await visibleItem(d, p, filters.within))?.folder) throw new DriveError("not_found", "Folder unavailable");
     if (filters.modifiedDays !== undefined && ![1, 7, 30, 365].includes(filters.modifiedDays))
       throw new DriveError("invalid", "Invalid date range");

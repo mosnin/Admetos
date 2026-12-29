@@ -1,6 +1,47 @@
 import type { FilesFilters } from "@admetos/contracts";
 import { ftsQuery } from "./search.js";
 import { DriveError } from "./drive.js";
+import { currentGrant } from "./page-access.js";
+
+// When looking up somebody else's grants, the *origin* of the grant must
+// be open for editing. An editor of just a child may not enumerate people
+// on an otherwise private parent. Keep this in the candidate query so
+// counts, spelling suggestions and bulk selection have identical visibility.
+const sourceEditor = `WITH RECURSIVE editors(id) AS (
+   SELECT s.target_id FROM share s WHERE ${currentGrant} AND s.role='editor'
+   UNION SELECT f.id FROM folder f JOIN editors e ON f.parent_id=e.id WHERE f.org_id=?1 AND f.trashed_at IS NULL
+ )
+ SELECT a.id FROM eligible a
+ LEFT JOIN team st ON a.space_kind='team' AND st.org_id=?1 AND st.team_id=a.space_ref
+ LEFT JOIN team_member sm ON sm.org_id=st.org_id AND sm.team_id=st.team_id AND sm.user_id=?2
+ WHERE st.deleted_at IS NULL AND (?4 OR sm.library_role IS NULL OR sm.library_role IN ('editor','librarian'))
+ AND (a.space_kind='workspace' OR (a.space_kind='app' AND ?4)
+ OR (a.space_kind='private' AND (a.space_ref=?2 OR (?4 AND a.space_ref IN (SELECT user_id FROM departed WHERE org_id=?1))))
+ OR (a.space_kind='team' AND st.team_id IS NOT NULL AND (?4 OR sm.library_role IN ('editor','librarian')))
+ OR a.id IN (SELECT id FROM editors) OR a.parent IN (SELECT id FROM editors))`;
+
+function shareFilter(filters: FilesFilters, bind: (v: string) => string) {
+  const { recipient, sharedBy, via = recipient ? "direct" : "either" } = filters;
+  for (const actor of [recipient, sharedBy]) {
+    if (actor !== undefined && !/^usr_[a-zA-Z0-9]{1,64}$/.test(actor)) throw new DriveError("invalid", "Invalid member");
+  }
+  if (!["direct", "folder", "either"].includes(via)) throw new DriveError("invalid", "Invalid sharing path");
+  // Apply both identities to the same row. Two unrelated shares on an
+  // item must never produce a false attribution.
+  const audience = recipient
+    ? `s.org_id=?1 AND s.grantee_kind='person' AND s.grantee_id=${bind(recipient)}
+       AND (s.expires_at IS NULL OR s.expires_at>?3)
+       AND NOT EXISTS (SELECT 1 FROM departed d WHERE d.org_id=?1 AND d.user_id=s.grantee_id)
+       AND (s.grantee_id=?2 OR s.target_id IN (${sourceEditor}))`
+    : currentGrant;
+  const grants = `SELECT s.target_id FROM share s WHERE ${audience}${sharedBy ? " AND s.created_by_type='user' AND s.created_by=" + bind(sharedBy) : ""}`;
+  if (via === "direct") return `n.id IN (${grants})`;
+  const inherited = `n.parent IN (WITH RECURSIVE roots(id) AS (
+    ${grants}
+    UNION SELECT f.id FROM folder f JOIN roots r ON f.parent_id=r.id WHERE f.org_id=?1 AND f.trashed_at IS NULL
+  ) SELECT id FROM roots)`;
+  return via === "folder" ? inherited : `n.id IN (${grants}) OR ${inherited}`;
+}
 
 // The only patterns that enter SQL are constants from this table. Filter
 // values, including extensions chosen by the user, always use bindings.
@@ -63,12 +104,7 @@ export function searchConditions(filters: FilesFilters, bindings: (string | numb
   else if (filters.in === "private") clauses.push("n.space_kind='private' AND n.space_ref=?2");
   else if (filters.in) clauses.push("n.space_kind=" + bind(filters.in === "apps" ? "app" : filters.in));
   if (filters.creator) clauses.push("n.created_by_type='user' AND n.created_by=" + bind(filters.creator));
-  if (filters.recipient)
-    clauses.push(
-      "n.id IN (SELECT target_id FROM share WHERE org_id=?1 AND grantee_kind='person' AND (expires_at IS NULL OR expires_at>?3) AND grantee_id=" +
-        bind(filters.recipient) +
-        ") AND (n.created_by=?2 OR ?4)",
-    );
+  if (filters.recipient || filters.sharedBy || filters.via) clauses.push(shareFilter(filters, bind));
   if (filters.product)
     clauses.push(filters.product === "drive" ? "n.space_kind<>'app'" : "n.space_kind='app' AND n.space_ref=" + bind(filters.product));
   if (filters.modifiedSince != null) clauses.push("n.modified >= " + bind(filters.modifiedSince));
@@ -84,7 +120,8 @@ export function searchConditions(filters: FilesFilters, bindings: (string | numb
   for (const term of filters.exclude?.slice(0, 8) ?? []) {
     const q = ftsQuery(term);
     clauses.push("instr(lower(n.name),lower(" + bind(term) + "))=0");
-    if (q && !filters.nameOnly) clauses.push("n.id NOT IN (SELECT file_id FROM file_text WHERE org_id=?1 AND file_text MATCH " + bind(q) + ")");
+    if (q && !filters.nameOnly)
+      clauses.push("n.id NOT IN (SELECT file_id FROM file_text WHERE org_id=?1 AND file_text MATCH " + bind(q) + ")");
   }
   const type = filters.type;
   if (type === "folder") clauses.push("n.bytes IS NULL");

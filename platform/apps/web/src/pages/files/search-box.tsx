@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { parseSearch, searchText, types } from "../../lib/files-search";
-import { AdvancedSearch, useMembers } from "./find";
+import { AdvancedSearch, memberNames, useMembers } from "./find";
 import { SymbolIcon } from "./symbol";
 import "./search-box.css";
 
@@ -9,7 +9,9 @@ export function visibleQuery(value: string) {
   const display = value
     .replace(/"[^"]*"|\S+/g, (word) => {
       if (
-        /^(?:within:fld_[A-Za-z0-9]{16,40}|(?:from|to):usr_[A-Za-z0-9]{1,64}|label:lbl_[a-zA-Z0-9]{16,40}|option:\S+)$/i.test(word) &&
+        /^(?:within:fld_[A-Za-z0-9]{16,40}|(?:from|to|sharedby):usr_[A-Za-z0-9]{1,64}|via:(?:direct|folder|either)|label:lbl_[a-zA-Z0-9]{16,40}|option:\S+)$/i.test(
+          word,
+        ) &&
         (!word.startsWith("option:") || hidden.some((w) => w.startsWith("label:")))
       ) {
         hidden.push(word);
@@ -24,7 +26,7 @@ export function visibleQuery(value: string) {
 type Hint = { name: string; kind: "person" | "type"; action: string; next: string };
 export function searchHints(input: string, hidden: string[], members: { id: string; name: string | null; email: string }[]) {
   const options: Hint[] = [];
-  const match = /(?:^|\s)(from:|to:|@|type:)?([^\s:"]*)$/i.exec(input);
+  const match = /(?:^|\s)(from:|to:|sharedby:|@|type:)?([^\s:"]*)$/i.exec(input);
   if (!match || input.split('"').length % 2 === 0) return options;
   const prefix = match[1]?.toLowerCase(),
     needle = match[2]!.toLowerCase();
@@ -39,18 +41,23 @@ export function searchHints(input: string, hidden: string[], members: { id: stri
     }
   }
   if (prefix !== "type:") {
+    const names = memberNames(members);
     for (const m of members) {
       if (!/^usr_[a-zA-Z0-9]{1,64}$/.test(m.id)) continue;
-      const name = m.name || m.email;
+      const name = names[m.id]!;
       if (![...name.split(/\s+/), m.email].some((w) => w?.toLowerCase().startsWith(needle))) continue;
-      if (prefix !== "to:")
+      if (!prefix || prefix === "@" || prefix === "from:")
         options.push({ kind: "person", name, action: "Added by", next: searchText(query, { ...filters, by: undefined, creator: m.id }) });
-      if (prefix !== "from:")
+      if (!prefix || prefix === "@" || prefix === "to:")
         options.push({ kind: "person", name, action: "Shared with", next: searchText(query, { ...filters, recipient: m.id }) });
+      if (!prefix || prefix === "@" || prefix === "sharedby:")
+        options.push({ kind: "person", name, action: "Shared by", next: searchText(query, { ...filters, sharedBy: m.id }) });
       if (options.length >= 8) break;
     }
   }
-  return options.filter((o) => o.next.length <= 200 && o.next !== input.trim()).slice(0, 8);
+  const current = parseSearch([input, ...hidden].join(" "), true);
+  const canonical = searchText(current.query, current.filters ?? {});
+  return options.filter((o) => o.next.length <= 200 && o.next !== canonical).slice(0, 8);
 }
 
 export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
@@ -87,7 +94,15 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
   }, [text, value, composing]);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || e.isComposing || document.querySelector("dialog[open]"))
+      if (
+        e.key !== "/" ||
+        e.ctrlKey ||
+        e.metaKey ||
+        e.altKey ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        document.querySelector("dialog[open]")
+      )
         return;
       if ((e.target as Element)?.closest?.("input:not([type=checkbox],[type=button],[type=radio]),textarea,[contenteditable=true]")) return;
       e.preventDefault();
@@ -114,7 +129,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
         <input
           type="search"
           aria-label="Search in Files"
-          placeholder="Search in Files"
+          placeholder={hidden.some((w) => w.startsWith("within:")) ? "Search this folder and subfolders" : "Search in Files"}
           value={text}
           ref={input}
           aria-controls={hints.length ? uid : undefined}

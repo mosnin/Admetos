@@ -114,6 +114,61 @@ describe("Files library", () => {
     expect(await search({ type: "sheet", in: "shared", starred: true })).toEqual([]);
   });
 
+  it("separates the author from the sharer, joins one active grant, and distinguishes inherited shares before paging", async () => {
+    const { drive, service, clock } = world();
+    const folder = await createFolder(drive, person(ADA), { space: mine, parentId: null, name: "Creative" });
+    const nested = await createFolder(drive, person(ADA), { parentId: folder.id, name: "Details" });
+    const file = await writeFile(drive, person(ADA), { folderId: nested.id, name: "Plan", bytes: text("review") });
+    const carol = { ...bob, userId: CAROL };
+    const find = async (filters: FilesFilters, user = carol) => {
+      const result = value(await service.library(user, { view: "search", filters, browse: { sort: "name", ascending: true } }));
+      expect(result.total).toBe(result.order?.length ?? 0);
+      return result.order;
+    };
+    const b = await share(drive, person(ADA), folder.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    const c = await share(drive, person(BOB), folder.id, {
+      grantee: { kind: "person", userId: CAROL },
+      role: "viewer",
+      expiresAt: new Date(clock.t + 60000).toISOString(),
+    });
+    const direct = await share(drive, person(ADA), file.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
+    expect(await find({ sharedBy: BOB, creator: ADA })).toEqual([folder.id, nested.id, file.id]);
+    expect(await find({ sharedBy: BOB, creator: BOB })).toEqual([]);
+    expect(await find({ sharedBy: BOB, via: "folder" })).toEqual([nested.id, file.id]);
+    expect(await find({ sharedBy: ADA, via: "direct" })).toEqual([file.id]);
+    expect(await find({ recipient: CAROL })).toEqual([folder.id, file.id]);
+    expect(await find({ recipient: CAROL, via: "either" }, ada)).toEqual([folder.id, nested.id, file.id]);
+    expect(await find({ recipient: CAROL, sharedBy: BOB, via: "folder" }, bob)).toEqual([nested.id, file.id]);
+    expect(await find({ recipient: CAROL, sharedBy: ADA, via: "folder" }, ada)).toEqual([]);
+    expect(await find({ via: "either" })).toEqual([folder.id, nested.id, file.id]);
+    // Carol can open all three, but a viewer cannot probe other recipients.
+    expect(await find({ recipient: BOB, via: "either" })).toEqual([]);
+    clock.t += 60000;
+    expect(await find({ sharedBy: BOB })).toEqual([]);
+    expect(await find({ recipient: CAROL, via: "folder" }, ada)).toEqual([]);
+    expect(await find({ recipient: CAROL, via: "either" }, ada)).toEqual([file.id]);
+    await unshare(drive, person(ADA), direct.shareId);
+    expect(await find({ recipient: CAROL, via: "either" }, ada)).toEqual([]);
+    await unshare(drive, person(ADA), b.shareId);
+    expect(await find({ sharedBy: ADA }, bob)).toEqual([]);
+    expect(c.shareId).toBeTruthy();
+  });
+
+  it("does not expose a private parent's audience to an editor of only the child", async () => {
+    const { drive, service } = world();
+    const directory = await createFolder(drive, person(ADA), { space: mine, parentId: null, name: "Confidential" });
+    const file = await writeFile(drive, person(ADA), { folderId: directory.id, name: "Plan", bytes: text("text") });
+    await share(drive, person(ADA), file.id, { grantee: { kind: "person", userId: BOB }, role: "editor" });
+    await share(drive, person(ADA), directory.id, { grantee: { kind: "person", userId: CAROL }, role: "viewer" });
+    const query = {
+      view: "search",
+      filters: { recipient: CAROL, via: "folder", sharedBy: ADA },
+      browse: { sort: "name", ascending: true },
+    } as const;
+    expect(value(await service.library(bob, query))).toMatchObject({ total: 0, order: [] });
+    expect(value(await service.library(ada, query))).toMatchObject({ total: 1, order: [file.id] });
+  });
+
   it("resolves shared folders, searches content and names, and removes revoked access from every view", async () => {
     const { drive, service } = world();
     const folder = await createFolder(drive, person(ADA), { name: "Planning", parentId: null, space: mine });
@@ -197,7 +252,10 @@ describe("Files library", () => {
     expect(await service.setQuota(ada, 4)).toMatchObject({ ok: false, code: "conflict" });
     value(await service.setQuota(ada, 10));
     expect((await service.usage(ada)).quota).toBe(10);
-    expect(await service.setQuota({ ...ada, personal: true, orgId: OTHER_ORG }, 11 * 1024 ** 3)).toMatchObject({ ok: false, code: "invalid" });
+    expect(await service.setQuota({ ...ada, personal: true, orgId: OTHER_ORG }, 11 * 1024 ** 3)).toMatchObject({
+      ok: false,
+      code: "invalid",
+    });
   });
 
   it("renames and moves a folder without loops, crossed spaces, or broken breadcrumbs", async () => {
@@ -352,7 +410,12 @@ describe("effective permissions", () => {
       without: { [grant.shareId]: "commenter" },
     });
     value(
-      await service.command(ada, { op: "updateShare", id: grant.shareId, role: "viewer", expiresAt: new Date(clock.t + 100).toISOString() }),
+      await service.command(ada, {
+        op: "updateShare",
+        id: grant.shareId,
+        role: "viewer",
+        expiresAt: new Date(clock.t + 100).toISOString(),
+      }),
     );
     expect(value(await service.command(bob, { op: "access", id: file.id }))).toMatchObject({ role: "commenter" });
     expect(value(await service.get(bob, file.id)).writable).toBe(false);

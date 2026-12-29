@@ -476,7 +476,12 @@ export interface FilesFilters {
   starred?: boolean;
   nameOnly?: boolean;
   creator?: string;
+  /** Active grants made by a specific member. Without a recipient the
+   * viewer is the audience, including team and workspace shares. */
+  sharedBy?: string;
+  /** A named person grant. Existing to: queries are direct by default. */
   recipient?: string;
+  via?: "direct" | "folder" | "either";
   product?: string;
   /** Folder and all descendants, subject to the same grants as a direct open. */
   within?: string;

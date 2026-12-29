@@ -1,5 +1,11 @@
 import type { FilesFilters } from "@admetos/contracts";
 
+export const sharingPaths = {
+  direct: "Shared directly",
+  folder: "Through a folder",
+  either: "Direct or through a folder",
+} satisfies Record<NonNullable<FilesFilters["via"]>, string>;
+
 export const taskLabels = {
   open: "Assigned to me",
   sent: "Assigned by me",
@@ -55,8 +61,12 @@ export function parseSearch(input: string, keepQuotes = false): { query: string;
     }
     if (!value || rest.length) return word;
     const original = word.slice(word.indexOf(":") + 1);
-    if ((op === "from" || op === "to") && /^usr_[A-Za-z0-9]{1,64}$/.test(original)) {
-      filters[op === "from" ? "creator" : "recipient"] = original;
+    if ((op === "from" || op === "to" || op === "sharedby") && /^usr_[A-Za-z0-9]{1,64}$/.test(original)) {
+      filters[op === "from" ? "creator" : op === "sharedby" ? "sharedBy" : "recipient"] = original;
+      return "";
+    }
+    if (op === "via" && Object.hasOwn(sharingPaths, value)) {
+      filters.via = value as FilesFilters["via"];
       return "";
     }
     if (op === "within" && /^fld_[A-Za-z0-9]{16,40}$/.test(original)) {
@@ -121,6 +131,8 @@ export function searchText(query: string, filters: FilesFilters) {
   if (filters.maximumBytes) tokens.push("max:" + filters.maximumBytes / 1048576 + "MiB");
   if (filters.creator) tokens.push("from:" + filters.creator);
   if (filters.recipient) tokens.push("to:" + filters.recipient);
+  if (filters.sharedBy) tokens.push("sharedby:" + filters.sharedBy);
+  if (filters.via) tokens.push("via:" + filters.via);
   if (filters.within) tokens.push("within:" + filters.within);
   if (filters.exclude) tokens.push(...filters.exclude.map((word) => "-" + word));
   if (filters.nameOnly) tokens.push("match:name");

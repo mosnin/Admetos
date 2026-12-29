@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { FilesFilters } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
-import { creators, locations, parseSearch, searchText, taskLabels, types, validDay } from "../../lib/files-search";
+import { creators, locations, parseSearch, searchText, sharingPaths, taskLabels, types, validDay } from "../../lib/files-search";
 import { useResource } from "../../lib/data";
 import { useOrganizer } from "./organization";
 import { useShell } from "../../shell";
@@ -15,6 +15,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const { viewer } = useShell();
   const personal = viewer?.workspace.personal;
   const people = useMembers();
+  const names = memberNames(people);
   const { assignments, profile } = useOrganizer();
   const initial = parseSearch(value, true);
   const [words, setWords] = useState(initial.query);
@@ -23,7 +24,12 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   const [max, setMax] = useState(filters.maximumBytes ? String(filters.maximumBytes / 1048576) : "");
   const [except, setExcept] = useState(filters.exclude?.join(" ") ?? "");
   const excluded = except.trim().split(/\s+/).filter(Boolean);
-  const next = searchText(words, { ...filters, minimumBytes: Number(min) * 1048576, maximumBytes: Number(max) * 1048576, exclude: excluded });
+  const next = searchText(words, {
+    ...filters,
+    minimumBytes: Number(min) * 1048576,
+    maximumBytes: Number(max) * 1048576,
+    exclude: excluded,
+  });
   const error =
     next.length > 200
       ? "Use a shorter search. The limit is 200 characters."
@@ -41,9 +47,10 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
                   ? "Choose an end date on or after the start date."
                   : "";
   const choice = (
-    key: "type" | "in" | "by" | "creator" | "recipient" | "tasks" | "label" | "value",
+    key: "type" | "in" | "by" | "creator" | "recipient" | "sharedBy" | "via" | "tasks" | "label" | "value",
     label: string,
     options: Record<string, string>,
+    blank = "Any",
   ) => (
     <label>
       {label}
@@ -53,12 +60,18 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         onChange={(e) =>
           set({
             ...filters,
-            ...(key === "creator" ? { by: undefined } : key === "by" ? { creator: undefined } : key === "label" ? { value: undefined } : {}),
+            ...(key === "creator"
+              ? { by: undefined }
+              : key === "by"
+                ? { creator: undefined }
+                : key === "label"
+                  ? { value: undefined }
+                  : {}),
             [key]: e.target.value || undefined,
           })
         }
       >
-        <option value="">Any</option>
+        <option value="">{blank}</option>
         {Object.entries(options).map(([value, title]) => (
           <option key={value} value={value}>
             {title}
@@ -126,15 +139,47 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         {choice("in", "Location", personal ? { workspace: "My files", apps: "Apps", shared: "Shared with me" } : locations)}
         {choice("by", "Added by", personal ? { me: "Me", agent: "Agents", app: "Apps", link: "Upload links" } : creators)}
-        {people.length > 0 && choice("creator", "Specific creator", Object.fromEntries(people.map((m) => [m.id, m.name || m.email])))}
-        {people.length > 0 && choice("recipient", "Shared directly with", Object.fromEntries(people.map((m) => [m.id, m.name || m.email])))}
+        {people.length > 0 && choice("creator", "Specific creator", names)}
+        {people.length > 0 && (
+          <details
+            className="files-wide files-search-sharing"
+            open={!!(initial.filters?.sharedBy || initial.filters?.recipient || initial.filters?.via)}
+          >
+            <summary>Sharing</summary>
+            <div>
+              {choice("sharedBy", "Shared by", names)}
+              {choice("recipient", "Shared with", names, "Me, including my teams")}
+              {choice(
+                "via",
+                "Sharing path",
+                sharingPaths,
+                filters.recipient ? "Default · direct" : filters.sharedBy ? "Default · either" : "Any file",
+              )}
+              <p>
+                {filters.recipient
+                  ? "Find active shares with this person by name. You must be able to edit the shared file or folder to look up another recipient."
+                  : "Choose a sender or path to find active shares with you, your teams or your workspace."}
+              </p>
+            </div>
+          </details>
+        )}
         <label>
           Modified from
-          <input type="date" className={inputCls} value={filters.after ?? ""} onChange={(e) => set({ ...filters, after: e.target.value })} />
+          <input
+            type="date"
+            className={inputCls}
+            value={filters.after ?? ""}
+            onChange={(e) => set({ ...filters, after: e.target.value })}
+          />
         </label>
         <label>
           Through
-          <input type="date" className={inputCls} value={filters.before ?? ""} onChange={(e) => set({ ...filters, before: e.target.value })} />
+          <input
+            type="date"
+            className={inputCls}
+            value={filters.before ?? ""}
+            onChange={(e) => set({ ...filters, before: e.target.value })}
+          />
         </label>
         <label>
           Minimum size (MiB)
@@ -173,8 +218,8 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
           </label>
         </div>
         <p className="files-wide text-muted-foreground">
-          Search all files you can access in this workspace. Dates use UTC. Use quotation marks for an exact phrase, or enter a folder followed
-          by / and the file name.
+          {filters.within ? "Search this folder and its subfolders." : "Search all files you can access in this workspace."} Dates use UTC.
+          Use quotation marks for an exact phrase, or enter a folder followed by / and the file name.
         </p>
         {error && (
           <p className="files-wide text-destructive" role="alert">
@@ -193,6 +238,17 @@ export function useMembers() {
   return r.data?.members.filter((m) => m.id.startsWith("usr_")) ?? [];
 }
 
+export function memberNames(people: { id: string; name: string | null; email: string }[]) {
+  const seen = new Set<string>(),
+    duplicate = new Set<string>();
+  for (const { name } of people) {
+    if (!name) continue;
+    if (seen.has(name)) duplicate.add(name);
+    seen.add(name);
+  }
+  return Object.fromEntries(people.map(({ id, name, email }) => [id, !name ? email : duplicate.has(name) ? name + " · " + email : name]));
+}
+
 export function QueryChips({ value, apply }: { value: string; apply: (q: string) => void }) {
   const people = useMembers();
   const { query, filters: f = {} } = parseSearch(value, true);
@@ -200,15 +256,18 @@ export function QueryChips({ value, apply }: { value: string; apply: (q: string)
     f.within ? ((await c.drive({ folder: f.within })).folder?.name ?? "") : "",
   );
   const { profile } = useOrganizer();
-  const person = (id: string) => people.find((m) => m.id === id)?.name ?? "Member";
+  const names = memberNames(people);
+  const person = (id: string) => names[id] ?? "Member";
   const labels: Partial<Record<keyof FilesFilters, string>> = {
     type: f.type && types[f.type],
     tasks: f.tasks && taskLabels[f.tasks],
     in: f.in && locations[f.in],
     by: f.by && "By " + creators[f.by],
-    within: f.within && "In " + (folder.data || "this folder"),
+    within: f.within && "In " + (folder.data || "this folder") + " and subfolders",
     creator: f.creator && "By " + person(f.creator),
-    recipient: f.recipient && "Shared with " + person(f.recipient),
+    recipient: f.recipient && (f.via ? "Shared with " : "Shared directly with ") + person(f.recipient),
+    sharedBy: f.sharedBy && (f.recipient ? "Shared by " : "Shared with me by ") + person(f.sharedBy),
+    via: f.via && sharingPaths[f.via],
     starred: f.starred ? "Starred" : "",
     nameOnly: f.nameOnly ? "Names only" : "",
     minimumBytes: f.minimumBytes ? "At least " + f.minimumBytes / 1048576 + " MiB" : "",
@@ -240,6 +299,11 @@ export function QueryChips({ value, apply }: { value: string; apply: (q: string)
           Without {word} <span aria-hidden>×</span>
         </button>
       ))}
+      {f.within && (
+        <button className="files-link" onClick={() => apply(searchText(query, { ...f, within: undefined }))}>
+          Search whole workspace
+        </button>
+      )}
       <button className="files-link" onClick={() => apply(query)}>
         Clear filters
       </button>

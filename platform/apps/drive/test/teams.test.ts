@@ -69,6 +69,8 @@ describe("named team grants",()=>{
     await expect(share(drive,ada,f.id,{grantee:{kind:"team",teamId:NEVER},role:"editor"})).rejects.toThrow(/active team/);
     await expect(share(drive,agent(),f.id,{grantee:grant,role:"viewer"})).rejects.toThrow();
     const {shareId}=await share(drive,ada,folder.id,{grantee:grant,role:"commenter"});
+    const received = async () => (await library(drive, bob, {view:"search", filters:{sharedBy:ADA,via:"folder"}})).order;
+    expect(await received()).toEqual([f.id]);
     expect((await library(drive,bob,{view:"shared"})).folders.map(x=>x.id)).toEqual([folder.id]);
     expect((await library(drive,bob,{view:"search",query:"private-notes"})).files.map(x=>x.id)).toEqual([f.id]);
     expect((await accessReport(drive,bob,f.id)).sources).toEqual([{via:"teamFolder",role:"commenter"}]);
@@ -80,6 +82,7 @@ describe("named team grants",()=>{
     expect((await sharedWith(drive,bob)).map(x=>x.id)).toEqual([f.id]);
     await applyAccountsEvent(drive,footing(BOB,[],2));
     await applyAccountsEvent(drive,footing(BOB,[TEAM],1));
+    expect(await received()).toEqual([]);
     await expect(getFile(drive,bob,f.id)).rejects.toThrow();
     expect((await library(drive,bob,{view:"shared"})).folders).toEqual([]);
     expect((await library(drive,bob,{view:"search",query:"private"})).files).toEqual([]);
