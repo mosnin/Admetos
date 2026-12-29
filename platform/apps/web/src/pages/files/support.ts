@@ -82,6 +82,13 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Edit simple PPTX text or a copy. Files presentations support editable layers, pictures and speaker notes.",
       "Original · PPTX · Text" + pdf,
     ),
+    epub: legend(
+      "EPUB books",
+      "EPUB",
+      "Text in chapter order · 24 MiB, 500 sections, 12 MiB expanded text and metadata. No images or protected editions.",
+      "Name and description · Find across readable chapters",
+      "Read only. Change text size, select a chapter or return to your last chapter.",
+    ),
     iwork: legend(
       "Apple documents",
       "PAGES, NUMBERS, KEY",
@@ -198,6 +205,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
     : "Download to open. The PDF preview limit is " + displayBytes(pdfViewLimit) + ".";
   if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
+  if (reader === "epub") return "Read chapter text without images or external links. Protected books require an authorized reader.";
   if (reader === "iwork") return "Opens the saved PDF or image preview if included. Use the original for the full document.";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
   if (usage.renderer && file.size <= 24 * MiB && reader === "image" && /^(heic|heif|avif|tiff?)$/.test(extension(file.name)))

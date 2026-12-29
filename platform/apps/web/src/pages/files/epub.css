@@ -1,0 +1,59 @@
+.files-epub-controls > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.files-epub-controls select {
+  color: hsl(var(--foreground));
+  background: var(--file-paper);
+  max-width: 290px;
+  min-width: 68px;
+  width: 100%;
+  padding: 6px;
+  text-overflow: ellipsis;
+  border: var(--file-hair);
+  border-radius: 9px;
+}
+.files-epub-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding-bottom: 18px;
+  margin-bottom: 24px;
+  border-bottom: var(--file-hair);
+}
+.files-epub-meta > div {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.files-epub-meta > div:last-child {
+  text-align: end;
+  margin-inline-start: auto;
+}
+.files-epub-meta span,
+.files-epub-skipped {
+  line-height: 1.5;
+  color: var(--file-muted);
+  font-size: 13px;
+}
+.files-epub-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: Georgia, "Times New Roman", serif;
+  line-height: 1.65;
+}
+.files-epub-text mark {
+  color: #1f231f;
+  background: #ffdb74;
+  padding-block: 0.08em;
+}
+.files-paper .files-epub-text h2 {
+  margin: 0 0 0.85em;
+  font-size: 1.45em;
+  line-height: 1.2;
+  text-wrap: balance;
+}

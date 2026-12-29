@@ -25,6 +25,7 @@ import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
 import { FileMatchLocation, FileReview, useFileReview } from "../../lib/file-review";
 
+const Epub = lazy(() => import("./epub"));
 const IworkView = lazy(() => import("./iwork-view"));
 const Message = lazy(() => import("./message"));
 const DeckReader = lazy(() => import("./slides/stage"));
@@ -145,6 +146,7 @@ type Opened =
   | { kind: "pdf"; bytes: ArrayBuffer }
   | { kind: "text" | "code" | "markdown"; text: string }
   | { kind: "table"; text: string; table: ReturnType<typeof readDelimited> }
+  | { kind: "epub"; source: import("./epub-data").BookResult }
   | { kind: "iwork"; preview: import("./iwork").SavedPreview | null }
   | { kind: "office"; doc: OfficeDocument }
   | { kind: "protected"; bytes: ArrayBuffer }
@@ -162,6 +164,7 @@ async function decodeDocument(
   mediaType?: string,
   offline?: import("../../lib/offline-files").OfflineFiles,
 ): Promise<Opened> {
+  if (reader === "epub") return { kind: "epub", source: await (await import("./epub-reader")).readBook(bytes,signal,offline) };
   if (reader === "iwork") return { kind: "iwork", preview: await (await import("./iwork")).readIwork(bytes, signal) };
   if (reader === "message") {
     const { readMessage, attachmentArchive } = await import("./message-reader");
@@ -382,7 +385,14 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
-  useUnsupported(item, reader === "download" || (opened?.kind === "iwork" && !opened.preview) || (!!max && size > max && !paged && !pdfPages) || (opened?.kind === "error" && opened.message === unable));
+  useUnsupported(
+    item,
+    reader === "download" ||
+      (opened?.kind === "epub" && "problem" in opened.source) ||
+      (opened?.kind === "iwork" && !opened.preview) ||
+      (!!max && size > max && !paged && !pdfPages) ||
+      (opened?.kind === "error" && opened.message === unable),
+  );
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
   useEffect(() => {
     if (!max || paged || size > max) return;
@@ -501,6 +511,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         item={personal ? item : undefined}
       />
     );
+  if (opened.kind === "epub") return <Epub source={opened.source} item={personal && !folderToken && !local ? item : undefined} />;
   if (opened.kind === "iwork")
     return opened.preview ? (
       <IworkView preview={opened.preview} name={item.name} slides={ext === "key"} offline={local?.manager} />
@@ -769,6 +780,7 @@ function ArchiveContent({
       </div>
     );
   }
+  if (opened.kind === "epub") return <Epub source={opened.source} />;
   if (opened.kind === "iwork" && opened.preview)
     return <IworkView preview={opened.preview} name={name} slides={ext === "key"} offline={offline} />;
   if (opened.kind === "message") return <Message message={opened.message} />;

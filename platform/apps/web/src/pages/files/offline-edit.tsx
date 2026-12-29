@@ -34,6 +34,9 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
       await workbook();
       await (await import("./workbook/engine")).warmWorkbook(manager);
     }
+  } else if (reader === "epub") {
+    await import("./epub");
+    await (await import("./epub-reader")).warmBook(manager);
   } else if (reader === "iwork") {
     await Promise.all([import("./iwork"), import("./iwork-view")]);
     await (await import("./pdf")).warmPdf(manager);

@@ -83,6 +83,8 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 `e2e/files/integrity.mjs` uses a two-part file and a new, small revision. It compares against Node’s independent whole-file SHA-256, checks for unexpected uploads, changes one byte in a response, cancels a read, revokes access between a real read and verification, and exercises version history on a phone. `apps/web/test/storage-digest.test.ts` checks the empty, exact-part and partial-part cases against Web Crypto.
 
+`e2e/files/epub.mjs` opens an original test publication with chapters stored out of order, remote references and Unicode text. It checks chapter order, keyboard navigation, text size, search across chapters and inside headings, version-specific reading position, privacy, a protected package, ZIP, phone displays and offline reading in Chromium.
+
 `e2e/files/iwork.mjs` checks synthetic Pages, Numbers and Keynote packages. It verifies a two-page PDF, saved JPEG, spreadsheet search, mobile zoom, nested archive, offline page reading and withdrawal of access during a range read. It rejects disguised SVG content. This exercises embedded previews independently of Apple’s native applications.
 
 `e2e/files/messages.mjs` opens a saved email with remote markup and an unsafe attachment path. It checks the rendered text, local Find, four accessibility states, attachment bytes, private extraction, nested message reading, offline preparation, a revoked grant and the absence of requests to the tracking origin.

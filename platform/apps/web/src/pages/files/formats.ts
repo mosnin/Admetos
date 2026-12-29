@@ -15,7 +15,7 @@ export const names = {
   other: "Other files",
 };
 export type Kind = keyof typeof names;
-export type Reader = "text" | "markdown" | "code" | "table" | "office" | "pdf" | "audio" | "video" | "image" | "zip" | "message" | "iwork" | "download";
+export type Reader = "text" | "markdown" | "code" | "table" | "office" | "pdf" | "audio" | "video" | "image" | "zip" | "message" | "iwork" | "epub" | "download";
 export type Format = { kind: Kind; reader: Reader; label: string };
 export const MiB = 1024 ** 2;
 export const designType = "image/vnd.adobe.photoshop";
@@ -30,6 +30,7 @@ export const limits: Partial<Record<Reader, number>> = {
   office: 24 * MiB,
   message: 16 * MiB,
   iwork: 5 * 1024 * MiB,
+  epub: 24 * MiB,
   pdf: 48 * MiB,
   zip: 5 * 1024 * MiB,
 };
@@ -68,11 +69,12 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   if (/^(xlsx|xlsm|xltx|ods)$/.test(ext)) return typed("sheet", "office", "Sheet");
   if (/^(docx|docm|dotx|odt)$/.test(ext)) return typed("document", "office", "Doc");
   if (/^(pptx|pptm|odp)$/.test(ext)) return typed("slides", "office", "Slides");
+  if (ext === "epub" || mime === "application/epub+zip") return typed("document", "epub", "EPUB");
   if (ext === "pages") return typed("document", "iwork", "Pages");
   if (ext === "numbers") return typed("sheet", "iwork", "Numbers");
   if (ext === "key") return typed("slides", "iwork", "Keynote");
   if (ext === "xls") return typed("sheet", "download", "Sheet");
-  if (/^(doc|rtf|epub)$/.test(ext)) return typed("document", "download", "Doc");
+  if (/^(doc|rtf)$/.test(ext)) return typed("document", "download", "Doc");
   if (ext === "ppt") return typed("slides", "download", "Slides");
   if (streamType(file.name)) return typed("zip", "zip", "Archive");
   if (mime === "application/zip" || ext === "zip") return typed("zip", "zip", "ZIP");

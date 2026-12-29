@@ -268,7 +268,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
               <video controls playsInline aria-label={item.name} src={source.media} />
             ) : reader !== "table" && source.text !== undefined ? (
               <pre className="files-offline-source">{source.text || "Empty file"}</pre>
-            ) : ["zip", "pdf", "office", "table", "message", "iwork"].includes(reader) ? (
+            ) : ["zip", "pdf", "office", "table", "message", "iwork", "epub"].includes(reader) ? (
               <Preview
                 item={{ ...item, sizeBytes: source.data.byteLength }}
                 local={{ data: source.data, manager }}
