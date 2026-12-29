@@ -97,7 +97,23 @@ export async function handleSources(d: Drive, p: Person, a: SourceCommand): Prom
     case "sourceAccess": {
       const active = await currentActor(d, p);
       if (active?.kind !== "person") return { allowed: [] };
-      return { allowed: (await authorizedFiles(d, active, a)).map((f) => f.id) };
+      const refs = await authorizedFiles(d, active, a);
+      const ids = refs.map((f) => f.id);
+      const captions = a.files.filter((r) => r.tracks && ids.includes(r.id));
+      if (!captions.length) return { allowed: ids };
+      // No source text crosses the wire. A track can change independently
+      // of the object version, even while a comparison is open.
+      const { results: stale } = await d.db
+        .prepare(
+          `SELECT r.value->>'id' id FROM json_each(?) r
+       WHERE EXISTS(SELECT 1 FROM json_each(r.value,'$.tracks') c
+        WHERE NOT EXISTS(SELECT 1 FROM files_track t WHERE t.org_id=? AND t.file_id=r.value->>'id'
+        AND t.version_id=r.value->>'version' AND t.language=c.value->>'language'
+        AND t.revision=c.value->>'revision' AND t.stamp=c.value->>'stamp'))`,
+        )
+        .bind(JSON.stringify(captions), active.orgId)
+        .all<{ id: string }>();
+      return { allowed: ids.filter((id) => !stale.some((s) => s.id === id)) };
     }
     case "evidence":
       return evidence(d, p, a);
@@ -106,9 +122,16 @@ export async function handleSources(d: Drive, p: Person, a: SourceCommand): Prom
 
 type Passage = SourcePassage;
 const maxRead = 128 * 1024;
-function* cues(rows: { language: string; revision: number; start: number; end: number; body: string }[]) {
+type CueRow = { language: string; revision: number; stamp: string; start: number; end: number; body: string };
+function* cues(rows: CueRow[]) {
   for (const row of rows)
-    yield* split(row.body, { timeMs: row.start, endMs: row.end, language: row.language, trackRevision: row.revision });
+    yield* split(row.body, {
+      timeMs: row.start,
+      endMs: row.end,
+      language: row.language,
+      trackRevision: row.revision,
+      trackStamp: row.stamp,
+    });
 }
 type Evidence = Extract<SourceCommand, { op: "evidence" }>;
 async function authorizedFiles(d: Drive, p: Person, a: Extract<SourceCommand, { op: "evidence" | "sourceAccess" }>) {
@@ -145,11 +168,12 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
   if (!authorized.length) return { sources: [], excluded: all.length, characters: 0 };
   const { results } = await d.db
     .prepare(
-      `SELECT file_id,id,media_type,object_key,bytes FROM file_version
-   WHERE org_id=? AND scan='clean' AND id IN (SELECT json_extract(value,'$.version') FROM json_each(?))`,
+      `SELECT v.file_id,v.id,v.media_type,v.object_key,v.bytes,m.clipped FROM file_version v
+   LEFT JOIN files_text_map m ON m.object_key=v.object_key
+   WHERE v.org_id=? AND v.scan='clean' AND v.id IN (SELECT json_extract(value,'$.version') FROM json_each(?))`,
     )
     .bind(p.orgId, JSON.stringify(authorized))
-    .all<{ file_id: string; id: string; media_type: string; object_key: string; bytes: number }>();
+    .all<{ file_id: string; id: string; media_type: string; object_key: string; bytes: number; clipped: number | null }>();
   const budgets = textBudget(results.filter((v) => isText(v.media_type)));
   const readings = new Map<
     string,
@@ -179,7 +203,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     if (data?.text.trim()) {
       kind = plain ? "text" : "extracted";
       characters = data.text.length;
-      partial = data.truncated || (!plain && characters >= PREVIEW_TEXT_CHARS);
+      partial = data.truncated || (!plain && (v.clipped === null ? characters >= PREVIEW_TEXT_CHARS : !!v.clipped));
       passages = bestPassages(lines(data.text), a.question, a.mode === "highlights", a.topic);
       if (!plain && passages.length && (v.media_type === "application/pdf" || v.media_type === "application/zip")) {
         const parts = data.text.split("\n");
@@ -199,11 +223,11 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     } else if (/^(audio|video)\//.test(v.media_type)) {
       const { results: subtitles } = await d.db
         .prepare(
-          `SELECT t.language,t.revision,json_extract(c.value,'$.start') start,json_extract(c.value,'$.end') end,json_extract(c.value,'$.text') body
+          `SELECT t.language,t.revision,t.stamp,json_extract(c.value,'$.start') start,json_extract(c.value,'$.end') end,json_extract(c.value,'$.text') body
        FROM files_track t,json_each(t.cues) c WHERE t.org_id=? AND t.file_id=? AND t.version_id=? ORDER BY start,t.language LIMIT 1001`,
         )
         .bind(p.orgId, id, version)
-        .all<{ language: string; revision: number; start: number; end: number; body: string }>();
+        .all<CueRow>();
       let used = 0;
       for (const row of subtitles) {
         if (used >= 1000 || characters + row.body.length > maxRead) {
@@ -270,7 +294,18 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
         .get(id)
         ?.passages.flatMap((q) =>
           q.language
-            ? [{ id, version, language: q.language, revision: q.trackRevision, start: q.timeMs, end: q.endMs, quote: q.quote }]
+            ? [
+                {
+                  id,
+                  version,
+                  language: q.language,
+                  revision: q.trackRevision,
+                  stamp: q.trackStamp,
+                  start: q.timeMs,
+                  end: q.endMs,
+                  quote: q.quote,
+                },
+              ]
             : [],
         ) ?? [],
   );
@@ -280,7 +315,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
         `SELECT DISTINCT json_extract(ref.value,'$.id') id FROM json_each(?) ref
       WHERE NOT EXISTS(SELECT 1 FROM files_track t, json_each(t.cues) cue
       WHERE t.org_id=? AND t.file_id=json_extract(ref.value,'$.id') AND t.version_id=json_extract(ref.value,'$.version')
-        AND t.language=json_extract(ref.value,'$.language') AND t.revision=json_extract(ref.value,'$.revision')
+        AND t.language=json_extract(ref.value,'$.language') AND t.revision=json_extract(ref.value,'$.revision') AND t.stamp=json_extract(ref.value,'$.stamp')
         AND json_extract(cue.value,'$.start')=json_extract(ref.value,'$.start') AND json_extract(cue.value,'$.end')=json_extract(ref.value,'$.end')
         AND instr(json_extract(cue.value,'$.text'),json_extract(ref.value,'$.quote'))>0)`,
       )

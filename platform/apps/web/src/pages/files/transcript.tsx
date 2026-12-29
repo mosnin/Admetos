@@ -8,7 +8,12 @@ import { duration } from "./comment-position";
 import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
 import { SymbolIcon } from "./symbol";
 
-export type Publish = (language: string, revision: number, track: Pick<CaptionTrack, "label" | "cues"> | null) => Promise<void>;
+export type Publish = (
+  language: string,
+  revision: number,
+  track: Pick<CaptionTrack, "label" | "cues"> | null,
+  stamp?: string,
+) => Promise<void>;
 function TrackEdit({
   current,
   draft,
@@ -48,7 +53,7 @@ function TrackEdit({
     busy(true);
     try {
       const cues = parseVtt(content);
-      await publish(lang, current?.revision ?? 0, { label: title.trim(), cues });
+      await publish(lang, current?.revision ?? 0, { label: title.trim(), cues }, current?.stamp);
       onClose();
     } catch (e) {
       fail(
@@ -74,10 +79,13 @@ function TrackEdit({
     >
       <h3>{current ? "Edit captions" : draft ? "Review generated captions" : "Add captions"}</h3>
       {draft && (
-        <p role="status">Check the words and timing before sharing. Automatic captions can miss or invent speech. Cancel discards this draft.</p>
+        <p role="status">
+          Check the words and timing before sharing. Automatic captions can miss or invent speech. Cancel discards this draft.
+        </p>
       )}
       <p>
-        Import WebVTT or paste timed captions below. Only words and timing are kept. Anyone with workspace access to this version can read them.
+        Import WebVTT or paste timed captions below. Only words and timing are kept. Anyone with workspace access to this version can read
+        them.
       </p>
       <label>
         Language code
@@ -197,8 +205,8 @@ function Speech({
     <div className="files-track-edit">
       <h3>Generate captions</h3>
       <p>
-        Files sends this version to a private speech processor. It runs without internet access and deletes its working copy after processing. Up
-        to 4 minutes and 128 MiB.
+        Files sends this version to a private speech processor. It runs without internet access and deletes its working copy after
+        processing. Up to 4 minutes and 128 MiB.
       </p>
       <p>You’ll review an unsaved draft. Saved captions are searchable and visible to people who can open this version.</p>
       <label>
@@ -213,8 +221,8 @@ function Speech({
       </label>
       {exists && <p>There’s already a track in this language. Choose another or edit the existing captions.</p>}
       <label className="files-speech-consent">
-        <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => accept(e.target.checked)} />I have permission to transcribe
-        this recording.
+        <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => accept(e.target.checked)} />I have permission to
+        transcribe this recording.
       </label>
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Listening for speech… You can discard the result while processing finishes.</p>}
@@ -267,7 +275,7 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
     fail("");
     busy(true);
     try {
-      await publish(selected.language, selected.revision, null);
+      await publish(selected.language, selected.revision, null, selected.stamp);
       show("view");
     } catch {
       fail("Could not delete this track. Check access and reopen the file.");

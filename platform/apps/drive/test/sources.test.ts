@@ -100,7 +100,12 @@ describe("private sources", () => {
       track: { label: "English", cues: [{ start: 2700, end: 8500, text: "Page one is in Zürich." }] },
     });
     expect(await command(d, owner, { op: "evidence", files: [ref], mode: "question", question: "zurich" })).toMatchObject({
-      sources: [{ kind: "captions", passages: [{ timeMs: 2700, endMs: 8500, language: "en", trackRevision: 1 }] }],
+      sources: [
+        {
+          kind: "captions",
+          passages: [{ timeMs: 2700, endMs: 8500, language: "en", trackRevision: 1, trackStamp: expect.stringMatching(/^[a-f0-9]{32}$/) }],
+        },
+      ],
     });
   });
   it("withholds obsolete captions even when a deleted track is recreated as revision one during a read", async () => {
@@ -111,13 +116,19 @@ describe("private sources", () => {
     const base = { op: "updateTrack" as const, ...ref, language: "en" };
     const save = (word: string) =>
       command(d, owner, { ...base, revision: 0, track: { label: "English", cues: [{ start: 320, end: 9030, text: word }] } });
-    await save("Confidential interview");
+    const original = (await save("Confidential interview")) as { stamp: string };
+    const access = {
+      op: "sourceAccess" as const,
+      actor: { person: owner.userId, workspace: owner.orgId },
+      files: [{ ...ref, tracks: [{ language: "en", revision: 1, stamp: original.stamp }] }],
+    };
+    expect(await command(d, owner, access)).toEqual({ allowed: [media.id] });
     const get = d.blobs.get.bind(d.blobs);
     let changed = false;
     d.blobs.get = async (...args) => {
       if (!changed) {
         changed = true;
-        await command(d, owner, { ...base, revision: 1, track: null });
+        await command(d, owner, { ...base, revision: 1, stamp: original.stamp, track: null });
         await save("Replaced material");
       }
       return get(...args);
@@ -129,6 +140,7 @@ describe("private sources", () => {
       question: "Confidential",
     });
     expect(changed).toBe(true);
+    expect(await command(d, owner, access)).toEqual({ allowed: [] });
     expect(answer).toMatchObject({ sources: [{ id: after.id }], excluded: 1 });
     expect(JSON.stringify(answer)).not.toContain("Confidential");
   });

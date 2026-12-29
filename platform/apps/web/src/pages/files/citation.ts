@@ -7,11 +7,23 @@ export interface SourcePosition {
   timeMs?: number;
   language?: string;
   trackRevision?: number;
+  trackStamp?: string;
   line?: number;
   bytes?: SourcePassage["bytes"];
 }
 const documentKeys = ["worksheet", "paragraph", "slide", "page"] as const;
-export const sourceKeys = ["line", "time", "language", "track", "area", ...documentKeys, "cell", "atByte", "byteCount"] as const;
+export const sourceKeys = [
+  "line",
+  "time",
+  "language",
+  "track",
+  "trackStamp",
+  "area",
+  ...documentKeys,
+  "cell",
+  "atByte",
+  "byteCount",
+] as const;
 
 function positive(value: string | null) {
   return value && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : undefined;
@@ -72,6 +84,11 @@ export function sourcePosition(params: URLSearchParams, version?: string): Sourc
     if (!revision || !position.language) return;
     position.trackRevision = revision;
   }
+  if (params.has("trackStamp")) {
+    const stamp = params.get("trackStamp");
+    if (!position.trackRevision || !stamp || !/^(legacy|[0-9a-f]{32})$/.test(stamp)) return;
+    position.trackStamp = stamp;
+  }
   return region !== null || time !== null ? position : undefined;
 }
 
@@ -91,6 +108,7 @@ export function positionQuery(at?: SourcePosition) {
   if (at?.timeMs !== undefined) p.set("time", String(at.timeMs));
   if (at?.language) p.set("language", at.language);
   if (at?.trackRevision) p.set("track", String(at.trackRevision));
+  if (at?.trackRevision && at.trackStamp) p.set("trackStamp", at.trackStamp);
   if (at?.area) p.set("area", [at.area.x, at.area.y, at.area.width, at.area.height].join("."));
   return p.size ? "&" + p : "";
 }

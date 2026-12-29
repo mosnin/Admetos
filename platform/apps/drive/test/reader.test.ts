@@ -50,15 +50,34 @@ describe("captions and personal reading state", () => {
     const { d, owner, update, search, view, track, ref } = await setup();
     await expect(command(d, owner, { ...update, track: { ...track, cues: track.cues.slice().reverse() } })).rejects.toThrow();
     await expect(command(d, owner, { ...update, version: "ver_" + "x".repeat(32) })).rejects.toThrow();
-    await command(d, owner, update);
+    const first = (await command(d, owner, update)) as { stamp: string };
+    expect(first.stamp).toMatch(/^[0-9a-f]{32}$/);
     await expect(command(d, owner, update)).rejects.toMatchObject({ code: "conflict" });
     const next = { label: "Corrections", cues: [{ start: 0, end: 10000, text: "Pond" }] };
-    await command(d, owner, { ...update, revision: 1, track: next });
+    const second = (await command(d, owner, { ...update, revision: 1, stamp: first.stamp, track: next })) as { stamp: string };
+    expect(second.stamp).not.toBe(first.stamp);
     expect((await search(ADA, "waterfall")).files).toHaveLength(0);
     expect((await search(ADA, "pond")).moments?.[ref.id]).toEqual({ timeMs: 0, language: "en" });
-    await command(d, owner, { ...update, revision: 2, track: null });
+    await command(d, owner, { ...update, revision: 2, stamp: second.stamp, track: null });
     expect(await command(d, owner, view)).toEqual([]);
     expect((await search(ADA, "pond")).files).toHaveLength(0);
+  });
+  it("preserves a replacement when an editor still has its predecessor at the same revision", async () => {
+    const { d, raw, owner, update, view, ref } = await setup();
+    const first = (await command(d, owner, update)) as { stamp: string };
+    const remove = { ...update, revision: 1, stamp: first.stamp, track: null };
+    await command(d, owner, remove);
+    const second = (await command(d, owner, update)) as { stamp: string };
+    expect(first.stamp).not.toBe(second.stamp);
+    await expect(command(d, owner, remove)).rejects.toMatchObject({ code: "conflict" });
+    await expect(command(d, owner, { ...remove, track: update.track })).rejects.toMatchObject({ code: "conflict" });
+    await expect(command(d, owner, { ...update, revision: 1 })).rejects.toMatchObject({ code: "conflict" });
+    expect(await command(d, owner, view)).toMatchObject([{ stamp: second.stamp, revision: 1 }]);
+    raw.prepare("UPDATE files_track SET stamp='legacy' WHERE version_id=?").run(ref.version);
+    expect(await command(d, owner, { ...update, revision: 1, stamp: "legacy" })).toMatchObject({
+      stamp: expect.stringMatching(/^[0-9a-f]{32}$/),
+      revision: 2,
+    });
   });
   it("keeps progress private, clears it, and stops reading on Trash or expiration", async () => {
     const { d, owner, other, at, grant, ref, clock, audit } = await setup();

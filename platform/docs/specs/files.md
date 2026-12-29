@@ -38,6 +38,8 @@ Use **Ask a follow-up** to keep a topic in the same passage or clear **Keep prev
 
 Use **Organize these files** to review suggested destinations and exclusions. Review the audience again before sharing. A reviewer can correct a suggested label. A suggestion alone never publishes a classification or moves a file.
 
+When you cite a transcript, Files records the media revision, time, language and caption edit. An older citation still opens the recording at the saved time and warns when the captions have changed or disappeared. If another editor changes a track, copy your draft before reopening the file.
+
 ### Questions about an image or video
 
 If a private recognition service is enabled, select **Ask about this file**. Choose **Read visible text** for a receipt or title card, or **Find objects** for a common item such as a bicycle. Review the item and check its box. One request processes one version with your permission. Each new check requires a new selection. The panel shows how many of the 12 hourly checks you have left and when they reset. You can ask about existing text or captions without using one.

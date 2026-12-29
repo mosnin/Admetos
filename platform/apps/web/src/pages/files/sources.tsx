@@ -65,7 +65,12 @@ function useEvidence() {
       const { allowed } = await client.files({
         op: "sourceAccess",
         actor: { person, workspace },
-        files: answer.sources.map(({ id, version }) => ({ id, version })),
+        files: answer.sources.map(({ id, version, passages }) => {
+          const tracks = passages.flatMap((p) =>
+            p.language && p.trackRevision && p.trackStamp ? [{ language: p.language, revision: p.trackRevision, stamp: p.trackStamp }] : [],
+          );
+          return { id, version, ...(tracks.length ? { tracks } : {}) };
+        }),
       });
       if (seq.current !== request || document.hidden) return false;
       if (answer.sources.every((s) => allowed.includes(s.id))) return true;

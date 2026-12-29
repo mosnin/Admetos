@@ -44,6 +44,8 @@ describe("embedded Files references", () => {
       { location: { kind: "page" as const, number: 45 } },
       { timeMs: 0, area: { x: 0, y: 13, width: 6725, height: 981 } },
       { timeMs: 1250, language: "en-GB", trackRevision: 2 },
+      { timeMs: 1000, language: "fr", trackRevision: 1, trackStamp: "b".repeat(32) },
+      { timeMs: 0, language: "zh", trackRevision: 1, trackStamp: "legacy" },
     ]) {
       const href = origin + linkPath({ id, workspace, version, at });
       expect(parseLink(href, origin, workspace)).toEqual({ workspace, id, version, at });
@@ -70,6 +72,9 @@ describe("embedded Files references", () => {
       pinned + "&area=1.2.0.6",
       pinned + "&area=8.1.2.9&language=fr",
       pinned + "&time=500&track=1",
+      pinned + "&time=500&language=en&trackStamp=legacy",
+      pinned + "&time=500&language=en&track=1&trackStamp=x",
+      pinned + "&time=500&language=en&track=1&trackStamp=legacy&trackStamp=legacy",
       pinned + "&time=5&language=%20",
       pinned + "&line=two",
       pinned + "&line=0",

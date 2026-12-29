@@ -173,6 +173,9 @@ describe("large and OpenDocument location maps", () => {
       })) as SourceReplies["evidence"];
     expect((await ask()).sources[0]?.passages[0]?.location).toEqual(location);
     expect((await indexStatus(d, ada, f.id)).bytes).toBeGreaterThan(256 * 1024);
+    expect((await ask()).sources[0]?.partial).toBe(false);
+    raw.exec("UPDATE files_text_map SET clipped=1");
+    expect((await ask()).sources[0]?.partial).toBe(true);
     expect(raw.prepare("SELECT places_ready FROM preview").get()).toEqual({ places_ready: 2 });
     raw.exec("UPDATE preview SET places_ready=1;UPDATE files_text_map SET cells='[]'");
     expect((await find("Breakwater")).location).not.toHaveProperty("cell");

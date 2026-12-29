@@ -42,7 +42,7 @@ export async function handleReader(d: Drive, p: Extract<Principal, { kind: "pers
   if (!media) throw new DriveError("invalid", "Choose a video or audio file");
   if (a.op === "captions") {
     const rows = await d.db
-      .prepare("SELECT language,label,revision,cues FROM files_track WHERE org_id=? AND file_id=? AND version_id=? ORDER BY language")
+      .prepare("SELECT language,label,revision,cues,stamp FROM files_track WHERE org_id=? AND file_id=? AND version_id=? ORDER BY language")
       .bind(p.orgId, a.id, a.version)
       .all<Omit<CaptionTrack, "cues"> & { cues: string }>();
     return rows.results.map((r) => ({ ...r, cues: JSON.parse(r.cues) as CaptionTrack["cues"] }));
@@ -56,20 +56,26 @@ export async function handleReader(d: Drive, p: Extract<Principal, { kind: "pers
     throw new DriveError("invalid", "Check caption timings");
   const guard = `EXISTS(SELECT 1 FROM file WHERE id=?2 AND version_id=?3 AND org_id=?1 AND scan='clean' AND trashed_at IS NULL)`;
   const params = [p.orgId, a.id, a.version, a.language, a.revision];
+  // A deleted language may be recreated as revision one. Never allow a
+  // stale editor or an unrefreshed tab to overwrite the replacement.
+  if (a.revision ? !a.stamp : a.stamp) throw new DriveError("conflict", "Reopen the current captions to edit them");
+  const stamp = crypto.randomUUID().replaceAll("-", "");
   const statement = a.track
     ? d.db
         .prepare(
-          `INSERT INTO files_track(org_id,file_id,version_id,language,revision,label,cues,updated_at,updated_by)
- SELECT ?1,?2,?3,?4,?5+1,?6,?7,?8,?9 WHERE ${guard}
- AND (?5=0 OR EXISTS(SELECT 1 FROM files_track WHERE version_id=?3 AND language=?4 AND revision=?5))
+          `INSERT INTO files_track(org_id,file_id,version_id,language,revision,label,cues,updated_at,updated_by,stamp)
+ SELECT ?1,?2,?3,?4,?5+1,?6,?7,?8,?9,?10 WHERE ${guard}
+ AND (?5=0 OR EXISTS(SELECT 1 FROM files_track WHERE version_id=?3 AND language=?4 AND revision=?5 AND stamp=?11))
  AND (SELECT COUNT(*) FROM files_track WHERE version_id=?3 AND language<>?4)<6
- ON CONFLICT(version_id,language) DO UPDATE SET revision=excluded.revision,label=excluded.label,cues=excluded.cues,updated_at=excluded.updated_at,updated_by=excluded.updated_by
- WHERE files_track.revision=?5`,
+ ON CONFLICT(version_id,language) DO UPDATE SET revision=excluded.revision,label=excluded.label,cues=excluded.cues,updated_at=excluded.updated_at,updated_by=excluded.updated_by,stamp=excluded.stamp
+ WHERE files_track.revision=?5 AND files_track.stamp=?11`,
         )
-        .bind(...params, a.track.label, cues, d.now(), p.userId)
+        .bind(...params, a.track.label, cues, d.now(), p.userId, stamp, a.stamp ?? "")
     : d.db
-        .prepare(`DELETE FROM files_track WHERE org_id=?1 AND file_id=?2 AND version_id=?3 AND language=?4 AND revision=?5 AND ${guard}`)
-        .bind(...params);
+        .prepare(
+          `DELETE FROM files_track WHERE org_id=?1 AND file_id=?2 AND version_id=?3 AND language=?4 AND revision=?5 AND stamp=?6 AND ${guard}`,
+        )
+        .bind(...params, a.stamp ?? "");
   const [done] = await d.db.batch([
     statement,
     auditStmt(
@@ -83,5 +89,5 @@ export async function handleReader(d: Drive, p: Extract<Principal, { kind: "pers
     ),
   ]);
   if (!done?.meta.changes) throw new DriveError("conflict", "The revision changed or all track slots are in use");
-  return a.track ? { ...a.track, revision: a.revision + 1, language: a.language } : null;
+  return a.track ? { ...a.track, revision: a.revision + 1, language: a.language, stamp } : null;
 }

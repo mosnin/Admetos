@@ -7,6 +7,7 @@ const code = z
   .toLowerCase()
   .regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/);
 const revision = z.number().int().nonnegative().max(1_000_000);
+export const captionStamp = z.string().regex(/^(legacy|[0-9a-f]{32})$/);
 const cue = z.strictObject({
   start: seconds,
   end: seconds,
@@ -27,10 +28,30 @@ export interface CaptionTrack {
   language: string;
   label: string;
   revision: number;
+  /** Present on every saved track. Drafts have no stamp. */
+  stamp?: string;
   cues: SubtitleCue[];
 }
 export type Rendition = "paper" | "mobile";
-export const speechLanguages = ["en", "es", "fr", "de", "pt", "it", "nl", "ja", "ko", "zh", "hi", "ar", "ru", "pl", "tr", "uk", "sv"] as const;
+export const speechLanguages = [
+  "en",
+  "es",
+  "fr",
+  "de",
+  "pt",
+  "it",
+  "nl",
+  "ja",
+  "ko",
+  "zh",
+  "hi",
+  "ar",
+  "ru",
+  "pl",
+  "tr",
+  "uk",
+  "sv",
+] as const;
 export type SpeechLanguage = (typeof speechLanguages)[number];
 export const SpeechCues = z
   .array(cue)
@@ -59,6 +80,7 @@ export const ReaderActions = [
     ...ref,
     language: code,
     revision,
+    stamp: captionStamp.optional(),
     track: z
       .strictObject({
         label: z

@@ -629,8 +629,9 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       if(input.op==="captions")return (tracks.get(input.version)??[]) as never;
       if(input.op==="updateTrack"){
         const key=input.version,language=input.language,all=tracks.get(key)??[];
-        if((all.find(t=>t.language===language)?.revision??0)!==input.revision)throw new ClientError("conflict");
-        const row=input.track?{...input.track,language,revision:input.revision+1}:null;
+        const prev=all.find(t=>t.language===language);
+        if((prev?.revision??0)!==input.revision || prev?.stamp!==input.stamp)throw new ClientError("conflict");
+        const row=input.track?{...input.track,language,revision:input.revision+1,stamp:crypto.randomUUID().replaceAll("-","")}:null;
         tracks.set(key,[...all.filter(t=>t.language!==language),...(row?[row]:[])]);
         return row as never;
       }

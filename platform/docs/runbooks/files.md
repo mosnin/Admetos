@@ -34,6 +34,8 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating existing Office search results
 
+Migration 0085 adds an edit identifier to each saved caption track. Existing tracks use a reserved value until the next edit. After applying the migration, deploy the Files and Web Workers together. Older open tabs must reload before updating or deleting captions. The Worker rejects edits that omit the identifier.
+
 Migration 0084 adds a partial index for the preview queue. Each scheduled sweep can renew two old Office maps. Existing results remain readable while the new Worker is rolling out. The Worker reads both original tuples and grouped addresses. Only a current, visible revision can supply a location. The last preview deletion also removes its map.
 
 The new Office extractor considers up to 524,288 UTF-16 code units. The workspace indexes at most 512 KiB of their UTF-8 text. Position maps cover up to 150,000 cells. XML part size, total expansion and node limits apply independently. A cell outside the preview grid may still appear in a search result. A password-protected package requires local unlocking and its decrypted text never joins this index.

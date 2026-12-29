@@ -217,9 +217,17 @@ export default function Player({
       alive = false;
     };
   }, [id, personal, version, attempt, client]);
-  const publish: Publish = async (lang, revision, data) => {
+  const publish: Publish = async (lang, revision, data, stamp) => {
     if (!version || !editable || !personal) throw new Error("Check your permission to edit this file.");
-    const updated = await client.files({ op: "updateTrack", id, version, language: lang, revision, track: data });
+    const updated = await client.files({
+      op: "updateTrack",
+      id,
+      version,
+      language: lang,
+      revision,
+      track: data,
+      ...(stamp ? { stamp } : {}),
+    });
     set((list) => [...(list ?? []).filter((t) => t.language !== lang), ...(updated ? [updated] : [])]);
     select(updated?.language ?? "");
     refresh?.();
@@ -420,11 +428,15 @@ export default function Player({
           )}
         </div>
       )}
-      {cited?.trackRevision && tracks && tracks.find((t) => t.language === cited.language)?.revision !== cited.trackRevision && (
-        <p className="files-warning" role="status">
-          The cited captions were changed or removed. Check the recording at the marked time.
-        </p>
-      )}
+      {cited?.trackRevision &&
+        tracks &&
+        !tracks.some(
+          (t) => t.language === cited.language && t.revision === cited.trackRevision && (!cited.trackStamp || cited.trackStamp === t.stamp),
+        ) && (
+          <p className="files-warning" role="status">
+            The cited captions were changed or removed. Check the recording at the marked time.
+          </p>
+        )}
       <div className="files-playback">
         <div className="files-reader">
           <div className="files-media files-reader-body" data-video={video}>

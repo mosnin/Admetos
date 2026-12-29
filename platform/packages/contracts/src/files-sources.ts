@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { captionStamp } from "./files-reader.js";
 import type { FileTextLocation } from "./drive.js";
 const file = z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/);
 const version = z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/);
@@ -8,9 +9,18 @@ const selected = z
   .array(z.strictObject({ id: file, version }))
   .min(1)
   .max(10);
+const citationTrack = z.strictObject({
+  language: z.string().regex(/^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/),
+  revision: z.number().int().positive().max(1000001),
+  stamp: captionStamp,
+});
+const citationRefs = z
+  .array(z.strictObject({ id: file, version, tracks: z.array(citationTrack).min(1).max(6).optional() }))
+  .min(1)
+  .max(10);
 const actor = z.strictObject({ person: subject, workspace: subject });
 export const SourceActions = [
-  z.strictObject({ op: z.literal("sourceAccess"), files: selected, actor }),
+  z.strictObject({ op: z.literal("sourceAccess"), files: citationRefs, actor }),
   z.strictObject({ op: z.literal("visualInfo") }),
   z.strictObject({ op: z.literal("seen"), id: file, version }),
   z.strictObject({ op: z.literal("sourceCheck"), collection: z.string().regex(/^col_[a-zA-Z0-9]{16,40}$/), offset }),
@@ -44,6 +54,7 @@ export interface SourcePassage {
   location?: FileTextLocation;
   line?: number;
   trackRevision?: number;
+  trackStamp?: string;
   language?: string;
   timeMs?: number;
   endMs?: number;
