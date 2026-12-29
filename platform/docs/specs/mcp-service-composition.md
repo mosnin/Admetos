@@ -4,6 +4,8 @@ A release operator can reproduce up to twelve new service proposals against the 
 
 Use this path for **new private services with fixed, one-time person reads**. For one ordinary addition, a different permission model, an existing product, an external route or a provider exception, use the [individual review process](mcp-product-guide.md#5-produce-an-authority-diff). An app with no reviewed handler, authoritative tenant mapping or durable redemption store stays out.
 
+For a [managed record service](../runbooks/mcp-record-targets.md) use the generated review directory. For an [independently operated Worker](../runbooks/mcp-owner-targets.md) measure the owner snapshot first and use the resulting registry and review directory here. Both need operator-controlled membership and whole-set pins.
+
 ## 1. Prepare the common base
 
 Freeze the full v2 deployment registry from the intended environment as `current.json`. Retain its revision and independently reproduce its logical digest in an operator-controlled environment. A digest uses canonical JSON. A text file checksum is different. Use reviewed, version-matched packages and immutable local artifacts.

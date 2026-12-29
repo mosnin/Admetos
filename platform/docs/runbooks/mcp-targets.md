@@ -4,6 +4,8 @@ Use this procedure in `platform` for the eight product Workers covered by this r
 
 You can add one through twelve [private D1 record Workers](mcp-record-targets.md) without editing the compiler. Prepare those release inputs before running the plan. Each addition supplies a registration, one Worker and one D1 target. The counts here describe the base configuration.
 
+For a product with its own backend, use the [independent Worker procedure](mcp-owner-targets.md). It adds a private binding and a measured service descriptor. Retain both the operator snapshot and platform inventory. Supply `--owner-input` during plan, render, verification and build. Both profiles share a limit of twelve additional services and 64 additional tools.
+
 ## Try a disposable rehearsal
 
 Start from a trusted checkout with frozen dependencies, Python 3.11+ and Node.js 22 or 24. Use a private directory outside the platform tree, on a local filesystem you control. The commands assume a POSIX shell. Use physical paths without links. Run the rehearsal without cloud credentials.

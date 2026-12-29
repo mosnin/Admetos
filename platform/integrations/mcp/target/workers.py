@@ -7,7 +7,7 @@ import tomllib
 from pathlib import Path
 
 import preflight
-from target.inputs import ADAPTERS, LINKS, SOURCE, canonical, record_workers, require, shape
+from target.inputs import ADAPTERS, LINKS, SOURCE, canonical, owner_workers, record_workers, require, shape
 
 # Closed list of non-secret source settings. Validate even those removed.
 # Every endpoint field is replaced explicitly. A new kind of binding,
@@ -193,7 +193,8 @@ def check_rendered(root: Path, target: dict, configs: dict) -> dict:
                 for app, cfg in configs.items() if cfg.get("d1_databases")}
     require(rendered == {app: [ident] for app, ident in identities.items()} and
             len(set(identities.values())) == len(identities), "target database identities")
-    report = preflight.inspect(root, False, target["suspended"])
+    pins = {row["app"]: row["artifactId"] for row in owner_workers(target)}
+    report = preflight.inspect(root, False, target["suspended"], pins)
     require(report["passed"] and report["configurationComplete"] and report["publicProducts"] == 0,
             "gateway preflight")
     require(report["distinctDatabases"] == len(identities.keys() - set(target["suspended"])),

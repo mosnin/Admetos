@@ -4,7 +4,7 @@ import {
   AppManifest, McpDefinitionPolicy, canonicalJson, hasCredentialPrefix, manifestProblems, mcpMount,
 } from "@admetos/contracts";
 import { record } from "@admetos/sdk/mcp-wire";
-import { recordMcpRelease } from "@admetos/conformance";
+import { composeMcpServices, recordMcpRelease } from "@admetos/conformance";
 import { enterprise, type Deployment } from "../../apps/mcp/src/deployment.js";
 import { productRoutes } from "../../apps/mcp/src/routes.js";
 import { connectionsManifest } from "../../apps/connections/src/manifest.js";
@@ -15,6 +15,7 @@ import web from "../../apps/web/admetos-app.json";
 import pins from "../../integrations/mcp/discovery.lock.json";
 import { reviewedProducts } from "./mcp-practice-data.js";
 
+type Service = { app: string; manifest: unknown; listing: { tools: Record<string, unknown>[] } };
 interface Inputs {
   origins: Record<string, string>;
   clientIds: { mcp: string; web: string };
@@ -22,7 +23,8 @@ interface Inputs {
   bindings: string[];
   suspended: string[];
   registry: unknown;
-  records?: { app: string; manifest: unknown; listing: { tools: Record<string, unknown>[] } }[];
+  records?: Service[];
+  owners?: { review: { pins: unknown; proposalId: string }; members: Service[] };
 }
 
 function check(ok: unknown): asserts ok {
@@ -92,11 +94,19 @@ export async function targetData(input: Inputs) {
     throw Error("No network in target compiler");
   } }]));
   check(enterprise({ ...ports, ...vars, MCP_CLIENT_SECRET: "no-real-credential" } as Deployment));
-  const registry = McpDefinitionPolicy.parse(input.registry);
+  let registry = McpDefinitionPolicy.parse(input.registry);
+  const owned = input.owners?.members ?? [];
+  if (input.owners) {
+    const { review } = input.owners;
+    const reviews = owned.map(({ manifest, listing }) => ({ manifest, listing }));
+    const result = await composeMcpServices(review.pins, { registry, reviews });
+    check(result.ok && result.report.proposalId === review.proposalId);
+    registry = result.candidate;
+  }
   const routes = productRoutes(vars.MCP_ROUTES!, ports, registry);
   const { products } = await reviewedProducts(original, pins);
   const records = input.records ?? [];
-  check(products.length + records.length === registry.products.length && routes.bindingsCurrent(ports));
+  check(products.length + records.length + owned.length === registry.products.length && routes.bindingsCurrent(ports));
   const manifests: Record<string, unknown> = {
     mcp: move(gateway, "mcp", gateway.homepage, base, issuer),
     web: move(web, "admetos", web.homepage, origins.web!, issuer),
@@ -138,5 +148,19 @@ export async function targetData(input: Inputs) {
     manifests[app] = manifest;
     releases.push({ ...verified.report, enabled, sourceRelease: verified.report.releaseId, tools: row.tools.length });
   }
-  return { manifests, releases };
+  for (const { app, manifest, listing } of owned) {
+    const parsed = AppManifest.parse(manifest);
+    check(!Object.hasOwn(manifests, app) && parsed.id === app);
+    const row = registry.products.find(r => r.app === app);
+    check(row && row.transport === "service" && row.url === parsed.mcp?.url &&
+      row.tools.every(t => t.readTicket === "fixed-single-use" && !t.providerInput));
+    const verified = await recordMcpRelease(manifest, { registry, listing });
+    check(verified.ok);
+    const enabled = !suspended.includes(app);
+    check(routes.accepts(app, row.url) === enabled);
+    if (enabled) for (const tool of listing.tools) await routes.checkDefinition!(app, row.url)(tool);
+    manifests[app] = manifest;
+    releases.push({ ...verified.report, enabled, sourceRelease: verified.report.releaseId, tools: row.tools.length });
+  }
+  return { manifests, releases, registry };
 }

@@ -82,6 +82,47 @@ function entry(bundles, app, cwd) {
   return { name: app + "/" + js[0], bytes, builtins: [...builtins].sort(), source: output.inputs };
 }
 
+/** Independent services are dependencies, never locally compiled files.
+ * Use only the operator's normalized descriptor and reviewed digests. */
+function serviceInventory(bom, root, targetId, ids) {
+  const file = join(root, "target-review.json");
+  if (!targetId || !existsSync(file)) return;
+  inside(root, file);
+  const review = JSON.parse(readFileSync(file, "utf8"));
+  requireFact(review.id === targetId, "Incorrect target identity");
+  if (!review.ownerServices) return;
+  const gateway = bom.dependencies.find(row => row.ref === "worker:mcp");
+  const owners = Object.entries(review.ownerServices.artifacts);
+  const isDigest = s => typeof s === "string" && /^sha256:[0-9a-f]{64}$/.test(s);
+  requireFact(gateway && owners.length > 0 && owners.length <= 12, "Missing service dependencies");
+  bom.services = [];
+  for (const [app, id] of owners.sort(([a], [b]) => a < b ? -1 : 1)) {
+    requireFact(/^[a-z][a-z0-9-]{0,38}[a-z0-9]$/.test(app) && !ids.includes(app) && isDigest(id),
+      "Invalid independent service");
+    const path = "apps/" + app + "/owner-binding.json";
+    const location = join(root, path);
+    requireFact(inside(root, location).join("/") === path, "Unexpected service path");
+    const bytes = readFileSync(location);
+    requireFact(bytes.length <= 32768 && "sha256:" + digest(bytes) === review.outputs[path], "Service descriptor changed");
+    const artifact = JSON.parse(bytes.toString("utf8"));
+    const module = artifact.files["worker.mjs"].id;
+    const inventory = artifact.files["inventory.cdx.json"].id;
+    requireFact(artifact.format === "admetos.mcp-owner-artifact/v1" && artifact.artifactId === id &&
+      artifact.deployment.app === app && isDigest(module) && isDigest(inventory), "Unexpected owner materials");
+    const active = !review.suspended.includes(app);
+    const ref = "service:" + app;
+    if (active) gateway.dependsOn.push(ref);
+    bom.services.push({
+      "bom-ref": ref, name: app,
+      properties: [
+        prop("scope", "Independently operated private service. Review its inventory and live version separately."),
+        prop("artifactId", id), prop("workerDigest", module), prop("inventoryDigest", inventory),
+        prop("active", active),
+      ],
+    });
+  }
+}
+
 /** Build a CycloneDX inclusion graph from private, freshly generated
  * metafiles. Only publish package coordinates, counts and digests. Do
  * not include workspace paths, sourcemaps, source text or binding data. */
@@ -164,6 +205,7 @@ export function workerMaterials({ platform, bundles, apps, compiler, targetId })
     ],
     compositions: [{ aggregate: "incomplete", assemblies: [rootId] }],
   };
+  serviceInventory(bom, root, targetId, ids);
   const json = JSON.stringify(bom, null, 2) + "\n";
   return { json, id: "sha256:" + digest(json), workers: files.length, libraries: libraries.length };
 }

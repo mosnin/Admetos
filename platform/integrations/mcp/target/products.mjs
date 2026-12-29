@@ -7,7 +7,7 @@ import { createViteServer } from "vitest/node";
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 try {
   const payload = readFileSync(0);
-  if (payload.length > 20 * 1024 * 1024) throw Error();
+  if (payload.length > 28 * 1024 * 1024) throw Error();
   const vite = await createViteServer({
     root, configFile: false, envFile: false, logLevel: "silent",
     server: { middlewareMode: true, watch: null, hmr: false, ws: false },

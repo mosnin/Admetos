@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import preflight
-from target import records, review
+from target import owner_contract, records, review
 from target.inputs import (
     ACCOUNT,
     ADAPTERS,
@@ -47,6 +47,7 @@ class Facts:
     settings: dict
     services: dict
     migrations: dict
+    owner_artifacts: dict
 
 
 def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
@@ -62,8 +63,18 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
             and all(re.fullmatch(r"[a-z][a-z0-9-]{0,38}[a-z0-9]", k) and k not in ADAPTERS for k in products),
             "product set")
     outputs = record["outputs"]
+    owned = {}
+    if "ownerServices" in record:
+        extension = record["ownerServices"]
+        require(isinstance(extension, dict) and extension.keys() == {"artifacts", "proposalId"} and
+                re.fullmatch(ID, extension["proposalId"]), "owner service review")
+        owned = extension["artifacts"]
+        require(isinstance(owned, dict) and 1 <= len(owned) <= 12 and owned.keys() <= set(products)
+                and all(map(owner_contract.fingerprint, owned.values())), "owner service pins")
     # Never follow a path supplied by a review, even with a matching id.
-    names = {f"apps/{app}/wrangler.toml" for app in set(products) | ADAPTERS}
+    managed = set(products) - owned.keys()
+    names = {f"apps/{app}/wrangler.toml" for app in managed | ADAPTERS}
+    names.update(f"apps/{app}/{owner_contract.FILE}" for app in owned)
     names.add("apps/mcp/definitions.json")
     for app in [*products, "mcp", "web"]:
         allowed = {f"apps/{app}/{key}" for key in ("admetos.app.json", "admetos-app.json")}
@@ -77,7 +88,7 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
                 re.fullmatch(ID, extension["proposalId"]), "record service review")
         extra = extension["apps"]
         require(isinstance(extra, list) and 1 <= len(extra) <= 12 and extra == sorted(set(extra))
-                and set(extra) <= set(products), "record service set")
+                and set(extra) <= managed and len(extra) + len(owned) <= 12, "record service set")
         names.update(f"apps/{app}/{name}" for app in extra for name in records.OUTPUTS)
     require(isinstance(outputs, dict) and outputs.keys() == names, "overlay paths")
     files = {review.RECORD: raw}
@@ -89,7 +100,7 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
         remaining -= len(data)
     # Use each pinned release's own entrypoints. An app can change
     # profile across revisions, including becoming a built-in service.
-    generated = {app for app in products if
+    generated = {app for app in managed if
                  tomllib.loads(files[f"apps/{app}/wrangler.toml"].decode())["main"] == "worker.mjs"}
     require(set(extra) == generated, "record Worker coverage")
     for app in generated:
@@ -131,8 +142,27 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
         local = [digest(files[f"apps/{app}/{part}"]) for part in records.MIGRATIONS
                  if f"apps/{app}/{part}" in files]
         migrations[app] = canonical([cfg.get("migrations", []), cfg.get("durable_objects", {}), local])
-    require(len(set(resources["databases"].values())) == len(resources["databases"]) == record["databases"]
-            and len(set(resources["workers"].values())) == len(resources["workers"]) == record["services"]
+    require(len(set(resources["databases"].values())) == len(resources["databases"]) == record["databases"],
+            "database set")
+    # Compare the same global resource in either role, including migration
+    # between a local D1 profile and an independently operated ledger.
+    stores = {key: owner_contract.d1(ident) for key, ident in resources["databases"].items()}
+    artifacts = record.get("ownerServices", {}).get("artifacts", {})
+    registry = preflight.document(files["apps/mcp/definitions.json"].decode(), LIMIT)
+    entries = preflight.unique(registry["products"], "app")
+    for app, expected in artifacts.items():
+        require(app not in configs and entries[app]["transport"] == "service", "owner transport")
+        receipt = preflight.document(files[f"apps/{app}/{owner_contract.FILE}"].decode(), 32768)
+        owner = owner_contract.verify(receipt, app=app, expected=expected, account=account,
+            gateway=gateway["name"], issuer=fields["ISSUER"], url=entries[app]["url"])
+        resources["workers"][app] = (account, owner["name"])
+        resources["services"][(app, "MCP_URL")] = owner["url"]
+        require(set(stores.values()).isdisjoint(owner["storage"].values()), "independent storage identity")
+        for kind, identity in owner["storage"].items():
+            stores[(app, kind)] = identity
+        migrations[app] = canonical(owner["storage"])
+    resources["databases"] = stores
+    require(len(set(resources["workers"].values())) == len(resources["workers"]) == record["services"]
             and len(resources["clients"]) == 2, "resource set")
     hosts = {urlsplit(value).hostname for value in resources["services"].values()}
     require(None not in hosts, "service host")
@@ -146,7 +176,7 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
         settings[name] = configs["accounts"]["vars"][name]
     links = {(key, app) for key, apps in record["links"].items() for app in apps}
     return Facts(record["id"], record["tier"], record["sourceDigest"], account, resources, browser, hosts, enabled,
-                 registrations, policies, definitions, links, settings, services, migrations)
+                 registrations, policies, definitions, links, settings, services, migrations, artifacts)
 
 
 def changed(left: dict, right: dict) -> int:
@@ -194,6 +224,8 @@ def difference(before: Facts, after: Facts, mode: str, separate: bool = False) -
                 "productAuthority": changed(before.policies, after.policies),
                 "definitions": changed(before.definitions, after.definitions),
                 "workerBindings": changed(before.services, after.services),
+                **({"ownerArtifacts": changed(before.owner_artifacts, after.owner_artifacts)}
+                   if before.owner_artifacts or after.owner_artifacts else {}),
                 "durableStorage": changed(before.migrations, after.migrations),
                 "clients": changed(before.resources["clients"], after.resources["clients"]),
                 "settings": sorted(k for k in before.settings if before.settings[k] != after.settings[k]),

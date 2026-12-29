@@ -33,32 +33,37 @@ def fixture(n: int = 12) -> dict:
         root = Path(d).resolve()
         source = root / "reviews"
         review.prepare_records(inputs.pretty(target), source)
-        conf = inputs.SOURCE / "packages/conformance/workspace.mjs"
+        return pins_for(target, "record", root, source, {r["app"]: False for r in inputs.record_workers(target)})
 
-        def command(*args):
-            result = subprocess.run(
-                ["node", conf, *args], cwd=inputs.SOURCE, capture_output=True, check=True, timeout=60,
-                env={"PATH": os.environ["PATH"], "HOME": d, "TMPDIR": d, "DO_NOT_TRACK": "1"},
-            )
-            return preflight.document(result.stdout.decode(), 512 * 1024)
 
-        services = []
-        for row in inputs.record_workers(target):
-            app = row["app"]
-            folder = source / "reviews" / app
-            record = command("--stage-mcp", folder / "admetos.app.json", "--listing", folder / "tools-list.json",
-                             "--registry", source / "current.json", "--transport", "service",
-                             "--out", root / (app + ".json"))
-            inputs.require(record["app"] == app and record["approved"] is False, "synthetic release")
-            services.append({"app": app, "firstParty": False, "proposalId": record["proposalId"]})
-        pins = {"format": inputs.SERVICE_PINS, "baseDigest": record["baseDigest"], "services": services}
-        args = ["--compose-mcp", root / "pins.json", "--registry", source / "current.json", "--reviews", source / "reviews"]
-        (root / "pins.json").write_bytes(inputs.pretty(pins))
-        proposal = command(*args, "--out", root / "both.json")
-        check = command(*args, "--check", root / "both.json", "--expect", proposal["proposalId"])
-        inputs.require(check["reproduced"] is True and check["applied"] is False, "synthetic composition")
-        target["recordServices"]["review"] = {"pins": pins, "proposalId": proposal["proposalId"]}
-        return target
+def pins_for(target: dict, kind: str, root: Path, source: Path, fixture_members: dict[str, bool]) -> dict:
+    inputs.require(target["tier"] == "rehearsal" and kind in ("record", "owner"), "synthetic fixtures only")
+    d = str(root)
+    conf = inputs.SOURCE / "packages/conformance/workspace.mjs"
+
+    def command(*args):
+        result = subprocess.run(
+            ["node", conf, *args], cwd=inputs.SOURCE, capture_output=True, check=True, timeout=60,
+            env={"PATH": os.environ["PATH"], "HOME": d, "TMPDIR": d, "DO_NOT_TRACK": "1"},
+        )
+        return preflight.document(result.stdout.decode(), 512 * 1024)
+
+    services = []
+    for app, publisher in fixture_members.items():
+        folder = source / "reviews" / app
+        record = command("--stage-mcp", folder / "admetos.app.json", "--listing", folder / "tools-list.json",
+                         "--registry", source / "current.json", "--transport", "service",
+                         "--out", root / (app + ".json"))
+        inputs.require(record["app"] == app and record["approved"] is False, "synthetic release")
+        services.append({"app": app, "firstParty": publisher, "proposalId": record["proposalId"]})
+    pins = {"format": inputs.SERVICE_PINS, "baseDigest": record["baseDigest"], "services": services}
+    args = ["--compose-mcp", root / "pins.json", "--registry", source / "current.json", "--reviews", source / "reviews"]
+    (root / "pins.json").write_bytes(inputs.pretty(pins))
+    proposal = command(*args, "--out", root / "both.json")
+    check = command(*args, "--check", root / "both.json", "--expect", proposal["proposalId"])
+    inputs.require(check["reproduced"] is True and check["applied"] is False, "synthetic composition")
+    target[kind + "Services"]["review"] = {"pins": pins, "proposalId": proposal["proposalId"]}
+    return target
 
 
 if __name__ == "__main__":

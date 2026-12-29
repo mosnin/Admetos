@@ -2,6 +2,8 @@
 
 Use this profile for up to twelve services whose approved operation is `get_record({id})` returning a title, backed by the [record Worker schema and access rules](../specs/mcp-worker-starter.md). The compiler reproduces the exact starter from the trusted checkout. It takes no owner code, SQL, route overrides, file paths or credentials in the input. A service with a different shape or authorization system needs [its own product implementation](../specs/mcp-product-guide.md).
 
+An owner who already operates their own private Worker can use the [independent service workflow](mcp-owner-targets.md). For a mixed target stage the managed record services first.
+
 The organization must control an actual installation, the approved mapping between the Admetos organization and the local workspace, per-user grants, active record ACLs and equivalent revocations. New databases start empty. Use a separate trusted writer to provision those records. An independently maintained copy of an ACL can go stale. Keep that decision in the system of record.
 
 ## Rehearse

@@ -313,6 +313,7 @@ const areas = new Map([
   ["0213", "Record lookup and delivery"],
   ["0214", "Compose private services"],
   ["0215", "Private record targets"],
+  ["0216", "Independent services"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

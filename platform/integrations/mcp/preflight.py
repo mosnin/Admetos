@@ -124,7 +124,7 @@ def configured_routes(raw: str, products: dict) -> dict:
     return rows
 
 
-def private_gateway_bindings(root: Path, gateway: dict) -> bool:
+def private_gateway_bindings(root: Path, gateway: dict, independent: set[str]) -> bool:
     # A binding itself conveys trust. Check every supplied Worker, including
     # edge handlers, suspended products and nested environment overrides.
     # A successful local check cannot attest to bindings outside this render.
@@ -133,6 +133,8 @@ def private_gateway_bindings(root: Path, gateway: dict) -> bool:
         config = gateway if owner else tomllib.loads(path.read_text(encoding="utf-8"))
         for variant in [config, *config.get("env", {}).values()]:
             for binding in variant.get("services", []):
+                if binding.get("service") in independent and not (owner and variant is gateway):
+                    return False
                 if binding.get("entrypoint") == "McpIssuer" and not (
                     owner and binding.get("binding") == "MCP_ACCOUNTS" and "environment" not in binding
                 ):
@@ -148,7 +150,31 @@ def private_gateway_bindings(root: Path, gateway: dict) -> bool:
     return True
 
 
-def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
+def owner_bindings(root: Path, gateway: dict, deployed: dict, supplied: dict[str, str]) -> dict:
+    """Only independently pinned contracts may replace a local Worker config."""
+    found = {p.parent.name for p in (root / "apps").glob("*/owner-binding.json")}
+    if found != supplied.keys():
+        raise ValueError("Independent service coverage")
+    if not found:
+        return {}
+    from target import owner_contract
+    verified = {}
+    for app in found:
+        path = root / "apps" / app
+        if app not in deployed or app in LOCAL_STORAGE or app in ("edge", "web", "agents", "console") or (
+                path / "wrangler.toml").exists():
+            raise ValueError("Independent service conflict")
+        file = path / owner_contract.FILE
+        if file.is_symlink() or not file.is_file() or file.stat().st_size > 32768:
+            raise ValueError("Independent service input")
+        value = document(file.read_text(encoding="utf-8"), 32768)
+        verified[app] = owner_contract.verify(value, app=app, expected=supplied[app],
+            gateway=gateway["name"], account=gateway["account_id"], issuer=gateway["vars"]["ISSUER"],
+            url=deployed[app]["url"])
+    return verified
+
+
+def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str, str] | None = None) -> dict:
     failures: list[str] = []
     pending: list[str] = []
     review: list[str] = []
@@ -185,14 +211,17 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     # row. Public or disabled transports cannot masquerade as suspensions.
     private = {app for app, row in deployed.items() if row["transport"] == "service"}
     require(excluded <= private, "invalid suspension list")
+    owned = owner_bindings(root, gateway, deployed, owner_pins or {})
+    require(owned.keys() <= private - expected, "invalid independent service")
     routes = configured_routes(vars_["MCP_ROUTES"], deployed)
     require(len(routes) <= 2048 and len({row["url"] for row in routes.values()}) == len(routes), "mcp.MCP_ROUTES")
     local = {name for name, row in routes.items() if "binding" in row}
-    require(expected - excluded <= local, "missing or public built-in product")
+    require((expected | owned.keys()) - excluded <= local, "missing or public required product")
     require(not excluded.intersection(routes), "suspended route still present")
     if excluded:
         review.append("Verify suspension, owner approval, dependent services and re-admission plan.")
-    require(private_gateway_bindings(root, gateway), "private gateway binding shared or redirected")
+    independent = {row["name"] for row in owned.values()}
+    require(private_gateway_bindings(root, gateway, independent), "private gateway binding shared or redirected")
     review.append("Verify deployed consumers of McpIssuer and gateway Durable Objects against the complete service inventory.")
     bindings = unique(gateway["services"], "binding")
     require(set(bindings) == {"MCP_ACCOUNTS", "MCP_EVENTS"} | {routes[name]["binding"] for name in local},
@@ -224,8 +253,14 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
     if len(routes) > len(local):
         review.append("Public routes require separate owner and egress evidence.")
     ids: set[UUID] = set()
-    workers: set[str] = set()
-    for name in sorted({"mcp", "accounts", "events"} | local):
+    if owned:
+        review.append("Recheck each independent Worker version, private consumers, owner controls, storage and recovery.")
+        for name in owned.keys() - excluded:
+            slot = "MCP_PRODUCT_" + name.upper().replace("-", "_")
+            require(bindings.get(slot) == {"binding": slot, "service": owned[name]["name"]},
+                    "additional-product.service")
+    workers = independent.copy()
+    for name in sorted({"mcp", "accounts", "events"} | (local - owned.keys())):
         cfg = load(root, name)
         worker = cfg["name"]
         require(worker and worker not in workers, "duplicate or missing Worker name")
@@ -252,7 +287,8 @@ def inspect(root: Path, source: bool, suspended: list[str]) -> dict:
             binding = routes[name]["binding"] if name in local else "MCP_" + name.upper()
             target = bindings.get(binding, {})
             correct = target.get("entrypoint") == "McpIssuer" if name == "accounts" else "entrypoint" not in target
-            require(target.get("service") == worker and correct, label + ".service")
+            require(target.get("service") == worker and correct and set(target) <= {"service", "binding", "entrypoint"},
+                    label + ".service")
         database = {"mcp": "METERS", "collab": "COLLAB_DB"}.get(name, "DB")
         databases = unique(cfg.get("d1_databases", []), "binding")
         if name in LOCAL_STORAGE:
@@ -303,11 +339,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=SOURCE, help="Rendered platform directory containing apps/<id>/wrangler.toml")
     parser.add_argument("--source", action="store_true", help="CI only. Report checked-in placeholders without failing.")
+    parser.add_argument("--owner-pin", action="append", metavar="APP=ID", default=[],
+                        help="Operator pin for a reviewed owner-binding.json. Repeat for every independent service.")
     parser.add_argument("--suspend", action="append", metavar="APP", default=[],
                         help="Expect this reviewed private product route and binding to be absent. Repeat for multiple suspensions.")
     args = parser.parse_args()
     try:
-        report = inspect(args.root, args.source, args.suspend)
+        pins = dict(item.split("=", 1) for item in args.owner_pin)
+        if len(pins) != len(args.owner_pin):
+            raise ValueError("Duplicate owner")
+        report = inspect(args.root, args.source, args.suspend, pins)
     except (OSError, ValueError, KeyError, AttributeError, IndexError, RecursionError, TypeError):
         # A parser's error message can include the actual secret or URL.
         report = {"version": 1, "passed": False, "configurationComplete": False, "errors": ["Missing, duplicate or malformed Worker configuration"]}

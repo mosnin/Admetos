@@ -2163,3 +2163,16 @@ Both the ordinary and measured runs of `pnpm mcp:target:rehearse:records` produc
 A separate restricted credential exposed 13 tools and a disabled one exposed 12 in each configuration. The member holding record tickets used the same record ID across products. Data remained local to the selected tenant and product. An access change during the last enabled read prevented delivery after debit. The used masks were 4,095 and 2,047. The /pro replay reproduced both runs' observations including ten grouped requests per configuration. These are synthetic cases and do not establish remote runtime identity or performance.
 
 The release preflight checks declared D1 identities on active independent services even when an owner calls the binding something else. A service may use a different storage system. The target compiler also checks exact database identity for suspended Workers. Comparison rejects a mislabeled Worker entrypoint or component identity even if the pinned file hashes agree.
+
+## Independent service targets
+
+29 December 2026. The [owner procedure](../runbooks/mcp-owner-targets.md) passed nine tests with `pnpm mcp:target:owners:test`. The fixtures used two private applications with different publisher classes and three fixed, one-time person reads. Neither fixture module could run successfully. The test checked that the compiler could measure the bytes and reproduce the registrations without executing either module. It also checked that both the modules and the independently supplied registrations stayed outside the platform compiler workspace.
+
+| Synthetic target | Workers including owners | Local D1 identities | Active products | Active tools |
+| --- | ---: | ---: | ---: | ---: |
+| Eight built-ins, two independent services, one independent service paused | 15 | 11 | 9 | 127 |
+| Eight built-ins, one managed record service, two independent services, Drive and one service of each additional type paused | 16 | 12 | 8 | 105 |
+
+An offline build of the first target measured 13 local modules. Its CycloneDX inventory had two independent service entries, exactly one of which appeared as a dependency of the gateway. The inventory contained no owner endpoint URLs or private fixture payload. Six component tests, 11 release preflight tests, six record target tests and 16 base target tests also passed.
+
+Negative cases included a different publisher class, changed review, module or inventory bytes, duplicate keys, omitted files, extra files, directories reached through links, hard links, a named pipe, oversized inputs, shared database identities, another service's version, redirected bindings, unapproved public exposure and missing evidence. Comparison detected a changed artifact and movement of an independent ledger. These tests cover offline intake and control decisions. They cannot establish authorization in a deployed backend.

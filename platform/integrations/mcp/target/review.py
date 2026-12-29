@@ -8,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import preflight
-from target import records, workers
+from target import owner_contract, owners, records, workers
 from target.inputs import (
     ADAPTERS,
     FILE_LIMIT,
@@ -16,6 +16,7 @@ from target.inputs import (
     SOURCE,
     canonical,
     digest,
+    owner_workers,
     pretty,
     products,
     read_local,
@@ -68,12 +69,17 @@ def sources(apps: list[str]) -> dict[str, str]:
 
 
 def registrations(target: dict, gateway: dict, registry: dict, apps: list[str],
-                  additional: list | None = None) -> tuple[dict, list]:
+                  additional: list, independent: list) -> tuple[dict, list, dict]:
     payload = {
         "origins": target["origins"], "clientIds": target["clientIds"], "gateway": gateway["vars"],
         "bindings": workers.bindings(gateway), "suspended": target["suspended"], "registry": registry,
-        "records": additional or [],
+        "records": additional,
     }
+    if independent:
+        payload["owners"] = {
+            "review": target["ownerServices"]["review"],
+            "members": [{k: item[k] for k in ("app", "manifest", "listing")} for item in independent],
+        }
     # Only trusted workspace code is run. No inherited .env, preloads,
     # Cloudflare credentials, client secrets or private dependency settings.
     with TemporaryDirectory() as home:
@@ -86,7 +92,7 @@ def registrations(target: dict, gateway: dict, registry: dict, apps: list[str],
         )
     require(result.returncode == 0, "product registrations, gateway startup or local dependencies")
     data = preflight.document(result.stdout.decode(), 32 * 1024 * 1024)
-    shape(data, ["manifests", "releases"], "registration record")
+    shape(data, ["manifests", "releases", "registry"], "registration record")
     manifests = data["manifests"]
     shape(manifests, [*apps, "mcp", "web"], "registration owners")
     require(sorted(row["app"] for row in data["releases"]) == apps, "product releases")
@@ -94,7 +100,7 @@ def registrations(target: dict, gateway: dict, registry: dict, apps: list[str],
     for app, manifest in manifests.items():
         filename = MANIFEST_NAMES.get(app, "admetos.app.json")
         files[f"apps/{app}/{filename}"] = pretty(manifest)
-    return files, data["releases"]
+    return files, data["releases"], data["registry"]
 
 
 def stage_files(root: Path, files: dict[str, bytes]) -> None:
@@ -120,27 +126,60 @@ def prepare_records(source: bytes, root: Path) -> dict:
             "approved": False, "deployed": False, "verifiedLive": False}
 
 
-def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
+def prepare_owners(source: bytes, root: Path, owner_input: Path | None) -> dict:
+    apps = products()
+    target = preflight.document(source.decode(), FILE_LIMIT)
+    validate(target, apps, preparing_owners=True)
+    before = sources(apps)
+    materials = owners.capture(target, owner_input)
+    base, _ = workers.target_registry(preflight.definitions(SOURCE), target)
+    if "recordServices" in target:
+        base = records.generate(target, base)["combined"]
+    files = owners.prepared(base, materials)
+    owners.check_snapshot(target, owner_input, materials)
+    require(before == sources(apps), "source changed during preparation")
+    publish_local(root, files)
+    return {"format": "admetos.mcp-owner-review-inputs/v1", "ok": True, "inputDigest": digest(source),
+            "ownerWorkers": len(materials), "files": len(files), "approved": False, "deployed": False,
+            "verifiedLive": False}
+
+
+def candidate(source: bytes, owner_input: Path | None = None) -> tuple[dict, dict[str, bytes], dict]:
     apps = products()
     require(0 < len(source) <= FILE_LIMIT, "input size")
     target = preflight.document(source.decode(), FILE_LIMIT)
     validate(target, apps)
     before = sources(apps)
+    independent = owners.capture(target, owner_input)
     registry, routes = workers.target_registry(preflight.definitions(SOURCE), target)
     configs = workers.worker_configs(target, apps, routes)
     additional, files = [], {}
     if "recordServices" in target:
         registry, files, additional, suspended = records.materialize(target, registry, configs)
         target = {**target, "suspended": suspended}
+    if independent:
+        # Derive route identities from operator settings only. The trusted
+        # registration pass verifies them against the actual composition.
+        entries = sorted([*registry["products"], *owner_workers(target)], key=lambda row: row["app"])
+        identities = {}
+        for item in independent:
+            app, artifact = item["app"], item["artifact"]
+            files[f"apps/{app}/{owner_contract.FILE}"] = pretty(artifact)
+            identities[app] = {"name": artifact["deployment"]["name"]}
+        suspended = records.activate({"products": entries}, {"mcp": configs["mcp"], **identities},
+                                     target["suspended"], owner_workers(target))
+        target = {**target, "suspended": suspended}
     files.update(workers.paths(configs))
+    names = sorted([*apps, *(row["app"] for row in additional + independent)])
+    manifests, releases, registry = registrations(target, configs["mcp"], registry, names, additional, independent)
     files["apps/mcp/definitions.json"] = pretty(registry)
-    manifests, releases = registrations(target, configs["mcp"], registry,
-                                        sorted([*apps, *(row["app"] for row in additional)]), additional)
+    require(len(files["apps/mcp/definitions.json"]) <= 16 * 1024 * 1024, "rendered registry size")
     files.update(manifests)
     with TemporaryDirectory() as stage:
         root = Path(stage)
         stage_files(root, files)
         checks = workers.check_rendered(root, target, configs)
+    owners.check_snapshot(target, owner_input, independent)
     require(before == sources(apps), "source changed during review")
     require(checks["reviewedTools"] == sum(r["tools"] for r in releases if r["enabled"]),
             "active product tool totals")
@@ -149,7 +188,7 @@ def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
         "sourceDigest": digest(canonical(before)), "sourceFiles": len(before),
         "outputs": {name: digest(content) for name, content in files.items()},
         "releases": releases, "suspended": sorted(target["suspended"]),
-        "services": len(configs), "databases": len(target["databaseIds"]) + len(additional),
+        "services": len(configs) + len(independent), "databases": len(target["databaseIds"]) + len(additional),
         "activeProducts": checks["privateProducts"], "activeTools": checks["reviewedTools"],
         "browserOrigins": checks["browserOrigins"], "providerInputs": checks["providerInputs"],
         "links": {key: sorted(apps) for key, apps in target["links"].items()},
@@ -159,6 +198,11 @@ def candidate(source: bytes) -> tuple[dict, dict[str, bytes], dict]:
     if additional:
         review["recordServices"] = {"apps": [item["app"] for item in additional],
                                     "proposalId": target["recordServices"]["review"]["proposalId"]}
+    if independent:
+        review["ownerServices"] = {
+            "artifacts": {row["app"]: row["artifactId"] for row in owner_workers(target)},
+            "proposalId": target["ownerServices"]["review"]["proposalId"],
+        }
     review["id"] = digest(canonical(review))
     files[RECORD] = pretty(review)
     return review, files, checks
@@ -208,6 +252,11 @@ def summary(review: dict, checks: dict, mode: str) -> dict:
         "recordWorkers": len(names), "suspendedRecords": len(names.intersection(review["suspended"])),
         "suspended": sorted(set(review["suspended"]) - names),
     } if names else {}
+    owned = set(review.get("ownerServices", {}).get("artifacts", {}))
+    if owned:
+        records_summary.update({"ownerWorkers": len(owned),
+                                "suspendedOwners": len(owned.intersection(review["suspended"])),
+                                "suspended": sorted(set(review["suspended"]) - names - owned)})
     return {
         "format": FORMAT, "ok": True, "mode": mode,
         **{name: review[name] for name in fields}, **records_summary, "overlayFiles": len(review["outputs"]),

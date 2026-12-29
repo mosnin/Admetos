@@ -60,6 +60,7 @@ jobs:
           pnpm mcp:preflight:test
           pnpm mcp:target:test
           pnpm mcp:target:records:test
+          pnpm mcp:target:owners:test
           pnpm mcp:schema --source
           pnpm mcp:schema:test
           node apps/mcp/bench/search.mjs --check

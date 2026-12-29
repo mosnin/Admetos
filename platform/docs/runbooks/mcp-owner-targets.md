@@ -1,0 +1,132 @@
+# Connect an independently operated private Worker
+
+Use this workflow for a product whose owner runs its own Worker in the gateway's Cloudflare account. The Worker may use a different backend, runtime library, object schema or authorization model. Its MCP endpoint must implement the [fixed, one-time person read contract](../specs/mcp-service-composition.md). The platform never imports, links, installs, runs or deploys a submitted module. A direct service binding reaches the independently operated Worker. The operator must verify the service in the actual account before enabling it.
+
+Choose the [managed record profile](mcp-record-targets.md) for the standard record schema. Use [individual product review](../specs/mcp-product-guide.md) for writes, other principals, providers, public routes or a new transport. The owner profile supports a single private JavaScript module with no auxiliary files or public routes. The complete set of additions, managed and independent, can contain at most 12 products and 64 tools. Built-in products have their own limits.
+
+## Establish who controls what
+
+- **Product engineering** implements the real authorized read. Use the issuer's public keys, enforce the exact audience, ticket, caller, tenant, role and operation, and check the complete local grant and object visibility in the read transaction. Return only selected fields as untrusted data. A separate shared durable store enforces ticket redemption across replicas. The store may live in the same database as the product.
+- **The deployment owner** controls the Worker, deployment inventory, binding restrictions, release history, compiler, dependency review, private storage and incident response. Pin the exact provider version. Build the fully bundled module in that owner's environment.
+- **The release controller** independently assigns the product ID, approved publisher class, canonical endpoint, account, service, issuer, storage identities and pins. Keep this record outside the product submission. Check first-party authority through the existing platform process. A self-asserted first-party claim is insufficient.
+- **The organization and person** still decide installation, membership, client restrictions, selected tools and inputs. A compiled service adds no credential, consent or grant. Use [the permission controls](../specs/mcp-permissions.md).
+
+## Select the target
+
+Follow [the target prerequisites](mcp-targets.md#try-a-disposable-rehearsal). Work from a trusted, pinned checkout with a populated offline store and no credentials. Use private directories outside the checkout. Keep the reviewed snapshot immutable, including its ancestors.
+
+```sh
+set -eu
+umask 077
+work="$(mktemp -d)"
+work="$(cd "$work" && pwd -P)"
+pnpm --silent mcp:target --template --owned notebooks,projects > "$work/input.json"
+```
+
+The template creates `ownerServices` with format `admetos.mcp-owner-workers/v1`, `review: null` and a row for each product. Each row has an `app`, an exact HTTPS `url`, `enabled: false` and `artifactId: null`. Apply [real target requirements](mcp-targets.md#prepare-a-real-configuration) before preparing any proposals. The synthetic account, issuer, version IDs and `.invalid` names belong only to rehearsal.
+
+The operator assigns a dedicated hostname for each app and its exact path. Paths such as `/api/mcp` and `/api/mcp/mcp` are distinct. The manifest homepage must use that origin with at most a final slash. The Worker name must equal `<namespace>-mcp-<app>` and fit in 63 characters. Reserve that name in the account. A product named `govern` is separate from the policy host and the `agents` authority. Never share their credentials or control bindings. Confirm the product's registration can coexist with all existing clients before reusing any name.
+
+For a mixed target also pass `--records` to `--template`. Complete [record service review](mcp-record-targets.md#pin-the-review) first. Leave the owner pins null during that step. The owner proposal uses the registry **including all reviewed managed additions**, even if suspended. A change to this baseline requires repeating the owner review.
+
+## Collect one immutable snapshot
+
+Place one directory per operator-selected app under the private directory `OWNERS`. Each directory must contain exactly these five ordinary files. No links, hidden entries, auxiliary modules, executable configuration or extra reports. Inputs are bounded per file. The normalized review payload across products is limited to 8 MiB.
+
+| File | Maximum | Required evidence |
+| --- | ---: | --- |
+| `admetos.app.json` | 1 MiB | Complete manifest with the approved ID, publisher, URL, active protocol and narrowly selected reads |
+| `tools-list.json` | 1 MiB | Complete tool array or an object with just `tools`, merged across pages in product CI |
+| `worker.mjs` | 16 MiB | Exact single JavaScript module deployed privately by the owner |
+| `inventory.cdx.json` | 16 MiB | Owner's CycloneDX 1.6 inventory for that module |
+| `service.json` | 16 KiB | Deployment identity and independent evidence commitments below |
+
+Preserve publisher metadata, callback permissions and other authorities in the review. Do not infer them from a tool list. Check every registration field even if the gateway does not consume it. A product with no actual handler, incomplete authorization evidence or unresolved publisher status must stay outside the target.
+
+The CycloneDX document must have a positive integer `version` and a `components` array with at most 8,192 elements. Exactly one file component identifies `worker.mjs`, with `bom-ref` equal to `worker:<app>`, `mime-type` equal to `text/javascript` and a single SHA-256 value matching the module's bytes in lowercase hex. Other algorithms can accompany it. Retain the underlying dependency graph and owner build evidence. The target checks this projection. Have owner CI verify the entire inventory against the CycloneDX schema, actual inputs, license rules and supply chain controls.
+
+### Service record
+
+Here is the shape of `service.json` for the first synthetic app. Replace every angle-bracket value from controlled records. The compiler rejects placeholders and any additional keys.
+
+```json
+{
+  "format": "admetos.mcp-owner-deployment/v1",
+  "app": "notebooks",
+  "accountId": "00000000000000000000000000000000",
+  "name": "admetos-rehearsal-mcp-notebooks",
+  "url": "https://notebooks.admetos.invalid/api/mcp",
+  "issuer": "https://accounts.admetos.invalid",
+  "versionId": "00000000-0000-4000-8000-000000000701",
+  "workersDev": false,
+  "previewUrls": false,
+  "routes": [],
+  "storage": {
+    "authority": "<stable identity of authoritative storage>",
+    "redemptions": "<stable identity of the shared ticket ledger>"
+  },
+  "evidence": {
+    "privateService": "<review of version and all consumers>",
+    "access": "<review of tenant and record authorization>",
+    "redemption": "<trial against independent replicas>",
+    "recovery": "<tested restore and failover record>"
+  }
+}
+```
+
+For each storage identity use `sha256:` followed by the lower-case SHA-256 hex of the globally stable provider resource identifier in UTF-8. For D1 the exact input is `d1:` followed by the lowercase database UUID without whitespace. For other stores document and enforce one canonical provider syntax across all teams, accounts, aliases, restores and environments. Never use a password, connection string, host alias or mutable display name. The two identities may coincide within one product. The compiler rejects reuse between products and checks declared commitments against local D1 identities. An inaccurate or inconsistent provider identifier can hide a collision.
+
+Use the same digest format over the exact bytes of four **different** private records under separate change control. Each record must identify this release, operator, review date and expiry. Include the following in the independent checks.
+
+1. Match the actual account, Worker name, issuer, provider version, module bytes, inventory digest, configuration and network policy. Record all consumers, secrets by reference, placement and all ingress. Check that only the intended gateway binding permits access, development and previews are off, the issuer exchange is unreachable, and key retrieval and backend calls have constrained egress.
+2. Test valid and denied caller mappings, membership version, role, tool, exact input, foreign tenant, payload projection and loss of access during execution.
+3. Verify a single redemption winner across concurrent replicas for each input. Exercise replays, partial failures and unavailable storage. Treat a spent read without a result as spent.
+4. Verify recovery from storage or deployment loss without reopening spent tickets or stale grants. Account for previously issued delegations, replication delays and in-flight work.
+
+The compiler can check the declared identity, evidence references and byte commitments. Independent reviewers must verify their truth and freshness, including the live version behind a mutable service name.
+
+## Prepare and approve the inputs
+
+Use the exact `input.json` that has the reviewed URL and deployment choices. The next operation creates a new directory. It requires the independent artifact pins and group review to still be null.
+
+```sh
+: "${OWNERS:?Set the absolute path to the immutable snapshot}"
+pnpm --silent mcp:target --input "$work/input.json" --owner-input "$OWNERS" \
+  --prepare-owners "$work/review"
+```
+
+The directory contains `current.json`, `reviews/<app>/admetos.app.json`, `reviews/<app>/tools-list.json` and `artifacts/<app>.json`. Each artifact commits the deployment record and a byte count and SHA-256 digest for every submitted file. Its ID covers the compact sorted-key JSON of the fields other than `artifactId`. Even a whitespace change to a submitted file changes this ID.
+
+1. Reproduce each artifact from independently authenticated materials. Retain that ID independently of the submission.
+2. Follow [individual staging](../specs/mcp-service-composition.md#2-review-each-app-independently) with the generated registry and reviewed files. For `firstParty` use the exact independently authorized boolean for each member. Repeat the [whole-set verification](../specs/mcp-service-composition.md#3-propose-and-check-the-complete-set) against the same registry. Keep the base, each member and the complete proposal under separate release control.
+3. Enter the retained ID in each `ownerServices.workers[i].artifactId`. Set `ownerServices.review` to the two-field object containing `pins` (the complete `admetos.mcp-service-pins/v1` object) and `proposalId` (the independently retained composition ID). Select enabled services explicitly. Submit that change for target review.
+4. Preserve `OWNERS` while reviewing, building and comparing. The platform outputs only the reviewed manifest and `owner-binding.json` for each independent app. There is no local deployable configuration for these services.
+
+## Render and measure
+
+```sh
+pnpm --silent mcp:target --plan --input "$work/input.json" --owner-input "$OWNERS"
+```
+
+Reproduce and approve the target ID through a separate controller. Use this retained value in `REVIEW_ID`. Never use an unchecked result from the same build as the expected identity.
+
+```sh
+: "${REVIEW_ID:?Set the independently retained target ID}"
+pnpm --silent mcp:target --render "$work/overlay" --input "$work/input.json" \
+  --owner-input "$OWNERS" --expect "$REVIEW_ID"
+pnpm --silent mcp:target --check "$work/overlay" --input "$work/input.json" \
+  --owner-input "$OWNERS" --expect "$REVIEW_ID"
+pnpm --silent mcp:target:build --check "$work/overlay" --input "$work/input.json" \
+  --owner-input "$OWNERS" --expect "$REVIEW_ID" --store "$(pnpm store path)" \
+  --sbom "$work/platform.cdx.json" > "$work/subject.json"
+```
+
+Verify the inventory digest with a separate rebuild using `--expect-sbom`. The platform CycloneDX file records independent products as services and includes only enabled ones as gateway dependencies. Its local Worker file count excludes their modules. The subject still includes every enabled product and the target ID binds the independent artifact set, including paused entries. Use the [custody and release process](mcp-targets.md#measure-the-target-build). Keep both inventories private.
+
+Standalone `mcp:preflight` needs `--owner-pin APP=ARTIFACT_ID` for every independent service and `--suspend APP` for every suspended service, including built-ins. The compiler supplies those selections internally. The comparison uses the [same commands as a managed target](mcp-targets.md). Its database overlap includes declared owner storage. `changed.ownerArtifacts` counts new, removed or changed descriptors. Any moved destination, account, identity or store needs a migration review.
+
+## Stop and recover
+
+To suspend a service, remove access in Accounts where appropriate, disable the row, reproduce a fresh target and confirm that the gateway route and binding are absent. Stop other callers independently. Retain both the deployment history and ledger. Before re-enabling, verify current identity, all new artifact bytes, caller and storage permissions, recovery evidence and owner approval. A change to the provider version or any one of the five files requires a new artifact ID, target review and build.
+
+See the [decision log](../adr/0216-mcp-owner-targets.md) and [offline checks](../testing/mcp-evidence.md#independent-service-targets).

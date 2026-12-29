@@ -254,6 +254,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1307–D1322](adr/0213-mcp-record-lookup.md) | Which record check can share the identity lookup and which must wait until delivery? | [SDK contract](specs/mcp-local.md#join-a-record-check-to-a-lookup) and [trials](testing/mcp-evidence.md#record-lookup) |
 | [D1323–D1340](adr/0214-mcp-service-composition.md) | How can independent product reviews share one deployment proposal? | [Operator workflow](specs/mcp-service-composition.md) and [finite checks](testing/mcp-evidence.md#private-service-composition) |
 | [D1341–D1362](adr/0215-mcp-record-targets.md) | How do new services join a target without loading product submissions? | [Operator runbook](runbooks/mcp-record-targets.md) and [runtime checks](testing/mcp-evidence.md#record-service-targets) |
+| [D1363–D1384](adr/0216-mcp-owner-targets.md) | How can an application with its own backend join a target? | [Owner workflow](runbooks/mcp-owner-targets.md) and [checks](testing/mcp-evidence.md#independent-service-targets) |
 
 ## Limits that affect a rollout
 

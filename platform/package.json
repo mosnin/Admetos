@@ -122,6 +122,7 @@
     "mcp:target:compare": "python3 -I -B -S integrations/mcp/target/compare.py",
     "mcp:verify:record-routes": "python3 -I -B -S integrations/mcp/test/record_routes.py",
     "mcp:target:records:test": "python3 -I -B -S integrations/mcp/test/target_records_test.py",
+    "mcp:target:owners:test": "python3 -I -B -S integrations/mcp/test/target_owners_test.py",
     "mcp:target:test": "python3 -I -B -S integrations/mcp/test/target_test.py",
     "mcp:target:rehearse:records": "node e2e/workerd/targets.mjs --records",
     "mcp:target:rehearse": "node e2e/workerd/targets.mjs",

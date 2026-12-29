@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { confirmMaterials, workerMaterials } from "../../../e2e/workerd/components.mjs";
 
-function fixture(t) {
+function fixture(t, apps = ["notes", "tasks"]) {
   const dir = mkdtempSync(join(tmpdir(), "mcp-components-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const platform = join(dir, "platform");
@@ -15,7 +15,6 @@ function fixture(t) {
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, file), typeof data === "string" ? data : JSON.stringify(data));
   };
-  const apps = ["notes", "tasks"];
   put(platform, "pnpm-lock.yaml", "example lockfile\n");
   const library = "node_modules/.pnpm/demo/node_modules/@sample/library";
   const pkg = { name: "@sample/library", version: "2.0.0", license: "MIT" };
@@ -149,4 +148,33 @@ test("a target-only Worker has one exact component identity and cannot supply me
   assert.equal(report.components.filter(c => c.name === component.name && c.version === component.version).length, 1);
   f.meta.tasks.inputs["../notes/src/index.ts"] = { bytesInOutput: 1 };
   assert.throws(() => f.measure(id));
+});
+
+test("independent dependencies retain both identities and only active routing edges", t => {
+  const { measure, put, platform } = fixture(t, ["mcp", "tasks"]);
+  const hash = v => "sha256:" + createHash("sha256").update(v).digest("hex");
+  const review = {
+    id: hash("target"), suspended: ["projects"], outputs: {},
+    ownerServices: { artifacts: { projects: hash("projects"), notebooks: hash("notebooks") } },
+  };
+  for (const app of Object.keys(review.ownerServices.artifacts)) {
+    const receipt = JSON.stringify({
+      format: "admetos.mcp-owner-artifact/v1", deployment: { app, issuer: "private-owner-value" },
+      artifactId: hash(app),
+      files: { "worker.mjs": { id: hash(app + "module") }, "inventory.cdx.json": { id: hash(app + "inventory") } },
+    });
+    put(join(platform, "apps", app), "owner-binding.json", receipt);
+    review.outputs["apps/" + app + "/owner-binding.json"] = hash(receipt);
+  }
+  put(platform, "target-review.json", review);
+  const report = measure(review.id);
+  assert.equal(report.workers, 2);
+  assert.doesNotMatch(report.json, /private-owner-value|owner-binding/);
+  const bom = JSON.parse(report.json);
+  assert.deepEqual(bom.services.map(s => s["bom-ref"]), ["service:notebooks", "service:projects"]);
+  const direct = bom.dependencies.find(r => r.ref === "worker:mcp");
+  assert.deepEqual(direct.dependsOn.filter(x => x.startsWith("service:")), ["service:notebooks"]);
+  assert.equal(bom.services[1].properties.find(p => p.name.endsWith(":workerDigest")).value, hash("projectsmodule"));
+  put(join(platform, "apps/projects"), "owner-binding.json", "{}");
+  assert.throws(() => measure(review.id), /descriptor changed/);
 });
