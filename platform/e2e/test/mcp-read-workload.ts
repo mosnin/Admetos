@@ -6,6 +6,9 @@ import { MCP_ORIGIN } from "@admetos/contracts";
 import { oauthHost } from "../workerd/oauth.js";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
+import { connectionsManifest } from "../../apps/connections/src/manifest.js";
+import { messagingManifest } from "../../apps/messaging/src/manifest.js";
+import research from "../../apps/research/admetos-app.json";
 import billing from "../../apps/billing/admetos.app.json";
 import collab from "../../apps/collab/admetos.app.json";
 import candor from "../../apps/candor/admetos-app.json";
@@ -40,17 +43,20 @@ export function waveList(actor: "fixed" | "agent") {
 }
 
 /** Shared disposable workspaces and identical grants for local comparisons. */
-export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans" | "bursts" | "menus") {
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans" | "bursts" | "menus" | "directory") {
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
-  const products = [drive, cards, candor, billing, ...(compare === "grants" ? [collab] : [])];
-  for (const product of products) await register(env, product);
+  const products = [drive, cards, candor, billing, ...(compare === "grants" ? [collab] : []),
+    ...(compare === "directory" ? [collab, research, connectionsManifest("https://connections.admetos.org"),
+      messagingManifest("https://messaging.admetos.org")] : [])];
+  const installed = ["govern"];
+  for (const product of products) installed.push((await register(env, product)).appId);
   const workspaces: Awaited<ReturnType<typeof org>>[] = [];
   for (let i = 0; i < cohorts; i++) {
     const workspace = await org(env, "pair-" + i);
-    for (const appId of ["govern", ...products.map(p => p.id)]) {
+    for (const appId of installed) {
       await installFirstPartyApp(env.auth, env.config, { org: workspace.slug, appId }, { headers: env.operator });
     }
     workspaces.push(workspace);
@@ -70,16 +76,34 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
       "admetos.read-list/v1 person", "billing_wallet_summary billing:summary", "candor_evidence_list drive:app",
       "drive_list_files drive:read", "",
     ].join("\n"));
+    const agentId = (index: number) => "agt_group_mcp12345_" + index;
     const mint = (index: number) => mintAgentToken({
       issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, org: w.slug,
-      agent: { id: "agt_group_mcp12345_" + index, name: "Local agent" }, resource: MCP_AUDIENCE,
+      agent: { id: agentId(index), name: "Local agent" }, resource: MCP_AUDIENCE,
       fetch: (address, init) => stack.send("accounts", String(address), init),
     });
     // The issuer binds a machine id to one workspace. A mistaken
     // second enrollment must never become a cross-tenant workload.
     if (i) await expect(mint(0)).rejects.toMatchObject({ code: "invalid_grant" });
     const agent = (await mint(i)).access_token;
-    return { marker, fixed, capped, agent, slug: w.slug };
+    let withdrawLink: (() => Promise<void>) | undefined;
+    if (compare === "directory") {
+      // Connections also checks its local link ACL. List and describe a
+      // synthetic link for this agent, without contacting any provider.
+      const { getConnection, insertConnection, newId, putGrantStatement, deleteGrantStatement, setStatusStatement } =
+        await import("../../apps/connections/src/store.js");
+      const links = await stack.db("connections");
+      const id = newId("con"), now = Date.now();
+      await insertConnection(links, {
+        id, orgId: w.id, owner: { kind: "org" }, toolkit: "linear", provider: "composio",
+        providerAccountId: "fixture-" + i, providerUserId: "fixture", createdBy: w.owner.id,
+      }, now);
+      await setStatusStatement(links, id, "active", now).run();
+      const link = (await getConnection(links, w.id, id))!;
+      await putGrantStatement(links, link, { kind: "agent", id: agentId(i) }, w.owner.id, now).run();
+      withdrawLink = async () => { await deleteGrantStatement(links, link, { kind: "agent", id: agentId(i) }).run(); };
+    }
+    return { marker, fixed, capped, agent, slug: w.slug, withdrawLink };
   }
   async function budgetActors(i: number, three = false, issueTogether?: true) {
     const w = workspaces[i]!;

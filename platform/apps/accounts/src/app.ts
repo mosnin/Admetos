@@ -40,7 +40,7 @@ import { BODY_CAPS, rateLimitedResponse, TripTracker } from "@admetos/sdk/rateli
 import { ACTIVITY_LIMIT, ACTIVITY_POLL_MS, ACTIVITY_SCRIPT, liveUrl, readActivity, sourceApp, type ActivityOptions } from "./activity.js";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { isPasswordCompromised } from "better-auth/plugins";
-import { parseJson, utf8Chunks } from "@admetos/sdk/mcp-wire";
+import { MCP_DIRECTORY_ACCEPT, encodeMcpDirectory, parseJson, utf8Chunks } from "@admetos/sdk/mcp-wire";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
 import { approvedMcpScopes, mcpConsent, withConsentReview } from "./mcp-consent.js";
 import { mcpConsentPage } from "./mcp-consent-page.js";
@@ -1340,6 +1340,20 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       // binding can receive or exchange a grant carrying those choices.
       const privateInputs = delegatedSubject();
       const visibleInputs = (a: { inputLimits?: unknown }) => privateInputs || !a.inputLimits;
+      // Negotiate only inside the named service binding, after current
+      // authority has been resolved. The public directory stays JSON.
+      const compact = privateInputs && (aware || !!snapshot) && c.req.header("accept") === MCP_DIRECTORY_ACCEPT;
+      const sendDirectory = (contents: Record<string, unknown>, bounded = false) => {
+        if (!compact && !bounded) return c.json(contents, 200, { "cache-control": "no-store" });
+        const { bytes, contentType, expanded = bytes.length } = compact ? encodeMcpDirectory(contents)
+          : { bytes: new TextEncoder().encode(JSON.stringify(contents)), contentType: "application/json" };
+        if (bounded && expanded > MCP_CATALOG_PAGE_BYTES) {
+          return c.json({ error: "selection_too_large" }, 413, { "cache-control": "no-store" });
+        }
+        return c.body(bytes, 200, {
+          "content-type": contentType, "cache-control": "no-store", ...(compact && { vary: "Accept" }),
+        });
+      };
       // Gate rolling deployments. An old gateway does not understand exact
       // allowlists and must never receive a restricted catalog as unrestricted.
       // A selection is bounded by the signed discovery wave width. The
@@ -1352,16 +1366,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         }
         const visible = new Map(products.filter(visibleInputs).filter(currentMcpProduct).map(a => [a.id, a]));
         const apps = targets.flatMap(t => visible.get(t) ?? []);
-        const reply = new TextEncoder().encode(JSON.stringify({
+        return sendDirectory({
           org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION,
           selection: plan ? MCP_TICKET_DIRECTORY_VERSION : MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
           ...(snapshot && { check: { request: await mcpDigest(snapshot),
             ...(plan ? { plan: proof.value.plan } : { budget: proof.value.budget }) } }),
-        }));
-        if (reply.byteLength > MCP_CATALOG_PAGE_BYTES) {
-          return c.json({ error: "selection_too_large" }, 413, { "cache-control": "no-store" });
-        }
-        return c.body(reply, 200, { "content-type": "application/json", "cache-control": "no-store" });
+        }, true);
       }
       if (aware && c.req.query("page") === "1") {
         const after = c.req.query("after");
@@ -1374,12 +1384,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         const contents = view.data === undefined ? page : {
           ...projectMcpDirectory(page.apps, view.data), next: page.next,
         };
-        return c.json({ org: { id, slug, name }, ...contents, accessVersion: MCP_ACCESS_VERSION, page: 1 }, 200, { "cache-control": "no-store" });
+        return sendDirectory({ org: { id, slug, name }, ...contents, accessVersion: MCP_ACCESS_VERSION, page: 1 });
       }
       const catalog = access.restricted && !aware ? [] : only === undefined
         ? await mcpCatalog(auth.security.db, subject, access) : (products ?? []);
       const apps = aware ? catalog.filter(visibleInputs) : catalog.filter(a => !a.restricted && !a.tools.some(t => t.access));
-      return c.json({ org: { id, slug, name }, apps, accessVersion: MCP_ACCESS_VERSION }, 200, { "cache-control": "no-store" });
+      return sendDirectory({ org: { id, slug, name }, apps, accessVersion: MCP_ACCESS_VERSION });
     } catch (err) {
       if (err instanceof Refused) return unauthorized(err.message);
       throw err;

@@ -2488,3 +2488,50 @@ The coverage check uses real Accounts registration, selected service bindings, p
 An independent `/pro` replay reconstructed each emitted record from the inventory and enumerated all 16 subsets of roles. The five distinct eligibility patterns require three observations to distinguish in this revision. They are member, agent and either administrator or owner. This result describes the declared patterns only. The release gate exercises all four roles because runtime behavior can differ even for two identical declarations.
 
 When adding an application, wire its local service into [the workspace fixture](../../e2e/test/mcp-products-world.ts), add real local examples to [the input builder](../../e2e/test/mcp-invocation-inputs.ts), assert the authorized projection and independently check the negative paths. A missing application, required example or product assertion must fail the test. Review [the decisions](../adr/0234-mcp-application-invocations.md) before extending this fixture to a new credential or provider class.
+
+## Directory transfer
+
+29 December 2026. [Protocol](../specs/mcp-gateway.md#private-directory-transfer) · [ADR 0235](../adr/0235-mcp-private-directory.md) · [Rollout](../runbooks/mcp.md#private-directory-rollout)
+
+### Reference size and authorization
+
+Run `pnpm mcp:verify:directory` for the [codec](../../packages/sdk/test/mcp-directory-wire.test.ts), [issuer client](../../apps/mcp/test/directory-compact.test.ts) and [signed issuer requests](../../e2e/test/mcp-directory-transport.test.ts). The three suites passed nine tests with Node 24.22.3. Edge cases include a 24-product frame with 500 declarations each, one response at exactly 3 MiB and one byte over, multibyte text split across chunks, malformed references, repeated JSON keys, changed scope and workspace, unexpected fields, selection and budget confusion and mixed-version recovery. No failed frame triggers another attempt.
+
+Let `n` be the number of names. For a repeated literal `D` with direct index `i` the reference saving is `bytes(JSON(D)) - digits(i)`. The total difference from ordinary JSON is `5n - 4` plus the sum of these savings over all repeated rows. Even a minimal nonempty effect declaration is larger than the three digits needed for any local index. The first occurrence must be literal and is the earliest possible legal index. Replacing any later literal by a link to the first can only reduce its cost. Retargeting a link to the earliest index cannot increase the width. The result is minimal in this fixed representation for these exact declaration bytes. This argument says nothing about other compression methods, CPU time or latency.
+
+The SDK reconstructed all 1,024 assignments of two policies to ten names. A separate finite calculation enumerated the possible literal sets and counted every choice of earlier same-policy literal. For the 4,412,798 legal encodings it recovered the same digest of minimum sizes and first indices. A second calculation derived the transport decision for each signed response from the ordinary declaration lengths, positions and multiplicities. For 192 synthetic combinations of product widths, repetitions, first positions and declaration lengths, 165 met the saving rule. These are local encoding checks. They establish no network percentile.
+
+All 20 pairs of actual Accounts service requests returned identical decoded data and took one issuer lookup per side. Single-product listing bindings matched. No policy decision or product dispatch occurred. An ordinary public caller asking for the private MIME type still received JSON. The [role exercise](#application-calls-by-role) also produced matching reports across both encodings. Use `MCP_COMPARE_DIRECTORY=json pnpm mcp:verify:invocations` and repeat with `compact`.
+
+| Private reply | Ordinary body, bytes | Negotiated body, bytes |
+| --- | ---: | ---: |
+| Agent, seven products | 23,842 | 14,879 |
+| Connections, 66 declarations, 14 shapes | 12,812 | 6,030 |
+| Drive | 4,910 | 4,052 |
+| Research | 1,573 | 1,090 |
+| Restricted personal key | 1,116 | 616 |
+| Two-name agent budget | 832 | 832 |
+| Six-product selection | 22,463 | 13,987 |
+| Seven-product ticket plan | 24,080 | 15,117 |
+| All 20 replies, one of each scenario | 224,034 | 138,630 |
+
+Fourteen responses used the compact format. Six used JSON. The body total fell by 85,404 bytes (38.1%). Counting just the additional Accept (1,007 bytes) and Content-Type (406 bytes) values leaves 83,991 bytes saved. This excludes Vary, HTTP framing, header compression, other transport costs and CPU. Scenario weights do not model a production traffic mix.
+
+### Directory latency
+
+Use `pnpm mcp:bench:directory-wire` on an idle host for the [paired Worker test](../../e2e/test/mcp-directory-load.test.ts). The separate `mcp:bench:directory` command measures SQL indexes. Three independent process runs used Wrangler dry runs and local workerd on Linux x64. The two gateway isolates shared one issuer, audit log, quotas, service bindings and synthetic provider schema. Both used credential-scoped reuse and ordinary batched discovery. Only the replica requested a compact directory. Each process also ran the ordinary compiled gateway test. No hosted endpoint, network transfer or production workload is represented.
+
+Within each of 16 new workspaces per run the first search on each gateway had a fresh credential. An untimed pair per task preceded 14 paired rounds. The test rotates task order and alternates which encoding goes first. Each search, exact description or selected three-read check used one host request. Replies matched. The first search opened all seven products. Repeated descriptions and selections opened the provider listing again, while the broad search could reuse its approved metadata. The test removed the provider link, confirmed unavailability on both replicas and checked the two unaffected reads. Each process counted 1,504 requests, including warmups and withdrawal checks. It audited 1,216 listing grants, zero product `tools/call` requests and zero policy requests.
+
+Use `node apps/mcp/bench/directory-wire.mjs run1.log run2.log run3.log` for three local logs. Replay the [stored trials](mcp-directory-trials.json) with `pnpm mcp:bench:directory-wire:report`. The [reader](../../apps/mcp/bench/directory-wire.mjs) checks schedule, unit bounds, successful companion tests and process uniqueness. Timings below are milliseconds. Saved time is the lower median of paired JSON minus compact durations. The two latency columns give nearest-rank p50 and p95. A cluster is one workspace within one process. The first request includes other cold costs, especially in the first workspace.
+
+| Operation | Pairs | JSON | Compact | Saved | Faster with compact | Positive median clusters |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| First search | 48 | 169.203 / 623.646 | 187.683 / 377.425 | -0.016 | 24 | 24 / 48 |
+| Repeated search | 672 | 28.501 / 66.029 | 29.800 / 63.670 | -1.070 | 297 | 11 / 48 |
+| Describe Connections | 672 | 51.282 / 110.330 | 51.741 / 116.179 | -0.581 | 318 | 14 / 48 |
+| Check three reads | 672 | 57.018 / 118.714 | 58.104 / 117.847 | -0.717 | 323 | 16 / 48 |
+
+Of 24 operation × process × order cells, compact had the lower p50 in seven, p95 in 14 and maximum in 11. Independent rank checks in the private /pro replay also removed each process in turn. Neither encoding dominated all cells. The first search was faster with compact in 22 of 24 pairs when it ran second and in two of 24 when it ran first. That order effect limits what can be inferred from cold comparisons. Repeated search and describe had negative median savings in each process. The selected checks changed sign on the third run.
+
+Keep JSON as the default. Consider compact transfer when bytes matter and measure the full route, including gateway and issuer CPU, under the intended regional placement and traffic mix. The size proof applies only within the specified frame. This run supports no general latency claim.

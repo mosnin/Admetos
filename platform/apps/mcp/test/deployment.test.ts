@@ -17,6 +17,8 @@ const valid: Deployment = {
 describe("enterprise deployment", () => {
   it("defaults to durable controls, HTTPS and service credentials", () => {
     expect(enterprise(valid)).toBe(true);
+    for (const mode of ["json", "compact"]) expect(enterprise({ ...valid, MCP_DIRECTORY_ENCODING: mode })).toBe(true);
+    expect(() => enterprise({ ...valid, MCP_PROFILE: "development", MCP_DIRECTORY_ENCODING: "compact" })).toThrow();
     for (const mode of ["standard", "guarded"]) expect(enterprise({ ...valid, MCP_TICKET_TOOLS: mode })).toBe(true);
     expect(() => enterprise({ ...valid, MCP_PROFILE: "development", MCP_TICKET_TOOLS: "guarded" })).toThrow();
     for (const mode of ["token", "credential", "off"]) expect(enterprise({ ...valid, MCP_METADATA_CACHE: mode })).toBe(true);
@@ -30,7 +32,7 @@ describe("enterprise deployment", () => {
       { MCP_BROWSER_ORIGINS: '["*"]' }, { MCP_BROWSER_ORIGINS: '["http://example.org"]' },
       { MCP_BROWSER_ORIGINS: '["https://example.org/"]' }, { MCP_BROWSER_ORIGINS: "null" },
       { MCP_BROWSER_ORIGINS: '["https://example.org","https://example.org"]' },
-      { MCP_TICKET_TOOLS: "four" }, { MCP_SEARCH_VIEW: "remote" }, { MCP_METADATA_CACHE: "public" }, { MCP_BATCH_DISCOVERY: "yes" }, { MCP_GROUP_GRANTS: "on" }, { MCP_PROFILE: "dev" }, { RATE_LIMITS: "invalid" }, { POLICY_SECRET: "fixture-not-allowed" },
+      { MCP_DIRECTORY_ENCODING: "small" }, { MCP_TICKET_TOOLS: "four" }, { MCP_SEARCH_VIEW: "remote" }, { MCP_METADATA_CACHE: "public" }, { MCP_BATCH_DISCOVERY: "yes" }, { MCP_GROUP_GRANTS: "on" }, { MCP_PROFILE: "dev" }, { RATE_LIMITS: "invalid" }, { POLICY_SECRET: "fixture-not-allowed" },
       { POLICY_URL: "http://example.org" }, { ISSUER: "https://name:secret@example.org" },
       { EVENTS_URL: "https://events.example.org?key=fixture" }, { PUBLIC_ORIGIN: "https://example.org/../apps" },
     ]) expect(() => enterprise({ ...valid, ...patch })).toThrow();

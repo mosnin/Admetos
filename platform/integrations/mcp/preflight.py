@@ -192,6 +192,7 @@ def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str
     require(vars_.get("MCP_PROFILE") == "enterprise", "mcp.MCP_PROFILE")
     require(vars_.get("MCP_METADATA_CACHE", "token") in ("token", "credential", "off"), "mcp.MCP_METADATA_CACHE")
     require(vars_.get("MCP_SEARCH_VIEW", "supported") in ("off", "supported", "compatible", "chatgpt"), "mcp.MCP_SEARCH_VIEW")
+    require(vars_.get("MCP_DIRECTORY_ENCODING", "json") in ("json", "compact"), "mcp.MCP_DIRECTORY_ENCODING")
     require(vars_.get("MCP_TICKET_TOOLS", "standard") in ("standard", "guarded"), "mcp.MCP_TICKET_TOOLS")
     require(vars_.get("MCP_GROUP_GRANTS", "separate") in ("separate", "private-reads"), "mcp.MCP_GROUP_GRANTS")
     require(vars_.get("MCP_BATCH_DISCOVERY", "on") in ("on", "off", "private-reads"), "mcp.MCP_BATCH_DISCOVERY")

@@ -358,6 +358,7 @@ const areas = new Map([
   ["0232", "Personal ticket clients"],
   ["0233", "Ticketed desktop OAuth"],
   ["0234", "Application calls by role"],
+  ["0235", "Private directory transfer"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

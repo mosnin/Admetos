@@ -66,6 +66,7 @@ it("accepts only direct previous references within this product and matching cre
     replace(wire, data => { data.entries[1]!.product.tools[0]![1] = 0; }),
     replace(wire, data => { data.entries[1]!.product.tools[0]![1] = 2; }),
     replace(wire, data => { data.entries[1]!.product.tools[1]![0] = "read_0"; }),
+    replace(wire, data => { Object.assign(data.entries[1]!.product.tools[0]![1] as object, { futurePolicy: "restricted" }); }),
     replace(wire, data => { data.entries[1]!.product.tools.length = 0; }),
     replace(wire, data => { data.entries[1]!.product.tools = Array(501).fill(["x", 0]); }),
     replace(wire, data => Object.assign(data.entries[0]!, { access_token: "AA.BB.CC" })),

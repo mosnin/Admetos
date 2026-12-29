@@ -253,6 +253,19 @@ An enterprise gateway with a reviewed route table may send `view=browse` or an e
 
 See [0121](../adr/0121-mcp-directory-views.md) for the rule and measured savings.
 
+### Private directory transfer
+
+The public directory always returns JSON. An enterprise gateway with `MCP_DIRECTORY_ENCODING=compact` can negotiate a private representation on the delegated Accounts binding. The default is `json`. Neither host clients nor product Workers have to speak this format. A browser header cannot enable it.
+
+- The gateway sends `Accept: application/vnd.admetos.mcp-directory.v1+json, application/json;q=0.9` on versioned directory GETs and bound budget and plan POSTs. A browse request asks only for JSON. A compatible issuer can always return `application/json`, including an older installation. A malformed or unsolicited private representation fails the request. There is no retry, renegotiation or public lookup.
+- Accounts builds the current authorized result before choosing the representation. The frame is `[1,body]` with the ordinary object and exactly one of `apps` or `entries`. It preserves ordering, sparse positions, workspace, target selection, page and check fields. Each nonempty product has at most 500 current declarations, each with explicit access. Private transfers allow one through 24 product positions. Unpaged compatibility responses can stay on ordinary JSON.
+- For a tool with name `N` let `D` be the JSON declaration with only `name` removed. Send `[N,D]` at the first occurrence of that serialized declaration inside this product. For a repeat send `[N,i]` where `i` is the zero-based position of the first literal. References must point to an earlier literal in this product. Equal semantic values in different field order can cost an extra literal. The representation preserves policy fields without computing policy equivalence.
+- Both the wire and expanded UTF-8 must fit 3 MiB. Use the compact form only for a normal body of at least 512 bytes with at least 128 bytes of body savings. Oversized selected responses still return 413. The private frame uses `Cache-Control: no-store` and `Vary: Accept`.
+- Parse one bounded UTF-8 message with the normal JSON depth and finite-number limits. Require the parsed frame to reserialize exactly with `JSON.stringify`. The two brackets, version and comma cost four bytes. Each nonempty literal becomes a named object, adding five bytes. Each reference also adds `bytes(JSON(D)) - digits(i)`. Starting from wire bytes minus four, charge the whole reply before expanding each row. Stop immediately if the next charge exceeds the limit.
+- The gateway applies the ordinary product, binding, projection, route and listing checks to the expanded data. In this representation an invalid, duplicate or discarded declaration fails the entire reply. Operations that bind a nonce still check it. Cache keys, permit digests and review controls use expanded values. A frame carries no authority of its own.
+
+See [ADR 0235](../adr/0235-mcp-private-directory.md), the [codec](../../packages/sdk/src/mcp-directory-wire.ts) and the [operator procedure](../runbooks/mcp.md#private-directory-rollout).
+
 ### Selected directory entries
 
 For an exact lookup use `GET /mcp/apps?access=1&selection=1&app=billing&app=drive` with the same gateway subject presentation. Repeat `app` in strictly increasing slug order, one to six distinct IDs, excluding `admetos`. No other keys, pages, projections or continuation tokens are valid. The response adds `selection: 1` and the exact requested `targets` array to the full `{org, accessVersion, apps}` shape. Missing and unauthorized IDs do not appear in `apps`. Every returned entry retains its complete authorized declarations, scopes and destination. App IDs come from the request. Tool names and arguments do not enter this query.

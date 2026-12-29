@@ -41,6 +41,7 @@ CHOICES = {
     "batchDiscovery": ["on", "off", "private-reads"],
     "groupGrants": ["separate", "private-reads"],
     "ticketTools": ["standard", "guarded"],
+    "directoryEncoding": ["json", "compact"],
     "keyRecheck": ["compare", "read"],
     "publicRecheck": ["compare", "read"],
 }
@@ -146,7 +147,7 @@ def schema(apps: list[str]) -> dict:
 
     host = string(r"https://[a-z0-9.-]+", 261)
     gateway = obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)})
-    for key in ("groupGrants", "ticketTools"):
+    for key in ("groupGrants", "ticketTools", "directoryEncoding"):
         gateway["required"].remove(key)
         gateway["properties"][key]["default"] = CHOICES[key][0]
     app = string(APP, 40)
@@ -228,7 +229,7 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
         require(tier != "staging" or namespace != "admetos", "stage namespace")
     # Original v1 inputs predate the optional read issuance mode.
     if isinstance(target["gateway"], dict):
-        for key in ("groupGrants", "ticketTools"):
+        for key in ("groupGrants", "ticketTools", "directoryEncoding"):
             if key not in target["gateway"]:
                 del fixture["gateway"][key]
     for key in ["clientIds", "databaseIds", "gateway", "origins", "links"]:
@@ -248,7 +249,7 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
     for ident in ids:
         require(isinstance(ident, str) and re.fullmatch(DATABASE, ident) and UUID(ident).int != 0, "database id")
         require(ident.startswith(SYNTHETIC) == (tier == "rehearsal"), "database tier")
-    settings = {"groupGrants": "separate", "ticketTools": "standard", **target["gateway"]}
+    settings = {"groupGrants": "separate", "ticketTools": "standard", "directoryEncoding": "json", **target["gateway"]}
     for name, choices in CHOICES.items():
         require(settings[name] in choices, "gateway." + name)
     browser = settings["browserOrigins"]

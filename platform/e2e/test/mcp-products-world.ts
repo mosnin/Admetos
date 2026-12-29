@@ -47,7 +47,7 @@ export const AGENT = { id: "agt_live_mcp12345", name: "Scout" };
 export type Json = Record<string, unknown>;
 
 type Additional = (identity: ReadNetworkIdentity) => Promise<AdapterExample[]>;
-export type InvocationFixture = { admin?: boolean; direct: string[]; expected?: { app: string; tool: string } };
+export type InvocationFixture = { compact?: boolean; admin?: boolean; direct: string[]; expected?: { app: string; tool: string } };
 type Mode = "standard" | "approvals" | InvocationFixture;
 export async function world(benchmark = false, privateSubjects = false, mode: Mode = "standard", additional?: Additional) {
   const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
@@ -235,7 +235,9 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
       ? undefined : { decision: "deny", reasons: [{ code: "policy.denied" }] },
   });
   const approvals = memoryApprovals(), waitpoints = memoryWaitpoints();
-  const directory = (batchDiscovery = true, send = accountsFetch, resolve = false, grouped = false) => httpAccounts({
+  const directory = (batchDiscovery = true, send = accountsFetch, resolve = false, grouped = false,
+    directoryEncoding: "json" | "compact" = exercise?.compact ? "compact" : "json") => httpAccounts({
+    directoryEncoding,
     groupService: grouped ? routing.readService : undefined,
     readService: resolve ? routing.readService : undefined,
     batchDiscovery, privateSubjects, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,

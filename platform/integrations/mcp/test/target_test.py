@@ -351,6 +351,7 @@ class TestTargets(unittest.TestCase):
             ("gateway", "batchDiscovery", True),
             ("gateway", "groupGrants", "always"),
             ("gateway", "ticketTools", "all"),
+            ("gateway", "directoryEncoding", "small"),
             ("gateway", "browserOrigins", ["*"]),
             ("gateway", "browserOrigins", ["https://accounts.admetos.org"]),
             ("links", "billingClients", ["messaging"]),
@@ -469,6 +470,19 @@ class TestTargets(unittest.TestCase):
         right.account = before.account
         self.assertTrue(compare.difference(before, right, "isolation")["ok"])
         self.assertEqual(compare.difference(before, right, "isolation", separate=True)["issues"], ["shared.account"])
+
+    def test_compact_directory_requires_a_target_decision(self):
+        earlier = copy.deepcopy(self.fixture)
+        del earlier["gateway"]["directoryEncoding"]
+        record, files, _ = review.candidate(inputs.pretty(earlier))
+        before = compare.facts(record, files)
+        self.assertEqual(before.settings["MCP_DIRECTORY_ENCODING"], "json")
+        after = copy.deepcopy(self.fixture)
+        after["gateway"]["directoryEncoding"] = "compact"
+        record, files, _ = review.candidate(inputs.pretty(after))
+        delta = compare.difference(before, compare.facts(record, files), "rollout")
+        self.assertTrue(delta["manualReviewRequired"])
+        self.assertEqual(delta["changed"]["settings"], ["MCP_DIRECTORY_ENCODING"])
 
     def test_ticket_menu_changes_are_explicit(self):
         earlier = copy.deepcopy(self.fixture)

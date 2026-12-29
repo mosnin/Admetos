@@ -113,7 +113,9 @@ function checkResult(row: Tool, body: Json, args: Json, role: ProbeRole) {
 }
 
 for (const role of roles) it("proves the active application surface for " + role, async () => {
-  const exercise: InvocationFixture = { admin: role === "admin", direct: [] };
+  const compact = process.env.MCP_COMPARE_DIRECTORY === "compact" ||
+    (!process.env.MCP_COMPARE_DIRECTORY && (role === "admin" || role === "agent"));
+  const exercise: InvocationFixture = { compact, admin: role === "admin", direct: [] };
   const w = await world(false, true, exercise);
   try {
     const { subject, token } = await identity(w, role);

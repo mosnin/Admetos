@@ -1,7 +1,7 @@
 import {
   MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_SIZE, MCP_CATALOG_VIEW_VERSION, MCP_STATELESS_VERSION,
   MCP_DIRECTORY_SELECTION_VERSION, McpDirectorySelection, MCP_TICKET_DIRECTORY_VERSION, McpTicketDirectorySelection,
-  McpBrowseApp, McpDestination, Slug, ToolPolicyDeclaration, currentMcpProduct, validReviewGrant, type McpCatalogView,
+  McpBrowseApp, McpDestination, McpDirectoryGrant, Slug, ToolPolicyDeclaration, currentMcpProduct, validReviewGrant, type McpCatalogView,
 } from "@admetos/contracts";
 import { TokenRequestError } from "@admetos/sdk/auth";
 import { record } from "@admetos/sdk/mcp-wire";
@@ -17,10 +17,12 @@ function invalid(): never {
  * issuer ignores the optional view and sends the full page. Never accept
  * partial projections as input to a different operation. */
 export function decodeDirectory(body: unknown, requireAccessVersion: boolean, page?: PageRequest, targets?: readonly string[],
-  purpose?: "ticket-plan") {
+  purpose?: "ticket-plan", packed = false) {
   if (!record(body) || (requireAccessVersion || body.accessVersion !== undefined) && body.accessVersion !== MCP_ACCESS_VERSION) {
     throw new TokenRequestError("invalid_catalog", "Unsupported catalog");
   }
+  if (packed && (!requireAccessVersion || page?.view === "browse" ||
+      (!page && (body.page !== undefined || body.next !== undefined)))) invalid();
   const projected = body.projection !== undefined || body.entries !== undefined || body.view !== undefined;
   if (purpose && !targets) invalid();
   if (targets) {
@@ -37,6 +39,7 @@ export function decodeDirectory(body: unknown, requireAccessVersion: boolean, pa
   if (!Array.isArray(rows) || (targets && rows.length > targets.length) ||
       (page && (body.page !== 1 || rows.length > MCP_CATALOG_PAGE_SIZE))) invalid();
   const apps: CatalogApp[] = [];
+  const seen = packed ? new Set<string>() : undefined;
   const names: McpBrowseApp[] = [];
   let last: string | undefined;
   for (const row of rows) {
@@ -58,14 +61,17 @@ export function decodeDirectory(body: unknown, requireAccessVersion: boolean, pa
         continue;
       }
     }
-    if (!isCatalogApp(row)) {
-      if (page || targets) invalid();
+    const app = product(row, packed);
+    if (!app) {
+      if (page || targets || packed) invalid();
       continue;
     }
-    const tools = toolDeclarations(row.tools);
-    const app = { ...row, tools };
+    if (seen?.has(app.id)) invalid();
+    seen?.add(app.id);
+    const { tools } = app;
     if (!validReviewGrant(app) || (app.requireChangeReview && (app.restricted !== true || tools.length !== row.tools?.length))) invalid();
-    if (targets && (tools.length !== row.tools?.length || !currentMcpProduct(app) ||
+    if (packed && !currentMcpProduct(app)) invalid();
+    if (targets && !packed && (tools.length !== row.tools?.length || !currentMcpProduct(app) ||
         new Set(tools.map(t => t.name)).size !== tools.length)) invalid();
     if (projected && (tools.length !== row.tools?.length || !currentMcpProduct(app) ||
         !tools.some(t => t.effect === page?.view))) invalid();
@@ -76,6 +82,15 @@ export function decodeDirectory(body: unknown, requireAccessVersion: boolean, pa
   }
   if (page && body.next !== undefined && (last === undefined || body.next !== last)) invalid();
   return { apps, names, next: typeof body.next === "string" ? body.next : undefined };
+}
+
+function product(row: unknown, packed: boolean) {
+  if (packed) {
+    const grant = McpDirectoryGrant.safeParse(row);
+    if (!grant.success) invalid();
+    return grant.data;
+  }
+  if (isCatalogApp(row)) return { ...row, tools: toolDeclarations(row.tools) };
 }
 
 function isCatalogApp(v: unknown): v is CatalogApp {

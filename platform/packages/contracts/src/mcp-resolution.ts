@@ -68,21 +68,23 @@ export function resolutionBudgetRequest(input: McpResolutionRequest): McpBudgetR
     reads: input.targets.flatMap(t => t.reads.map(name => federatedToolName(t.app, name))).sort() };
 }
 
-const product = z.strictObject({
+// A complete private grant is shared by directory transfer and by
+// combined read discovery. A new policy field requires explicit support.
+export const McpDirectoryGrant = z.strictObject({
   id: app, name: z.string().min(1).max(60), mcp: McpDestination,
   protocolVersion: z.literal(MCP_STATELESS_VERSION), restricted: z.literal(true).optional(),
   requireChangeReview: z.literal(true).optional(), changeApproval: McpChangeApproval.optional(),
   inputLimits: McpEffectiveInputs.optional(),
   scopes: z.array(Scope.refine(s => MCP_SCOPES.includes(s))).min(1).max(MCP_SCOPES.length)
     .refine(scopes => new Set(scopes).size === scopes.length),
-  tools: z.array(ToolPolicyDeclaration).min(1).max(500)
+  tools: z.array(ToolPolicyDeclaration.strict()).min(1).max(500)
     .refine(tools => tools.every(t => !!t.access) && new Set(tools.map(t => t.name)).size === tools.length),
 });
 export const McpReadResolutionEnvelope = z.strictObject({
   v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), request: hash, org: workspace,
   budget: McpReadBudget.optional(),
   entries: z.array(z.strictObject({
-    product, access_token: z.string().min(1).max(16384), scope: z.string().min(1).max(2048),
+    product: McpDirectoryGrant, access_token: z.string().min(1).max(16384), scope: z.string().min(1).max(2048),
   })).max(MCP_DISCOVERY_WIDTH).refine(entries => ordered(entries.map(e => e.product.id))),
 });
 export type McpReadResolutionEnvelope = z.infer<typeof McpReadResolutionEnvelope>;

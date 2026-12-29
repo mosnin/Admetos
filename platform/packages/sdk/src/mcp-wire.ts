@@ -1,10 +1,12 @@
+import { openDirectory } from "./mcp-directory-wire.js";
+export { MCP_DIRECTORY_ACCEPT, MCP_DIRECTORY_TYPE, encodeMcpDirectory } from "./mcp-directory-wire.js";
 import { openResolution, openTicketResolution } from "./mcp-resolution-wire.js";
 import { openGroupGrants } from "./mcp-group-wire.js";
 export { encodeMcpGroupGrants } from "./mcp-group-wire.js";
 export { encodeMcpReadResolution, encodeMcpTicketResolution, MAX_RESOLUTION_WIRE } from "./mcp-resolution-wire.js";
 import { productAdapter } from "./mcp-context.js";
 export { productAdapter };
-import { MCP_COMMAND_STATUS, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION } from "@admetos/contracts";
+import { MCP_CATALOG_PAGE_BYTES, MCP_COMMAND_STATUS, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION } from "@admetos/contracts";
 
 /**
  * Streamable HTTP boundary (ADR 0079). Count wire bytes before decoding,
@@ -116,6 +118,16 @@ export function parseJson(text: string): unknown {
   }
   check(value, 0);
   return value;
+}
+
+/** Decode a negotiated private directory with independent wire and
+ * expanded byte limits. The caller must apply the issuer schema. */
+export async function readMcpDirectory(message: Pick<Response, "headers" | "body">, signal?: AbortSignal) {
+  let text = "", length = 0;
+  for await (const chunk of utf8Chunks(message, MCP_CATALOG_PAGE_BYTES, signal, n => length += n)) text += chunk;
+  signal?.throwIfAborted();
+  const { body, expanded } = openDirectory(text, length, parseJson);
+  return { body, bytes: length, expanded };
 }
 
 export function decodeMcpReadResolution(value: string) {

@@ -173,6 +173,7 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
     definitions = {p["app"]: (p["listingDigest"], p["entryDigest"]) for p in record["releases"]}
     settings = {k: fields[k] for k in ("MCP_SEARCH_VIEW", "MCP_METADATA_CACHE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS")}
     settings["MCP_TICKET_TOOLS"] = fields.get("MCP_TICKET_TOOLS", "standard")
+    settings["MCP_DIRECTORY_ENCODING"] = fields.get("MCP_DIRECTORY_ENCODING", "json")
     for name in ("MCP_KEY_RECHECK", "MCP_PUBLIC_RECHECK"):
         settings[name] = configs["accounts"]["vars"][name]
     links = {(key, app) for key, apps in record["links"].items() for app in apps}

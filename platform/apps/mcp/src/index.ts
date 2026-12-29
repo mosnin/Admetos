@@ -50,6 +50,7 @@ export interface Env extends TracingEnv {
   MCP_EVENTS?: Fetcher;
   [key: `MCP_PRODUCT_${string}`]: Fetcher | undefined;
   MCP_PROFILE?: "enterprise" | "development";
+  MCP_DIRECTORY_ENCODING?: "json" | "compact";
   MCP_TICKET_TOOLS?: "standard" | "guarded";
   MCP_GROUP_GRANTS?: "separate" | "private-reads";
   MCP_BATCH_DISCOVERY?: "on" | "off" | "private-reads";
@@ -160,6 +161,7 @@ const runtimeFor = deploymentCache((env: Env) => {
       verify: gatewayTokenVerifier({ issuer: env.ISSUER, jwks: issuerKeys(env.ISSUER, { fetch: issuerFetch }) }),
       proofs: env.MCP_ACCOUNTS && env.MCP_PROOFS ? durableProofs(env.MCP_PROOFS) : undefined,
       accounts: httpAccounts({
+        directoryEncoding: env.MCP_DIRECTORY_ENCODING,
         privateSubjects: !!env.MCP_ACCOUNTS, requireAccessVersion: strict, batchDiscovery: env.MCP_BATCH_DISCOVERY !== "off",
         groupService: strict && env.MCP_GROUP_GRANTS === "private-reads" ? routes?.readService : undefined,
         readService: strict && env.MCP_BATCH_DISCOVERY === "private-reads" ? routes?.readService : undefined,

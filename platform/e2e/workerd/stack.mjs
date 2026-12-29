@@ -174,18 +174,21 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   // state. Use the first Worker's DO namespaces, just like two isolates
   // handling one operation. Each has its own client and metadata caches.
   const mcp = workers.find(w => w.name === worker("mcp"));
-  const gatewayPair = compare === "resolution" || compare === "grants" || compare === "plans" || compare === "bursts" || compare === "menus";
+  const directory = compare === "directory";
+  const gatewayPair = directory || compare === "resolution" || compare === "grants" || compare === "plans" || compare === "bursts" || compare === "menus";
   if (gatewayPair) {
     // The plan comparison keeps the same issuer settings and pairs both
     // host paths on the same replica for each metadata policy.
     const bursts = compare === "bursts";
     mcp.bindings = { ...mcp.bindings,
-      MCP_METADATA_CACHE: bursts || compare === "menus" ? "credential" : "off",
+      ...(directory && { MCP_DIRECTORY_ENCODING: "json" }),
+      MCP_METADATA_CACHE: directory || bursts || compare === "menus" ? "credential" : "off",
       MCP_GROUP_GRANTS: compare === "plans" || compare === "menus" || bursts ? "private-reads" : "separate",
-      MCP_BATCH_DISCOVERY: compare === "resolution" || bursts ? "on" : "private-reads" };
+      MCP_BATCH_DISCOVERY: directory || compare === "resolution" || bursts ? "on" : "private-reads" };
   }
   const replica = {
     ...mcp, name: "gateway-replica", routes: [],
+    ...(directory ? { bindings: { ...mcp.bindings, MCP_DIRECTORY_ENCODING: "compact" } } : {}),
     ...(compare === "menus" ? { bindings: { ...mcp.bindings, MCP_TICKET_TOOLS: "guarded" } } : {}),
     ...(compare === "plans" ? { bindings: { ...mcp.bindings, MCP_METADATA_CACHE: "credential" } } : {}),
     ...(compare === "grants" ? { bindings: { ...mcp.bindings, MCP_GROUP_GRANTS: "private-reads" } } : {}),

@@ -16,6 +16,8 @@ MCP_BATCH_DISCOVERY = "on"
 MCP_GROUP_GRANTS = "separate"
 # Opt in only after every host of a personal ticket supports guarded reads.
 MCP_TICKET_TOOLS = "standard"
+# "compact" negotiates smaller private directory responses with Accounts.
+MCP_DIRECTORY_ENCODING = "json"
 # Same verified key and reviewed grant can reuse descriptions for up to
 # 30 seconds. Use "token" for exact JWT partitioning or "off" for no reuse.
 MCP_METADATA_CACHE = "credential"

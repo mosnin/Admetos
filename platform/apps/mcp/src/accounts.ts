@@ -13,7 +13,7 @@ import { privateGroupGrants } from "./group-grants.js";
 import { privateReadResolution } from "./read-resolution.js";
 import { ONLY_READS } from "./catalog.js";
 import type { CheckListing } from "./definitions.js";
-import { parseJson, readJson, record } from "@admetos/sdk/mcp-wire";
+import { MCP_DIRECTORY_ACCEPT, MCP_DIRECTORY_TYPE, parseJson, readJson, readMcpDirectory, record } from "@admetos/sdk/mcp-wire";
 import { decodeDirectory, type PageRequest } from "./issuer-directory.js";
 import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gateway.js";
 
@@ -26,6 +26,7 @@ import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gat
 export function httpAccounts(opts: {
   groupService?: (id: string) => string | undefined;
   readService?: (id: string) => string | undefined;
+  directoryEncoding?: "json" | "compact";
   privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; checkListing?: CheckListing;
   issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch;
 }): Accounts {
@@ -35,6 +36,24 @@ export function httpAccounts(opts: {
   }
   if (opts.readService && (!opts.privateSubjects || !opts.requireAccessVersion || !opts.checkListing || opts.batchDiscovery === false)) {
     throw new Error("Private read resolution needs reviewed listings and the delegated issuer");
+  }
+  const compact = opts.directoryEncoding === "compact";
+  if ((opts.directoryEncoding !== undefined && !compact && opts.directoryEncoding !== "json") ||
+      (compact && (!opts.privateSubjects || !opts.requireAccessVersion))) {
+    throw new Error("Compact directories require the private versioned issuer binding");
+  }
+  const accept = compact ? MCP_DIRECTORY_ACCEPT : "application/json";
+  async function directoryReply(res: Response, signal: AbortSignal, limit: number) {
+    const type = res.headers.get("content-type");
+    if (type === MCP_DIRECTORY_TYPE && compact) {
+      const { body } = await readMcpDirectory(res, signal);
+      return { body, packed: true };
+    }
+    if (type === MCP_DIRECTORY_TYPE || (compact && !/^application\/json(?:;\s*charset=utf-8)?$/i.test(type ?? ""))) {
+      void res.body?.cancel().catch(() => undefined);
+      throw new TokenRequestError("invalid_catalog", "Invalid directory encoding");
+    }
+    return { body: await readJson(res, limit, signal), packed: false };
   }
   const doFetch = opts.fetch ?? fetch;
   const scheme = opts.privateSubjects ? "Admetos-Subject" : "Bearer";
@@ -52,9 +71,12 @@ export function httpAccounts(opts: {
       if (page.after) query.set("after", page.after);
       if (page.view) query.set("view", page.view);
     }
-    const res = await doFetch(`${opts.issuer}/mcp/apps?${query}`, { headers: { authorization: `${scheme} ${callerToken}`, accept: "application/json", "cache-control": "no-store" }, redirect: "manual", signal });
+    const res = await doFetch(`${opts.issuer}/mcp/apps?${query}`, {
+      headers: { authorization: `${scheme} ${callerToken}`, accept: page?.view === "browse" ? "application/json" : accept, "cache-control": "no-store" },
+      redirect: "manual", signal,
+    });
     if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the catalog");
-    const body = await readJson(res, targets ? MCP_CATALOG_PAGE_BYTES : 4 * 1024 * 1024, signal);
+    const { body, packed } = await directoryReply(res, signal, targets ? MCP_CATALOG_PAGE_BYTES : 4 * 1024 * 1024);
     // A successful response is still unusable if it belongs to a different
     // workspace. Check even compact views and empty pages before decoding.
     if (opts.requireAccessVersion && (!workspace?.id || !workspace.slug || !record(body) || !record(body.org) ||
@@ -62,7 +84,9 @@ export function httpAccounts(opts: {
       throw new TokenRequestError("invalid_catalog", "Invalid directory workspace");
     }
     if (record(body) && body.check !== undefined) throw invalidBinding();
-    return decodeDirectory(body, !!opts.requireAccessVersion, page, targets);
+    const decoded = decodeDirectory(body, !!opts.requireAccessVersion, page, targets, undefined, packed);
+    if (packed && only !== undefined && decoded.apps.some(app => app.id !== only)) throw invalidBinding();
+    return decoded;
   }
   /** Keep approved names and ticket state out of URLs and ordinary
    * catalog responses. No fallback on missing support or stale replies. */
@@ -72,31 +96,31 @@ export function httpAccounts(opts: {
     if (new TextEncoder().encode(message).length > MCP_BUDGET_REQUEST_BYTES) throw invalidBinding();
     const [digest, res] = await Promise.all([mcpDigest(request), doFetch(`${opts.issuer}/mcp/apps`, {
       method: "POST", redirect: "manual", signal, body: message,
-      headers: { authorization: `${scheme} ${token}`, "cache-control": "no-store", "content-type": "application/json", accept: "application/json" },
+      headers: { authorization: `${scheme} ${token}`, "cache-control": "no-store", "content-type": "application/json", accept },
     })]);
     if (!res.ok) throw new TokenRequestError(res.status === 401 ? "invalid_token" : `http_${res.status}`, "Accounts refused the read budget");
-    const body = await readJson(res, MCP_CATALOG_PAGE_BYTES, signal);
+    const { body, packed } = await directoryReply(res, signal, MCP_CATALOG_PAGE_BYTES);
     if (!record(body) || !record(body.org) || body.org.id !== request.org.id || body.org.slug !== request.org.slug) throw invalidBinding();
-    return { body, targets, digest };
+    return { body, targets, digest, packed };
   };
   const catalogBudget: NonNullable<Accounts["catalogBudget"]> = async (token, signal, workspace, reads) => {
-    const { body, digest, targets } = await budgetSelection(token, signal, McpReadBudgetRequest.parse({
+    const { body, digest, targets, packed } = await budgetSelection(token, signal, McpReadBudgetRequest.parse({
       v: 1, nonce: crypto.randomUUID(), accessVersion: MCP_ACCESS_VERSION, reads,
       org: { id: workspace.id, slug: workspace.slug },
     }));
     const check = McpReadBudgetReply.safeParse(body.check);
     if (!check.success || check.data.request !== digest) throw invalidBinding();
-    const { apps } = decodeDirectory(body, true, undefined, targets);
+    const { apps } = decodeDirectory(body, true, undefined, targets, undefined, packed);
     return { apps, budget: check.data.budget };
   };
   const catalogTicketPlan: NonNullable<Accounts["catalogTicketPlan"]> = async (token, signal, workspace, reads) => {
-    const { body, digest, targets } = await budgetSelection(token, signal, McpTicketPlanRequest.parse({
+    const { body, digest, targets, packed } = await budgetSelection(token, signal, McpTicketPlanRequest.parse({
       v: 2, nonce: crypto.randomUUID(), accessVersion: MCP_ACCESS_VERSION, reads,
       org: { id: workspace.id, slug: workspace.slug },
     }));
     const check = McpTicketPlanReply.safeParse(body.check);
     if (!check.success || check.data.request !== digest) throw invalidBinding();
-    const { apps } = decodeDirectory(body, true, undefined, targets, "ticket-plan");
+    const { apps } = decodeDirectory(body, true, undefined, targets, "ticket-plan", packed);
     return { apps, plan: check.data.plan };
   };
   async function exchange(callerToken: string, appId: string, signal: AbortSignal, permit?: McpExchangePermit, product?: CatalogApp) {
