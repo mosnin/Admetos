@@ -87,6 +87,27 @@ if (!check.ok || !check.reproduced) throw Error("Guide mismatch");
 
 `text` is the complete Markdown. `entry.mode` is `table`, `grouped` or `summary` depending on the 16 KiB budget. The review ID also covers authority and listing metadata that may never appear in the file. Review the human text and actual product behavior separately.
 
+### Prepare a private client guide
+
+An operator can add an owner's reviewed skill to a private client package. Use the same trusted fixture as `verifyMcpDiscovery`. Supply a full tools array or an object with only `tools`. Use isolated data, a trusted in-process service factory and the issuer and verification key supplied to the factory. Keep the test runner offline. Never import a submitted factory.
+
+```js
+import { writeFile } from "node:fs/promises";
+import { prepareMcpClientGuide } from "@admetos/conformance";
+
+const result = await prepareMcpClientGuide(
+  { manifest, listing, create, cases }, // omit cases to use the default probes
+  { instructions }, // the human-authored workflow, without a generated reference
+);
+if (!result.ok) throw Error("Check " + result.phase);
+await writeFile(result.record.app + ".guide.json", result.bytes, {
+  mode: 0o600, flag: "wx",
+});
+// Record result.fileDigest separately after independent reproduction and review.
+```
+
+Work in a new restricted directory. Only the returned bytes form the client guide file. The record includes the number of discovery probes, a digest of their results, and the reviewed binding and listing. It never authorizes a call. A second operator must reproduce `fileDigest` and review the text, including every tool reference and scope. Retain the trusted record outside the submitted directory. See the platform's private product guide instructions to assemble one set for the intended destination.
+
 ### Prepare an addition to a registry
 
 Use the current version 2 registry from the intended deployment. To propose a **new** private Worker, run the following in a directory with the reviewed files.

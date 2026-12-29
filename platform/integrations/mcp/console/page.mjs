@@ -1,4 +1,5 @@
 import "./no-jit.mjs";
+import { localGuideControls } from "./private.mjs";
 import { startReceiptReview } from "./receipts.mjs";
 import { startReadBuilder } from "./read-list.mjs";
 import { startHealth } from "./health.mjs";
@@ -83,6 +84,7 @@ const settings = () => ({
 const verifyButton = byId("package-verify");
 const packageInput = byId("package-input");
 let pending = "";
+const privateGuides = localGuideControls({ byId, fill, settings, refresh });
 function refresh() {
   const [client, note] = clients.get(selected("client"));
   const { workspace, issuer, product } = settings();
@@ -106,7 +108,8 @@ function refresh() {
   fill("endpoint", address?.url ?? data.settings.base + "/{workspace}" + (settings().surface === "all" ? "/all" : ""));
   fill("permission-url", address ? issuer + "/mcp-permissions?org=" + workspace : empty);
   fill("metadata-url", address?.metadata ?? empty);
-  button.disabled = verifyButton.disabled = !!pending || !address;
+  const needsReview = privateGuides.sync(!!pending, address);
+  button.disabled = verifyButton.disabled = !!pending || !address || needsReview;
   verifyButton.textContent = pending === "compare" ? "Comparing ZIP" : "Choose ZIP to verify";
   button.textContent = pending === "build" ? "Preparing ZIP" : "Download " + (selected("client") === "kit" ? "complete kit" : client) + " ZIP";
 }
@@ -123,14 +126,18 @@ packageInput.addEventListener("change", () => {
 });
 async function buildPackage(file) {
   if (pending || button.disabled) return;
-  const inputs = [...document.querySelectorAll("#packages input, #packages select")];
+  refresh();
+  if (button.disabled) return;
+  const guides = privateGuides.current();
+  const inputs = [...document.querySelectorAll("#packages input, #packages select, #packages textarea")];
   pending = file ? "compare" : "build";
   refresh();
   inputs.forEach(node => { node.disabled = true; });
   let status;
   let matches = false;
   try {
-    const zip = await artifact(globalThis.JSZip, data.assets, settings(), selected("client"));
+    const zip = await artifact(globalThis.JSZip, data.assets, settings(), selected("client"), guides);
+    if (guides !== privateGuides.current()) return;
     if (file) {
       // Never parse an input archive or let it specify its own settings.
       if (file.size === zip.bytes.length) {
@@ -157,7 +164,7 @@ async function buildPackage(file) {
     pending = "";
     refresh();
     if (file) byId("package-match").dataset.result = matches ? "matched" : "failed";
-    fill(file ? "package-match" : "receipt", status);
+    if (status) fill(file ? "package-match" : "receipt", status);
     if (!byId("packages").hidden) (file ? verifyButton : button).focus({ preventScroll: true });
   }
 }
@@ -322,6 +329,7 @@ const areas = new Map([
   ["0222", "Ticketed read plans"],
   ["0223", "Required ticket groups"],
   ["0224", "Bounded schema checks"],
+  ["0225", "Private product guides"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

@@ -8,6 +8,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | --- | --- |
 | Try discovery without a tenant or credentials | [Offline practice server](../integrations/mcp/practice/README.md) and [its dedicated agent skill](../integrations/mcp/practice/SKILL.md) |
 | Connect ChatGPT, Claude, Grok, Cursor, Gemini or another host | [Offline builder](../integrations/mcp/README.md#build-an-offline-toolkit) and [client packages](../integrations/mcp/README.md) |
+| Include local skills for independently maintained products | [Owner export](../packages/conformance/README.md#prepare-a-private-client-guide) and [private client packages](../integrations/mcp/README.md#private-product-guides) |
 | Pick the permissions a host receives at sign-in | [Choose OAuth permissions](specs/mcp-permissions.md#choose-oauth-permissions) |
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
@@ -265,6 +266,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1449–D1463](adr/0222-mcp-ticket-plans.md) | How can a host require every ticket in each group of a larger read plan? | [Inspection](specs/mcp-gateway.md#check-tickets-across-a-plan) and [verification](testing/mcp-evidence.md#ticketed-read-plans) |
 | [D1464–D1484](adr/0223-mcp-issue-together.md) | How can an owner require one debit for all approved reads? | [Permissions](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [checks](testing/mcp-evidence.md#required-ticket-groups) |
 | [D1485–D1495](adr/0224-mcp-schema-packing.md) | How can a growing database fit a single read-only metadata check? | [Runbook](runbooks/mcp.md#database-comparison) and [schema tests](testing/mcp-evidence.md#schema-query-version-3) |
+| [D1496–D1514](adr/0225-mcp-client-guides.md) | How can a workspace ship reviewed skills for independent apps? | [Client instructions](../integrations/mcp/README.md#private-product-guides) and [tests](testing/mcp-evidence.md#private-client-guides) |
 
 ## Limits that affect a rollout
 

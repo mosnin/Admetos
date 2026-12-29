@@ -74,7 +74,13 @@ legend {padding:0; margin-bottom:.5rem}
 .radio input,.check input {margin:0; width:1rem; height:1rem; flex:none; align-self:flex-start; margin-top:.125rem}
 .radio strong,.check strong {display:block; font-size:.875rem; margin-bottom:.125rem}
 .radio span span,.check span span {display:block; font-weight:400; color:var(--second)}
-#product-guides {margin-top:.75rem; border-bottom:1px solid var(--line)}
+#product-guides {margin-top:.75rem}
+#private-guides {border-bottom:1px solid var(--line)}
+#private-guides .actions {margin:1rem 0}
+#private-guides .meta {margin-top:0}
+#private-guides label {display:block}
+#private-status {margin-bottom:1rem}
+#private-status[data-result=failed] {color:var(--danger)}
 #guide-choices {display:grid; gap:.5rem; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); margin-top:1rem}
 #guide-choices .radio {margin:0; overflow-wrap:anywhere}
 #guide-reset {margin:.375rem 0 .625rem}
@@ -182,16 +188,16 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 
 /* App onboarding. Keep the selected tool beside its access declaration. */
 #onboard {max-width:64rem}
-:is(#health,#onboard,#read-builder,.receipt-panel,#check-package) [hidden] {display:none!important}
+:is(#health,#onboard,#read-builder,.receipt-panel,#check-package,#private-guides) [hidden] {display:none!important}
 #onboard :is(h2,p):focus {outline:none}
 #review-start {max-width:42rem}
 #review-start>p,#review-finish>p,#review-exports p {margin-top:.5rem}
-:is(#health,#onboard,#read-builder,.receipt-panel,#check-package) .actions,.app-row,.review-origin {display:flex; align-items:center; flex-wrap:wrap; gap:.75rem 1rem}
+:is(#health,#onboard,#read-builder,.receipt-panel,#check-package,#private-guides) .actions,.app-row,.review-origin {display:flex; align-items:center; flex-wrap:wrap; gap:.75rem 1rem}
 #onboard .actions {margin-top:1.25rem}
 #onboard .primary {width:auto}
-:is(#health,#onboard,#read-builder,.receipt-panel,#check-package) .secondary {background:var(--surface); border:1px solid var(--control); min-height:2.75rem; padding:.5rem 1rem}
-:is(#health,#onboard,#read-builder,.receipt-panel,#check-package) .secondary:enabled:hover {background:var(--muted)}
-:is(#health,#onboard,#read-builder,.receipt-panel,#check-package) button:disabled {color:var(--second); cursor:default; text-decoration:none}
+:is(#health,#onboard,#read-builder,.receipt-panel,#check-package,#private-guides) .secondary {background:var(--surface); border:1px solid var(--control); min-height:2.75rem; padding:.5rem 1rem}
+:is(#health,#onboard,#read-builder,.receipt-panel,#check-package,#private-guides) .secondary:enabled:hover {background:var(--muted)}
+:is(#health,#onboard,#read-builder,.receipt-panel,#check-package,#private-guides) button:disabled {color:var(--second); cursor:default; text-decoration:none}
 #onboard .secondary:disabled {border-color:var(--line); background:var(--canvas)}
 .app-row,.review-origin {justify-content:space-between}
 #onboard .app-row .actions {margin:0}
@@ -319,7 +325,7 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 #package-match[data-result=failed] {color:var(--danger)}
 :is(#read-builder,.receipt-panel) .warning {color:var(--notice)}
 :is(#read-builder,.receipt-panel) dd {margin:0; text-align:right; font-family:ui-monospace,monospace}
-:is(#read-builder,.receipt-panel) textarea {display:block; width:100%; padding:.75rem; margin-top:.5rem; resize:vertical;
+:is(#read-builder,.receipt-panel,#private-guides) textarea {display:block; width:100%; padding:.75rem; margin-top:.5rem; resize:vertical;
   border:1px solid var(--control); background:var(--canvas); color:var(--ink); font:400 .875rem/1.5 ui-monospace,monospace}
 :is(#read-builder,.receipt-panel) .actions {margin:1rem 0}
 @media (max-width:36rem) {
@@ -329,7 +335,7 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
   #wave-comparison .wave-totals {padding:.75rem}
   #wave-comparison .wave-totals span {font-size:.75rem}
   #read-group-picker select {font-size:.8125rem}
-  #read-builder textarea {font-size:1rem}
+  #read-builder textarea,#private-guides textarea {font-size:1rem}
   .receipt-panel textarea {min-height:6rem}
   :is(#read-builder,.receipt-panel) .secondary {width:100%}
 }

@@ -50,6 +50,24 @@
           <div id="guide-choices" role="group" aria-label="Optional product guides" aria-describedby="guide-hint"></div>
           <button type="button" class="plain-button" id="guide-reset">Clear selected guides</button>
         </details>
+        <details id="private-guides">
+          <summary>Private guides <span class="meta" role="status" id="private-total">· Optional</span></summary>
+          <p class="meta" id="private-hint">Add a guide set reviewed for this workspace and tool list. Get its fingerprint from your administrator through a separate trusted channel. Only share the ZIP with approved recipients.</p>
+          <input type="file" id="private-input" accept=".json,application/json" aria-label="Local guide set" hidden>
+          <div class="actions">
+            <button type="button" class="secondary rounded-control" id="private-pick">Choose guide set</button>
+            <span class="meta" id="private-file" role="status"></span>
+          </div>
+          <label>Guide set fingerprint
+            <textarea class="rounded-control" id="private-pin" rows="3" autocomplete="off" autocapitalize="none"
+              spellcheck="false" placeholder="sha256:…" maxlength="128" aria-describedby="private-hint"></textarea>
+          </label>
+          <div class="actions">
+            <button type="button" class="secondary rounded-control" id="private-check" disabled>Check and include</button>
+            <button type="button" class="plain-button" id="private-clear" disabled>Remove private guides</button>
+          </div>
+          <p class="meta" id="private-status" role="status">Files stay on this device. Instructions grant no permissions.</p>
+        </details>
         <dl class="addresses">
           <div><dt>Server</dt><dd id="endpoint"></dd></div>
           <div><dt>Sign-in issuer</dt><dd id="issuer"></dd></div>

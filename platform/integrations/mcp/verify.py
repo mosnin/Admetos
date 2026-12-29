@@ -28,10 +28,13 @@ def verify(args: argparse.Namespace) -> int:
     with TemporaryDirectory(prefix="admetos-mcp-review-") as tmp:
         trusted = Path(__file__).resolve().parent
         directory = Path(tmp) / "reference"
+        if (args.guides is None) != (args.expect_guides is None):
+            raise ValueError("Check the private guide set and fingerprint")
+        guides = ["--guides", str(args.guides.absolute()), "--expect-guides", args.expect_guides] if args.guides is not None else []
         subprocess.run([
             "node", str(trusted / "build.mjs"), "--out", str(directory),
             "--workspace", args.workspace, "--issuer", args.issuer, "--base", args.base,
-            "--surface", args.surface,
+            "--surface", args.surface, *guides,
             *[flag for name in args.product for flag in ("--product", name)],
         ], cwd=trusted, check=True, capture_output=True, timeout=30)
         files, version = checked_files(directory)
@@ -48,15 +51,24 @@ def verify(args: argparse.Namespace) -> int:
         return 0
 
 
+class Once(argparse.Action):
+    def __call__(self, parser, namespace, values, option_string=None):
+        if getattr(namespace, self.dest) is not None:
+            parser.error("Choose each verification option once, except --product")
+        setattr(namespace, self.dest, values)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("file", type=Path)
-    parser.add_argument("--client", choices=(*PLUGINS, "kit"), required=True)
-    parser.add_argument("--workspace", required=True)
-    parser.add_argument("--base", required=True)
-    parser.add_argument("--issuer", required=True)
+    parser.add_argument("--client", action=Once, choices=(*PLUGINS, "kit"), required=True)
+    parser.add_argument("--workspace", action=Once, required=True)
+    parser.add_argument("--base", action=Once, required=True)
+    parser.add_argument("--issuer", action=Once, required=True)
+    parser.add_argument("--guides", action=Once, type=Path, help="Selected private guide set from the trusted record")
+    parser.add_argument("--expect-guides", action=Once, help="Independently verified guide set fingerprint")
     parser.add_argument("--product", action="append", default=[], help="One selected product guide per flag")
-    parser.add_argument("--surface", choices=("core", "all"), required=True)
+    parser.add_argument("--surface", action=Once, choices=("core", "all"), required=True)
     try:
         sys.exit(verify(parser.parse_args()))
     except (OSError, ValueError, subprocess.SubprocessError):

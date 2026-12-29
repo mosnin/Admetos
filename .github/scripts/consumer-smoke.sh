@@ -32,7 +32,7 @@ import { connectGatewayOAuth, GatewayOAuthError, registerGatewayOAuth } from "@a
 import { z } from "zod";
 import { verifyWebhook } from "@admetos/sdk/webhooks";
 import {
-  mockIssuer, runConformance, planMcpAdoption, prepareMcpAdoption, prepareMcpPilot, buildMcpPilotListing, verifyMcpPilotReads, prepareMcpGuide, verifyMcpGuide,
+  mockIssuer, runConformance, planMcpAdoption, prepareMcpAdoption, prepareMcpPilot, buildMcpPilotListing, verifyMcpPilotReads, prepareMcpGuide, verifyMcpGuide, prepareMcpClientGuide,
   stageMcpProduct, recordMcpRelease, upgradeMcpProduct, compareMcpReceipts,
   TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpPilotIsolation,
   verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder, verifyMcpPolicyService,
@@ -76,7 +76,7 @@ const refusedGuide = await consumer.readGuide({ approved: guide, token: "local",
   .then(() => false, error => error instanceof TypeError && error.message === "Invalid Admetos guide approval");
 if (!refusedGuide) throw Error("Unapproved guide was accepted");
 if (typeof planMcpAdoption !== "function" || typeof prepareMcpAdoption !== "function" || typeof prepareMcpGuide !== "function" ||
-    typeof verifyMcpGuide !== "function" ||
+    typeof verifyMcpGuide !== "function" || typeof prepareMcpClientGuide !== "function" ||
     resolveMcpName(nativeMcpName("notes", "get.note")!)?.tool !== "get.note") {
   throw Error("Packed MCP adoption exports failed their offline check");
 }

@@ -20,6 +20,7 @@ export {
   verifyMcpPilotIsolation, TEST_MCP_OTHER_ORG_ID, type McpPilotIsolationFixture, type McpPilotIsolationCase,
 } from "./mcp-reads.js";
 export { prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
+export { prepareMcpClientGuide } from "./mcp-client-guide.js";
 export { buildMcpPilotListing } from "./mcp-pilot.js";
 export { planMcpAdoption, resumeMcpAdoption, prepareMcpAdoption, prepareMcpPilot } from "./mcp-adoption.js";
 export { verifyMcpDiscovery, type McpDiscoveryFixture, type McpDiscoveryCase } from "./mcp-discovery.js";

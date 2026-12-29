@@ -1,5 +1,6 @@
 // Use only names emitted by renderClients. There is no upload, archive
 // ingestion, remote asset lookup or user-defined filename on this path.
+import { addLocalGuides } from "../private-guides.mjs";
 import { checksum, renderClients, version } from "../render.mjs";
 
 export const clients = new Map([
@@ -13,12 +14,13 @@ export const clients = new Map([
   ["portable", ["Agent Plugins 1.0", "Use both root manifests and the skills folder in a compatible host. For plain Streamable HTTP, supply the server address directly."]],
 ]);
 
-export async function artifact(Zip, assets, options, client) {
+export async function artifact(Zip, assets, options, client, privateSet) {
   if (!clients.has(client)) throw Error("Unknown client");
   const files = await renderClients(options, path => {
     if (!Object.hasOwn(assets, path)) throw Error("Missing template");
     return path.endsWith(".png") ? Uint8Array.from(atob(assets[path]), c => c.charCodeAt(0)) : assets[path];
   });
+  await addLocalGuides(files, options, privateSet);
   const archive = new Zip();
   for (const key of [...files.keys()].sort()) {
     if (client !== "kit" && !key.startsWith(client + "/")) continue;
@@ -33,6 +35,6 @@ export async function artifact(Zip, assets, options, client) {
     type: "uint8array", platform: "UNIX", compression: "STORE",
   });
   const digest = await checksum(bytes);
-  const suffix = options.product?.length ? "-guides-" + digest.slice(0, 12) : "";
+  const suffix = privateSet || options.product?.length ? "-guides-" + digest.slice(0, 12) : "";
   return { bytes, digest, filename: `admetos-${client}-${options.workspace}-${options.surface}${suffix}-${version}.zip` };
 }

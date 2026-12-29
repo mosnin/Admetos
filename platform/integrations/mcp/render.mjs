@@ -3,7 +3,7 @@
 import { checksum, registry } from "./guide-registry.mjs";
 import { checkWorkflows, workflowGuide, workflowSkill, workflows } from "./workflows.mjs";
 export { checksum };
-export const version = "0.5.0";
+export const version = "0.6.0";
 export const skills = ["admetos-setup", "admetos-discover", "admetos-context", "admetos-operate", "admetos-change", "admetos-recover", workflowSkill];
 // New product instructions require explicit review. No application
 // manifest, provider or live tool result can register a guide.

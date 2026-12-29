@@ -493,6 +493,12 @@ Require `reproduced: true` and a byte-for-byte match. Check all instructions man
 
 For a built-in guide, place the reviewed file alone in `integrations/mcp/products/admetos-app-<id>/`. To maintain an existing guide, edit the human-authored workflow above `## Release reference`, leaving the blank line before the heading. Run the review below. The signed discovery test recompiles the guide against the fixture. Check `products[].guide.reviewId` against the independently reviewed ID. The registry reads only products carrying a guide in the reviewed record. No client-specific allowlist needs an edit. Update the guide index, decision record and any new workflow tests. No manifest, discovery response or guide grants access.
 
+### Distribute an independent skill privately
+
+For a private service, give the workflow to the trusted product fixture owner. Run [`prepareMcpClientGuide`](../../packages/conformance/README.md#prepare-a-private-client-guide) in its isolated discovery test. It uses the same guide compiler and requires signed discovery for the identical release. A file from the earlier authoring step alone is insufficient. Do not copy a custom app into the public discovery lock.
+
+Have another reviewer check the workflow, generated reference, portal, tenant, role and held operation set. Keep the file fingerprint with that review. Supply the static file to the workspace operator for [private packaging](../../integrations/mcp/README.md#private-product-guides). List the approved recipients and withdrawal procedure. Rebuild on any relevant product, role, release, workspace or addressing change. No skill can override an approval or a withdrawn right.
+
 ## Review changes to a built-in product
 
 New products and edits to product metadata go through the same [signed discovery checks](../../e2e/test/mcp-discovery.test.ts). Add the product's controlled listing to [the union fixture](../../e2e/test/mcp-fixtures.ts) and a factory for the actual product HTTP handler to the discovery test. Include fixture grants at the boundaries of any domain ACL. Never provide a live service, production identity or provider account. Run these commands from `platform` in a clean local checkout.

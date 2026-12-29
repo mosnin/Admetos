@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { example as privateExample } from "./client-guide-fixture.mjs";
+import { collect as collectPrivate } from "../client-guides.mjs";
 import { registry } from "../guide-registry.mjs";
 import { workflows } from "../workflows.mjs";
 import release from "../discovery.lock.json" with { type: "json" };
@@ -126,7 +128,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1495);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1514);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -1381,4 +1383,103 @@ test("a private receipt must match the original choice to require all tickets to
     }
     assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
   });
+});
+test("an offline private guide selection requires the independent pin and the same destination throughout", {
+  skip: process.env.MCP_BROWSER_TEST !== "1",
+}, async t => {
+  const source = await mkdtemp(join(tmpdir(), "admetos-guide-ui-"));
+  t.after(() => rm(source, { recursive:true, force:true }));
+  const data = JSON.stringify(privateExample("notes")) + "\n";
+  await writeFile(join(source, "notes.guide.json"), data);
+  const options = { ...config, workspace:"acme", surface:"core", source, guide:["notes=sha256:" + digest(data)] };
+  const { bytes, expected } = await collectPrivate(options);
+  const guides = join(source, "selected.json");
+  await writeFile(guides, bytes);
+  const settings = { ...options, guides, "expect-guides":expected, product:["drive"] };
+  const rendered = await render(settings);
+
+  await visitToolkit(t, async ({ page, view }) => {
+    const disabled = async value => {
+      assert.equal(await page.isDisabled("#download"), value);
+      assert.equal(await page.isDisabled("#package-verify"), value);
+    };
+    const pick = async buffer => {
+      const [dialog] = await Promise.all([page.waitForEvent("filechooser"), page.click("#private-pick")]);
+      await dialog.setFiles({ name:"private-name.json", mimeType:"application/json", buffer });
+      assert.equal(await page.inputValue("#private-input"), "");
+      await disabled(true);
+    };
+    const check = async expected => {
+      await page.click("#private-check");
+      await page.waitForFunction(result => document.getElementById("private-status").dataset.result === result, expected);
+      await disabled(expected !== "matched");
+    };
+    await page.fill("#workspace", "acme");
+    await page.selectOption("#client", "chatgpt");
+    await page.click("#private-guides summary");
+    await disabled(false);
+    await pick(Buffer.alloc(512 * 1024 + 1));
+    assert.match(await page.textContent("#private-status"), /512/);
+    await pick(bytes);
+    await page.fill("#private-pin", "sha256:" + digest("other"));
+    await check("failed");
+    await page.fill("#private-pin", expected);
+    await check("matched");
+    assert.match(await page.textContent("#private-status"), /notes/);
+    assert.doesNotMatch(await page.textContent("#packages"), /private-name|Café|One authorized record/);
+    await page.locator("#private-guides").evaluate(d => d.scrollIntoView({block:"center"}));
+    assert(await page.locator("#private-pin").evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight));
+    await view("private-guides");
+    await page.check("input[value=all]");
+    await disabled(true);
+    await check("failed");
+    await page.check("input[value=core]");
+    await disabled(true);
+    await page.fill("#workspace", "other");
+    await check("failed");
+    await page.fill("#workspace", "acme");
+    await check("matched");
+    await page.click("#product-guides summary");
+    await page.check("#guide-choices input[value=drive]");
+    await disabled(false);
+    const [download] = await Promise.all([page.waitForEvent("download"), page.click("#download")]);
+    const archive = await readFile(await download.path());
+    assert(download.suggestedFilename().includes("-guides-" + digest(archive).slice(0, 12)));
+    await checkZip(archive, rendered, "chatgpt");
+    const verify = async result => {
+      await page.setInputFiles("#package-input", { name:"archive.zip", mimeType:"application/zip", buffer:archive });
+      await page.waitForFunction(value => document.querySelector("#package-match").dataset.result === value, result);
+    };
+    await page.click("#check-package summary");
+    await verify("matched");
+    await page.fill("#private-pin", "");
+    await disabled(true);
+    assert.equal(await page.textContent("#package-match"), "");
+    await page.fill("#private-pin", expected);
+    await check("matched");
+
+    // A late File promise cannot re-enable a selection changed mid-check.
+    await pick(bytes);
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function() {
+        File.prototype.arrayBuffer = read;
+        await new Promise(done => { window.finishFile = done; });
+        return read.call(this);
+      };
+    });
+    await page.click("#private-check");
+    await page.fill("#workspace", "changed");
+    await page.evaluate(() => window.finishFile());
+    await disabled(true);
+    await page.fill("#workspace", "acme");
+    await disabled(true);
+    await check("matched");
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    assert.equal(await page.inputValue("#private-pin"), "");
+    await disabled(true);
+    await page.click("#private-clear");
+    await disabled(false);
+    await verify("failed");
+  }, true);
 });

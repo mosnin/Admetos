@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { prepareMcpClientGuide } from "../src/mcp-client-guide.js";
 import { describe, it, expect } from "vitest";
 import { z } from "zod";
 import { decodeJwt } from "jose";
@@ -146,4 +148,57 @@ it("detects a product that carries over a wider view, skips the signed extension
     } });
     expect(actual, mode).toMatchObject({ ok: false, index: 0, reason: mode === "stale" ? "unexpected" : "selection" });
   }
+});
+
+const workflow = (extra = "") => [
+  "---", "name: admetos-app-notes", "description: Review a single shared note.", "---", "",
+  "# Check access", "", "Confirm the workspace, ask before opening a note and cite only visible fields. " + extra, "",
+].join("\n");
+
+it("exports one reproducible guide after signed, isolated discovery, without sending a product call", async () => {
+  const { fixture, seen } = local();
+  const backup = { ...fixture, listing: structuredClone(fixture.listing) };
+  const options = { instructions: workflow("Résumé.") };
+  const pending = prepareMcpClientGuide(fixture, options);
+  fixture.create = () => { throw Error("changed"); };
+  fixture.listing = {};
+  options.instructions = "changed";
+  const result = await pending;
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw Error(result.phase);
+  expect(result.approved).toBe(false);
+  expect(result.record).toMatchObject({ app: "notes", tools: 3, pairs: 5, probes: 4, approved: false, callsChecked: false });
+  expect(result.fileDigest).toBe("sha256:" + createHash("sha256").update(result.bytes).digest("hex"));
+  expect(result.fileDigest).not.toBe(result.record.guide.reviewId);
+  const text = new TextDecoder().decode(result.bytes);
+  expect(text).toContain("Résumé.");
+  expect(text).not.toMatch(/issuer|https:|Bearer|Read one visible|inputSchema|source path/);
+  const decoded = JSON.parse(text);
+  expect(decoded.record).toEqual(result.record);
+  expect(decoded.text).toContain("notes_tool2");
+  expect(decoded.format).toBe("admetos.client-guide/v1");
+  expect(seen.length).toBeGreaterThan(4);
+  expect(new Set(seen)).toEqual(new Set(["tools/list"]));
+  const repeated = await prepareMcpClientGuide(backup, { instructions: workflow("Résumé.") });
+  expect(repeated).toEqual(result);
+  const changed = await prepareMcpClientGuide(backup, { instructions: workflow("Different.") });
+  if (!changed.ok) throw Error(changed.phase);
+  expect(changed.record.discoveryDigest).toBe(result.record.discoveryDigest);
+  expect(changed.record.guide.reviewId).not.toBe(result.record.guide.reviewId);
+  expect(changed.fileDigest).not.toBe(result.fileDigest);
+});
+
+it("does not export a private guide on partial listings, invalid instructions or a failed discovery", async () => {
+  const { fixture, seen } = local();
+  const page = { ...fixture.listing as object, nextCursor: "unknown" };
+  const invalid = { ok: false, approved: false, phase: "guide" };
+  for (const text of ["invalid", workflow("Visit https://other.example/"), workflow("Try `unlisted_sibling`.")]) {
+    expect(await prepareMcpClientGuide(fixture, { instructions: text })).toEqual(invalid);
+  }
+  const options = { instructions: workflow("Check freshness.") };
+  expect(await prepareMcpClientGuide({ ...fixture, listing: page }, options)).toEqual(invalid);
+  expect(seen).toEqual([]);
+  expect(await prepareMcpClientGuide({ ...fixture, create: () => { throw Error("sensitive"); } }, options))
+    .toEqual({ ...invalid, phase: "discovery" });
+  expect(await prepareMcpClientGuide({ ...fixture, cases: [] }, options)).toEqual({ ...invalid, phase: "discovery" });
 });

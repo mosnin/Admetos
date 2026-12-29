@@ -88,7 +88,7 @@ A checksum inside a download cannot tell you who built it. Obtain a trusted copy
 - At the command line, run the [verifier](verify.py) from `platform/integrations/mcp` in the trusted checkout. It uses Python 3.11+ and Node.js 22+ with no dependency install or network. Supply all settings explicitly. This example checks the fixture created above.
 
 ```sh
-python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.5.0.zip \
+python3 -B verify.py /tmp/admetos-sandbox-zips/admetos-chatgpt-0.6.0.zip \
   --client chatgpt --workspace sandbox --surface core \
   --base https://mcp.admetos.invalid --issuer https://accounts.admetos.invalid
 ```
@@ -169,12 +169,47 @@ From `platform/integrations/mcp` use a fresh output directory and independently 
 node build.mjs --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --product drive --product collab --out /tmp/drive-collab
 python3 -B pack.py /tmp/drive-collab /tmp/drive-collab-zips --kit
-python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.5.0.zip \
+python3 -B verify.py /tmp/drive-collab-zips/admetos-chatgpt-0.6.0.zip \
   --client chatgpt --workspace sandbox --base https://mcp.admetos.invalid \
   --issuer https://accounts.admetos.invalid --surface core --product collab --product drive
 ```
 
 The complete kit's `http/guides.json` supplies a server address and one manifest for each included file. Only trust entries the host operator has independently reviewed for that exact server and release. See [approved product guides](../../docs/specs/mcp-gateway.md#approved-product-guides) for a verified SDK read. Avoid loading a guide twice from the plugin and the server.
+
+### Private product guides
+
+A deployment with independent products can include their local skills in any of the seven client profiles. Start with [the owner's isolated signed-discovery test](../../packages/conformance/README.md#prepare-a-private-client-guide). Review the instructions as carefully as code run by an agent. Reproduce the file, verify who supplied it, compare it with the approved release and confirm the distribution group. A matching checksum cannot establish publisher identity, safe instructions or live availability.
+
+**Prepare the selection.** Use a new, restricted build directory in a trusted checkout. Put only reviewed files such as `notes.guide.json` in a private source directory. Obtain each `fileDigest` independently through authenticated change control. In this Bash example, set `SOURCE` to that directory, `WORK` to an empty private directory and `NOTES_DIGEST` to the authorized `sha256:…` value. Replace the sample addresses and slug together.
+
+```sh
+umask 077
+target=(--workspace sandbox --base https://gateway.example.org/tools \
+  --issuer https://accounts.example.org --surface core)
+node client-guides.mjs "${target[@]}" --source "$SOURCE" \
+  --guide "notes=$NOTES_DIGEST" --out "$WORK/selected.json"
+```
+
+Repeat `--guide` for additional products. The CLI selects 1–12 distinct independent products by ID. It rejects overlaps with built-in guides, links, unrecognized fields, duplicate names, incomplete pins and changed bytes. Preserve exact UTF-8 with its final newline. Each skill fits in 16 KiB, each file in 40 KiB and the set in 512 KiB. The set is bound to the workspace, gateway, issuer and core or expanded surface. The client and separately selected built-in guides remain choices at packaging time.
+
+Keep the JSON private. Record the printed `expected` fingerprint with the release. Another operator should reproduce it using the independently trusted inputs. Pass the reviewed fingerprint to the recipient separately from the file.
+
+**Use the offline builder.** Check the gateway and issuer. Choose the workspace and tool list. Under **Private guides**, choose the JSON set, paste its separately verified fingerprint and select **Check and include**. Compare the displayed app IDs with the approval. Add any built-in guides separately. A change to the workspace, surface, file or fingerprint blocks both download and ZIP verification until you recheck or explicitly remove the private guides. The file stays in memory. The page never displays its instructions. Review them in the trusted release environment.
+
+**Use the command line.** Set `GUIDES_DIGEST` from the independently trusted selection record. Use both flags when building and verifying. Here the workspace also includes the built-in Drive instructions.
+
+```sh
+chosen=("${target[@]}" --product drive --guides "$WORK/selected.json" \
+  --expect-guides "$GUIDES_DIGEST")
+node build.mjs "${chosen[@]}" --out "$WORK/kit"
+python3 -B pack.py "$WORK/kit" "$WORK/zips" --kit
+python3 -B verify.py "$WORK/zips/admetos-chatgpt-0.6.0.zip" \
+  --client chatgpt "${chosen[@]}"
+```
+
+Keep outputs inside the approved organization. For hosts without a plugin loader, the complete kit includes `http/private-guides.json` and the local files under `http/skills/`. That index describes only bundled files. The gateway resource list and `http/guides.json` stay unchanged. Verify every tool with live discovery before use. A ZIP cannot grant access or register a product. If instructions are withdrawn, revoke any affected rights in Accounts, withdraw the package from distribution and replace every local copy.
+
+See [release decisions](../../docs/adr/0225-mcp-client-guides.md) and [coverage](../../docs/testing/mcp-evidence.md#private-client-guides).
 
 ### Install skills separately
 
