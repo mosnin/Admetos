@@ -110,7 +110,7 @@ function inspectionLimit(bindings) {
   }
   check(!bindings.some((b) => b.service === scanner.service && b !== scanner), "Inspection and document conversion require separate services");
   check(Number.isInteger(limit) && limit >= 1 && limit <= 5120, key + " must be between 1 and 5120");
-  check(!/^admetos-files-scanner(-preview)?$/.test(scanner.service) || limit <= 512, "The bundled scanner can accept up to 512 MiB");
+  check(!/^admetos-files-scanner(-v2)?(-preview)?$/.test(scanner.service) || limit <= 512, "The bundled scanner can accept up to 512 MiB");
   return String(limit);
 }
 function preservationScope() {

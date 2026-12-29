@@ -23,7 +23,7 @@ docker run --rm --network none --entrypoint sh admetos-files-local-scanner:verif
   -c 'echo synthetic > /tmp/test && clamscan --official-db-only=yes --fail-if-cvd-older-than=3 /tmp/test'
 ~~~
 
-After successful staging, bind `FILES_SCANNER_SERVICE=admetos-files-scanner` when generating the production Files config. Use `FILES_PREVIEW_SCANNER_SERVICE` for preview. The generated limits default to 512 MiB. Only set a higher value for another engine that is proven to inspect every byte through the actual production transport. The storage protocol ceiling is 5 GiB.
+After successful staging, bind `FILES_SCANNER_SERVICE=admetos-files-scanner-v2` when generating the production Files config. Use `FILES_PREVIEW_SCANNER_SERVICE` for preview. The generated limits default to 512 MiB. Only set a higher value for another engine that is proven to inspect every byte through the actual production transport. The storage protocol ceiling is 5 GiB.
 
 ## Local pipeline test
 

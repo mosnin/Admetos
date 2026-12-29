@@ -40,6 +40,8 @@ Set `FILES_DESKTOP=off` before preparing a production configuration to disable t
 
 ## Private inspection services
 
+Check the [private processor templates, concurrency, rollout and rollback](files-processors.md) before enabling a service.
+
 Use the name of a private Worker with no public routes for `FILES_SCANNER_SERVICE`. The service receives `POST /scan` with the raw object and `x-files-length`. Return JSON `{"verdict":"clean","bytes":123}` only after reading and scanning all 123 bytes, or `{"verdict":"blocked"}` for a positive result. Incomplete reads, timeouts, scan limits and engine errors must fail closed. The production Worker holds unverified upload-link submissions in quarantine. The requester can retry or discard from Storage. Local test-signature and executable checks alone do not provide production malware detection.
 
 The [reference scanner](../../apps/drive/scanner/README.md) uses isolated ClamAV. Its default 512 MiB ceiling is visible before upload. Keep signatures current and test both healthy and unavailable inspection. `FILES_SCAN_LIMIT_MIB` and `FILES_PREVIEW_SCAN_LIMIT_MIB` configure lower limits or a higher cap for a separately proven engine. Authenticated uploads also require a managed verdict in production.

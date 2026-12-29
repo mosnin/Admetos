@@ -84,7 +84,7 @@ async function asset(req, directory = root, headers = {}) {
   const contents = type && (await readFile(join(directory, path)).catch(() => null));
   return contents ? new Response(contents, { headers: { ...headers, "content-type": type } }) : new Response(null, { status: 404 });
 }
-async function script(name, entry, bindings = {}, outboundService = unavailable, objects = {}, vars = {}) {
+export async function script(name, entry, bindings = {}, outboundService = unavailable, objects = {}, vars = {}) {
   const env = { ...bindings },
     exports = {};
   for (const [k, value] of Object.entries(vars)) env[k] = { type: "text", value };

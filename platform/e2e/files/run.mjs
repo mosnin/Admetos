@@ -130,6 +130,7 @@ try {
   await available();
   if (env.FILES_TEST_RESTORE !== "only") {
     await run(process.execPath, "e2e/files/health.mjs");
+    await run(process.execPath, "e2e/files/processor-capacity.mjs");
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build");

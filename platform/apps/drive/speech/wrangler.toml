@@ -1,21 +1,26 @@
 # Optional private speech worker. Give preview a separate
 # Worker name and DO namespace. Deliberately no credentials or public routes.
-name = "admetos-files-transcriber"
+name = "admetos-files-transcriber-v2"
 main = "./worker.ts"
 compatibility_date = "2026-12-01"
 workers_dev = false
 preview_urls = false
 
 [[containers]]
-class_name = "IsolatedPreview"
-image = "./Dockerfile"
-max_instances = 5
-instance_type = "standard-2"
+class_name = "MediaJob"
+scheduling_policy = "durable_object"
+
+[containers.images.processor]
+dockerfile = "./Dockerfile"
 
 [[durable_objects.bindings]]
 name = "JOB"
-class_name = "IsolatedPreview"
+class_name = "MediaJob"
+
+[[durable_objects.bindings]]
+name = "CAPACITY"
+class_name = "Capacity"
 
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["IsolatedPreview"]
+new_sqlite_classes = ["MediaJob", "Capacity"]
