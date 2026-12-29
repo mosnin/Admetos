@@ -711,6 +711,28 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const redemptions = await verifyMcpReadRedemptions({ open: () => d1McpReadRedemptions(db) });
     expect(redemptions).toMatchObject({ ok: true, contenders: 32, unique: 34, repeats: 65 });
     expect(await spent()).toBe(41);
+    // Each isolate attempts the same two once-per-tool agent reads. The
+    // Accounts mask and the two distinct product tickets must agree.
+    const onePass = await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: acme.id, agent,
+      readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
+      readInputs: '{"drive_list_files":{},"drive_search_files":{"query":"sample"}}', oncePerTool: true,
+      fetch: (url, options) => stack.send("accounts", String(url), options),
+    });
+    const spendAuth = () => ({ token: onePass.access_token, signal: AbortSignal.timeout(15_000) });
+    const checked = await primary.prepareReads({ ...spendAuth(), names: agentPair.map(r => r.name) });
+    expect(checked.complete).toBe(true);
+    const runOnce = (api: typeof primary) => api.readGroup({ ...spendAuth(), prepared: checked, reads: agentPair });
+    const races = await Promise.all([runOnce(primary), runOnce(replica)]);
+    const agentDeliveries = races.flatMap(r => r.status === "returned" ? r.outcomes.filter(o => o.state === "success").map(o => o.name) : []);
+    expect(agentDeliveries.sort()).toEqual(agentPair.map(r => r.name));
+    const lateRead = await runOnce(primary);
+    expect(lateRead.status === "returned" && lateRead.outcomes.every(o => o.state !== "success")).toBe(true);
+    expect((await accounts.prepare("select spent from mcpAgentReadUse").all()).results).toEqual([{ spent: 3 }]);
+    expect(await spent()).toBe(43);
+    const issuedRows = await accounts.prepare(`select json_extract(detail,'$.agentReadNumber') as n from auditLog
+      where action='token.exchanged' and json_type(detail,'$.agentReadRef')='text' order by n`).all();
+    expect(issuedRows.results).toEqual([{ n: 1 }, { n: 2 }]);
     expect((await primary.request({ ...exactCred(), method: "tools/list", id: 302 })).status).toBe(401);
     const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
     expect(savedInputs.results).toHaveLength(1);
@@ -725,7 +747,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

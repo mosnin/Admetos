@@ -182,7 +182,7 @@ The operator selects a canonical [agent read list](mcp-permissions.md#prepare-a-
 
 Govern uses `mintAgentReadToken` with the immutable workspace id, a canonical list and optional exact input objects. The issuer validates the [closed form](tokens.md#agent-read-tokens). At mint, a single primary statement observes the workspace, active Govern installation and web registration, agent binding or a prospective first use, workspace and agent boundaries and the selected product installations. Any missing read rejects the whole request before a principal is created or renamed. An audit append must succeed before returning the token. The identity registration itself can survive a later failure.
 
-Only `MCP_AGENT_READ_AUDIENCE` is valid. The bearer expires at the earliest of the requested time, the current policy deadline and five minutes. It has no refresh flow. It is reusable during that window. A holder can repeat permitted reads and can request any arguments admitted by the current schema unless inputs were pinned. Use a short lifetime and protect the token as a secret. Revoke an agent or disable the client to stop future issuer checks. A product ticket already in flight can finish within its independent lifetime.
+Only `MCP_AGENT_READ_AUDIENCE` is valid. The bearer expires at the earliest of the requested time, the current policy deadline and five minutes. It has no refresh flow. By default a holder can repeat permitted reads during that window and can request any arguments admitted by the current schema unless inputs were pinned. Use a short lifetime and protect the token as a secret. Revoke an agent or disable the client to stop future issuer checks. A product ticket already in flight can finish within its independent lifetime.
 
 ### Intersection and argument order
 
@@ -191,6 +191,16 @@ For product `p` let `D(p)` be its current reviewed declarations sorted by local 
 Positions are bounded by the existing 500-tool manifest limit. Reordering unchanged declarations preserves meaning. Substituting a declaration, URL, protocol or installation grant changes the binding. One digest covers the reviewed text, complete set of application pins and optional input commitments. The SDK recomputes it and compares identity, scope, lifetime, groups and expected input hashes. Accounts remains trusted for the position mapping.
 
 If inputs are supplied, every selected canonical name needs exactly one approved argument object. Use at most twelve tools and 8 KiB of JSON under the same [selector rules](mcp-permissions.md#restrict-the-read-arguments) as a fixed key. The SDK hashes a fresh nonce, product id, local name and exact arguments. Only the nonce and hashes go to Accounts. They follow full federated name order. For example `file-ops_find` precedes `file_find` even though `file` sorts before `file-ops`. The issuer checks the exact slot again before signing a call. The product checks the nonce, app, name, digest, receipt and actual stateless request bytes. A digest is an integrity commitment. Low-entropy values can still be guessed by a holder.
+
+### One ticket per selected tool
+
+Govern can require `readInputs` and `oncePerTool: true` on [issuance](../../packages/sdk/README.md#govern-agent-reads). This allows at most one call ticket for each distinct approved name in **this token**. For example a Drive list and a Drive search use separate slots even though both require `drive:read`. A different token starts a new allowance. A job runner that needs an overall budget must also control minting. Never replace a token automatically after a failure.
+
+`initialize` and authenticated `server/discover` advertise the restriction. Catalog, schema, preparation and tool listings do not reserve or spend a slot. Listings continue to describe the authorized selection, including spent tools. A guard checks a binding at execution time. It cannot guarantee availability. A mismatched selection, argument or guard rejected before ticket issuance spends nothing.
+
+On a call, Accounts rechecks the authority at its primary database and reserves each available slot with a successful exchange audit event in one statement. In a group, spent names can leave gaps at any position. Eligible distinct names can still receive tickets. Two concurrent groups can divide the successes across requests. Keep the original order and report the result per name. The gateway verifies the signed one-time marker and each product consumes the ticket before dispatch.
+
+If an issuance commits and the network fails, the slot stays spent. An error, cancellation or lost response does not establish whether the product ran. Do not retry or infer a negative result. Consult the [rollout and reconciliation procedure](../runbooks/mcp.md#one-ticket-rollout). The [bound and its assumptions](../testing/mcp-evidence.md#one-time-agent-reads) cover issuance and product redemption. A provider can still have its own internal retry policy.
 
 ### Gateway behavior
 

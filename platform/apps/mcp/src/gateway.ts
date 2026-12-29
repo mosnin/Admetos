@@ -4,7 +4,7 @@ import { changeApprovalWitness, withChangeApproval } from "./change-approval.js"
 import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./approval-evidence.js";
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
 import { guideReply } from "./guidance.js";
-import { AGENT_READ_INSTRUCTIONS, gatewayDiscovery, guideCapabilities, INSTRUCTIONS, SERVER_INFO } from "./handshake.js";
+import { gatewayDiscovery, gatewayInstructions, guideCapabilities, SERVER_INFO } from "./handshake.js";
 import type { ProductRoutes } from "./routes.js";
 import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, type Operations } from "./operations.js";
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
@@ -386,7 +386,7 @@ const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
 const fixedInputs = new WeakMap<Caller, McpFixedReadInputs>();
 // Unforgeable by an MCP caller. Keep signed run state out of logs, policy
 // objects, session bindings and the public representation of a principal.
-const agentRuns = new WeakMap<Caller, ReadonlyMap<string, number>>();
+const agentRuns = new WeakMap<Caller, { apps: ReadonlyMap<string, number>; oncePerTool: boolean }>();
 const consentGrants = new WeakMap<Caller, string>();
 const proofKeys = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
@@ -407,7 +407,10 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
       const caller: Caller = { kind: "agent", sub: c.sub, org: c.org, scope: c.scope,
         connection: { client: c.client_id }, delegation: [] };
       const grant = c.admetos_agent_reads;
-      agentRuns.set(caller, new Map(grant.apps.map(a => [a.app, a.slots.length])));
+      agentRuns.set(caller, {
+        apps: new Map(grant.apps.map(a => [a.app, a.slots.length])),
+        oncePerTool: grant.oncePerTool === true,
+      });
       if (grant.inputs) fixedInputs.set(caller, grant.inputs);
       consentGrants.set(caller, "agent:" + c.jti + ":" + grant.digest);
       return caller;
@@ -3049,11 +3052,11 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
       case "server/discover":
-        return modern ? reply({ result: gatewayDiscovery(false, agentRuns.has(caller)) }) : missing();
+        return modern ? reply({ result: gatewayDiscovery(false, agentRuns.get(caller)) }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        const instructions = agentRuns.has(caller) ? AGENT_READ_INSTRUCTIONS : INSTRUCTIONS;
+        const instructions = gatewayInstructions(agentRuns.get(caller));
         return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions } });
       }
       case "ping":
@@ -3503,7 +3506,7 @@ const RUN_TOOLS: readonly Tool[] = CORE_TOOLS.filter(t => RUN_NAMES.has(t.name))
  * The gateway sees a projection and can independently bound its shape,
  * app, size, effects, principal and scopes, even before a cache hit. */
 function runProduct(caller: Caller, app: CatalogApp) {
-  const max = agentRuns.get(caller)?.get(app.id);
+  const max = agentRuns.get(caller)?.apps.get(app.id);
   if (!max || caller.kind !== "agent" || !currentMcpProduct(app) || !app.restricted ||
       !app.tools?.length || app.tools.length > max) return false;
   const scopes = new Set(caller.scope.split(" "));

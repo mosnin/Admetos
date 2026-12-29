@@ -120,6 +120,7 @@ const adrs = [
   "docs/adr/0195-mcp-agent-reads.md",
   "docs/adr/0196-mcp-agent-policy.md",
   "docs/adr/0197-mcp-decision-browser.md",
+  "docs/adr/0198-mcp-agent-spend.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -153,7 +154,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1041);
+  assert.ok(decisions.length >= 1060);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {

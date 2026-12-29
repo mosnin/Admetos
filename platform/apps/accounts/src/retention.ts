@@ -40,6 +40,7 @@ export interface RetentionOptions {
 export interface RetentionResult {
   verifications: number;
   mcpAuthorizations: number;
+  mcpAgentRuns: number;
   sessions: number;
   rateLimits: number;
   outbox: number;
@@ -75,6 +76,9 @@ export async function runRetention(db: Adapter, security: Security, opts: Retent
 
   const verifications = (await deleteSome(db, "verification", expired, batch)).length;
 
+  const mcpAgentRuns = Number((await sql`delete from "mcpAgentReadUse" where "runRef" in (
+    select "runRef" from "mcpAgentReadUse" where "expiresAt" <= min(unixepoch(),${Math.floor(now / 1000)})-60
+    order by "expiresAt" limit ${batch})`.execute(security.db)).numAffectedRows ?? 0);
   const mcpAuthorizations = Number((await sql`delete from "mcpOAuthGrant" where rowid in (
     select rowid from "mcpOAuthGrant" where "expiresAt" <= ${Math.floor(now / 1000)}
     order by "expiresAt" limit ${batch})`.execute(security.db)).numAffectedRows ?? 0);
@@ -95,7 +99,7 @@ export async function runRetention(db: Adapter, security: Security, opts: Retent
   const workspaces = await deleteOrphanWorkspaces(db, security, now, batch);
   const signingKeys = await pruneRetiredKeys(db, now);
   const retirements = await pruneRetirements(security, now);
-  return { verifications, mcpAuthorizations, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys, retirements };
+  return { verifications, mcpAuthorizations, mcpAgentRuns, sessions: sessionIds.length, rateLimits, outbox, audit, workspaces, signingKeys, retirements };
 }
 
 /**

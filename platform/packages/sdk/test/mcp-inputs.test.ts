@@ -90,17 +90,18 @@ it("intersects principal, destination, original argument approval and current si
   if (process.env.MCP_EVIDENCE === "1") console.log("MCP_FIXED_INPUTS " + JSON.stringify({ observations }));
 }, 30000);
 
-it("accepts exact agent proofs only under the signed Govern annotation and matching endpoint identity", async () => {
+it.each([false, true])("accepts only a matching Govern proof and endpoint identity with oncePerTool=%s", async once => {
   const base = await cap();
   const iat = Math.floor(Date.now() / 1000);
   let observations = "";
   const subject = {
-    iss: "https://accounts.example.org", sub: "agent:agt_sample01", jti: "test-agent",
+    iss: "https://accounts.example.org", sub: "agent:agt_sample01", jti: once ? "X".repeat(32) : "test-agent",
     iat, exp: iat + 60, scope: "context:read", client_id: "govern-current", app: AGENT_AUTHORITY_APP,
     org: { id: "org_test", name: "Test", slug: "test", role: "agent" as const },
     agent: { id: "agt_sample01", name: "sample" }, aud: "urn:admetos:app:notes",
   };
-  for (let mask = 0; mask < 4096; mask++) {
+  const size = once ? 8192 : 4096;
+  for (let mask = 0; mask < size; mask++) {
     const changed = (bit: number) => (mask & 2 ** bit) !== 0;
     const data = {
       ...subject,
@@ -111,12 +112,13 @@ it("accepts exact agent proofs only under the signed Govern annotation and match
       ...(changed(5) && { aud: "urn:admetos:app:files" }),
       ...(changed(6) && { exp: iat + 61 }),
       ...(changed(7) && { act: { sub: "user" } }),
+      ...(changed(12) && { jti: "X".repeat(31) }),
     } as AgentTokenClaims;
-    const permit = { ...base, ...(changed(8) && { singleUse: true }),
+    const permit = { ...base, ...(changed(8) !== once && { singleUse: true }),
       ...(changed(9) && { fixedInput: undefined }) };
     const body = changed(10) ? wire({ params: { ...params, arguments: { ...args, top: 4 } } }) : wire();
     const r = request(body, { [RECEIPT_ID_HEADER]: changed(11) ? "other" : receipt });
-    const accepted = await authorizeMcpRequest(permit, r, data, undefined, changed(0) ? undefined : true)
+    const accepted = await authorizeMcpRequest(permit, r, data, undefined, changed(0) ? undefined : once ? "once" : true)
       .then(() => true, () => false);
     // No marker and no input proof is the separate, ordinary agent path.
     // It is never an exact grant, even with an otherwise identical request.
@@ -128,5 +130,9 @@ it("accepts exact agent proofs only under the signed Govern annotation and match
   for (const invalid of [false, null, {}, "true", 1]) {
     await expect(authorizeMcpRequest(base, request(wire()), subject, undefined, invalid)).rejects.toThrow();
   }
-  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_AGENT_INPUTS " + JSON.stringify({ observations }));
+  await expect(authorizeMcpRequest(base, request(wire()), subject, undefined, "once")).rejects.toThrow();
+  await expect(authorizeMcpRequest({ ...base, singleUse: true }, request(wire()), subject, undefined, true)).rejects.toThrow();
+  if (process.env.MCP_EVIDENCE === "1") {
+    console.log((once ? "MCP_AGENT_ONCE_INPUTS " : "MCP_AGENT_INPUTS ") + JSON.stringify({ observations }));
+  }
 }, 30_000);

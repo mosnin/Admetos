@@ -1,73 +1,16 @@
 import { expect, it, vi } from "vitest";
-import { createLocalJWKSet, decodeJwt, jwtVerify, type JSONWebKeySet } from "jose";
+import { decodeJwt, jwtVerify } from "jose";
 import {
-  ACCESS_TOKEN_TYPE, AGENT_TOKEN_GRANT, MCP_AGENT_READ_AUDIENCE, MCP_AGENT_READ_TOKEN_BYTES, MCP_AUDIENCE,
-  MCP_STATELESS_VERSION, TOKEN_EXCHANGE_GRANT, mcpAgentReadClaims, mcpListRequest, packMcpAgentReads,
+  MCP_AGENT_READ_AUDIENCE, MCP_AGENT_READ_TOKEN_BYTES, MCP_AUDIENCE,
+  mcpAgentReadClaims, mcpListRequest, packMcpAgentReads,
   mcpFixedReadInputs, mcpFixedReadProof, mcpPermit, formatMcpReadList, parseMcpReadList, type McpReadRow,
 } from "@admetos/contracts";
 import { mintAgentReadToken, mintAgentToken, verifyAgentReadToken, verifyAgentToken, type AgentReadOptions } from "@admetos/sdk";
 import { setAgentStatus } from "../src/agents.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
-import { installFirstPartyApp } from "../src/clients.js";
-import { gatewayRequest } from "../src/mcp-gateway-binding.js";
 import type { CatalogEntry } from "../src/mcp-directory.js";
-import { Browser, ISSUER, appAudience, manifest, org, register, setup, tokenRequest } from "./helpers.js";
-
-const agent = { id: "agt_live_mcp12345", name: "Ledger bot" };
-const list = "admetos.read-list/v1 agent\nnotes_summary context:read\n";
-const resource = MCP_AGENT_READ_AUDIENCE;
-const basic = ["openid", "profile", "email", "org:read"];
-const value = "context:read";
-const read = { scopes: [value], principals: ["person", "agent"] };
-
-async function world() {
-  const env = await setup({ keyRecheck: "compare", publicRecheck: "compare" });
-  const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: [...basic, "agents:read", "agents:act"] }));
-  const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
-  const acme = await org(env, "acme");
-  const seed = (appId: string) => installFirstPartyApp(env.auth, env.config, { org: acme.id, appId }, { headers: env.operator });
-  await seed("govern");
-  async function add(id: string, tools: object[] = [
-    { name: "summary", effect: "read", access: read }, { name: "detail", effect: "read", access: read },
-    { name: "personal", effect: "read", access: { ...read, principals: ["person"] } },
-    { name: "save", effect: "write", access: { ...read, scopes: ["context:write"] } },
-  ]) {
-    const agentScopes = [value, "context:write"];
-    const app = await register(env, {
-      ...manifest({ id, firstParty: true, scopes: [...basic, ...agentScopes], agentScopes }) as object,
-      mcp: { url: "https://" + id + ".example.org/mcp", protocolVersion: MCP_STATELESS_VERSION, tools },
-    });
-    await seed(id);
-    return app;
-  }
-  await add("notes");
-  const form = {
-    grant_type: AGENT_TOKEN_GRANT, org: acme.slug, agent_id: agent.id,
-    agent_name: agent.name, resource, admetos_reads: packMcpAgentReads(list),
-  };
-  const mint = (extra: Record<string, string> = {}) => tokenRequest(env, govern, new URLSearchParams({ ...form, ...extra }));
-  async function privateRequest(req: Request) {
-    return gatewayRequest(req, ISSUER, async () => env.app.request(req));
-  }
-  const catalog = (token: string, suffix = "app=notes&access=1") =>
-    privateRequest(new Request(ISSUER + "/mcp/apps?" + suffix, { headers: { authorization: "Admetos-Subject " + token } }));
-  const exchange = (token: string, permit?: object, delegated = true) => {
-    const req = new Request(ISSUER + "/oauth2/token", {
-      method: "POST",
-      headers: {
-        "content-type": "application/x-www-form-urlencoded",
-        authorization: "Basic " + btoa(gateway.clientId + ":" + gateway.clientSecret),
-      },
-      body: new URLSearchParams({
-        grant_type: TOKEN_EXCHANGE_GRANT, subject_token: token, subject_token_type: ACCESS_TOKEN_TYPE, resource: appAudience("notes"),
-        ...(permit && { admetos_mcp: JSON.stringify(permit) }),
-      }),
-    });
-    return delegated ? privateRequest(req) : env.app.request(req);
-  };
-  const keys = async () => createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
-  return { env, govern, gateway, acme, add, form, mint, catalog, exchange, keys };
-}
+import { Browser, ISSUER, appAudience, tokenRequest } from "./helpers.js";
+import { agent, list, read, resource, value, world } from "./mcp-agent-fixture.js";
 
 it("signs a private, expiring selection, refuses a public bearer and rechecks both authorities", async () => {
   const { env, govern, mint, catalog, exchange, keys } = await world();

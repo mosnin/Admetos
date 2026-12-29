@@ -83,9 +83,12 @@ export function httpAccounts(opts: {
     const now = Math.floor(Date.now() / 1000);
     const max = permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS;
     const metered = caller.admetos_metered_read === true;
-    const agentInput = caller.aud === MCP_AGENT_READ_AUDIENCE && record(caller.admetos_agent_reads) &&
-      !!caller.admetos_agent_reads.inputs && permit.purpose === "call";
-    if (claims.admetos_agent_input !== (agentInput ? true : undefined) || "admetos_agent_reads" in claims ||
+    const run = caller.aud === MCP_AGENT_READ_AUDIENCE && record(caller.admetos_agent_reads)
+      ? caller.admetos_agent_reads : undefined;
+    const agentInput = !!run?.inputs && permit.purpose === "call";
+    const once = agentInput && run?.oncePerTool === true;
+    if (run && "oncePerTool" in run && (run.oncePerTool !== true || !run.inputs)) throw invalidBinding();
+    if (claims.admetos_agent_input !== (once ? "once" : agentInput ? true : undefined) || "admetos_agent_reads" in claims ||
         (agentInput && (permit.purpose !== "call" || !("fixedInput" in permit) || !permit.fixedInput || permit.effect !== "read"))) throw invalidBinding();
     if ("admetos_metered_read" in caller &&
         (!metered || caller.client_id !== MCP_ACCESS_KEY_CLIENT || !caller.key || caller.act || caller.app || caller.agent ||
@@ -99,7 +102,7 @@ export function httpAccounts(opts: {
         claims.exp > caller.exp || claims.exp <= now || claims.iat > now + 5 ||
         ("approval" in permit && (!permit.approval || claims.exp > permit.approval.expiresAt)) ||
         claims.exp <= claims.iat || claims.exp - claims.iat > max || issued.expires_in !== claims.exp - claims.iat ||
-        canonicalJson(claims.admetos_mcp) !== canonicalJson(mcpIssuedPermit(permit, metered))) throw invalidBinding();
+        canonicalJson(claims.admetos_mcp) !== canonicalJson(mcpIssuedPermit(permit, metered || once))) throw invalidBinding();
     if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();
     if (!product) {
       if (opts.requireAccessVersion || "onlyReads" in permit || "onlyChange" in permit) throw invalidBinding();

@@ -65,6 +65,7 @@ import type { AuditInput, AuditLog } from "./audit.js";
 import type { ClientPin, ClientRecord } from "./mcp-registration.js";
 import { resolveLimits, resolveOAuthLimits, type LimitSnapshot } from "./mcp-boundaries.js";
 import type { Sql } from "./limits.js";
+import { agentReadSpend, type AgentReadSpend } from "./mcp-agent-spend.js";
 import { agentState, consentState, liveMembership } from "./mcp-identity.js";
 import type { AccessKeyCheck } from "./access-keys.js";
 
@@ -195,7 +196,9 @@ export async function resolveAuthority(
       throw new Refused("invalid_grant", "the input approval changed");
     }
     const products = apps ? await permittedAtSnapshot(subject, access, apps, limits.products) : undefined;
-    return { subject, access, products };
+    const spend = actor.kind === "agent" && actor.reads?.oncePerTool
+      ? agentReadSpend(rules, actor, payload.iss, payload.jti, actor.reads.inputs!, limits) : undefined;
+    return { subject, access, products, spend };
   };
   const claimed = OrgClaim.safeParse(payload.org);
   if (!claimed.success) throw new Refused("invalid_grant", "the subject token names no organization");
@@ -537,6 +540,7 @@ export function tokenExchangeGrant(
 
     let subject: Subject;
     let access: McpAccess;
+    let spend: AgentReadSpend | undefined;
     let reach: Awaited<ReturnType<typeof bindExchange>>;
     let claims: JWTPayload | undefined;
     try {
@@ -546,7 +550,7 @@ export function tokenExchangeGrant(
       if (!valid) throw new Refused("invalid_target", "invalid MCP product");
       if (proof.error) throw proof.error;
       const resolved = proof.value;
-      ({ subject, access } = resolved);
+      ({ subject, access, spend } = resolved);
       const entry = resolved.products?.[0];
       if (!entry) throw new Refused("invalid_target", "this subject cannot reach that MCP app");
       reach = await bindExchange(entry, body);
@@ -584,6 +588,14 @@ export function tokenExchangeGrant(
         await auditExchange(audit, claims, appId, "failure", { reason: "approval_unavailable" });
         throw grantError("invalid_grant", "independent approval is unavailable");
       }
+    } else if (spend && permit?.purpose !== "list") {
+      if (permit?.purpose !== "call" || permit.effect !== "read" || !permit.fixedInput ||
+          !(await spend(exp, [{ app: appId, tool: permit.tool, scopes: scopes.join(" "), proof: permit.fixedInput }])
+            .catch(unknownAgentSpend)).has(0)) {
+        await auditExchange(audit, claims, appId, "failure", { reason: "agent_read_unavailable" });
+        throw grantError("invalid_grant", "the read cannot be granted in this run");
+      }
+      reach.permit = mcpIssuedPermit(permit, true);
     } else if (access.readGrantLimit !== undefined && permit?.purpose !== "list") {
       // One debit per action credential, including each member of a group.
       // A signing error, lost response or product denial cannot refund it.
@@ -633,17 +645,30 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
   { scopes, permit, selection }: Awaited<ReturnType<typeof bindExchange>>,
   resolvedKey?: NonNullable<Awaited<ReturnType<typeof resolveSigningKey>>>) {
   const { subject, org, issuer, iat, exp } = issue;
+  const once = subject.kind === "agent" && subject.reads?.oncePerTool;
+  if (once && permit?.purpose !== "list" &&
+      (permit?.purpose !== "call" || !permit.singleUse || !permit.fixedInput || permit.effect !== "read")) {
+    throw grantError("invalid_grant", "a single-use agent ticket is required");
+  }
   const common = {
     iss: issuer, aud: appAudience(appId), iat, exp, jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
     client_id: subject.clientId, org, scope: scopes.join(" "), ...(permit ? { admetos_mcp: permit } : {}),
     ...(subject.kind === "agent" && subject.reads?.inputs && permit?.purpose === "call" && permit.fixedInput
-      ? { admetos_agent_input: true } : {}),
+      ? { admetos_agent_input: once ? "once" : true } : {}),
     ...(selection ? { admetos_mcp_selection: selection } : {}),
   };
   const payload = subject.kind === "agent"
     ? { ...common, sub: `agent:${subject.agentId}`, app: subject.app, agent: { id: subject.agentId, name: subject.name } }
     : { ...common, sub: subject.userId };
   return signJWT(ctx, { options: jwtOptions, resolvedKey, header: { typ: "at+jwt" }, payload });
+}
+
+function unknownAgentSpend(): never {
+  // A committed reservation can precede a lost response. Never retry,
+  // refund, or expose the SQL, registration metadata or argument proof.
+  throw new APIError("SERVICE_UNAVAILABLE", {
+    error: "temporarily_unavailable", error_description: "Agent read status unknown. Check the audit before another run.",
+  });
 }
 
 /** Authenticate one live group and recheck every call independently.
@@ -657,11 +682,12 @@ async function readGrantSet(
   let subject: Subject;
   let access: McpAccess;
   let products: CatalogEntry[];
+  let spend: AgentReadSpend | undefined;
   try {
     const proof = await present(token, [...new Set(input.calls.map(c => c.app))].sort());
     claims = proof.claims;
     if (proof.error) throw proof.error;
-    ({ subject, access } = proof.value);
+    ({ subject, access, spend } = proof.value);
     if (input.org.id !== subject.org.id || input.org.slug !== subject.org.slug) {
       throw new Refused("invalid_grant", "the subject workspace differs");
     }
@@ -696,7 +722,15 @@ async function readGrantSet(
   const limit = access.readGrantLimit;
   const reads = decisions.flatMap(d => d.detail ? [{ app: d.app, detail: d.detail }] : []);
   let count = reads.length;
-  if (limit !== undefined && count) {
+  let slots: ReadonlySet<number> | undefined;
+  if (spend && count) {
+    slots = await spend(exp, decisions.map(({ app, detail, reach }) => {
+      const permit = reach?.permit;
+      return detail && permit?.purpose === "call" && permit.effect === "read"
+        ? { app, tool: permit.tool, scopes: detail.scopes, proof: permit.fixedInput } : null;
+    })).catch(unknownAgentSpend);
+    count = slots.size;
+  } else if (limit !== undefined && count) {
     if (subject.kind !== "person" || !subject.keyId) throw grantError("invalid_grant", "expected a fixed key");
     count = await audit.reserveFixedReads({
       userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId,
@@ -709,13 +743,13 @@ async function readGrantSet(
   }
   let position = 0;
   const records: AuditInput[] = [];
-  const selected = decisions.map(({ app, reach, detail, reason }) => {
-    if (!reach || !detail || position++ >= count) {
+  const selected = decisions.map(({ app, reach, detail, reason }, index) => {
+    if (!reach || !detail || (slots ? !slots.has(index) : position++ >= count)) {
       records.push(exchangeEntry(verified, app, "failure", { purpose: "call", reason: reason ?? "read_grant_unavailable" }));
       return null;
     }
-    // Capped grants already have an audit bound to their ordinal.
-    if (limit === undefined) records.push(exchangeEntry(verified, app, "success", detail));
+    // Capped grants already have an audit bound to their ordinal or input slot.
+    if (limit === undefined && !slots) records.push(exchangeEntry(verified, app, "success", detail));
     else reach.permit = mcpIssuedPermit(reach.permit!, true);
     return { app, reach, scope: detail.scopes };
   });

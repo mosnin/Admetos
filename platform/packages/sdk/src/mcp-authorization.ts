@@ -102,9 +102,11 @@ export async function authorizeMcpRequest(
   const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
   if (agentInput !== undefined) {
     // A separate signed marker is mandatory. Only an exact input on a
-    // Govern agent read may use this path. Lifetime quotas remain key-only.
-    if (agentInput !== true || permit?.purpose !== "call" || permit.effect !== "read" ||
-        permit.singleUse || permit.fixedInput?.app !== app || !("agent" in claims) || claims.org.role !== "agent" ||
+    // Govern agent read may use this path. The once marker and the
+    // product's durable redemption requirement must agree in both directions.
+    if (permit?.purpose !== "call" || permit.effect !== "read" ||
+        agentInput !== (permit.singleUse ? "once" : true) || permit.fixedInput?.app !== app ||
+        !("agent" in claims) || claims.org.role !== "agent" ||
         claims.sub !== agentSubject(claims.agent.id) || claims.app !== AGENT_AUTHORITY_APP ||
         claims.client_id === MCP_ACCESS_KEY_CLIENT) throw Error("Invalid agent read approval");
   } else if (permit?.purpose === "call" && (permit.fixedInput || permit.singleUse) &&

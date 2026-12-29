@@ -11,13 +11,13 @@ import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agent-authority.js";
 import { agentReadClient } from "./mcp-identity.js";
 
 const required = ["grant_type", "org", "agent_id", "agent_name", "resource", "admetos_reads"];
-const fields = new Set([...required, "admetos_ttl", "admetos_inputs"]);
+const fields = new Set([...required, "admetos_ttl", "admetos_inputs", "admetos_once_per_tool"]);
 
 /** This profile has exactly one Basic-authenticated client, one audience
  * and no scope parameter. Reject duplicates before any form normalization. */
 export function validAgentReadForm(form: URLSearchParams) {
   if (!form.getAll("resource").includes(MCP_AGENT_READ_AUDIENCE) &&
-      !["admetos_reads", "admetos_ttl", "admetos_inputs"].some(key => form.has(key))) return true;
+      !["admetos_reads", "admetos_ttl", "admetos_inputs", "admetos_once_per_tool"].some(key => form.has(key))) return true;
   const keys = new Set(form.keys());
   return keys.size === form.size && required.every(key => keys.has(key)) &&
     [...keys].every(key => fields.has(key)) && form.get("grant_type") === AGENT_TOKEN_GRANT &&
@@ -40,7 +40,8 @@ function parseRequest(body: Record<string, unknown>) {
     try { inputs = McpFixedReadInputs.parse(JSON.parse(raw)); } catch { return; }
     if (inputs.hashes.length !== plan.rows.length || JSON.stringify(inputs) !== raw) return;
   }
-  return { plan, text, inputs, ttl: Number(seconds) };
+  if (body.admetos_once_per_tool !== undefined && (body.admetos_once_per_tool !== "1" || !inputs)) return;
+  return { plan, text, inputs, ttl: Number(seconds), once: body.admetos_once_per_tool === "1" ? true as const : undefined };
 }
 
 /** Check the whole request before binding a new agent or renaming an old
@@ -66,7 +67,7 @@ export async function prepareAgentReads(
   const state = await readPrincipalState(db, query, org.id, { kind: "agent", agentId: agent.id }, apps, undefined, true);
   if (!state || !list(state.identity.scopes).includes(AGENT_AUTHORITY_SCOPE)) return;
   const products = productsAtSnapshot(org.id, apps, state.limits.products);
-  const reads = await bindMcpAgentReads(text, products, inputs);
+  const reads = await bindMcpAgentReads(text, products, inputs, request.once);
   if (!reads) return;
   const now = Math.floor(Date.now() / 1000);
   const actor = { kind: "agent" as const, agentId: agent.id, name: agent.name, org, clientId,

@@ -23,9 +23,11 @@ export const McpAgentReadGrant = z.strictObject({
   apps: z.array(product).min(1).max(MCP_READ_LIST_APPS).refine(a =>
     a.every(({ app }, i) => i === 0 || app > a[i - 1]!.app)),
   inputs: McpFixedReadInputs.optional(),
+  /** At most one product call ticket per selected input in this run. */
+  oncePerTool: z.literal(true).optional(),
 }).refine(g => {
   const n = g.apps.reduce((sum, a) => sum + a.slots.length, 0);
-  return n <= MCP_READ_LIST_LIMIT && (!g.inputs || g.inputs.hashes.length === n);
+  return n <= MCP_READ_LIST_LIMIT && (!g.oncePerTool || !!g.inputs) && (!g.inputs || g.inputs.hashes.length === n);
 });
 export type McpAgentReadGrant = z.infer<typeof McpAgentReadGrant>;
 
@@ -77,8 +79,9 @@ export function unpackMcpAgentReads(wire: string) {
   } catch { return; }
 }
 
-export function mcpAgentReadDigest(text: string, grant: Pick<McpAgentReadGrant, "apps" | "inputs">) {
-  return mcpDigest(["admetos.agent-reads/v1", text, grant.apps, grant.inputs ?? null]);
+export function mcpAgentReadDigest(text: string, grant: Pick<McpAgentReadGrant, "apps" | "inputs" | "oncePerTool">) {
+  return mcpDigest(["admetos.agent-reads/v1", text, grant.apps, grant.inputs ?? null,
+    ...(grant.oncePerTool ? ["once-per-tool"] : [])]);
 }
 
 function orderedTools(app: McpProduct) {
@@ -90,11 +93,12 @@ function orderedTools(app: McpProduct) {
 
 /** Private issuer only. Caller must ALSO check current workspace and agent
  * limits, including any requirement for an individual selection. */
-export async function bindMcpAgentReads(text: string, products: readonly McpProduct[], fixed?: McpFixedReadInputs) {
+export async function bindMcpAgentReads(text: string, products: readonly McpProduct[], fixed?: McpFixedReadInputs, oncePerTool?: true) {
   const plan = mcpAgentReadPlan(text);
   if (!plan || products.length !== plan.groups.length) return;
   const inputs = fixed === undefined ? undefined : McpFixedReadInputs.safeParse(fixed).data;
-  if (fixed !== undefined && (!inputs || inputs.hashes.length !== plan.rows.length)) return;
+  if ((fixed !== undefined && (!inputs || inputs.hashes.length !== plan.rows.length)) ||
+      (oncePerTool !== undefined && (oncePerTool !== true || !inputs))) return;
   const requested = new Map(plan.rows.map(r => [r.name, r.scopes.join(" ")]));
   const apps: McpAgentReadGrant["apps"] = [];
   for (const group of plan.groups) {
@@ -113,8 +117,8 @@ export async function bindMcpAgentReads(text: string, products: readonly McpProd
     if (selected.length !== group.tools.length) return;
     apps.push({ app: app.id, binding: await mcpBinding(app), slots: selected });
   }
-  return McpAgentReadGrant.parse({ v: 1, apps, ...(inputs && { inputs }),
-    digest: await mcpAgentReadDigest(text, { apps, inputs }) });
+  return McpAgentReadGrant.parse({ v: 1, apps, ...(inputs && { inputs }), ...(oncePerTool && { oncePerTool }),
+    digest: await mcpAgentReadDigest(text, { apps, inputs, oncePerTool }) });
 }
 
 /** Strict inner profile after signature verification. A run must never
@@ -125,7 +129,8 @@ export function mcpAgentReadClaims(payload: Record<string, unknown>, now = Math.
       Object.keys(payload).some(k => !keys.has(k))) return;
   const agent = AgentTokenClaims.safeParse(payload).data;
   const grant = McpAgentReadGrant.safeParse(payload.admetos_agent_reads).data;
-  if (!agent || !grant || Object.keys(payload.org as object).some(k => !["id", "slug", "name", "role"].includes(k)) ||
+  if (!agent || !grant || (grant.oncePerTool && !/^[A-Za-z0-9]{32}$/.test(agent.jti)) ||
+      Object.keys(payload.org as object).some(k => !["id", "slug", "name", "role"].includes(k)) ||
       Object.keys(payload.agent as object).some(k => !["id", "name"].includes(k)) ||
       !Number.isSafeInteger(now) || agent.iat > now || agent.exp <= now ||
       agent.exp - agent.iat > AGENT_TOKEN_TTL_SECONDS) return;
@@ -146,7 +151,7 @@ export function mcpAgentReadIndex(input: McpAgentReadGrant) {
   }));
   const proofs = grant.inputs && new Map<string, number>();
   return {
-    apps: grant.apps.map(a => a.app), inputs: grant.inputs,
+    apps: grant.apps.map(a => a.app), inputs: grant.inputs, oncePerTool: grant.oncePerTool,
     binding(app: string) { return index.get(app)?.binding; },
     // Only after matching the full installation binding.
     select(app: McpProduct) {

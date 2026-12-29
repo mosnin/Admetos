@@ -129,3 +129,36 @@ it("requires a private issuer without attempting fallback or exposing the agent 
     expect(w.seen).toHaveLength(0);
   } finally { w.sqlite.close(); }
 }, 20_000);
+
+it("issues one ticket per input across private and individual exchanges and rejects duplicate delivery at both products", async () => {
+  const w = await world(false, true);
+  try {
+    const run = await w.mintRead(list, inputs, 120, true);
+    expect(await w.rpc(run, "initialize")).toMatchObject({ instructions: expect.stringContaining("One ticket per selected tool") });
+    const fast = client(w, true);
+    const slow = client(w, false);
+    const modern = await fast.request({ ...auth(run), id: 1, method: "server/discover" });
+    expect(modern.result).toMatchObject({ instructions: expect.stringContaining("One ticket per selected tool") });
+    const prepared = await fast.prepareReads({ ...auth(run), names });
+    expect(prepared.complete).toBe(true);
+    const reads = [{ name: drive }, { name: search, arguments: { query: "fixture" } }, { name: issues }];
+    const submit = (api: typeof fast) => api.readGroup({ ...auth(run), prepared, reads });
+    const pair = await Promise.all([submit(fast), submit(slow)]);
+    const successes = pair.flatMap(p => {
+      if (!("outcomes" in p)) throw Error("Expected a result per read");
+      return p.outcomes.filter(o => o.state === "success").map(o => o.name);
+    });
+    expect(successes.sort()).toEqual([...names].sort());
+    expect(w.seen.filter(r => r.method === "tools/call").map(r => r.app).sort()).toEqual(["connections", "drive", "drive"]);
+    expect(w.deliveries).toHaveLength(3);
+    for (const again of w.deliveries) expect(again).toMatchObject({
+      result: { isError: true, content: [{ text: expect.stringContaining("Read grant unavailable") }] },
+    });
+    const after = await submit(fast);
+    expect(after.complete).toBe(false);
+    if (!("outcomes" in after)) throw Error("Expected a refusal per read");
+    expect(after.outcomes.every(o => o.state !== "success")).toBe(true);
+    expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(3);
+    expect(w.sqlite.prepare("select spent from mcpAgentReadUse").all()).toEqual([{ spent: 7 }]);
+  } finally { w.sqlite.close(); }
+}, 30_000);

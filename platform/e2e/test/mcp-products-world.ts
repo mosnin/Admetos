@@ -85,9 +85,10 @@ export async function world(benchmark = false, privateSubjects = false, mode: "s
       seen.push({ app: id, audience: claims.aud, org: (claims.org as Json).id, method, permit: McpPermit.parse(claims.admetos_mcp), scope: String(claims.scope), ttl: claims.exp! - claims.iat! });
       expect(req.headers.get("mcp-protocol-version")).toBe(MCP_STATELESS_VERSION);
       expect(req.headers.get("mcp-method")).toBe(method);
-      // Simulate duplicate delivery at the service boundary on this
-      // one write. Both copies carry exactly the same signed delegation.
-      const duplicate = id === "drive" && req.headers.get("mcp-name") === "create_folder"
+      // Repeat this write and each one-ticket agent read at the product
+      // boundary. Both copies carry the exact same signed delegation.
+      const duplicate = claims.admetos_agent_input === "once" ||
+        (id === "drive" && req.headers.get("mcp-name") === "create_folder")
         ? new Request(req.url, { method: req.method, headers: req.headers, body: await req.clone().text() })
         : undefined;
       const response = await app.request(req);
@@ -164,9 +165,9 @@ export async function world(benchmark = false, privateSubjects = false, mode: "s
     enterprise: true, policy, operations: memoryOperations(), log: () => undefined,
   });
   const gateway = fresh();
-  const mintRead = async (readList: string, readInputs?: string, ttlSeconds?: number) =>
+  const mintRead = async (readList: string, readInputs?: string, ttlSeconds?: number, oncePerTool?: true) =>
     (await mintAgentReadToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
-      orgId: acme.id, agent: AGENT, jwks, readList, readInputs, ttlSeconds,
+      orgId: acme.id, agent: AGENT, jwks, readList, readInputs, ttlSeconds, oncePerTool,
       fetch: (input, init) => Promise.resolve(env.app.request(String(input), init)) })).access_token;
   const agent = (await mintAgentToken({
     issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,

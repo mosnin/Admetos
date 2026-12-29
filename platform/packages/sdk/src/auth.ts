@@ -218,6 +218,8 @@ export interface AgentReadOptions {
   readList: string | McpReadList;
   /** Optional JSON object with exact input objects keyed by federated name. */
   readInputs?: string;
+  /** Requires readInputs. Even a lost response can spend a tool's only ticket. */
+  oncePerTool?: true;
   ttlSeconds?: number;
   jwks?: JWTVerifyGetKey;
   fetch?: typeof fetch;
@@ -225,7 +227,7 @@ export interface AgentReadOptions {
 }
 
 const agentReadFields = new Set<keyof AgentReadOptions>([
-  "issuer", "clientId", "clientSecret", "orgId", "agent", "readList", "readInputs", "ttlSeconds", "jwks", "fetch", "signal",
+  "issuer", "clientId", "clientSecret", "orgId", "agent", "readList", "readInputs", "oncePerTool", "ttlSeconds", "jwks", "fetch", "signal",
 ]);
 
 /** Govern backend only. Confirm the agent is active and the full request
@@ -235,7 +237,7 @@ export async function mintAgentReadToken(options: AgentReadOptions): Promise<Age
   if (Object.keys(options).some(k => !agentReadFields.has(k as keyof AgentReadOptions))) throw invalid();
   // Capture the whole decision before hashing inputs or awaiting a service.
   const { issuer = ADMETOS_ISSUER, clientId, clientSecret, orgId, agent: { id, name }, readList,
-    readInputs, ttlSeconds = AGENT_TOKEN_TTL_SECONDS, fetch, jwks, signal } = options;
+    readInputs, oncePerTool, ttlSeconds = AGENT_TOKEN_TTL_SECONDS, fetch, jwks, signal } = options;
   const url = new URL(issuer);
   if (url.origin !== issuer || (url.protocol !== "https:" && !(url.protocol === "http:" &&
       ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) ||
@@ -248,10 +250,11 @@ export async function mintAgentReadToken(options: AgentReadOptions): Promise<Age
   const wire = packMcpAgentReads(text);
   const inputs = readInputs === undefined ? undefined
     : await mcpFixedReadInputs(readInputs, plan.rows.map(row => row.name), crypto.randomUUID());
-  if (readInputs !== undefined && !inputs) throw invalid();
+  if ((readInputs !== undefined && !inputs) || (oncePerTool !== undefined && (oncePerTool !== true || !inputs))) throw invalid();
   const body = new URLSearchParams({
     grant_type: AGENT_TOKEN_GRANT, org: orgId, agent_id: id, agent_name: name, resource: MCP_AGENT_READ_AUDIENCE,
     admetos_reads: wire, admetos_ttl: String(ttlSeconds), ...(inputs && { admetos_inputs: JSON.stringify(inputs) }),
+    ...(oncePerTool && { admetos_once_per_tool: "1" }),
   });
   if (body.toString().length > 16 * 1024) throw invalid();
   const reply = await tokenEndpoint<AgentTokens & { refresh_token?: unknown; id_token?: unknown }>({ issuer, fetch, signal }, {
@@ -266,7 +269,8 @@ export async function mintAgentReadToken(options: AgentReadOptions): Promise<Age
   if (claims.client_id !== clientId || claims.org.id !== orgId || claims.agent.id !== id || claims.agent.name !== name ||
       lifetime > ttlSeconds || claims.scope !== plan.scopes.join(" ") || reply.scope !== claims.scope ||
       reply.token_type !== "Bearer" || reply.expires_in !== lifetime || "refresh_token" in reply || "id_token" in reply ||
-      canonicalJson(grant.inputs ?? null) !== canonicalJson(inputs ?? null) || grant.apps.length !== plan.groups.length ||
+      grant.oncePerTool !== oncePerTool || canonicalJson(grant.inputs ?? null) !== canonicalJson(inputs ?? null) ||
+      grant.apps.length !== plan.groups.length ||
       grant.apps.some(({ app, slots }, i) => plan.groups[i]!.app !== app || plan.groups[i]!.tools.length !== slots.length) ||
       grant.digest !== await mcpAgentReadDigest(text, grant) || claims.exp <= Math.floor(Date.now() / 1000)) {
     throw new TokenRequestError("invalid_grant", "the issued credential differs from the approved agent reads");

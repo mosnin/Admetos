@@ -25,6 +25,7 @@ import type { Sql } from "./limits.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import type { Security } from "./security.js";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentStatus } from "./agent-authority.js";
+import { agentReadReference } from "./mcp-agent-spend.js";
 import { prepareAgentReads } from "./mcp-agent-reads.js";
 import { activeInstallation, findApp, findOrg, installationEntries, installedAgentScopes } from "./installations.js";
 
@@ -219,7 +220,7 @@ export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAu
       action: "agent.mcp_reads" as const, actorType: "app" as const, actorId: meta.appId,
       organizationId: org.id, target: agentId.data,
     };
-    const record = async (detail?: Record<string, number | boolean>) => {
+    const record = async (detail?: Record<string, number | boolean | string>) => {
       try {
         await security.audit.recordBatch([{ ...audit, outcome: detail ? "success" : "failure", detail }]);
       } catch {
@@ -260,6 +261,7 @@ export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAu
     const iat = Math.floor(Date.now() / 1000);
     const exp = run?.expires ?? iat + AGENT_TOKEN_TTL_SECONDS;
     if (exp <= iat) throw await refused();
+    const jti = generateRandomString(32, "a-z", "A-Z", "0-9");
     const accessToken = await signJWT(ctx, {
       options: jwtOptions,
       header: { typ: "at+jwt" },
@@ -269,7 +271,7 @@ export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAu
         aud: resource,
         iat,
         exp,
-        jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
+        jti,
         client_id: client.clientId,
         app: meta.appId,
         scope: scopes.join(" "),
@@ -280,7 +282,8 @@ export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAu
     });
     if (run) {
       if (accessToken.length > MCP_AGENT_READ_TOKEN_BYTES || exp <= Math.floor(Date.now() / 1000)) throw await refused();
-      await record({ apps: run.reads.apps.length, reads: run.count, fixed: !!run.reads.inputs, seconds: exp - iat });
+      await record({ apps: run.reads.apps.length, reads: run.count, fixed: !!run.reads.inputs, seconds: exp - iat,
+        ...(run.reads.oncePerTool && { oncePerTool: true, agentReadRef: await agentReadReference(jwtOptions.jwt?.issuer, jti) }) });
     }
     return {
       access_token: accessToken,

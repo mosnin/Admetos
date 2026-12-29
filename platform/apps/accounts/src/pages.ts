@@ -1,5 +1,5 @@
 import { auditApproval } from "./mcp-approval-labels.js";
-import { MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
+import { MCP_FIXED_INPUT_TOOLS, MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
@@ -1333,6 +1333,13 @@ const kindOf = (action: string) => AUDIT_KINDS.find((k) => (k.prefixes as readon
  * identifiers never appear on this page. Ignore malformed old details. */
 function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   const d = e.detail;
+  if (d && e.outcome === "success") {
+    if (e.action === "agent.mcp_reads" && d.fixed === true && d.oncePerTool === true) return ["One ticket per tool"];
+    if (e.action === "token.exchanged" && d.purpose === "call" && typeof d.agentReadNumber === "number" &&
+        Number.isSafeInteger(d.agentReadNumber) && d.agentReadNumber > 0 && d.agentReadNumber <= MCP_FIXED_INPUT_TOOLS) {
+      return ["One-time ticket for read " + d.agentReadNumber];
+    }
+  }
   if (d && e.outcome === "success" && typeof d.readGrantLimit === "number" && Number.isSafeInteger(d.readGrantLimit) &&
       d.readGrantLimit > 0 && d.readGrantLimit <= MCP_READ_GRANT_MAX) {
     if (e.action === "mcp_key.created" && d.fixedRead === true) return ["Lifetime read grant limit " + d.readGrantLimit];

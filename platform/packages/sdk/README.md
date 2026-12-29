@@ -85,6 +85,7 @@ const grant = await mintAgentReadToken({
     rows: reads.map(({ name }) => ({ name, scopes: ["drive:read"] })),
   },
   readInputs: JSON.stringify(Object.fromEntries(reads.map(r => [r.name, r.arguments]))),
+  oncePerTool: true,
 });
 const host = createGatewayClient({ url: workspaceUrl, client: { name: "approved-drive-check", version: "1" } });
 const auth = { token: grant.access_token, signal };
@@ -96,7 +97,9 @@ if (!reply.complete) throw Error("Stop and reconcile individual outcomes");
 
 `orgId` is immutable. `agent` contains the Govern id and display name. `workspaceUrl` is the matching HTTPS gateway mount. Supply a pinned `jwks` resolver when required. The default uses the configured issuer. The SDK rejects a different client, workspace, agent, audience, scope, commitment or excessive lifetime. It refuses redirects, refresh credentials and unexpected options. Never reuse `prepared` with a later token.
 
-Omitting `readInputs` allows fresh values for the approved tools. Even a fixed-input credential permits repeated calls until its deadline or earlier revocation. There is no automatic refresh or general-agent fallback. `verifyAgentReadToken` verifies the signed profile. Actual access also requires private Accounts revalidation and product authorization. See the [wire profile](../../docs/specs/tokens.md#agent-read-tokens) and [agent skill](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md).
+This example uses [one ticket per tool](../../docs/specs/mcp-gateway.md#one-ticket-per-selected-tool). Discovery spends nothing. If an exchange commits, a timeout or product error can still consume the ticket. Stop after an uncertain response. Each new grant starts a separate allowance. Require a fresh decision before issuing one.
+
+Omit `oncePerTool` to allow repeated approved reads until expiry or revocation. Omitting `readInputs` as well allows fresh values for the approved tools. There is no automatic refresh or general-agent fallback. `verifyAgentReadToken` verifies the signed profile. Actual access also requires private Accounts revalidation and product authorization. See the [wire profile](../../docs/specs/tokens.md#agent-read-tokens) and [agent skill](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md).
 
 ### Interactive OAuth
 

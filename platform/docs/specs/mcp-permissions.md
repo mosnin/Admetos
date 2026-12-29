@@ -160,7 +160,7 @@ A Govern operator can give one named agent a short-lived selection. Use a list h
 3. Ask the host to check each name against current authorization. Keep arguments in the trusted host. If a product, selected tool or input is refused, stop and review the task. Never ask for a broader agent credential to proceed.
 4. Remove an app, change a permission, pause the connection or revoke the agent to stop later calls. A response already issued may still arrive. Generic agent credentials, direct app tokens and third-party permissions have their own lifetimes and controls.
 
-A token lasts at most five minutes. The same approved read may be repeated during its lifetime. This mode restricts which reads may run. For a hard count on a personal connection, use a [fixed read key with a limit](#limit-read-grants).
+A token lasts at most five minutes. By default the same approved read can run again during that window. For a single attempt at each approved read, ask the Govern operator to use [one ticket per selected tool](mcp-gateway.md#one-ticket-per-selected-tool) with exact inputs. Searching the tool catalog costs no tickets. Issuing the product ticket spends it, even if the response is lost. A new token carries a new allowance. For a hard count on a personal connection, use a [fixed read key with a limit](#limit-read-grants).
 
 ## Check a read list after setup
 
