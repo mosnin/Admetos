@@ -90,7 +90,9 @@ export default {
         const path = s && t && /^[A-Za-z0-9_-]{24}$/.test(t) ? await vaultFor(env, s.sid).fileAlertTarget(s.sub, t) : null;
         return new Response(null, {status:303, headers:{location:path ?? "/files?view=inbox&activity=expired","cache-control":"no-store","referrer-policy":"no-referrer"}});
       }
-      if (p.startsWith("/api/drive/calculation/")) return await filesCalculation(req,env.ASSETS);
+      // Existing tabs can still ask for a parser at its original path.
+      // Both paths terminate at the asset binding, before session lookup.
+      if (p.startsWith("/files-readers/") || p.startsWith("/api/drive/calculation/")) return await filesCalculation(req, env.ASSETS);
       if (p.startsWith("/api/")) return await api(req, env, url);
       // The page a file request's link opens: its token is in the path, so nothing it loads may carry it on.
       if (p.startsWith("/r/")) {
@@ -104,7 +106,7 @@ export default {
     } catch (e) {
       // Public links and sealed transfer handles can appear in the path.
       // Keep both the URL and exceptions quoting it out of diagnostic logs.
-      if (p.startsWith("/r/") || p.startsWith("/api/requests/") || p === "/api/drive" || p.startsWith("/api/drive/") || p === "/files" || p.startsWith("/files/")) console.error("web: Files request failed");
+      if (p.startsWith("/r/") || p.startsWith("/files-readers/") || p.startsWith("/api/requests/") || p === "/api/drive" || p.startsWith("/api/drive/") || p === "/files" || p.startsWith("/files/")) console.error("web: Files request failed");
       else console.error(`web: ${req.method} ${p} failed: ${e instanceof Error ? e.message : "unknown"}`);
       return p.startsWith("/api/") ? json({ error: "unavailable" }, 503) : new Response("Sign-in is unavailable. Try again in a moment.", { status: 503 });
     }

@@ -4,7 +4,7 @@
 export async function filesCalculation(req: Request, assets: { fetch: (request: Request) => Promise<Response> }) {
   const url = new URL(req.url);
   const name =
-    /^\/api\/drive\/calculation\/((?:calculate|unlock|age|message|epub|packed|text|static-page)\.worker-[A-Za-z0-9_-]{6,40}\.js)$/.exec(
+    /^\/(?:files-readers|api\/drive\/calculation)\/((?:calculate|unlock|age|message|epub|packed|text|static-page)\.worker-[A-Za-z0-9_-]{6,40}\.js)$/.exec(
       url.pathname,
     )?.[1];
   if (!name || req.method !== "GET" || url.search) return new Response(null, { status: 404 });

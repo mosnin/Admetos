@@ -34,7 +34,7 @@ page.on("request", (request) => {
   if (request.method() === "POST" && new URL(request.url()).pathname === "/api/drive/uploads") uploads++;
 });
 page.on("response", (res) => {
-  if (res.url().includes("/api/drive/calculation/unlock.worker-") && res.headers()["content-security-policy"]?.includes("connect-src 'none'"))
+  if (res.url().includes("/files-readers/unlock.worker-") && res.headers()["content-security-policy"]?.includes("connect-src 'none'"))
     isolation++;
 });
 const open = async (name) => {

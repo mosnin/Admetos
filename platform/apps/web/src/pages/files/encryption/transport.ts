@@ -6,7 +6,7 @@ import { incrementalCost, dollars } from "../pricing";
 import type { Job, Origin } from "./crypt-stream";
 import url from "./age.worker.ts?worker&url";
 
-const endpoint = import.meta.env.DEV ? url : "/api/drive/calculation/" + url.split("/").at(-1);
+const endpoint = import.meta.env.DEV ? url : "/files-readers/" + url.split("/").at(-1);
 const MiB = 1024 ** 2;
 export const memory = 32 * MiB;
 export class LocalError extends Error {}
@@ -39,7 +39,7 @@ export async function fingerprint(publicKey: string) {
 }
 function channel(signal: AbortSignal) {
   signal.throwIfAborted();
-  const w = new Worker(endpoint, { type: "module", name: "Files private keys" });
+  const w = new Worker(endpoint, { type: "module", credentials: "omit", name: "Files private keys" });
   const stop = () => w.terminate();
   signal.addEventListener("abort", stop, { once: true });
   function close() {

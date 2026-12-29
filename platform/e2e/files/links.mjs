@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { chromium, firefox, webkit } from "playwright-core";
 import { as, origin, upload } from "./local-client.mjs";
-import { media, bytes } from "./fixtures.mjs";
+import { bytes } from "./fixtures.mjs";
 
 const test = as("other");
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium", headless: true });
+const engine = process.env.FILES_ENGINE ?? "chromium";
+const browser = await { chromium, firefox, webkit }[engine].launch(
+  engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {},
+);
 const ctx = await browser.newContext({
   viewport: { width: 1200, height: 820 },
   reducedMotion: "reduce",
@@ -20,6 +23,10 @@ const guest = await browser.newContext({
 const owner = await ctx.newPage(),
   page = await guest.newPage();
 const errors = [];
+const parsers = [];
+// The preview should stay anonymous in a browser with existing cookies.
+// The test binding rejects this cookie on reader script requests.
+await guest.addCookies([{ name: "parser-canary", value: "must-be-omitted", url: origin, httpOnly: true }]);
 for (const p of [owner, page]) {
   p.setDefaultTimeout(15000);
   p.on("pageerror", () => errors.push("uncaught page error"));
@@ -33,6 +40,13 @@ page.on("request", (r) => {
   if (url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/requests/")) errors.push("personal endpoint");
   if (r.headers()["referer"]?.includes("/r/")) errors.push("leaked link referrer");
 });
+page.on("response", (response) => {
+  const url = new URL(response.url());
+  if (!url.pathname.startsWith("/files-readers/")) return;
+  parsers.push(response);
+  if (!/^\/files-readers\/text\.worker-[\w-]{6,40}\.js$/.test(url.pathname) || url.search) errors.push("unknown parser");
+  if (!response.ok() || !response.headers()["content-security-policy"]?.includes("connect-src 'none'")) errors.push("reader policy");
+});
 const role = (p, type, name) => p.getByRole(type, { name, exact: true });
 const click = (p, name) => role(p, "button", name).click();
 const holder = (url, opts = {}) => fetch(url, { ...opts, headers: { origin, "x-fixture-person": "guest", ...opts.headers } });
@@ -43,7 +57,20 @@ try {
   const sub = await test.post("/folders", { name: "Photos", parent: root.id });
   const outside = await upload("Internal.md", bytes("Only me"), { folder: parent.id }, test);
   const note = await upload("Guide.md", bytes("# Shared guide\nFor **visitors**"), { folder: sub.id }, test);
-  const image = (await media(owner))["Sunset.png"];
+  const image = Buffer.from(
+    await owner.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      const drawing = canvas.getContext("2d");
+      drawing.fillStyle = "#de7240";
+      drawing.fillRect(0, 0, 300, 150);
+      drawing.fillStyle = "#ffe9b2";
+      drawing.beginPath();
+      drawing.arc(150, 110, 32, 0, 2 * Math.PI);
+      drawing.fill();
+      return canvas.toDataURL("image/png").split(",")[1];
+    }),
+    "base64",
+  );
   await upload("Sunset.png", image, { folder: sub.id }, test);
   await owner.goto(origin + "/files?folder=" + parent.id);
   await click(owner, "Actions for " + root.name);
@@ -103,8 +130,13 @@ try {
   assert.equal((await holder(content(note))).status, 404);
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.getByText(/folder link is unavailable/).waitFor();
+  if (engine === "chromium") assert(parsers.length > 0);
+  for (const parser of parsers) assert.equal((await parser.request().allHeaders()).cookie, undefined);
   assert.deepEqual(errors, []);
-  console.log("Expiring folder view link, anonymous media, range reads, isolation, no referrer and revocation passed");
+  console.log(
+    engine,
+    "Expiring folder view link, anonymous media, isolated reader, range reads, no account API or referrer and revocation passed",
+  );
 } finally {
   await browser.close();
 }

@@ -42,7 +42,7 @@ page.on("request", (r) => {
   if (new URL(r.url()).pathname.startsWith("/api/drive/uploads") && r.method() === "POST") writes.push(r.method());
 });
 page.on("response", (r) => {
-  if (new URL(r.url()).pathname.startsWith("/api/drive/calculation/packed.worker-")) scripts.push(r.headers()["content-security-policy"]);
+  if (new URL(r.url()).pathname.startsWith("/files-readers/packed.worker-")) scripts.push(r.headers()["content-security-policy"]);
 });
 const open = async (item) => {
   await page.goto(origin + "/files?item=" + encodeURIComponent(item.urn));

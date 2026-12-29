@@ -9,7 +9,7 @@ export function localReader<T extends object, Input extends object = ArrayBuffer
   problem?: (reason: string) => Error,
   timeout = 15000,
 ) {
-  const endpoint = import.meta.env.DEV ? script : "/api/drive/calculation/" + script.split("/").at(-1);
+  const endpoint = import.meta.env.DEV ? script : "/files-readers/" + script.split("/").at(-1);
   type Reply = { id: number; ready?: boolean; value?: T; error?: string };
   type Pending = { finish: (reply?: Reply) => void };
   class Reader {
@@ -18,7 +18,7 @@ export function localReader<T extends object, Input extends object = ArrayBuffer
     private seq = 0;
     closed = false;
     constructor() {
-      this.worker = new Worker(endpoint, { type: "module", name });
+      this.worker = new Worker(endpoint, { type: "module", credentials: "omit", name });
       this.worker.onmessage = ({ data }: { data: Reply }) => this.active.get(data.id)?.finish(data);
       this.worker.onerror = this.worker.onmessageerror = () => this.close();
     }

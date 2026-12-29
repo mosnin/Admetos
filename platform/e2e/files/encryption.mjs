@@ -46,7 +46,7 @@ page.on("request", (r) => {
   if (r.method() === "POST" && new URL(r.url()).pathname === "/api/drive/uploads") uploads++;
 });
 page.on("response", (r) => {
-  if (r.url().includes("/api/drive/calculation/age.worker-") && r.headers()["content-security-policy"]?.includes("connect-src 'none'"))
+  if (r.url().includes("/files-readers/age.worker-") && r.headers()["content-security-policy"]?.includes("connect-src 'none'"))
     isolated++;
 });
 async function fresh() {

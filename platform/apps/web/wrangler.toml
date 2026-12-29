@@ -5,11 +5,12 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
 # The SPA (vite build -> dist/). Unknown paths fall back to index.html so deep links load the app;
 # /api and /auth always reach the Worker first, and so does /r (a file request page, sent without a referrer).
+# /files-readers serves only fingerprinted, isolated reader scripts with a per-Worker policy.
 [assets]
 directory = "./dist"
 binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/auth/*", "/r/*"]
+run_worker_first = ["/api/*", "/auth/*", "/r/*", "/files-readers/*"]
 
 [vars]
 ISSUER = "https://accounts.admetos.org"

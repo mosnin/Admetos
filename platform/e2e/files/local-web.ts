@@ -66,6 +66,10 @@ export default {
     if(path==="/api/test-only/metrics")return env.STORE.fetch(request);
     if(path.startsWith("/v1/selections/")&&request.headers.get("authorization")==="Bearer loopback-notes")return env.STORE.fetch(request);
     if (/^\/(?:z|l|c)\//.test(path)) return env.STORE.fetch(request);
+    if (path.startsWith("/files-readers/")) {
+      if (request.headers.get("cookie")?.includes("parser-canary=")) return new Response(null, { status: 403 });
+      return web.fetch(request, env);
+    }
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
     // Native downloads in Chromium can omit Playwright's additional headers.
     // Use a synthetic session cookie in tests exercising that path.

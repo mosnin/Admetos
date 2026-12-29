@@ -4,14 +4,14 @@ import { openArchive } from "./archive";
 import { inspectOfficePackage } from "./office-edit";
 import { readOffice } from "./office";
 
-const endpoint = import.meta.env.DEV ? url : "/api/drive/calculation/" + url.split("/").at(-1);
+const endpoint = import.meta.env.DEV ? url : "/files-readers/" + url.split("/").at(-1);
 export const unsupported =
   "Files couldn’t open this format. Use a modern password-protected DOCX, XLSX or PPTX without macros or embedded content.";
 export class LocalProblem extends Error {}
 export function unlock(bytes: ArrayBuffer, password: string, signal: AbortSignal) {
   return new Promise<ArrayBuffer>((resolve, reject) => {
     signal.throwIfAborted();
-    const worker = new Worker(endpoint, { type: "module", name: "Files local Office preview" });
+    const worker = new Worker(endpoint, { type: "module", credentials: "omit", name: "Files local Office preview" });
     const cancel = () => finish(undefined, "Preview canceled.");
     const timer = window.setTimeout(() => finish(undefined, "Opening took too long. Try a smaller file or use your Office app."), 45000);
     function finish(result?: ArrayBuffer, error?: string) {

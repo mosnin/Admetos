@@ -1,7 +1,7 @@
 import script from "./calculate.worker.ts?worker&url";
 import type { OfflineFiles } from "../../../lib/offline-files";
 import { address, initial, parseBook, type Book, type Result } from "./model";
-const url = import.meta.env.DEV ? script : "/api/drive/calculation/" + script.split("/").at(-1);
+const url = import.meta.env.DEV ? script : "/files-readers/" + script.split("/").at(-1);
 export class LocalEngine {
   private seq = 0;
   private worker?: Worker | undefined;
@@ -18,7 +18,7 @@ export class LocalEngine {
   evaluate(book: Book, save = false) {
     const input = parseBook(book);
     if (!this.worker) {
-      const w = new Worker(url, { type: "module", name: "Files workbook" });
+      const w = new Worker(url, { type: "module", credentials: "omit", name: "Files workbook" });
       w.addEventListener("message", ({ data }: { data: { id: number; result?: Result } }) => {
         const task = this.listeners.get(data.id);
         if (!task) return;
