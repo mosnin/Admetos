@@ -1602,6 +1602,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   if (!o || o.size !== p.bytes) throw new Error("Original unavailable");
   const bytes = o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
   let thumb: Uint8Array | null = null;
+  let retryThumbnail = false;
   let text: Uint8Array | null = null;
   const mapped=p.media_type==="application/pdf"||p.media_type==="application/zip";
   let places:MappedText|undefined;
@@ -1628,8 +1629,12 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
     if (d.thumbnailer&&!p.thumbnail) {
       try { thumb = await d.thumbnailer.thumbnail(bytes); }
       catch (err) {
-        // A failing cover service cannot block a separate recognition request.
-        if (!requested) throw err;
+        // A codec unsupported by the Images binding may be readable by the
+        // private renderer. Preserve the ordinary retry if both are unavailable.
+        if (!requested) {
+          if (!d.renderer?.poster || !posterExtension(p.media_type)) throw err;
+          retryThumbnail = true;
+        }
       }
     }
     if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
@@ -1693,6 +1698,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
       }
     }
   }
+  if (retryThumbnail && !thumb) throw new Error("Cover processing unavailable");
   if (thumb) await d.blobs.put(previewKey(p.object_key, "thumbnail"), thumb, THUMBNAIL_TYPE);
   if (text) await d.blobs.put(previewKey(p.object_key, "text"), text, "text/plain; charset=utf-8");
   // What was made is recorded while the row stays pending: indexing the files that read these bytes is part of

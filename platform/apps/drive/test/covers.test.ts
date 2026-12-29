@@ -127,6 +127,38 @@ describe("first page and video covers", () => {
     await expect(readThumbnail(d, owner, file.id, file.versionId)).rejects.toMatchObject({ code: "not_found" });
     expect((await readThumbnail(d, owner, file.id, updated.versionId)).object.size).toBe(64);
   });
+  it("tries the private image renderer when the Images binding rejects a supported source", async () => {
+    const { drive: d } = world();
+    const owner = person(ADA);
+    const source = text("0000ftypheic image data");
+    const thumbnail = vi.fn().mockRejectedValue(new Error("No decoder"));
+    const poster = vi.fn(async (_body: ReadableStream<Uint8Array>, _size: number, ext: string) => {
+      expect(ext).toBe("heic");
+      return image();
+    });
+    d.thumbnailer = { thumbnail };
+    d.renderer = { convert: vi.fn(), poster };
+    const file = await writeFile(d, owner, { name: "Photo.heic", bytes: source });
+    await sweep(d);
+    await sweep(d);
+    expect(thumbnail).toHaveBeenCalledOnce();
+    expect(poster).toHaveBeenCalledOnce();
+    expect((await readThumbnail(d, owner, file.id, file.versionId)).object.size).toBe(64);
+  });
+  it("preserves preview retries when neither image service returns usable bytes", async () => {
+    const { drive: d, clock } = world();
+    const owner = person(ADA);
+    d.thumbnailer = { thumbnail: vi.fn().mockRejectedValue(new Error("No decoder")) };
+    const poster = vi.fn().mockResolvedValueOnce(null).mockResolvedValue(image());
+    d.renderer = { convert: vi.fn(), poster };
+    const file = await writeFile(d, owner, { name: "Map.tif", bytes: Uint8Array.of(0x49, 0x49, 0x2a, 0, 1) });
+    await sweep(d);
+    expect((await getFile(d, owner, file.id)).file.thumbnail).toBe(false);
+    clock.t += 60 * 60 * 1000;
+    await sweep(d);
+    expect(poster).toHaveBeenCalledTimes(2);
+    expect((await getFile(d, owner, file.id)).file.thumbnail).toBe(true);
+  });
   it("preserves extracted text across renderer upgrades, including failed rendering", async () => {
     const { drive: d, raw } = world();
     const bytes = text("%PDF-1.5\n%%EOF"),
