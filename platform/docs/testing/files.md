@@ -41,6 +41,7 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 | `e2e/files/code.mjs` | Create a typed snippet, indent and outdent lines, move focus, search for literal punctuation, replace and undo, wrap, jump, save, verify both versions byte for byte and inspect narrow and dark layouts. |
 | `e2e/files/restore.mjs` | Isolated D1 and R2 restore with checksums, damaged-copy detection, consistency validation, revisions, revoked access, pending transfers and last-copy deletion. See the [recovery guide](../runbooks/files-recovery.md). |
 | `e2e/files/costs.mjs` | Account limits, admin-only daily history, sample charge details, CSV export, narrow displays, quota refusal and reservation release. |
+| `e2e/files/sheet-view.mjs` | Personal filters and sorts, address and pointer selection, keyboard ranges across pages, original comment positions, clipboard controls, small screens, unchanged source bytes and switching worksheets. |
 | `e2e/files/run.mjs` | Persistence through a full local runtime restart for an existing object and a pending upload. |
 | `e2e/files/box-select.mjs` | Rectangle selection in grid and list views, adding, toggling, keyboard continuation, focus, cancellation and edge scrolling. |
 | `e2e/files/drag-folders.mjs` | Native drag to rows, breadcrumbs and a sixth-level sidebar destination, hover expansion, moving a selection, undo, cancellation and cross-library copy review. Checks that the operating system receives no file metadata and that unrelated drops cannot request a move. |

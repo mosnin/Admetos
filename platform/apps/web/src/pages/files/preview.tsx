@@ -158,12 +158,23 @@ async function decodeDocument(
   return { kind: "error", message: unable };
 }
 
-export function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item: Pick<DriveItem,"name"|"kind"|"mediaType">; onEdit?: Props["onEdit"] }) {
+export function DocumentView({
+  doc,
+  item,
+  onEdit,
+  allowCopy = false,
+}: {
+  allowCopy?: boolean;
+  doc: OfficeDocument;
+  item: Pick<DriveItem, "name" | "kind" | "mediaType">;
+  onEdit?: Props["onEdit"];
+}) {
   const name = item.name;
   const base = name.replace(/\.[^.]*$/, "").slice(0, 160);
   if (doc.kind === "workbook")
     return (
       <SheetGrid
+        allowCopy={allowCopy}
         sheets={doc.sheets}
         action={(sheet) =>
           onEdit &&
@@ -202,7 +213,11 @@ export function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item:
   if (doc.nativeDeck) return <DeckReader deck={doc.nativeDeck} />;
   const lines = () =>
     doc.blocks.flatMap((block) =>
-      block.kind === "break" ? [""] : block.kind === "table" ? block.rows.map((r) => r.join("\t")) : [block.runs.map((r) => r.text).join("")],
+      block.kind === "break"
+        ? [""]
+        : block.kind === "table"
+          ? block.rows.map((r) => r.join("\t"))
+          : [block.runs.map((r) => r.text).join("")],
     );
   return (
     <div className="files-reader">
@@ -286,7 +301,11 @@ export function DocumentView({ doc, item, onEdit }: { doc: OfficeDocument; item:
                     {block.runs.map((r, j) => (
                       <span
                         key={j}
-                        style={{ fontWeight: r.bold ? "bold" : undefined, fontStyle: r.italic ? "italic" : undefined, whiteSpace: "pre-wrap" }}
+                        style={{
+                          fontWeight: r.bold ? "bold" : undefined,
+                          fontStyle: r.italic ? "italic" : undefined,
+                          whiteSpace: "pre-wrap",
+                        }}
                       >
                         {r.text}
                       </span>
@@ -444,7 +463,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         item={personal ? item : undefined}
       />
     );
-  if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} />;
+  if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} allowCopy={allowCopy} />;
   if (opened.kind === "zip")
     return (
       <ArchiveView
@@ -500,6 +519,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
                 )}
               </>
             }
+            allowCopy={allowCopy}
             sheets={[{ name: item.name, rows: opened.table.rows, truncated: opened.table.truncated }]}
           />
         </>
@@ -699,9 +719,9 @@ function ArchiveContent({
       </div>
     );
   }
-  if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} />;
+  if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} allowCopy={allowCopy} />;
   if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} offline={offline} />;
-  if (opened.kind === "table") return <SheetGrid sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
+  if (opened.kind === "table") return <SheetGrid allowCopy={allowCopy} sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
   if (opened.kind === "code" || opened.kind === "text" || opened.kind === "markdown")
     return (
       <TextView allowCopy={allowCopy} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />

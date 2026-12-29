@@ -147,6 +147,14 @@ In Markdown use Ctrl or Command with B, I or K for bold, italics or a link. Swit
 
 Search results for supported Office files can show the worksheet and address, document paragraph or slide. Click the result to open that location in the version that matched. For a repeated range in an OpenDocument spreadsheet, the link opens the first matching cell. A result outside the grid’s row or column limits can still be read in the original.
 
+### Check a spreadsheet before editing
+
+In a CSV, TSV or workbook grid, open **Filter and sort**. Choose whether the first row is a header, choose a sort direction and combine up to five conditions. All active conditions must match. Row numbers stay tied to the original sheet so you can leave a comment on the right cell. **Clear view**, changing worksheets or following a match returns to the full grid. The original, downloads, exports and editable copies keep the complete data.
+
+Choose **Select cells** and enter an address or a range such as `B2:D14`. You can also drag across cells, Shift-click the opposite corner, or hold Shift and use the arrow keys across pages. A selection follows the visible order between the two original addresses. Ctrl or Command with A selects the visible sheet. Escape clears the selection.
+
+The summary counts filled cells and shows the sum, average and extremes of plain decimal numbers. It skips formatted currencies, percentages and formulas displayed as text. **Copy values** copies a tab-separated rectangle when allowed. The clipboard limit is 150,000 cells and 4 MiB. Formula-like text is prefixed with an apostrophe to protect the receiving sheet.
+
 ### Find inside a file
 
 In a text or code preview, choose **Find** or press Ctrl or Command with F. Enter a phrase from one line and press Enter. Files searches the UTF-8 source, including punctuation. **Aa** matches case. Enter moves forward, Shift with Enter moves back and Escape closes Find. In signed-in previews that permit copying, **Copy link** points to the exact match in that version. A link does not grant access.
