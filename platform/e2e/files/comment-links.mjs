@@ -137,10 +137,18 @@ try {
   assert((await button(box, "Remove " + otherName).count()) === 1);
   await click(box, "Send");
   const publish = button(d, "Post with links");
-  await publish.waitFor();
+  // Wait until the first review has actually completed. A visible
+  // button is disabled while access checks are still in flight.
+  await publish.and(d.locator("button:enabled")).waitFor();
   await upload(otherName, Buffer.from("Updated"), { ...options, replace: other.id, baseVersionId: other.versionId });
   await publish.click();
   await d.getByText(/changed during review/).waitFor();
+  assert(await publish.isDisabled());
+  // A second review must also refuse the now outdated selection.
+  await click(d, "Back");
+  await click(box, "Send");
+  await d.getByText(/changed during review/).waitFor();
+  assert(await publish.isDisabled());
   await click(d, "Back");
   await click(box, "Remove " + otherName);
   assert.equal(await a.locator("[data-file-thread]").count(), 1);
