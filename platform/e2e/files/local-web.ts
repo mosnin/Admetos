@@ -14,7 +14,8 @@ const clipTool={id:"trim",label:"Trim clip",types:["video/webm"],purpose:"Save a
 const viewerTool={id:"format",label:"Format text",types:["text/plain"],purpose:"Format this note and save a revision",access:"edit",url:"https://notes.example.test/format"};
 const key = btoa(String.fromCharCode(...new Uint8Array(32).fill(11)));
 const identity = (which: string | null): SessionRecord => {
-  const who = which === "reviewer" ? "Lee" : which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin";
+  const synthetic = /^reader[0-9]{2}$/.test(which??"") ? which : null;
+  const who = synthetic ?? (which === "reviewer" ? "Lee" : which === "member" ? "Lena" : which === "other" ? "Eli" : "Robin");
   const personal = which === "personal";
   const workspace = which === "other" ? "two" : personal ? "personal" : "studio";
   return {
@@ -29,7 +30,7 @@ const identity = (which: string | null): SessionRecord => {
       id: "org_" + workspace,
       name: personal ? "Robin’s files" : "Studio",
       slug: personal ? "p-123456789012" : workspace,
-      role: which === "reviewer" ? "admin" : which === "member" ? "member" : "owner",
+      role: which === "reviewer" ? "admin" : synthetic || which === "member" ? "member" : "owner",
       personal,
     },
   };
@@ -41,6 +42,7 @@ export default {
     if (env.TEST_ONLY !== "files-loopback" || !["127.0.0.1", "localhost"].includes(url.hostname)) return new Response(null, { status: 404 });
     const path = url.pathname;
     if (path === "/api/test-only/ready") return new Response("files-loopback");
+    if(path==="/api/test-only/metrics")return env.STORE.fetch(request);
     if(path.startsWith("/v1/selections/")&&request.headers.get("authorization")==="Bearer loopback-notes")return env.STORE.fetch(request);
     if (/^\/(?:z|l|c)\//.test(path)) return env.STORE.fetch(request);
     if (!path.startsWith("/api/") && !path.startsWith("/r/")) return env.ASSETS.fetch(request);
@@ -85,7 +87,9 @@ export default {
     if (path === "/api/drive/picker" || path === "/api/drive/actions" || (path.startsWith("/api/drive/") && path.endsWith("/shares") && request.method==="POST")) {
       if (person === "guest") return new Response(null, { status: 401 });
       if (request.method !== "POST" || request.headers.get("origin") !== url.origin) return new Response(null, { status: 403 });
-      const same=[identity(null),identity("member"),identity("other"),identity("personal"),...reviewers].filter(r=>r.org?.id===record.org?.id);
+      const readers = request.headers.get("x-fixture-directory")==="readers"
+        ? Array.from({length:32},(_,i)=>identity("reader"+String(i).padStart(2,"0"))) : [];
+      const same=[identity(null),identity("member"),identity("other"),identity("personal"),...reviewers,...readers].filter(r=>r.org?.id===record.org?.id);
       const directory=async()=>Object.assign(new Map(same.map(r=>[r.sub,r.name])),{roles:new Map(same.map(r=>[r.sub,r.org!.role]))});
       const response = await driveApi(request, env.DRIVE, record, url, key, directory, undefined, async (target) =>
         target.app === "notes" && target.workspace === "org_studio" && target.origin === "https://notes.example.test"

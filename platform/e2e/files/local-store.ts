@@ -1,17 +1,23 @@
 // Local integration only. The synthetic Notes server has a fixed app identity,
 // just as the Web fixture has fixed signed-in members. Read-only and bound to
 // the exact same installed, selected, unexpired revision as an app request.
-import prod, { type Env } from "../../apps/drive/src/index";
+import {instrument,metrics} from "./local-usage";
+import prod, { DriveStore as OriginStore, type Env } from "../../apps/drive/src/index";
 import { r2BlobStore } from "../../apps/drive/src/blob";
 import { d1FullText } from "../../apps/drive/src/search";
 import { selectedFile, selectedContent } from "../../apps/drive/src/connections";
-export { DriveStore, RateLimitCounter, FilesTextRoom } from "../../apps/drive/src/index";
+export class DriveStore extends OriginStore {
+  constructor(ctx:ExecutionContext,env:Env) {super(ctx,instrument(env))}
+}
+export { RateLimitCounter, FilesTextRoom } from "../../apps/drive/src/index";
 
 export default {
   async fetch(request: Request, env: Env & { TEST_ONLY?: string }, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    if(env.TEST_ONLY==="files-loopback"&&url.hostname==="127.0.0.1"&&url.pathname==="/api/test-only/metrics"&&request.method==="POST"&&request.headers.get("x-fixture-meter")==="local")
+      return metrics(url.searchParams.get("action"));
     const m = /^\/v1\/selections\/(fga_[a-z0-9]{32})(\/content)?$/.exec(url.pathname);
-    if (!m) return prod.fetch(request, env, ctx);
+    if (!m) return prod.fetch(request, instrument(env), ctx);
     if (
       !env.DB ||
       !env.FILES ||

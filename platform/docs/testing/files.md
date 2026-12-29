@@ -1,6 +1,7 @@
 # Testing Files
 
 For browser, keyboard and accessibility checks, see [Navigating Files](files-navigation.md).
+For concurrency, latency and operation counts see [Files performance](files-performance.md).
 
 For tested library sizes, action limits, timing and access checks, see [Planning a Files library](files-scale.md).
 
