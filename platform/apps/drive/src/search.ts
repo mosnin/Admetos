@@ -5,10 +5,17 @@
  * candidate file ids in one workspace; Drive then checks each against the
  * caller, so an index can never widen what someone sees.
  */
+import type { Principal } from "./drive.js";
+import { agentGrant, currentGrant } from "./page-access.js";
+import { textHits } from "./text-sections.js";
+
+type CandidatePage = { actor: Principal; now: number; offset: number };
+type ExpectedText = { version: string; stamp: string };
+export const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || COALESCE(p.text_bytes, ''), '')";
 export interface FullTextIndex {
-  put(orgId: string, fileId: string, name: string, body: string): Promise<void>;
+  put(orgId: string, fileId: string, name: string, body: string, expected?: ExpectedText): Promise<void>;
   remove(fileIds: string[]): Promise<void>;
-  query(orgId: string, query: string, limit: number): Promise<string[]>;
+  query(orgId: string, query: string, limit: number, page?: CandidatePage): Promise<string[]>;
 }
 
 export interface SemanticIndex {
@@ -40,15 +47,29 @@ export const documentRow = (id: string) => `coalesce(
 
 export function d1FullText(db: D1Database): FullTextIndex {
   return {
-    async put(orgId, fileId, name, body) {
+    async put(orgId, fileId, name, body, expected) {
+      // Check in the FTS transaction itself. The old task may have been
+      // suspended after its final read, before a replace or a hard delete.
+      const check = expected
+        ? `EXISTS(SELECT 1 FROM file f JOIN file_version v ON f.version_id=v.id
+        LEFT JOIN preview p ON p.object_key=v.object_key WHERE f.id=?1 AND f.name=?2 AND f.org_id=?3
+         AND v.id=?4 AND v.file_id=f.id AND f.scan='clean' AND ${PREVIEW_STAMP}=?5)`
+        : "1";
+      const args = expected ? [fileId, name, orgId, expected.version, expected.stamp] : [fileId];
       await db.batch([
-        db.prepare(`DELETE FROM file_text WHERE rowid=${documentRow("?1")} AND file_id=?1`).bind(fileId),
-        db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId),
+        db.prepare(`DELETE FROM file_text WHERE rowid=${documentRow("?1")} AND file_id=?1 AND ${check}`).bind(...args),
+        expected
+          ? db.prepare(`INSERT INTO file_text (name, body, file_id, org_id) SELECT ?2,?6,?1,?3 WHERE ${check}`).bind(...args, body)
+          : db.prepare("INSERT INTO file_text (name, body, file_id, org_id) VALUES (?, ?, ?, ?)").bind(name, body, fileId, orgId),
         // The automatic FTS rowid is the greatest rowid in this serialized
         // transaction. Read it back including the file id, so a stale mapping
         // from an older Worker cannot replace another file's text.
-        db.prepare(`INSERT OR REPLACE INTO files_search_locator(doc,file_id)
-          SELECT rowid,file_id FROM file_text ORDER BY rowid DESC LIMIT 1`),
+        db
+          .prepare(
+            `INSERT OR REPLACE INTO files_search_locator(doc,file_id)
+          SELECT rowid,file_id FROM (SELECT rowid,file_id FROM file_text ORDER BY rowid DESC LIMIT 1) WHERE file_id=?1`,
+          )
+          .bind(fileId),
       ]);
     },
     async remove(fileIds) {
@@ -67,12 +88,53 @@ export function d1FullText(db: D1Database): FullTextIndex {
         ]);
       }
     },
-    async query(orgId, query, limit) {
+    async query(orgId, query, limit, page) {
       const q = ftsQuery(query);
       if (!q) return [];
+      const args: (number | string)[] = [orgId];
+      const bind = (value: string | number) => "?" + args.push(value);
+      let sql: string;
+      if (!page) sql = `SELECT DISTINCT file_id FROM (${textHits(q, bind)}) LIMIT ${bind(limit)}`;
+      else {
+        // Apply direct, folder, workspace and team eligibility before the
+        // page boundary so private results cannot fill the requested page.
+        // Drive independently checks every returned candidate and any
+        // optional semantic matches before exposing even the file name.
+        const p = page.actor;
+        if (p.orgId !== orgId) return [];
+        args.push(
+          p.kind === "person" ? p.userId : p.kind === "agent" ? p.agentId : p.appId,
+          page.now,
+          +(p.kind === "person" && p.role !== "member"),
+        );
+        const grant = p.kind === "person" ? currentGrant : p.kind === "agent" ? agentGrant : "0";
+        const via = "f.id IN (SELECT id FROM direct) OR f.folder_id IN (SELECT id FROM inherited)";
+        const area =
+          p.kind === "app"
+            ? p.selection
+              ? "f.id=" + bind(p.selection.file)
+              : "f.space_kind='app' AND f.space_ref=?2"
+            : p.kind === "agent"
+              ? "f.space_kind='workspace' OR " + via
+              : p.guest
+                ? "f.id=" + bind(p.guest.item)
+                : `f.space_kind='workspace' OR (f.space_kind='private' AND (f.space_ref=?2 OR
+             (?4 AND f.space_ref IN (SELECT user_id FROM departed WHERE org_id=?1))))
+             OR (f.space_kind='app' AND ?4)
+             OR (f.space_kind='team' AND f.space_ref IN (SELECT team_id FROM team WHERE org_id=?1)
+              AND (?4 OR f.space_ref IN (SELECT team_id FROM team_member WHERE org_id=?1 AND user_id=?2)))
+             OR ${via}`;
+        const hits = textHits(q, bind);
+        sql = `WITH RECURSIVE direct(id) AS (SELECT s.target_id FROM share s WHERE ${grant}),
+        inherited(id) AS (SELECT id FROM direct UNION SELECT h.id FROM folder h JOIN inherited i ON h.parent_id=i.id WHERE h.org_id=?1)
+        SELECT f.id file_id FROM file f WHERE f.org_id=?1 AND f.scan='clean' AND f.trashed_at IS NULL
+        AND f.id IN (${hits}) AND (${area})
+        AND (?4 OR f.space_kind<>'team' OR f.space_ref NOT IN (SELECT team_id FROM team WHERE org_id=?1 AND deleted_at IS NOT NULL))
+        ORDER BY f.updated_at DESC,f.id LIMIT ${bind(limit)} OFFSET ${bind(page.offset)}`;
+      }
       const { results } = await db
-        .prepare("SELECT file_id FROM file_text WHERE file_text MATCH ? AND org_id = ? ORDER BY rank LIMIT ?")
-        .bind(q, orgId, limit)
+        .prepare(sql)
+        .bind(...args)
         .all<{ file_id: string }>();
       return results.map((r) => r.file_id);
     },

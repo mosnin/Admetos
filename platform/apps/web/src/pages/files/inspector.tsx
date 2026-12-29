@@ -5,6 +5,7 @@ import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { activityLine, Author } from "./actions";
 import { displayBytes, format } from "./formats";
+import { IndexDetails } from "./inspection";
 import { SideReader } from "./side-reader";
 import { Tile } from "./browser";
 import { Place, useOrganizer } from "./organization";
@@ -154,6 +155,7 @@ function Information({
                 <dd>{latest.by.name ?? (latest.by.kind === "user" ? "Workspace member" : latest.by.kind)}</dd>
               </div>
             )}
+            {d.kind !== "folder" && !d.trashedAt && !!d.versionId && <IndexDetails rows item={d} />}
           </dl>
           <section>
             <h4>Your access</h4>

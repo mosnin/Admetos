@@ -1,3 +1,4 @@
+import { moreExcerpts,firstTextBytes,matchSnippet,cleanExcerpt } from "./text-sections.js";
 import { documentRow } from "./search.js";
 import { freezeMatches, selectionPage } from "./selection.js";
 import { currentGrant } from "./page-access.js";
@@ -376,7 +377,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
     const snippets = matchedText.length
       ? await d.db
           .prepare(
-            `SELECT file_id,snippet(file_text,1,'','','…',18) AS body
+            `SELECT file_id,${matchSnippet("file_text")} AS body
       FROM file_text WHERE file_text MATCH ?1 AND org_id=?2 AND rowid IN (
        SELECT ${documentRow("j.value")} FROM json_each(?3) j
       ) AND file_id IN (SELECT value FROM json_each(?3))`,
@@ -384,7 +385,9 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
           .bind(terms, p.orgId, JSON.stringify(matchedText.map((f) => f.id)))
           .all<{ file_id: string; body: string }>()
       : { results: [] };
-    out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, r.body.slice(0, 260)]));
+    out.snippets = Object.fromEntries(snippets.results.filter((r) => r.body).map((r) => [r.file_id, cleanExcerpt(r.body)]));
+    const remaining=matchedText.filter(f=>f.bytes>firstTextBytes&&!out.snippets?.[f.id]);
+    for(const [id,body] of await moreExcerpts(d,p.orgId,terms,remaining.map(f=>f.id)))out.snippets[id]=body;
     const cues = await d.db
       .prepare(
         `SELECT ct.file_id,ct.language,ct.body,MIN(CAST(ct.ms AS INTEGER)) AS ms

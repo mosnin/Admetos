@@ -22,7 +22,8 @@ export const currentGrant = `s.org_id=?1 AND (s.expires_at IS NULL OR s.expires_
 // facts, never the final decision. levelOn applies the same archive, role
 // ceiling and ownership rules as an individual open. No page cache can
 // survive a request or be used as authorization to fetch the file body.
-export const pageAccess = `WITH RECURSIVE
+export const agentGrant = `s.org_id=?1 AND s.grantee_kind='agent' AND s.grantee_id=?2 AND (s.expires_at IS NULL OR s.expires_at>?3)`;
+const accessSql = (grant: string) => `WITH RECURSIVE
  ids(picked_id) AS (SELECT DISTINCT value FROM json_each(?4)),
  selected(id,parent,kind,ref) AS MATERIALIZED (
    SELECT id,folder_id,space_kind,space_ref FROM ids CROSS JOIN file WHERE id=picked_id AND org_id=?1
@@ -38,10 +39,13 @@ export const pageAccess = `WITH RECURSIVE
  level(root,role) AS (
    SELECT p.root,CASE max(CASE s.role WHEN 'editor' THEN 3 WHEN 'commenter' THEN 2 WHEN 'viewer' THEN 1 ELSE 0 END)
      WHEN 3 THEN 'editor' WHEN 2 THEN 'commenter' WHEN 1 THEN 'viewer' END
-   FROM path p CROSS JOIN share s WHERE s.target_id=p.id AND ${currentGrant} GROUP BY p.root
+   FROM path p CROSS JOIN share s WHERE s.target_id=p.id AND ${grant} GROUP BY p.root
  )
  SELECT n.id,t.team_id known,t.deleted_at,tm.library_role member,d.user_id departed,l.role grant_role
  FROM selected n LEFT JOIN level l ON l.root=n.id
  LEFT JOIN team t ON n.kind='team' AND t.org_id=?1 AND t.team_id=n.ref
  LEFT JOIN team_member tm ON tm.org_id=t.org_id AND tm.team_id=t.team_id AND tm.user_id=?2
  LEFT JOIN departed d ON n.kind='private' AND d.org_id=?1 AND d.user_id=n.ref`;
+
+export const pageAccess = accessSql(currentGrant);
+export const agentPageAccess = accessSql(agentGrant);

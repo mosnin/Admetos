@@ -23,7 +23,7 @@ import {
   ensureOrg,
   eventStmt,
   fileFor,
-  indexFile,
+  indexSaved,
   placeFor,
   visiblePage,
   VIEWER,
@@ -202,7 +202,7 @@ async function create(d: Drive, p: Person, a: Extract<ProjectCommand, { op: "cre
     );
   }
   await d.db.batch(statements).catch(onError);
-  for (const copy of copies) await indexFile(d, copy);
+  for (const copy of copies) await indexSaved(d, copy);
   return { id };
 }
 

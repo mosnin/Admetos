@@ -1,4 +1,5 @@
 import type { FileMatch } from "@admetos/contracts";
+import { textHits } from "./text-sections.js";
 import { ftsQuery } from "./search.js";
 
 type Bind = (value: string | number) => string;
@@ -59,12 +60,12 @@ export function relevance(input: string, namesOnly: boolean, related: string[], 
     terms = ftsQuery(input);
     if (terms) {
       const full = bind(terms);
-      const hits = (variable: string) => `n.id IN (SELECT file_id FROM file_text WHERE file_text MATCH ${variable} AND org_id=?1)`;
+      const hits = (query:string,variable?:string) => `n.id IN (${textHits(query,bind,variable)})`;
       if (!quoted && words.length <= 8) {
         const phrase = ftsQuery('"' + literal + '"');
-        if (phrase) clauses.push([50, hits(bind(phrase))]);
+        if (phrase) clauses.push([50, hits(phrase)]);
       }
-      clauses.push([quoted ? 50 : 45, hits(full)]);
+      clauses.push([quoted ? 50 : 45, hits(terms,full)]);
       clauses.push([
         40,
         `n.id IN (SELECT ct.file_id FROM file_text_captions ct JOIN file f ON f.id=ct.file_id AND f.version_id=ct.version_id

@@ -211,7 +211,7 @@ export interface FilesReplies extends TeamMoveReplies, TrashReplies, DropReplies
   storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;
     rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean;
       receipt?:string;refusal?:"insufficient_funds"|"over_per_action_cap"|"budget_exceeded";attempts?:number}[];next?:string};
-  index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean };
+  index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean; goal?:number; interrupted?:boolean };
   preflight: FileCollision[];
   access: FileAccess;
   recentPeople: {users:string[]};

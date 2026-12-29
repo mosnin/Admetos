@@ -1,11 +1,12 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { HeldSubmission } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 
-export function IndexDetails({ item }: { item: DriveItem }) {
+export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }) {
+  const Row = rows ? "div" : Fragment;
   const client = useClient();
   const r = useResource("files:index:" + item.id + ":" + item.versionId, (c) => c.files({ op: "index", id: item.id }));
   const [busy, setBusy] = useState(false);
@@ -29,38 +30,48 @@ export function IndexDetails({ item }: { item: DriveItem }) {
   };
   if (!info || r.error)
     return (
-      <>
+      <Row>
         <dt>Search</dt>
         <dd>{r.error ? "Status unavailable" : "Checking…"}</dd>
-      </>
+      </Row>
     );
   return (
     <>
-      <dt>Search</dt>
-      <dd>
-        {info.status === "pending"
-          ? "Indexing…"
-          : info.status === "name"
-            ? "Name only"
-            : info.status === "partial"
-              ? "Partial text · " + displayBytes(info.bytes)
-              : "Searchable text · " + displayBytes(info.bytes)}
-        {info.status === "name" && item.mediaType !== "application/x-age" && !item.readOnly && (
-          <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
-            Refresh index
-          </button>
-        )}
-        {error && <span role="alert">{error}</span>}
-      </dd>
-      <dt>Inspection</dt>
-      <dd>
-        {info.inspection === "managed"
-          ? "Managed scanner"
-          : info.inspection === "basic-stream"
-            ? "Basic checks · streamed"
-            : "Basic file checks"}
-        {item.mediaType === "application/x-age" && " · Encrypted envelope only"}
-      </dd>
+      <Row>
+        <dt>Search</dt>
+        <dd>
+          {info.status === "pending"
+            ? info.goal
+              ? "Indexing… " + displayBytes(info.bytes) + " of " + displayBytes(info.goal)
+              : "Indexing…"
+            : info.status === "name"
+              ? info.interrupted
+                ? "Name only · Indexing paused"
+                : "Name only"
+              : info.status === "partial"
+                ? "Partial text · " +
+                  displayBytes(info.bytes) +
+                  (info.interrupted ? " · Indexing paused" : info.bytes >= info.max ? " · Search limit reached" : "")
+                : "Searchable text · " + displayBytes(info.bytes)}
+          {(info.status === "name" || info.interrupted) && item.mediaType !== "application/x-age" && !item.readOnly && (
+            <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
+              {info.interrupted ? "Resume indexing" : "Refresh index"}
+            </button>
+          )}
+          {error && <span role="alert">{error}</span>}
+        </dd>
+      </Row>
+      <Row>
+        <dt>Inspection</dt>
+        <dd>
+          {info.inspection === "managed"
+            ? "Managed scanner"
+            : info.inspection === "basic-stream"
+              ? "Basic checks · streamed"
+              : "Basic file checks"}
+          {item.mediaType === "application/x-age" && " · Encrypted envelope only"}
+        </dd>
+      </Row>
     </>
   );
 }
@@ -111,7 +122,8 @@ export function Quarantine({ tick, refresh }: { tick: number; refresh: () => voi
                 <span>
                   {item.name}
                   <small>
-                    {item.state === "waiting" ? "Awaiting scan" : "Blocked"} · {displayBytes(item.bytes)} · {new Date(item.at).toLocaleString()}
+                    {item.state === "waiting" ? "Awaiting scan" : "Blocked"} · {displayBytes(item.bytes)} ·{" "}
+                    {new Date(item.at).toLocaleString()}
                   </small>
                 </span>
                 {item.state === "waiting" && (

@@ -1,5 +1,5 @@
 import { FileCopyRequest, FileViewerTool, type DriveFile, type ViewerToolCommand, type ReceivedFileCopy } from "@admetos/contracts";
-import { actorOf, auditStmt, budgetError, copyStmts, DriveError, fileFor, indexFile, VIEWER, type Drive, type Principal } from "./drive.js";
+import { actorOf, auditStmt, budgetError, copyStmts, DriveError, fileFor, indexSaved, VIEWER, type Drive, type Principal } from "./drive.js";
 import { type Person } from "./guest.js";
 import { currentActor } from "./current.js";
 import { enforce } from "./delivery.js";
@@ -96,7 +96,7 @@ export async function sendAppCopy(d: Drive, p: Person, input: Action, action: Fi
     .bind(approval, p.orgId, p.userId, epoch, app, stamp, d.now())
     .first<Pick<Receipt, "id" | "expires_at">>();
   if (!saved) throw stale();
-  if (saved.id === receipt) await indexFile(d, to.id);
+  if (saved.id === receipt) await indexSaved(d, to.id,to.versionId);
   const url = new URL(action.url);
   url.searchParams.set("admetosCopy", saved.id);
   return { url: url.href, receipt: saved.id, expiresAt: new Date(saved.expires_at).toISOString() };

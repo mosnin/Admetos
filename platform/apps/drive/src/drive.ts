@@ -1,7 +1,8 @@
 import { takeFiles, takeFolders } from "./delete-queue.js";
 import { currentActor } from "./current.js";
+import { continueSections, firstTextBytes, indexSections, searchableBytes } from "./text-sections.js";
 import { beginProduct, publishProduct } from "./products.js";
-import { pageAccess,type PageAccess } from "./page-access.js";
+import { agentPageAccess,pageAccess,type PageAccess } from "./page-access.js";
 import { requireLinks,stillInvited,type Guest } from "./guest.js";
 import {
   ACCOUNTS_EVENT_DATA,
@@ -72,7 +73,7 @@ import { officePackage,officeText,type OcrEngine } from "./office-text.js";
 import { pdfText } from "./pdftext.js";
 import { posterExtension, PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
 import { isImage, isText, sniff } from "./sniff.js";
-import type { FullTextIndex, SemanticIndex } from "./search.js";
+import { PREVIEW_STAMP, type FullTextIndex, type SemanticIndex } from "./search.js";
 import { contentResponse, parseRange } from "./content.js";
 import { zipStream } from "./zip.js";
 import { checkRelocation,enforce, enforceTree, permissions, restricted } from "./delivery.js";
@@ -369,6 +370,12 @@ export function roleFor(level:number): DriveRole|"none" {
 }
 async function levelOn(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[], inherited?:Map<number,string>, facts?:PageAccess): Promise<number> {
   if((p.kind!=="person"||p.orgId!==node.org_id)&&!node.id.startsWith("root:")&& (await restricted(d,p,node.org_id,[node.id],p.kind==="person"?["external"]:["apps"],true)).size)return NONE;
+  return effectiveLevel(d,p,node,sources,inherited,facts);
+}
+
+// Only after the delivery policy check, either on this item or on the
+// entire same-workspace page containing it.
+async function effectiveLevel(d: Drive, p: Principal, node: Node, sources?:FileAccessSource[], inherited?:Map<number,string>, facts?:PageAccess): Promise<number> {
   if(p.kind==="app"&&p.selection)return p.orgId===node.org_id&&p.selection.file===node.id&&node.kind==="file"?EDITOR:NONE;
   if(p.kind==="person"&&p.guest)return p.guest.item===node.id && p.orgId===node.org_id ? ROLE_LEVEL[p.guest.role]:NONE;
   let base = NONE;
@@ -964,7 +971,7 @@ export async function discardTransfer(d: Drive, p: Principal, id: string, revisi
 }
 
 // The search budget is independent of bounded agent and memory reads.
-export const SEARCH_TEXT_BYTES=512*1024;
+export const SEARCH_TEXT_BYTES=firstTextBytes;
 async function readText(d: Drive, key: string, mediaType: string, bytes: number): Promise<string | null> {
   return (await textOf(d, key, mediaType, bytes, DRIVE_INDEX_TEXT_BYTES))?.text ?? null;
 }
@@ -1254,10 +1261,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     throw new DriveError("conflict", "This file changed while you were editing it");
   }
   if(shared)await releaseObjects(d,[key]).catch(()=>undefined);
-  if (verdict === "clean") {
-    await indexFile(d, u.file_id);
-    await queuePreview(d, u.version_id);
-  }
+  if (verdict === "clean") await indexSaved(d, u.file_id, u.version_id);
   await pruneVersions(d, u.file_id, by.type === "link");
   return fileView((await fileRow(d, u.file_id))!);
 }
@@ -1267,7 +1271,7 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
  * search indexes, which find what the file says now. Run after anything changes the current version, its
  * name, or the preview of its bytes.
  */
-export async function indexFile(d: Drive, fileId: string): Promise<void> {
+export async function indexFile(d: Drive, fileId: string, retry=false): Promise<void> {
   // A pass reads the file's version and name and the preview of its bytes, and every write is made only while
   // all of those are still what it read. Anything that changes while it runs (a newer version or name, or the
   // preview finishing) is detected before and after each write, and the pass is made again from the newest
@@ -1292,20 +1296,45 @@ export async function indexFile(d: Drive, fileId: string): Promise<void> {
     if (!r.meta.changes) continue;
     if (f.scan === "clean") {
       if (!(await same())) continue;
-      await d.text.put(f.org_id, f.id, f.name, body ?? "");
-      await d.db.prepare("UPDATE file SET indexed_version=version_id,indexed_bytes=? WHERE id=? AND version_id=? AND name=? AND scan='clean'")
-        .bind(body ? new TextEncoder().encode(body).length:0,f.id,f.version_id,f.name).run();
+      if(!v || (isText(f.media_type) && body===null))throw new Error("File text not available");
+      await d.text.put(f.org_id, f.id, f.name, body ?? "", {version:f.version_id,stamp:v.stamp});
+      await d.db.prepare(`UPDATE file SET indexed_version=version_id,indexed_bytes=? WHERE id=? AND version_id=? AND name=? AND scan='clean'
+        AND EXISTS(SELECT 1 FROM file_version v LEFT JOIN preview p ON p.object_key=v.object_key WHERE v.id=file.version_id AND ${PREVIEW_STAMP}=?)`)
+        .bind(isText(f.media_type)?Math.min(v.bytes,firstTextBytes):body ? new TextEncoder().encode(body).length:0,f.id,f.version_id,f.name,v.stamp).run();
       if (d.semantic && body) {
         if (!(await same())) continue;
         await d.semantic.put(f.org_id, f.id, `${f.name}\n${body}`);
       }
     }
-    if (await same()) return;
+    if (await same()) {
+      if(f.scan==="clean" && isText(f.media_type) && f.bytes>firstTextBytes && f.trashed_at===null){
+        const work=indexSections(d,f.id,f.version_id,8,retry);
+        if(d.defer)d.defer(work);else await work;
+      }
+      return;
+    }
+  }
+}
+
+// These calls follow a successful publication. A derived index is not
+// part of that transaction. Report the saved file, keep its marker pending
+// and let the scheduled sweep continue. Never log text or a storage key.
+// Preview workers call indexFile directly to keep their own retry semantics.
+export async function indexSaved(d:Drive,id:string,version?:string,attempt?:"scheduled"|"manual") {
+  try {
+    await indexFile(d,id,attempt==="manual");
+    if(version)await queuePreview(d,version);
+    if(attempt)await d.db.prepare(`UPDATE file SET index_failures=0,index_retry_at=0
+      WHERE id=? AND version_id=? AND indexed_version=version_id AND index_failures>0`).bind(id,version??null).run();
+  } catch {
+    log.warn("Files search update delayed");
+    await d.db.prepare(`UPDATE file SET index_failures=min(3,index_failures+1),index_retry_at=?3,indexed_version=NULL
+      WHERE id=?1 AND (?2 IS NULL OR version_id=?2) AND scan='clean'`)
+      .bind(id,version??null,d.now()+300000).run().catch(()=>undefined);
   }
 }
 
 /** Everything about a preview that changes what a file's index says: its state and what it made ("" when there is none). */
-const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || COALESCE(p.text_bytes, ''), '')";
 async function previewStamp(d: Drive, objectKey: string): Promise<string> {
   const r = await d.db.prepare(`SELECT ${PREVIEW_STAMP} AS stamp FROM preview p WHERE p.object_key = ?`).bind(objectKey).first<{ stamp: string }>();
   return r?.stamp ?? "";
@@ -1472,17 +1501,23 @@ export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
     await d.db.prepare(`UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?
       WHERE object_key=(SELECT object_key FROM file_version WHERE id=?) AND state='none' AND created_at<?`)
       .bind(d.now(),file.version_id,d.now()-60000).run();
-    await indexFile(d,file.id);
-    await queuePreview(d,file.version_id);
+    await indexSaved(d,file.id,file.version_id,"manual");
   }
-  const row=await d.db.prepare(`SELECT v.inspection,f.indexed_bytes AS bytes, f.indexed_version=f.version_id AS fresh,p.state,p.text_bytes
-    FROM file f JOIN file_version v ON v.id=f.version_id LEFT JOIN preview p ON p.object_key=v.object_key WHERE f.id=? AND f.version_id=?`)
-    .bind(id,file.version_id).first<{inspection:string;bytes:number|null;fresh:number;state:string|null;text_bytes:number|null}>();
-  const max=SEARCH_TEXT_BYTES;
-  const bytes=row?.bytes??0;
-  const truncated=(isText(file.media_type)?file.bytes:row?.text_bytes??0)>max || ((row?.text_bytes??0)>=PREVIEW_TEXT_CHARS);
-  const status=!row?.fresh || row.state==="pending" ? "pending" : !bytes ? "name" : truncated?"partial":"text";
-  return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr} as const;
+  const row=await d.db.prepare(`SELECT v.inspection,f.indexed_bytes AS bytes, f.indexed_version=f.version_id AS fresh,p.state,p.text_bytes,
+      f.index_failures,s.through,s.goal,s.attempts,s.next_at
+    FROM file f JOIN file_version v ON v.id=f.version_id LEFT JOIN preview p ON p.object_key=v.object_key
+    LEFT JOIN files_search_tail s ON s.file_id=f.id AND s.version_id=f.version_id WHERE f.id=? AND f.version_id=?`)
+    .bind(id,file.version_id).first<{inspection:string;bytes:number|null;fresh:number;state:string|null;text_bytes:number|null;
+      index_failures:number;through:number|null;goal:number|null;attempts:number;next_at:number}>();
+  const plain=isText(file.media_type);
+  const max=plain?searchableBytes:SEARCH_TEXT_BYTES;
+  const bytes=!row?.fresh?0:row.through??row.bytes??0;
+  const extending=!!row?.goal&&bytes<row.goal;
+  const stalled=!row?.fresh && (row?.index_failures??0)>=3;
+  const interrupted=stalled || (extending&&row.attempts>=3&&row.next_at<=d.now());
+  const truncated=(plain?file.bytes:row?.text_bytes??0)>max || (row?.text_bytes??0)>=PREVIEW_TEXT_CHARS;
+  const status=stalled ? "name" : !row?.fresh || row.state==="pending" || (extending&&!interrupted) ? "pending" : !bytes ? "name" : truncated||interrupted?"partial":"text";
+  return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr,...(row?.goal?{goal:row.goal,interrupted}:stalled?{interrupted}:{})} as const;
 }
 
 /** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */
@@ -1917,12 +1952,21 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
   const [files, folders, grants] = await d.db.batch([
     d.db.prepare(`SELECT f.* FROM ${picked} CROSS JOIN file f WHERE f.id=picked_id AND f.org_id=?1 AND ${state} AND f.scan='clean'`).bind(...args),
     d.db.prepare(`SELECT f.* FROM ${picked} CROSS JOIN folder f WHERE f.id=picked_id AND f.org_id=?1 AND ${state}`).bind(...args),
-    ...(p.kind==="person"&&!p.guest ? [d.db.prepare(pageAccess).bind(p.orgId,p.userId,d.now(),args[1])] : []),
+    ...(p.kind==="person"&&!p.guest ? [d.db.prepare(pageAccess).bind(p.orgId,p.userId,d.now(),args[1])]
+      :p.kind==="agent"?[d.db.prepare(agentPageAccess).bind(p.orgId,p.agentId,d.now(),args[1])]:[]),
   ]);
   const facts=new Map(((grants?.results??[]) as unknown as PageAccess[]).map(row=>[row.id,row]));
   const rows = [...files!.results as unknown as FileRow[], ...folders!.results as unknown as FolderRow[]];
+  const denied=new Set<string>();
+  if(p.kind!=="person"){
+    for(let start=0;start<rows.length;start+=100){
+      const chunk=rows.slice(start,start+100).map(r=>r.id);
+      for(const id of await restricted(d,p,p.orgId,chunk,["apps"],true))denied.add(id);
+    }
+  }
   for (let start = 0; start < rows.length; start += 5) {
     await Promise.all(rows.slice(start, start + 5).map(async row => {
+      if (denied.has(row.id)) return;
       const access = facts.get(row.id);
       // Recheck the Trash itself when reopening a search or an exact
       // selection. A surviving file grant alone is insufficient after
@@ -1932,7 +1976,7 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
         if (row.space_kind === "app" && p.role === "member") return;
         if (row.space_kind === "private" && row.space_ref !== p.userId && (p.role === "member" || !access?.departed)) return;
       }
-      const level = await levelOn(d, p, "folder_id" in row ? fileNode(row) : folderNode(row),undefined,undefined,access);
+      const level = await effectiveLevel(d, p, "folder_id" in row ? fileNode(row) : folderNode(row),undefined,undefined,access);
       if (level < VIEWER) return;
       levels?.set(row.id,level);
       const writable = level >= CONTRIBUTE && canWrite(p);
@@ -1959,16 +2003,31 @@ export async function sharedWith(d: Drive, p: Principal): Promise<DriveFile[]> {
 
 export async function search(d: Drive, p: Principal, query: string, opts: { semantic?: boolean; limit?: number } = {}): Promise<DriveFile[]> {
   if (!canRead(p)) return [];
-  const limit = Math.min(opts.limit ?? 20, 50);
-  const ids = new Set(await d.text.query(p.orgId, query, limit * 3));
-  if (opts.semantic !== false && d.semantic) for (const id of await d.semantic.query(p.orgId, query, limit * 2)) ids.add(id);
-  const out: DriveFile[] = [];
-  for (const id of ids) {
-    if (out.length >= limit) break;
-    const f = await fileRow(d, id);
-    // The index is a candidate list; the caller's level on each file decides.
-    if (f && f.trashed_at === null && f.scan !== "blocked" && (await levelOn(d, p, fileNode(f))) >= VIEWER) out.push(fileView(f));
+  const limit = Math.max(0,Math.min(opts.limit ?? 20, 50));
+  const seen=new Set<string>();
+  const out:DriveFile[]=[];
+  const accept=async (ids:string[])=>{
+    const next=[...new Set(ids)].filter(id=>!seen.has(id));
+    if(!next.length)return false;
+    const visible=await visiblePage(d,p,next);
+    for(const id of next) {
+      seen.add(id);
+      const file=visible.get(id)?.file;
+      if(file)out.push(file);
+      if(out.length>=limit)break;
+    }
+    return true;
+  };
+  // Directory filters run in the index and each page is reauthorized
+  // here against the live file and delivery policy. A rejected page
+  // doesn't truncate the following matches.
+  const pageSize=p.kind==="person"?80:32;
+  for(let offset=0;out.length<limit;offset+=pageSize){
+    const page=await d.text.query(p.orgId,query,pageSize,{actor:p,now:d.now(),offset});
+    if(!await accept(page)||page.length<pageSize)break;
   }
+  if (out.length<limit && opts.semantic!==false && d.semantic)
+    await accept(await d.semantic.query(p.orgId,query,limit*2).catch(()=>[]));
   return out;
 }
 
@@ -1979,7 +2038,7 @@ export async function renameFile(d: Drive, p: Principal, id: string, name: strin
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
   const { file } = await fileFor(d, p, id, ARRANGE);
   await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
-  await indexFile(d, file.id);
+  await indexSaved(d, file.id, file.version_id);
 }
 
 export async function moveFile(d: Drive, p: Principal, id: string, folderId: string | null): Promise<void> {
@@ -2171,8 +2230,7 @@ export async function restoreVersion(d: Drive, p: Principal, id: string, version
     ]:[]),
   ]).catch(lockConflict);
   if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first())) throw new DriveError("not_found", "No such version");
-  await indexFile(d, file.id);
-  if (v.scan === "clean") await queuePreview(d, newVersion);
+  if (v.scan === "clean") await indexSaved(d, file.id, newVersion);
   await pruneVersions(d, file.id);
   return { version: file.version + 1, previousVersion: file.version_id };
 }
@@ -3947,7 +4005,7 @@ async function copyInto(d: Drive, p: Principal, file: FileRow, place: { kind: Sp
   await d.db.batch(copyStmts(d, file, to, actorOf(p))).catch(e=>{throw budgetError(e)});
   const made = await fileRow(d, to.id);
   if (!made) throw new DriveError("conflict", "That file changed while it was copied; try again");
-  await indexFile(d, made.id);
+  await indexSaved(d, made.id, made.version_id);
   return fileView((await fileRow(d, made.id))!);
 }
 
@@ -4079,7 +4137,7 @@ async function applyCopyPlan(d: Drive, p: Principal, row: PlanRow, items: PlanIt
         outcome(n, item.file, "skipped", "changed", null),
         renew(),
       ]).catch(e=>{throw budgetError(e)});
-      if (await fileRow(d, c.id)) await indexFile(d, c.id);
+      if (await fileRow(d, c.id)) await indexSaved(d, c.id,versionId);
     } catch (err) {
       if (!(err instanceof DriveError)) throw err;
       await d.db.batch([outcome(n, item.file, "skipped", err.message === "changed" || err.message === "moved" ? "changed" : err.code, null), renew()]);
@@ -4490,11 +4548,12 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   // Reindex old and interrupted clean uploads in bounded chunks. A per-file
   // failure cannot stop the trash sweep or suppress processing of other files.
   const pending=await d.db.prepare(`SELECT id,version_id FROM file WHERE (indexed_version IS NULL OR indexed_version<>version_id)
-    AND scan='clean' AND trashed_at IS NULL ORDER BY updated_at,id LIMIT 12`).all<{id:string;version_id:string}>();
+    AND index_failures<3 AND index_retry_at<=? AND scan='clean' AND trashed_at IS NULL ORDER BY updated_at,id LIMIT 12`)
+    .bind(now).all<{id:string;version_id:string}>();
   for(const row of pending.results){
-    try {await indexFile(d,row.id); await queuePreview(d,row.version_id);}
-    catch(err){log.warn("Index refresh failed",errorFields(err));}
+    await indexSaved(d,row.id,row.version_id,"scheduled");
   }
+  await continueSections(d);
   await queueEarlierCovers(d);
   out.previews = await makePreviews(d);
   // What Stored is told about remembered folders, caught up with every change since the last run (decision 26).

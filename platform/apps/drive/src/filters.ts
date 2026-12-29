@@ -1,4 +1,5 @@
 import type { FilesFilters } from "@admetos/contracts";
+import { textHits } from "./text-sections.js";
 import { ftsQuery } from "./search.js";
 import { DriveError } from "./drive.js";
 import { currentGrant } from "./page-access.js";
@@ -121,7 +122,7 @@ export function searchConditions(filters: FilesFilters, bindings: (string | numb
     const q = ftsQuery(term);
     clauses.push("instr(lower(n.name),lower(" + bind(term) + "))=0");
     if (q && !filters.nameOnly)
-      clauses.push("n.id NOT IN (SELECT file_id FROM file_text WHERE org_id=?1 AND file_text MATCH " + bind(q) + ")");
+      clauses.push("n.id NOT IN (" + textHits(q,bind) + ")");
   }
   const type = filters.type;
   if (type === "folder") clauses.push("n.bytes IS NULL");
