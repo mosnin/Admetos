@@ -321,6 +321,7 @@ const areas = new Map([
   ["0221", "Private service handoff"],
   ["0222", "Ticketed read plans"],
   ["0223", "Required ticket groups"],
+  ["0224", "Bounded schema checks"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

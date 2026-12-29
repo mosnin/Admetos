@@ -2,6 +2,8 @@
 
 Branch decision, 28 December 2026. This changes the transfer encoding of [D208](0120-mcp-database-checks.md) for [schema verification](../runbooks/mcp.md#database-comparison). Accounts with migration 0030 produced a 101,746 byte statement under version 1. The 96 KiB limit blocked that plan.
 
+[ADR 0224](0224-mcp-schema-packing.md) adds bounded dictionary expansion for queries that outgrow the direct encoding. Regenerate all plans for version 3.
+
 ## Decisions
 
 | ID | Decision | Reason and cost |

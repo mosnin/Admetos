@@ -264,6 +264,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1431–D1448](adr/0221-mcp-service-package.md) | How can one product package a private Worker for admission? | [Scoped handoff](runbooks/mcp-service-package.md) and [verification](testing/mcp-evidence.md#private-service-packaging) |
 | [D1449–D1463](adr/0222-mcp-ticket-plans.md) | How can a host require every ticket in each group of a larger read plan? | [Inspection](specs/mcp-gateway.md#check-tickets-across-a-plan) and [verification](testing/mcp-evidence.md#ticketed-read-plans) |
 | [D1464–D1484](adr/0223-mcp-issue-together.md) | How can an owner require one debit for all approved reads? | [Permissions](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [checks](testing/mcp-evidence.md#required-ticket-groups) |
+| [D1485–D1495](adr/0224-mcp-schema-packing.md) | How can a growing database fit a single read-only metadata check? | [Runbook](runbooks/mcp.md#database-comparison) and [schema tests](testing/mcp-evidence.md#schema-query-version-3) |
 
 ## Limits that affect a rollout
 

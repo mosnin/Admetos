@@ -105,7 +105,7 @@ For an approved remote release, use the target's verified account and database n
 
 ### Database comparison
 
-[Version 2](../adr/0171-mcp-schema-v2.md) encodes the expected definitions as escaped JSON and reconstructs exact bytes in SQLite. Regenerate **every** plan and result for this version. The verifier still rejects statements or result files larger than 96 KiB. Keep the data literal intact. Never extract or execute a definition from the query or use a directory supplied by the target as the source of commands.
+[Version 3](../adr/0224-mcp-schema-packing.md) carries the expected definitions as escaped JSON. Oversize queries expand a bounded dictionary in the same metadata SELECT before SQLite compares exact bytes. Review `statementBytes` and `dictionaryEntries` in each service summary. The second value is zero for a direct transfer. Regenerate **every** plan and result for this version. The verifier still rejects statements or result files larger than 96 KiB. Keep the data literal intact. Never extract or execute a definition from the query or use a directory supplied by the target as the source of commands.
 
 Run `pnpm mcp:schema:local` on a trusted Linux or macOS release workstation with Python 3.11+, SQLite with JSON support, Node.js and the frozen workspace installation. It creates disposable databases, runs checked-in migrations with the pinned Wrangler CLI, queries metadata, checks all eleven results and removes the temporary directory. It accepts no deployment arguments.
 

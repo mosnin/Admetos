@@ -2256,3 +2256,26 @@ For keys, OAuth and agents, enumerate all combinations of visible and spent mask
 - [Upgrade tests](../../e2e/test/mcp-migrations.test.ts) apply the real schema suffix, verify rollback, retained balances and immutable approvals, and reject malformed widths and markers.
 
 These finite models do not establish distributed consistency or guarantee product delivery. Verify multi-region behavior and every supported host before release.
+
+## Schema query version 3
+
+On 29 December 2026 the [bounded dictionary](../adr/0224-mcp-schema-packing.md) restored the single-statement release check for Accounts through 0042. The previous representation needed 108,849 bytes, exceeding the 98,304-byte cap. Version 3 used five replacement steps and 97,698 bytes. That is the first feasible dictionary size for this catalog and encoder. Allowing all 64 steps would reduce this particular statement to 74,706 bytes. Future savings depend on the definitions.
+
+| Local database | Migrations | Explicit objects | Query bytes | Steps |
+| --- | ---: | ---: | ---: | ---: |
+| Accounts | 42 | 174 | 97,698 | 5 |
+| Billing | 4 | 38 | 13,224 | 0 |
+| Candor | 9 | 79 | 23,488 | 0 |
+| Cards | 3 | 27 | 9,927 | 0 |
+| Collab | 3 | 16 | 4,696 | 0 |
+| Connections | 5 | 25 | 7,822 | 0 |
+| Drive | 10 | 54 | 19,777 | 0 |
+| Events | 13 | 35 | 13,047 | 0 |
+| MCP | 2 | 8 | 5,530 | 0 |
+| Messaging | 9 | 45 | 11,122 | 0 |
+| Research | 3 | 14 | 4,538 | 0 |
+| **Total** | **103** | **515** | **210,869** | **5** |
+
+`pnpm mcp:schema:local` matched all eleven disposable Wrangler D1 instances. The resulting source contract is `sha256:f8825f54643dd7135f7bf279cd8f116c987be4ef76cc30663c6a9b9020b4fb6a`. This checks metadata and the ordered migration ledger. Only an operator with access to the intended deployment can verify that target.
+
+Run `MCP_EVIDENCE=1 pnpm mcp:schema:test` to reproduce the [nine tests](../../integrations/mcp/test/schema_test.py). They check the actual read-only SQLite expression, Unicode and every code as source data, one-byte size boundaries, unknown changes, mixed releases and malformed evidence. The finite sizing test enumerates 256 dictionaries for eight synthetic tokens and observes the planner at 27 limits. An independent calculation with `/pro` reproduced the minimum feasible pass counts from token lengths, frequencies and wrapper size, including one impossible limit. See the [release instructions](../runbooks/mcp.md#database-comparison) before checking a real deployment.

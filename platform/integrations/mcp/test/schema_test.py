@@ -1,11 +1,13 @@
 """Run the generated SQL on real SQLite metadata, independent of any configured D1 target."""
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from contextlib import closing
+from itertools import combinations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,7 +43,7 @@ class DatabaseCheck(unittest.TestCase):
                 texts.append("\\" * n + c * n + "\\u0027" * n)
         objects = [("trigger", "k" + str(i) + "';", "name--", text.encode().hex().upper())
                    for i, text in enumerate(texts)]
-        sql = check.definitions(objects)
+        sql, _ = check.definitions(objects)
         self.assertTrue(sql.isascii())
         for separator in (";", "--", "/*", "*/"):
             self.assertNotIn(separator, sql)
@@ -52,11 +54,80 @@ class DatabaseCheck(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check.definitions([("table", "name", "owner", bad)])
 
+    def test_reserved_symbols_cannot_expand_twice_or_become_statements(self):
+        # Exercise every code as genuine text, with adjacent backslashes.
+        text = "".join("\\" * i + "~" + c for i, c in enumerate(check.ALPHABET))
+        text += " ' ; /* */ -- 日本語🇦🇹\n" + r"\\u007e~a\~b"
+        rows = [("trigger", "name'~z", "owner~A", (text + " repeatedIdentifier" * 800).encode().hex().upper())]
+        normal, steps = check.definitions(rows)
+        self.assertEqual(steps, 0)
+        sql, steps = check.definitions(rows, len(normal) - 100)
+        self.assertGreater(steps, 0)
+        self.assertLessEqual(len(sql), len(normal) - 100)
+        for separator in (";", "--", "/*", "*/"):
+            self.assertNotIn(separator, sql)
+        self.assertTrue(sql.isascii())
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("pragma query_only=on")
+            self.assertEqual(db.execute(sql).fetchall(), rows)
+            table = [f"word{i}" for i in range(len(check.ALPHABET))]
+            coded = "".join("~" + c for c in check.ALPHABET)
+            self.assertEqual(db.execute("select " + check.unpack(coded, table)).fetchone(), ("".join(table),))
+        for invalid in ([], ["~a"], ["x"] * (len(check.ALPHABET) + 1)):
+            with self.assertRaises(ValueError):
+                check.unpack("", invalid)
+        with self.assertRaises(ValueError):
+            check.definitions(rows, 64)
+
+    def test_minimum_steps_match_every_dictionary_of_eight_tokens(self):
+        # Count actual serialized bytes for all 256 choices. Selection and
+        # substitution here never call the production tokenizer or ranking.
+        words = ["field" + str(i) + ("X" * i) for i in range(8)]
+        source = " ".join(word for i, word in enumerate(words) for _ in range(201 - i * 17))
+        quoted = check.literal(source)
+        best = [len(quoted)]
+        for k in range(1, len(words)+1):
+            sizes = []
+            for table in combinations(words, k):
+                text = quoted[1:-1]
+                for token, code in zip(table, check.ALPHABET):
+                    text = text.replace(token, "~" + code)
+                sizes.append(len(check.unpack(text, list(table))))
+            best.append(min(sizes))
+        self.assertEqual(sorted(set(best), reverse=True), best)
+        observed = []
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("pragma query_only=on")
+            for limit in sorted({n + delta for n in best for delta in (-1, 0, 1)}):
+                feasible = [k for k, n in enumerate(best) if n <= limit]
+                if not feasible:
+                    with self.assertRaises(ValueError):
+                        check.pack(quoted, limit)
+                    observed.append([limit, -1, 0])
+                    continue
+                sql, steps = check.pack(quoted, limit)
+                self.assertEqual(steps, min(feasible))
+                self.assertEqual(len(sql), best[steps])
+                self.assertEqual(db.execute("select " + sql).fetchone(), (json.dumps(source),))
+                observed.append([limit, steps, len(sql)])
+        if os.environ.get("MCP_EVIDENCE"):
+            # The wrapper size and the source lengths suffice for independent
+            # reconstruction. No names or schema definitions leave this check.
+            print("MCP_SCHEMA_PACKING", check.encode({
+                "lengths": [[len(word), source.count(word)] for word in words],
+                "framing": len(check.unpack("", [""])) - 3,
+                "observed": observed,
+            }))
+
     def test_each_statement_stays_inside_the_read_only_budget(self):
-        self.assertEqual(check.FORMAT, "admetos.mcp.schema/v2")
+        self.assertEqual(check.FORMAT, "admetos.mcp.schema/v3")
         self.assertEqual(check.LIMIT, 96 * 1024)
         for service in check.LOCAL_STORAGE:
-            _, statement, _ = check.compile_service(service, "b" * 32)
+            summary, statement, _ = check.compile_service(service, "b" * 32)
+            self.assertEqual(summary["statementBytes"], len(statement))
+            self.assertLessEqual(summary["dictionaryEntries"], len(check.ALPHABET))
+            if service == "accounts":
+                self.assertGreater(summary["dictionaryEntries"], 0)
             self.assertLessEqual(len(statement), 96 * 1024)
             self.assertEqual(statement.count(b";"), 1)
             self.assertTrue(statement.endswith(b";\n"))
@@ -91,7 +162,7 @@ class DatabaseCheck(unittest.TestCase):
                 row = query(db, (root / (service + ".sql")).read_text())
                 # Some SQLite versions invoke the authorizer for CTEs too.
                 self.assertLessEqual(reads, {"d1_migrations", "sqlite_master", "sqlite_schema", "json_each",
-                                             "ledger", "applied", "expected", "actual"})
+                                             "ledger", "applied", "expected", "actual", "unpacked"})
             (root / (service + ".json")).write_text(json.dumps(wrapper(row)))
         release = cli("--check", root)
         self.assertEqual(release.returncode, 0, release.stdout)

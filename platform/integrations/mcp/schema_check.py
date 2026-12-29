@@ -9,14 +9,19 @@ import secrets
 import sqlite3
 import stat
 import sys
+from collections import Counter
 from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 
 from preflight import LOCAL_STORAGE, SOURCE, load
 
-FORMAT = "admetos.mcp.schema/v2"
+FORMAT = "admetos.mcp.schema/v3"
 LIMIT = 96 * 1024
+# Two ASCII bytes per symbol. Reserve ~ before splitting the JSON. Each
+# substitution is a whole, non-overlapping token, never a nested reference.
+ALPHABET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_+"
+TOKEN = re.compile(r'\\u[0-9a-f]{4}|\\n +|\\"[A-Za-z_][A-Za-z0-9_]*\\"|\\.|[A-Za-z_][A-Za-z0-9_]*| +|.')
 # D1 owns internal bookkeeping. Exempt only its own objects and the
 # migration ledger table. Count unexpected triggers on application tables.
 OBJECTS = """select type, name, tbl_name, hex(sql) from sqlite_schema
@@ -77,7 +82,53 @@ def literal(value) -> str:
     return "'" + data + "'"
 
 
-def definitions(objects):
+def unpack(text: str, words: list[str]) -> str:
+    # text is already SQL-literal-safe JSON data. Decode before json_each.
+    # This SELECT can only reconstruct data, never execute a definition.
+    require(0 < len(words) <= len(ALPHABET) and all("~" not in w for w in words))
+    require(text.isascii() and not any(c in text for c in "';/-\n\r\x00"))
+    return f"""(with recursive unpacked(i,data) as (
+      select 0,'{text}'
+      union all select i+1,replace(data,'~'||substr('{ALPHABET}',i+1,1),
+        json_extract({literal(words)},'$['||i||']')) from unpacked where i<{len(words)}
+    ) select data from unpacked where i={len(words)})"""
+
+
+def pack(quoted: str, room: int) -> tuple[str, int]:
+    if len(quoted) <= room:
+        return quoted, 0
+    # JSON escapes survive a literal backslash preceding the reserved byte.
+    raw = quoted[1:-1].replace("~", r"\u007e")
+    tokens = TOKEN.findall(raw)
+    require("".join(tokens) == raw)
+    candidates = []
+    for token, count in Counter(tokens).items():
+        saved = (len(token) - 2) * count
+        if saved <= 0:
+            continue
+        # One comma per additional dictionary entry. At fixed k the
+        # framing cost is constant, so the k largest net gains are optimal.
+        gain = saved - len(encode(token)) - 1
+        if gain > 0:
+            candidates.append((-gain, token, saved))
+    size = len(raw)
+    chosen = []
+    for _, token, saved in sorted(candidates)[:len(ALPHABET)]:
+        chosen.append((saved, token))
+        size -= saved
+        # Expand small deltas first to minimize intermediate bytes.
+        table = [word for _, word in sorted(chosen)]
+        overhead = len(unpack("", table))
+        if size + overhead <= room:
+            codes = {word: "~" + code for word, code in zip(table, ALPHABET)}
+            text = "".join(codes.get(word, word) for word in tokens)
+            result = unpack(text, table)
+            require(len(result) == size + overhead)
+            return result, len(table)
+    raise ValueError("metadata statement exceeds the bounded dictionary")
+
+
+def definitions(objects, room: int = LIMIT) -> tuple[str, int]:
     # Transfer UTF-8 definitions once, then reconstruct precisely the
     # uppercase hex field used in the source fingerprint and both EXCEPTs.
     rows = []
@@ -85,8 +136,10 @@ def definitions(objects):
         text = bytes.fromhex(encoded).decode("utf-8")
         require(all("\x00" not in s for s in (kind, name, owner, text)))
         rows.append([kind, name, owner, text])
-    return f"""select json_extract(value,'$[0]'), json_extract(value,'$[1]'),
-          json_extract(value,'$[2]'), hex(json_extract(value,'$[3]')) from json_each({literal(rows)})"""
+    start = """select json_extract(value,'$[0]'), json_extract(value,'$[1]'),
+          json_extract(value,'$[2]'), hex(json_extract(value,'$[3]')) from json_each("""
+    data, steps = pack(literal(rows), room - len(start) - 1)
+    return start + data + ")", steps
 
 
 def compile_service(service: str, plan: str):
@@ -99,11 +152,12 @@ def compile_service(service: str, plan: str):
         # Compare complete definitions as hex. The only executable SQL in
         # the output is the fixed metadata SELECT. Exact comparison also
         # catches a changed trigger body with the same name and columns.
-        sql = f"""with
+        start = f"""with
  ledger(position, filename) as (select key, value from json_each({literal(list(migrations))})),
  applied(position, filename) as (select row_number() over (order by id) - 1, name from d1_migrations),
  expected(kind, identifier, owner, definition) as (
-   {definitions(objects)}
+   """
+        end = f"""
  ),
  actual(kind, identifier, owner, definition) as ({OBJECTS})
 select '{plan}' as plan, '{service}' as service, '{contract}' as contract,
@@ -113,7 +167,9 @@ select '{plan}' as plan, '{service}' as service, '{contract}' as contract,
  (select count(*) from (select * from expected except select * from actual)) as missingOrChanged,
  (select count(*) from (select * from actual except select * from expected)) as extraOrChanged;
 """
-        require(len(sql.encode()) <= LIMIT)
+        catalog, steps = definitions(objects, LIMIT - len(start) - len(end))
+        sql = start + catalog + end
+        require(sql.isascii() and len(sql.encode()) <= LIMIT)
         expected = {"plan": plan, "service": service, "contract": contract, "migrations": len(migrations), "objects": len(objects),
                         "wrongPosition": 0, "missingOrChanged": 0, "extraOrChanged": 0}
         db.execute("pragma query_only=on")
@@ -121,7 +177,8 @@ select '{plan}' as plan, '{service}' as service, '{contract}' as contract,
         row, = cursor.fetchall()
         require(dict(zip((col[0] for col in cursor.description), row)) == expected)
         summary = {"service": service, "binding": binding(service), "contract": contract, "objects": len(objects),
-                       "migrations": len(migrations), "latest": list(migrations)[-1]}
+                       "migrations": len(migrations), "latest": list(migrations)[-1],
+                       "statementBytes": len(sql), "dictionaryEntries": steps}
         return summary, sql.encode(), expected
 
 
