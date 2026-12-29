@@ -291,6 +291,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1773–D1784](adr/0241-mcp-source-review.md) | What changed during a product migration? | [Compare pinned manifests](../packages/conformance/README.md#compare-source-revisions-before-adoption) |
 | [D1785–D1791](adr/0242-mcp-browser-source-comparison.md) | How can an owner check revisions without a terminal? | [Offline review](../integrations/mcp/README.md#build-an-offline-toolkit) |
 | [D1792–D1805](adr/0243-mcp-python-local-reads.md) | How do Python products bind a read to an existing account and assignment? | [Service guide](../integrations/mcp/python/README.md#bind-product-accounts) and [primary check](testing/mcp-evidence.md#python-local-grants) |
+| [D1806–D1815](adr/0244-mcp-postgres-python.md) | How do Node and Python workers agree on a single ticket during a rollout? | [Primary setup](../integrations/mcp/python/README.md#use-postgresql) and [competing claims](testing/mcp-evidence.md#python-postgresql-tickets) |
 
 ## Limits that affect a rollout
 

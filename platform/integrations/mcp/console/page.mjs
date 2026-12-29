@@ -367,6 +367,7 @@ const areas = new Map([
   ["0241", "Product source changes"],
   ["0242", "Manifest comparison in the toolkit"],
   ["0243", "Python product accounts"],
+  ["0244", "PostgreSQL and Python"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

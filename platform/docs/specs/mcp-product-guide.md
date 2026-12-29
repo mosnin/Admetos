@@ -540,7 +540,7 @@ Choose the minimum separately for each read when authoring a product manifest. I
 
 The minimum never grants a role or a tool. More restrictive workspace, membership, connection and local controls continue to apply. In the offline console use **App onboarding → Check a read-only pilot → Read ticket requirement**. This choice applies to every selected tool. Changing it invalidates earlier candidate and guide results. The original worksheet stays intact. For a separate CLI pilot use `--only read_entry --read-ticket fixed-single-use --listing ...`. Omitting the flag maintains compatibility with earlier CLI output. Check the exported candidate and report, then reproduce them independently. The same manifest needs to drive the product catalog and registration.
 
-An [OAuth task](mcp-permissions.md#choose-one-time-oauth-reads) always passes both requirements when otherwise eligible. Use the current SDK or Python rc6 and later compatible releases. Validate the product audience and marked human call. Only the product-bound ticket carries `admetos_oauth_ticket: true`. Reject mixed actor, key, public grant and agent markers. Verify both the current request digest and the original argument proof before any handler access. Never use an in-memory redemption cache on a protected route. Include two gateways, rotation and a second product worker in the release test.
+An [OAuth task](mcp-permissions.md#choose-one-time-oauth-reads) always passes both requirements when otherwise eligible. Use the current SDK or Python rc7 and later compatible releases. Validate the product audience and marked human call. Only the product-bound ticket carries `admetos_oauth_ticket: true`. Reject mixed actor, key, public grant and agent markers. Verify both the current request digest and the original argument proof before any handler access. Never use an in-memory redemption cache on a protected route. Include two gateways, rotation and a second product worker in the release test.
 
 **Rollout order**
 
@@ -560,17 +560,18 @@ A fixed key with **Lifetime read grants** requires durable replay protection for
 
 Use `admetos-conformance --init-mcp-store d1 --out ./stores` with the desired backend. Only the read schema is needed to expose reads. Run `verifyMcpReadRedemptions({ open })` from `@admetos/conformance` with fresh handles to a disposable primary. Retest with production-equivalent privileges and process boundaries. Keep automatic approvals disabled.
 
-| Runtime | Storage setup | Adapter for `createMcpProduct({ …, redemptions })` |
+| Runtime | Storage setup | Product adapter |
 | --- | --- | --- |
 | D1 | `redemptions.sql` | `d1McpReadRedemptions(env.DB)` |
 | Node SQLite | `MCP_READ_REDEMPTIONS_SQL` on a separate writable primary | `sqliteMcpReadRedemptions(ticketDb)` with transaction state available |
 | PostgreSQL | `redemptions.sql` after the optional command schema | `postgresMcpReadRedemptions(query)` on the primary in autocommit |
 | Convex | Merge private tables, indexes and internal mutations | `convexMcpReadRedemptions(ctx, internal.mcpCommands)` from the generated adapter |
-| Python | `READ_REDEMPTIONS_SQL` on one primary file or a product-owned atomic backend | `Product(..., redeem=sqlite_read_redemptions(path))` or a compatible async callback |
+| Python on SQLite | `READ_REDEMPTIONS_SQL` on one primary file | `Product(..., redeem=sqlite_read_redemptions(path))` |
+| Python on PostgreSQL | [Shared read schema](../../integrations/mcp/python/README.md#use-postgresql) | `Product(..., redeem=postgres_read_redemptions(primary_pool))` |
 
 The [SDK implementations](../../packages/sdk/src/mcp-redemptions.ts) and [Python guide](../../integrations/mcp/python/README.md#budgeted-fixed-keys) specify the storage contract. All service instances must share the same authoritative ledger. A transaction that can roll back after the handler runs is unsafe. Keep the application and writer clocks synchronized.
 
-If implementing the protocol separately, require the exact signed `singleUse: true` on the read permit when present. Reject any other value. Require a verified current product request from a key-backed person or a Govern agent with the signed once-per-tool marker and an exact argument proof. Reject malformed or missing marker combinations. Derive `ticket = sha256(canonicalJson(["admetos.mcp-read-ticket/v1", iss, appId, jti]))` with the `sha256:` lowercase hex reference form. Use signed `exp` in seconds. Check ticket uniqueness and time atomically at one primary. Acknowledge only the first committed claim. Recheck local expiry and cancellation immediately before entering the read handler. Deny an uncertain outcome. Preserve the ticket even on handler failure. The [invariant](../adr/0175-mcp-redemptions.md#invariant) states the assumptions and the [runbook](../runbooks/mcp.md#single-use-read-rollout) covers mixed versions and primary loss.
+If implementing the protocol separately, require the exact signed `singleUse: true` on the read permit when present. Reject any other value. Require a verified current product request from a key-backed person, a human with the signed OAuth ticket marker and an exact argument proof, or a Govern agent with the signed once-per-tool marker and an exact argument proof. Reject malformed or missing marker combinations. Derive `ticket = sha256(canonicalJson(["admetos.mcp-read-ticket/v1", iss, appId, jti]))` with the `sha256:` lowercase hex reference form. Use signed `exp` in seconds. Check ticket uniqueness and time atomically at one primary. Acknowledge only the first committed claim. Recheck local expiry and cancellation immediately before entering the read handler. Deny an uncertain outcome. Preserve the ticket even on handler failure. The [invariant](../adr/0175-mcp-redemptions.md#invariant) states the assumptions and the [runbook](../runbooks/mcp.md#single-use-read-rollout) covers mixed versions and primary loss.
 
 ## Conditional actions
 

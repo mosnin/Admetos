@@ -10,6 +10,7 @@ import {
 } from "@admetos/sdk/mcp-commands";
 import { verifyMcpCommandOrder } from "../src/mcp-command-order.js";
 import { verifyMcpCommands } from "../src/mcp-commands.js";
+import { verifyPythonPostgres } from "./mcp-postgres-python.js";
 import { verifyMcpReadRedemptions } from "../src/mcp-redemptions.js";
 
 // Local Unix socket in a new, private directory. No TCP listener, database
@@ -24,7 +25,7 @@ it.skipIf(!bin)("exercises concurrent claims against an isolated PostgreSQL prim
   });
   const connect = (user: string) => new Pool({
     host: root, port: 5432, database: "postgres", user, ssl: false,
-    max: 10, connectionTimeoutMillis: 5000, statement_timeout: 8000,
+    application_name: "node-redemptions", max: 10, connectionTimeoutMillis: 5000, statement_timeout: 8000,
   });
   async function rows(pool: Pool, statement: string, values: string[] = []) {
     return (await pool.query(statement, values)).rows;
@@ -74,6 +75,9 @@ it.skipIf(!bin)("exercises concurrent claims against an isolated PostgreSQL prim
       }
       expect(await tickets().redeem(ticket, expires)).toBe(false);
       expect(await verifyMcpReadRedemptions({ open: tickets })).toMatchObject({ ok: true, contenders: 32 });
+      if (process.env.MCP_PYTHON_POSTGRES) {
+        await verifyPythonPostgres(process.env.MCP_PYTHON_POSTGRES, root, owner, service);
+      }
       const check = await verifyMcpCommands({ open: store });
       expect(check).toMatchObject({ ok: true, completed: 1, unresolved: 2, contenders: 8, approved: false });
       expect(await rows(owner, `select completed_at is not null as complete, count(*)::int as count

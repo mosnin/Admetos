@@ -28,6 +28,7 @@ MODULES = (
     "catalog.py",
     "identity.py",
     "local.py",
+    "postgres.py",
     "product.py",
     "redemptions.py",
     "py.typed",
@@ -130,6 +131,9 @@ def main() -> None:
     parser.add_argument(
         "--wheelhouse", type=Path, help="read pinned wheels here instead of using a package index"
     )
+    parser.add_argument(
+        "--postgres", action="store_true", help="also race Python and Node on a disposable PostgreSQL primary"
+    )
     args = parser.parse_args()
     if sys.version_info < (3, 11):  # noqa: UP036 - standalone environment check
         parser.error("Use Python 3.11 or later")
@@ -145,8 +149,11 @@ def main() -> None:
         subprocess.run([sys.executable, "-I", "-m", "venv", str(dest)], check=True)
         python = str(dest / ("Scripts/python.exe" if os.name == "nt" else "bin/python"))
         pip = [python, "-I", "-m", "pip", "--disable-pip-version-check"]
+        requirements = ["-r", str(HERE / "ci.txt")]
+        if args.postgres:
+            requirements.extend(["-r", str(HERE / "ci-postgres.txt")])
         subprocess.run(
-            [*pip, "install", *source, "--only-binary=:all:", "--require-hashes", "-r", str(HERE / "ci.txt")],
+            [*pip, "install", *source, "--only-binary=:all:", "--require-hashes", *requirements],
             check=True,
         )
         wheel = build(pip, HERE, dest / "source-build")
@@ -164,6 +171,13 @@ def main() -> None:
             raise ValueError("Wheel reproduction failed")
         subprocess.run([*pip, "install", "--no-index", "--no-deps", str(wheel)], check=True)
         subprocess.run([*pip, "check"], check=True)
+        if args.postgres:
+            subprocess.run(
+                ["pnpm", "mcp:check:postgres", "--silent=false", "--reporter=verbose"],
+                cwd=PLATFORM,
+                check=True,
+                env={**os.environ, "MCP_PYTHON_POSTGRES": python, "MCP_EVIDENCE": "1"},
+            )
         subprocess.run(
             [python, "-I", "-B", "-m", "unittest", "discover", "-s", str(HERE / "tests")],
             check=True,

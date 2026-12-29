@@ -47,11 +47,9 @@ jobs:
       - run: pnpm test
       - name: Verify every fixed-key ticket transition through 12 tools
         run: pnpm mcp:verify:key-slots
-      - name: Check product commands on a disposable PostgreSQL primary
-        run: pnpm mcp:check:postgres
-      - name: Stage a Python ASGI product and check signed reads
+      - name: Verify signed ASGI reads and race both SDKs on a disposable PostgreSQL primary
         run: |
-          pnpm mcp:check:python --out "$RUNNER_TEMP/python-mcp"
+          pnpm mcp:check:python --postgres --out "$RUNNER_TEMP/python-mcp"
           python3 -I -B integrations/mcp/test/wheel_test.py "$RUNNER_TEMP"/python-mcp/*.whl
       - name: Validate client packages and bounded discovery
         run: |
