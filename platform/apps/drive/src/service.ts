@@ -107,7 +107,11 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     searchablePdf:(c,bytes)=>result(()=>searchable(d,person(c),bytes)),
     referenceIndex:(c,input)=>result(()=>referenceIndex(d,person(c),input)),
     command:(c,input,context)=>result(()=>command(d,person(c),input,context)),
-    list: (c, at) => result(async () => at.browse ? directory(d, person(c), at) : personalize(d, c, await listFolder(d, person(c), at, { cursor: at.cursor }))),
+    list: (c, at) => result(async () => {
+      if (!at.browse && !at.selection) return personalize(d,c,await listFolder(d,person(c),at,{cursor:at.cursor}));
+      const current=await directory(d,person(c),at);
+      return at.selection?.op==="page" ? personalize(d,c,current) : current;
+    }),
     library: (c, at) => result(() => library(d, person(c), at)),
     display: (c, settings) => result(() => display(d, c, settings)),
     preference: (c, id, action) => result(() => preference(d, person(c), id, action).then(done)),

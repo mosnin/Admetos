@@ -59,6 +59,7 @@ export type ContentOptions = { offline?:boolean;rendition?:"paper"|"mobile"; fol
 export type ReadOptions = ContentOptions & { limit: number; signal?: AbortSignal };
 
 export interface DriveAt {
+  selection?:import("@admetos/contracts").FilesSelectionInput;
   collection?:string;
   highlights?:"folders"|"files";
   browse?: FilesBrowse;

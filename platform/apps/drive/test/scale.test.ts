@@ -122,6 +122,18 @@ it("keeps complete counts, inherited access and recovery correct with a mixed li
   expect(search.total).toBe(oracle?.n);
   const matches = await measure("Search frequent name", () => library(d, personB, { view: "search", query: "Record", browse }));
   expect(matches.total).toBe(count * 0.8);
+  const picking = {...personB,filesSession:"scale-session"};
+  const all = await measure("Plan all search matches", () => library(d,picking,{view:"search",query:"Record",browse,selection:{op:"start"}}));
+  expect(all.selection?.total).toBe(matches.total);
+  const id = all.selection!.id;
+  const lastPage = all.selection!.pages - 1;
+  const end = await measure("Verify final planned page", () => directory(d,picking,{space:workspace,selection:{op:"page",id,page:lastPage}}));
+  expect(end.files).toHaveLength(100);
+  expect(end.files.every(f=>!matches.files.some(m=>m.id===f.id))).toBe(true);
+  const confirmed=await directory(d,picking,{space:workspace,selection:{op:"confirm",id,exclude:[end.files[0]!.id],count:all.selection!.total-1}});
+  expect(confirmed.selection?.excluded).toBe(1);
+  const bound = await directory(d,picking,{space:workspace,selection:{op:"page",id,page:lastPage}});
+  expect(bound.files).toHaveLength(99);
   const firstRanked = await library(d, personB, { view: "search", query: "Record", browse: { ...browse, sort: "default" } });
   expect(firstRanked.cursor).toBeTruthy();
   const secondRanked = await library(d, personB, {

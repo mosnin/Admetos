@@ -116,6 +116,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({op:z.literal("limited"),location:root,name:z.string().min(1).max(255)}),
   z.strictObject({op:z.literal("sharing"),id:item,editorsCanShare:z.boolean().optional()}),
   z.strictObject({ op: z.literal("profile"), settings: FilesSettings.optional() }),
+  z.strictObject({ op:z.literal("setStars"),ids:selection,starred:z.boolean() }),
   z.strictObject({ op: z.literal("dismiss"), id: item.nullable() }),
   z.strictObject({ op: z.literal("collection"), id: col.optional(), name: title.nullable() }),
   z.strictObject({ op: z.literal("bookmark"), location: z.union([col, root]), ids: selection, remove: z.boolean().optional() }),
@@ -177,6 +178,7 @@ export type HeldSubmission = { id: string; name: string; bytes: number; state: "
 export interface FilesReplies extends HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
+  setStars:{updated:number;skipped:number};
   dismiss: null;
   collection: { id: string };
   bookmark: { changed: number };

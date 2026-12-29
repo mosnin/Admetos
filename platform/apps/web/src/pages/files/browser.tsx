@@ -8,7 +8,8 @@ import { useOrganizer, Place, forGroups } from "./organization";
 import { canUseFileKeys } from "./transfer-actions";
 import { SymbolIcon } from "./symbol";
 import type { BrowseControls } from "./browse";
-import type { FilesView } from "../../client/port";
+import type { DriveAt, FilesView } from "../../client/port";
+import {SelectionReview} from "./selection-review";
 import type { DriveItem } from "../../client/types";
 import { Menu } from "../../components/data";
 import type { FileMenuItem as MenuItem } from "./menu-model";
@@ -180,7 +181,8 @@ interface Props {
   collection?: string;
   controls: BrowseControls;
   total?: number;
-  collect: () => Promise<DriveItem[] | undefined>;
+  at: DriveAt;
+  scopeLabel:string;
   collecting: boolean;
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
@@ -243,6 +245,9 @@ export function Browser(props: Props) {
     authors,
   } = props.controls;
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [review,showReview]=useState(false);
+  const [frozen,freeze]=useState<DriveItem[]>();
+  const checkedAt=useRef(org.tick);
   const typed = useRef({ time: 0, text: "" });
   const [focus, setFocus] = useState<string>();
   const anchor = useRef<string | null>(null);
@@ -251,6 +256,7 @@ export function Browser(props: Props) {
   const { layout } = display.current;
   const clear = () => {
     setSelected(new Set());
+    freeze(undefined);
     anchor.current = null;
     rangeBase.current = undefined;
   };
@@ -260,6 +266,9 @@ export function Browser(props: Props) {
   useEffect(() => {
     clear();
   }, [kind, author, product, days, label, labelValue]);
+  useEffect(()=>{
+    if(frozen && checkedAt.current!==org.tick) clear();
+  },[org.tick,frozen]);
   const all = items;
   const shown = [...all];
   if (layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
@@ -267,7 +276,9 @@ export function Browser(props: Props) {
   const folderRows = rows.filter((d) => d.kind === "folder");
   const fileRows = rows.filter((d) => d.kind !== "folder");
   const grouped = view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
-  const chosen = shown.filter((d) => selected.has(d.id));
+  const loadedIds=new Set(shown.map(d=>d.id));
+  const candidates=frozen?[...shown,...frozen.filter(d=>!loadedIds.has(d.id))]:shown;
+  const chosen = candidates.filter((d) => selected.has(d.id));
   const anyone = chosen.length > 0;
   const canArrange = chosen.every((d) => allowed(d,"arrange"));
   const canRemove=chosen.every(d=>allowed(d,"remove"));
@@ -275,7 +286,8 @@ export function Browser(props: Props) {
   const sameSpace = chosen.every(
     (d) => !d.sharedSpace && (d.space || d.app === "drive") && d.space === chosen[0]?.space && d.app === chosen[0]?.app,
   );
-  const everyone = chosen.length === shown.length && chosen.length > 0 && !props.more;
+  const everyone = chosen.length > 0 && shown.every(d=>selected.has(d.id)) &&
+    (!props.more || !!frozen && chosen.length===props.total);
   const select = (ids: string[]) => setSelected(new Set(ids));
   const toggle = (d: DriveItem, range = false) => {
     const from = shown.findIndex((row) => row.id === anchor.current);
@@ -295,15 +307,29 @@ export function Browser(props: Props) {
   };
   const touch=useTouchSelection(toggle,anyone);
   const {root,tabStop}=useRowFocus(shown,focus);
-  const selectAll = async () => {
-    if (everyone) return clear();
-    const allMatches = props.more ? await props.collect() : shown;
-    if (allMatches) {
-      anchor.current = null;
-      rangeBase.current = undefined;
-      select(allMatches.map((d) => d.id));
-    }
+  const pick = (entries:DriveItem[],fromServer:boolean)=>{
+    showReview(false);
+    anchor.current = null;
+    rangeBase.current = undefined;
+    checkedAt.current=org.tick;
+    freeze(fromServer?entries:undefined);
+    select(entries.map(d=>d.id));
   };
+  const selectAll = () => {
+    if (everyone) return clear();
+    if (props.more) showReview(true);
+    else pick(shown,false);
+  };
+  const scopeDetails = [
+    props.scopeLabel,
+    kind && (names[kind as keyof typeof names]??kind),
+    author && (authors.find(a=>a.value===author)?.label??author),
+    product && appName(product),
+    days && timeFilters.find(t=>t.value===days)?.label,
+    label && [org.profile.labels.find(l=>l.id===label)?.name,labelValue].filter(Boolean).join(" / "),
+  ].filter(Boolean).join(" · ");
+  const selectHint = props.more?"Choose the "+shown.length+" loaded items or review all "+(props.total?.toLocaleString()??"")+" matches":"Select all "+shown.length+" items";
+
   const batch = (action: Action) => {
     if (!busy && anyone) {
       onAction(action, chosen);
@@ -461,7 +487,7 @@ export function Browser(props: Props) {
           try {
             const ids: unknown = JSON.parse(e.dataTransfer.getData(dragType));
             if (!Array.isArray(ids) || ids.includes(d.id)) return;
-            const from = shown.filter((s) => ids.includes(s.id) && allowed(s,"arrange"));
+            const from = candidates.filter((s) => ids.includes(s.id) && allowed(s,"arrange"));
             if (from.length && from.length === ids.length) {
               onAction("move", from, d);
               clear();
@@ -701,6 +727,10 @@ export function Browser(props: Props) {
         }
       }}
     >
+      {review&&<SelectionReview
+        at={props.at} label={scopeDetails} loaded={shown} total={props.total}
+        narrowOnly={!!props.choose||!!props.chooseFolder} close={()=>showReview(false)} reset={clear} pick={pick}
+      />}
       <div className="files-tools" data-active={anyone}>
         {anyone ? (
           <div className="files-bulk" role="group" aria-label="Selection actions">
@@ -708,7 +738,7 @@ export function Browser(props: Props) {
               ×
             </button>
             <span className="files-selected-count" aria-live="polite">{chosen.length} selected</span>
-            {props.more && (
+            {props.more && !everyone && (
               <Button size="sm" loading={props.collecting} onClick={selectAll}>
                 Select all {props.total?.toLocaleString()}
               </Button>
@@ -862,6 +892,8 @@ export function Browser(props: Props) {
               <input
                 type="checkbox"
                 aria-label="Select all"
+                aria-description={selectHint}
+                title={selectHint}
                 checked={everyone}
                 onChange={selectAll}
                 ref={(el) => {
@@ -874,7 +906,7 @@ export function Browser(props: Props) {
                 Name{arrow("name")}
               </button>
             ) : (
-              <button className="files-select-label" onClick={selectAll}>
+              <button className="files-select-label" title={selectHint} onClick={selectAll}>
                 {everyone ? "Clear selection" : "Select all"}
               </button>
             )}

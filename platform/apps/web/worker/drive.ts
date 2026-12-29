@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -119,8 +119,17 @@ export async function driveApi(
   const workspace = { id: c.orgId, name: record.org?.name ?? "" };
   const seg = p.slice("/api/drive".length).split("/").filter(Boolean).map(decodeURIComponent);
 
-  if (req.method === "GET") {
-    if (seg.length === 0) {
+  const selecting=req.method==="POST"&&seg.length===1&&seg[0]==="selection";
+  if (req.method === "GET" || selecting) {
+    if (seg.length === 0 || selecting) {
+      let selection:FilesSelectionInput|undefined;
+      if (selecting) {
+        if (Number(req.headers.get("content-length")??"0")>256000) return json({error:"too_large"},413);
+        const action=FilesSelectionInput.safeParse(await req.json().catch(()=>null));
+        if(!action.success || url.searchParams.has("cursor") || url.searchParams.has("highlights")) return json({error:"invalid"},400);
+        selection=action.data;
+        if(selection.op!=="start" && url.searchParams.size!==0) return json({error:"invalid"},400);
+      }
       const folder = url.searchParams.get("folder");
       if (folder && !idOk(folder, "fld_")) return json({ error: "not_found" }, 404);
       const trash = url.searchParams.get("trash") === "1";
@@ -134,7 +143,8 @@ export async function driveApi(
       try { if (raw) parsed = JSON.parse(raw); } catch { return json({ error: "invalid" },400); }
       const state = FilesBrowseInput.optional().safeParse(parsed);
       if (!state.success) return json({ error: "invalid" },400);
-      const browse = state.data ? { browse: state.data } : {};
+      if(selection?.op==="start"&&!state.data)return json({error:"invalid"},400);
+      const browse = { ...(state.data ? { browse: state.data } : {}), ...(selection ? {selection} : {}) };
       const search=view==="search"?parseSearch(url.searchParams.get("q")??"",true):undefined;
       let taskCandidates:string[]|undefined;
       if(search?.filters?.tasks){
@@ -152,7 +162,7 @@ export async function driveApi(
         const path = (l.path ?? []).map(({id, name}) => ({id, name}));
         const parent = path.at(-1), f = l.folder;
         return {
-          total: l.total, suggestion:l.suggestion, cursor:l.cursor, writable:l.writable, path,
+          total: l.total, selection:l.selection, suggestion:l.suggestion, cursor:l.cursor, writable:l.writable, path,
           folder: f ? {
             id:f.id, name:f.name, ...(f.meeting ? {meeting:true} : {}), ...(f.limited ? {limited:f.limited} : {}),
             ...folderLocation(f.space, viewer.id),

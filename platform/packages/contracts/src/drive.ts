@@ -504,7 +504,35 @@ export const FilesBrowseInput = z.strictObject({
     product: z.string().regex(/^[a-zA-Z0-9_.-]{1,128}$/).optional(),
   }).optional(),
 });
+const SelectionId = z.string().regex(/^sel_[a-f0-9]{32}$/);
+const SelectionPage = z.number().int().min(0).max(999);
+/** The server constructs the membership from a permitted, filtered listing.
+ * A client can narrow a snapshot but cannot append an arbitrary target. */
+export const FilesSelectionInput = z.discriminatedUnion("op", [
+  z.strictObject({ op:z.literal("start") }),
+  z.strictObject({ op:z.literal("discard"), id:SelectionId }),
+  z.strictObject({ op:z.literal("page"), id:SelectionId, page:SelectionPage }),
+  z.strictObject({
+    op:z.literal("confirm"), id:SelectionId, count:z.number().int().positive().max(100000),
+    exclude:z.array(z.string().regex(/^(fil|fld)_[a-zA-Z0-9]{16,40}$/)).max(5000),
+  }),
+  z.strictObject({ op:z.enum(["star","unstar"]), id:SelectionId, page:SelectionPage }),
+]);
+export type FilesSelectionInput = z.infer<typeof FilesSelectionInput>;
+export interface FilesSelection {
+  id:string;
+  expiresAt:string;
+  total:number;
+  pages:number;
+  files:number;
+  folders:number;
+  bytes:number;
+  trash:boolean;
+  confirmed:boolean;
+  excluded:number;
+}
 export interface FilesDirectory {
+  selection?:FilesSelectionInput;
   space: DriveSpace;
   folderId?: string | null;
   trashed?: boolean;
@@ -512,6 +540,7 @@ export interface FilesDirectory {
   browse?: FilesBrowse;
 }
 export interface FilesQuery {
+  selection?:FilesSelectionInput;
   /** Private binding-only mask. Never accepted from a page or used as authority. */
   taskCandidates?:string[];
   collection?: string;
@@ -613,6 +642,7 @@ export interface FilePreference {
 
 export type FileMatch = "Exact name" | "Name" | "Folder and name" | "Description" | "Exact text" | "File contents" | "Captions" | "Related";
 export interface DriveListing {
+  selection?:FilesSelection;
   matches?:Record<string,FileMatch>;
   /** Opt-in spelling suggestion sourced from currently visible matching names. */
   suggestion?:string;

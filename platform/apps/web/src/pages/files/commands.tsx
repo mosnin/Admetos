@@ -152,10 +152,15 @@ export function useCommands(refresh: () => void) {
   const preference = (op: "star" | "unstar" | "forget", items: DriveItem[]) =>
     act("Updating your files", async () => {
       let missed = 0;
-      for (let start = 0; start < items.length; start += 4) {
-        const results = await Promise.allSettled(items.slice(start, start + 4).map((d) => client.drivePreference(d.id, op)));
-        missed += results.filter((r) => r.status === "rejected").length;
-      }
+      if(items.length>1 && op!=="forget"){
+        for(let i=0;i<items.length;i+=100){
+          const result=await client.files({op:"setStars",starred:op==="star",ids:items.slice(i,i+100).map(d=>d.id)});
+          missed+=result.skipped;
+        }
+      }else for (let start = 0; start < items.length; start += 4) {
+          const results = await Promise.allSettled(items.slice(start, start + 4).map((d) => client.drivePreference(d.id, op)));
+          missed += results.filter((r) => r.status === "rejected").length;
+        }
       if (missed) setError("Couldn’t update " + missed + (missed === 1 ? " item." : " items."));
     });
   const run = (action: Exclude<Action, "location" | "rename">, items: DriveItem[], here: DrivePlace, to?: DriveItem) => {

@@ -103,10 +103,9 @@ try {
   await b.setViewportSize({ width: 390, height: 801 });
   await b.goto(origin + "/files?q=task:open");
   await button(b, doc.name).waitFor();
-  await b
-    .getByText(/Can comment/)
-    .first()
-    .waitFor();
+  const result = b.locator(".files-entry").filter({has:button(b,doc.name)});
+  await result.getByText(/Can comment/).filter({visible:true}).first().waitFor();
+  assert.match(await button(b,doc.name).getAttribute("aria-describedby"),/row-hint-/);
   await snap(b, "assigned-phone");
   await b.goto(origin + "/files?view=inbox");
   await line.waitFor();

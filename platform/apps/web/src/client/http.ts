@@ -62,7 +62,14 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     policies: pending("policies"),
     audit: pending("audit"),
     files: input=>post(input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input),
-    drive: (at = {}) => get(`/api/drive${q({ folder: at.folder, collection:at.collection,highlights:at.highlights,browse: at.browse ? JSON.stringify(at.browse) : undefined, space: at.space && at.space !== "workspace" ? at.space : undefined, trash: at.trash ? "1" : undefined, view: at.view, q: at.query, cursor: at.cursor })}`),
+    drive: (at = {}) => {
+      const query = q({
+        folder:at.folder, collection:at.collection, highlights:at.highlights, browse:at.browse ? JSON.stringify(at.browse) : undefined,
+        space:at.space && at.space!=="workspace" ? at.space : undefined, trash:at.trash ? "1" : undefined,
+        view:at.view, q:at.query, cursor:at.cursor,
+      });
+      return at.selection ? post("/api/drive/selection"+query, at.selection) : get("/api/drive"+query);
+    },
     driveContentUrl,
     filePush:input=>input?post("/api/drive/file-alerts",input):get("/api/drive/file-alerts"),
     driveScan:async(actor,bytes,signal)=>{

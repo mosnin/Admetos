@@ -4279,6 +4279,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
   const now = d.now();
   await d.db.batch([
     d.db.prepare("DELETE FROM files_archive_part WHERE rowid IN (SELECT rowid FROM files_archive_part WHERE expires_at<=? LIMIT 500)").bind(now),
+    d.db.prepare("DELETE FROM files_selection WHERE id IN (SELECT id FROM files_selection WHERE expires<=? LIMIT 30)").bind(now),
     d.db.prepare("DELETE FROM files_rewind WHERE id IN (SELECT id FROM files_rewind WHERE expires_at<=? LIMIT 200)").bind(now),
     // Byte-days continue when no one uploads. Fill only today's record
     // from live usage, never infer a peak for a day missed in the past.

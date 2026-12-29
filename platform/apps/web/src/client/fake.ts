@@ -603,6 +603,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       if(input.op==="inbox")return {verified:false,incoming:[],outgoing:[],decisions:[],blocked:[],conversations:[],notices:[],requests:[]} as never;
       if(input.op==="invitations")return [] as never;
       if (input.op==="profile") {if(input.settings)personalFiles.settings=input.settings;return structuredClone(personalFiles) as never;}
+      if(input.op==="setStars"){for(const id of input.ids)need(id).item.starred=input.starred;return {updated:input.ids.length,skipped:0} as never;}
       if(input.op==="dismiss"){if(input.id)hiddenHome.add(input.id);else hiddenHome.clear();return null as never;}
       if(input.op==="collection"){
         const id=input.id??"col_"+crypto.randomUUID().replaceAll("-","");

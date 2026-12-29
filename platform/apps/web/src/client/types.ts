@@ -283,6 +283,7 @@ export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
+  selection?:import("@admetos/contracts").FilesSelection;
   suggestion?:string;
   total?: number;
   cursor?: string;

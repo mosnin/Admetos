@@ -579,7 +579,14 @@ function Contents(
         collection={props.at.collection}
         controls={props.controls}
         total={data.total}
-        collect={() => props.pages.collect(true)}
+        at={{...at,browse:props.controls.browse}}
+        scopeLabel={
+          view==="search"?"Search results · "+(at.query??""):
+          view==="collection"?(org.profile.collections.find(c=>c.id===at.collection)?.name??headings[view]):
+          view==="trash"?headings[view]+" · "+(at.view==="apps"?"App files":org.spaceName(home)):
+          view==="home"?[data.folder?.sharedSpace?"Shared with me":data.folder?.app?appName(data.folder.app):org.spaceName(home),
+            ...data.path.map(f=>f.name),data.folder?.name].filter(Boolean).join(" / "):headings[view]
+        }
         collecting={loading}
         choose={props.choose}
         chooseFolder={props.chooseFolder}

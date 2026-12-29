@@ -1,4 +1,5 @@
 import { documentRow } from "./search.js";
+import { freezeMatches, selectionPage } from "./selection.js";
 import { currentGrant } from "./page-access.js";
 import type {
   DriveCaller,
@@ -89,7 +90,11 @@ const PAGE = 100;
 type Scope = { parent: string } | { kind: string; ref: string };
 type Candidate = Preference & { score: number; grp: number; keyval: number | string; tie: string; total: number };
 
-export function directory(d: Drive, p: Principal, at: FilesDirectory) {
+export async function directory(d: Drive, p: Principal, at: FilesDirectory) {
+  if (at.selection && at.selection.op!=="start") {
+    if (p.kind!=="person") throw new DriveError("not_found","Selection unavailable");
+    return selectionPage(d,p,at.selection);
+  }
   return listFolder(d, p, at, { read: (scope) => results(d, p, { ...at, view: "search" }, scope) });
 }
 
@@ -123,6 +128,8 @@ function boundary(cursor: string, desc: boolean, bind: (v: number | string) => s
 async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): Promise<Omit<DriveListing, "folder">> {
   if (p.kind !== "person") throw new DriveError("not_found", "Collection unavailable");
   const { browse } = at;
+  if (at.selection && (!browse || at.selection.op!=="start" || at.cursor || at.highlights || !p.filesSession || p.guest))
+    throw new DriveError("invalid","Select a filtered listing");
   if (!browse && at.cursor && !/^\d{1,9}$/.test(at.cursor)) throw new DriveError("invalid", "Invalid cursor");
   const offset = browse ? 0 : Number(at.cursor || 0);
   const trash = at.trashed === true;
@@ -216,11 +223,11 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
       SELECT id FROM direct
       UNION SELECT f.id FROM folder f JOIN inherited i ON f.parent_id = i.id WHERE f.org_id = ?1
     ),
-    nodes(id, parent, space_kind, space_ref, name, modified, bytes, created_by_type, created_by, media_type) AS ${scope ? "NOT MATERIALIZED" : ""} (
-      SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type FROM ${sparse}file
+    nodes(id, parent, space_kind, space_ref, name, modified, bytes, created_by_type, created_by, media_type${at.selection ? ",version_id":""}) AS ${scope ? "NOT MATERIALIZED" : ""} (
+      SELECT id, folder_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "updated_at"}, bytes, created_by_type, created_by, media_type${at.selection ? ",version_id":""} FROM ${sparse}file
        WHERE org_id = ?1 AND ${state} AND scan = 'clean'${fileWhere}
       UNION ALL
-      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL FROM ${sparse}folder
+      SELECT id, parent_id, space_kind, space_ref, name, ${trash ? "trashed_at" : "coalesce(updated_at,created_at)"}, NULL, created_by_type, created_by, NULL${at.selection ? ",NULL":""} FROM ${sparse}folder
        WHERE org_id = ?1 AND ${state}${folderWhere}
     ),
     eligible AS ${scope ? "NOT MATERIALIZED" : ""} (
@@ -261,15 +268,22 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const group = scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0";
   const count = browse ? `(SELECT count(*) FROM ranked ${query ? "WHERE score>0" : ""})` : "0";
   const limited = at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1;
-  const rows = await d.db
-    .prepare(
-      `${cte},
+  const rankedSql = `${cte},
       ranked AS ${query ? "MATERIALIZED" : "NOT MATERIALIZED"} (
-       SELECT n.id AS target_id,${score} AS score,${group} AS grp,
+       SELECT n.id AS target_id,${at.selection && !query ? "1" : score} AS score,${group} AS grp,
+        ${at.selection ? "n.modified,n.parent,n.version_id,n.bytes," : ""}
         ${key === "score" ? "" : key + " AS keyval,"}${browse ? "lower(n.name)" : "''"} AS tie
        FROM eligible n ${preferences ? joinPreference : ""}
        WHERE (${query ? "1" : filter})${conditions}
-      ),
+      )`;
+  if(at.selection) {
+    const orderBy = `grp,${key === "score" ? "score":"keyval"} ${desc?"DESC":"ASC"},tie,target_id`;
+    const {folder,...snapshot} = await freezeMatches(d,p,trash,rankedSql,orderBy,args);
+    return snapshot;
+  }
+  const rows = await d.db
+    .prepare(
+      `${rankedSql},
       limited AS (
        SELECT *${key === "score" ? ",score AS keyval" : ""} FROM ranked
        ${restrictions.length ? "WHERE " + restrictions.join(" AND ") : ""}

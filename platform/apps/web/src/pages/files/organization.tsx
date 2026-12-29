@@ -239,7 +239,7 @@ const shortcuts = [
   ["Space", "Toggle selection"],
   ["Shift + arrows", "Select a range"],
   ["Alt + Enter", "Inspect without opening"],
-  ["Ctrl / ⌘ + A", "Select all results"],
+  ["Ctrl / ⌘ + A", "Select items or review all pages"],
   ["Ctrl / ⌘ + C / X", "Copy or cut files"],
   ["Ctrl / ⌘ + V", "Paste into this folder"],
   ["Ctrl / ⌘ + Shift + V", "Paste as a personal shortcut"],
