@@ -39,6 +39,9 @@ print(json.dumps(statements))
 
 async function main() {
   assert(process.argv[2], "Pass the bundled Accounts module");
+  const poggle = process.env.POGGLE_MANIFEST_JSON
+    ? require("./verify-poggle.cjs")(process.env.POGGLE_MANIFEST_JSON, process.env.POGGLE_MANIFEST_PIN)
+    : null;
   const messages = [];
   let grant = "";
   const mf = new Miniflare({
@@ -68,7 +71,7 @@ async function main() {
     compatibilityDate: "2026-12-01",
     compatibilityFlags: ["fetch_redirect_error"],
     d1Databases: ["DB","POGGLE_CONTEXT"],
-    outboundService: () => new Response("External traffic disabled", { status: 503 }),
+    outboundService: poggle?.outboundService ?? (() => new Response("External traffic disabled", { status: 503 })),
     serviceBindings: {
       TEST_ROLE: async () => new Response(grant),
       CAPTURE: async (request) => {
@@ -145,6 +148,7 @@ async function main() {
     assert.equal((await request(org.loc)).status, 200);
     assert((await request("/dashboard")).body.includes("Pilot Workspace"));
     assert([403, 404].includes((await request("/operator/apps")).status));
+    if (poggle) await poggle.unauthorized(request);
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n, 1);
     console.log("PASS local signup, dashboard, organization creation and operator separation");
     // Only this isolated database and fake binding participate in enrollment.
@@ -192,6 +196,7 @@ async function main() {
     const prompt = await request("/admin");
     assert.equal((await request("/admin/verify", { code: totp(key) }, prompt)).loc, "/admin");
     assert.equal((await request("/operator/apps")).status, 200);
+    if (poggle) await poggle.verify(request, db);
     const now = new Date().toISOString();
     await db.prepare("INSERT INTO user(id,name,email,emailVerified,createdAt,updatedAt) VALUES(?,?,?,1,?,?)")
       .bind("usr_fixture","Local Fixture","fixture@example.com",now,now).run();
