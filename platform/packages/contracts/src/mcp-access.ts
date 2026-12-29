@@ -4,7 +4,7 @@ import { Slug } from "./ids.js";
 import { mcpDigest } from "./mcp-digest.js";
 import { McpFixedReadInputs, McpFixedReadProof, mcpReadInputNames } from "./mcp-read-inputs.js";
 import { MCP_GRAPH_TOOLS, McpGraphTool, MCP_SCOPES, MCP_STATELESS_VERSION, federatedToolName } from "./mcp.js";
-import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
+import { admitsTool, canonicalJson, isMcpRead, PolicyEffect, ReceiptId, Sha256Ref, ToolName, type ToolPolicyDeclaration } from "./policy.js";
 import { canonicalRecord } from "./canonical-record.js";
 import { Scope, type Scope as ScopeName } from "./scopes.js";
 
@@ -341,14 +341,17 @@ export type McpAccess = ReturnType<typeof mcpAccess>;
 /** RFC 8693 private parameter and signed JWT claim. The caller never gets
  * to supply either. Only the confidential gateway can request one. */
 const Hash = z.string().regex(/^sha256:[a-f0-9]{64}$/);
+/** Private gateway-to-product condition. The digest also appears in the
+ * signed permit. Old, strict permit readers reject the extra field. */
+export const MCP_DEFINITION_META = "com.admetos/expected-definition";
 const audience = { v: z.literal(1), destination: Hash, authority: Hash };
 const ListPermit = z.object({ ...audience, purpose: z.literal("list") }).strict();
 export const McpPermit = z.discriminatedUnion("purpose", [
   ListPermit,
   z.object({ ...audience, purpose: z.literal("status"), tool: ToolName, effect: PolicyEffect.exclude(["read"]), request: Hash }).strict(),
   z.object({ ...audience, purpose: z.literal("call"), tool: ToolName, effect: PolicyEffect, request: Hash,
-    fixedInput: McpFixedReadProof.optional(), singleUse: z.literal(true).optional() }).strict()
-    .refine(p => !(p.fixedInput || p.singleUse) || p.effect === "read"),
+    fixedInput: McpFixedReadProof.optional(), singleUse: z.literal(true).optional(), definition: Hash.optional() }).strict()
+    .refine(p => p.effect === "read" ? p.definition === undefined : !p.fixedInput && !p.singleUse),
 ]);
 export type McpPermit = z.infer<typeof McpPermit>;
 
@@ -440,6 +443,11 @@ export function mcpIssuedPermit(request: McpExchangePermit, metered = false): Mc
  * or let an unsupported selection widen to an ordinary list. */
 export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangePermit) {
   const tools = app.tools ?? [];
+  if (request.purpose === "call" && request.definition) {
+    const tool = tools.find(t => t.name === request.tool);
+    if (app.protocolVersion !== MCP_STATELESS_VERSION || !tool?.access?.scopes.length ||
+        tool.effect === "read" || tool.credential || request.effect !== tool.effect) return;
+  }
   if (request.purpose !== "list") return tools.filter(t => t.name === request.tool);
   if (!("onlyReads" in request)) return tools;
   if (app.protocolVersion !== MCP_STATELESS_VERSION || !tools.every(t => !!t.access?.principals.length)) return;
@@ -451,14 +459,25 @@ export function mcpExchangeTools(app: McpDestinationGrant, request: McpExchangeP
   return found;
 }
 
-export async function mcpPermit(app: McpDestinationGrant, call?: { params: { name: string }; receipt?: string | null; fixedInput?: McpFixedReadProof }): Promise<McpPermit> {
+export async function mcpPermit(app: McpDestinationGrant, call?: {
+  params: { name: string; _meta?: unknown }; receipt?: string | null; fixedInput?: McpFixedReadProof; definition?: string;
+}): Promise<McpPermit> {
   if (!call) return { ...await mcpAuthority(app), purpose: "list" };
   const [binding, request] = await Promise.all([mcpAuthority(app, call.params.name), mcpCallDigest(call.params, call.receipt)]);
-  const effect = app.tools?.find(t => t.name === call.params.name)?.effect ?? "destructive";
+  const declared = app.tools?.find(t => t.name === call.params.name);
+  const effect = declared?.effect ?? "destructive";
+  const meta = call.params._meta;
+  const expected = meta && typeof meta === "object" ? (meta as Record<string, unknown>)[MCP_DEFINITION_META] : undefined;
+  if (call.definition !== expected || (call.definition !== undefined &&
+      (!Hash.safeParse(call.definition).success || !ReceiptId.safeParse(call.receipt).success ||
+       !declared?.access?.scopes.length || declared.credential || effect === "read" || app.protocolVersion !== MCP_STATELESS_VERSION))) {
+    throw new TypeError("Invalid change definition grant");
+  }
   if (call.fixedInput && (call.fixedInput.app !== app.id || effect !== "read" || app.protocolVersion !== MCP_STATELESS_VERSION)) {
     throw new TypeError("Invalid fixed input grant");
   }
   return { ...binding, purpose: "call", tool: call.params.name, effect, request,
+    ...(call.definition ? { definition: call.definition } : {}),
     ...(call.fixedInput ? { fixedInput: McpFixedReadProof.parse(call.fixedInput) } : {}) };
 }
 /** A reviewed scope set and the server's advertised set must agree.

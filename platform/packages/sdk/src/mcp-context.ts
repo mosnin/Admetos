@@ -1,6 +1,6 @@
 import {
   IDEMPOTENCY_META, IF_MATCH_META, MCP_IDEMPOTENCY_KEY, RECEIPT_ID_HEADER, ReceiptId,
-  MCP_TOOL_SCOPES_META, mcpScopesMatch, admitsTool, mcpDigest, mcpOperationId, strongEtag,
+  MCP_TOOL_SCOPES_META, mcpScopesMatch, admitsTool, mcpDefinitionDigest, mcpCallDigest, mcpDigest, mcpOperationId, strongEtag,
   MCP_COMMAND_STATUS, McpCommandEvidence, McpStatusParams, mcpOperationFromReference, mcpStatusDigest,
   mcpListCatalog, type McpListSelection, type McpPermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
@@ -73,6 +73,23 @@ export async function commandObservation(
   return found.data;
 }
 
+/** A separate, read-only listing port. Never invoke an unknown legacy
+ * callback for inspection. It could close over the pending mutation. */
+type Inspect = (message: { jsonrpc: "2.0"; id: 1; method: "tools/list"; params: Record<string, never> },
+  names: ReadonlySet<string>) => Promise<unknown>;
+
+async function matchesDefinition(inspect: Inspect, name: string, definition: string): Promise<boolean> {
+  const response = await inspect({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, new Set([name]));
+  if (!object(response) || response.jsonrpc !== "2.0" || response.id !== 1 ||
+      Object.hasOwn(response, "error") || !object(response.result) ||
+      Object.hasOwn(response.result, "nextCursor") || !Array.isArray(response.result.tools)) return false;
+  const items = response.result.tools.filter(t => object(t) && t.name === name);
+  if (items.length !== 1) return false;
+  // Reproduce the exact wire representation, including provider fields.
+  const item: unknown = JSON.parse(JSON.stringify(items[0]));
+  return object(item) && item.name === name && await mcpDefinitionDigest(item) === definition;
+}
+
 /** Adapts a pre-existing authenticated MCP product. The application owns
  * authentication for every request, domain ACLs and any provider outbox.
  * For newly built products use createMcpProduct instead. */
@@ -85,6 +102,7 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
     async dispatch(
       request: Request, msg: Record<string, unknown>, database: Parameters<typeof d1McpCommands>[0],
       handle: (listing?: ReadonlySet<string>) => Promise<unknown>,
+      inspect?: Inspect,
     ) {
       if (msg.method === MCP_COMMAND_STATUS) {
         const name = object(msg.params) && typeof msg.params.name === "string" ? msg.params.name : "";
@@ -149,8 +167,19 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
           (ifMatch !== undefined && (!conditional || !strongEtag(ifMatch)))) {
         return refuse("Invalid operation key, policy reference or precondition. Nothing ran.");
       }
+      if (permit.definition) {
+        const active = () => !request.signal.aborted && Date.now() < expires * 1000;
+        const matches = async () => await mcpCallDigest(params, request.headers.get(RECEIPT_ID_HEADER)) === permit.request;
+        if (tool.credential || !inspect || !active() || !await matches() || !active() ||
+            !await matchesDefinition(inspect, tool.name, permit.definition).catch(() => false) || !await matches() || !active()) {
+          return refuse("Cannot confirm the reviewed tool definition. Nothing ran.");
+        }
+      }
       const commands = d1McpCommands(database);
       const [id, digest] = await Promise.all([mcpOperationId(org, actor, app, tool.name, key), mcpDigest({ args, ifMatch })]);
+      if (permit.definition && (request.signal.aborted || Date.now() >= expires * 1000)) {
+        return refuse("The review expired before reservation. Nothing ran.");
+      }
       const state = await commands.reserve(id, digest, org).catch(() => "unavailable");
       if (state !== "start") {
         if (state === "conflict") return refuse("The key covers different input. Check the original operation.");

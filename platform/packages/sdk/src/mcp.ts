@@ -7,7 +7,7 @@ import { z } from "zod";
 import { decodeJwt } from "jose";
 import {
   ADMETOS_ISSUER, APP_ROLE, ToolName, nativeMcpName, ETAG_META, IDEMPOTENCY_META, IF_MATCH_META,
-  EXCHANGED_TOKEN_TTL_SECONDS, MCP_CALL_TTL_SECONDS, MCP_COMMAND_STATUS,
+  EXCHANGED_TOKEN_TTL_SECONDS, MCP_CALL_TTL_SECONDS, MCP_COMMAND_STATUS, mcpDefinitionDigest,
   MCP_IDEMPOTENCY_KEY, MCP_NATIVE_OPERATION_KEY, mcpOperationId, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION, MCP_SCOPES, MCP_TOOL_SCOPES_META, McpDestination, McpPermit,
   RECEIPT_ID_HEADER, ReceiptId, Slug, ToolPolicyDeclaration, admitsTool, declaredArguments,
   mcpListCatalog, agentIdFromSubject, isAgentToken, isMcpPilotRead, knownSecrets, mcpDigest, scrubToolOutput, strongEtag, toolDeclarationProblems,
@@ -418,6 +418,9 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
         if (!t || !visible(t)) return error(-32602, "Unknown tool", modern ? 400 : 200);
         if (permit.purpose !== "call" || permit.tool !== t.declaration.name || permit.effect !== t.declaration.effect) {
           return refuse("The installed and running declarations disagree. Nothing ran.");
+        }
+        if (permit.definition && (t.declaration.credential || permit.definition !== await mcpDefinitionDigest(t.wire))) {
+          return refuse("The reviewed tool definition changed. Nothing ran.");
         }
         const args = params.arguments === undefined ? {} : params.arguments;
         if (!record(args)) return error(-32602, "Expected object arguments");

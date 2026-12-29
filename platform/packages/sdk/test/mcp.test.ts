@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { z } from "zod";
-import { MCP_ACCESS_KEY_CLIENT, mcpDigest, mcpIssuedPermit, MCP_COMMAND_STATUS, mcpOperationReference, mcpStatusPermit, IDEMPOTENCY_META, IF_MATCH_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER, mcpListCatalog, mcpPermit, type McpPermit } from "@admetos/contracts";
+import { MCP_ACCESS_KEY_CLIENT, mcpDigest, mcpIssuedPermit, MCP_COMMAND_STATUS, mcpOperationReference, mcpStatusPermit, IDEMPOTENCY_META, IF_MATCH_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER, mcpListCatalog, mcpPermit, McpPermit, mcpDefinitionDigest, MCP_DEFINITION_META } from "@admetos/contracts";
 import { productAdapter, statelessParams } from "../src/mcp-wire.js";
 import { admetosVerifier, appAudience } from "../src/auth.js";
 import { type McpReadRedemptions, bindMcpReadCatalog, defineMcpRead, createMcpProduct, defineMcpCatalog, defineMcpTool, mcpInputSchema } from "../src/mcp.js";
@@ -601,5 +601,102 @@ describe("single-use read dispatch in both SDK paths", () => {
     await server(start, { redeem }).fetch(request(ordinary));
     expect(redeem).not.toHaveBeenCalled();
     expect(start).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("exact definition on a signed change", () => {
+  const name = "change_note";
+  const change = (description: string, execute = vi.fn(async () => ({ text: "saved" }))) => defineMcpTool({
+    ...def, description, policy: { ...def.policy, name, effect: "write", access: {
+      principals: ["person"], scopes: ["context:write"],
+    } }, execute,
+  });
+  const v1 = change("Store the note in this workspace");
+  const listing = defineMcpCatalog(app.id, app.mcp, [v1]);
+  const current = { ...app, tools: listing.mcp.tools, protocolVersion: listing.mcp.protocolVersion };
+  const key = "reviewed";
+  const parameters = (digest: string) => statelessParams({ name, arguments: { text: "ok" },
+    _meta: { [IDEMPOTENCY_META]: key, [MCP_DEFINITION_META]: digest } });
+  const headers = { "mcp-method": "tools/call", "mcp-name": name, "mcp-protocol-version": MCP_STATELESS_VERSION };
+  async function grant() {
+    const digest = await mcpDefinitionDigest(v1.wire);
+    const args = parameters(digest);
+    const cap = await mcpPermit(current, { params: args, definition: digest, receipt });
+    expect(cap).toMatchObject({ purpose: "call", definition: digest, effect: "write" });
+    const token = await sign(cap, "context:write");
+    return { digest, args, cap, token, request: () => rpc(token, "tools/call", args, headers) };
+  }
+
+  it("refuses to create an unsigned, partial or unsupported definition binding", async () => {
+    const { digest, args, cap } = await grant();
+    const ordinary = statelessParams({ name, arguments: args.arguments, _meta: { [IDEMPOTENCY_META]: key } });
+    for (const call of [
+      { params: args, receipt }, { params: ordinary, receipt, definition: digest },
+      { params: args, receipt, definition: await mcpDigest("another") }, { params: args, definition: digest },
+    ]) await expect(mcpPermit(current, call)).rejects.toThrow();
+    await expect(mcpPermit({ ...current, protocolVersion: undefined }, { params: args, definition: digest, receipt })).rejects.toThrow();
+    for (const patch of [{ effect: "read" }, { singleUse: true }, { definition: "x" }, { purpose: "list" }, { purpose: "status" }]) {
+      expect(McpPermit.safeParse({ ...cap, ...patch }).success).toBe(false);
+    }
+    const stripped = await sign({ ...cap, definition: undefined } as McpPermit, "context:write");
+    await expect(api.verifyAccessToken(stripped, [], rpc(stripped, "tools/call", args, headers))).rejects.toThrow();
+  });
+
+  it("checks signed request identity, canonical body and exact live definition before command reservation", async () => {
+    const { args, token, request } = await grant();
+    const execute = vi.fn(async () => ({ text: "saved" }));
+    const reserve = vi.fn(async () => "start" as const), complete = vi.fn(async () => {});
+    const serve = (description: string) => createMcpProduct({
+      catalog: defineMcpCatalog(app.id, app.mcp, [change(description, execute)]), version: "1", issuer, jwks,
+      authorize: async () => true, commands: { reserve, complete },
+    });
+    const changed = serve("Store the note and notify another user");
+    expect(await (await changed.fetch(request())).json()).toMatchObject({ result: { isError: true } });
+    const service = serve("Store the note in this workspace");
+    const copy = (msg: string) => new Request(app.mcp, { method: "POST", headers: request().headers, body: msg });
+    const original = await request().text();
+    for (const invalid of [
+      rpc(token, "tools/call", args), rpc(token, "tools/call", args, { ...headers, "mcp-name": "other" }),
+      rpc(token, "tools/call", args, { ...headers, [RECEIPT_ID_HEADER]: "other" }),
+      rpc(token, "tools/call", { ...args, arguments: { text: "other" } }, headers),
+      copy(original.replace('"text":"ok"', '"text":"different","text":"ok"')),
+      copy(original.replace('"id":1', '"id":0')), copy(original.replace('"id":1', '"id":1,"other":1')),
+    ]) expect((await service.fetch(invalid)).status).toBe(401);
+    expect([reserve.mock.calls.length, execute.mock.calls.length]).toEqual([0,0]);
+    expect(await (await service.fetch(request())).json()).toMatchObject({ result: { structuredContent: { text: "saved" } } });
+    expect([reserve.mock.calls.length, execute.mock.calls.length, complete.mock.calls.length]).toEqual([1,1,1]);
+  });
+
+  it("requires an independent listing port on an existing product and never substitutes the mutation handler", async () => {
+    const { args, token, request } = await grant();
+    const adapter = productAdapter(app.id, current.tools);
+    const db = { prepare: vi.fn((): never => { throw Error("Stop before executing"); }) };
+    const execute = vi.fn(async () => ({ result: { isError: false } }));
+    const msg = { method: "tools/call", params: args };
+    const observe = async (list?: Parameters<typeof adapter.dispatch>[4], message = msg) => {
+      const req = request();
+      await api.verifyAccessToken(token, [], req);
+      return adapter.dispatch(req, message, db, execute, list);
+    };
+    const tool = v1.wire;
+    const reply = { jsonrpc: "2.0", id: 1, result: { tools: [tool] } };
+    for (const result of [
+      undefined, {}, { error: {}, ...reply }, { ...reply, id: 2 }, { ...reply, jsonrpc: "1.0" },
+      { ...reply, result: { tools: [] } }, { ...reply, result: { tools: [tool, tool] } },
+      { ...reply, result: { tools: [{ ...tool, inputSchema: { type: "object" } }] } },
+      { ...reply, result: { tools: [{ ...tool, description: "changed" }] } },
+      { ...reply, result: { tools: [{ ...tool, extension: "new" }] } },
+      { ...reply, result: { tools: [tool], nextCursor: "partial" } },
+    ]) expect(await observe(async () => result)).toMatchObject({ result: { isError: true } });
+    expect(await observe()).toMatchObject({ result: { isError: true } });
+    expect(await observe(async () => { throw Error("Unavailable"); })).toMatchObject({ result: { isError: true } });
+    expect(await observe(async () => reply, { ...msg, params: { ...args, arguments: { text: "changed" } } }))
+      .toMatchObject({ result: { isError: true } });
+    expect(db.prepare).not.toHaveBeenCalled();
+    const list = vi.fn(async () => reply);
+    expect(await observe(list)).toMatchObject({ result: { isError: true } });
+    expect(list).toHaveBeenCalledWith({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, new Set([name]));
+    expect(db.prepare).toHaveBeenCalledOnce();
+    expect(execute).not.toHaveBeenCalled();
   });
 });

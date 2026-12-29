@@ -47,6 +47,7 @@
     "mcp:verify:quota": "MCP_QUOTA_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/rate-counter.test.ts --silent=false --reporter=verbose",
     "mcp:verify:redemptions": "MCP_REDEMPTION_AUDIT=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-redemptions.test.ts --silent=false --reporter=verbose",
     "mcp:verify:read-grants": "MCP_GRANT_AUDIT=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-read-grants.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:change-port": "MCP_CHANGE_PORT_AUDIT=1 pnpm --filter @admetos/sdk exec vitest run test/mcp-change-definition.test.ts --silent=false --reporter=verbose",
     "mcp:verify:joint": "MCP_JOINT_AUDIT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-run.test.ts --silent=false --reporter=verbose",
     "mcp:verify:joint:all": "MCP_JOINT_ALL=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-read-run.exhaustive.test.ts --silent=false --reporter=verbose",
     "mcp:verify:runs": "MCP_RUN_AUDIT=1 pnpm --filter @admetos/sdk exec vitest run test/mcp-read-plan.test.ts --silent=false --reporter=verbose",

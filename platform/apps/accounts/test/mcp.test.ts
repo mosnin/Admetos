@@ -11,7 +11,7 @@ import {
   MCP_DISCOVERY_TYPE,
   McpDiscoveryEnvelope,
   mcpPermit,
-  mcpIssuedPermit, mcpListRequest, mcpListCatalog,
+  mcpIssuedPermit, mcpListRequest, mcpListCatalog, mcpDefinitionDigest, MCP_DEFINITION_META, IDEMPOTENCY_META,
   type McpProduct,
   MCP_CLIENT_SCOPES,
   MCP_ORIGIN,
@@ -851,6 +851,40 @@ describe("workspace, person and connection MCP permissions", () => {
     ]) expect((await catalog(token, input)).status).toBe(400);
     expect((await catalog("unknown-token", query(ids))).status).toBe(401);
   }, 30_000);
+
+  it("binds a reviewed change definition only to a current declared non-credential action", async () => {
+    const w = await world();
+    const { env } = w;
+    const access = { scopes: ["context:write"], principals: ["person", "agent"] };
+    const current = "actions";
+    await register(env, {
+      ...manifest({ id: current, firstParty: true, scopes: APP_SCOPES, agentScopes: access.scopes }) as object,
+      mcp: { url: "https://actions.example.org/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [
+        { name: "save", effect: "write", access },
+        { name: "issue", effect: "write", access, credential: true },
+      ] },
+    });
+    await w.seed(current);
+    const verify = await jwks(env);
+    const definition = await mcpDefinitionDigest({ name: "save", inputSchema: { type: "object" } });
+    for (const token of [(await personToken(w)).token, await agentGatewayToken(w)]) {
+      const app = (await aware(w, token)).apps.find(a => a.id === current)!;
+      const params = { name: "save", arguments: {}, _meta: { [MCP_DEFINITION_META]: definition, [IDEMPOTENCY_META]: "task-1" } };
+      const permit = await mcpPermit(app, { params, definition, receipt: "test-1" });
+      const ask = (binding: unknown) => exchange(env, w.gateway, token, current, { admetos_mcp: JSON.stringify(binding) });
+      const sent = await ask(permit);
+      expect(sent.status).toBe(200);
+      const { payload } = await jwtVerify(String(sent.json.access_token), verify, { issuer: ISSUER, audience: appAudience(current) });
+      expect(payload.admetos_mcp).toEqual(permit);
+      expect(payload.scope).toBe("context:write");
+      const issue = await mcpPermit(app, { params: { name: "issue" } });
+      for (const invalid of [
+        { ...issue, definition }, { ...permit, definition: "invalid" }, { ...permit, effect: "read" },
+        { ...permit, singleUse: true }, { ...permit, tool: "issue" }, { ...await mcpPermit(app), definition },
+      ]) expect((await ask(invalid)).status).toBe(400);
+    }
+    env.sqlite.close();
+  });
 
   it("signs only the exact eligible read names for both single and grouped exchanges", async () => {
     const { w, env, ids, verify, privateBatch, send } = await batchFixture();

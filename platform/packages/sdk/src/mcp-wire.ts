@@ -237,9 +237,10 @@ export function statelessParams<T extends Record<string, unknown>>(params: T, cl
 export async function productRpc(
   request: Request, raw: unknown, adapter: ReturnType<typeof productAdapter>,
   db: Parameters<typeof adapter.dispatch>[2], domain: (listing?: ReadonlySet<string>) => Promise<unknown>,
+  inspect?: Parameters<typeof adapter.dispatch>[4],
 ): Promise<Response> {
   const msg = record(raw) ? raw : {};
-  const handle = () => adapter.dispatch(request, msg, db, domain);
+  const handle = () => adapter.dispatch(request, msg, db, domain, inspect);
   const mode = protocol(request.headers, msg);
   if (mode instanceof Response) return mode;
   const headers = { "cache-control": "private, no-store" };

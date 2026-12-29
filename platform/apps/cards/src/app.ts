@@ -173,7 +173,8 @@ export function createApp(deps: Deps) {
       return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
     }
     if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "Batches are not supported" } }, 400);
-    return productRpc(c.req.raw, msg, mcpAdapter, deps.vault.db, () => handleRpc(deps.vault, who, msg));
+    return productRpc(c.req.raw, msg, mcpAdapter, deps.vault.db,
+      () => handleRpc(deps.vault, who, msg), list => handleRpc(deps.vault, who, list));
   });
 
   app.get("/mcp", (c) => c.body(null, 405, { allow: "POST" }));

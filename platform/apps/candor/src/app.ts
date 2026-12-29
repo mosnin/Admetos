@@ -416,7 +416,11 @@ export function createApp(deps: Deps) {
     const limited = await byPrincipal(p, "mcp", { id: typeof rpcId === "string" || typeof rpcId === "number" ? rpcId : null });
     if (limited) return limited;
     if (typeof body === "symbol" || !body || typeof body !== "object" || Array.isArray(body)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
-    return productRpc(c.req.raw, body, mcpAdapter, deps.db, () => handleMcp({ evidence, reviews, grants, trustPages, log: disclosureLog }, { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) }, body as Record<string, unknown>));
+    const services = { evidence, reviews, grants, trustPages, log: disclosureLog };
+    const caller = { caller: p, receipt: receiptOf(c.req.header(RECEIPT_ID_HEADER)) };
+    return productRpc(c.req.raw, body, mcpAdapter, deps.db,
+      () => handleMcp(services, caller, body as Record<string, unknown>),
+      list => handleMcp(services, caller, list));
   });
   app.get("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));
   app.delete("/mcp", (c) => refuse(c, "method_not_allowed", "POST JSON-RPC to this endpoint"));

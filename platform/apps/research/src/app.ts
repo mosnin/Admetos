@@ -184,7 +184,8 @@ export function createApp(deps: Deps) {
     const cls: ResearchLimitClass = msg.method === "tools/call" && typeof msg.params?.name === "string" ? (TOOL_CLASS[msg.params.name] ?? "read") : "read";
     const limited = await byPrincipal(c, p, cls);
     if (limited) return limited;
-    return productRpc(c.req.raw, msg, mcpAdapter, deps.db, () => handleMcp(service, callerOf(p), msg));
+    return productRpc(c.req.raw, msg, mcpAdapter, deps.db,
+      () => handleMcp(service, callerOf(p), msg), list => handleMcp(service, callerOf(p), list));
   });
   app.get("/mcp", (c) => c.json({ error: "method_not_allowed", message: "POST JSON-RPC to this endpoint" }, 405));
 

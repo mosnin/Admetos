@@ -1,14 +1,14 @@
 import { APP_ROLE, EXCHANGED_TOKEN_TTL_SECONDS, McpListSelection, MCP_COMMAND_STATUS, MCP_STATELESS_VERSION, McpStatusParams, mcpStatusDigest, MCP_CALL_TTL_SECONDS, Slug, type AccessTokenClaims, type AgentTokenClaims, McpPermit, RECEIPT_ID_HEADER, mcpCallDigest, mcpDigest } from "@admetos/contracts";
-import { MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof } from "@admetos/contracts";
+import { IDEMPOTENCY_META, MCP_IDEMPOTENCY_KEY, MCP_DEFINITION_META, MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof } from "@admetos/contracts";
 import { rememberPermit } from "./mcp-context.js";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, statelessParams, utf8Chunks } from "./mcp-wire.js";
 
 /** The private gateway serializes these calls once using JSON.stringify.
  * Reject ambiguous representations (duplicate fields, rounded numeric
  * spellings) before any product-specific parser can act on the body. */
-async function fixedCall(request: Pick<Request, "headers" | "body" | "signal">) {
+async function exactCall(request: Pick<Request, "headers" | "body" | "signal">, limit: number) {
   let text = "";
-  for await (const part of utf8Chunks(request, 16 * 1024, request.signal)) text += part;
+  for await (const part of utf8Chunks(request, limit, request.signal)) text += part;
   const value = parseJson(text);
   return JSON.stringify(value) === text ? value : undefined;
 }
@@ -25,15 +25,30 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
   if (!permit.success || !request || request.method !== "POST" || request.bodyUsed) throw denied();
   const cap = permit.data;
   if (await mcpDigest(new URL(request.url).href) !== cap.destination) throw denied();
-  const body = cap.purpose === "call" && cap.fixedInput
-    ? await fixedCall(request.clone()) : await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
+  const body = cap.purpose === "call" && (cap.fixedInput || cap.definition)
+    ? await exactCall(request.clone(), cap.fixedInput ? 16 * 1024 : MAX_REQUEST_BYTES)
+    : await readJson(request.clone(), MAX_REQUEST_BYTES, request.signal);
   if (!record(body) || body.jsonrpc !== "2.0") throw denied();
-  if (cap.purpose === "call" && cap.singleUse &&
+  const meta = record(body.params) && record(body.params._meta) ? body.params._meta : undefined;
+  if (meta?.[MCP_DEFINITION_META] !== (cap.purpose === "call" ? cap.definition : undefined)) throw denied();
+  if (cap.purpose === "call" && (cap.singleUse || cap.definition) &&
       (body.method !== "tools/call" || request.headers.get("mcp-protocol-version") !== MCP_STATELESS_VERSION ||
         request.headers.get("mcp-method") !== body.method || request.headers.get("mcp-name") !== cap.tool ||
         !Number.isSafeInteger(body.id) || (body.id as number) < 1 ||
         !ReceiptId.safeParse(request.headers.get(RECEIPT_ID_HEADER)).success ||
         !record(body.params) || !record(body.params.arguments))) throw denied();
+  if (cap.purpose === "call" && cap.definition) {
+    const params = body.params;
+    const key = meta?.[IDEMPOTENCY_META];
+    if (typeof key !== "string" || !MCP_IDEMPOTENCY_KEY.test(key) || !record(params) || !record(params.arguments) ||
+        (params.arguments.idempotencyKey !== undefined && params.arguments.idempotencyKey !== key) ||
+        Object.keys(body).some(k => !["jsonrpc", "id", "method", "params"].includes(k))) throw denied();
+    const expected = statelessParams({ name: cap.tool, arguments: params.arguments,
+      _meta: { [IDEMPOTENCY_META]: key, [MCP_DEFINITION_META]: cap.definition } });
+    if (canonicalJson(params) !== canonicalJson(expected) ||
+        await mcpCallDigest(params, request.headers.get(RECEIPT_ID_HEADER)) !== cap.request) throw denied();
+    return cap;
+  }
   if (cap.purpose === "call" && cap.fixedInput) {
     const params = body.params;
     const receipt = request.headers.get(RECEIPT_ID_HEADER);
