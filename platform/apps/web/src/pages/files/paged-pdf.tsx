@@ -6,10 +6,11 @@ import { accessLost } from "./read-access";
 import { PdfSizeError, type PdfSource } from "./pdf-parts";
 import { useUnsupported } from "./guide";
 import Pdf from "./pdf";
+import type { MatchLink } from "./section-toolbar";
 
-type Props = { item: DriveItem; personal: boolean; folderToken?: string | undefined };
+type Props = { item: DriveItem; personal: boolean; folderToken?: string | undefined; link?: MatchLink | undefined };
 
-export default function PagedPdf({ item, personal, folderToken }: Props) {
+export default function PagedPdf({ item, personal, folderToken, link }: Props) {
   const client = useClient();
   const [issue, fail] = useState<"limit" | "access" | "read">();
   const [attempt, retry] = useState(0);
@@ -50,5 +51,5 @@ export default function PagedPdf({ item, personal, folderToken }: Props) {
         </Button>
       </div>
     );
-  return <Pdf key={attempt} remote={remote} item={personal ? item : undefined} />;
+  return <Pdf key={attempt} remote={remote} item={personal ? item : undefined} link={link} />;
 }

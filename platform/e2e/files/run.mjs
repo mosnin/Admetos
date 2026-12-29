@@ -261,6 +261,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/rooms.mjs");
   await run(process.execPath, "e2e/files/comment-links.mjs");
   await run(process.execPath, "e2e/files/annotations.mjs");
+  await run(process.execPath, "e2e/files/position-links.mjs");
   await run(process.execPath, "e2e/files/media-review.mjs");
   await run(process.execPath, "e2e/files/stream-recovery.mjs");
   await run(process.execPath, "e2e/files/caption-stamp.mjs");

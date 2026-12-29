@@ -91,6 +91,8 @@ See [the sharing guide](files-sharing.md) for named grants, meetings, guest code
 
 **Copy link** gives someone a way back to an item they can already access. Use **Share** to grant new access. People, agents and the current workspace can receive targeted permissions.
 
+In a preview you can also link to a precise place. Select **Link to this time** while listening or watching, **Link to this page** on a PDF, **Link to this slide** in a deck or **Link to this cell** on a worksheet. The link uses the current workspace, saved version and position. It excludes your search, the contents of the cell, any private sort or filter, and the storage address. A selected cell follows its original row. The recipient needs access to that version, including after a replacement. If your browser blocks copying, select the displayed address and copy it manually. These controls appear on eligible signed-in previews.
+
 For a folder, choose **Share → Link** and then choose the intended audience.
 
 - **View link** lets anyone holding it read the folder and its subfolders, including new content. Visitors can navigate, preview or download the current clean revision. The public page omits names of contributors, access grants, older versions, private paths above the folder and account information. A link can last up to 90 days.

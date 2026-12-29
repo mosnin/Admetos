@@ -17,6 +17,25 @@ import "./player.css";
 import { PlayCounts } from "./play-counts";
 import { useStream } from "./stream";
 import { useRendition } from "./rendition";
+import type { MatchLink } from "./section-toolbar";
+import { PositionLink } from "./position-link";
+
+function SkipIcon({ back = false }: { back?: boolean }) {
+  return (
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path
+        d="M11 2L15 5.2 11 8.4M14.5 5.2H11.5a8.3 8.3 0 1 0 8.3 8.3 8.2 8.2 0 0 0-.8-3.6"
+        transform={back ? "translate(24 0) scale(-1 1)" : undefined}
+        stroke="currentColor"
+        strokeWidth="1.65"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <text x="11.7" y="16.9" textAnchor="middle" fill="currentColor" fontSize="8.7" fontWeight="650">10</text>
+    </svg>
+  );
+}
 
 /** Sample at most eight frames on demand, through the regular checked range
  * endpoint. No thumbnails are uploaded, shared or persisted. */
@@ -149,6 +168,7 @@ function useCaptions(media: HTMLMediaElement | null, track: CaptionTrack | undef
 
 export default function Player({
   item,
+  link,
   src,
   video,
   personal,
@@ -157,6 +177,7 @@ export default function Player({
   refresh,
 }: {
   item: DriveItem;
+  link?: MatchLink | undefined;
   refresh?: () => void;
   src: string;
   video: boolean;
@@ -181,7 +202,7 @@ export default function Player({
   const cited = sourcePosition(params, personal ? version : undefined);
   const fromSearch = cited?.timeMs;
   const [language, select] = useState(fromSearch !== undefined ? (params.get("language") ?? "") : "");
-  const [show, transcript] = useState(fromSearch !== undefined && !cited?.area);
+  const [show, transcript] = useState(fromSearch !== undefined && !!cited?.language);
   const [lowData, reduce] = useState(false);
   const proxy = useRendition(video && personal ? item : undefined, "mobile", lowData);
   const selected = lowData && proxy.state === "ready" && proxy.source?.url ? proxy.source.url : src;
@@ -365,9 +386,10 @@ export default function Player({
           title="Back 10 seconds (J)"
           disabled={!stream.ready}
           aria-label="Back 10 seconds"
+          aria-keyshortcuts="J"
           onClick={() => seek(now - 10000)}
         >
-          −10 s
+          <SkipIcon back />
         </Button>
         <time className="tabular">
           {clockText}
@@ -379,9 +401,10 @@ export default function Player({
           title="Forward 10 seconds (L)"
           disabled={!stream.ready}
           aria-label="Forward 10 seconds"
+          aria-keyshortcuts="L"
           onClick={() => seek(now + 10000)}
         >
-          +10 s
+          <SkipIcon />
         </Button>
         <select
           aria-label="Playback speed"
@@ -430,6 +453,18 @@ export default function Player({
           <Button size="sm" variant={show ? "primary" : "secondary"} aria-pressed={show} onClick={() => transcript(!show)}>
             {captioned ? "Transcript" : "Captions"}
           </Button>
+        )}
+        {link && stream.ready && el && total > 0 && Number.isFinite(total) && total < 10000000 && (
+          <PositionLink
+            link={link}
+            kind="time"
+            target={() => {
+              // At the end, choose the last playable millisecond. A cue at
+              // exactly the duration would otherwise fall back to resume.
+              const timeMs = Math.max(0, Math.min(Math.round(el.currentTime * 1000), Math.floor(total * 1000) - 1));
+              return { at: { timeMs }, label: duration(timeMs / 1000) };
+            }}
+          />
         )}
         {review?.canComment && stream.ready && now <= 604800000 && (
           <Button

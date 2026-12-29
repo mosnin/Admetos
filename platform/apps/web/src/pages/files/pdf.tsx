@@ -4,6 +4,8 @@ import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { Button, Input } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
+import type { MatchLink } from "./section-toolbar";
+import { PositionLink } from "./position-link";
 import { RegionAction, RegionOverlay } from "./review";
 import { SymbolIcon } from "./symbol";
 import { PageText, useRecognizedPages } from "./recognized";
@@ -264,6 +266,7 @@ function FindPages({
  * Only a document's own internal destinations become navigation controls. */
 export default function Pdf({
   bytes,
+  link,
   remote,
   item,
   offline,
@@ -272,6 +275,7 @@ export default function Pdf({
   annotate,
 }: ({ bytes: ArrayBuffer; remote?: never } | { remote: PdfSource; bytes?: never }) & {
   item?: DriveItem;
+  link?: MatchLink | undefined;
   offline?: import("../../lib/offline-files").OfflineFiles;
   slides?: boolean;
   fill?: () => void;
@@ -648,6 +652,13 @@ export default function Pdf({
           <Button size="sm" onClick={() => showText(!plain)}>
             {plain ? "Page" : "Text"}
           </Button>
+          {link && (
+            <PositionLink
+              link={link}
+              kind={slides ? "slide" : "page"}
+              target={{ at: { location: { kind: slides ? "slide" : "page", number: page } }, label: (slides ? "Slide " : "Page ") + page }}
+            />
+          )}
           {drawing && annotate && !plain && (
             <Button size="sm" onClick={() => annotate(page, rotation)} title="Draw and highlight on a new PDF version or a private copy">
               <SymbolIcon name="edit" size={15} /> Annotate

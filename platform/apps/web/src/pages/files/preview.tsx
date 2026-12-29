@@ -20,6 +20,7 @@ import { PageText, useRecognizedPages } from "./recognized";
 import { Zoom } from "./zoom";
 import { useSearchParams } from "react-router";
 import { sourcePosition } from "./citation";
+import type { MatchLink } from "./section-toolbar";
 import { SourceRegion } from "./source-region";
 import { RegionAction, RegionOverlay, ReviewPaper } from "./review";
 import { FormatsButton, useUnsupported } from "./guide";
@@ -189,11 +190,13 @@ async function decodeDocument(
 export function DocumentView({
   doc,
   item,
+  link,
   onEdit,
   allowCopy = false,
 }: {
   allowCopy?: boolean;
   doc: OfficeDocument;
+  link?: MatchLink | undefined;
   item: Pick<DriveItem, "name" | "kind" | "mediaType">;
   onEdit?: Props["onEdit"];
 }) {
@@ -202,6 +205,7 @@ export function DocumentView({
   if (doc.kind === "workbook")
     return (
       <SheetGrid
+        link={link}
         allowCopy={allowCopy}
         sheets={doc.sheets}
         action={(sheet) =>
@@ -238,7 +242,7 @@ export function DocumentView({
         }
       />
     );
-  if (doc.nativeDeck) return <DeckReader deck={doc.nativeDeck} />;
+  if (doc.nativeDeck) return <DeckReader deck={doc.nativeDeck} link={link} />;
   const lines = () =>
     doc.blocks.flatMap((block) =>
       block.kind === "break"
@@ -367,9 +371,15 @@ interface Props {
   destination?: ArchiveDestination;
 }
 
+function positionLink({ item, workspace, personal, allowCopy, folderToken, local }: Props): MatchLink | undefined {
+  if (!workspace || !personal || allowCopy === false || folderToken || local || item.app !== "drive" || !item.versionId || item.trashedAt) return;
+  return { id: item.id, version: item.versionId, workspace };
+}
+
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
-function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false, photoFallback = personal }: Props) {
+function PreviewBody(props: Props) {
+  const { item, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false, photoFallback = personal } = props;
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
@@ -381,7 +391,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   const pdfPages = onlinePdf && size<=pdfViewLimit;
   const [query]=useSearchParams();
   const at=sourcePosition(query, item.versionId);
-  const matchLink = workspace && personal && allowCopy && !folderToken && !local && item.app==="drive" && item.versionId ? {id:item.id,version:item.versionId,workspace} : undefined;
+  const matchLink = positionLink(props);
   const paged = !!max && ["text","code","markdown","table"].includes(reader) && (size > max || (reader==="table" && !!at?.bytes));
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
@@ -459,7 +469,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     };
   }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged]);
   if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
-  if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal}/>;
+  if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal} link={matchLink}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {
     // A disconnected read must never switch to a remote revision.
     const src = local ? local.media : client.driveContentUrl(item.id, { folderToken, version: item.versionId });
@@ -469,6 +479,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     ) : (
       <Player
         item={item}
+        link={matchLink}
         refresh={refresh}
         allowCopy={allowCopy}
         personal={personal}
@@ -508,6 +519,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     return (
       <Pdf
         bytes={opened.bytes}
+        link={matchLink}
         offline={local?.manager}
         fill={ext === "pdf" ? onFill : undefined}
         annotate={!local && ext === "pdf" ? onMarkup : undefined}
@@ -524,7 +536,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         {guide}
       </div>
     );
-  if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} allowCopy={allowCopy} />;
+  if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} allowCopy={allowCopy} link={matchLink} />;
   if (opened.kind === "zip" || opened.kind === "message") {
     const browser = (
       <ArchiveView
@@ -565,6 +577,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         <>
           {opened.table.malformed && <p className="files-warning">Some quotes could not be parsed. This preview is read-only.</p>}
           <SheetGrid
+            link={matchLink}
             action={
               <>
                 {action}
@@ -663,7 +676,7 @@ function OfficePreview(props: Props) {
       {!pages || state === "failed" ? (
         <PreviewBody {...props} />
       ) : source?.bytes ? (
-        <Pdf bytes={source.bytes} item={item} slides={kind === "slides"} />
+        <Pdf bytes={source.bytes} item={item} slides={kind === "slides"} link={kind === "slides" ? positionLink(props) : undefined} />
       ) : (
         <p role="status" className="files-message">
           {state === "working" ? "Preparing page layout…" : "Opening file…"}

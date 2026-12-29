@@ -7,7 +7,8 @@ const owner = as("owner"),
   tag = randomUUID().slice(0, 7),
   name = "Coast " + tag + ".pptx";
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
-const page = await browser.newPage({ viewport: { width: 1460, height: 950 }, reducedMotion: "reduce", hasTouch: true });
+const context = await browser.newContext({ viewport: { width: 1460, height: 950 }, reducedMotion: "reduce", hasTouch: true });
+const page = await context.newPage();
 const errors = [];
 page.setDefaultTimeout(14000);
 page.on("pageerror", (e) => errors.push(e.message));
@@ -148,6 +149,21 @@ try {
   await click("Next slide");
   await click("Notes");
   await page.getByText("Discuss the new count station.").waitFor();
+  await page.context().grantPermissions(["clipboard-write", "clipboard-read"], { origin });
+  await click("Copy link to this slide");
+  await page.getByText("Copied · Slide 2", { exact: true }).waitFor();
+  const address = new URL(await page.evaluate(() => navigator.clipboard.readText()));
+  assert.equal(address.origin, origin);
+  assert.equal(address.pathname, "/files");
+  assert.deepEqual([...address.searchParams.keys()], ["workspace", "item", "version", "slide"]);
+  assert.equal(address.searchParams.get("slide"), "2");
+  const linked = await page.context().newPage();
+  await linked.goto(address.href);
+  await linked.locator(".deck-reader").getByText("2 / 3", { exact: true }).waitFor();
+  await linked.getByRole("button", { name: "Notes", exact: true }).click();
+  await linked.getByText("Discuss the new count station.").waitFor();
+  await linked.close();
+  await page.bringToFront();
   await btn("Comment on slide").waitFor();
   await click("Mark area");
   const box = await stage.locator(".files-marks[data-active=true]").boundingBox();

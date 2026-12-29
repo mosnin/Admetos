@@ -80,12 +80,31 @@ const snap = async (p, suffix) => {
     await p.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/marker-" + engine + "-" + suffix + ".png", animations: "disabled" });
 };
 try {
+  if (engine === "chromium") await a.context().grantPermissions(["clipboard-write", "clipboard-read"], { origin });
+  else await a.addInitScript(() => Object.defineProperty(navigator, "clipboard", { value: undefined }));
   await a.goto(origin + "/files?item=" + encodeURIComponent(video.urn));
   await wait(a, 0);
   await videoEl(a).evaluate((v) => {
     v.currentTime = 7.25;
   });
   await wait(a, 7.25);
+  await btn(a, "Copy link to this time").click();
+  let timeLink;
+  if (engine === "chromium") {
+    await a.getByText("Copied · 0:07", { exact: true }).waitFor();
+    timeLink = new URL(await a.evaluate(() => navigator.clipboard.readText()));
+  } else {
+    timeLink = new URL(await a.getByRole("textbox", { name: "Link to this time" }).inputValue());
+    await btn(a, "Done").click();
+  }
+  assert.equal(timeLink.origin, origin);
+  assert.equal(timeLink.pathname, "/files");
+  assert.deepEqual(Object.fromEntries(timeLink.searchParams), {
+    workspace: "org_studio",
+    item: video.urn,
+    version: video.versionId,
+    time: "7250",
+  });
   await btn(a, "Comment at 0:07").click();
   const input = a.locator(".disc > .disc-compose textarea");
   await input.fill("@Lena");
@@ -109,6 +128,12 @@ try {
   await btn(a, "Close preview").click();
   const newer = await upload(name, clip(3), { space: "private", replace: video.id, baseVersionId: video.versionId });
   assert.notEqual(video.versionId, newer.versionId);
+  const direct = await page("member", 360);
+  await direct.goto(timeLink.href);
+  await wait(direct, 7.25);
+  await direct.getByText("Viewing version 1").waitFor();
+  assert.equal(await direct.locator(".files-transcript").count(), 0);
+  await snap(direct, "link");
   await b.goto(origin + "/files?view=inbox");
   await b.getByRole("button", { name: /^Comments( |$)/ }).click();
   const card = b.locator(".files-comment-alerts ul>li").filter({ hasText: name }).first();
@@ -137,10 +162,13 @@ try {
   await b.getByRole("heading", { name: "Item unavailable" }).waitFor();
   assert.equal(await videoEl(b).count(), 0);
   assert.equal(await b.getByText(/Check the position/).count(), 0);
+  await direct.goto(timeLink.href);
+  await direct.getByRole("heading", { name: "Item unavailable" }).waitFor();
+  assert.equal(await videoEl(direct).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     engine,
-    "Clicking a timeline marker and a phone mention restored the original 14-second video at 7.25s after replacement by a 3-second clip. A revoked mention disclosed nothing.",
+    "A timeline marker, a direct link and a phone mention restored the original 14-second video at 7.25s after replacement by a 3-second clip. Revocation blocked both links.",
   );
 } catch (e) {
   console.error((await a.locator("body").innerText()).slice(-640), (await b.locator("body").innerText()).slice(-660), errors);

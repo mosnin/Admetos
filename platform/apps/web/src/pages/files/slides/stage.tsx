@@ -1,3 +1,5 @@
+import type { MatchLink } from "../section-toolbar";
+import { PositionLink } from "../position-link";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent, type CSSProperties } from "react";
@@ -308,7 +310,7 @@ export function printSlide(from: HTMLElement, into: HTMLElement) {
   flushSync(() => root.render(<Stage slide={slide} />));
   return () => root.unmount();
 }
-export default function DeckReader({ deck }: { deck: Deck }) {
+export default function DeckReader({ deck, link }: { deck: Deck; link?: MatchLink | undefined }) {
   const [index, go] = useState(0),
     [show, present] = useState(false),
     [notes, read] = useState(false),
@@ -371,6 +373,13 @@ export default function DeckReader({ deck }: { deck: Deck }) {
         <Button size="sm" onClick={() => present(true)}>
           Present
         </Button>
+        {link && (
+          <PositionLink
+            link={link}
+            kind="slide"
+            target={{ at: { location: { kind: "slide", number: index + 1 } }, label: "Slide " + (index + 1) }}
+          />
+        )}
         {review?.canComment && (
           <Button size="sm" onClick={() => review.comment({ page: index + 1, surface: "slide" })}>
             Comment on slide

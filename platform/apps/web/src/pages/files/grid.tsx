@@ -1,5 +1,7 @@
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../../components/ui";
+import type { MatchLink } from "./section-toolbar";
+import { PositionLink } from "./position-link";
 import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
 import { viewRows, type SheetView, type Point } from "./sheet-view";
 import { emptyHistory, record, travel, noRoom, validateInput } from "./sheet-edit";
@@ -18,12 +20,14 @@ const bound = (n: number, count: number) => Math.max(0, Math.min(n, count - 1));
 /** Worksheet preview or CSV editor. DOM size stays bounded even on wide exports. */
 export function SheetGrid({
   sheets,
+  link,
   allowCopy = false,
   onChange,
   action,
 }: {
   action?: React.ReactNode | ((sheet: Worksheet) => React.ReactNode);
   sheets: Worksheet[];
+  link?: MatchLink | undefined;
   allowCopy?: boolean;
   onChange?: (rows: string[][]) => void;
 }) {
@@ -350,6 +354,16 @@ export function SheetGrid({
               </option>
             ))}
           </select>
+        )}
+        {link && !onChange && !!rows.length && (
+          <PositionLink
+            link={link}
+            kind="cell"
+            target={{
+              at: { location: { kind: "worksheet", number: tab + 1, name: "", cell: { row: activeRow, column: col } } },
+              label: columnLabel(col) + (activeRow + 1),
+            }}
+          />
         )}
         {review?.canComment && !onChange && !!rows.length && (
           <Button size="sm" onClick={() => review.comment({ cell: { tab, row: activeRow, column: col } })}>
