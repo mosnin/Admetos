@@ -45,10 +45,17 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     html: legend(
       "Web pages",
-      "HTML, HTM, SVG",
+      "HTML, HTM",
       "Paged text above 4 MiB. Optional static HTML up to 1 million characters",
       text,
       "Source without execution",
+    ),
+    vector: legend(
+      "Vector drawings",
+      "SVG",
+      "Source and optional static drawing up to 1,048,576 characters · Paged text above 4 MiB",
+      "Name and description · Find in source",
+      "Edit source. The drawing shows supported shapes, gradients and text. Effects, scripts, animation and linked images stay off.",
     ),
     table: legend(
       "Delimited text",
@@ -192,7 +199,8 @@ export function family(file: Input): FamilyKey {
   if (reader === "zip" && streamType(file.name)) return "tar";
   if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
   if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
-  if (reader === "code" && /^(html?|svg)$/.test(ext)) return "html";
+  if (reader === "code" && ext === "svg") return "vector";
+  if (reader === "code" && /^html?$/.test(ext)) return "html";
   return reader;
 }
 type Candidate = { name: string; type: string; size: number };

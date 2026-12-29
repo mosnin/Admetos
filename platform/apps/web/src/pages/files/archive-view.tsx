@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { downloadLocal, needsInlineMedia } from "./local-media";
 import { useClient } from "../../lib/data";
 import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./unpack";
 import { Button, Modal } from "../../components/ui";
@@ -16,15 +17,6 @@ import "./archive-view.css";
 type Level = { archive: Archive; name: string; back: Place; restore: string; selection: ReadonlySet<string> };
 type Member = { entry: EntryRow; bytes: ArrayBuffer };
 type Action = "preview" | "download" | "save";
-const download = (file: File) => {
-  const a = document.createElement("a");
-  const url = URL.createObjectURL(file);
-  a.href = url;
-  a.download = file.name;
-  a.rel = "noopener";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60000);
-};
 export function ArchiveView({
   archive: root,
   offline,
@@ -189,9 +181,12 @@ export function ArchiveView({
         open({ entry: row, bytes });
         return;
       }
-      const file = new File([bytes], row.name, { type: "application/octet-stream" });
-      if (action === "save") save?.(file);
-      else download(file);
+      if (action === "save") save?.(new File([bytes], row.name, { type: "application/octet-stream" }));
+      else {
+        const inline = await needsInlineMedia(!!offline);
+        signal.throwIfAborted();
+        downloadLocal(bytes, row.name, inline);
+      }
     } catch (error) {
       if (!signal.aborted && accessLost(error)) expired();
       else if (!signal.aborted)
@@ -368,7 +363,12 @@ export function ArchiveView({
             onChange={(e) => go({ query: e.target.value })}
           />
         </label>
-        <select aria-label={label === "Attachments" ? "Sort attachments" : "Sort archive"} value={sort} disabled={busy} onChange={(e) => go({ sort: e.target.value as Sort })}>
+        <select
+          aria-label={label === "Attachments" ? "Sort attachments" : "Sort archive"}
+          value={sort}
+          disabled={busy}
+          onChange={(e) => go({ sort: e.target.value as Sort })}
+        >
           <option value="name">Name A–Z</option>
           <option value="reverse">Name Z–A</option>
           <option value="largest">Largest first</option>
@@ -399,7 +399,9 @@ export function ArchiveView({
       <div className="files-zip-info">
         <span role="status">
           {busy
-            ? label === "Attachments" ? "Reading attachment…" : "Reading archive…"
+            ? label === "Attachments"
+              ? "Reading attachment…"
+              : "Reading archive…"
             : directory.length.toLocaleString() +
               (query.trim()
                 ? directory.length === 1
@@ -494,7 +496,11 @@ export function ArchiveView({
         </ul>
         {!directory.length && (
           <p className="files-message">
-            {label === "Attachments" ? "No matching attachments." : query.trim() ? "No matching files or folders in this " + label + "." : "This archive folder is empty."}
+            {label === "Attachments"
+              ? "No matching attachments."
+              : query.trim()
+                ? "No matching files or folders in this " + label + "."
+                : "This archive folder is empty."}
           </p>
         )}
       </div>

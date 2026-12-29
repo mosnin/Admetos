@@ -9,10 +9,19 @@ import { FilesWindow } from "./window";
 import { OfflineEditor } from "./offline-edit";
 import { displayBytes, format, extension, protectedOffice, offlineMedia } from "./formats";
 import { Preview } from "./preview";
+import { FileReview } from "../../lib/file-review";
+import { downloadLocal, localMedia, needsInlineMedia, releaseLocal } from "./local-media";
 import { incrementalCost, dollars } from "./pricing";
 
-type Props = { manager: OfflineFiles; state: OfflineState; row: OfflineItem; close: () => void; refresh: () => void };
-type Source = { data: ArrayBuffer; url: string; text?: string; media?: string };
+type Props = {
+  manager: OfflineFiles;
+  state: OfflineState;
+  row: OfflineItem;
+  step: (id: string) => void;
+  close: () => void;
+  refresh: () => void;
+};
+type Source = { data: ArrayBuffer; inline: boolean; text?: string; media?: string };
 function textOf(data: ArrayBuffer) {
   try {
     const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(data);
@@ -21,7 +30,7 @@ function textOf(data: ArrayBuffer) {
     return;
   }
 }
-export default function OfflineWindow({ manager, state, row, close, refresh }: Props) {
+export default function OfflineWindow({ manager, state, row, step, close, refresh }: Props) {
   const personal = !!useShell().viewer?.workspace.personal;
   const client = useClient(),
     { item } = row;
@@ -34,6 +43,43 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
   const [busy, set] = useState(false);
   const [confirm, approve] = useState<{ copy: boolean; budget: number; quota: number; monthly: number }>();
   const [original, compare] = useState(false);
+  const index = state.entries.findIndex((s) => s.item.id === item.id);
+  const previous = state.entries[index - 1]?.item,
+    next = state.entries[index + 1]?.item;
+  const canStep =
+    !state.locked &&
+    !busy &&
+    revision === undefined &&
+    edit === undefined &&
+    !discard &&
+    !confirm &&
+    index >= 0 &&
+    state.entries.length > 1;
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!canStep || reader !== "image") return;
+    const navigate = (e: KeyboardEvent) => {
+      if (
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.altKey ||
+        e.shiftKey ||
+        e.repeat ||
+        !(e.target instanceof Element) ||
+        e.target.closest("dialog") !== head.current?.closest("dialog") ||
+        e.target.closest("textarea, input, select, [contenteditable=true]")
+      )
+        return;
+      const target = e.key === "ArrowLeft" ? previous : e.key === "ArrowRight" ? next : undefined;
+      if (target) {
+        e.preventDefault();
+        step(target.id);
+      }
+    };
+    document.addEventListener("keydown", navigate);
+    return () => document.removeEventListener("keydown", navigate);
+  }, [canStep, reader, previous, next, step]);
   const changed = edit !== undefined && edit !== source?.text;
   const input = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -41,17 +87,17 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
       stored: Source | undefined;
     ready(undefined);
     if (state.locked || revision !== undefined) return;
-    void manager
-      .open(item.id, original)
-      .then((data) => {
-        if (!live) return;
+    void Promise.all([manager.open(item.id, original), needsInlineMedia(true)])
+      .then(([data, inline]) => {
+        if (!live) {
+          new Uint8Array(data).fill(0);
+          return;
+        }
         const text =
           data.byteLength <= offlineLimits.edit && ["text", "markdown", "code", "table"].includes(reader) ? textOf(data) : undefined;
-        const blob = new Blob([data], { type: "application/octet-stream" });
-        const url = URL.createObjectURL(blob);
         const mime = offlineMedia(item.mediaType);
-        const media = mime ? URL.createObjectURL(new Blob([data], { type: mime })) : undefined;
-        stored = { data, url, text, media };
+        const media = mime ? localMedia(data, mime, inline) : undefined;
+        stored = { data, inline, text, media };
         ready(stored);
       })
       .catch(() => {
@@ -60,8 +106,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
     return () => {
       live = false;
       if (stored) {
-        URL.revokeObjectURL(stored.url);
-        if (stored.media) URL.revokeObjectURL(stored.media);
+        releaseLocal(stored.media);
         new Uint8Array(stored.data).fill(0);
       }
     };
@@ -169,7 +214,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
         <button type="button" disabled={busy} className="files-glyph" aria-label="Close offline preview" onClick={exit}>
           ×
         </button>
-        <h2>{item.name}</h2>
+        <h2 ref={head}>{item.name}</h2>
         <div className="files-head-actions">
           {source && !state.locked && (
             <>
@@ -189,9 +234,9 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
                       Edit offline
                     </Button>
                   )}
-                  <a className="files-link" href={source.url} download={item.name}>
+                  <button type="button" className="files-link" onClick={() => downloadLocal(source.data, item.name, source.inline)}>
                     Download
-                  </a>
+                  </button>
                 </>
               )}
             </>
@@ -259,22 +304,43 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
               />
             ) : !source ? (
               <p className="files-message">Opening offline copy…</p>
-            ) : reader === "image" && source.media ? (
-              <img alt={item.name} src={source.media} />
-            ) : reader === "audio" && source.media ? (
-              <audio controls aria-label={item.name} src={source.media} />
-            ) : reader === "video" && source.media ? (
-              <video controls playsInline aria-label={item.name} src={source.media} />
-            ) : ["zip", "pdf", "office", "table", "message", "iwork", "epub", "code", "markdown", "text"].includes(reader) ? (
-              <Preview
-                item={{ ...item, sizeBytes: source.data.byteLength }}
-                local={{ data: source.data, manager }}
-                {...(fields ? { onFill: () => enter(row.revision) } : {})}
-              />
+            ) : reader !== "download" ? (
+              <FileReview.Provider value={null}>
+                <Preview
+                  item={{ ...item, sizeBytes: source.data.byteLength }}
+                  local={{ data: source.data, media: source.media, manager }}
+                  {...(fields ? { onFill: () => enter(row.revision) } : {})}
+                />
+              </FileReview.Provider>
             ) : (
               <p className="files-message">Download the saved bytes to open this format on your device.</p>
             )}
           </div>
+          {canStep && (
+            <nav className="files-gallery" aria-label="Offline files">
+              <button
+                type="button"
+                aria-label="Previous offline file"
+                title={previous?.name}
+                disabled={!previous}
+                onClick={() => previous && step(previous.id)}
+              >
+                ‹
+              </button>
+              <span role="status" className="tabular">
+                {index + 1} of {state.entries.length}
+              </span>
+              <button
+                type="button"
+                aria-label="Next offline file"
+                title={next?.name}
+                disabled={!next}
+                onClick={() => next && step(next.id)}
+              >
+                ›
+              </button>
+            </nav>
+          )}
         </>
       )}
       {discard && !state.locked && (

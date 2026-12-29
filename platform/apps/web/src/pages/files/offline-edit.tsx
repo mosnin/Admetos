@@ -24,7 +24,8 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
     signal.throwIfAborted();
     await start(manager);
   };
-  if (reader === "pdf") {
+  if (reader === "audio" || reader === "video") await import("./player");
+  else if (reader === "pdf") {
     await warm(import("./pdf").then((m) => m.warmPdf));
     if (writable) await fields();
   } else if (reader === "office") {
@@ -51,7 +52,7 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
   else if (reader === "code" || reader === "markdown") {
     const [text] = await Promise.all([import("./text-reader"), import("./text"), import("./paged-text")]);
     signal.throwIfAborted();
-    await Promise.all([text.warmText(manager), ...(["html", "htm"].includes(ext) ? [text.warmHtml(manager)] : [])]);
+    await Promise.all([text.warmText(manager), ...(["html", "htm", "svg"].includes(ext) ? [text.warmHtml(manager)] : [])]);
   } else if (reader === "zip" || reader === "message") {
     // No contents have been read yet. An attachment can itself be an
     // archive, so prepare all bounded member viewers, including workers.

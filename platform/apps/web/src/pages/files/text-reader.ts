@@ -2,6 +2,7 @@ import type { Token } from "marked";
 import type { Fragment, TextRequest } from "./text.worker";
 import formatter from "./text.worker.ts?worker&url";
 import html from "./static-page.worker.ts?worker&url";
+import type { Diagram } from "./static-vector";
 import { localReader } from "./local-reader";
 
 // The same deadline and network policy apply to cold and preloaded readers.
@@ -13,7 +14,7 @@ export const { warm: warmText, read: readTextTokens } = localReader<{ tokens: To
   undefined,
   3000,
 );
-export const { warm: warmHtml, read: readHtml } = localReader<{ body: string }, { html: string }>(
+export const { warm: warmHtml, read: readHtml } = localReader<{ body: string; diagram?: Diagram }, { html: string } | { svg: string }>(
   html,
   "Files static page",
   "Static preview unavailable.",

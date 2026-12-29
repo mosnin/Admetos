@@ -95,6 +95,10 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 The member sharing check in `e2e/files/share-people.mjs` uses three local accounts. It covers keyboard selection, address lists, different roles, review expiry, changes during review, a 320-pixel layout, separate inboxes, revocation and accessibility. `apps/drive/test/share-people.test.ts` also interrupts the transaction between recipients and changes permissions, membership or the item before its final write. A rejected group update must leave no new grants, messages, audit events or outgoing events.
 
+`e2e/files/vector.mjs` compares RGB pixels in a static SVG preview, checks local shape references, source recovery, the 320-pixel zoom controls and blocked external requests, then compares the untouched original attachment. The offline members test also opens drawings directly and from inside a ZIP after the connection is turned off.
+
+`e2e/files/offline-media.mjs` disconnects the tab and tests a generated PNG, an Apple document thumbnail, three seconds of silence and a two-color silent video. It verifies the decoded frame after a seek, controls for rotation, zoom, speed and scene selection, navigation and downloads inside and outside an archive. The browser may use an in-memory data URL for media if it cannot read a local Blob. The web policy allows this for media while keeping the existing connection and script restrictions.
+
 ## Focused and regression tests
 
 ```sh

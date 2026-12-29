@@ -197,8 +197,10 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/depth.mjs");
   await run(process.execPath, "e2e/files/trash.mjs");
   await run(process.execPath, "e2e/files/format-guide.mjs");
+  await run(process.execPath, "e2e/files/vector.mjs");
   await run(process.execPath, "e2e/files/offline.mjs");
   await run(process.execPath, "e2e/files/offline-members.mjs");
+  await run(process.execPath, "e2e/files/offline-media.mjs");
   await run(process.execPath, "e2e/files/offline-batch.mjs");
   await run(process.execPath, "e2e/files/offline-office.mjs");
   await run(process.execPath, "e2e/files/capture.mjs");

@@ -3,6 +3,7 @@ import { FileMatchLocation, FileReview } from "../../lib/file-review";
 import type { OfflineFiles } from "../../lib/offline-files";
 import type { SavedPreview } from "./iwork";
 import { Zoom } from "./zoom";
+import { localMedia, needsInlineMedia, releaseLocal } from "./local-media";
 import "./iwork.css";
 
 const Pdf = lazy(() => import("./pdf"));
@@ -24,10 +25,24 @@ export default function IworkView({
   const [failed, fail] = useState(false);
   useEffect(() => {
     if (pdf) return;
-    const url = URL.createObjectURL(new Blob([preview.bytes], { type: preview.type }));
-    setSource(url);
-    return () => URL.revokeObjectURL(url);
-  }, [preview, pdf]);
+    let live = true,
+      url: string | undefined;
+    setSource("");
+    fail(false);
+    void needsInlineMedia(!!offline)
+      .then((inline) => {
+        if (!live) return;
+        url = localMedia(preview.bytes, preview.type, inline);
+        setSource(url);
+      })
+      .catch(() => {
+        if (live) fail(true);
+      });
+    return () => {
+      live = false;
+      releaseLocal(url);
+    };
+  }, [preview, pdf, offline]);
   return (
     <div className="files-reader files-iwork">
       <div className="files-reader-tools">

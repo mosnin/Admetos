@@ -14,7 +14,9 @@ A saved copy works for up to eight hours. Earlier grant and device approval expi
 
 ## Work without a connection
 
-Choose **Open offline files** and open a prepared copy. Images, audio and video use the browser’s local decoders. Supported documents, spreadsheets, slides, PDFs, tables, ebooks, saved emails and archives use local readers. Choose **Find** to search a text file. Inspect code and Markdown or choose **Preview HTML** for a static view of a web page. Scripts and remote content stay disabled.
+Choose **Open offline files** and open a prepared copy. Images, audio and video use the browser’s local decoders. Supported documents, spreadsheets, slides, PDFs, tables, ebooks, saved emails and archives use local readers. Choose **Find** to search a text file. Inspect code and Markdown, choose **Preview HTML** for a static view of a web page or choose **Preview SVG** to inspect a drawing. Scripts and remote content stay disabled.
+
+Use the arrows below the preview to browse other items saved in this tab. You can also use the left and right arrow keys when viewing a saved photo. Zoom in or rotate the picture without changing the file. For a saved recording, use playback speed, skip ten seconds or choose a **Scenes** thumbnail to seek. Playback uses the local codec and the original bytes. Online captions, discussion markers and saved playback positions require a connection.
 
 Open a saved archive or an email attachment to read supported files inside it. The tab prepares those viewers while connected. You can download a member to your device. To extract files into private cloud storage, reconnect and open the original in Files. Other formats can be downloaded when their access policy permits it. A separate download leaves Admetos and follows the device’s storage policy.
 

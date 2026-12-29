@@ -88,11 +88,12 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 
 | Content | What opens inside Files | Main reader limit |
 | --- | --- | --- |
-| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source. | Browser decoding, plus an optional HEIC, AVIF, TIFF and PSD preview up to 24 MiB. |
+| Images | Zoom, rotate, browse neighboring files, cite a region or leave an area comment. SVG opens as source with an optional static drawing. | Browser decoding, plus an optional HEIC, AVIF, TIFF and PSD preview up to 24 MiB. |
 | Video and audio | Authenticated range playback, seek, speed, captions, transcript search, timed comments and private resume. Optional smaller video rendition. | Browser codecs. Data saver accepts up to 128 MiB and four minutes. |
 | PDF | Pages, outline, thumbnails, find, rotation, supported form fields, ink and highlights. Save a version or a copy when permitted. | Preview up to 256 MiB online with versioned reads. Fill and annotate up to 48 MiB. |
 | Text, Markdown, HTML and code | Language highlighting, formatted Markdown, a separate static HTML view, comments at a selection and revision-aware edits. | Editor up to 4 MiB. Larger UTF-8 files open in read-only sections. |
 | CSV and TSV | Grid, search, editing, paste, row and column operations, sorting and personal analysis. | 8 MiB, 10,000 rows, 256 columns and 150,000 cells for the grid. Larger text files open in sections. |
+| SVG | Switch between source and drawing, zoom and change the background. | Drawing up to 1,048,576 characters. Some effects, fonts or complex details may be omitted. |
 | EPUB | Text view with chapter navigation, Find and private resume. | 24 MiB file, up to 500 sections, 2 MiB per chapter, 12 MiB expanded text and metadata. |
 | Pages, Numbers and Keynote | Saved Quick Look PDF or one preview image, when included. | PDF up to 16 MiB or JPEG or PNG up to 8 MiB and 32 megapixels. |
 | Saved email | Inspect senders, recipients and the message text. Find a word, browse attachments and save selected copies privately. | EML up to 16 MiB with up to 100 attachments. Text preview up to 1,048,576 characters. |
@@ -101,6 +102,13 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
 | ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 | TAR and gzip | Browse, search and extract regular files and folders. Inspect a ZIP inside a TAR or a TAR inside a ZIP. | TAR up to 64 MiB. TGZ, TAR.GZ or GZ up to 32 MiB compressed and 64 MiB expanded. |
+| 7Z, RAR, XZ and bzip2 | Browse, search and extract supported entries. Split volumes and protected archives may require another app. | 24 MiB compressed, 64 MiB expanded, 10,000 entries. |
+
+### Inspect a vector drawing
+
+Open an SVG and choose **Preview SVG**. Select **Fit to window** or zoom from 50% to 400%. A dark or checkerboard background can reveal pale shapes and transparent areas. **Back to source** returns to the exact text, where you can use Find, comment on a selection or edit the file if permitted.
+
+Files builds a static drawing on this device. It supports basic shapes, paths, text, simple styles, gradients and local shape references. It leaves out linked images, animations, scripts, filters, embedded web content and unsupported styling. If the preview differs from the original, open the original in your design software. The original download and stored versions stay intact.
 
 ### Read an EPUB
 

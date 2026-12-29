@@ -1,6 +1,7 @@
 import { SectionFind, useTextFind, type MatchLink } from "./section-toolbar";
 import { sourceOffsets } from "./text-section";
 import StaticFrame from "./static-frame";
+import VectorImage from "./vector-image";
 import { sourcePosition } from "./citation";
 import { useSearchParams } from "react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -170,8 +171,11 @@ export function TextView({
   const [source, setSource] = useState(!!(cited || passage));
   const [showCitation, show] = useState(!!cited);
   const mark = useRef<HTMLElement>(null);
-  const [htmlOpen, showFrame] = useState(false);
-  const frame = htmlOpen && !find.finding;
+  const [previewOpen, showFrame] = useState(false);
+  const small = code && text.length <= 1024 ** 2 && text.length > 0;
+  const html = small && (ext === "html" || ext === "htm");
+  const svg = small && ext === "svg";
+  const frame = (html || svg) && previewOpen && !find.finding;
   useEffect(() => {
     if (target?.source || target?.paragraph) find.dismiss();
     if (target?.source) {
@@ -183,7 +187,6 @@ export function TextView({
       show(false);
     }
   }, [target]);
-  const html = code && (ext === "html" || ext === "htm") && text.length <= 1024 ** 2 && text.length > 0;
   const [wrap, setWrap] = useState(!code);
   const [copy, setCopy] = useState("Copy text");
   const [parsed, setParsed] = useState<{ input: string; tokens: Token[] | Piece[] } | null>(null);
@@ -291,9 +294,9 @@ export function TextView({
               {source ? "Preview" : "Source"}
             </Button>
           )}
-          {html && (
+          {(html || svg) && (
             <Button size="sm" aria-pressed={frame} onClick={() => showFrame(!frame)}>
-              {frame ? "Back to source" : "Preview HTML"}
+              {frame ? "Back to source" : svg ? "Preview SVG" : "Preview HTML"}
             </Button>
           )}
           {html && frame && <span>Static view · scripts, links, forms and remote content disabled</span>}
@@ -335,6 +338,8 @@ export function TextView({
       <div className="files-reader-body">
         {html && frame ? (
           <StaticFrame html={text} offline={offline} />
+        ) : svg && frame ? (
+          <VectorImage svg={text} offline={offline} />
         ) : !text ? (
           <p className="files-message">Empty file</p>
         ) : rendered && pending ? (

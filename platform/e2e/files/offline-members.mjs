@@ -15,15 +15,20 @@ const examples = await documents();
 const field = "Visit.html";
 const html =
   '<article><h2>Boarding pass</h2><p>Meet at the dock.</p><iframe src="https://absent.example/frame"></iframe><script>document.title="Wrong"</script><img src="https://absent.example/a.png"></article>';
+const map = "Harbor.svg";
+const drawing =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 220"><title>Harbor marker</title><rect width="300" height="220" fill="#228999"/><path fill="gold" d="M100 100h120L100 30z"/><image href="https://absent.example/banner.png"/></svg>';
 const packet = await zip({
   ...examples,
   [field]: html,
+  [map]: drawing,
   "Trip.eml":
     "From: team@example.test\r\nSubject: Arriving soon\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nLook for the boat at nine.",
 });
 const write = (name, value) => upload(name, Buffer.from(value), { folder: folder.id, space: "private" });
 const bundle = await write("Travel.zip", packet);
 await write(field, html);
+await write(map, drawing);
 await write("Times.txt", "The ferry leaves the quay at eleven.");
 await write("Search.ts", examples["Search.ts"]);
 await write("Guide.md", examples["Guide.md"]);
@@ -88,6 +93,20 @@ const verify = async (name, area) => {
   if (name === "Guide.md") return area.getByRole("heading", { name: "Fieldwork" }).waitFor();
   if (name === "Search.ts") return area.locator('[data-token="keyword"]').filter({ hasText: "export" }).first().waitFor();
   if (name === field) return htmlView(area);
+  if (name === map) {
+    await click("Preview SVG", area);
+    const drawing = area.getByRole("img", { name: "Harbor marker" });
+    await drawing.waitFor();
+    assert.equal(
+      await drawing.evaluate(async (img) => {
+        await img.decode();
+        return img.naturalWidth;
+      }),
+      300,
+    );
+    await click("Back to source", area);
+    return;
+  }
   if (name === "Project.pdf") return area.locator('canvas[aria-label="Page 1"]').first().waitFor();
   if (name === "Forecast.xlsx") return area.locator(".files-sheet").getByText("Team", { exact: true }).first().waitFor();
   const text = {
@@ -108,6 +127,7 @@ try {
     "Guide.md",
     "Search.ts",
     field,
+    map,
     "Project.pdf",
     "Forecast.xlsx",
     "Brief.docx",
@@ -127,7 +147,7 @@ try {
   await verify("Guide.md", member);
   await click("Close offline preview");
   await page.context().close();
-  const names = [field, "Guide.md", "Search.ts", "Times.txt"];
+  const names = [map, field, "Guide.md", "Search.ts", "Times.txt"];
   await saved(...names);
   for (const name of names) {
     await preview(name);
@@ -139,7 +159,7 @@ try {
   assert.deepEqual(fetches, []);
   console.log(
     engine,
-    "offline ZIP with 9 preview types, nested ZIP and cold standalone HTML, Markdown, plain text Find and code passed with no content or reader fetches.",
+    "offline ZIP with 10 preview types, nested ZIP and cold standalone SVG, HTML, Markdown, plain text Find and code passed with no content or reader fetches.",
   );
 } catch (error) {
   console.error(label, failures, unexpected, fetches, (await page?.locator("body").innerText())?.slice(-550));

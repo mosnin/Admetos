@@ -12,6 +12,7 @@ import type { Draft } from "./draft";
 import { designType, displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
+import { localMedia, needsInlineMedia, releaseLocal } from "./local-media";
 import { StoredPhoto } from "./stored-photo";
 import { ExportPreview } from "./export-preview";
 import { useRendition } from "./rendition";
@@ -352,7 +353,7 @@ export function DocumentView({
 
 interface Props {
   item: DriveItem;
-  local?: { data: ArrayBuffer; manager: import("../../lib/offline-files").OfflineFiles };
+  local?: { data: ArrayBuffer; media?: string; manager: import("../../lib/offline-files").OfflineFiles };
   folderToken?: string;
   workspace?: string | undefined;
   personal?: boolean;
@@ -460,7 +461,9 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
   if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
   if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {
-    const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
+    // A disconnected read must never switch to a remote revision.
+    const src = local ? local.media : client.driveContentUrl(item.id, { folderToken, version: item.versionId });
+    if (!src) return <p className="files-message">Download the saved copy to open it on your device.</p>;
     return reader === "image" ? (
       <Picture convert={!local && !folderToken && photoFallback} canReadText={personal && !local && allowCopy} personal={personal} src={src} name={item.name} item={item} />
     ) : (
@@ -742,9 +745,18 @@ function ArchiveContent({
         fail();
         return;
       }
-      const url = URL.createObjectURL(new Blob([bytes], { type: media[ext] }));
-      show({ kind: "media", url });
-      return () => URL.revokeObjectURL(url);
+      let url: string | undefined;
+      void needsInlineMedia(!!offline).then((inline) => {
+        if (signal.aborted) return;
+        url = localMedia(bytes, media[ext]!, inline);
+        show({ kind: "media", url });
+      }).catch(() => {
+        if (!signal.aborted) fail();
+      });
+      return () => {
+        controller.abort();
+        releaseLocal(url);
+      };
     }
     const max = limits[reader];
     if (!max || bytes.byteLength > max || reader === "zip") {
@@ -760,7 +772,7 @@ function ArchiveContent({
       },
     );
     return () => controller.abort();
-  }, [reader, ext, bytes]);
+  }, [reader, ext, bytes, offline]);
   if (!opened) return loading;
   if (opened.kind === "media") {
     const attrs = { src: opened.url, onError: fail, "aria-label": name };

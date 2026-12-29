@@ -33,8 +33,10 @@ function Scenes({ src, total, seek }: { src: string; total: number; seek: (ms: n
     let n = 0,
       live = true;
     let timer: number;
+    let repaint: number | undefined;
     function end() {
       clearTimeout(timer);
+      if (repaint !== undefined) cancelAnimationFrame(repaint);
       if (!live) return;
       live = false;
       video.removeAttribute("src");
@@ -57,22 +59,44 @@ function Scenes({ src, total, seek }: { src: string; total: number; seek: (ms: n
       video.currentTime = Math.min(total - 0.001, ((n + 0.2) * total) / count);
     }
     video.onloadedmetadata = frame;
-    video.onseeked = () => {
+    const paint = () => {
       if (!live) return;
+      // A seek event can precede the first drawable frame, especially
+      // when the decoder reconfigures. The existing deadline still applies.
+      if (video.seeking || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+        repaint = requestAnimationFrame(paint);
+        return;
+      }
       const canvas = strip.current?.querySelectorAll("canvas")[n];
       const ctx = canvas?.getContext("2d");
-      if (!canvas || !ctx || !video.videoWidth || !video.videoHeight) return problem();
+      if (!canvas || !ctx) return problem();
       const scale = Math.min(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
       const w = video.videoWidth * scale,
         h = video.videoHeight * scale;
       try {
-        ctx.drawImage(video, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        // WebKit can draw a transparent canvas from a paused video even
+        // after decoding has completed. Use the actual decoded frame
+        // when available, then release it before seeking to the next one.
+        const draw = (source: CanvasImageSource) => ctx.drawImage(source, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+        let snapshot: VideoFrame | undefined;
+        try {
+          snapshot = new VideoFrame(video);
+          draw(snapshot);
+        } catch {
+          draw(video);
+        } finally {
+          snapshot?.close();
+        }
         n++;
         loaded(n);
         frame();
       } catch {
         problem();
       }
+    };
+    video.onseeked = () => {
+      if (repaint !== undefined) cancelAnimationFrame(repaint);
+      paint();
     };
     video.onerror = problem;
     wait();

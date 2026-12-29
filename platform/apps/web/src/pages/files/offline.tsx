@@ -148,6 +148,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
               manager={manager}
               state={status}
               row={selected}
+              step={read}
               close={() => read(undefined)}
               refresh={refresh}
             />

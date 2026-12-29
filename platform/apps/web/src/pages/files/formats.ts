@@ -47,7 +47,7 @@ const code = new Set(
 );
 
 /** Names guide local parsing only. The server decides which bytes may ever
- * render inline. For example an SVG is source text, never an injected DOM. */
+ * render inline. SVG source only renders as a rebuilt static drawing. */
 export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Format {
   const ext = extension(file.name);
   const mime = file.mediaType?.split(";")[0]?.toLowerCase() ?? "";
