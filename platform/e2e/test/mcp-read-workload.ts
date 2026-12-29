@@ -40,7 +40,7 @@ export function waveList(actor: "fixed" | "agent") {
 }
 
 /** Shared disposable workspaces and identical grants for local comparisons. */
-export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans") {
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans" | "bursts") {
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));

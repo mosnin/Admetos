@@ -607,3 +607,88 @@ it("binds both cold windows to one current authority read and refuses a changed 
     expect(calls(w)).toHaveLength(0);
   } finally { w.sqlite.close(); }
 }, 30_000);
+
+// Keep authorization independent even while the first issuer reply is
+// withheld. A later inspector can see a debit the earlier one did not.
+it.each([3, 4])("authorizes overlapping version %i checks independently when the first snapshot is delayed", async version => {
+  const w = await world(false, true);
+  let start!: () => void, release!: () => void;
+  const pending = new Promise<void>(resolve => { start = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  try {
+    const token = await issue(w, "agent", 7, planList, JSON.stringify(planInput));
+    const selected = version === 3 ? names : planNames;
+    const observations: { nonce: string; combined: boolean }[] = [];
+    const api = client(w, async (input, init) => {
+      const form = new URLSearchParams(String(init?.body));
+      const combined = form.get("requested_token_type") === MCP_READ_RESOLUTION_TYPE;
+      if (!combined && !String(input).endsWith("/mcp/apps")) return w.accountsFetch(input, init);
+      const { nonce } = JSON.parse(combined ? form.get("admetos_mcp")! : String(init!.body));
+      const first = !observations.length;
+      observations.push({ nonce, combined });
+      const response = await w.accountsFetch(input, init);
+      if (first) { start(); await resume; }
+      return response;
+    });
+    const check = () => version === 3 ? api.checkReadBudget({ ...auth(token), names: selected })
+      : api.checkTicketPlan({ ...auth(token), names: selected });
+    const first = check();
+    try {
+      await Promise.race([pending, first.then(() => { throw Error("Missing issuer hold"); })]);
+      // A second process checks and spends one ticket. The same API and
+      // connection as the first caller must see the new state immediately.
+      const other = client(w, w.accountsFetch, false, false);
+      const prepared = await other.prepareReads({ ...auth(token), names: [names[0]!] });
+      const used = await other.readPrepared({ ...auth(token), prepared, reads: [reads[0]!] });
+      expect(used.complete).toBe(true);
+      const later = await check();
+      expect(later).toMatchObject({ readCheck: version, complete: true, fits: false });
+      expect(observations).toHaveLength(2);
+      expect(new Set(observations.map(item => item.nonce)).size).toBe(2);
+      for (const { nonce } of observations) expect(nonce).toMatch(/^[a-f0-9-]{36}$/);
+    } finally { release(); }
+    expect(await first).toMatchObject({ readCheck: version, complete: true, fits: true });
+    expect(await check()).toMatchObject({ readCheck: version, complete: true, fits: false });
+    expect(observations).toHaveLength(3);
+    expect(calls(w)).toHaveLength(1);
+    if (process.env.MCP_EVIDENCE) console.log("MCP_OVERLAP " + JSON.stringify({ version, issuedWithLookup: observations.map(r => r.combined) }));
+  } finally { release(); w.sqlite.close(); }
+}, 30_000);
+
+it.each([3, 4])("rechecks all eight version %i requests before any early issuer response", async version => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, "agent", 7, planList, JSON.stringify(planInput));
+    const selected = version === 3 ? planNames.slice(1) : planNames;
+    let resume!: () => void;
+    const pending = new Promise<void>(resolve => { resume = resolve; });
+    let resolved = 0;
+    const nonces = new Set<string>();
+    const api = client(w, async (input, init) => {
+      const fields = new URLSearchParams(String(init?.body));
+      const combined = fields.get("requested_token_type") === MCP_READ_RESOLUTION_TYPE;
+      if (combined || String(input).endsWith("/mcp/apps")) {
+        if (combined) resolved++;
+        const { nonce } = JSON.parse(combined ? fields.get("admetos_mcp")! : String(init!.body));
+        nonces.add(nonce);
+        if (nonces.size === 8) resume();
+        await pending;
+      }
+      return w.accountsFetch(input, init);
+    });
+    const replies = await Promise.all(Array.from({ length: 8 }, async (_, n) => {
+      const picks = n % 2 ? selected.slice().reverse() : selected;
+      const args = { ...auth(token), names: picks };
+      const result = await (version === 3 ? api.checkReadBudget(args) : api.checkTicketPlan(args));
+      expect(result).toMatchObject({ readCheck: version, complete: true, fits: true });
+      expect(result.reads.map(r => r.name)).toEqual(picks);
+      return n % 2 ? result.reads.slice().reverse() : result.reads;
+    }));
+    for (const result of replies) expect(result).toEqual(replies[0]);
+    expect(nonces.size).toBe(8);
+    expect(w.listings).toHaveLength(2);
+    expect(calls(w)).toHaveLength(0);
+    expect(w.policy.requests).toHaveLength(0);
+    if (process.env.MCP_EVIDENCE) console.log("MCP_BARRIER " + JSON.stringify({ version, resolved, checks: nonces.size, listings: w.listings.length }));
+  } finally { w.sqlite.close(); }
+}, 30_000);

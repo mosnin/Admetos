@@ -174,18 +174,21 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   // state. Use the first Worker's DO namespaces, just like two isolates
   // handling one operation. Each has its own client and metadata caches.
   const mcp = workers.find(w => w.name === worker("mcp"));
-  const gatewayPair = compare === "resolution" || compare === "grants" || compare === "plans";
+  const gatewayPair = compare === "resolution" || compare === "grants" || compare === "plans" || compare === "bursts";
   if (gatewayPair) {
     // The plan comparison keeps the same issuer settings and pairs both
     // host paths on the same replica for each metadata policy.
-    mcp.bindings = { ...mcp.bindings, MCP_METADATA_CACHE: "off", MCP_GROUP_GRANTS: compare === "plans" ? "private-reads" : "separate",
-      MCP_BATCH_DISCOVERY: compare === "resolution" ? "on" : "private-reads" };
+    const bursts = compare === "bursts";
+    mcp.bindings = { ...mcp.bindings,
+      MCP_METADATA_CACHE: bursts ? "credential" : "off",
+      MCP_GROUP_GRANTS: compare === "plans" || bursts ? "private-reads" : "separate",
+      MCP_BATCH_DISCOVERY: compare === "resolution" || bursts ? "on" : "private-reads" };
   }
   const replica = {
     ...mcp, name: "gateway-replica", routes: [],
     ...(compare === "plans" ? { bindings: { ...mcp.bindings, MCP_METADATA_CACHE: "credential" } } : {}),
     ...(compare === "grants" ? { bindings: { ...mcp.bindings, MCP_GROUP_GRANTS: "private-reads" } } : {}),
-    ...(compare === "resolution" ? { bindings: { ...mcp.bindings, MCP_BATCH_DISCOVERY: "private-reads" } } : {}),
+    ...(compare === "resolution" || compare === "bursts" ? { bindings: { ...mcp.bindings, MCP_BATCH_DISCOVERY: "private-reads" } } : {}),
     durableObjects: pairs(Object.entries(mcp.durableObjects),
       ([key, config]) => [key, { ...config, scriptName: mcp.name }]),
   };
