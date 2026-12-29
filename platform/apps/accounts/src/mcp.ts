@@ -24,6 +24,7 @@ import {
   MCP_STATELESS_VERSION,
   MCP_ACCESS_KEY_CLIENT,
   MCP_AUDIENCE,
+  MCP_AGENT_READ_AUDIENCE, MCP_AGENT_READ_TOKEN_BYTES, mcpAgentReadClaims, type McpAgentReadGrant,
   MCP_DISCOVERY_RESOURCE,
   MCP_DISCOVERY_TYPE,
   McpDiscoveryRequest,
@@ -80,7 +81,7 @@ import type { AccessKeyCheck } from "./access-keys.js";
 
 export type Subject =
   | { kind: "person"; userId: string; keyId?: string; keyRequiresSelection?: boolean; specialist?: true; dpop?: boolean; registration?: ClientPin; org: OrgClaim; scopes: string[]; clientId: string; exp: number }
-  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number };
+  | { kind: "agent"; agentId: string; name: string; org: OrgClaim; scopes: string[]; clientId: string; app: string; exp: number; reads?: McpAgentReadGrant };
 
 export class Refused extends Error {
   constructor(
@@ -94,8 +95,14 @@ export class Refused extends Error {
 /** Signature, issuer, `typ`, expiry, and the gateway's audience. Anything else is not a gateway token. */
 async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, issuer: string) {
   try {
-    const { payload, protectedHeader } = await jwtVerify(token, jwks, { issuer, audience: MCP_AUDIENCE, typ: "at+jwt", algorithms: ["ES256"] });
-    if (!mcpGatewayAudience(payload.aud, issuer)) throw new Error("Invalid gateway audience");
+    const { payload, protectedHeader } = await jwtVerify(token, jwks, {
+      issuer, audience: [MCP_AUDIENCE, MCP_AGENT_READ_AUDIENCE], typ: "at+jwt", algorithms: ["ES256"],
+    });
+    if (payload.aud === MCP_AGENT_READ_AUDIENCE || "admetos_agent_reads" in payload) {
+      if (!delegatedSubject() || token.length > MCP_AGENT_READ_TOKEN_BYTES || !mcpAgentReadClaims(payload)) {
+        throw new Error("Invalid agent read assertion");
+      }
+    } else if (!mcpGatewayAudience(payload.aud, issuer)) throw new Error("Invalid gateway audience");
     // A bound access token is a delegated assertion only on the
     // trusted gateway binding. Never accept it as a public bearer.
     if ("cnf" in payload && (!delegatedSubject() || "key" in payload || "app" in payload ||
@@ -177,7 +184,12 @@ export async function resolveAuthority(
     if (access.readGrantLimit !== limit || payload.admetos_metered_read !== (limit === undefined ? undefined : true)) {
       throw new Refused("invalid_grant", "the key and its read limit differ");
     }
-    if ((access.fixedInputs !== undefined || payload.admetos_read_inputs !== undefined) &&
+    if (actor.kind === "agent" && actor.reads) {
+      if (payload.admetos_read_inputs !== undefined ||
+          canonicalJson(access.fixedInputs ?? null) !== canonicalJson(actor.reads.inputs ?? null)) {
+        throw new Refused("invalid_grant", "the agent read inputs changed");
+      }
+    } else if ((access.fixedInputs !== undefined || payload.admetos_read_inputs !== undefined) &&
         (!access.fixedInputs || !payload.admetos_read_inputs || subject.kind !== "person" || !subject.keyId ||
          canonicalJson(access.fixedInputs) !== canonicalJson(payload.admetos_read_inputs))) {
       throw new Refused("invalid_grant", "the input approval changed");
@@ -192,12 +204,19 @@ export async function resolveAuthority(
   const clientId = typeof payload.client_id === "string" ? payload.client_id : "";
   if (!clientId) throw new Refused("invalid_grant", "the subject token names no client");
 
+  const run = payload.aud === MCP_AGENT_READ_AUDIENCE || "admetos_agent_reads" in payload ||
+    (Array.isArray(payload.aud) && payload.aud.includes(MCP_AGENT_READ_AUDIENCE));
+  const reads = run ? mcpAgentReadClaims(payload)?.admetos_agent_reads : undefined;
+  if (run && (!reads || !delegatedSubject() || targets === "graph")) {
+    throw new Refused("invalid_grant", "a private agent read grant is required");
+  }
   if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) {
     const agent = AgentTokenClaims.safeParse(payload);
     if (!agent.success) throw new Refused("invalid_grant", "malformed agent token");
     const org = agent.data.org;
     const graph = targets === "graph" && scopes.includes(GATEWAY_GRAPH_SCOPE);
-    const state = await agentState(rules, org.id, agent.data.agent.id, { apps, graph, signingKey });
+    const state = await agentState(rules, org.id, agent.data.agent.id, { apps, graph, signingKey,
+      ...(reads && { readClient: clientId }) });
     if (!state || state.identity.status !== AGENT_STATUS.active) {
       throw new Refused("invalid_grant", "the agent is not active in that organization");
     }
@@ -210,6 +229,7 @@ export async function resolveAuthority(
     return resolve({
       kind: "agent",
       agentId: agent.data.agent.id,
+      ...(reads && { reads }),
       name: principal.name,
       org: OrgClaim.parse({ id: org.id, slug: principal.slug, name: principal.orgName, role: AGENT_ROLE }),
       scopes,
@@ -530,6 +550,11 @@ export function tokenExchangeGrant(
       const entry = resolved.products?.[0];
       if (!entry) throw new Refused("invalid_target", "this subject cannot reach that MCP app");
       reach = await bindExchange(entry, body);
+      if (subject.kind === "agent" && subject.reads &&
+          (reach.approval || !reach.permit || (reach.permit.purpose !== "list" &&
+            (reach.permit.purpose !== "call" || reach.permit.effect !== "read")))) {
+        throw new Refused("invalid_target", "a read grant cannot authorize this operation");
+      }
       if (reach.approval && !independentApproval(reach.approval, subject, claims)) {
         throw new Refused("invalid_grant", "independent approval is unavailable");
       }
@@ -611,6 +636,8 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
   const common = {
     iss: issuer, aud: appAudience(appId), iat, exp, jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
     client_id: subject.clientId, org, scope: scopes.join(" "), ...(permit ? { admetos_mcp: permit } : {}),
+    ...(subject.kind === "agent" && subject.reads?.inputs && permit?.purpose === "call" && permit.fixedInput
+      ? { admetos_agent_input: true } : {}),
     ...(selection ? { admetos_mcp_selection: selection } : {}),
   };
   const payload = subject.kind === "agent"

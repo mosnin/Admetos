@@ -1,6 +1,7 @@
 import { APP_ROLE, EXCHANGED_TOKEN_TTL_SECONDS, McpListSelection, MCP_COMMAND_STATUS, MCP_STATELESS_VERSION, McpStatusParams, mcpStatusDigest, MCP_CALL_TTL_SECONDS, Slug, type AccessTokenClaims, type AgentTokenClaims, McpPermit, RECEIPT_ID_HEADER, mcpCallDigest, mcpDigest } from "@admetos/contracts";
 import { IDEMPOTENCY_META, MCP_IDEMPOTENCY_KEY, MCP_DEFINITION_META, MCP_ACCESS_KEY_CLIENT, ReceiptId, canonicalJson, mcpFixedReadProof, matchesMcpInputGuard } from "@admetos/contracts";
 import { rememberPermit } from "./mcp-context.js";
+import { AGENT_AUTHORITY_APP, agentSubject } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, parseJson, readJson, record, statelessParams, utf8Chunks } from "./mcp-wire.js";
 
 /** The private gateway serializes these calls once using JSON.stringify.
@@ -93,12 +94,20 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
  * lifetime applies to this credential class, including on old handlers. */
 export async function authorizeMcpRequest(
   raw: unknown, request: Request | undefined, claims: AccessTokenClaims | AgentTokenClaims, list?: unknown,
+  agentInput?: unknown,
 ) {
   const permit = await checkMcpPermit(raw, request);
   const now = Math.floor(Date.now() / 1000);
   const prefix = "urn:admetos:app:";
   const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
-  if (permit?.purpose === "call" && (permit.fixedInput || permit.singleUse) &&
+  if (agentInput !== undefined) {
+    // A separate signed marker is mandatory. Only an exact input on a
+    // Govern agent read may use this path. Lifetime quotas remain key-only.
+    if (agentInput !== true || permit?.purpose !== "call" || permit.effect !== "read" ||
+        permit.singleUse || permit.fixedInput?.app !== app || !("agent" in claims) || claims.org.role !== "agent" ||
+        claims.sub !== agentSubject(claims.agent.id) || claims.app !== AGENT_AUTHORITY_APP ||
+        claims.client_id === MCP_ACCESS_KEY_CLIENT) throw Error("Invalid agent read approval");
+  } else if (permit?.purpose === "call" && (permit.fixedInput || permit.singleUse) &&
       ((permit.fixedInput && permit.fixedInput.app !== app) || claims.client_id !== MCP_ACCESS_KEY_CLIENT || "agent" in claims ||
         claims.org.role === "agent" || claims.sub.startsWith("agent:"))) {
     throw new Error("Invalid MCP read approval");

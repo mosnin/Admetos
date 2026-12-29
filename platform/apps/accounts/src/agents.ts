@@ -11,6 +11,8 @@ import {
   AGENT_TOKEN_TTL_SECONDS,
   AgentId,
   MCP_AUDIENCE,
+  MCP_AGENT_READ_AUDIENCE,
+  MCP_AGENT_READ_TOKEN_BYTES,
   OrgClaim,
   accountsUrn,
   agentSubject,
@@ -22,6 +24,8 @@ import {
 import type { Sql } from "./limits.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import type { Security } from "./security.js";
+import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentStatus } from "./agent-authority.js";
+import { prepareAgentReads } from "./mcp-agent-reads.js";
 import { activeInstallation, findApp, findOrg, installationEntries, installedAgentScopes } from "./installations.js";
 
 /**
@@ -52,8 +56,7 @@ import { activeInstallation, findApp, findOrg, installationEntries, installedAge
  * on their own (AGENT_TOKEN_TTL_SECONDS).
  */
 
-export const AGENT_STATUS = { active: "active", revoked: "revoked" } as const;
-export type AgentStatus = (typeof AGENT_STATUS)[keyof typeof AGENT_STATUS];
+export { AGENT_AUTHORITY_SCOPE, AGENT_STATUS, type AgentStatus } from "./agent-authority.js";
 
 export interface AgentPrincipal {
   id: string;
@@ -68,9 +71,6 @@ export interface AgentPrincipal {
 }
 
 type Store = Pick<DBAdapter, "findOne" | "findMany" | "create" | "update">;
-
-/** The scope Govern's installation must grant before Accounts mints agent tokens in the org. */
-export const AGENT_AUTHORITY_SCOPE: Scope = "agents:act";
 
 /**
  * Bind an agent id to an org on first use, keep its display name current, and
@@ -184,7 +184,7 @@ export async function setAgentColor(
 
 const APP_AUDIENCE_PREFIX = appAudience("");
 
-export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHandler {
+export function agentTokenGrant(jwtOptions: JwtOptions, security: Security): OAuthExtensionGrantHandler {
   return async ({ ctx, provider }) => {
     const { client } = await provider.authenticateClient();
     const meta = clientAppMetadata(client.metadata);
@@ -209,12 +209,41 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
     if (!name || name.length > 200) throw grantError("invalid_request", "agent_name is required, at most 200 characters");
 
     const resource = body.resource;
+    const claim = OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: AGENT_ROLE });
+    if (typeof resource !== "string") throw grantError("invalid_target", "name one resource");
+    const exact = resource === MCP_AGENT_READ_AUDIENCE;
+    if (!exact && Object.keys(body).some(k => k.startsWith("admetos_"))) {
+      throw grantError("invalid_request", "an agent read grant requires its own resource");
+    }
+    const audit = {
+      action: "agent.mcp_reads" as const, actorType: "app" as const, actorId: meta.appId,
+      organizationId: org.id, target: agentId.data,
+    };
+    const record = async (detail?: Record<string, number | boolean>) => {
+      try {
+        await security.audit.recordBatch([{ ...audit, outcome: detail ? "success" : "failure", detail }]);
+      } catch {
+        throw new APIError("SERVICE_UNAVAILABLE", {
+          error: "temporarily_unavailable", error_description: "The agent read request could not be recorded.",
+        });
+      }
+    };
+    const refused = async () => {
+      await record();
+      return grantError("invalid_grant", "the requested agent reads are unavailable");
+    };
+    const run = exact && ctx.request?.headers.get("content-type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")
+      ? await prepareAgentReads(security.db, body, claim, client.clientId, { id: agentId.data, name })
+      : undefined;
+    if (exact && !run) throw await refused();
     let allowed: Scope[];
-    if (resource === MCP_AUDIENCE) {
+    if (run) {
+      allowed = run.scopes;
+    } else if (resource === MCP_AUDIENCE) {
       // The org's MCP gateway (ADR 0012): what any installed app grants agents. The gateway exchanges per app, checked again there.
       allowed = await agentScopesInOrg(db, org.id);
     } else {
-      if (typeof resource !== "string" || !resource.startsWith(APP_AUDIENCE_PREFIX)) {
+      if (!resource.startsWith(APP_AUDIENCE_PREFIX)) {
         throw grantError("invalid_target", "name one app audience, or the MCP gateway's, as the resource");
       }
       const target = await findApp(db, resource.slice(APP_AUDIENCE_PREFIX.length));
@@ -228,9 +257,9 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
     if (!scopes.length) throw grantError("invalid_scope", "no requested scope is one this app grants agents in the organization");
 
     const principal = await bindAgent(db, { orgId: org.id, agentId: agentId.data, name, appId: meta.appId });
-    const claim = OrgClaim.parse({ id: org.id, slug: org.slug, name: org.name, role: AGENT_ROLE });
     const iat = Math.floor(Date.now() / 1000);
-    const exp = iat + AGENT_TOKEN_TTL_SECONDS;
+    const exp = run?.expires ?? iat + AGENT_TOKEN_TTL_SECONDS;
+    if (exp <= iat) throw await refused();
     const accessToken = await signJWT(ctx, {
       options: jwtOptions,
       header: { typ: "at+jwt" },
@@ -246,12 +275,17 @@ export function agentTokenGrant(jwtOptions: JwtOptions): OAuthExtensionGrantHand
         scope: scopes.join(" "),
         org: claim,
         agent: { id: principal.agentId, name: principal.name },
+        ...(run && { admetos_agent_reads: run.reads }),
       },
     });
+    if (run) {
+      if (accessToken.length > MCP_AGENT_READ_TOKEN_BYTES || exp <= Math.floor(Date.now() / 1000)) throw await refused();
+      await record({ apps: run.reads.apps.length, reads: run.count, fixed: !!run.reads.inputs, seconds: exp - iat });
+    }
     return {
       access_token: accessToken,
       token_type: "Bearer",
-      expires_in: AGENT_TOKEN_TTL_SECONDS,
+      expires_in: exp - iat,
       expires_at: exp,
       scope: scopes.join(" "),
       refresh_token: undefined,

@@ -1,0 +1,232 @@
+import { expect, it } from "vitest";
+import {
+  AGENT_AUTHORITY_APP, MCP_AGENT_READ_AUDIENCE, MCP_INHERIT, MCP_STATELESS_VERSION, McpAgentReadGrant,
+  bindMcpAgentReads, formatMcpReadList, mcpAccess, mcpAgentReadClaims, mcpAgentReadDigest, mcpAgentReadIndex,
+  mcpAgentReadPlan, mcpBinding, mcpDigest, mcpFixedReadInputs, mcpFixedReadProof, type McpBoundary,
+  type McpProduct, type Scope, type ToolPolicyDeclaration, packMcpAgentReads, unpackMcpAgentReads,
+  AGENT_TOKEN_GRANT, MCP_PILOT_READ_SCOPES, MCP_MIXED_READ_SCOPES, isMcpReadScope,
+} from "../src/index.js";
+
+const read: Scope = "context:read";
+const mix: Scope = "drive:app";
+const agent = { kind: "agent" as const };
+const tool = (name: string, scopes: Scope[] = [read]): ToolPolicyDeclaration => ({
+  name, access: { principals: ["person", "agent"], scopes }, effect: "read",
+});
+const app = (id: string, tools: ToolPolicyDeclaration[]): McpProduct => ({
+  id, mcp: "https://" + id + ".example.org/mcp", protocolVersion: MCP_STATELESS_VERSION,
+  tools, scopes: [mix, read, "drive:read"], agentScopes: [mix, read],
+});
+const report = app("notes", [tool("z"), tool("b"), { ...tool("add"), effect: "write" }, tool("c", [mix]), tool("b2")]);
+const other = app("notes-b", [tool("x", [read, mix]), tool("y")]);
+const apps = [other, report];
+const text = formatMcpReadList({ principal: "agent", rows: [
+  { name: "notes_z", scopes: [read] }, { name: "notes-b_x", scopes: [read, mix] }, { name: "notes_b", scopes: [read] },
+] });
+const args = '{"notes_z":{},"notes_b":{"file":"x"},"notes-b_x":{"file":"y"}}';
+const inputs = (await mcpFixedReadInputs(args, mcpAgentReadPlan(text)!.rows.map(r => r.name), crypto.randomUUID()))!;
+const grant = (await bindMcpAgentReads(text, apps, inputs))!;
+const bind = await mcpBinding(report);
+const custom = (tools: string[], binding = bind): McpBoundary => ({
+  version: 1, mode: "custom", apps: [{ app: "notes", binding, scopes: [read], tools }], graph: true,
+});
+const access = (connection: McpBoundary = MCP_INHERIT, parent: McpBoundary = MCP_INHERIT) =>
+  mcpAccess([parent], connection, agent, mcpAgentReadIndex(grant));
+
+it("pins lexical tool positions and maps exact argument approvals by full federated name", async () => {
+  expect(grant.apps).toEqual([
+    { app: "notes", binding: bind, slots: [1, 4] }, { app: "notes-b", binding: await mcpBinding(other), slots: [0] },
+  ]);
+  expect(grant.digest).toEqual(await mcpAgentReadDigest(text, grant));
+  expect(grant.digest).not.toEqual(await mcpAgentReadDigest(text, { ...grant, inputs: undefined }));
+  expect(JSON.stringify(grant)).not.toMatch(/file|notes_z|notes-b_x/);
+  const tokens = access();
+  expect(tokens.candidates).toEqual(["notes", "notes-b"]);
+  expect(tokens.graph).toBe(false);
+  expect(tokens.graphTools).toEqual([]);
+  for (const p of [report, other]) {
+    const out = await tokens.apply({ ...p, tools: [...p.tools].reverse() }, p.scopes, "agent");
+    expect(out?.restricted).toBe(true);
+    expect(out?.tools.map(t => t.name).sort()).toEqual(p === report ? ["b", "z"] : ["x"]);
+    expect(out?.scopes.sort()).toEqual(p === report ? [read] : [read, mix]);
+  }
+  for (const [name, value] of Object.entries(JSON.parse(args))) {
+    const [a, t] = name.split("_") as [string, string];
+    const proof = await mcpFixedReadProof(inputs.nonce, a, t, value);
+    expect(tokens.matchesInput(a, t, proof)).toBe(true);
+    expect(tokens.matchesInput(a, t, undefined)).toBe(false);
+    expect(tokens.matchesInput(a, "b2", proof)).toBe(false);
+    expect(tokens.matchesInput(a, t, { ...proof!, digest: inputs.hashes.find(h => h !== proof?.digest)! })).toBe(false);
+  }
+});
+
+it("never supplies missing enrollment, changes caller type or grants a sibling read", async () => {
+  const required: McpBoundary = { version: 1, mode: "inherit", requireSelection: true };
+  const one = access(custom(["b", "b2"]), required);
+  expect(one.candidates).toEqual(["notes"]);
+  expect((await one.apply(report, [read], "agent"))?.tools.map(t => t.name)).toEqual(["b"]);
+  for (const narrowed of [
+    access(MCP_INHERIT, required), access(custom(["b"]), custom(["z"])),
+    access({ ...MCP_INHERIT, safety: "paused" }), access(custom(["b"], grant.digest)),
+    access(MCP_INHERIT, { version: 1, mode: "off" }), access({ version: 1, mode: "inherit", expiresAt: 1 }),
+    mcpAccess([], MCP_INHERIT, { kind: "key" }, mcpAgentReadIndex(grant)),
+    mcpAccess([], undefined, agent, mcpAgentReadIndex(grant)),
+  ]) expect(await narrowed.apply(report, [read], "agent")).toBeNull();
+  expect(await one.apply(report, [read], "person")).toBeNull();
+  expect(await one.apply(report, [mix], "agent")).toBeNull();
+  expect(await one.apply(other, [read, mix], "agent")).toBeNull();
+  expect(await access().apply(app("else", report.tools), [read], "agent")).toBeNull();
+  expect(await access({ ...MCP_INHERIT, safety: "basic" }).apply(other, [read, mix], "agent")).toBeNull();
+});
+
+it("refuses incomplete or changed installations, mixed principals and implicit tools", async () => {
+  const alternate = text.replace("notes_b ", "notes_c ");
+  for (const value of [alternate, text.replace("agent", "person"), text.replace("notes_z", "notes_add"),
+    text.replace("context:read drive:app", "context:read"), text.replace("notes_b", "notes_absent"),
+    text.trim(), text.replaceAll("\n", "\r\n"), text.replace("drive:app", "catalog:call")]) {
+    expect(await bindMcpAgentReads(value, apps)).toBeUndefined();
+  }
+  expect(await bindMcpAgentReads(text, [report, report])).toBeUndefined();
+  expect(await bindMcpAgentReads(text, [...apps, other])).toBeUndefined();
+  expect(await bindMcpAgentReads(text, [report])).toBeUndefined();
+  expect(await bindMcpAgentReads(text, apps, { ...inputs, hashes: inputs.hashes.slice(1) })).toBeUndefined();
+  for (const patch of [
+    { agentScopes: [] }, { scopes: [mix] }, { protocolVersion: undefined },
+    { tools: report.tools.slice(1) }, { tools: [...report.tools, tool("z")] },
+    { tools: [...report.tools, { name: "legacy", effect: "read" as const }] },
+    { tools: [{ ...tool("z"), credential: true as const }, ...report.tools.slice(1)] },
+    { tools: [{ ...tool("z"), access: { principals: ["person" as const], scopes: [read] } }, ...report.tools.slice(1)] },
+  ]) {
+    const p: McpProduct = { ...report, ...patch };
+    expect(await bindMcpAgentReads(text, [p, other])).toBeUndefined();
+    expect(await access().apply(p, p.scopes, "agent")).toBeNull();
+  }
+  for (const change of [
+    { ...report, mcp: "https://other.example/mcp" },
+    { ...report, tools: [...report.tools, tool("a")] },
+    { ...report, tools: [{ ...tool("z"), output: "trusted" as const }, ...report.tools.slice(1)] },
+  ]) expect(await access().apply(change, [read], "agent")).toBeNull();
+});
+
+it("rejects invalid slot sets, ambiguous token types and expired or overlong assertions", () => {
+  const claims = { sub: "agent:agt_example_1", iss: "https://accounts.example", app: AGENT_AUTHORITY_APP,
+    client_id: "gov", aud: MCP_AGENT_READ_AUDIENCE, iat: 100, exp: 400, jti: "run-0001",
+    scope: [read, mix].join(" "), agent: { id: "agt_example_1", name: "Review" },
+    org: { id: "org_abc", slug: "acme", name: "Acme", role: "agent" }, admetos_agent_reads: grant };
+  expect(mcpAgentReadClaims(claims, 100)?.admetos_agent_reads).toEqual(grant);
+  expect(mcpAgentReadClaims(claims, 99)).toBeUndefined();
+  expect(mcpAgentReadClaims(claims, 400)).toBeUndefined();
+  for (const edit of [
+    { exp: 401 }, { exp: 100 }, { exp: 0 }, { iat: 101 }, { aud: [claims.aud] }, { app: "else" }, { org: { ...claims.org, role: "owner" } },
+    { org: { ...claims.org, teams: ["team_a"] } }, { org: { ...claims.org, membershipVersion: 1 } },
+    { agent: { ...claims.agent, role: "operator" } },
+    { key: "any" }, { sid: "id" }, { admetos_mcp: {} }, { cnf: {} }, { act: {} }, { admetos_agent_reads: undefined },
+    { sub: "agent:agt_example_2" }, { scope: "" }, { scope: mix + " " + read }, { scope: read + " " + read }, { scope: "wallet:charge" },
+  ]) expect(mcpAgentReadClaims({ ...claims, ...edit }, 100)).toBeUndefined();
+  const [a, b] = grant.apps;
+  for (const patch of [
+    { apps: [] }, { apps: [a, a] }, { apps: [b, a] }, { apps: [b] }, { digest: "abc" }, { scope: read }, { v: 2 },
+    ...[[], [0, 0], [1, 0], [0, -1], [1, 1.2], [0, 500]].map(slots => ({ apps: [{ ...a, slots }, b] })),
+  ]) expect(McpAgentReadGrant.safeParse({ ...grant, ...patch }).success).toBe(false);
+});
+
+it("keeps 64 maximum names on twelve 500-tool products compact, without aliasing the last positions", async () => {
+  const products = Array.from({ length: 12 }, (_, i) => app("a".repeat(38) + String(i).padStart(2, "0"),
+    Array.from({ length: 500 }, (_, j) => tool("t".repeat(125) + String(j).padStart(3, "0")))));
+  const rows = products.flatMap((p, i) => p.tools.slice(i < 4 ? -6 : -5).map(t => ({
+    name: p.id + "_" + t.name, scopes: [read],
+  })));
+  const long = formatMcpReadList({ principal: "agent", rows });
+  const wide = (await bindMcpAgentReads(long, products))!;
+  expect(rows).toHaveLength(64);
+  expect(wide.apps).toHaveLength(12);
+  expect(JSON.stringify(wide).length).toBeLessThanOrEqual(2304);
+  const live = mcpAccess([], MCP_INHERIT, agent, mcpAgentReadIndex(wide));
+  for (const [i, p] of products.entries()) {
+    const out = await live.apply(p, [read], "agent");
+    expect(out?.tools).toEqual(p.tools.slice(i < 4 ? -6 : -5));
+    expect(out?.restricted).toBe(true);
+  }
+  const onePerApp = rows.filter(row => row.name.endsWith("499"));
+  const narrow = formatMcpReadList({ principal: "agent", rows: onePerApp });
+  const blank = JSON.stringify(Object.fromEntries(onePerApp.map(({ name }) => [name, {}])));
+  const proofs = await mcpFixedReadInputs(blank, onePerApp.map(r => r.name), crypto.randomUUID());
+  const fixed = (await bindMcpAgentReads(narrow, products, proofs))!;
+  expect(fixed.inputs?.hashes).toHaveLength(12);
+  expect(JSON.stringify(fixed).length).toBeLessThanOrEqual(3072);
+}, 15_000);
+
+it.runIf(process.env.MCP_AGENT_READ_GRID === "1")("intersects every run, live grant, scope and registration order on five reads", async () => {
+  const names = ["a", "a.b", "a_b", "ab", "b"];
+  const requirements = [1, 2, 3, 1, 2];
+  const scopes = (i: number) => [read, mix].filter((_, j) => i & (1 << j));
+  const catalog = names.map((name, i) => tool(name, scopes(requirements[i]!)));
+  const subset = (mask: number) => names.filter((_, j) => mask & (1 << j));
+  const product = app("readers", catalog);
+  const pin = await mcpBinding(product);
+  function orders(rows: ToolPolicyDeclaration[]): ToolPolicyDeclaration[][] {
+    if (!rows.length) return [[]];
+    return rows.flatMap((x, i) => orders(rows.filter((_, j) => i !== j)).map(xs => [x, ...xs]));
+  }
+  const variants = orders(catalog).map(rows => app(product.id, rows));
+  const ceilings: McpBoundary[] = Array.from({ length: 32 }, (_, mask) => ({
+    version: 1, mode: "custom", graph: true,
+    apps: mask ? [{ app: product.id, binding: pin, scopes: [read, mix], tools: subset(mask) }] : [],
+  }));
+  let table = "", cases = 0, allowed = 0, empty = 0;
+  for (let request = 1; request < 32; request++) {
+    const list = formatMcpReadList({ principal: "agent", rows: subset(request).map(t => ({
+      name: product.id + "_" + t, scopes: scopes(requirements[names.indexOf(t)]!),
+    })) });
+    const plan = (await bindMcpAgentReads(list, [product]))!;
+    for (let live = 0; live < 32; live++) {
+      const selected = mcpAccess([MCP_INHERIT], ceilings[live], agent, mcpAgentReadIndex(plan));
+      if (selected.graph || !selected.restricted) throw Error("Unexpected ambient permission");
+      for (let scope = 0; scope < 4; scope++) {
+        const available = scopes(scope);
+        const permitted = requirements.reduce((mask, required, i) =>
+          mask | ((scope & required) === required ? 1 << i : 0), 0) & request & live;
+        const necessary = requirements.reduce((mask, required, i) => mask | (permitted & (1 << i) ? required : 0), 0);
+        for (const p of variants) {
+          const outcome = await selected.apply(p, available, "agent");
+          const actual = outcome?.tools.reduce((mask, t) => mask | (1 << names.indexOf(t.name)), 0) ?? 0;
+          if (actual !== permitted || !!permitted !== !!outcome || (outcome && (!outcome.restricted ||
+              outcome.scopes.join(" ") !== scopes(necessary).join(" ")))) throw Error("Wrong effective selection");
+          table += actual.toString(16).padStart(2, "0");
+          allowed += outcome?.tools.length ?? 0;
+          empty += Number(!outcome);
+          cases++;
+        }
+      }
+    }
+  }
+  expect(cases).toBe(31 * 32 * 4 * 120);
+  console.log("MCP_AGENT_READ_GRID " + JSON.stringify({ cases, allowed, empty, digest: await mcpDigest(table) }));
+}, 300_000);
+
+it("fits every reviewed scope, maximum names and a 200-character identity in the existing OAuth form", () => {
+  const scopes = [...MCP_PILOT_READ_SCOPES, ...MCP_MIXED_READ_SCOPES].filter(isMcpReadScope);
+  expect(scopes).toHaveLength(13);
+  const dense = formatMcpReadList({ principal: "agent", rows: Array.from({ length: 64 }, (_, i) => ({
+    name: "a".repeat(38) + String(i % 12).padStart(2, "0") + "_" + "s".repeat(126) + String(i).padStart(2, "0"),
+    scopes,
+  })) });
+  const form = (wire: string) => new URLSearchParams({
+    grant_type: AGENT_TOKEN_GRANT, org: "o".repeat(200), agent_id: "agt_" + "a".repeat(64),
+    agent_name: "文".repeat(200), resource: MCP_AGENT_READ_AUDIENCE, admetos_reads: wire, admetos_ttl: "300",
+  }).toString();
+  const wire = packMcpAgentReads(dense);
+  expect(unpackMcpAgentReads(wire)).toBe(dense);
+  expect(wire.length).toBeLessThanOrEqual(12 * 1024);
+  expect(form(dense).length).toBeGreaterThan(16 * 1024);
+  expect(form(wire).length).toBeLessThanOrEqual(16 * 1024);
+  const doc = "admetos.read-list/v1 agent\nnotes_first context:read drive:app\nnotes_last drive:app\n";
+  const valid = "admetos.agent-reads/v1 context:read drive:app\nnotes_first ab\nnotes_last b\n";
+  expect(packMcpAgentReads(doc)).toBe(valid);
+  expect(unpackMcpAgentReads(valid)).toBe(doc);
+  for (const bad of [doc, "", valid.trim(), valid + "\n", valid.replace("v1", "v2"), valid.replace("ab", "ba"),
+    valid.replace("ab", "aa"), valid.replace("ab", "ac"), valid.replace("ab", "ab a"), valid.replace("ab", ""),
+    valid.replace("_last", "_first"), valid.replace("drive:app", "drive:app org:read"), valid.replaceAll("\n", "\r\n"),
+    valid.replace("context:read", "drive:app"), valid.replace("context:read", "cards:pay"), "x".repeat(12289),
+  ]) expect(unpackMcpAgentReads(bad)).toBeUndefined();
+});

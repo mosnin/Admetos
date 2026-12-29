@@ -1,5 +1,5 @@
 import { sql } from "kysely";
-import { MCP_DISCOVERY_WIDTH, Slug } from "@admetos/contracts";
+import { MCP_DISCOVERY_WIDTH, MCP_READ_LIST_APPS, Slug } from "@admetos/contracts";
 import { INSTALLATION_STATUS } from "./installations.js";
 
 /** One active web registration. Two matching registrations are ambiguous
@@ -21,9 +21,9 @@ export type ProductSlot = {
  * of a miss. Preserve the original JSON columns without nesting or copying
  * them into a permission row. Only the authenticated bounded target set is
  * eligible for this optimization. No scans or continuation cursors here. */
-export function productSlots(org: string, apps?: readonly string[]) {
+export function productSlots(org: string, apps?: readonly string[], mintReads = false) {
   if (!apps) return { wanted: sql``, fields: sql``, join: sql`` };
-  if (apps.length < 1 || apps.length > MCP_DISCOVERY_WIDTH || new Set(apps).size !== apps.length ||
+  if (apps.length < 1 || apps.length > (mintReads ? MCP_READ_LIST_APPS : MCP_DISCOVERY_WIDTH) || new Set(apps).size !== apps.length ||
       apps.some(id => !Slug.safeParse(id).success)) throw Error("Invalid MCP product selection");
   return {
     wanted: sql`union all select null, value from json_each(${JSON.stringify(apps)})`,

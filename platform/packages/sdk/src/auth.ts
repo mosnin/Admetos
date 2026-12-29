@@ -6,6 +6,10 @@ import {
   ADMETOS_ISSUER,
   AGENT_TOKEN_GRANT,
   AGENT_TOKEN_TTL_SECONDS,
+  AgentId,
+  MCP_AGENT_READ_AUDIENCE, MCP_AGENT_READ_TOKEN_BYTES, type McpReadList, type McpAgentReadGrant,
+  mcpAgentReadClaims, mcpAgentReadDigest, mcpAgentReadPlan, mcpFixedReadInputs,
+  formatMcpReadList, packMcpAgentReads, canonicalJson,
   AccessTokenClaims,
   AgentTokenClaims,
   EVENTS_AUDIENCE,
@@ -19,7 +23,7 @@ import {
   type McpExchangePermit,
   type Scope,
 } from "@admetos/contracts";
-import { sharedIssuerKeys } from "./jwks.js";
+import { issuerKeys, sharedIssuerKeys } from "./jwks.js";
 
 export { EVENTS_AUDIENCE };
 export { forgetRetiredKey, issuerKeys, JWKS_CACHE_MAX_AGE_MS, JWKS_COOLDOWN_MS, type IssuerKeys } from "./jwks.js";
@@ -95,6 +99,7 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
       // confirmation while decoding a general resource-server claim.
       if ("cnf" in payload) throw new Error("sender-bound token requires request proof");
       if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
+      if ("admetos_agent_input" in payload || "admetos_agent_reads" in payload) throw Error("Unexpected agent read claim");
       const claims = AccessTokenClaims.parse(payload);
       if (claims.aud === MCP_GRAPH_AUDIENCE || Array.isArray(claims.aud) && claims.aud.includes(MCP_GRAPH_AUDIENCE)) {
         // A graph exchange never buys a general Events bearer. Reject
@@ -156,11 +161,17 @@ export async function verifyAgentToken(
   if (typeof payload.exp !== "number" || typeof payload.iat !== "number" || payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
     throw new Error("agent token lifetime out of bounds");
   }
+  if ("admetos_agent_reads" in payload || payload.aud === MCP_AGENT_READ_AUDIENCE ||
+      (Array.isArray(payload.aud) && payload.aud.includes(MCP_AGENT_READ_AUDIENCE))) {
+    throw new Error("agent read tokens require private gateway verification");
+  }
   if (protectedHeader.typ?.toLowerCase() !== "at+jwt") throw new Error("not an access token");
   const parsed = AgentTokenClaims.safeParse(payload);
   if (!parsed.success) throw new Error("not an agent token");
   const claims = parsed.data;
-  if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload) await authorizeMcpRequest(payload.admetos_mcp, opts.mcpRequest, claims, payload.admetos_mcp_selection);
+  if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload || "admetos_agent_input" in payload) {
+    await authorizeMcpRequest(payload.admetos_mcp, opts.mcpRequest, claims, payload.admetos_mcp_selection, payload.admetos_agent_input);
+  }
   for (const s of opts.needs ?? []) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
   return claims;
 }
@@ -172,6 +183,96 @@ export interface AgentTokens {
   /** Seconds; short (5 minutes). Mint one per call to the app rather than caching it long. */
   expires_in: number;
   scope: string;
+}
+
+export type AgentReadClaims = AgentTokenClaims & {
+  aud: typeof MCP_AGENT_READ_AUDIENCE;
+  admetos_agent_reads: McpAgentReadGrant;
+};
+
+/** Signature and strict private profile. The gateway still needs current
+ * Accounts authority, exact product declarations and a fresh call permit. */
+export async function verifyAgentReadToken(
+  token: string, opts: { issuer?: string; jwks?: JWTVerifyGetKey } = {},
+): Promise<AgentReadClaims> {
+  if (typeof token !== "string" || !token || token.length > MCP_AGENT_READ_TOKEN_BYTES) {
+    throw Error("Invalid agent read credential");
+  }
+  const issuer = opts.issuer ?? ADMETOS_ISSUER;
+  const { payload, protectedHeader } = await jwtVerify(token, opts.jwks ?? sharedIssuerKeys(issuer), {
+    issuer, audience: MCP_AGENT_READ_AUDIENCE, algorithms: ["ES256"], typ: "at+jwt",
+  });
+  const claims = mcpAgentReadClaims(payload);
+  if (!claims || protectedHeader.typ !== "at+jwt") throw Error("Invalid agent read profile");
+  return { ...claims, aud: MCP_AGENT_READ_AUDIENCE };
+}
+
+export interface AgentReadOptions {
+  issuer?: string;
+  clientId: string;
+  clientSecret: string;
+  /** Stable workspace id. The response must contain this exact id. */
+  orgId: string;
+  agent: { id: string; name: string };
+  /** Canonical admetos.read-list/v1 agent text or reviewed rows. */
+  readList: string | McpReadList;
+  /** Optional JSON object with exact input objects keyed by federated name. */
+  readInputs?: string;
+  ttlSeconds?: number;
+  jwks?: JWTVerifyGetKey;
+  fetch?: typeof fetch;
+  signal?: AbortSignal;
+}
+
+const agentReadFields = new Set<keyof AgentReadOptions>([
+  "issuer", "clientId", "clientSecret", "orgId", "agent", "readList", "readInputs", "ttlSeconds", "jwks", "fetch", "signal",
+]);
+
+/** Govern backend only. Confirm the agent is active and the full request
+ * approved before calling. Never retry as a general agent on failure. */
+export async function mintAgentReadToken(options: AgentReadOptions): Promise<AgentTokens> {
+  const invalid = () => new TokenRequestError("invalid_request", "invalid agent read request");
+  if (Object.keys(options).some(k => !agentReadFields.has(k as keyof AgentReadOptions))) throw invalid();
+  // Capture the whole decision before hashing inputs or awaiting a service.
+  const { issuer = ADMETOS_ISSUER, clientId, clientSecret, orgId, agent: { id, name }, readList,
+    readInputs, ttlSeconds = AGENT_TOKEN_TTL_SECONDS, fetch, jwks, signal } = options;
+  const url = new URL(issuer);
+  if (url.origin !== issuer || (url.protocol !== "https:" && !(url.protocol === "http:" &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) ||
+      !clientId || !clientSecret || typeof orgId !== "string" || !orgId || orgId.length > 200 ||
+      !AgentId.safeParse(id).success || typeof name !== "string" || !name || name.trim() !== name || name.length > 200 ||
+      !Number.isSafeInteger(ttlSeconds) || ttlSeconds < 1 || ttlSeconds > AGENT_TOKEN_TTL_SECONDS) throw invalid();
+  const text = typeof readList === "string" ? readList : formatMcpReadList(readList);
+  const plan = mcpAgentReadPlan(text);
+  if (!plan) throw invalid();
+  const wire = packMcpAgentReads(text);
+  const inputs = readInputs === undefined ? undefined
+    : await mcpFixedReadInputs(readInputs, plan.rows.map(row => row.name), crypto.randomUUID());
+  if (readInputs !== undefined && !inputs) throw invalid();
+  const body = new URLSearchParams({
+    grant_type: AGENT_TOKEN_GRANT, org: orgId, agent_id: id, agent_name: name, resource: MCP_AGENT_READ_AUDIENCE,
+    admetos_reads: wire, admetos_ttl: String(ttlSeconds), ...(inputs && { admetos_inputs: JSON.stringify(inputs) }),
+  });
+  if (body.toString().length > 16 * 1024) throw invalid();
+  const reply = await tokenEndpoint<AgentTokens & { refresh_token?: unknown; id_token?: unknown }>({ issuer, fetch, signal }, {
+    "content-type": "application/x-www-form-urlencoded", accept: "application/json", authorization: basicAuth(clientId, clientSecret),
+  }, body);
+  signal?.throwIfAborted();
+  const claims = await verifyAgentReadToken(reply.access_token, {
+    issuer, jwks: jwks ?? (fetch ? issuerKeys(issuer, { fetch }) : undefined),
+  });
+  const grant = claims.admetos_agent_reads;
+  const lifetime = claims.exp - claims.iat;
+  if (claims.client_id !== clientId || claims.org.id !== orgId || claims.agent.id !== id || claims.agent.name !== name ||
+      lifetime > ttlSeconds || claims.scope !== plan.scopes.join(" ") || reply.scope !== claims.scope ||
+      reply.token_type !== "Bearer" || reply.expires_in !== lifetime || "refresh_token" in reply || "id_token" in reply ||
+      canonicalJson(grant.inputs ?? null) !== canonicalJson(inputs ?? null) || grant.apps.length !== plan.groups.length ||
+      grant.apps.some(({ app, slots }, i) => plan.groups[i]!.app !== app || plan.groups[i]!.tools.length !== slots.length) ||
+      grant.digest !== await mcpAgentReadDigest(text, grant) || claims.exp <= Math.floor(Date.now() / 1000)) {
+    throw new TokenRequestError("invalid_grant", "the issued credential differs from the approved agent reads");
+  }
+  signal?.throwIfAborted();
+  return { access_token: reply.access_token, token_type: "Bearer", expires_in: lifetime, scope: claims.scope };
 }
 
 /**
@@ -202,6 +303,9 @@ export async function mintAgentToken(opts: {
 }): Promise<AgentTokens> {
   const resource = opts.resource ?? (opts.appId ? appAudience(opts.appId) : undefined);
   if (!resource) throw new TokenRequestError("invalid_request", "name the app (appId) or the resource");
+  if (resource === MCP_AGENT_READ_AUDIENCE || "readList" in opts || "readInputs" in opts) {
+    throw new TokenRequestError("invalid_request", "use mintAgentReadToken for an exact read selection");
+  }
   const body = new URLSearchParams({
     grant_type: AGENT_TOKEN_GRANT,
     org: opts.org,

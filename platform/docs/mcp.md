@@ -225,6 +225,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D950–D970](adr/0192-mcp-input-limits.md) | Which fields may a connection change, and who checks the values? | [Set limits](specs/mcp-permissions.md#limit-change-inputs) and [enforcement](specs/mcp-gateway.md#restricted-change-inputs) |
 | [D971–D988](adr/0193-mcp-input-editor.md) | How can editors narrow, replace or retire limits while other settings change? | [Rollout](runbooks/mcp.md#change-input-rollout) and [verification](testing/mcp-evidence.md#change-input-limits) |
 | [D989–D994](adr/0194-mcp-review-view.md) | How can a host display connection-specific requirements without acquiring authority? | [Search view](specs/mcp-gateway.md#optional-search-view) and [browser checks](testing/mcp-evidence.md#review-requirements-in-search) |
+| [D995–D1016](adr/0195-mcp-agent-reads.md) | How can Govern give one agent a short list of exact reads and optional input commitments? | [Agent reads](specs/mcp-gateway.md#govern-agent-reads) and [verification](testing/mcp-evidence.md#agent-read-grants) |
 
 ## Limits that affect a rollout
 

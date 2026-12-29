@@ -170,6 +170,11 @@ export async function mcpCatalog(db: Sql, subject: Subject, access: McpAccess, o
   return access.expired ? [] : entries;
 }
 
+/** Parse the same installation columns before signing the initial grant. */
+export function productsAtSnapshot(org: string, ids: readonly string[], slots?: readonly ProductSlot[]) {
+  return checkedRegistrations(org, ids, slots).map(row => product(row)).filter(p => p !== undefined);
+}
+
 /** The issuer already loaded these rows together with the live subject
  * and every rule. A missing snapshot must never trigger a second lookup. */
 export async function permittedAtSnapshot(

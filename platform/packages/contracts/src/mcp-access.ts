@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { McpAgentReadIndex } from "./mcp-agent-reads.js";
 import { McpChangeApproval, McpApprovalWitness, combineMcpApprovals, matchesMcpApproval, mcpApprovalFor } from "./mcp-change-approval.js";
 import {
   McpInputLimits, McpEffectiveInputs, McpInputGuard, McpInputSelection,
@@ -277,7 +278,7 @@ function permissions(boundaries: readonly McpBoundary[]) {
  * Intersection is commutative, associative and idempotent. When a parent
  * requires a selection only the identified connection can satisfy it.
  * Omitting the connection, or setting the parent-only flag on it, denies. */
-export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBoundary, via?: McpConnection) {
+export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBoundary, via?: McpConnection, run?: McpAgentReadIndex) {
   const boundaries = connection ? [...parents, connection] : parents;
   // Independent of graph permissions and the pause/read limit. Any one
   // applicable restriction removes the direct mutation paths.
@@ -291,11 +292,12 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const required = (via?.kind === "key" && via.requiresSelection === true) || parents.some(b => b.requireSelection);
   const managed = parents.some(b => b.clients);
   const readGrantLimit = connection?.mode === "custom" ? connection.readGrantLimit : undefined;
-  const fixedInputs = connection?.mode === "custom" ? connection.fixedReadInputs : undefined;
-  const fixedNames = fixedInputs && connection?.mode === "custom" ? mcpReadInputNames(connection.apps) : undefined;
+  const fixedInputs = run?.inputs ?? (connection?.mode === "custom" ? connection.fixedReadInputs : undefined);
+  const fixedNames = !run && fixedInputs && connection?.mode === "custom" ? mcpReadInputNames(connection.apps) : undefined;
   const fixedReads = connection !== undefined && mcpFixedReadBoundary(connection);
   const invalidLimit = parents.some(mcpFixedReadBoundary) || (fixedReads && (via?.kind !== "key" || !via.requiresSelection));
-  const off = safety === "paused" || invalidLimit || boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
+  const off = safety === "paused" || invalidLimit || (!!run && (!connection || via?.kind !== "agent")) ||
+    boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
     (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via))) ||
     (required && connection?.mode !== "custom");
   const ends = boundaries.flatMap(b => b.mode !== "off" && b.expiresAt !== undefined ? [b.expiresAt] : []);
@@ -303,8 +305,8 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
   const expired = () => expiresAt !== undefined && Date.now() >= expiresAt * 1000;
   const grants = off ? undefined : permissions(boundaries);
   // A prefilter can save SQL work but never grant authority.
-  const ids = grants ? [...grants.keys()].sort() : undefined;
-  const graphTools = off ? NO_GRAPH : intersectGraph(boundaries);
+  const ids = run ? run.apps.filter(id => !grants || grants.has(id)) : grants ? [...grants.keys()].sort() : undefined;
+  const graphTools = off || run ? NO_GRAPH : intersectGraph(boundaries);
   return {
     safety,
     changeApproval,
@@ -314,10 +316,11 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     matchesInput(app: string, tool: string, proof: McpFixedReadProof | undefined) {
       if (!fixedInputs) return proof === undefined;
       if (!proof || proof.app !== app || proof.nonce !== fixedInputs.nonce) return false;
-      const index = fixedNames!.indexOf(federatedToolName(app, tool));
+      const name = federatedToolName(app, tool);
+      const index = run ? run.proofPosition(name) : fixedNames!.indexOf(name);
       return index >= 0 && fixedInputs.hashes[index] === proof.digest;
     },
-    restricted: off || !!safety || requireChangeReview || !!conditions || managed || grants !== undefined || expiresAt !== undefined,
+    restricted: off || !!run || !!safety || requireChangeReview || !!conditions || managed || grants !== undefined || expiresAt !== undefined,
     expiresAt,
     get expired() { return expired(); },
     get candidates() { return off || expired() ? [] : ids; },
@@ -342,21 +345,27 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
       const scopes = available.filter((s): s is ScopeName =>
         ceiling.has(s) && MCP_SCOPES.includes(s as ScopeName) && (!grant || grant.scopes.has(s)));
       if (!scopes.length) return null;
-      const tools = product.tools.filter(t => (!grant || grant.tools.has(t.name)) &&
+      // The same complete installation identity covers the saved tool
+      // list, change rules and sorted positions in an agent read grant.
+      if (run && (principal !== "agent" || !run.binding(product.id))) return null;
+      if (grant || rules || run) {
+        const binding = await mcpBinding(product);
+        if (expired() || (grant && grant.binding !== binding) || (run && run.binding(product.id) !== binding) ||
+            (rules && (rules.binding !== binding || !validMcpInputLimits(product.tools, rules.sources)))) return null;
+      }
+      const selected = run?.select(product);
+      if (run && !selected) return null;
+      const tools = product.tools.filter(t => (!selected || selected.has(t)) && (!grant || grant.tools.has(t.name)) &&
         admitsTool(t, scopes, principal, role) &&
         (!review || reviewEligible(t)) && !rules?.blocked.has(t.name) &&
         (!safety || (isMcpRead(t) && !!t.access?.scopes.length && t.access.scopes.every(isMcpReadScope) &&
           (safety !== "basic" || t.access.scopes.every(s => MCP_PILOT_READ_SCOPES.includes(s))))) &&
         (!fixedReads || (principal !== "agent" && !!mcpReadRow(product.id, t, "person"))));
-      if (grant || rules) {
-        const binding = await mcpBinding(product);
-        if (expired() || (grant && grant.binding !== binding) ||
-            (rules && (rules.binding !== binding || !validMcpInputLimits(product.tools, rules.sources)))) return null;
-      } else if (!safety && !review && !managed && expiresAt === undefined && tools.length === product.tools.length) {
+      if (!run && !grant && !rules && !safety && !review && !managed && expiresAt === undefined && tools.length === product.tools.length) {
         return { scopes, tools };
       }
       if (!tools.length) return null;
-      if (!safety && !review) return { scopes, tools, restricted: true as const };
+      if (!run && !safety && !review) return { scopes, tools, restricted: true as const };
       // The legacy path above cannot apply. A restricted listing and
       // every action must carry a permit. Drop even unrelated read scopes.
       const needed = new Set(tools.flatMap(t => t.access!.scopes));

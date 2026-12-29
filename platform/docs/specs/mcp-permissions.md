@@ -151,6 +151,17 @@ A list grants no access. Accounts checks the current installation, parent limits
 
 The list does not attest to an earlier version of a tool. If any check fails, reload the editor and review the whole list against the current choices. A missing upstream scope, a blocked client or a policy restriction must be resolved separately. See [the format and proof](../adr/0109-mcp-read-list.md).
 
+## Approve a short agent task
+
+A Govern operator can give one named agent a short-lived selection. Use a list headed `admetos.read-list/v1 agent`. Review every tool and scope with the workspace owner. A person’s list, access key or OAuth consent cannot be substituted.
+
+1. In **Accounts → MCP permissions**, select the workspace and the agent. Check the allowed products, deadline, individual selection requirement and any safety limits. If a saved selection is required, save it before asking Govern for a token.
+2. Approve the exact names for this task. For known record ids or filters, approve each argument object as well. Use an empty object for a read with no inputs. The operator can prepare this with [the SDK](../../packages/sdk/README.md#govern-agent-reads).
+3. Ask the host to check each name against current authorization. Keep arguments in the trusted host. If a product, selected tool or input is refused, stop and review the task. Never ask for a broader agent credential to proceed.
+4. Remove an app, change a permission, pause the connection or revoke the agent to stop later calls. A response already issued may still arrive. Generic agent credentials, direct app tokens and third-party permissions have their own lifetimes and controls.
+
+A token lasts at most five minutes. The same approved read may be repeated during its lifetime. This mode restricts which reads may run. For a hard count on a personal connection, use a [fixed read key with a limit](#limit-read-grants).
+
 ## Check a read list after setup
 
 Open **Product tools → Prepare a read list → Check this list after setup** in the offline toolkit. This is useful for checking a saved selection across several apps, including lists longer than six names. Confirm the workspace, sign-in, current approved list and expected operator role independently. Use your trusted client for the checks. The page never receives a credential or a live reply.

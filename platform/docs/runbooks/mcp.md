@@ -245,6 +245,16 @@ Apply 0023 and 0024 before deploying the issuer. Suspend minting during the tran
 
 [Existing keys](../adr/0106-mcp-key-selection.md) keep their policy. For a stricter rollout require individual selections at the workspace level after reviewing the affected callers. Rotate keys that must never inherit. During rollback retain the column and triggers. If any issuer ignores the key rule, block key authentication on all instances, contain previously issued grants and reconcile affected keys before resuming service.
 
+## Govern agent reads
+
+The [private agent profile](../specs/mcp-gateway.md#govern-agent-reads) is optional. Shipping the server does not change Govern's choice of grant. A Govern owner must explicitly use it. Existing person, specialist and general agent tokens retain their ordinary audiences.
+
+1. Stage the same reviewed contracts, SDK, Accounts and gateway release. Update the product SDK before using exact arguments. Old verifiers reject the new audience at the gateway or the new agent proof at the product. No new issuer table is needed.
+2. Validate that the enterprise gateway uses the named private Accounts entrypoint and checks workspace envelopes. Keep the public catalog bearer test in the release gate. Verify that Govern's confidential web client is enabled and has the agent grant, `client_secret_basic` and an active installation with `agents:act`.
+3. Rehearse `pnpm mcp:workerd`. In a dedicated staging workspace, use one active agent, one installed product and two harmless read tools. Set a short expiry. Check the four core tools, the two native reads, the approved input objects and a receipt per read. Change one argument, use a different run's guard and revoke the agent between requests. Expect no deliveries on the denied paths. Read [the local evidence](../testing/mcp-evidence.md#agent-read-grants).
+4. Log the workspace, counts, result, policy references and time window under the existing access policy. Look for `agent.mcp_reads` and `token.exchanged`. Keep bearer values, form bodies, names of private records, argument commitments and provider credentials out of logs. A successful mint records issuance approval. Only a product response establishes delivery.
+5. Enable the SDK call for a small reviewed cohort. Stop on lost checks, partial groups, failed audit writes, signing issues or unexplained rate changes. To roll back, stop issuing these grants and use the workspace safety control or revoke the principal before reverting a service. Allow existing tickets to expire. Do not fall back to broad agent tokens. Direct app tokens and data already read require separate incident review.
+
 ## Fixed read key rollout
 
 1. Pause issuance and keep new routes closed while upgrading. Apply [0028](../../apps/accounts/migrations/0028_mcp_fixed_reads.sql) after 0027, including the view and every trigger. Compare the migration ledger and schema against a separately reviewed contract. Check that old keys have `fixedReadDigest IS NULL` with unchanged scopes, deadlines, selection rules and saved revisions. Do not backfill digests.

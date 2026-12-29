@@ -1301,6 +1301,7 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "agent.created": "Agent made",
   "agent.revoked": "Agent revoked",
   "agent.updated": "Agent colour changed",
+  "agent.mcp_reads": "Agent read token requested",
   "agent.reactivated": "Agent reactivated",
   "account.exported": "Data downloaded",
   "account.erased": "Account deleted",

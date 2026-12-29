@@ -7,7 +7,7 @@ import { d1McpCommands } from "@admetos/sdk/mcp-commands";
 import { compareMcpReceipts, verifyMcpCommandOrder, verifyMcpCommands, verifyMcpReadRedemptions } from "@admetos/conformance";
 import { d1McpReadRedemptions } from "@admetos/sdk/mcp";
 import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
-import { mintAgentToken } from "@admetos/sdk/auth";
+import { mintAgentReadToken, mintAgentToken } from "@admetos/sdk/auth";
 import { deleteGrantStatement, getConnection, insertConnection, putGrantStatement, setStatusStatement } from "../../apps/connections/src/store.js";
 import { MCP_CORE_TOOL_NAMES, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_ORIGIN, MCP_SCOPES } from "@admetos/contracts";
 import { ISSUER, manifest, org, person, register, setup } from "@admetos/accounts/test/helpers.js";
@@ -273,6 +273,27 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       url: MCP_ORIGIN + "/acme", client: { name: "group-host", version: "1" },
       fetch: (url, init) => stack.send("mcp", String(url), init),
     });
+    // Govern issues an input-pinned read set through the compiled issuer.
+    // One replica checks the declarations, the other obtains the tickets.
+    const job = { ...agent, id: "agt_local_run12345" };
+    const run = (await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: acme.id, agent: job,
+      readList: "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
+      readInputs: '{"drive_list_files":{},"drive_search_files":{"query":"sample"}}',
+      fetch: (url, options) => stack.send("accounts", String(url), options),
+    })).access_token;
+    const agentPair = [{ name: "drive_list_files" }, { name: "drive_search_files", arguments: { query: "sample" } }];
+    const authorization = () => ({ token: run, signal: AbortSignal.timeout(15_000) });
+    const runPlan = await replica.prepareReads({ ...authorization(), names: agentPair.map(r => r.name) });
+    expect(runPlan.complete).toBe(true);
+    const runPair = () => primary.readGroup({ ...authorization(), prepared: runPlan, reads: agentPair });
+    expect(await runPair()).toMatchObject({ status: "returned", complete: true, outcomes:
+      agentPair.map(({ name }) => ({ state: "success", name, receipt: expect.any(String) })) });
+    const runMenu = await list(run);
+    expect(runMenu.sort()).toEqual(["admetos_describe", "admetos_read", "admetos_read_group", "admetos_search",
+      "drive_list_files", "drive_search_files"]);
+    await accounts.prepare("update agentPrincipal set status='revoked' where agentId=?").bind(job.id).run();
+    await expect(runPair()).rejects.toThrow();
     const readTogether = () => primary.readGroup({
       token: key, signal: AbortSignal.timeout(15_000), prepared: preparedGroup, reads: namesForGroup.map(name => ({ name })),
     });
@@ -563,8 +584,10 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       person: expect.any(Number), agent: expect.any(Number),
     } });
     expect(report.operations.find(o => o.operation === "admetos_read")).toMatchObject({ requests: 6, toolErrors: 4 });
-    // Include two prepared groups and one reviewed plan stopped by safety changes.
-    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({ requests: 8, toolErrors: 5 });
+    // Eight personal requests plus the selected agent run and its revoked attempt.
+    expect(report.operations.find(o => o.operation === "admetos_read_group")).toMatchObject({
+      requests: 10, toolErrors: 5, principals: { person: 8, agent: 2 },
+    });
     expect(report.operations[0]!.toolErrors).toBeGreaterThan(0);
     expect(report.operations[0]!.clientErrors).toBeGreaterThan(0);
     // A lifetime limit belongs to a key, even when two isolates each

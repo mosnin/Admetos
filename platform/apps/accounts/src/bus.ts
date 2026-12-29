@@ -1,3 +1,4 @@
+import { validAgentReadForm } from "./mcp-agent-reads.js";
 import {
   ACCOUNTS_AUDIENCE,
   AGENT_LAYER_APP,
@@ -65,6 +66,7 @@ import { gatewayResource, isMcpClient } from "./mcp.js";
  * requests one of their scopes.
  */
 export async function tokenGrant(auth: Auth, req: Request, params: URLSearchParams, clientId: string, mcpOrigin = MCP_ORIGIN): Promise<Response> {
+  if (!validAgentReadForm(params)) return tokenError("invalid_request", "invalid agent read form");
   if (params.get("grant_type") === "client_credentials") return machineGrant(auth, req, params, clientId);
   // Agent tokens, token exchange and access keys name their audience and are checked whole by their grants (agents.ts, mcp.ts, access-keys.ts).
   const grant = params.get("grant_type");

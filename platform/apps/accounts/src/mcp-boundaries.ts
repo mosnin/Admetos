@@ -1,8 +1,8 @@
 import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql, type RawBuilder } from "kysely";
-import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
+import { AGENT_LAYER_APP, MAX_TEAMS_PER_MEMBER, MCP_AUDIENCE, MCP_INHERIT, MCP_SELECTION_FORMAT, McpBoundary, mcpBoundaryApplies, mcpBoundaryBytes, canonicalJson, mcpAccess, mcpAgentReadIndex, type McpAgentReadGrant, mcpDigest, mcpFixedReadBoundary, type McpAccess, type McpConnection } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
-import { AGENT_STATUS } from "./agents.js";
+import { AGENT_STATUS } from "./agent-authority.js";
 import type { Sql } from "./limits.js";
 import { productSlots, type ProductSlot } from "./mcp-product-slots.js";
 import { registration, type ClientRecord } from "./mcp-registration.js";
@@ -48,7 +48,7 @@ export function teamTargets(teams: readonly string[] = []): BoundaryTarget[] {
 export type LimitIdentity =
   | Pick<Extract<Subject, { kind: "person" }>, "kind" | "userId" | "org" | "clientId" |
     "keyId" | "keyRequiresSelection" | "specialist" | "registration" | "dpop">
-  | { kind: "agent"; agentId: string; org: { id: string } };
+  | { kind: "agent"; agentId: string; org: { id: string }; reads?: McpAgentReadGrant };
 
 export function targetsFor(subject: LimitIdentity): BoundaryTarget[] {
   const workspace: BoundaryTarget = { kind: "workspace" };
@@ -167,8 +167,9 @@ export type LimitSnapshot = {
  * must return at most two rows and include live teams for a member. */
 export async function readPrincipalState<T extends object>(
   db: Sql, query: RawBuilder<T>, org: string, connection: Connection, apps?: readonly string[], signingKey?: SigningKeyCheck,
+  mintAgentReads?: true,
 ): Promise<{ identity: T; limits: LimitSnapshot } | undefined> {
-  const products = productSlots(org, apps);
+  const products = productSlots(org, apps, connection.kind === "agent" && mintAgentReads);
   const targets: BoundaryTarget[] = [{ kind: "workspace" }, connection];
   if (connection.kind !== "agent") targets.push({ kind: "person", userId: connection.userId });
   const teams = connection.kind === "agent" ? sql`` : sql`
@@ -284,7 +285,8 @@ function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[], firstR
     if (via.kind !== "oauth") throw Error("Unexpected OAuth read restriction");
     if (firstReads !== connection) parents.push(firstReads);
   }
-  return mcpAccess(parents, connection, via);
+  const run = subject.kind === "agent" && subject.reads ? mcpAgentReadIndex(subject.reads) : undefined;
+  return mcpAccess(parents, connection, via, run);
 }
 
 function connectionFor(subject: LimitIdentity): McpConnection {

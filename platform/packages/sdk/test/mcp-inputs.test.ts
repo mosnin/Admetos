@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import {
-  MCP_ACCESS_KEY_CLIENT, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
+  AGENT_AUTHORITY_APP, MCP_ACCESS_KEY_CLIENT, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER, type AgentTokenClaims,
   mcpCallDigest, mcpDigest, mcpFixedReadProof,
 } from "@admetos/contracts";
 import { authorizeMcpRequest, checkMcpPermit } from "../src/mcp-authorization.js";
@@ -89,3 +89,44 @@ it("intersects principal, destination, original argument approval and current si
   expect(observations.split("1")).toHaveLength(5);
   if (process.env.MCP_EVIDENCE === "1") console.log("MCP_FIXED_INPUTS " + JSON.stringify({ observations }));
 }, 30000);
+
+it("accepts exact agent proofs only under the signed Govern annotation and matching endpoint identity", async () => {
+  const base = await cap();
+  const iat = Math.floor(Date.now() / 1000);
+  let observations = "";
+  const subject = {
+    iss: "https://accounts.example.org", sub: "agent:agt_sample01", jti: "test-agent",
+    iat, exp: iat + 60, scope: "context:read", client_id: "govern-current", app: AGENT_AUTHORITY_APP,
+    org: { id: "org_test", name: "Test", slug: "test", role: "agent" as const },
+    agent: { id: "agt_sample01", name: "sample" }, aud: "urn:admetos:app:notes",
+  };
+  for (let mask = 0; mask < 4096; mask++) {
+    const changed = (bit: number) => (mask & 2 ** bit) !== 0;
+    const data = {
+      ...subject,
+      ...(changed(1) && { client_id: MCP_ACCESS_KEY_CLIENT }),
+      ...(changed(2) && { sub: "agent:agt_sample02" }),
+      ...(changed(3) && { app: "other" }),
+      ...(changed(4) && { org: { ...subject.org, role: "member" } }),
+      ...(changed(5) && { aud: "urn:admetos:app:files" }),
+      ...(changed(6) && { exp: iat + 61 }),
+      ...(changed(7) && { act: { sub: "user" } }),
+    } as AgentTokenClaims;
+    const permit = { ...base, ...(changed(8) && { singleUse: true }),
+      ...(changed(9) && { fixedInput: undefined }) };
+    const body = changed(10) ? wire({ params: { ...params, arguments: { ...args, top: 4 } } }) : wire();
+    const r = request(body, { [RECEIPT_ID_HEADER]: changed(11) ? "other" : receipt });
+    const accepted = await authorizeMcpRequest(permit, r, data, undefined, changed(0) ? undefined : true)
+      .then(() => true, () => false);
+    // No marker and no input proof is the separate, ordinary agent path.
+    // It is never an exact grant, even with an otherwise identical request.
+    const exact = accepted && !!permit.fixedInput;
+    if (exact !== (mask === 0)) throw Error("Incorrect agent proof at " + mask);
+    if (!changed(0) && changed(9) && accepted) throw Error("Accepted a marker without an input proof");
+    observations += exact ? "1" : "0";
+  }
+  for (const invalid of [false, null, {}, "true", 1]) {
+    await expect(authorizeMcpRequest(base, request(wire()), subject, undefined, invalid)).rejects.toThrow();
+  }
+  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_AGENT_INPUTS " + JSON.stringify({ observations }));
+}, 30_000);

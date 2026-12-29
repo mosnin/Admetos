@@ -286,6 +286,7 @@ const areas = new Map([
   ["0192", "Change input limits"],
   ["0193", "Input limit editor"],
   ["0194", "Search requirements"],
+  ["0195", "Govern agent reads"],
 ]);
 options("area", areas);
 function decisions() {

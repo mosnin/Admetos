@@ -6,7 +6,7 @@ import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { expect } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
 import { McpDefinitionPolicy, mcpDeploymentRoutes, MCP_REVIEWED_ROUTES, MCP_AUDIENCE, MCP_ORIGIN, MCP_STATELESS_VERSION, McpPermit, mcpDefinitionDigest, mcpScopesMatch, type ToolPolicyDeclaration } from "@admetos/contracts";
-import { mintAgentToken } from "@admetos/sdk/auth";
+import { mintAgentReadToken, mintAgentToken } from "@admetos/sdk/auth";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
@@ -164,6 +164,10 @@ export async function world(benchmark = false, privateSubjects = false, mode: "s
     enterprise: true, policy, operations: memoryOperations(), log: () => undefined,
   });
   const gateway = fresh();
+  const mintRead = async (readList: string, readInputs?: string, ttlSeconds?: number) =>
+    (await mintAgentReadToken({ issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
+      orgId: acme.id, agent: AGENT, jwks, readList, readInputs, ttlSeconds,
+      fetch: (input, init) => Promise.resolve(env.app.request(String(input), init)) })).access_token;
   const agent = (await mintAgentToken({
     issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!,
     org: "acme", agent: AGENT, resource: MCP_AUDIENCE, fetch: accountsFetch,
@@ -239,5 +243,5 @@ export async function world(benchmark = false, privateSubjects = false, mode: "s
     return { state, renewed, raw };
   }
   const publicIssuer: typeof fetch = async (input, init) => env.app.request(new Request(input, init));
-  return { approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

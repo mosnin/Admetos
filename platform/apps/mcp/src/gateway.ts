@@ -4,7 +4,7 @@ import { changeApprovalWitness, withChangeApproval } from "./change-approval.js"
 import { approvalEvidence, approvalProgress, coversCurrentApproval } from "./approval-evidence.js";
 import { modelOnly, offersView, searchResource, type SearchView } from "./search-view.js";
 import { guideReply } from "./guidance.js";
-import { gatewayDiscovery, guideCapabilities, INSTRUCTIONS, SERVER_INFO } from "./handshake.js";
+import { AGENT_READ_INSTRUCTIONS, gatewayDiscovery, guideCapabilities, INSTRUCTIONS, SERVER_INFO } from "./handshake.js";
 import type { ProductRoutes } from "./routes.js";
 import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, type Operations } from "./operations.js";
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
@@ -73,6 +73,7 @@ import {
   type ApprovalObligation,
   type ApprovalState,
   MCP_AUDIENCE,
+  MCP_AGENT_READ_AUDIENCE, mcpReadRow,
   MCP_ACCESS_KEY_CLIENT,
   MCP_DPOP_ALGORITHMS,
   MCP_CLIENT_SCOPES,
@@ -103,7 +104,7 @@ import {
   UNTRUSTED_INPUT_META,
   UNTRUSTED_OUTPUT_META,
 } from "@admetos/contracts";
-import { TokenRequestError, issuerKeys, verifyAgentToken } from "@admetos/sdk/auth";
+import { TokenRequestError, issuerKeys, verifyAgentToken, verifyAgentReadToken } from "@admetos/sdk/auth";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { memoryGatewayLimiter } from "./rate-counter.js";
 import {
@@ -201,6 +202,8 @@ type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIss
 export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
 
 export interface Accounts {
+  /** Exact agent runs require delegated issuer transport and checked directory envelopes. */
+  privateAgentReads?: true;
   /** Undefined only for an unsupported route before any I/O. */
   resolveReads?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     targets: ReadonlyMap<string, ReadonlySet<string>>): Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer } | undefined>;
@@ -381,6 +384,9 @@ const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
 // Populated exclusively by signed key presentations. Keep the approval
 // outside policy, client metadata, trace fields and catalog serialization.
 const fixedInputs = new WeakMap<Caller, McpFixedReadInputs>();
+// Unforgeable by an MCP caller. Keep signed run state out of logs, policy
+// objects, session bindings and the public representation of a principal.
+const agentRuns = new WeakMap<Caller, ReadonlyMap<string, number>>();
 const consentGrants = new WeakMap<Caller, string>();
 const proofKeys = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
@@ -394,6 +400,17 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
       unverified = decodeJwt(token) as Record<string, unknown>;
     } catch {
       throw new Error("not a JWT");
+    }
+    if (unverified.aud === MCP_AGENT_READ_AUDIENCE || "admetos_agent_reads" in unverified) {
+      if (presentation) throw Error("Invalid run presentation");
+      const c = await verifyAgentReadToken(token, { issuer: opts.issuer, jwks });
+      const caller: Caller = { kind: "agent", sub: c.sub, org: c.org, scope: c.scope,
+        connection: { client: c.client_id }, delegation: [] };
+      const grant = c.admetos_agent_reads;
+      agentRuns.set(caller, new Map(grant.apps.map(a => [a.app, a.slots.length])));
+      if (grant.inputs) fixedInputs.set(caller, grant.inputs);
+      consentGrants.set(caller, "agent:" + c.jti + ":" + grant.digest);
+      return caller;
     }
     if (!mcpGatewayAudience(unverified.aud, opts.issuer)) throw new Error("Invalid gateway audience");
     // An unsupported or unrecognized confirmation can never fall
@@ -664,6 +681,9 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   async function browseDirectory(caller: Caller, token: string, after?: string) {
+    // An agent run has at most twelve products. Check the declarations
+    // even for a names-only response, before showing an app to the agent.
+    if (agentRuns.has(caller)) return directory(caller, token, undefined, after);
     const routes = deps.routes;
     if (!deps.enterprise || !routes || !deps.accounts.browsePage) return directory(caller, token, undefined, after, "browse");
     try {
@@ -745,6 +765,9 @@ export function createGateway(deps: GatewayDeps) {
           continue;
         }
         if (deps.enterprise && !app.tools?.length) continue;
+        if (agentRuns.has(caller) && !runProduct(caller, app)) {
+          throw Error("Unexpected agent read directory");
+        }
         // Derive the exchange subset solely from current declarations.
         // Retain the entire original grant for binding and verification.
         let selection: string[] | undefined;
@@ -994,7 +1017,7 @@ export function createGateway(deps: GatewayDeps) {
     // starting another six-product exchange. A key redeemed to a different
     // token on every page can reuse only its verified credential partition.
     const reuseBatch = listCacheMs > 0 && deps.accounts.exchangeDiscovery && (perCredential || !redeemedKeys.has(caller));
-    const page = nativePage(position, display ? displayTools : CORE_TOOLS, TOOLS_PAGE_SIZE, !!deps.enterprise,
+    const page = nativePage(position, agentRuns.has(caller) ? RUN_TOOLS : display ? displayTools : CORE_TOOLS, TOOLS_PAGE_SIZE, !!deps.enterprise,
       reuseBatch ? app => lists.fresh(app[CACHE_KEY]!) : undefined, display);
     const { unavailable, cursor } = await federated(caller, token, undefined, position.after, page);
     if (page.omitted) log({ event: "mcp.tool_name_unlisted", org: caller.org.id, count: page.omitted });
@@ -1017,6 +1040,8 @@ export function createGateway(deps: GatewayDeps) {
     const app = (resolved?.apps ?? await catalog(caller, token, split.appId)).find((a) => a.id === split.appId);
     if (!app || !accessible(app, split.tool)) return unknown;
     const approved = declaration(app, split.tool);
+    if (agentRuns.has(caller) && (intent !== "read" || change || !runProduct(caller, app) ||
+        !approved || !mcpReadRow(app.id, approved, "agent"))) return unknown;
     if (app.requireChangeReview && !isMcpRead(approved) && !change) {
       return { error: { code: -32602, message: "This connection requires a matching previewChange on admetos_describe and submission through admetos_change. Nothing was run." } };
     }
@@ -1051,6 +1076,10 @@ export function createGateway(deps: GatewayDeps) {
     const write = approved?.effect !== "read";
     // A mandate the agent names (ADR 0040): passed on as a claim, which Govern checks against the grant.
     const meta = params._meta && typeof params._meta === "object" ? (params._meta as Record<string, unknown>) : {};
+    if (agentRuns.has(caller) && (write || meta[MANDATE_META] !== undefined || meta[IDEMPOTENCY_META] !== undefined ||
+        meta[IF_MATCH_META] !== undefined || args[NATIVE_OPERATION_KEY] !== undefined || args.idempotencyKey !== undefined)) {
+      return { error: { code: -32602, message: "This agent run admits only product reads without change controls." } };
+    }
     if (returnsCredential(approved) && !acceptsCredentials(meta)) {
       return { error: { code: -32602, message: "This client does not accept credentials. Nothing was run." } };
     }
@@ -1087,7 +1116,8 @@ export function createGateway(deps: GatewayDeps) {
     }
     if (fixedInputs.has(caller) && (write || idem !== undefined || mandate !== undefined ||
         !await approvedInput(caller, app, split.tool, args))) {
-      return { error: { code: -32602, message: "This key requires the reviewed read arguments. Nothing was run." } };
+      return { error: { code: -32602, message: agentRuns.has(caller) ? "This agent run requires the reviewed arguments. Nothing was run."
+        : "This key requires the reviewed read arguments. Nothing was run." } };
     }
     let review: ChangeReview | undefined;
     if (change) {
@@ -1235,6 +1265,10 @@ export function createGateway(deps: GatewayDeps) {
     // Recompute after policy. A changed request cannot reuse a proof from
     // admission. Accounts checks the exact slot and the product checks bytes.
     const constrained = fixedInputs.has(caller);
+    if (agentRuns.has(caller) && (!headers || !runProduct(caller, app) || quiet || Object.keys(callMeta).length ||
+        !isMcpRead(declaration(app, tool)))) {
+      return { error: { code: -32602, message: "The agent read could not be confirmed. Nothing was run." } };
+    }
     const fixedInput = constrained ? await approvedInput(caller, app, tool, args) : undefined;
     if (constrained && (!fixedInput || !headers || !needsPermit(app) || Object.keys(callMeta).length)) {
       return { error: { code: -32602, message: "The exact input approval could not be confirmed. Nothing was run." } };
@@ -2677,7 +2711,7 @@ export function createGateway(deps: GatewayDeps) {
 
   async function describe(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
     const name = typeof args.name === "string" ? args.name : "";
-    const core = CORE_TOOLS.find((c) => c.name === name);
+    const core = (agentRuns.has(caller) ? RUN_TOOLS : CORE_TOOLS).find((c) => c.name === name);
     if (args.checkProduct !== undefined && (typeof args.checkProduct !== "boolean" ||
         (args.checkProduct && (core || !args.idempotencyKey)))) return fail("To compare a product record, supply a write name and original key.");
     if (core) return ok({ ...core, app: "admetos" });
@@ -2940,6 +2974,12 @@ export function createGateway(deps: GatewayDeps) {
   }
 
   function core(caller: Caller, token: string, name: string, args: Record<string, unknown>, meta: Record<string, unknown>, id: unknown): Promise<CoreResult> {
+    if (agentRuns.has(caller) && (!RUN_NAMES.has(name) ||
+        (name === "admetos_describe" && (Object.keys(args).some(key => key !== "name") ||
+          (typeof args.name === "string" && CORE_NAMES.has(args.name) && !RUN_NAMES.has(args.name)))) ||
+        (name === "admetos_search" && args.effect !== undefined && args.effect !== "read"))) {
+      return Promise.resolve(fail("Only the selected product reads are available in this agent run."));
+    }
     // In particular, a misspelled control field can never become an
     // implicit instruction to dispatch. Keep the schema and allowlist paired.
     if (deps.enterprise && Object.keys(args).some(key => !CORE_INPUT_KEYS.get(name)?.has(key))) {
@@ -3009,17 +3049,18 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
       case "server/discover":
-        return modern ? reply({ result: gatewayDiscovery() }) : missing();
+        return modern ? reply({ result: gatewayDiscovery(false, agentRuns.has(caller)) }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS } });
+        const instructions = agentRuns.has(caller) ? AGENT_READ_INSTRUCTIONS : INSTRUCTIONS;
+        return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions } });
       }
       case "ping":
         return reply({ result: {} });
       case "tools/list": {
-        const display = offersView(view, modern, params._meta);
-        if (mode === "core") return reply({ result: { tools: display ? displayTools : CORE_TOOLS } });
+        const display = !agentRuns.has(caller) && offersView(view, modern, params._meta);
+        if (mode === "core") return reply({ result: { tools: agentRuns.has(caller) ? RUN_TOOLS : display ? displayTools : CORE_TOOLS } });
         const position = params.cursor === undefined ? {} : decodePosition(params.cursor);
         if (position === null) return reply({ error: { code: -32602, message: "Invalid cursor" } });
         return reply({ result: await listAll(caller, token, position, display) });
@@ -3036,11 +3077,12 @@ export function createGateway(deps: GatewayDeps) {
           const result = await core(caller, token, name, args, record(params._meta) ? params._meta : {}, id);
           return result instanceof Response ? result : reply({ result });
         }
-        return reply(await callTool(caller, token, params));
+        return reply(await callTool(caller, token, params, agentRuns.has(caller) ? "read" : "any"));
       }
       default: {
-        const app = msg.method === "resources/read" ? searchResource(view, mount.origin, params) : undefined;
-        const guide = app ?? guideReply(msg.method, params, modern);
+        const agentRead = agentRuns.has(caller);
+        const app = !agentRead && msg.method === "resources/read" ? searchResource(view, mount.origin, params) : undefined;
+        const guide = app ?? guideReply(msg.method, params, modern, agentRead);
         if (!guide) return missing();
         return reply(guide, modern && "error" in guide ? 400 : 200);
       }
@@ -3075,7 +3117,9 @@ export function createGateway(deps: GatewayDeps) {
         if (!deps.accounts.accessKeyToken) throw new Error();
         token = (await deps.accounts.accessKeyToken(token, AbortSignal.timeout(t.accounts))).access_token;
       }
-      return { caller: await deps.verify(token), token };
+      const caller = await deps.verify(token);
+      if (agentRuns.has(caller) && (!deps.enterprise || !deps.accounts.privateAgentReads)) throw new Error();
+      return { caller, token };
     } catch (e) {
       if (e instanceof ProofStoreUnavailable) {
         return unauthenticated(req, () => Response.json({ error: "temporarily_unavailable" }, {
@@ -3165,6 +3209,7 @@ export function createGateway(deps: GatewayDeps) {
     const refused = await limited(caller, "list", null);
     if (refused) return refused;
     if (caller.org.slug !== slug) return challenge(slug, 403, "invalid_token", "this address belongs to another organization");
+    if (agentRuns.has(caller)) return challenge(slug, 403, "insufficient_scope", "This run cannot inspect approvals");
     setSpanAttributes({ "admetos.mcp.operation": "approval_status" });
     let view: ToolResult;
     try {
@@ -3439,6 +3484,31 @@ const RAN_WITHHELD = new WeakSet<object>();
 export const GRAPH_TAINT_APP = "admetos";
 const CORE_INPUT_KEYS = new Map<string, Set<string>>(CORE_TOOLS.map(t => [t.name, new Set(Object.keys(t.inputSchema.properties))]));
 const CORE_NAMES = new Set(CORE_INPUT_KEYS.keys());
+
+const RUN_NAMES = new Set(["admetos_search", "admetos_describe", "admetos_read", "admetos_read_group"]);
+const RUN_TOOLS: readonly Tool[] = CORE_TOOLS.filter(t => RUN_NAMES.has(t.name)).map(t => {
+  if (t.name === "admetos_describe") return {
+    ...t, description: "Inspect one selected product read and its current input schema.",
+    inputSchema: { ...t.inputSchema, properties: { name: t.inputSchema.properties.name } },
+  };
+  if (t.name === "admetos_search") return {
+    ...t, description: "Find selected reads. Use reads with includeReadGuards to check exact names in this agent run.",
+    inputSchema: { ...t.inputSchema, properties: { ...t.inputSchema.properties,
+      effect: { type: "string", enum: ["read"], description: "Only reads are available." } } },
+  };
+  return t;
+});
+
+/** Accounts binds exact names to sorted positions in the full installation.
+ * The gateway sees a projection and can independently bound its shape,
+ * app, size, effects, principal and scopes, even before a cache hit. */
+function runProduct(caller: Caller, app: CatalogApp) {
+  const max = agentRuns.get(caller)?.get(app.id);
+  if (!max || caller.kind !== "agent" || !currentMcpProduct(app) || !app.restricted ||
+      !app.tools?.length || app.tools.length > max) return false;
+  const scopes = new Set(caller.scope.split(" "));
+  return app.tools.every(t => mcpReadRow(app.id, t, "agent")?.scopes.every(s => scopes.has(s) && app.scopes.includes(s)));
+}
 
 /** What the installed manifest declares about one tool, if anything. */
 function declaration(app: CatalogApp, tool: string): ToolPolicyDeclaration | undefined {

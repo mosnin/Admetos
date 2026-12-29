@@ -1,7 +1,7 @@
 import { base64url, decodeJwt, type JWTPayload } from "jose";
 import {
   ACCESS_TOKEN_TYPE, AccessTokenClaims, MCP_GRAPH_AUDIENCE, mcpGraphAuthority, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_KEY_GRANT, MCP_ACCESS_VERSION,
-  MCP_CALL_TTL_SECONDS, MCP_ACCESS_KEY_CLIENT, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
+  MCP_CALL_TTL_SECONDS, MCP_ACCESS_KEY_CLIENT, MCP_AGENT_READ_AUDIENCE, MCP_DISCOVERY_RESOURCE, MCP_DISCOVERY_TYPE, MCP_DISCOVERY_WIDTH,
   MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
   McpDiscoveryEnvelope, McpDiscoveryRequest, TOKEN_EXCHANGE_GRANT, canonicalJson, mcpListRequest,
   currentMcpProduct, mcpExchangeTools, mcpIssuedPermit, mcpListSelectionSize, type McpExchangePermit, type PolicyEffect,
@@ -83,6 +83,10 @@ export function httpAccounts(opts: {
     const now = Math.floor(Date.now() / 1000);
     const max = permit.purpose === "list" ? EXCHANGED_TOKEN_TTL_SECONDS : MCP_CALL_TTL_SECONDS;
     const metered = caller.admetos_metered_read === true;
+    const agentInput = caller.aud === MCP_AGENT_READ_AUDIENCE && record(caller.admetos_agent_reads) &&
+      !!caller.admetos_agent_reads.inputs && permit.purpose === "call";
+    if (claims.admetos_agent_input !== (agentInput ? true : undefined) || "admetos_agent_reads" in claims ||
+        (agentInput && (permit.purpose !== "call" || !("fixedInput" in permit) || !permit.fixedInput || permit.effect !== "read"))) throw invalidBinding();
     if ("admetos_metered_read" in caller &&
         (!metered || caller.client_id !== MCP_ACCESS_KEY_CLIENT || !caller.key || caller.act || caller.app || caller.agent ||
           (permit.purpose !== "list" && (permit.purpose !== "call" || permit.effect !== "read")))) throw invalidBinding();
@@ -166,6 +170,7 @@ export function httpAccounts(opts: {
   }
 
   return {
+    ...(opts.privateSubjects && opts.requireAccessVersion ? { privateAgentReads: true as const } : {}),
     ...(opts.groupService ? { exchangeGroup: privateGroupGrants({
       issuer: opts.issuer, send: doFetch, basic, service: opts.groupService, verify: verifyBinding,
     }) } : {}),

@@ -2,7 +2,7 @@ import type { SigningKeyCheck } from "./mcp-public-key.js";
 import { sql } from "kysely";
 import { generateRandomString } from "better-auth/crypto";
 import { currentTrace } from "@admetos/sdk/trace";
-import { AGENT_AUTHORITY_APP, MCP_AUDIENCE, MCP_GATEWAY_APP, OrgClaim, mcpGrantKind, sortedTeamIds } from "@admetos/contracts";
+import { AGENT_AUTHORITY_APP, AGENT_TOKEN_GRANT, MCP_AUDIENCE, MCP_GATEWAY_APP, OrgClaim, mcpGrantKind, sortedTeamIds } from "@admetos/contracts";
 import { INSTALLATION_STATUS } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { graphSource, grantsGraph, type GraphSource } from "./mcp-graph-source.js";
@@ -194,10 +194,25 @@ export async function consentState(
   return state;
 }
 
-export async function agentState(store: Sql, org: string, agent: string, request: { apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck } | { viewer: string }) {
+/** The confidential Govern web registration must stay eligible for this
+ * grant for the entire run. Join it in the same statement as the principal. */
+export function agentReadClient(clientId: string) {
+  return sql`join "oauthClient" gov on gov."clientId" = ${clientId}
+    and gov."softwareId" = ${AGENT_AUTHORITY_APP} and gov."applicationType" = 'web'
+    and coalesce(gov.disabled, 0) = 0 and gov."tokenEndpointAuthMethod" = 'client_secret_basic'
+    and length(gov."clientSecret") > 0
+    and json_extract(gov.metadata, '$.admetos.appId') = ${AGENT_AUTHORITY_APP}
+    and json_type(gov.metadata, '$.admetos.firstParty') = 'true'
+    and exists (select 1 from json_each(gov."grantTypes") where value = ${AGENT_TOKEN_GRANT})`;
+}
+
+export async function agentState(store: Sql, org: string, agent: string, request: {
+  apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck; readClient?: string;
+} | { viewer: string }) {
   // Only an agent's authenticated exchange may preload a product. A human
   // review must prove current administrator membership in the same read.
   const review = "viewer" in request;
+  const run = !review && request.readClient !== undefined;
   const guard = review ? sql`and ${canManage(org, request.viewer, true)}` : sql``;
   const graph = review || request.graph;
   // The winning statement must include the source, principal, Govern
@@ -210,10 +225,12 @@ export async function agentState(store: Sql, org: string, agent: string, request
       select p.status, p.name, o.slug, o.name as "orgName", i.scopes ${graph ? sql`, g.*` : sql``}
       from "agentPrincipal" p
       join organization o on o.id = p."organizationId"
+      ${run ? agentReadClient(request.readClient!) : sql``}
       left join "appInstallation" i on i."organizationId" = p."organizationId"
         and i."appId" = ${AGENT_AUTHORITY_APP} and i.status = ${INSTALLATION_STATUS.active}
       ${graph ? graphSource(org, after) : sql``}
-      where p."organizationId" = ${org} and p."agentId" = ${agent} ${guard} limit 2`;
+      where p."organizationId" = ${org} and p."agentId" = ${agent} ${guard}
+        ${run ? sql`and p."appId" = ${AGENT_AUTHORITY_APP}` : sql``} limit 2`;
     const state = await readPrincipalState(store, query, org, { kind: "agent", agentId: agent }, review ? undefined : request.apps,
       review ? undefined : request.signingKey);
     if (!state) return;

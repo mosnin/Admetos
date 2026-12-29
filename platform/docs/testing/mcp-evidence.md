@@ -1772,3 +1772,25 @@ The largest case uses 35 levels, including 32 teams, with 32 distinct rules per 
 The [official bridge fixture](../../e2e/test/mcp-app.test.ts) loads the 23,428-byte MCP App under an opaque origin. It exercises filtering, keyboard expansion, admin counts, all three requirement filters, hidden field values and invalid shapes. A mixed page with malformed requirements is discarded as a whole. Viewport checks include 240, 320 and 640 CSS pixels and both color themes. Only initialization, resize notifications and an empty teardown reply leave the iframe. This checks the local host fixture, without validating a hosted client's rendering or install policy.
 
 The [product test](../../e2e/test/mcp-input-limits.test.ts) additionally checks Research’s `start_task`. Its product-level `processor` stays optional in the original schema. A permission that limits it makes the summary and preview require an explicit value. Run `pnpm mcp:view` after an intentional view edit, review the generated artifact, then run `MCP_BROWSER_TEST=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-app.test.ts test/mcp-input-limits.test.ts` with the local browser prerequisites.
+
+## Agent read grants
+
+[ADR 0195](../adr/0195-mcp-agent-reads.md) adds a profile for a trusted Govern backend. Run from `platform` using the pinned toolchain. The following are local tests with synthetic identities.
+
+```sh
+pnpm mcp:verify:agent-reads
+MCP_EVIDENCE=1 pnpm --filter @admetos/sdk exec vitest run test/mcp-inputs.test.ts --silent=false
+pnpm --filter @admetos/accounts exec vitest run test/mcp-agent-reads.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-agent-reads.test.ts
+pnpm mcp:workerd
+```
+
+| Check | Observed result | Scope of the conclusion |
+| --- | --- | --- |
+| Effective permissions | 120 orders × 31 nonempty requests × 32 live subsets × 4 scope choices = 476,160 cells. 274,920 empty sets and 276,480 admitted tool occurrences. | On the finite five-read catalog, sorted positions agree with direct set intersection. The independent replay matched digest `sha256:0cbba6e0e9fded5cfd00aacc9099c80fbcf5095263df5a8885714e0322ddb191`. |
+| Information available at dispatch | Seven binary checks, 128 assignments. | In the modeled conjunction, hiding selection, live limits, scopes, version, active status, arguments or time leaves an allow and deny pair indistinguishable. This does not prove correctness on every deployment. |
+| Body, proof and principal | 4,096 agent combinations, one exact grant. 4,096 personal key combinations, four matching cases. | The exact grant needs a signed marker, current agent identity and matching app, receipt and body. Key-only quotas stay separate. This tests product admission after signature verification. |
+| Size and structure | 64 maximum names, twelve 500-tool apps, selected positions up to 499. A dense 13-scope form with a 200-character Unicode name fits the 16 KiB cap. | Contracts test the largest shapes. A separate real Accounts fixture signs 64 reads in twelve apps. The fixtures do not model remote transport latency. |
+| Issuer and SDK | Disabled registration, wrong client, expired or malformed request, public replay, changed installation, required selection and suppressed audit. | No broad fallback. Only hashes for approved inputs enter the mint. An old guard cannot authorize another run. |
+| Product path | Three input-pinned reads, two Drive and one Connections. Two private exchanges and five product requests with both optimizations enabled. | Two list operations and three product calls. Each read has its own decision and product credential. Cold local fixture counts do not predict service time. |
+| Compiled stack | One gateway prepared two Drive reads. Another submitted them, then repeated after revocation. | Eleven bundled Workers with local D1 and synthetic data accepted the first group and refused the second. Eight personal and two agent group requests were counted before the later quota cases. No live Govern or vendor account was exercised. |

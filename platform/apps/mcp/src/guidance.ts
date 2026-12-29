@@ -1,13 +1,26 @@
 import { record } from "@admetos/sdk/mcp-wire";
+import privateReads from "./agent-guides.json";
 import guides from "./guides.json";
 import products from "./product-guides.json";
 
 // Only reviewed build artifacts. No authority, directory, app, dynamic
 // prompt argument, URI resolver or product result enters this module.
-const resources = guides.map(({ name, title, description, size }) => ({
-  uri: "admetos://skills/" + name + "/SKILL.md", name, title, description, mimeType: "text/markdown", size,
-}));
-const contents = new Map(resources.map(({ uri, mimeType }, i) => [uri, { uri, mimeType, text: guides[i]!.text }]));
+function collection(guides: typeof privateReads) {
+  const resources = guides.map(({ name, title, description, size }) => ({
+    uri: "admetos://skills/" + name + "/SKILL.md", name, title, description, mimeType: "text/markdown", size,
+  }));
+  const contents = new Map(resources.map(({ uri, mimeType }, i) => [uri, { uri, mimeType, text: guides[i]!.text }]));
+
+  // One file per skill. The exact same URI, byte count and front matter
+  // appear on the ordinary resources surface. No files are fetched at list.
+  const skills = resources.map(({ uri, name, description, size }, i) => ({
+    uri, frontmatter: { name, description }, resources: [{ uri, size, digest: guides[i]!.digest }],
+  }));
+  const skillIndex = new Map(skills.map(s => [s.uri, s]));
+  return { resources, contents, skills, skillIndex };
+}
+const shared = collection(guides);
+const run = collection(privateReads);
 
 // One public template, regardless of which apps a tenant has installed.
 // Resolve the literal URI against static bytes only. Keep product guides
@@ -21,15 +34,8 @@ const resourceTemplates = [{
 }];
 for (const { app, text } of products) {
   const uri = "admetos://products/admetos-app-" + app + "/SKILL.md";
-  contents.set(uri, { uri, mimeType: "text/markdown", text });
+  shared.contents.set(uri, { uri, mimeType: "text/markdown", text });
 }
-
-// One file per skill. The exact same URI, byte count and front matter
-// appear on the ordinary resources surface. No files are fetched at list.
-const skills = resources.map(({ uri, name, description, size }, i) => ({
-  uri, frontmatter: { name, description }, resources: [{ uri, size, digest: guides[i]!.digest }],
-}));
-const skillIndex = new Map(skills.map(s => [s.uri, s]));
 
 const actions = [
   {
@@ -77,7 +83,8 @@ const only = (p: Params, ...keys: string[]) => Object.keys(p).every(k => k === "
 
 /** Every listing fits one response. Compare the complete identifier as
  * data. In particular, never normalize or dereference resource addresses. */
-export function guideReply(method: unknown, params: Params, modern: boolean): GuideReply | undefined {
+export function guideReply(method: unknown, params: Params, modern: boolean, agentRead = false): GuideReply | undefined {
+  const { resources, contents, skills, skillIndex } = agentRead ? run : shared;
   switch (method) {
     case "skills/list":
       if (!modern) return;
@@ -91,7 +98,7 @@ export function guideReply(method: unknown, params: Params, modern: boolean): Gu
     case "resources/list":
       return only(params) ? { result: { resources } } : invalid;
     case "resources/templates/list":
-      return only(params) ? { result: { resourceTemplates } } : invalid;
+      return only(params) ? { result: { resourceTemplates: agentRead ? [] : resourceTemplates } } : invalid;
     case "resources/read": {
       if (!only(params, "uri") || typeof params.uri !== "string" || params.uri.length > 192) return invalid;
       const item = contents.get(params.uri);
@@ -99,11 +106,11 @@ export function guideReply(method: unknown, params: Params, modern: boolean): Gu
         : { error: { code: modern ? -32602 : -32002, message: "Resource not found" } };
     }
     case "prompts/list":
-      return only(params) ? { result: { prompts } } : invalid;
+      return only(params) ? { result: { prompts: agentRead ? prompts.filter(p => p.name === "admetos-inventory") : prompts } } : invalid;
     case "prompts/get": {
       if (!only(params, "name", "arguments") || typeof params.name !== "string" || params.name.length > 128 ||
           (params.arguments !== undefined && (!record(params.arguments) || Object.keys(params.arguments).length))) return invalid;
-      const prompt = messages.get(params.name);
+      const prompt = agentRead && params.name !== "admetos-inventory" ? undefined : messages.get(params.name);
       return prompt ? { result: prompt } : invalid;
     }
   }

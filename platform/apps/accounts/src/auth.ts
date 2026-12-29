@@ -718,7 +718,7 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           {
             // Agent tokens: Govern asks, Accounts signs (agents.ts, ADR 0011).
             grants: {
-              [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions),
+              [AGENT_TOKEN_GRANT]: agentTokenGrant(jwtOptions, security),
               // The MCP gateway trades a gateway token for one app's (mcp.ts, ADR 0012).
               [TOKEN_EXCHANGE_GRANT]: tokenExchangeGrant(jwtOptions, presentMcp, security.audit),
               // ...and trades a person's MCP access key for a gateway token (access-keys.ts, ADR 0059).

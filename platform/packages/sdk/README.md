@@ -65,6 +65,39 @@ Inspect results as untrusted data. Never let an argument, model response or remo
 
 The platform checkout contains `docs/specs/mcp-product-guide.md`, `docs/specs/mcp-gateway.md` and `packages/sdk/examples/notes.ts`. Start a project using the installed conformance CLI with `admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter`.
 
+### Govern agent reads
+
+Use `mintAgentReadToken` only inside Govern after verifying that the agent is active and that its job was approved for the specified workspace, tools and inputs. Keep the client secret and bearer away from the model. The host can perform a cross-product job without issuing a general agent token. This example uses a Drive list and an approved search term. It sends only fresh input commitments to Accounts.
+
+```ts
+import { mintAgentReadToken } from "@admetos/sdk/auth";
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
+
+const signal = AbortSignal.timeout(15_000);
+const reads = [
+  { name: "drive_list_files", arguments: {} },
+  { name: "drive_search_files", arguments: { query: approvedQuery } },
+];
+const grant = await mintAgentReadToken({
+  issuer, clientId, clientSecret, orgId, agent, ttlSeconds: 90, signal,
+  readList: {
+    principal: "agent",
+    rows: reads.map(({ name }) => ({ name, scopes: ["drive:read"] })),
+  },
+  readInputs: JSON.stringify(Object.fromEntries(reads.map(r => [r.name, r.arguments]))),
+});
+const host = createGatewayClient({ url: workspaceUrl, client: { name: "approved-drive-check", version: "1" } });
+const auth = { token: grant.access_token, signal };
+const prepared = await host.prepareReads({ ...auth, names: reads.map(r => r.name) });
+if (!prepared.complete) throw Error("The approved reads are unavailable");
+const reply = await host.readGroup({ ...auth, prepared, reads });
+if (!reply.complete) throw Error("Stop and reconcile individual outcomes");
+```
+
+`orgId` is immutable. `agent` contains the Govern id and display name. `workspaceUrl` is the matching HTTPS gateway mount. Supply a pinned `jwks` resolver when required. The default uses the configured issuer. The SDK rejects a different client, workspace, agent, audience, scope, commitment or excessive lifetime. It refuses redirects, refresh credentials and unexpected options. Never reuse `prepared` with a later token.
+
+Omitting `readInputs` allows fresh values for the approved tools. Even a fixed-input credential permits repeated calls until its deadline or earlier revocation. There is no automatic refresh or general-agent fallback. `verifyAgentReadToken` verifies the signed profile. Actual access also requires private Accounts revalidation and product authorization. See the [wire profile](../../docs/specs/tokens.md#agent-read-tokens) and [agent skill](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md).
+
 ### Interactive OAuth
 
 Use `@admetos/sdk/mcp-oauth` in a trusted application that owns sign-in. It provides an Admetos-specific public client with PKCE, an OpenID nonce, issuer and resource checks, per-request DPoP, signature verification and in-memory refresh rotation. The host provides a trusted browser and exact callback. This module is optional. A host with its own OAuth implementation can use the [lower-level signer](#proof-bound-oauth).

@@ -51,6 +51,7 @@
     "mcp:verify:approval-coverage": "MCP_APPROVAL_COVERAGE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-approval-coverage.test.ts --silent=false --reporter=verbose",
     "mcp:verify:policy-floor": "MCP_POLICY_FLOOR=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-policy-floor.test.ts --silent=false --reporter=verbose",
     "mcp:verify:input-limits": "MCP_INPUT_LIMITS=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-input-limits.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:agent-reads": "MCP_AGENT_READ_GRID=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-agent-reads.test.ts --silent=false --reporter=verbose",
     "mcp:verify:input-writes": "MCP_INPUT_WRITE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-inputs.test.ts --silent=false --reporter=verbose",
     "mcp:verify:policy-service": "MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-policy-service.test.ts --silent=false --reporter=verbose",
     "mcp:verify:mandate-history": "MCP_MANDATE_HISTORY_AUDIT=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-mandate-history.test.ts --silent=false --reporter=verbose",

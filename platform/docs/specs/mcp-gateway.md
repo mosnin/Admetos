@@ -172,6 +172,40 @@ A workspace can [require proof-bound registrations](mcp-permissions.md#require-o
 
 The gateway alone uses the private `McpIssuer` entrypoint for the issuer JWKS, directory and token exchange. It passes `Admetos-Subject` on the private directory path and uses authenticated subject-token exchange for products and graph. Accounts checks the subject again. Neither public HTTP nor request headers enable this context. Never attach another client to this binding. [Decision, limitations and replay argument](../adr/0131-mcp-sender-proofs.md).
 
+## Govern agent reads
+
+Use this optional profile for a short job by a named agent. A trusted Govern backend must first authenticate the agent and approve its task, workspace and exact list. Keep its client secret in the backend. A model, MCP plugin and browser client must never receive the secret. The profile leaves general agent credentials and a specialist acting as a person on their existing paths. See [the decisions](../adr/0195-mcp-agent-reads.md), [how to issue](../../packages/sdk/README.md#govern-agent-reads) and [release order](../runbooks/mcp.md#govern-agent-reads).
+
+The operator selects a canonical [agent read list](mcp-permissions.md#prepare-a-read-list) with 1–64 distinct registered tools in up to twelve apps. Only the stateless protocol, agent membership in the declaration, exact explicitly approved scopes and eligible reads apply. A tool marked read can still be ineligible. For example, `cards_list_cards` requires `cards:pay`. A general payment grant is outside this profile. A Connections read under `connections:use` can qualify with an exact tool selection. The product still checks its own provider grant.
+
+### Grant and lifetime
+
+Govern uses `mintAgentReadToken` with the immutable workspace id, a canonical list and optional exact input objects. The issuer validates the [closed form](tokens.md#agent-read-tokens). At mint, a single primary statement observes the workspace, active Govern installation and web registration, agent binding or a prospective first use, workspace and agent boundaries and the selected product installations. Any missing read rejects the whole request before a principal is created or renamed. An audit append must succeed before returning the token. The identity registration itself can survive a later failure.
+
+Only `MCP_AGENT_READ_AUDIENCE` is valid. The bearer expires at the earliest of the requested time, the current policy deadline and five minutes. It has no refresh flow. It is reusable during that window. A holder can repeat permitted reads and can request any arguments admitted by the current schema unless inputs were pinned. Use a short lifetime and protect the token as a secret. Revoke an agent or disable the client to stop future issuer checks. A product ticket already in flight can finish within its independent lifetime.
+
+### Intersection and argument order
+
+For product `p` let `D(p)` be its current reviewed declarations sorted by local name, `B(p)` the complete installation binding and `S(p)` the signed set of zero-based positions. A missing installation, binding mismatch or invalid position yields the empty set for that product. Otherwise the candidate reads are `{D(p)[i] for i in S(p)}`. Intersect those reads with the current workspace ceiling, the individual agent ceiling, active principal and client rules, role and scope eligibility and current safety controls. Time, policy, product ownership and optional provider checks remain independent conditions. A workspace requiring a saved selection still requires an individual custom agent entry. A run cannot replace it. The graph set is always empty.
+
+Positions are bounded by the existing 500-tool manifest limit. Reordering unchanged declarations preserves meaning. Substituting a declaration, URL, protocol or installation grant changes the binding. One digest covers the reviewed text, complete set of application pins and optional input commitments. The SDK recomputes it and compares identity, scope, lifetime, groups and expected input hashes. Accounts remains trusted for the position mapping.
+
+If inputs are supplied, every selected canonical name needs exactly one approved argument object. Use at most twelve tools and 8 KiB of JSON under the same [selector rules](mcp-permissions.md#restrict-the-read-arguments) as a fixed key. The SDK hashes a fresh nonce, product id, local name and exact arguments. Only the nonce and hashes go to Accounts. They follow full federated name order. For example `file-ops_find` precedes `file_find` even though `file` sorts before `file-ops`. The issuer checks the exact slot again before signing a call. The product checks the nonce, app, name, digest, receipt and actual stateless request bytes. A digest is an integrity commitment. Low-entropy values can still be guessed by a holder.
+
+### Gateway behavior
+
+The regular workspace endpoint and `/all` accept the grant only on an enterprise gateway with private, workspace-checked Accounts access. OAuth public discovery stays unchanged. No agent read token may be used directly at a product, at the public Accounts catalog or on a general exchange route.
+
+| Surface | Available to the agent run |
+| --- | --- |
+| Core | `admetos_search`, `admetos_describe` with just `name`, `admetos_read` and `admetos_read_group` |
+| Native | The current authorized product reads, with the same checks and receipts |
+| Skills and resources | [admetos-agent-reads](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md) only, via the ordinary resource and the negotiated skills extension |
+| Prompts | `admetos-inventory` |
+| Excluded | Graph, approvals, operation lookup, undo, changes, payment, credential returns, arbitrary calls, product guide templates and the interactive search view |
+
+A read guard belongs to the exact signed token, even for the same agent and reviewed list. A run can use grouped resolution and grouped issuance when enabled. Each member still needs its own product permit and decision receipt. A policy hold stops the read without starting an approval workflow. Stop on a partial result and preserve the outcomes. Rebuild any later task from current authority. Never switch to a general agent grant to finish an incomplete request.
+
 ## Catalog
 
 The deployed enterprise gateway also requires [operator-reviewed tool definitions](../adr/0097-mcp-definitions.md) per active route. The cold listing path compares every received tool before caching or presentation. A mismatch rejects the entire product traversal. Each explicitly variable provider input must still pass the closed, bounded schema filter. All other fields remain pinned. A hit repeats current authority checks, using previously reviewed metadata for its cache lifetime. Product ACLs and endpoint checks continue on calls.
