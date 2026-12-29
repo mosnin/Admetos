@@ -85,8 +85,15 @@ try {
     await click("Review changes · 3");
     await snap("excel-edit");
     await save(excel);
-    await click("Page layout");
-    await page.locator(".pdf-letters span").filter({ hasText: "1002" }).first().waitFor();
+    if ((await owner.get("/usage")).renderer) {
+      await click("Page layout");
+      await page.locator(".pdf-letters span").filter({ hasText: "1002" }).first().waitFor();
+      console.log("Private renderer recalculated and displayed the edited workbook");
+    } else {
+      await page.locator(".files-stage").getByText("Early April",{exact:true}).first().waitFor();
+      assert.equal(await btn("Page layout").count(),0);
+      console.log("Worksheet preview reopened with the edited cell and without renderer-dependent controls");
+    }
     const doc = await start("Field report.docx", "Edit document");
     await field("Paragraph 1").fill("Summer research report");
     await snap("word-edit");

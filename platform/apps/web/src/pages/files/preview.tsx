@@ -495,7 +495,7 @@ function OfficePreview(props: Props) {
   if (state === "disabled") return <PreviewBody {...props} />;
   // The layout controls are meaningful only after the renderer has said
   // this version can be converted. Avoid a disappearing target on open.
-  if (pages && state === "checking")
+  if (state === "checking")
     return (
       <p role="status" className="files-message">
         Opening file…
