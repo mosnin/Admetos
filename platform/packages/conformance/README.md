@@ -97,6 +97,19 @@ admetos-conformance --stage-mcp review-1/admetos.app.json \
 
 The command and `stageMcpProduct(manifest, {listing, registry, transport})` refuse existing app ids and destinations. Specify `service` for a private Worker binding, `public` only for a reviewed external HTTPS destination, or `disabled` to keep a record inactive. Inspect `baseDigest` and `candidateDigest`, confirm the chosen path independently and arrange the actual service binding with the operator. A report never modifies production or creates grants. Keep the original registry, review all differences and repeat if it changed.
 
+### Compose private additions
+
+For 1–12 service additions with fixed single-use person reads, stage each against one base. Have the operator retain each proposal ID, app ID and publisher class independently. Under `reviews/<app>` supply `admetos.app.json` and `tools-list.json`. Follow the [operator workflow](../../docs/specs/mcp-service-composition.md) to prepare the pins.
+
+```sh
+admetos-conformance --compose-mcp pins.json --registry definitions.json \
+  --reviews reviews --out combined.json
+admetos-conformance --compose-mcp pins.json --registry definitions.json \
+  --reviews reviews --check combined.json --expect "$REVIEWED_SET_ID"
+```
+
+The first command produces a candidate and reports a new combined proposal ID for separate review. The second reproduces the decision without writing. `McpServicePins`, `composeMcpServices(pins, {registry, reviews})` and `verifyMcpServices(pins, {registry, reviews, candidate, expect})` expose the JSON checks in code. Each review is `{manifest, listing}`. Keep the generated read list for human selection. No credential is created.
+
 ### Upgrade a reviewed release
 
 Keep the staged `release.releaseId` in a controlled release record. The id binds the complete source manifest, registration, listing and operator entry. An existing release can be checked with `recordMcpRelease(manifest, {listing, registry})`. Obtain `APPROVED_RELEASE_ID` from the independently approved prior deployment.

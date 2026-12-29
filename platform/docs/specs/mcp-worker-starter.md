@@ -56,6 +56,8 @@ Run these checks on the exact adapted product as well. Reuse the [mixed workspac
 
 ## Owner and operator handoff
 
+For several private pilots, export each reviewed pair into its own app directory. Follow the [composition guide](mcp-service-composition.md) to retain a common base and separate proposal IDs. Keep operator pins outside the owner exports.
+
 - **Product owner** — Replace the record example with a real owner-approved read. Reconcile link creation, lower roles, membership revisions, deletion, team checks, updates to record access and data retention. No caller can modify an ACL through the generated service. Keep the writer, credentials and data outside the agent surface.
 - **Platform operator** — Verify the service name, D1 owner, database separation, backup status, outbound access to public keys, bindings and issuer separately. A D1 binding permits database writes even if the code uses a narrow table set. Never share a platform or unrelated product database with this example. Deny public ingress and avoid binding private issuer or policy interfaces to the product.
 - **Release reviewer** — Follow the [authority diff](mcp-product-guide.md#5-produce-an-authority-diff), including the full listing, then the [installation process](mcp-product-guide.md#6-mount-approve-and-verify). The eight-product target remains unchanged. Inspect the actual Worker and route configuration with preflight. Verify the deployed bundle, ingress settings and separation of storage in an isolated target with explicit approval.

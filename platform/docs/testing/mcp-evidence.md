@@ -2127,3 +2127,22 @@ The [timed test](../../e2e/test/mcp-record-load.test.ts) compiles the D1 Worker 
 | Admin, admin only | Returned | 91 | 9 | 1,735 | 16,735 / 49,859 | 15,445 / 39,252 |
 
 The join was faster in 581 of 864 pairs, 285 when first and 296 when second. There were 73 positive workspace medians out of 108. Five of 18 individual process and workload comparisons had a higher joined p95. The joined p99 rose in four of six pooled scenarios. An independent `/pro` review separated process and order into 36 cells. The joined lookup led at p50 in 35 and at p95 in 25. Neither approach won every cell. Removing any cell held the corresponding review in all 108 checks across three quantiles. These trials support a local example with fewer primary requests. Measure on the real product and its own traffic mix before adopting the [SDK option](../specs/mcp-local.md#join-a-record-check-to-a-lookup).
+
+## Private service composition
+
+29 December 2026. `pnpm mcp:verify:services` reproduced all 4,095 nonempty subsets of twelve independent proposals over an unsorted eight-row base. The ordered transcript covered 24,576 additions. Every set received a distinct combined proposal ID. Changing only one owner's manifest description produced the same registry and a different review ID in each of twelve cases. All twelve substitutions failed the original independent check.
+
+A separate dynamic program in the private /pro replay checked every possible last addition and every insertion position in its minimal predecessor. All 24,576 predecessor transitions and 356,352 placements yielded the same minimum per subset as the implementation. This recurrence covers 1,302,061,344 possible nonempty arrival sequences for these fixtures. The implementation executed one input order per subset plus targeted permutations. The replay also checked each of the twelve individual changes with the affected evidence delayed until after the decision. See the [order argument](../adr/0214-mcp-service-composition.md#order-and-reproducibility) for the general placement rule.
+
+The packed consumer test generated two local Worker projects and reproduced the combined proposal. It rejected a singleton as the combined registry. The mixed [workspace rehearsal](mcp-workspace.md) used independent pins, verified the combined registry in reverse review order and compared its read list with the actual local service catalogs before running the gateway. Both alternate 20-product workspace runs retained their original outcomes. These tests use synthetic records and grants.
+
+`pnpm mcp:bench:services` compared twelve individual staging checks against one composition checking those same IDs. One warm-up of each path preceded four [measured pairs](mcp-service-trials.json) per size, with each path going first twice. The first base was the checked-in registry. All others were synthetic. Each addition had one read. Times are local elapsed medians in milliseconds on Node 24.22.3. The individually staged path did less work at the end since it produced no combined decision.
+
+| Base products | Base tools | Pretty-printed bytes | Twelve individual checks | Combined review |
+| ---: | ---: | ---: | ---: | ---: |
+| 8 | 125 | 21,810 | 57.98 | 25.60 |
+| 256 | 5,120 | 782,949 | 550.70 | 139.01 |
+| 1,024 | 65,536 | 9,710,485 | 4,199.54 | 643.16 |
+| 2,036 | 109,944 | 16,336,745 | 7,539.40 | 1,358.02 |
+
+The combined path finished first in all 16 pairs. This small, single-process check excludes disk, remote access, CI scheduling, live traffic and deployment. A successful 2,048-row registry check establishes no claim that one Worker can bind that many products. Confirm the actual service binding limits, account quotas and routing topology separately.

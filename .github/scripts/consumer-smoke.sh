@@ -220,6 +220,36 @@ node starter/export.mjs starter/review-1
 npx --no-install admetos-conformance --mcp starter/review-1/admetos.app.json --listing starter/review-1/tools-list.json
 # An empty synthetic registry is only for this isolated package test.
 printf '%s\n' '{"format":"admetos.mcp-definitions/v2","products":[]}' > empty.json
+if [[ -d private-review ]]; then
+  mkdir reviews
+  mv private-review reviews/notebooks
+  npx --no-install admetos-conformance --init-mcp-worker projects --origin https://projects.example.org \
+    --issuer https://accounts.example.org --out projects-pilot
+  node projects-pilot/export.mjs reviews/projects
+  for app in projects notebooks; do
+    npx --no-install admetos-conformance --stage-mcp "reviews/$app/admetos.app.json" \
+      --listing "reviews/$app/tools-list.json" --registry empty.json --transport service \
+      --out "$app-candidate.json" > "$app-stage.json"
+  done
+  # Synthetic pins only. A real controller obtains these from separate approvals.
+  node --input-type=module <<'JS'
+import { readFileSync, writeFileSync } from "node:fs";
+import { McpServicePins } from "@admetos/conformance";
+const records = ["projects", "notebooks"].map(app => JSON.parse(readFileSync(app + "-stage.json")));
+writeFileSync("pins.json", JSON.stringify(McpServicePins.parse({
+  format: "admetos.mcp-service-pins/v1", baseDigest: records[0].baseDigest,
+  services: records.map(({ app, proposalId }) => ({ app, proposalId, firstParty: false })),
+})));
+JS
+  setArgs=(--compose-mcp pins.json --registry empty.json --reviews reviews)
+  npx --no-install admetos-conformance "${setArgs[@]}" --out both.json > together.json
+  combined=$(node -p 'require("./together.json").proposalId')
+  npx --no-install admetos-conformance "${setArgs[@]}" --check both.json --expect "$combined"
+  if npx --no-install admetos-conformance "${setArgs[@]}" --check projects-candidate.json --expect "$combined"; then
+    echo "Unexpected acceptance of a partial registry" >&2
+    exit 1
+  fi
+fi
 first=starter/review-1
 npx --no-install admetos-conformance --stage-mcp "$first/admetos.app.json" --listing "$first/tools-list.json" \
   --registry empty.json --transport service --out staged.json > addition.json

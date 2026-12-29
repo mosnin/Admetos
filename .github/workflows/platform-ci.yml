@@ -73,6 +73,8 @@ jobs:
         env:
           WRANGLER_SEND_METRICS: "false"
         run: pnpm mcp:verify:worker-starter
+      - name: Reproduce independently pinned private service sets
+        run: pnpm mcp:verify:services
       - name: Exercise both gateway instances and the local product Workers
         env:
           WRANGLER_SEND_METRICS: "false"

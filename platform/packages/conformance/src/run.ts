@@ -1,7 +1,7 @@
-import { constants } from "node:fs";
 import { createHash } from "node:crypto";
-import { open, readFile, realpath, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { readFile, writeFile } from "node:fs/promises";
+import { localBytes } from "./mcp-files.js";
+import { compose } from "./mcp-services-cli.js";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 import { canonicalJson, McpAgentRequirement, McpAgentRule, McpReadTicket } from "@admetos/contracts";
@@ -26,6 +26,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --init-mcp-store <d1|postgres|convex> --out <new-directory>
        admetos-conformance --mcp <file> [--listing <file>] [--previous <file>] [--previous-listing <file>]
        admetos-conformance --stage-mcp <file> --listing <file> --registry <file> --transport <service|public|disabled> --out <new-file>
+       admetos-conformance --compose-mcp <pins> --registry <file> --reviews <directory> --out <new-file>
        admetos-conformance --record-mcp <file> --listing <file> --registry <file>
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
@@ -94,7 +95,11 @@ cannot be replaced. Review the digest, binding and destination before use.
 release id. Retain the same route and provider exceptions. Review the
 complete diff before deploying. All three commands work offline.
 
-For --stage-mcp or --upgrade-mcp replace --out <new-file> with
+--compose-mcp combines independently pinned service additions against
+one base. Each app directory must contain admetos.app.json and tools-list.json.
+Only fixed single-use person reads qualify. Review the combined proposal.
+
+For --stage-mcp, --compose-mcp or --upgrade-mcp replace --out <new-file> with
 --check <candidate> --expect <proposal-id> to reproduce the reviewed
 change from the current registry and the product evidence without writing.
 Take the proposal id from a separate controlled record.
@@ -122,26 +127,6 @@ export async function loadManifest(target: string, doFetch: typeof fetch = fetch
   const res = await doFetch(url, { redirect: "error", signal: AbortSignal.timeout(10000) });
   if (!res.ok) return { ok: false, problems: [`GET ${url.href} returned ${res.status}`] };
   return checkManifest(await res.json());
-}
-
-async function localBytes(file: string, limit: number, isolated = false) {
-  if (isolated && resolve(file) !== await realpath(file)) throw new Error();
-  const f = await open(file, isolated ? constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK : "r");
-  try {
-    const info = await f.stat();
-    if (!info.isFile() || (isolated && info.nlink !== 1) || info.size < 2 || info.size > limit) throw new Error();
-    const data = Buffer.alloc(info.size + 1);
-    let offset = 0;
-    while (offset < data.byteLength) {
-      const { bytesRead } = await f.read(data, offset, data.byteLength - offset, null);
-      if (!bytesRead) break;
-      offset += bytesRead;
-    }
-    if (offset !== info.size) throw new Error();
-    return data.subarray(0, offset);
-  } finally {
-    await f.close();
-  }
 }
 
 async function localJson(file: string, limit = 4 * 1024 * 1024) {
@@ -500,6 +485,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
     }
   }
   if (args[0] === "--plan-mcp" || args[0] === "--prepare-mcp" || args[0] === "--pilot-mcp") return adoption(args, io);
+  if (args[0] === "--compose-mcp") return compose(args, io, USAGE);
   if (["--stage-mcp", "--record-mcp", "--upgrade-mcp"].includes(args[0]!)) return stage(args, io);
   if (args[0] === "--guide-mcp") return guide(args, io);
   if (args[0] === "--mcp") return review(args, io);

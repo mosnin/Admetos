@@ -74,6 +74,9 @@ export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) 
       return instances;
     });
     cleanup.push(() => { w.sqlite.close(); });
+    expect(w.combinedReads).toBe(formatMcpReadList({
+      principal: "person", rows: products.map(({ name, scopes }) => ({ name, scopes })),
+    }));
     const grants: string[] = [];
     const send: typeof fetch = (input, init) => {
       const type = new URLSearchParams(String(init?.body)).get("requested_token_type");

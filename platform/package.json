@@ -61,6 +61,8 @@
     "mcp:verify:read-budget": "MCP_READ_BUDGET_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-read-budget.test.ts --silent=false --reporter=verbose",
     "mcp:verify:ticket-groups": "MCP_TICKET_GROUP_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-group-tickets.test.ts test/mcp-read-grants.test.ts -t 'reserves the whole group' --silent=false --reporter=verbose",
     "mcp:verify:pool-authority": "MCP_POOL_AUTHORITY=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts -t 'rechecks pooled authority' --reporter=verbose --silent=false",
+    "mcp:bench:services": "MCP_COMPOSITION_LOAD=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-services.test.ts -t 'times independent' --reporter=verbose --silent=false",
+    "mcp:verify:services": "MCP_SERVICE_MATRIX=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-services.test.ts --reporter=verbose --silent=false",
     "mcp:verify:workspace": "MCP_WORKSPACE_CHECK=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-adapters.test.ts -t 'single workspace' --reporter=verbose --silent=false",
     "mcp:verify:worker-starter": "MCP_WORKER_STARTER=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-worker-starter.test.ts --silent=false --reporter=verbose",
     "mcp:verify:disconnect": "MCP_DISCONNECT_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-disconnect-grid.test.ts --silent=false --reporter=verbose",

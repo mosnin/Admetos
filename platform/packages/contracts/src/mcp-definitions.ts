@@ -2,7 +2,10 @@ import { z } from "zod";
 import { Slug } from "./ids.js";
 import { McpDestination } from "./mcp.js";
 import { mcpDigest } from "./mcp-access.js";
-import { McpReadTicket, ToolName } from "./policy.js";
+import { canonicalJson, McpReadTicket, ToolName } from "./policy.js";
+import { digestCanonical } from "./mcp-digest.js";
+import { canonicalRecord } from "./canonical-record.js";
+import { MCP_READ_LIST_APPS } from "./mcp-read-list.js";
 
 /** A second, operator-owned ceiling on metadata delivered to agents.
  * This is a comparison with a reviewed artifact. It grants no authority. */
@@ -66,4 +69,27 @@ export function mcpDefinitionDigest(tool: Record<string, unknown>, providerInput
   if (!providerInput) return mcpDigest(tool);
   const { inputSchema: _, ...other } = tool;
   return mcpDigest(["admetos.mcp-provider-input/v1", other]);
+}
+
+/** Digests only. Given a validated combined registry, project the baseline
+ * and each baseline-plus-one in that exact order. The caller must verify
+ * the base and insertion rule. Encode each row once before any await.
+ * Keep at most one large digest request in flight per set. */
+export async function mcpAdditionDigests(candidate: McpDefinitionPolicy, added: readonly string[]) {
+  const names = new Set(added);
+  if (!names.size || names.size !== added.length || names.size > MCP_READ_LIST_APPS) throw Error("Invalid addition set");
+  const rows = candidate.products.map(p => ({ app: p.app, data: canonicalJson(p) }));
+  if (new Set(rows.map(p => p.app)).size !== rows.length ||
+      rows.filter(p => names.has(p.app)).length !== names.size) throw Error("Expected each app exactly once");
+  const snapshot = { ...candidate };
+  const digest = (subset: typeof rows) => digestCanonical(canonicalRecord(snapshot, (value, key) =>
+    key === "products" ? "[" + subset.map(p => p.data).join(",") + "]" : canonicalJson(value)));
+  const baseDigest = await digest(rows.filter(p => !names.has(p.app)));
+  const candidateDigest = await digest(rows);
+  const proposals = new Map<string, string>();
+  for (const name of names) {
+    proposals.set(name, names.size === 1 ? candidateDigest :
+      await digest(rows.filter(p => !names.has(p.app) || p.app === name)));
+  }
+  return { baseDigest, candidateDigest, proposals };
 }

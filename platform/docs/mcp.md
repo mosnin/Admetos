@@ -31,6 +31,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) |
 | Add a private Worker with D1 | [Generate, test and review a ticketed read](specs/mcp-worker-starter.md) |
 | Add an app or change its authority | [Product guide](specs/mcp-product-guide.md), [engineering skill](../integrations/mcp/engineering/admetos-onboard/SKILL.md) and [manifest contract](specs/app-manifest.md) |
+| Review several private services against one base | [Composition guide](specs/mcp-service-composition.md) and [finite checks](testing/mcp-evidence.md#private-service-composition) |
 | Inspect a protocol detail or a design choice | [Wire contract](specs/mcp-gateway.md) and [decision map](#decision-map) |
 | Measure a specific release | [Canary report and operator targets](runbooks/mcp-health.md) |
 | Verify, roll out or contain an incident | [Test guide](testing/mcp.md), [evidence and limits](testing/mcp-evidence.md), [release skill](../integrations/mcp/engineering/admetos-mcp-release/SKILL.md) and [runbook](runbooks/mcp.md) |
@@ -250,6 +251,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1269–D1288](adr/0211-mcp-workspace-rehearsal.md) | Can an added service share a workspace with installed products without inheriting their authority? | [Rehearsal](testing/mcp-workspace.md) and [checks](testing/mcp-evidence.md#mixed-workspace) |
 | [D1289–D1306](adr/0212-mcp-worker-starter.md) | How can a team test a private record read with D1, signed requests and no deployment? | [Worker starter](specs/mcp-worker-starter.md) and [local results](testing/mcp-evidence.md#private-worker-starter) |
 | [D1307–D1322](adr/0213-mcp-record-lookup.md) | Which record check can share the identity lookup and which must wait until delivery? | [SDK contract](specs/mcp-local.md#join-a-record-check-to-a-lookup) and [trials](testing/mcp-evidence.md#record-lookup) |
+| [D1323–D1340](adr/0214-mcp-service-composition.md) | How can independent product reviews share one deployment proposal? | [Operator workflow](specs/mcp-service-composition.md) and [finite checks](testing/mcp-evidence.md#private-service-composition) |
 
 ## Limits that affect a rollout
 

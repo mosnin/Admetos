@@ -1,0 +1,87 @@
+# Compose private services
+
+A release operator can reproduce up to twelve new service proposals against the same registry and make one reviewable change. Each app team delivers a complete local manifest and listing. The operator controls membership, checks publisher status and keeps the reviewed IDs separately. Nobody needs to hand-edit another team's product record.
+
+Use this path for **new private services with fixed, one-time person reads**. For one ordinary addition, a different permission model, an existing product, an external route or a provider exception, use the [individual review process](mcp-product-guide.md#5-produce-an-authority-diff). An app with no reviewed handler, authoritative tenant mapping or durable redemption store stays out.
+
+## 1. Prepare the common base
+
+Freeze the full v2 deployment registry from the intended environment as `current.json`. Retain its revision and independently reproduce its logical digest in an operator-controlled environment. A digest uses canonical JSON. A text file checksum is different. Use reviewed, version-matched packages and immutable local artifacts.
+
+```sh
+umask 077
+node --input-type=module <<'JS'
+import { readFileSync } from "node:fs";
+import { McpDefinitionPolicy, mcpDigest } from "@admetos/contracts";
+const registry = McpDefinitionPolicy.parse(JSON.parse(readFileSync("current.json", "utf8")));
+console.log(await mcpDigest(registry));
+JS
+```
+
+Keep a dedicated `reviews` directory. Under it put one folder per app, named by its actual lowercase ID. Each contains `admetos.app.json` and `tools-list.json`. The complete listing is a single tools array or an object containing only `tools`. Merge and deduplicate pages in product CI first. An optional `review.json` from the [Worker starter](mcp-worker-starter.md) is ignored. Leave all other files, code and reports outside the tree. Use an operator-owned read-only snapshot without concurrent writers. Never execute submitted source in the review environment.
+
+## 2. Review each app independently
+
+For example, stage two services against exactly the same base. Repeat the following for every intended product. In a source checkout use `pnpm mcp:conformance` in place of the installed command.
+
+```sh
+for app in notebooks projects
+do
+  admetos-conformance --stage-mcp "reviews/$app/admetos.app.json" \
+    --listing "reviews/$app/tools-list.json" --registry current.json \
+    --transport service --out "$app-only.json" > "$app-proposal.json" || exit 1
+done
+```
+
+Review the complete manifest including registration and authentication, the listing, tool descriptions, input schemas, expected destination, proposed binding, scope use, ownership, release ID and singleton registry diff. Require an independent product authorization review, service identity, ledger and rollback plan. A person read may expose sensitive records even with a narrow scope. A publisher declaration is a claim to check with the registrar.
+
+Have the change controller retain each accepted `proposalId` and the common `baseDigest` outside the owner handoffs. Create `pins.json` from those controlled records. Replace all three placeholders below. Each `firstParty` is an explicit operator choice that must agree with the manifest. An omitted manifest claim is false. An app cannot claim a reserved platform ID through composition.
+
+```json
+{
+  "format": "admetos.mcp-service-pins/v1",
+  "baseDigest": "<reviewed-base-digest>",
+  "services": [
+    { "app": "notebooks", "firstParty": false, "proposalId": "<reviewed-notebooks-id>" },
+    { "app": "projects", "firstParty": false, "proposalId": "<reviewed-projects-id>" }
+  ]
+}
+```
+
+## 3. Propose and check the complete set
+
+```sh
+admetos-conformance --compose-mcp pins.json --registry current.json \
+  --reviews reviews --out combined.json > combined-report.json
+```
+
+Require exit zero. Inspect the entire registry diff, the app and binding list, all release IDs and the proposed `readList`. Retain the combined `proposalId` in the change controller after reviewing this exact set. A changed manifest can produce an identical registry. Keep the evidence even when the file diff is empty. No ID proves who supplied a file.
+
+An independent verifier receives the controlled ID as `REVIEWED_SET_ID`. Never read that expected value from the report under review.
+
+```sh
+admetos-conformance --compose-mcp pins.json --registry current.json \
+  --reviews reviews --check combined.json --expect "$REVIEWED_SET_ID"
+```
+
+Require exit zero and `reproduced: true`. Exit 1 indicates a failed review. Exit 2 indicates a usage or local file failure. Either failure stops promotion. A partial output, empty report, changed base, altered membership, different publisher classification or substituted proposal needs a new check. Re-stage and review again if the base changed. Never append a new app to a previously checked candidate.
+
+Library callers with already parsed, private JSON inputs can use `McpServicePins.parse(pins)`, `composeMcpServices(pins, {registry, reviews})` and `verifyMcpServices(pins, {registry, reviews, candidate, expect})` from `@admetos/conformance`. Each review is exactly `{manifest, listing}`. Check `ok` before reading `report`. Reproduce the CLI's byte, duplicate-member and input-isolation checks at your own ingress.
+
+## 4. Review deployment and user permissions
+
+- Keep `runtimeChecked`, `approved` and `applied` false in both records. They report what the tool did. A separate service owner verifies each compiled Worker, issuer, D1 or equivalent durable storage, dependency lock, ACL and supported route. Follow [deployment and rollback](mcp-product-guide.md#6-mount-approve-and-verify). Condition the controller write on the exact base revision and candidate reviewed. The command has no cloud credentials or deployment step.
+- The `readList` is a proposed selection of qualified names and minimum scopes. [Review and narrow it](mcp-permissions.md#prepare-a-read-list) for the actual task. Never import a whole release into a grant by default. Each caller still needs an installation, current workspace access and an independent [exact-input ticket](mcp-permissions.md#when-a-product-requires-a-ticket). No arguments, subjects, credentials or ACLs belong in the set file.
+- Stop new access before rollback. Review outstanding delegations and already redeemed tickets. Restoring old grant counters or stale copies of product ledgers can re-enable spent access. Recheck the full registry and tenant behavior after rollback.
+
+## Limits and invariants
+
+| Check | Rule |
+| --- | --- |
+| Product set | 1–12 distinct nonreserved app IDs, distinct proposal IDs, explicit publisher classification, service transport only. No existing ID or product host can be reused, including disabled routes. Host comparison ignores ports and a final DNS dot. DNS aliases, Worker identity, account ownership and network controls require separate checks. |
+| Tool set | 1–64 total, untrusted output, person only, `fixed-single-use`, explicit pilot read scopes. Every listing must pass the individual gate. No provider exceptions on additions. |
+| Files | Local regular UTF-8 JSON with unique members. No links for inputs. Up to 16 KiB for pins, 4 MiB for each manifest or listing and 16 MiB across them. The ordinary 2 MiB listing budget also applies. Registries have a 16 MiB limit and up to 2,048 products. The candidate uses a new path outside the reviews with mode 0600. Protect shell redirects separately. |
+| Order | Incoming app IDs sort in ascending ASCII order. Insert each before the first greater existing ID, otherwise append. Existing relative order and every stored row stay unchanged. Removing other additions recovers each individual candidate. |
+| Authority | The base, exact set, service proposals, release IDs, bindings, read list and combined registry digest are bound into the combined ID. No silent rebase, activation, installation or grant. |
+
+See the [decision record](../adr/0214-mcp-service-composition.md) and [measurements](../testing/mcp-evidence.md#private-service-composition).

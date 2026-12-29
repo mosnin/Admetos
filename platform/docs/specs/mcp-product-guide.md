@@ -397,6 +397,10 @@ admetos-conformance --stage-mcp review-2/admetos.app.json \
 
 Require exit zero and `reproduced: true`. The [verifier](../adr/0136-mcp-proposal-check.md) rebuilds the proposal without writing files. It checks the proposed registry against the result and the entire report against the independently retained id. It cannot establish that the base is live or that anyone approved the change. Keep both artifacts immutable from check to use. Condition promotion on the same base revision in the controller or repository. If that revision changed, stop, rebuild and review the new proposal.
 
+### Compose private services
+
+For up to twelve new services, use [one controlled release](mcp-service-composition.md) when all additions are fixed single-use person reads. Each owner supplies its manifest and complete listing. Stage each against the same base, then run `--compose-mcp` using independent pins. Have the controller verify the entire set with the combined ID. Never activate a subset using the same decision. The accompanying read list still needs individual user review.
+
 ## 6. Mount, approve and verify
 
 The operator must review `definitions` in the local report, then include the approved product entry in `apps/mcp/definitions.json` and ship it with the gateway. An existing app has exactly one entry with its registered id, URL and one digest per possible local tool. Follow the [format](../../schemas/mcp-definitions.schema.json) and [runtime rules](../adr/0097-mcp-definitions.md). The default compares the entire raw definition. Keep that default for new tools. The library option `providerInputs` is only for explicitly reviewed names with changing provider schemas. This exception requires separate consent from the operator, can expose variable untrusted content and never applies to a credential tool.

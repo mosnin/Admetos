@@ -1,0 +1,125 @@
+{
+  "format": "admetos.service-trials/v1",
+  "trials": [
+    {
+      "rows": 8,
+      "tools": 125,
+      "bytes": 21810,
+      "added": 12,
+      "samples": [
+        {
+          "first": "singletons",
+          "singletons": 53368,
+          "combined": 25125
+        },
+        {
+          "first": "combined",
+          "combined": 23209,
+          "singletons": 83277
+        },
+        {
+          "first": "combined",
+          "combined": 33443,
+          "singletons": 62585
+        },
+        {
+          "first": "singletons",
+          "singletons": 30743,
+          "combined": 26078
+        }
+      ],
+      "unit": "us",
+      "node": "v24.22.3"
+    },
+    {
+      "rows": 256,
+      "tools": 5120,
+      "bytes": 782949,
+      "added": 12,
+      "samples": [
+        {
+          "first": "singletons",
+          "singletons": 627919,
+          "combined": 99499
+        },
+        {
+          "first": "combined",
+          "combined": 200499,
+          "singletons": 569150
+        },
+        {
+          "first": "combined",
+          "combined": 178529,
+          "singletons": 532241
+        },
+        {
+          "first": "singletons",
+          "singletons": 302221,
+          "combined": 73715
+        }
+      ],
+      "unit": "us",
+      "node": "v24.22.3"
+    },
+    {
+      "rows": 1024,
+      "tools": 65536,
+      "bytes": 9710485,
+      "added": 12,
+      "samples": [
+        {
+          "first": "singletons",
+          "singletons": 4083685,
+          "combined": 620325
+        },
+        {
+          "first": "combined",
+          "combined": 556881,
+          "singletons": 4297588
+        },
+        {
+          "first": "combined",
+          "combined": 1104054,
+          "singletons": 5243383
+        },
+        {
+          "first": "singletons",
+          "singletons": 4101490,
+          "combined": 665987
+        }
+      ],
+      "unit": "us",
+      "node": "v24.22.3"
+    },
+    {
+      "rows": 2036,
+      "tools": 109944,
+      "bytes": 16336745,
+      "added": 12,
+      "samples": [
+        {
+          "first": "singletons",
+          "singletons": 7628916,
+          "combined": 1494919
+        },
+        {
+          "first": "combined",
+          "combined": 1247013,
+          "singletons": 7449876
+        },
+        {
+          "first": "combined",
+          "combined": 896139,
+          "singletons": 7814325
+        },
+        {
+          "first": "singletons",
+          "singletons": 7076915,
+          "combined": 1469026
+        }
+      ],
+      "unit": "us",
+      "node": "v24.22.3"
+    }
+  ]
+}

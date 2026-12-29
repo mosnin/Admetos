@@ -1,14 +1,14 @@
 import { MCP_ACCESS_KEY_CLIENT, RECEIPT_ID_HEADER, isMcpPilotRead, mcpListCatalog } from "@admetos/contracts";
 import type { ReadNetworkIdentity } from "./mcp-read-network.js";
 import type { AdapterExample } from "./mcp-adapter-fixture.js";
-import { stageMcpProduct } from "@admetos/conformance";
+import { composeMcpServices, stageMcpProduct, verifyMcpServices, type McpServiceReview } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { memoryApprovals } from "@admetos/mcp/src/govern.js";
 import { memoryWaitpoints } from "@admetos/mcp/src/waitpoint.js";
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { expect } from "vitest";
 import { createLocalJWKSet, decodeJwt, type JSONWebKeySet } from "jose";
-import { McpDefinitionPolicy, mcpDeploymentRoutes, MCP_REVIEWED_ROUTES, MCP_AUDIENCE, MCP_ORIGIN, MCP_STATELESS_VERSION, McpPermit, mcpDefinitionDigest, mcpScopesMatch, type ToolPolicyDeclaration } from "@admetos/contracts";
+import { McpDefinitionPolicy, mcpDeploymentRoutes, MCP_REVIEWED_ROUTES, MCP_AUDIENCE, MCP_ORIGIN, MCP_STATELESS_VERSION, McpPermit, mcpDigest, mcpDefinitionDigest, mcpScopesMatch, type ToolPolicyDeclaration } from "@admetos/contracts";
 import { mintAgentReadToken, mintAgentToken } from "@admetos/sdk/auth";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
@@ -63,6 +63,7 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   let control = manifest({ id: "govern", firstParty: true, scopes: controlScopes });
   const extra: [unknown, { request(req: Request): Promise<Response> }][] = [];
   let registry = McpDefinitionPolicy.parse(definitions);
+  let combinedReads: string | undefined;
   if (additional) {
     const member = acme.member.id;
     const version = env.sqlite.prepare(
@@ -72,10 +73,13 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
       issuer: ISSUER, orgId: acme.id, kind: "person" as const, subject: member,
       clientId: MCP_ACCESS_KEY_CLIENT, membershipVersion: version?.version ?? null, jwks,
     }));
+    const reviews: McpServiceReview[] = [];
+    const services = [];
+    const occupied = [...registry.products.map(({ app, url }) => ({ app, url }))];
     for (const instance of instances) {
       const { catalog } = instance;
       const { appId: id, auth: { scopes }, mcp } = catalog;
-      if (registry.products.some(row => row.app === id || row.url === mcp.url)) {
+      if (occupied.some(row => row.app === id || row.url === mcp.url)) {
         throw Error("A workspace rehearsal cannot replace an existing service");
       }
       const [read] = mcp.tools;
@@ -89,12 +93,27 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
       if (id === "govern" && scopes.some(s => !controlScopes.includes(s))) throw Error("Unexpected Govern scope");
       const config = id === "govern" ? control : manifest({ id, firstParty: true, scopes });
       const product = { ...config as object, mcp };
-      const proposal = await stageMcpProduct(product, { transport: "service", registry, listing: catalog.tools.map(t => t.wire) });
+      occupied.push({ app: id, url: mcp.url });
+      const listing = catalog.tools.map(t => t.wire);
+      const proposal = await stageMcpProduct(product, { transport: "service", registry, listing });
       if (!proposal.ok) throw Error(proposal.problems.join(", "));
-      registry = proposal.candidate;
+      services.push({ app: id, firstParty: true, proposalId: proposal.report.proposalId });
+      reviews.push({ manifest: product, listing });
       if (id === "govern") control = product;
       extra.push([product, { request: req => instance.fetch(req) }]);
     }
+    // Derive synthetic review pins locally for this rehearsal only. Real
+    // deployments need separate operator records and a conditional write.
+    const pins = { format: "admetos.mcp-service-pins/v1", services, baseDigest: await mcpDigest(registry) };
+    const combined = await composeMcpServices(pins, { registry, reviews });
+    if (!combined.ok) throw Error(combined.problems.join(", "));
+    const { candidate, report } = combined;
+    const check = await verifyMcpServices(pins, {
+      registry, reviews: [...reviews].reverse(), candidate, expect: report.proposalId,
+    });
+    if (!check.ok) throw Error("Could not reproduce the combined service review");
+    registry = candidate;
+    combinedReads = report.readList;
   }
   const govern = await register(env, control);
   const install = (appId: string) => installFirstPartyApp(env.auth, env.config, { org: "acme", appId }, { headers: env.operator });
@@ -296,5 +315,5 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     return { state, renewed, raw };
   }
   const publicIssuer: typeof fetch = async (input, init) => env.app.request(new Request(input, init));
-  return { mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

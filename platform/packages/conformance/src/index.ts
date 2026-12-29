@@ -26,6 +26,7 @@ export { verifyMcpDiscovery, type McpDiscoveryFixture, type McpDiscoveryCase } f
 export { recordMcpRelease, upgradeMcpProduct } from "./mcp-release.js";
 export { verifyMcpProposal, type McpProposalCheck } from "./mcp-proposal.js";
 export { stageMcpProduct } from "./mcp-stage.js";
+export { composeMcpServices, verifyMcpServices, McpServicePins, type McpServiceInputs, type McpServiceReview } from "./mcp-services.js";
 export { reviewMcpProduct } from "./mcp-review.js";
 import {
   ACCOUNTS_EVENT_TYPES,
