@@ -554,6 +554,22 @@ describe("sign-in", () => {
 });
 
 describe("MCP access keys (ADR 0059)", () => {
+  it("requires a traded, metered key with exact arguments for per-tool tickets", async () => {
+    const verify = gatewayTokenVerifier({ issuer: ISSUER, jwks });
+    const token = async (patch: Record<string, unknown>) => verify(await sign({
+      client_id: MCP_ACCESS_KEY_CLIENT, key: "mak_1", scope: "context:read", org: ACME,
+      admetos_metered_read: true, admetos_key_once: true,
+      admetos_read_inputs: { v: 1, nonce: crypto.randomUUID(), hashes: ["sha256:" + "a".repeat(64)] },
+      ...patch,
+    }, MCP_AUDIENCE, "usr_ada00001"));
+    expect(await token({})).toMatchObject({ kind: "person", connection: { keyId: "mak_1" } });
+    for (const patch of [
+      { admetos_key_once: false }, { admetos_key_once: "true" }, { admetos_metered_read: undefined },
+      { admetos_read_inputs: undefined }, { admetos_read_inputs: {} }, { key: undefined },
+      { client_id: "cl_oauth" }, { app: "drive" }, { act: { sub: "usr_bob00001" } },
+    ]) await expect(token(patch)).rejects.toThrow();
+  });
+
   it("trade a pasted key at Accounts on every request, and send only the traded token on", async () => {
     const first = await w.rpc(LIVE_KEY, "tools/list", {}, "acme/all");
     expect(first.res.status).toBe(200);

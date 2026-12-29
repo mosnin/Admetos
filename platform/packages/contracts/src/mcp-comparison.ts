@@ -92,7 +92,8 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   if (!parent && a.mode === "inherit" && b.mode === "custom") more.add("selected");
   if ((b.expiresAt ?? Infinity) > (a.expiresAt ?? Infinity)) more.add("time");
   if (a.mode === "custom" && a.readGrantLimit !== undefined &&
-      (b.mode === "inherit" || (b.readGrantLimit ?? Infinity) > a.readGrantLimit)) more.add("readGrants");
+      (b.mode === "inherit" || (b.readGrantLimit ?? Infinity) > a.readGrantLimit ||
+        (a.oncePerTool && !b.oncePerTool && (b.readGrantLimit ?? Infinity) > 1))) more.add("readGrants");
   if (a.mode === "custom" && a.fixedReadInputs) {
     // Distinct random salts are incomparable without the original values.
     // Check corresponding names, including after a subset shifts slots.

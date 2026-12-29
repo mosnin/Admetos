@@ -42,6 +42,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
       `<code>…${esc(k.hint)}</code>`,
       `${k.scopes.length} ${k.scopes.length === 1 ? "permission" : "permissions"}`,
       k.fixedRead ? "Fixed reads" : k.requiresSelection ? "Individual selection required" : "Inheritance allowed by key",
+      k.grantUsage?.oncePerTool ? "One ticket per tool" : "",
       k.grantUsage ? `${k.grantUsage.used} of ${k.grantUsage.limit} lifetime read grants used` : "",
       live ? `Expires ${at(k.expiresAt)}` : "",
       k.lastUsedAt ? `Used ${at(k.lastUsedAt)}` : "Never used",
@@ -57,7 +58,7 @@ export function accessKeysPage(
     mcpOrigin?: string;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
-    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean; fixedRead?: boolean; readGrantLimit?: number };
+    minted?: { key: string; name: string; slug: string; id: string; requiresSelection: boolean; fixedRead?: boolean; readGrantLimit?: number; oncePerTool?: true };
     error?: string;
     now?: number;
   },
@@ -74,6 +75,7 @@ export function accessKeysPage(
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
 ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug, opts.mcpOrigin))}</div>
+${opts.minted.oncePerTool ? callout("One ticket per selected tool with the exact arguments you reviewed. A lost response can spend the ticket.") : ""}
 ${opts.minted.readGrantLimit ? callout(`Lifetime read grant limit · ${opts.minted.readGrantLimit}. Keep this key private. A grant counts even if delivery fails.`) : ""}
 ${opts.minted.fixedRead ? callout("Only your reviewed reads are eligible. Graph access is off. Revoke and replace this key to change the list.")
   : opts.minted.requiresSelection ? callout("Product tools and workspace graph reads start off. Copy the key to secure storage first, then choose what it can use.") : ""}`,

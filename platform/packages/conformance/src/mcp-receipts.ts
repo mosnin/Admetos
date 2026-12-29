@@ -64,6 +64,7 @@ function counts(b: McpBoundary, kind: z.output<typeof Receipt>["target"][0]) {
     selectedTools: apps.reduce((n, a) => n + a.tools.length, 0),
     selectedScopes: apps.reduce((n, a) => n + a.scopes.length, 0),
     ...(b.mode === "custom" && b.readGrantLimit !== undefined ? { readGrantLimit: b.readGrantLimit } : {}),
+    ...(b.mode === "custom" && b.oncePerTool ? { oncePerTool: true as const } : {}),
     savedReviews: b.clients?.approved.length ?? 0,
   };
 }
@@ -72,12 +73,14 @@ const readList = z.string().min(1).max(MCP_READ_LIST_BYTES);
 const Expectation = z.discriminatedUnion("target", [
   z.strictObject({ target: z.literal("key"), readList, readGrantLimit: z.int().positive().max(MCP_READ_GRANT_MAX).nullable(),
     readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES).optional(),
-    allowGrouped: z.literal(true).optional() }).refine(e => !e.allowGrouped || !e.readInputs),
+    oncePerTool: z.literal(true).optional(), allowGrouped: z.literal(true).optional() })
+    .refine(e => (!e.allowGrouped || !e.readInputs) && (!e.oncePerTool || (!!e.readInputs && !!e.readGrantLimit))),
   z.strictObject({ target: z.literal("client"), readList }),
   z.strictObject({ target: z.literal("agent"), readList, agentRule: McpAgentRequirement.or(z.literal("inherit")).optional() }),
 ]);
 
 /** For a key, null explicitly requires the absence of a lifetime ceiling.
+ * A numeric ceiling expects a shared budget unless oncePerTool is true.
  * Expect the complete fixed list unless the caller consciously allows
  * an older or editable key with only per-app evidence. */
 export type McpReceiptExpectation = z.infer<typeof Expectation>;
@@ -91,6 +94,7 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
       (b.agentReads ?? "inherit") !== expected.agentRule) return "different_agent_rule";
   if (b.mode !== "custom" || b.graph) return "different_selection";
   if (expected.target === "key" && (b.readGrantLimit ?? null) !== expected.readGrantLimit) return "different_limit";
+  if (expected.target === "key" && b.oncePerTool !== expected.oncePerTool) return "different_allocation";
   const grouped = mcpReadGroups(list);
   if (grouped.length !== b.apps.length) return "different_selection";
   const saved = new Map(b.apps.map(a => [a.app, a]));

@@ -3,7 +3,8 @@ import { expect, it, vi } from "vitest";
 import { decodeJwt } from "jose";
 import { ACCESS_TOKEN_TYPE, MCP_ACCESS_KEY_GRANT, MCP_STATELESS_VERSION, TOKEN_EXCHANGE_GRANT, mcpPermit, type McpDestinationGrant } from "@admetos/contracts";
 import { McpFixedReadInputs, canonicalJson, mcpFixedReadProof, type McpFixedReadProof } from "@admetos/contracts";
-import { ACCESS_KEYS_PER_PERSON, mintAccessKey } from "../src/access-keys.js";
+import { ACCESS_KEYS_PER_PERSON, accessKeyCheck, mintAccessKey } from "../src/access-keys.js";
+import { resolveAuthority } from "../src/mcp.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
 import { appendKeyUse, credentialState } from "../src/mcp-identity.js";
 import { installFirstPartyApp } from "../src/clients.js";
@@ -670,3 +671,145 @@ it("shows product minima and requires a sufficient grant before signing a review
     expect(page).not.toContain(marker);
   }
 });
+
+async function perToolKey() {
+  const w = await world(true);
+  const { browser, gateway, env, trade, directory } = w;
+  const result = await browser.post(route, { ...setupInputs, readGrantLimit: "", oncePerTool: "yes" });
+  expect(result.status).toBe(200);
+  const html = await result.text();
+  expect(html).toContain("One ticket per selected tool");
+  const reviewed = fields(html);
+  expect(reviewed.oncePerTool).toBe("yes");
+  expect(reviewed.readGrantLimit).toBeUndefined();
+  const key = await created(await browser.post(route, { ...reviewed, intent: "issue", confirm: "yes" }));
+  const token = String((await trade(key)).json.access_token);
+  expect(decodeJwt(token)).toMatchObject({ admetos_key_once: true, admetos_metered_read: true });
+  const { nonce } = McpFixedReadInputs.parse(JSON.parse(reviewed.inputReview!));
+  const { apps } = (await directory(token)).body as { apps: McpDestinationGrant[] };
+  expect(apps.map(a => a.id)).toEqual(["agenda", "notes"]);
+  const proofs = [
+    (await mcpFixedReadProof(nonce, "agenda", "list_items", selectors.agenda_list_items))!,
+    (await mcpFixedReadProof(nonce, "notes", "get_item", selectors.notes_get_item))!,
+  ];
+  const ask = async (index: number, use = index, listing = false) => {
+    const app = apps[index]!;
+    const permit = await mcpPermit(app, listing ? undefined : {
+      params: { name: app.tools![0]!.name }, receipt: "review-" + index,
+    });
+    return tokenRequest(env, gateway, new URLSearchParams({
+      grant_type: TOKEN_EXCHANGE_GRANT, subject_token: token, subject_token_type: ACCESS_TOKEN_TYPE,
+      resource: appAudience(app.id), admetos_mcp: JSON.stringify({ ...permit, ...(!listing && { fixedInput: proofs[use] }) }),
+    }));
+  };
+  const balance = () => env.sqlite.prepare("select readGrantsUsed as n,readGrantMask as mask,readGrantLimit as cap from mcpAccessKey").get();
+  const id = reviewed.id!;
+  const page = async () => (await browser.fetch("/mcp-permissions?org=acme&target=key:" + id)).text();
+  return { ...w, page, balance, proofs, ask, key, token, id };
+}
+
+it("binds one ticket to each fixed key tool across repeated exchanges, with current status for its owner", async () => {
+  const w = await perToolKey();
+  const { env, key, id, token, browser, acme } = w;
+  const db = env.auth.security.db;
+  const claims = decodeJwt(token);
+  const authorize = (patch: Record<string, unknown>) => resolveAuthority(db, { ...claims, ...patch }, accessKeyCheck(db));
+  await expect(authorize({})).resolves.toBeDefined();
+  for (const patch of [
+    { admetos_key_once: false }, { admetos_key_once: undefined }, { admetos_key_once: "true" },
+    { admetos_metered_read: undefined }, { admetos_read_inputs: undefined },
+  ]) await expect(authorize(patch)).rejects.toThrow();
+  expect(w.balance()).toEqual({ n: 0, mask: 0, cap: 2 });
+  const before = await w.page();
+  expect(before).toContain("1. agenda_list_items</span><span class=\"ui-row-meta\">Unused");
+  expect(before).toContain("2. notes_get_item</span><span class=\"ui-row-meta\">Unused");
+  const receipt = await (await browser.post("/mcp-permissions/receipt", fields(before))).text();
+  expect(JSON.parse(receipt).boundary).toMatchObject({ oncePerTool: true, readGrantLimit: 2 });
+  expect((await w.ask(1, 0)).status).toBe(400);
+  expect((await w.ask(1, 1, true)).status).toBe(200);
+  expect(w.balance()).toEqual({ n: 0, mask: 0, cap: 2 });
+  const competing = await Promise.all(Array.from({ length: 7 }, () => w.ask(1)));
+  expect(competing.map(r => r.status).sort()).toEqual([200, 400, 400, 400, 400, 400, 400]);
+  const product = decodeJwt(String(competing.find(r => r.status === 200)!.json.access_token));
+  expect(product).toMatchObject({ admetos_mcp: { singleUse: true, fixedInput: w.proofs[1] } });
+  expect(product).not.toHaveProperty("admetos_key_once");
+  expect(w.balance()).toEqual({ n: 1, mask: 2, cap: 2 });
+  const again = await w.page();
+  expect(again).toContain("1. agenda_list_items</span><span class=\"ui-row-meta\">Unused");
+  expect(again).toContain("2. notes_get_item</span><span class=\"ui-row-meta\">Issued");
+  expect(again).not.toContain(marker);
+  expect(again).not.toContain(w.proofs[1]!.nonce);
+  expect((await w.trade(key)).status).toBe(200);
+  expect((await w.ask(0)).status).toBe(200);
+  expect(w.balance()).toEqual({ n: 2, mask: 3, cap: 2 });
+  expect((await w.directory(token)).status).toBe(401);
+  expect((await w.trade(key)).json.error).toBe("invalid_grant");
+  const after = await w.page();
+  expect(after).toContain("1. agenda_list_items</span><span class=\"ui-row-meta\">Issued");
+  expect(await (await browser.post("/mcp-permissions/receipt", fields(after))).text()).toBe(receipt);
+  const download = await exportAccount((await env.auth.$context).adapter, env.auth.security, acme.member.id);
+  expect(download?.mcpKeys).toMatchObject([{ id, oncePerTool: true, readGrantsUsed: 2, spentReadTickets: [1, 2] }]);
+  const details = env.sqlite.prepare(`select detail from auditLog where json_extract(detail,'$.oncePerTool')=1 order by seq`).all();
+  expect(details.map(row => JSON.parse(String((row as Form).detail)))).toMatchObject([
+    { fixedRead: true, readGrantLimit: 2 },
+    { readGrantNumber: 1, readGrantSlot: 2 },
+    { readGrantNumber: 2, readGrantSlot: 1 },
+  ]);
+  expect(JSON.stringify(details)).not.toMatch(/amk_|sha256:|reviewed-field|receipt-/);
+}, 20_000);
+
+it("requires exact arguments and rejects switching between pooled and per-tool review", async () => {
+  const { browser, logs } = await world();
+  const one = { ...input, oncePerTool: "yes", readInputs: setupInputs.readInputs };
+  for (const form of [{ ...one, readGrantLimit: "2" }, { ...one, readInputs: "" }, { ...one, oncePerTool: "true" },
+    { ...one, oncePerTool: "" }, { ...one, readInputs: "{}" }]) {
+    expect((await browser.post(route, form)).status).toBe(400);
+  }
+  const doubled = new URLSearchParams(one);
+  doubled.append("oncePerTool", "yes");
+  expect((await browser.fetch(route, {
+    method: "POST", headers: { origin: ISSUER, "content-type": "application/x-www-form-urlencoded" }, body: doubled.toString(),
+  })).status).toBe(400);
+  for (const form of [setupInputs, one]) {
+    const saved = fields(await (await browser.post(route, form)).text());
+    if (saved.oncePerTool) { delete saved.oncePerTool; saved.readGrantLimit = "2"; }
+    else { delete saved.readGrantLimit; saved.oncePerTool = "yes"; }
+    expect((await browser.post(route, { ...saved, intent: "issue", confirm: "yes" })).status).toBe(409);
+  }
+  expect(logs()).toEqual([]);
+});
+
+it.each(["role", "teams", "membership", "verified", "parent", "product", "key"])(
+  "stops a per-tool reservation on a late %s change", async change => {
+    const w = await perToolKey();
+    const { env: { sqlite }, acme } = w;
+    const actual = sqlite.prepare.bind(sqlite);
+    let seen = 0;
+    const spy = vi.spyOn(sqlite, "prepare").mockImplementation(statement => {
+      if (statement.includes('insert into "mcpReserveFixedSlot"')) {
+        seen++;
+        const user = acme.member.id;
+        if (change === "role") actual("update member set role='admin' where userId=? and organizationId=?").run(user, acme.id);
+        if (change === "teams") {
+          const team = "tem_" + "a".repeat(26);
+          actual("insert into orgTeam values (?,?,'Current',1,1)").run(team, acme.id);
+          actual("insert into orgTeamMember values (?,?,?,1)").run(team, acme.id, user);
+        }
+        if (change === "membership") actual(`insert into membershipVersion (organizationId,userId,version) values (?,?,1)
+          on conflict(organizationId,userId) do update set version=version+1`).run(acme.id, user);
+        if (change === "verified") actual("update user set emailVerified=0 where id=?").run(user);
+        if (change === "parent") actual(`insert into mcpBoundary (organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+          values (?,json_array('workspace'),'workspace',1,'{"version":1,"mode":"off"}',1,?)`).run(acme.id, acme.owner.id);
+        if (change === "product") actual("update appInstallation set mcpGrant=null where appId='notes' and organizationId=?").run(acme.id);
+        if (change === "key") actual("update mcpAccessKey set revokedAt=?").run(Date.now());
+      }
+      return actual(statement);
+    });
+    try {
+      const result = await w.ask(1);
+      expect(seen).toBe(1);
+      expect(result.status).toBe(400);
+      expect(result.json.access_token).toBeUndefined();
+      expect(w.balance()).toEqual({ n: 0, mask: 0, cap: 2 });
+    } finally { spy.mockRestore(); }
+  });

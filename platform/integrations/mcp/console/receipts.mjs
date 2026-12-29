@@ -32,6 +32,7 @@ const messages = {
   invalid_expectation: "Check the read list, caller, grant count and any argument JSON. Use none for a key with no grant limit.",
   different_kind: "The receipt covers another kind of connection.",
   different_limit: "The saved grant limit differs from the expected limit.",
+  different_allocation: "The ticket rule differs. Check whether the key uses a shared limit or one ticket per tool.",
   different_selection: "The saved selection differs. Check graph access, every app, tool name and scope.",
   revision_order: "Choose two distinct revisions. Put the lower revision number first.",
 };
@@ -77,17 +78,19 @@ function startSingle({ byId, element, fill }) {
     fill("check-list-label", pair ? "Original agent read list (optional)" : "Original read list");
     check.textContent = pair ? "Verify agent rules" : "Verify receipt";
     fill("clear-saved", pair ? "Clear receipts" : "Clear receipt");
-    const key = kind.value === "key" || kind.value === "grouped-key";
+    const once = kind.value === "once-key";
+    const key = once || kind.value === "key" || kind.value === "grouped-key";
     byId("check-grants-field").hidden = !key;
     byId("check-list-field").hidden = audit;
-    byId("check-inputs-field").hidden = kind.value !== "key";
+    byId("check-inputs-field").hidden = !once && kind.value !== "key";
     fill("check-list-help", pair ?
       "Include the list to check every selected tool and the combined scopes for each app against both receipts. This cannot detect two tools swapping scopes inside one app." :
+      once ? "Enter the number of selected tools, the original list and the exact reviewed arguments. Require one ticket per tool." :
       kind.value === "key" ?
       "Check every tool and its own scopes against the fixed key’s original list. Enter none for a key with no grant limit." :
       "Check all apps, tools and each app’s combined scopes with graph access off. Grouped checks cannot detect a scope swap within one app.");
     check.disabled = !file.files.length || !digest.value.trim() || (!audit && !pair && !list.value) ||
-      (key && !grants.value) || (pair && (!rule.value || !workspace.files.length || !otherDigest.value.trim()));
+      (once && !inputs.value) || (key && !grants.value) || (pair && (!rule.value || !workspace.files.length || !otherDigest.value.trim()));
     fill("check-saved-status", "");
     status.removeAttribute("data-result");
     details.replaceChildren();
@@ -159,7 +162,10 @@ function startSingle({ byId, element, fill }) {
       add("Safety limit", result.safety);
       add("Graph reads without this limit", result.savedGraphReads);
     }
-    if (result.kind === "key") add("Lifetime read grants", result.readGrantLimit ?? "Unset");
+    if (result.kind === "key") {
+      add("Lifetime read grants", result.readGrantLimit ?? "Unset");
+      if (result.readGrantLimit) add("Tickets", result.oncePerTool ? "One per selected tool" : "Shared limit");
+    }
     if (result.kind === "key") add("Argument restrictions", result.hasFixedInputs ? "Set" : "Unset");
     if (result.mode === "custom") {
       add("Selected apps", result.selectedApps);
@@ -193,7 +199,8 @@ function startSingle({ byId, element, fill }) {
     fill("check-saved-status", "Checking receipt…");
     try {
       const grouped = kind.value === "grouped-key";
-      const target = grouped ? "key" : kind.value;
+      const once = kind.value === "once-key";
+      const target = grouped || once ? "key" : kind.value;
       if (target === "pair") {
         const wanted = { rule: rule.value, ...(list.value && { readList: list.value }) };
         const [parent, agent] = await Promise.all([readReceipt({ file: workspace, digest: otherDigest }), readReceipt({ file, digest })]);
@@ -205,6 +212,7 @@ function startSingle({ byId, element, fill }) {
       const intent = target === "audit" ? undefined : { target, readList: list.value };
       if (target === "agent" && local.value) intent.agentRule = local.value;
       if (target === "key") {
+        if (once) intent.oncePerTool = true;
         if (grouped) intent.allowGrouped = true;
         else if (inputs.value) intent.readInputs = inputs.value;
         intent.readGrantLimit = grants.value === "none" ? null

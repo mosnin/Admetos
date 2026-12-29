@@ -30,7 +30,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
        admetos-conformance --check-mcp-mandate-history <file> --expect <capture-digest>
-       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file>|--allow-grouped]]]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file> [--once-per-tool]|--allow-grouped]]]
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target agent --agent-rule <inherit|selected|fixed|once>
        admetos-conformance --check-mcp-agent <agent-receipt> --expect <audit-digest> --workspace <workspace-receipt> --expect-workspace <audit-digest> --rule <general|selected|fixed|once|off> [--read-list <file>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
@@ -49,6 +49,7 @@ its independent SHA-256 fingerprint. A missing reply blocks a pass.
 --check-mcp-receipt verifies a receipt against the independent fingerprint.
 With --read-list it checks the kind, graph off, exact names and scope union
 per app. Only key lists require --grants. Use none to require no ceiling.
+Specify both the grant count and --inputs before --once-per-tool.
 Key lists require an exact read commitment unless --allow-grouped permits
 an older or editable key. Use --inputs with the original private JSON
 when verifying a key restricted to exact arguments. For an agent list,
@@ -211,14 +212,15 @@ async function singleReceipt(args: string[], io: CliIo) {
   const agentRule = target === "agent" && args.length === 10 && args[8] === "--agent-rule"
     ? args[9] === "inherit" ? "inherit" : McpAgentRequirement.safeParse(args[9]).data : undefined;
   const grouped = args.length === 11 && args[10] === "--allow-grouped";
-  const inputs = args.length === 12 && args[10] === "--inputs";
+  const once = args.length === 13 && args[12] === "--once-per-tool";
+  const inputs = (args.length === 12 || once) && args[10] === "--inputs";
   const match = args.length === 8 || args.length === 10 || grouped || inputs;
   const limit = args[9] === "none" ? null : Number(args[9]);
   if ((!match && args.length !== 4) || args[2] !== "--expect" ||
       args.some((s, i) => i % 2 === 1 && (!s || s.startsWith("-"))) ||
       (match && (args[4] !== "--read-list" || args[6] !== "--target" ||
         (target === "key"
-          ? args[8] !== "--grants" || (limit !== null && (!/^[1-9][0-9]{0,4}$/.test(args[9]!) || limit > MCP_READ_GRANT_MAX))
+          ? args[8] !== "--grants" || (once && limit === null) || (limit !== null && (!/^[1-9][0-9]{0,4}$/.test(args[9]!) || limit > MCP_READ_GRANT_MAX))
           : !agentRule && (args.length !== 8 || (target !== "agent" && target !== "client")))))) {
     io.err(USAGE);
     return 2;
@@ -232,7 +234,7 @@ async function singleReceipt(args: string[], io: CliIo) {
       const readInputs = inputs ? new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
         .decode(await localBytes(args[11]!, MCP_FIXED_INPUT_BYTES, true)) : undefined;
       selection = target === "key"
-        ? { target, readList, readGrantLimit: limit, ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
+        ? { target, readList, readGrantLimit: limit, ...(once && { oncePerTool: true }), ...(grouped ? { allowGrouped: true } : {}), ...(inputs ? { readInputs } : {}) }
         : target === "agent" ? { target, readList, ...(agentRule && { agentRule }) } : { target, readList };
     }
     const result = await verifyMcpReceipt(input, selection);

@@ -114,6 +114,7 @@ export function currentAccessPage(state: ConnectionLimits) {
   const overview = panel({
     id: "connection", label: state.label, note: noun[state.kind],
     bodyHtml: `<div class="ui-pad"><p>${explain}</p>${gates(state)}</div>` +
+      (state.grantUsage?.spent ? callout("One ticket per selected tool. This page shows permissions. Check ticket use under MCP permissions before calling a tool.") : "") +
       (state.grantUsage ? callout(`${state.grantUsage.used} of ${state.grantUsage.limit} lifetime read grants used when this page opened.`) : "") + kpis([
       { label: "Reads", value: String(reads), note: "On this page" },
       { label: "Actions", value: String(tools.length - reads), note: "On this page",

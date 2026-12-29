@@ -1921,3 +1921,23 @@ The classes are disjoint. For example, the last row fixes every field. The previ
 ### Shared primary
 
 [Both store fixtures](../specs/mcp-product-guide.md#require-read-tickets) checked the same SQLite schema on a disposable primary. Each admitted one of 32 commitments to a common ticket, admitted 32 distinct tickets, then wrote a final ticket on a fresh handle. Every one of the 65 duplicate attempts per check failed. Python refused all 34 prior Node claims. A new Node handle refused all 34 Python claims. All 68 records were still live. The Python fixture separately detected bad handle creation, incorrect deadline handling, duplicate acceptance, lost independence and forgotten history. These tests exercise local commit visibility. They do not establish production durability, crash recovery or authorization for a real tenant.
+
+## Per-tool key tickets
+
+29 December 2026, local synthetic identities and data. See [ADR 0203](../adr/0203-mcp-key-slots.md) and [rollout](../runbooks/mcp.md#per-tool-key-rollout).
+
+```sh
+pnpm mcp:verify:key-slots
+pnpm mcp:verify:agent-spend
+pnpm --filter @admetos/accounts exec vitest run test/mcp-fixed-read.test.ts test/access-keys.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-group-grants.test.ts test/mcp-agent-reads.test.ts test/mcp-migrations.test.ts
+pnpm mcp:workerd
+```
+
+- Node 22 and 24 ran [the SQLite grid](../../apps/accounts/test/mcp-key-slots.test.ts). For widths 1 through 12, savepoints walk every set of spent slots by adding positions in increasing order. From each set try every possible next tool, including repeats. Check the returned ID and slot, usage, membership and successful exchange count. Width `n` has `2^n` sets and `n × 2^n` attempts. Summed over the supported widths this gives **8,190 states and 90,114 attempts**. Exactly 45,057 issued and 45,057 refused repeats. An independent set enumeration gave the same ordered outcome digest, `42abacb4f51d54e4a331596ee256a7ef4e19970bd480aeaa78051fb1af70ca66`. The default unit run stops at width five. CI runs all twelve.
+- At width 12, picking any two unobserved positions and swapping which was used gives identical observations for every other position and the total, yet opposite results for the next request at one of those two. The independent check tried every pair through width 12. Eleven direct bit observations plus the count suffice to derive the last bit. The deployed code stores all twelve for direct lookup.
+- The grid also rejects legacy pooled writers, invalid positions, rewinds, multiple bits per update and replacement using an existing ID, key hash or audit reference. It exercises the database guard in isolation. [The issuer](../../apps/accounts/test/mcp-fixed-read.test.ts) additionally tests exact approval, seven contenders for one actual read and seven late changes covering role, teams, membership version, verification, parent permission, product and key. None of those late changes debits the key.
+- Both grouped paths left the second slot available after the first was spent. The grouped statement rolled back on a forced second debit or audit failure. The agent regression repeated 298 request groups across 4,096 prior usage states and 1,646,592 accepted grants. These are finite local checks of the shared mapping and independent owner rules.
+- Eleven compiled Workers and local D1 ran the [replica test](../../e2e/test/mcp-workers.test.ts). Two gateways raced the same Drive metadata read. Only one succeeded. A later group could still spend the content ticket. Both spent, the key stopped trading. The [script-free browser](../../e2e/test/mcp-permissions-browser.test.ts) tested 375 and 1,280 pixel layouts, unchecked defaults, independent selection, review, usage, receipt download and separate audit lookup. Demanding a shared count of one for a single per-tool ticket failed the allocation check as intended.
+
+This covers all single-slot transitions for the supported size. It does not cover every interleaving, HTTP response, clock change or storage failover. Check a representative restored primary, independent product redemption stores and live client behavior before rollout.

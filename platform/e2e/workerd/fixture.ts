@@ -56,8 +56,8 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
     if (!key) throw new Error("The local principal did not receive an access key");
     return key;
   }
-  function fixedRead(browser: Browser, org: string, readList: string, readGrantLimit?: number, readInputs?: string) {
-    return issueFixedReads(org, readList, (path, form) => submit(browser, path, form), readGrantLimit, readInputs);
+  function fixedRead(browser: Browser, org: string, readList: string, readGrantLimit?: number, readInputs?: string, oncePerTool?: true) {
+    return issueFixedReads(org, readList, (path, form) => submit(browser, path, form), readGrantLimit, readInputs, oncePerTool);
   }
   return { ...stack, policy, approvals, issue, fixedRead, submit, setPolicyAvailable(value: boolean) { available = value; } };
 }

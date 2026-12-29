@@ -14,6 +14,7 @@ import {
   MCP_GATEWAY_APP,
   MCP_SPEND_SCOPES,
   MCP_READ_GRANT_MAX,
+  MCP_FIXED_INPUT_TOOLS,
   McpFixedReadInputs,
   isMcpAccessKey,
   type OrgClaim,
@@ -51,7 +52,7 @@ export interface AccessKey {
   scopes: string[];
   requiresSelection: boolean;
   fixedRead?: true;
-  grantUsage?: { limit: number; used: number };
+  grantUsage?: { limit: number; used: number; oncePerTool?: true };
   hint: string;
   createdAt: number;
   expiresAt: number;
@@ -69,6 +70,7 @@ interface KeyRow {
   fixedReadDigest?: string | null;
   readGrantLimit?: number | null;
   readGrantsUsed?: number;
+  readGrantMask?: number | null;
   keyHash: string;
   hint: string;
   membershipVersion: number | null;
@@ -123,7 +125,8 @@ function toKey(r: KeyRow): AccessKey {
     scopes: JSON.parse(r.scopes) as string[],
     requiresSelection: r.requiresSelection === 1,
     ...(r.fixedReadDigest ? { fixedRead: true as const } : {}),
-    ...(r.readGrantLimit != null ? { grantUsage: { limit: r.readGrantLimit, used: r.readGrantsUsed! } } : {}),
+    ...(r.readGrantLimit != null ? { grantUsage: { limit: r.readGrantLimit, used: r.readGrantsUsed!,
+      ...(r.readGrantMask != null && { oncePerTool: true as const }) } } : {}),
     hint: r.hint,
     createdAt: Number(r.createdAt),
     expiresAt: Number(r.expiresAt),
@@ -223,7 +226,11 @@ export async function deleteAccessKey(db: Sql, audit: AuditLog, userId: string, 
   return true;
 }
 
-type LiveKey = { org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean; readGrantLimit?: number };
+type LiveKey = {
+  org: OrgClaim; scopes: string[]; expiresAt: number; requiresSelection: boolean; readGrantLimit?: number;
+  // Original database values for the atomic membership check on spend.
+  perToolKey?: { role: string; teams: string };
+};
 type KeyState = NonNullable<Awaited<ReturnType<typeof credentialState>>>;
 
 /** Both redemption and exchange check the same live state. A malformed
@@ -242,7 +249,10 @@ function usable(row: KeyState, now: number): LiveKey | string {
   if (row.grantAvailable !== 1) return "the read grant limit was reached";
   const limit = row.readGrantLimit;
   if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > MCP_READ_GRANT_MAX || !row.requiresSelection)) return "invalid read grant limit";
+  if (row.perToolKey !== 0 && (row.perToolKey !== 1 || limit === null || limit > MCP_FIXED_INPUT_TOOLS ||
+      row.fixedKey !== 1)) return "invalid per-tool limit";
   return { org, scopes, expiresAt: row.expiresAt, requiresSelection: row.requiresSelection === 1,
+    ...(row.perToolKey === 1 && { perToolKey: { role: row.role, teams: row.teams } }),
     ...(limit !== null ? { readGrantLimit: limit } : {}) };
 }
 
@@ -276,7 +286,9 @@ function checkedUse(row: KeyState, at: number) {
     try { inputs = McpFixedReadInputs.parse(JSON.parse(row.inputReview)); }
     catch { return "invalid fixed read inputs"; }
   }
-  return { userId: row.userId, keyId: row.id, org: state.org, scopes: state.scopes, iat, exp,
+  if (state.perToolKey && (!inputs || inputs.hashes.length !== state.readGrantLimit)) return "invalid per-tool inputs";
+  return { userId: row.userId, keyId: row.id, org: state.org,
+    ...(state.perToolKey && { oncePerTool: true as const }), scopes: state.scopes, iat, exp,
     ...(state.readGrantLimit === undefined ? {} : { metered: true as const }),
     ...(inputs ? { inputs } : {}) };
 }
@@ -338,7 +350,7 @@ export function accessKeyGrant(
     }
     const body = (ctx.body ?? {}) as Record<string, unknown>;
     const key = typeof body.access_key === "string" ? body.access_key : "";
-    const { userId, keyId, org, scopes, iat, exp, inputs, metered } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
+    const { userId, keyId, org, scopes, iat, exp, inputs, metered, oncePerTool } = await use(key, ctx.request?.headers.get("cf-connecting-ip") ?? null);
     const issuer = jwtOptions.jwt?.issuer ?? "";
     const payload = {
       iss: issuer,
@@ -347,6 +359,7 @@ export function accessKeyGrant(
       client_id: MCP_ACCESS_KEY_CLIENT,
       key: keyId,
       ...(metered ? { admetos_metered_read: true } : {}),
+      ...(oncePerTool && { admetos_key_once: true }),
       ...(inputs ? { admetos_read_inputs: inputs } : {}),
       org,
       scope: scopes.join(" "),

@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1117);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1136);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -997,6 +997,21 @@ test("a single private receipt can be checked against the audit and a separate g
     await page.fill("#check-inputs", JSON.stringify({ drive_list_files: privateInputs }));
     await submit("verified");
     assert.match(await page.textContent("#check-saved-status"), /exact reads, arguments/);
+    const perTool = { ...restricted, buffer: Buffer.from(restricted.buffer.toString()
+      .replace('"readGrantLimit":3', '"oncePerTool":true,"readGrantLimit":1')) };
+    await page.setInputFiles("#saved-receipt", perTool);
+    await page.fill("#saved-digest", "sha256:" + digest(perTool.buffer));
+    await page.fill("#check-grants", "1");
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /ticket rule differs/);
+    await page.selectOption("#check-kind", "once-key");
+    assert.equal(await page.inputValue("#check-inputs"), "");
+    await page.fill("#check-read-list", list);
+    await page.fill("#check-grants", "1");
+    assert.ok(await page.isDisabled("#check-saved"));
+    await page.fill("#check-inputs", JSON.stringify({ drive_list_files: privateInputs }));
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-details"), /One per selected tool/);
     assert.doesNotMatch(await page.textContent("#check-saved-details"), /private-|list_files|sha256:|drive:read|review\.json/);
     await page.selectOption("#check-kind", "client");
     assert.equal(await page.inputValue("#check-inputs"), "");

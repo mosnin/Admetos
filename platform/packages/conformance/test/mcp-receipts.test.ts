@@ -174,7 +174,25 @@ const hashes = Object.entries(inputs).map(([name, args]) => {
   const fields = ["admetos.fixed-read-input/v1", nonce, name.slice(0, k), name.slice(k + 1), args];
   return "sha256:" + createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 });
-const constrained = keyReceipt({ ...committed, fixedReadInputs: { v: 1, nonce, hashes } });
+const exactRule = { ...committed, fixedReadInputs: { v: 1, nonce, hashes } };
+const constrained = keyReceipt(exactRule);
+const allocated = keyReceipt({ ...exactRule, oncePerTool: true });
+
+it("distinguishes independent tickets from an equally sized shared allowance", async () => {
+  const exact = { target: "key" as const, readGrantLimit: 3, readList: intended, readInputs: JSON.stringify(inputs) };
+  const wanted = { ...exact, oncePerTool: true as const };
+  expect(await verifyMcpReceipt(allocated)).toMatchObject({ ok: true, oncePerTool: true, readGrantLimit: 3 });
+  expect(await verifyMcpReceipt(allocated, wanted)).toMatchObject({ ok: true, oncePerTool: true, checked: "audit_and_exact_reads" });
+  expect(await verifyMcpReceipt(allocated, exact)).toEqual({ ok: false, problem: "different_allocation" });
+  expect(await verifyMcpReceipt(constrained, wanted)).toEqual({ ok: false, problem: "different_allocation" });
+  for (const patch of [{ allowGrouped: true }, { readInputs: undefined }, { readGrantLimit: null }, { oncePerTool: false }]) {
+    expect(await verifyMcpReceipt(allocated, { ...wanted, ...patch } as never)).toEqual({ ok: false, problem: "invalid_expectation" });
+  }
+  for (const patch of [{ fixedReadInputs: undefined }, { readGrantLimit: 4 }, { readGrantLimit: undefined }]) {
+    const changed = keyReceipt({ ...exactRule, oncePerTool: true, ...patch });
+    expect(await verifyMcpReceipt(changed, wanted)).toEqual({ ok: false, problem: "invalid_receipt" });
+  }
+});
 
 it("never silently omits or adds fixed arguments on a key expectation", async () => {
   const plain = { target: "key" as const, readGrantLimit: 3, readList: intended };
@@ -313,6 +331,14 @@ it("checks one regular local receipt with optional explicit list intent and no n
     await writeFile(path, constrained.bytes);
     const precise = [...extra, "3", "--inputs", local];
     expect(await run(precise, path, constrained.expected)).toMatchObject({ exit: 0, text: expect.stringContaining('"hasFixedInputs": true') });
+    const once = [...precise, "--once-per-tool"];
+    expect(await run(once, path, constrained.expected)).toMatchObject({ exit: 1, text: expect.stringContaining("different_allocation") });
+    await writeFile(path, allocated.bytes);
+    expect(await run(once, path, allocated.expected)).toMatchObject({ exit: 0, text: expect.stringContaining('"oncePerTool": true') });
+    expect(await run(precise, path, allocated.expected)).toMatchObject({ exit: 1, text: expect.stringContaining("different_allocation") });
+    for (const args of [[...extra, "3", "--once-per-tool"], [...extra, "none", "--inputs", local, "--once-per-tool"],
+      [...once, "--once-per-tool"]]) expect((await run(args, path, allocated.expected)).exit).toBe(2);
+    await writeFile(path, constrained.bytes);
     expect((await run([...precise, "--allow-grouped"], path, constrained.expected)).exit).toBe(2);
     expect((await run([...extra, "3"], path, constrained.expected)).exit).toBe(1);
     await writeFile(local, JSON.stringify(inputs).replace("private-id", "test"));

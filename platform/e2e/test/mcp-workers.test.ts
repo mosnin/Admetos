@@ -750,8 +750,32 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       where action='token.exchanged' and json_type(detail,'$.agentReadRef')='text' order by n`).all();
     expect(issuedRows.results).toEqual([{ n: 1 }, { n: 2 }]);
     expect((await primary.request({ ...exactCred(), method: "tools/list", id: 302 })).status).toBe(401);
+    // A single-use key has two separate tickets. Race the first one
+    // through both replicas, then include it alongside the second.
+    const allocated = await stack.fixedRead(acme.member.browser, "acme", [
+      "admetos.read-list/v1 person", "drive_get_file drive:read", "drive_read_file drive:read", "",
+    ].join("\n"), undefined, JSON.stringify({ drive_read_file: { maxBytes: 9, file }, drive_get_file: { file } }), true);
+    const personal = () => ({ token: allocated, signal: AbortSignal.timeout(15_000) });
+    const allowed = await primary.prepareReads({ ...personal(), names: selected.map(r => r.name) });
+    expect(allowed.complete).toBe(true);
+    const row = () => accounts.prepare(`select readGrantsUsed as n, readGrantMask as mask
+      from mcpAccessKey where readGrantMask is not null`).all();
+    expect((await row()).results).toEqual([{ n: 0, mask: 0 }]);
+    const claims = await Promise.all([primary, replica].map((api, i) => api.request({
+      ...personal(), id: 900 + i, method: "tools/call", params: selected[0]!,
+    })));
+    expect(claims.filter(r => (r.result?.structuredContent as Record<string, unknown> | undefined)?.urn === file)).toHaveLength(1);
+    expect((await row()).results).toEqual([{ n: 1, mask: 1 }]);
+    const remaining = await replica.readGroup({ ...personal(), prepared: allowed, reads: selected });
+    expect(remaining).toMatchObject({ status: "returned", complete: false, outcomes: [
+      { name: "drive_get_file", state: "unconfirmed" },
+      { name: "drive_read_file", state: "success", structuredContent: { content: "Example 1", truncated: true } },
+    ] });
+    expect((await row()).results).toEqual([{ n: 2, mask: 3 }]);
+    expect(await spent()).toBe(45);
+    expect((await primary.request({ ...personal(), method: "tools/list", id: 903 })).status).toBe(401);
     const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
-    expect(savedInputs.results).toHaveLength(1);
+    expect(savedInputs.results).toHaveLength(2);
     expect(JSON.stringify(savedInputs.results)).not.toContain(file);
     const policyTraces = stack.policy.requests.map(r => r.context.traceId);
     expect(policyTraces.length).toBeGreaterThan(1);
@@ -763,7 +787,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

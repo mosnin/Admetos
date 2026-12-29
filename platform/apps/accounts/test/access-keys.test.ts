@@ -385,7 +385,7 @@ describe("bounded live comparison on repeated key use", () => {
     const now = 100_000;
     const record = {
       id: "k", userId: "u", organizationId: "o", membershipVersion: 1, requiresSelection: 1,
-      readGrantLimit: null, grantAvailable: 1, fixedKey: 0, inputReview: null,
+      readGrantLimit: null, grantAvailable: 1, perToolKey: 0, fixedKey: 0, inputReview: null,
       scopes: "[]", expiresAt: now * 10, revokedAt: null, role: "member", verified: 1, slug: "acme",
       orgName: "Acme", version: 1, teams: "[]", unrelated: "do not retain",
     };
@@ -403,7 +403,7 @@ describe("bounded live comparison on repeated key use", () => {
     entries.remember(key, { ...record, expiresAt: now + 1 }, now);
     expect(entries.lookup(key, now + 1)).toBeUndefined();
     for (const overrides of [
-      { orgName: "x".repeat(2049) }, { grantAvailable: 0 }, { revokedAt: now }, { verified: 0 }, { version: 2 },
+      { orgName: "x".repeat(2049) }, { grantAvailable: 0 }, { perToolKey: 1 }, { revokedAt: now }, { verified: 0 }, { version: 2 },
     ]) {
       entries.remember(key, { ...record, ...overrides }, now);
       expect(entries.lookup(key, now)).toBeUndefined();

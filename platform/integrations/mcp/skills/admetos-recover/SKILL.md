@@ -36,7 +36,7 @@ If the comparison returns `operation.assessment`, inspect it before relying on t
 
 If a budgeted read returns “Read grant unavailable” or a reply is missing, stop. Have the owner check **Access keys**. An admission can consume a grant without returning data. Do not resend the ticket or split a failed group into retries. Never ask for the key.
 
-If a key requires reviewed arguments, stop on a mismatch. Do not guess values, try alternate file IDs, split a refused group or switch credentials. Ask the user to compare the private receipt and original inputs in the offline toolkit. A new approval requires a new key. Check the remaining grant count before any permitted retry.
+If a key requires reviewed arguments, stop on a mismatch. Do not guess values, try alternate file IDs, split a refused group or switch credentials. Ask the user to compare the private receipt and original inputs in the offline toolkit. A new approval requires a new key. Check the remaining grant count before any permitted retry. With one ticket per tool, check the individual name under **Review access**. An issued ticket cannot be retried, even if other tickets are unused.
 
 Find the operation by its product receipt, idempotency key or record identity. Check target state, time and actor. Preserve `traceId` and `argumentsHash` for support. If ambiguity remains, surface it and stop. A missing graph update is insufficient evidence of failure.
 

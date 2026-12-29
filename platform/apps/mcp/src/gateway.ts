@@ -391,6 +391,13 @@ const consentGrants = new WeakMap<Caller, string>();
 const proofKeys = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
 
+function readInstructions(caller: Caller) {
+  const key = redeemedKeys.get(caller);
+  return key?.admetos_metered_read === true
+    ? { key: true as const, oncePerTool: key.admetos_key_once === true }
+    : agentRuns.get(caller);
+}
+
 /** Verify a gateway token: a person's (role owner, admin or member) or an agent's, with `MCP_AUDIENCE`. */
 export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGetKey }): GatewayDeps["verify"] {
   const jwks = opts.jwks ?? issuerKeys(opts.issuer);
@@ -420,7 +427,8 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
     // through to the Bearer verifier, even when proofs are disabled.
     if (("cnf" in unverified) !== !!presentation) throw new Error("Wrong token presentation");
     if (isAgentToken(unverified as { sub?: unknown; org?: { role?: unknown } })) {
-      if ("admetos_read_inputs" in unverified) throw Error("Unexpected input approval");
+      if ("admetos_read_inputs" in unverified || "admetos_key_once" in unverified ||
+          "admetos_metered_read" in unverified) throw Error("Unexpected key approval");
       if (presentation) throw new Error("Expected a public OAuth client");
       const c = await verifyAgentToken(token, { issuer: opts.issuer, audience: MCP_AUDIENCE, jwks });
       return { kind: "agent", sub: c.sub, org: c.org, scope: c.scope, connection: { client: c.client_id }, delegation: [] };
@@ -453,6 +461,10 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
     if ("admetos_read_inputs" in payload) {
       if (!redeemedKeys.has(caller) || c.act || "app" in payload) throw Error("Unexpected input approval");
       fixedInputs.set(caller, McpFixedReadInputs.parse(payload.admetos_read_inputs));
+    }
+    if ("admetos_key_once" in payload &&
+        (payload.admetos_key_once !== true || payload.admetos_metered_read !== true || !fixedInputs.has(caller))) {
+      throw Error("Unexpected per-tool grant");
     }
     if (typeof payload.mcpGrant === "string") consentGrants.set(caller, payload.mcpGrant);
     return caller;
@@ -3055,11 +3067,11 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
       case "server/discover":
-        return modern ? reply({ result: gatewayDiscovery(false, agentRuns.get(caller)) }) : missing();
+        return modern ? reply({ result: gatewayDiscovery(false, readInstructions(caller)) }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        const instructions = gatewayInstructions(agentRuns.get(caller));
+        const instructions = gatewayInstructions(readInstructions(caller));
         return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions } });
       }
       case "ping":

@@ -45,6 +45,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
+      - name: Verify every fixed-key ticket transition through 12 tools
+        run: pnpm mcp:verify:key-slots
       - name: Check product commands on a disposable PostgreSQL primary
         run: pnpm mcp:check:postgres
       - name: Stage a Python ASGI product and check signed reads

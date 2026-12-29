@@ -255,6 +255,10 @@ The issuer reads the installations with identity and limits in one bounded snaps
 
 The gateway subject for a lifetime-limited key carries `admetos_metered_read: true`. Accounts verifies that limit against live state. The caller cannot request `singleUse`. After a successful debit, Accounts adds `singleUse: true` inside that product's signed read permit. The gateway checks the exact expected permit, including presence or absence of that field. The [product claims it once](mcp-product-guide.md#single-use-reads) before dispatch. Leave listings and status calls unmarked.
 
+For [one ticket per selected key tool](mcp-permissions.md#one-ticket-per-selected-tool), the traded subject additionally carries `admetos_key_once: true` and the fixed input table. The marker alone cannot grant access. Accounts requires a matching immutable selection and the current non-null usage mask on the key. Both the single path and private group path debit the same state. A duplicate tool can acquire only the first eligible position in the group. A repeated or already issued slot cannot debit a different slot. A new ticket for another tool can still be issued. Treat each missing result as unconfirmed. Discovering a name does not reserve a ticket or promise that any remain.
+
+Keep all key markers and the complete input table inside the Accounts and gateway trust boundary. The product gets its own fixed-input proof and a signed `singleUse` flag. It checks the exact reviewed arguments and claims its grant ID on durable storage before dispatch. This applies even when `readTicket` is absent from the product manifest. A disconnected issuer, expired grant, missing capability or unavailable store can leave the caller without a result. See [ADR 0203](../adr/0203-mcp-key-slots.md) for ordering and rollback.
+
 ```
 POST /oauth2/token            (HTTP Basic: the gateway's web client id and secret)
 grant_type=urn:ietf:params:oauth:grant-type:token-exchange

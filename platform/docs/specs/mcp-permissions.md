@@ -185,7 +185,7 @@ The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all read
 
 Some reads appear on the **Fixed read key** page only for people who can get a sufficiently narrow key. An ordinary OAuth connection cannot use those reads. A pasted list is subject to the same checks. On the key page look for the following labels.
 
-- **Requires a grant limit** means the service accepts one delivery per issued ticket. Choose a lifetime grant count. A count of one allows at most one opportunity for the entire key.
+- **Requires a grant limit** means the service accepts one delivery per issued ticket. Choose a lifetime grant count or [one ticket per selected tool](#one-ticket-per-selected-tool). A shared count of one allows at most one opportunity for the entire key.
 - **Requires a grant limit and exact arguments** also means the key must be restricted to one reviewed argument object for each selected name. Include `{}` for tools with no arguments. Keep the input file private.
 
 An agent needs a Govern read grant with exact inputs and one ticket per selected tool for either class. A general agent credential cannot substitute. If your workspace or product disallows that class, leave the read unavailable.
@@ -231,7 +231,7 @@ Use ordinary UTF-8 JSON up to 8 KiB including whitespace. Prefer compact text. U
 
 ## Limit read grants
 
-On **Choose fixed reads**, enter a whole number from 1 to 10,000 in **Lifetime read grants**. Leaving it blank allows as many reads as your time, rate, selection and other rules permit. One grant covers one approved product read. The total applies to the key across all apps, hosts and sessions. It never resets. The limit cannot be edited after approval.
+On **Choose fixed reads**, enter a whole number from 1 to 10,000 in **Lifetime read grants** to share a limit across all selected tools. Leaving it blank with **One ticket per selected tool** unchecked allows as many reads as your time, rate, selection and other rules permit. One grant covers one approved product read. The total applies to the key across all apps, hosts and sessions. It never resets. The limit cannot be edited after approval.
 
 For example, set three grants for a file review. Checking available tools and their required scopes uses none. A call to `drive_list_files` uses one. A group with `drive_search_files` and `drive_get_file` can use the last two. If there is only one left, a group may return one result and refuse the other. Which read wins can vary. Send the important read first on its own.
 
@@ -240,6 +240,17 @@ For example, set three grants for a file review. Checking available tools and th
 - The key row shows usage and **Exhausted** at the limit. Earlier sessions also stop getting new grants. An already authorized action can finish. One grant can return many rows. Use product permissions to control which records are visible.
 - Choose **Permissions** to download the original receipt before expiry, revocation or deletion. It includes the approved limit. The changing usage total is on the key page and in the account export. Copying the read list leaves out the count, lifetime and credential. Enter a new count explicitly at the next review.
 - Each key has its own allowance. Use workspace controls for wider restrictions. A limit cannot substitute for rate, cost or data access policies. See [how the issuer counts](../adr/0167-mcp-read-grants.md#invariant-and-scope).
+
+### One ticket per selected tool
+
+Choose this when a host should be able to request each approved read once. For example, a key for `drive_list_files` and `drive_get_file` allows one list and one fetch, in either order. With a shared count of two, two list requests could leave no grant for the file.
+
+1. On **Choose fixed reads**, leave **Lifetime read grants** blank and check **One ticket per selected tool**.
+2. Choose up to 12 tools. Fill in [exact arguments](#restrict-the-read-arguments) for all of them. Use `{}` for an empty object. There is only one argument set per name. Use a single narrow request when a product has pagination.
+3. On the preview, check the ticket setting, the total, each name and its arguments, the workspace and the end time. Create the key only if they all match. Keep the key, list and inputs private.
+4. Open **Review access** for that key. **Unused** means Accounts has not issued that ticket at page load. **Issued** means it has committed the grant, even if the product failed or the response was lost. Refresh before deciding what to do about a missing result. Never resubmit the whole group.
+
+A ticket belongs to one tool on one key. A second host or session using the key shares its usage. One repeat cannot spend another tool’s ticket. The list still describes approved names, so seeing a tool in discovery does not mean a ticket remains. Current app, workspace and personal limits still apply. To change this choice, revoke and replace the key after reviewing any reads already in flight. [How the tickets work](../adr/0203-mcp-key-slots.md).
 
 ## Give one key its own selection
 
@@ -442,7 +453,7 @@ A fixed key has just one revision. Use the [offline toolkit](../../integrations/
 
 1. Follow [Verify a saved revision](#verify-a-saved-revision) to get the original file and the correct fingerprint from separate sources. Check the intended organization, actor, connection, time and revision privately. A receipt contains sensitive data.
 2. In **Product tools → Verify a saved receipt**, choose the file and enter the audit fingerprint. **Audit fingerprint only** checks the saved rule and reports counts without listing names.
-3. For a new fixed read key choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the approved count or `none` for no count limit. Include the original argument JSON if you pinned values. Choose **Verify receipt**. Require a match for the fingerprint, exact reads, count limit and any pinned arguments. Check that **Argument restrictions** shows the intended setting. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
+3. For a key with separate tickets choose **Fixed reads · one ticket per tool**. For other new fixed keys choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the number of selected tools for separate tickets, the shared count for a pooled key, or `none` for no count limit. Include the original argument JSON if you pinned values. Choose **Verify receipt**. Require a match for the fingerprint, exact reads, allocation, count limit and any pinned arguments. Check that **Argument restrictions** shows the intended setting. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
 4. For OAuth or agent lists, choose that connection type. For older or editable keys, use **Older or editable key** only if a grouped check is acceptable. A grouped check covers every app and tool, the combined scopes for each app, graph off and any expected grant limit. Two tools can exchange scopes within an app and still match that grouping. A per-tool fingerprint in the file always has to match.
 5. Investigate any difference before proceeding. Confirm product versions and [check live access](#check-a-read-list-after-setup) separately. Close the section to clear its fields. Keep downloaded files under your retention rules.
 
@@ -475,6 +486,6 @@ The [command-line comparison](../../packages/conformance/README.md#compare-priva
 
 ## Your account download
 
-Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements, fixed read status, any grant limit and usage, and dates. It omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `mcpFirstReadApprovals` records an original OAuth read selection, its receipt digest, approval time and whether the limit also applies to new sign-ins. It omits grant identifiers, nonces, codes and tokens. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
+Use **Download your data** in Accounts for a private inventory. `mcpKeys` lists your key identifiers, names, workspaces, scopes, individual selection requirements, fixed read status, any grant limit and usage, and dates. For keys with separate tickets, `oncePerTool: true` records your choice and `spentReadTickets` lists the issued positions in alphabetical tool order, starting at 1. Match those numbers to the list under **Review access**. The key list omits key material, hashes and display hints. `mcpPermissions` contains your saved personal, client and key limits with targets and revisions. `mcpFirstReadApprovals` records an original OAuth read selection, its receipt digest, approval time and whether the limit also applies to new sign-ins. It omits grant identifiers, nonces, codes and tokens. `connectedApps` groups OAuth consents and active refresh grants by client and workspace. Settings you administer for a team, workspace or agent are outside your personal download.
 
 Store the file privately. It contains personal information, activity and security metadata. The download cannot reconnect an app, recreate a key or prove current access. Check the live permission page for changes and revocations. See [the data rules](../adr/0095-mcp-portability.md).

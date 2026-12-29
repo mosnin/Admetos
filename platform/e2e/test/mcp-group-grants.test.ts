@@ -4,7 +4,7 @@ import {
   MCP_ACCESS_KEY_GRANT, MCP_GROUP_GRANTS_TYPE, MCP_ORIGIN, type McpGroupGrantsEnvelope, McpGroupGrantsRequest,
   MCP_CALL_TTL_SECONDS, mcpDigest, canonicalJson,
 } from "@admetos/contracts";
-import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
+import { createGatewayClient, createGatewayProofs, selectPreparedReads } from "@admetos/sdk/mcp-client";
 import { decodeMcpGroupGrants as decode } from "@admetos/sdk/mcp-wire";
 import { runWithTrace, startTrace } from "@admetos/sdk/trace";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
@@ -147,10 +147,11 @@ it("keeps exact inputs and single-use tickets across two contenders for the same
   } finally { w.sqlite.close(); }
 }, 30_000);
 
-it("keeps both reservations after a lost grouped response with no retry at either boundary", async () => {
+it.each([false, true])("keeps both reservations after a lost grouped response with no retry, per-tool %s", async perTool => {
   const w = await world(false, true);
   try {
-    const token = await key(w, 2, exact);
+    const token = perTool ? await issueFixedReads("acme", list,
+      async (path, fields) => (await w.submit(path, fields)).text(), undefined, exact, true) : await key(w, 2, exact);
     let attempts = 0;
     const captured: boolean[][] = [];
     const api = client(w, async (input, init) => {
@@ -475,3 +476,73 @@ if (process.env.MCP_GROUP_GRANT_COST === "1") it("counts issuer statements and b
     w.sqlite.close();
   }
 }, 45_000);
+
+it.each([true, false])("issues only the remaining per-tool key tickets, grouped exchange %s", async grouped => {
+  const w = await world(false, true);
+  try {
+    const token = await issueFixedReads("acme", list, async (path, fields) => (await w.submit(path, fields)).text(),
+      undefined, exact, true);
+    const a = client(w, w.accountsFetch, false), b = client(w, w.accountsFetch, grouped);
+    const discovery = await a.request({ ...auth(token), id: 1, method: "server/discover" });
+    expect(discovery.result).toMatchObject({ instructions: expect.stringContaining("One ticket per selected tool on this key") });
+    const checked = await a.prepareReadList({ ...auth(token), list, principal: "person" });
+    expect(checked.complete).toBe(true);
+    const prepared = selectPreparedReads(checked, drive);
+    const first = [drive[0]!];
+    const earlier = await a.readPrepared({ ...auth(token), prepared: selectPreparedReads(checked, first), reads: reads(first) });
+    expect(earlier.complete).toBe(true);
+    const remaining = await b.readGroup({ ...auth(token), prepared, reads: reads(drive) });
+    expect(remaining).toMatchObject({
+      complete: false, status: "returned",
+      outcomes: [{ name: drive[0], state: "unconfirmed" }, { name: drive[1], state: "success" }],
+    });
+    expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(2);
+    const debits = w.sqlite.prepare(`select json_extract(detail,'$.readGrantNumber') as n,
+      json_extract(detail,'$.readGrantSlot') as ticket, json_extract(detail,'$.tool') as tool
+      from auditLog where action='token.exchanged' and json_extract(detail,'$.oncePerTool')=1 order by seq`).all();
+    expect(debits).toEqual([{ n: 1, ticket: 1, tool: "list_files" }, { n: 2, ticket: 2, tool: "search_files" }]);
+    await expect(a.prepareReads({ ...auth(token), names: drive })).rejects.toThrow(/HTTP 401/);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("rolls back the entire per-tool group if the second counter or its audit cannot commit", async () => {
+  const w = await world(false, true);
+  try {
+    const token = await issueFixedReads("acme", list, async (path, fields) => (await w.submit(path, fields)).text(),
+      undefined, exact, true);
+    const statuses: number[] = [];
+    const api = client(w, async (input, init) => {
+      const response = await w.accountsFetch(input, init);
+      if (exchange(init)) statuses.push(response.status);
+      return response;
+    });
+    const prepared = await api.prepareReads({ ...auth(token), names: drive });
+    expect(prepared.complete).toBe(true);
+    reset(w);
+    const attempt = () => api.readGroup({ ...auth(token), prepared, reads: reads(drive) });
+    for (const trigger of [
+      "before update of readGrantMask on mcpAccessKey when new.readGrantsUsed=2",
+      "before insert on auditLog when new.action='token.exchanged' and json_extract(new.detail,'$.readGrantSlot')=2",
+    ]) {
+      w.sqlite.exec("create temp trigger suppress " + trigger + " begin select raise(ignore); end");
+      const result = await attempt();
+      expect(result).toMatchObject({ complete: false, outcomes: drive.map(name => ({ name, state: "unconfirmed" })) });
+      // The request digest is public to the submitting caller. The
+      // private per-input commitments must stay inside the authority.
+      const text = JSON.stringify(result);
+      const stored = w.sqlite.prepare(`select boundary from mcpBoundary where json_extract(boundary,'$.oncePerTool')=1`)
+        .get() as { boundary: string };
+      const proof = JSON.parse(stored.boundary).fixedReadInputs;
+      for (const value of [proof.nonce, ...proof.hashes]) expect(text).not.toContain(value);
+      expect(text).not.toMatch(/amk_|sqlite|mcpAccessKey|fixture/);
+      w.sqlite.exec("drop trigger suppress");
+      expect(w.sqlite.prepare("select readGrantMask as mask, readGrantsUsed as n from mcpAccessKey where readGrantMask is not null").all())
+        .toEqual([{ mask: 0, n: 0 }]);
+      expect(w.sqlite.prepare(`select id from auditLog where json_extract(detail,'$.readGrantSlot') is not null`).all()).toEqual([]);
+      expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(0);
+    }
+    expect((await attempt()).complete).toBe(true);
+    expect(statuses).toEqual([503, 503, 200]);
+    expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(2);
+  } finally { w.sqlite.close(); }
+}, 30_000);

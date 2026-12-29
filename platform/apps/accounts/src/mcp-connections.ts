@@ -1,3 +1,4 @@
+import { spentReadTickets } from "./mcp-read-slots.js";
 import { sql } from "kysely";
 import { AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_AUDIENCE, TeamIds, type McpConnection } from "@admetos/contracts";
 import { AGENT_STATUS } from "./agents.js";
@@ -16,7 +17,7 @@ interface Option {
   via?: McpConnection;
   fixedRead?: boolean;
   firstReads?: "retained" | "earlier";
-  grantUsage?: { used: number; limit: number };
+  grantUsage?: { used: number; limit: number; spent?: number[] };
 }
 const PAGE = 12;
 const labels = { client: "OAuth clients", key: "access keys", agent: "agents", team: "teams" };
@@ -81,8 +82,8 @@ export async function permissionConnections(
     }
     if (kind === "key") {
       const { rows } = await sql<{ id: string; name: string; hint: string; scopes: string; requiresSelection: number; fixed: number;
-        readGrantLimit: number | null; readGrantsUsed: number }>`
-        select k.id, k.name, k.hint, k.scopes, k."readGrantLimit", k."readGrantsUsed", k."requiresSelection", k."fixedReadDigest" is not null as fixed from "mcpAccessKey" k
+        readGrantLimit: number | null; readGrantsUsed: number; readGrantMask: number | null }>`
+        select k.id, k.name, k.hint, k.scopes, k."readGrantLimit", k."readGrantsUsed", k."readGrantMask", k."requiresSelection", k."fixedReadDigest" is not null as fixed from "mcpAccessKey" k
         left join "membershipVersion" v on v."organizationId" = k."organizationId" and v."userId" = k."userId"
         where k."userId" = ${userId} and k."organizationId" = ${org} and k."revokedAt" is null
           and k."expiresAt" > ${Date.now()} and k."membershipVersion" is v.version
@@ -92,7 +93,8 @@ export async function permissionConnections(
       return rows.map(k => ({
         via: { kind: "key", requiresSelection: k.requiresSelection !== 0 }, value: "key:" + k.id, label: "Key · " + k.name + " · …" + k.hint,
         target: { kind: "key", userId, keyId: k.id }, scopes: list(k.scopes), fixedRead: k.fixed === 1,
-        ...(k.readGrantLimit !== null ? { grantUsage: { used: k.readGrantsUsed, limit: k.readGrantLimit } } : {}),
+        ...(k.readGrantLimit !== null ? { grantUsage: { used: k.readGrantsUsed, limit: k.readGrantLimit,
+          ...(k.readGrantMask !== null && { spent: spentReadTickets(k.readGrantMask, k.readGrantLimit, k.readGrantsUsed) }) } } : {}),
       }));
     }
     const { rows } = await sql<ClientRecord & { id: string; clientId: string; name: string | null; scopes: string; mode: number }>`

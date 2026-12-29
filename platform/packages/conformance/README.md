@@ -532,6 +532,8 @@ const check = await verifyMcpReceipt(
 if (!check.ok || check.checked !== "audit_and_exact_reads") throw Error("Review required");
 ```
 
+For a key with one ticket per selected tool, append `--once-per-tool` after `--inputs private.json` and set `--grants` to the number of selected names. In the API use `{ target: "key", readList, readInputs, readGrantLimit: 2, oncePerTool: true }` for two tools. The shared and per-tool choices must match even for one selected name. A wrong choice gives `different_allocation`. The receipt describes issuance settings. Check Accounts separately for current usage.
+
 When `hasFixedInputs` is true, a key list check also requires `readInputs` containing the original private JSON string. Keep it out of logs. Do not combine it with `allowGrouped`. Omit the second argument for a fingerprint-only check. An uncapped key requires `readGrantLimit: null` for a list check. Only add `allowGrouped: true` to a key expectation when explicitly accepting the weaker proof. The three successful checks are `audit`, `audit_and_grouped_reads` and `audit_and_exact_reads`. Grouping verifies the same product IDs, names and union of scopes for each product. It cannot distinguish two tools exchanging scopes. Exact checks compare the normalization of every row through a key-specific approval fingerprint as well.
 
 Results are aggregates. Check account, workspace, target, reported deadline and product versions privately in the receipt and Accounts. Neither the fingerprint nor a matching list proves authorization today, current key usage or the behavior of the product. Use [live checks](../../docs/specs/mcp-permissions.md#check-a-read-list-after-setup) separately.

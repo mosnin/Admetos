@@ -186,7 +186,26 @@ it("compares the lifetime grant ceiling independently of tools and time and conf
   expect(await candidate.apply(product, scopes, "agent")).toBeNull();
   expect((await candidate.apply(product, scopes, "person", "owner"))?.tools.map(t => t.name)).toEqual(["list", "find"]);
   const proof = { ...base, fixedReadListDigest: a, expiresAt: Math.floor(Date.now() / 1000) + 90 };
+  const exact = { ...proof, fixedReadInputs: { v: 1, nonce: crypto.randomUUID(), hashes: [a, b] }, readGrantLimit: 2 };
+  const pooled = McpBoundary.parse(exact);
+  const once = McpBoundary.parse({ ...exact, oncePerTool: true });
+  const single = McpBoundary.parse({ ...exact, readGrantLimit: 1 });
+  expect(compareMcpBoundaries("key", pooled, once)).toEqual({
+    relation: "narrower", mayExpand: [], mayReduce: ["readGrants"],
+  });
+  expect(compareMcpBoundaries("key", once, pooled)).toEqual({
+    relation: "broader", mayExpand: ["readGrants"], mayReduce: [],
+  });
+  expect(compareMcpBoundaries("key", once, single)).toEqual({
+    relation: "narrower", mayExpand: [], mayReduce: ["readGrants"],
+  });
+  expect(mcpAccess([], once, via).perToolKey).toBe(true);
+  expect(mcpAccess([], pooled, via).perToolKey).toBeUndefined();
   for (const invalid of [
+    ...[1, 3, undefined].map(readGrantLimit => ({ ...exact, readGrantLimit, oncePerTool: true })),
+    { ...exact, oncePerTool: false }, { ...exact, oncePerTool: "true" },
+    { ...proof, oncePerTool: true, readGrantLimit: 2 },
+    { ...exact, oncePerTool: true, apps: [{ ...grant, binding, tools: ["find"] }] },
     { ...proof, expiresAt: undefined }, { ...proof, graph: true }, { ...proof, requireSelection: true },
     { ...proof, fixedReadListDigest: "forged" }, { ...proof, fixedReadListDigest: null },
     { ...proof, apps: [{ ...grant, binding, scopes: ["drive:write"] }] },

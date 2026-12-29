@@ -1342,10 +1342,14 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   }
   if (d && e.outcome === "success" && typeof d.readGrantLimit === "number" && Number.isSafeInteger(d.readGrantLimit) &&
       d.readGrantLimit > 0 && d.readGrantLimit <= MCP_READ_GRANT_MAX) {
-    if (e.action === "mcp_key.created" && d.fixedRead === true) return ["Lifetime read grant limit " + d.readGrantLimit];
+    if (e.action === "mcp_key.created" && d.fixedRead === true) {
+      return ["Lifetime read grant limit " + d.readGrantLimit, ...(d.oncePerTool === true ? ["One ticket per tool"] : [])];
+    }
     if (e.action === "token.exchanged" && d.purpose === "call" && typeof d.readGrantNumber === "number" &&
         Number.isSafeInteger(d.readGrantNumber) && d.readGrantNumber > 0 && d.readGrantNumber <= d.readGrantLimit) {
-      return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`];
+      const slot = d.oncePerTool === true && typeof d.readGrantSlot === "number" && Number.isSafeInteger(d.readGrantSlot) &&
+        d.readGrantSlot > 0 && d.readGrantSlot <= d.readGrantLimit && d.readGrantLimit <= MCP_FIXED_INPUT_TOOLS;
+      return [`Read grant ${d.readGrantNumber} of ${d.readGrantLimit}`, ...(slot ? ["Ticket for read " + d.readGrantSlot] : [])];
     }
   }
   if (d && (e.action === "mcp_consent.granted" || e.action === "mcp_consent.changed")) {

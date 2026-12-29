@@ -4,7 +4,7 @@ import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { limitsUrl } from "./mcp-effective-page.js";
 import { comparisonNote, receiptForm } from "./mcp-receipt-page.js";
 import { approvalLabel } from "./mcp-approval-labels.js";
-import { mcpInputRuleCount } from "@admetos/contracts";
+import { mcpInputRuleCount, mcpReadInputNames } from "@admetos/contracts";
 import { inputsUrl } from "./mcp-inputs-page.js";
 import { safetyName, safetyUrl } from "./mcp-safety-page.js";
 import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
@@ -234,12 +234,21 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     </div>`,
   });
   if (e.option.fixedRead) {
+    const spent = e.option.grantUsage?.spent;
+    const selection = e.selected.boundary;
+    const tickets = spent && selection.mode === "custom" && selection.oncePerTool
+      ? mcpReadInputNames(selection.apps).map((name, i) =>
+        `<li><span class="ui-row-title">${i + 1}. ${esc(name)}</span><span class="ui-row-meta">${spent.includes(i + 1) ? "Issued" : "Unused"}</span></li>`).join("")
+      : "";
     const fixed = panel({
       id: "permissions", label: "Fixed read key", note: "Revision " + revision,
       bodyHtml: callout("This key’s read list is fixed. Revoke and replace the key to change the list or grant limit.") +
         (e.selected.boundary.mode === "custom" && e.selected.boundary.fixedReadInputs ?
           callout("Only the reviewed arguments can be used. Accounts stores fingerprints. Keep your original selection for private verification.") : "") +
         (e.option.grantUsage ? callout(`${e.option.grantUsage.used} of ${e.option.grantUsage.limit} lifetime read grants used. A grant counts even if delivery fails.`) : "") +
+        (tickets ? `<div class="ui-pad"><h3>One ticket per selected tool</h3>
+          <p>At page load. Issued tickets may have been spent without delivery. An unused ticket still needs current access.</p>
+          <ul class="ui-list">${tickets}</ul></div>` : "") +
         receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e),
     });
     return page("MCP permissions", view({

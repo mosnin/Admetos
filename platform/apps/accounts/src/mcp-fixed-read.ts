@@ -56,11 +56,12 @@ async function prepare(
   const fields = issue ? issueFields : previewFields;
   const rawLimit = form.get("readGrantLimit");
   const binding = form.get(issue ? "inputReview" : "readInputs");
-  const readGrantLimit = rawLimit ? Number(rawLimit) : undefined;
-  if (rawLimit && (!/^[1-9][0-9]{0,4}$/.test(rawLimit) || readGrantLimit! > MCP_READ_GRANT_MAX)) return;
+  const once = form.get("oncePerTool");
+  if (once !== null && (once !== "yes" || rawLimit)) return;
+  if (rawLimit && (!/^[1-9][0-9]{0,4}$/.test(rawLimit) || Number(rawLimit) > MCP_READ_GRANT_MAX)) return;
   const choices = form.getAll("choice");
   if (choices.length > MCP_READ_LIST_LIMIT || (issue && choices.length) ||
-      form.size !== fields.length + choices.length + Number(rawLimit !== null) + Number(binding !== null) ||
+      form.size !== fields.length + choices.length + Number(rawLimit !== null) + Number(binding !== null) + Number(once !== null) ||
       fields.some(f => form.getAll(f).length !== 1) ||
       (issue ? form.get("confirm") !== "yes" : form.get("intent") !== "preview")) return;
   const id = issue ? form.get("id")! : "mak_" + generateRandomString(24, "a-z", "0-9");
@@ -88,6 +89,8 @@ async function prepare(
     if (!fixedReadInputs) return;
     displayedInputs = JSON.stringify(JSON.parse(binding), null, 2);
   }
+  if (once && !fixedReadInputs) return;
+  const readGrantLimit = once ? list.rows.length : rawLimit ? Number(rawLimit) : undefined;
   const workspace = await findOrg(adapter, slug);
   if (!workspace || workspace.slug !== slug) return;
 
@@ -98,7 +101,7 @@ async function prepare(
   const reviewed = await reviewReads(store, actor, MCP_ACCESS_KEY_SCOPES, list, readGrantLimit, {
     fixedReadListDigest: await mcpFixedReadListDigest(org.id, userId, id, list),
     expiresAt: Math.ceil((start + minutes * 60_000) / 1000),
-    ...(fixedReadInputs ? { fixedReadInputs } : {}),
+    ...(fixedReadInputs ? { fixedReadInputs } : {}), ...(once && { oncePerTool: true as const }),
   });
   if (!reviewed) return;
   const { access, scopes, apps } = reviewed;
@@ -119,7 +122,7 @@ async function prepare(
   ]), secret);
   if (issue && !constantTimeEqual(stamp, form.get("stamp")!)) return;
   const review = { id, name, slug, workspace: org.name, start, minutes, expiresAt, readList, stamp, scopes, apps, readGrantLimit,
-    displayedInputs, inputReview: fixedReadInputs ? canonicalJson(fixedReadInputs) : undefined };
+    ...(once && { oncePerTool: true as const }), displayedInputs, inputReview: fixedReadInputs ? canonicalJson(fixedReadInputs) : undefined };
   return { issue, review, boundary, revisions, org, identity: state.identity, viewer };
 }
 
@@ -127,7 +130,7 @@ type Prepared = NonNullable<Awaited<ReturnType<typeof prepare>>>;
 export type FixedReadReview = Prepared["review"];
 
 /** Single conditional statement, including the key, the receipt and both
- * audits via 0028 and 0029. A replay loses even if the original key was deleted.
+ * audits via 0028, 0029 and 0038. A replay loses even if the original key was deleted.
  * No error path may retry a write or return the newly generated secret. */
 async function commit(store: Sql, prepared: Prepared, ip: string | null) {
   const { review, viewer: { userId, sessionId }, org, identity, revisions, boundary } = prepared;
@@ -160,7 +163,7 @@ async function commit(store: Sql, prepared: Prepared, ip: string | null) {
         where coalesce(b.revision,0) <> json_extract(r.value,'$[1]'))
     returning id`.execute(store);
   if (rows.length !== 1 || rows[0]!.id !== id) return;
-  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true, readGrantLimit };
+  return { key, name, slug: org.slug, id, requiresSelection: true, fixedRead: true, readGrantLimit, oncePerTool: review.oncePerTool };
 }
 
 export async function fixedReadKey(

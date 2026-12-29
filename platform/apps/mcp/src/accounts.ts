@@ -90,6 +90,9 @@ export function httpAccounts(opts: {
     if (run && "oncePerTool" in run && (run.oncePerTool !== true || !run.inputs)) throw invalidBinding();
     if (claims.admetos_agent_input !== (once ? "once" : agentInput ? true : undefined) || "admetos_agent_reads" in claims ||
         (agentInput && (permit.purpose !== "call" || !("fixedInput" in permit) || !permit.fixedInput || permit.effect !== "read"))) throw invalidBinding();
+    if ("admetos_key_once" in claims || "admetos_metered_read" in claims || "admetos_read_inputs" in claims) throw invalidBinding();
+    if ("admetos_key_once" in caller && (caller.admetos_key_once !== true || !metered || !record(caller.admetos_read_inputs) ||
+        (permit.purpose !== "list" && (permit.purpose !== "call" || !("fixedInput" in permit) || !permit.fixedInput)))) throw invalidBinding();
     if ("admetos_metered_read" in caller &&
         (!metered || caller.client_id !== MCP_ACCESS_KEY_CLIENT || !caller.key || caller.act || caller.app || caller.agent ||
           (permit.purpose !== "list" && (permit.purpose !== "call" || permit.effect !== "read")))) throw invalidBinding();

@@ -154,11 +154,59 @@ describe("global MCP schema rollout", () => {
       expect(db.prepare("select keyId, boundary,receipt from mcpBoundary where keyId='three'").get()).toEqual({
         keyId: "three", boundary: text, receipt: marker,
       });
-      expect(() => db.exec(`update or replace mcpBoundary set selector=json_array('key','u','three') where keyId='two'`)).toThrow(/fixed read/);
+      // Both 0028's fixed selection and 0037's immutable selector forbid
+      // this rename. SQLite does not guarantee a trigger execution order.
+      const rows = db.prepare("select keyId,selector,boundary,receipt from mcpBoundary order by keyId");
+      const previous = rows.all();
+      expect(() => db.exec(`update or replace mcpBoundary set selector=json_array('key','u','three') where keyId='two'`))
+        .toThrow(/fixed read|immutable permission target/);
+      expect(rows.all()).toEqual(previous);
       expect(() => db.exec(`update mcpAccessKey set fixedReadDigest='${digest}' where id='two'`)).toThrow(/fixed read/);
       db.exec(`delete from "${parent}"`);
       expect(db.prepare("select id from mcpAccessKey").all()).toEqual([]);
       expect(db.prepare("select keyId from mcpBoundary").all()).toEqual([]);
+    });
+  });
+
+  it("preserves existing debits and prevents downgrading a one-ticket-per-tool key on mixed versions", () => {
+    const marker = JSON.stringify({ revision: 1, nonce: crypto.randomUUID(), digest: "sha256:" + "d".repeat(64) });
+    const old = { version: 1, mode: "custom", graph: false, readGrantLimit: 2,
+      apps: [{ app: "notes", binding: "sha256:" + "a".repeat(64), scopes: ["context:read"], tools: ["get", "list"] }] };
+    const rule = { ...old, oncePerTool: true, expiresAt: 2000000000, fixedReadListDigest: "sha256:" + "e".repeat(64),
+      fixedReadInputs: { v: 1, nonce: crypto.randomUUID(), hashes: ["a", "b"].map(c => "sha256:" + c.repeat(64)) } };
+    const issue = (key: string, c: string, b: object) => `insert into mcpIssueFixedRead values
+      ('${key}','u','o','Example','["context:read"]','${c.repeat(64)}','hint',null,
+      unixepoch()*1000,unixepoch()*1000+600000,'${JSON.stringify(b)}','${marker}',null,null)`;
+    const pooled = (key: string, n: number) => `insert into mcpReserveFixedRead values
+      ('${key}${n}',unixepoch()*1000,'o','u','${key}','notes',null,'{}',2,${n},
+       (select readGrantRef from mcpAccessKey where id='${key}'))`;
+    fixture("accounts", "0038_mcp_key_slots.sql", `
+      insert into "user" (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+      insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+      ${issue("existing", "a", old)};
+      ${pooled("existing", 1)};`, db => {
+      const balances = db.prepare(`select id,readGrantsUsed as n,readGrantMask as mask from mcpAccessKey order by id`);
+      expect(balances.all()).toEqual([{ id: "existing", n: 1, mask: null }]);
+      db.exec(pooled("existing", 2));
+      db.exec(issue("newer", "b", old));
+      db.exec(pooled("newer", 1));
+      for (const invalid of [{ oncePerTool: false }, { oncePerTool: 1 }, { fixedReadInputs: undefined },
+        { readGrantLimit: 1 }, { fixedReadListDigest: undefined }]) {
+        expect(() => db.exec(issue("bad", "f", { ...rule, ...invalid }))).toThrow();
+      }
+      db.exec(issue("one", "c", rule));
+      expect(() => db.exec(pooled("one", 1))).toThrow(/per-tool/);
+      const ticket = db.prepare(`insert into mcpReserveFixedSlot values
+        (?,unixepoch()*1000,'o','u',?,'notes',null,'{}',1,unixepoch()+45) returning id`);
+      expect(() => ticket.get("pooled", "newer")).toThrow();
+      expect(ticket.get("single", "one")).toEqual({ id: "single" });
+      expect(() => ticket.get("repeat", "one")).toThrow();
+      expect(balances.all()).toEqual([
+        { id: "existing", n: 2, mask: null }, { id: "newer", n: 1, mask: null }, { id: "one", n: 1, mask: 2 },
+      ]);
+      db.exec("delete from user");
+      expect(balances.all()).toEqual([]);
+      expect(db.prepare("select * from mcpBoundary where kind='key'").all()).toHaveLength(0);
     });
   });
 

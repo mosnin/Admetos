@@ -137,6 +137,8 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     ...timed,
     mode: z.literal("custom"),
     readGrantLimit: z.number().int().min(1).max(MCP_READ_GRANT_MAX).optional(),
+    // An independent, nontransferable ticket for each approved input.
+    oncePerTool: z.literal(true).optional(),
     // Private evidence of the original per-tool scope assignment.
     // Only the immutable key writer sets this, never a generic editor.
     fixedReadListDigest: Sha256Ref.optional(),
@@ -151,6 +153,7 @@ export const McpBoundary = z.discriminatedUnion("mode", [
     .refine(b => b.fixedReadListDigest === undefined || b.expiresAt !== undefined)
     .refine(b => b.fixedReadInputs === undefined || (b.fixedReadListDigest !== undefined &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) === b.fixedReadInputs.hashes.length))
+    .refine(b => !b.oncePerTool || (!!b.fixedReadInputs && b.readGrantLimit === b.fixedReadInputs.hashes.length))
     .refine(b => (b.readGrantLimit === undefined && b.fixedReadListDigest === undefined) || (!b.graph && !b.clients && !b.agentReads && !b.requireSelection && !b.safety && !b.requireChangeReview && !b.changeApproval && !b.inputLimits &&
       b.apps.length > 0 && b.apps.length <= MCP_READ_LIST_APPS &&
       b.apps.reduce((count, app) => count + app.tools.length, 0) <= MCP_READ_LIST_LIMIT &&
@@ -403,6 +406,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     changeApproval,
     requireChangeReview,
     readGrantLimit,
+    perToolKey: connection?.mode === "custom" ? connection.oncePerTool : undefined,
     fixedInputs,
     matchesInput(app: string, tool: string, proof: McpFixedReadProof | undefined) {
       if (!fixedInputs) return proof === undefined;

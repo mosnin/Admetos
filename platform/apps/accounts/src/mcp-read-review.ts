@@ -45,7 +45,7 @@ export function requestedReads(pasted: string, choices: string[]) {
  * and token exchange. Require every row and precisely its declared scopes. */
 export async function reviewReads(
   store: Sql, actor: Candidate, offered: readonly Scope[], list: McpReadList, readGrantLimit?: number,
-  key?: { fixedReadListDigest: string; expiresAt: number; fixedReadInputs?: McpFixedReadInputs },
+  key?: { fixedReadListDigest: string; expiresAt: number; fixedReadInputs?: McpFixedReadInputs; oncePerTool?: true },
 ) {
   const { org, parents, via } = actor;
   if (list.principal !== "person" || (key && via.kind !== "key")) return;

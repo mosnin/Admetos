@@ -331,33 +331,69 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await fixed.getByRole("button", { name: "Save permissions" }).count()).toBe(0);
     await fixed.locator("summary").filter({ hasText: "Copy the fixed read list" }).click();
     expect(await fixed.locator("#savedReads").inputValue()).toBe(listText);
-    await fixed.locator("summary").filter({ hasText: /Download receipt/ }).click();
-    const [keyReceipt] = await Promise.all([
-      fixed.waitForEvent("download", { timeout: 6500 }),
-      fixed.getByRole("button", { name: "Download revision 1" }).click(),
-    ]);
-    const receiptBytes = readFileSync(await keyReceipt.path(), "utf8");
-    expect(receiptBytes).not.toContain(issued);
-    expect(receiptBytes).not.toContain('"space":"workspace"');
+    const downloadKey = async (secret: string) => {
+      await fixed.locator("summary").filter({ hasText: /Download receipt/ }).click();
+      const [keyReceipt] = await Promise.all([
+        fixed.waitForEvent("download", { timeout: 6500 }),
+        fixed.getByRole("button", { name: "Download revision 1" }).click(),
+      ]);
+      const receiptBytes = readFileSync(await keyReceipt.path(), "utf8");
+      expect(receiptBytes).not.toContain(secret);
+      expect(receiptBytes).not.toContain('"space":"workspace"');
+      const keyAudit = await context.newPage();
+      expect((await keyAudit.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
+      const expected = await keyAudit.locator("code.ui-fingerprint").first().innerText();
+      await keyAudit.close();
+      return { bytes: new TextEncoder().encode(receiptBytes), expected };
+    };
+    const keyEvidence = await downloadKey(issued);
+    const receiptBytes = new TextDecoder().decode(keyEvidence.bytes);
     expect(JSON.parse(receiptBytes)).toMatchObject({
       revision: 1, boundary: { graph: false, readGrantLimit: 3, mode: "custom", apps: [{ app: "drive", tools: ["list_files"], scopes: ["drive:read"] }] },
     });
-    const keyAudit = await context.newPage();
-    expect((await keyAudit.goto(ISSUER + "/orgs/acme/audit?kind=mcp")).status()).toBe(200);
-    const fingerprint = await keyAudit.locator("code.ui-fingerprint").first().innerText();
     const check = (readGrantLimit: number | null, readList = listText, readInputs = fixedInputs) => verifyMcpReceipt(
-      { bytes: new TextEncoder().encode(receiptBytes), expected: fingerprint }, { target: "key", readList, readGrantLimit, readInputs });
+      keyEvidence, { target: "key", readList, readGrantLimit, readInputs });
     expect(await check(3)).toMatchObject({ ok: true, kind: "key", readGrantLimit: 3, hasFixedInputs: true, checked: "audit_and_exact_reads" });
     expect(await check(3, listText, fixedInputs.replace("workspace", "other"))).toMatchObject({ problem: "different_inputs" });
     expect(await check(null)).toEqual({ ok: false, problem: "different_limit" });
     expect(await check(3, listText.replace("list_files", "get_file"))).toEqual({ ok: false, problem: "different_selection" });
-    await keyAudit.close();
     await fixed.setViewportSize({ width: 375, height: 840 });
     await fits(fixed);
     await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "View current access" }).click()]);
     expect(await fixed.locator("#tools .ui-row-title").allTextContents()).toEqual(["drive_list_files"]);
     expect(await fixed.getByRole("link", { name: "Edit limits" }).count()).toBe(0);
     await fits(fixed);
+    expect((await fixed.goto(ISSUER + "/mcp-keys/reads?org=acme")).status()).toBe(200);
+    await fixed.locator("#read-name").fill("Independent ticket");
+    const independent = fixed.locator("[name=oncePerTool]");
+    expect(await independent.isChecked()).toBe(false);
+    await independent.check();
+    await fixed.locator("details").filter({ has: driveChoice }).locator("summary").click();
+    await driveChoice.check();
+    await fixed.locator("summary").filter({ hasText: "Restrict the arguments" }).click();
+    await fixed.locator("#read-inputs").fill(fixedInputs);
+    await fits(fixed);
+    await submit(fixed, "Preview fixed read key", 200);
+    expect(await fixed.locator("#review").innerText()).toContain("One ticket per selected tool");
+    expect(await fixed.locator("#review").innerText()).toContain("Lifetime read grants · 1");
+    expect(await independent.inputValue()).toBe("yes");
+    expect(await fixed.locator("[name=readGrantLimit]").count()).toBe(0);
+    expect(await fixed.locator("[name=inputReview]").inputValue()).not.toContain("workspace");
+    expect(await confirm.isChecked()).toBe(false);
+    await fits(fixed);
+    await confirm.check();
+    await submit(fixed, "Create fixed read key", 200);
+    const independentKey = await fixed.locator("#minted-key").inputValue();
+    await Promise.all([fixed.waitForNavigation(), fixed.getByRole("link", { name: "Review access for Independent ticket" }).click()]);
+    expect(await fixed.locator("#permissions").innerText()).toMatch(/1\. drive_list_files\s+Unused/);
+    await fits(fixed);
+    await fixed.setViewportSize({ width: 1280, height: 900 });
+    await fits(fixed);
+    const ticketEvidence = await downloadKey(independentKey);
+    const wanted = { target: "key" as const, readList: listText, readInputs: fixedInputs, readGrantLimit: 1 };
+    expect(await verifyMcpReceipt(ticketEvidence, wanted)).toEqual({ ok: false, problem: "different_allocation" });
+    expect(await verifyMcpReceipt(ticketEvidence, { ...wanted, oncePerTool: true }))
+      .toMatchObject({ ok: true, kind: "key", oncePerTool: true, readGrantLimit: 1, checked: "audit_and_exact_reads" });
     await fixed.close();
     expect(await visible()).toEqual(before);
     const mobile = await open(375);
@@ -553,9 +589,8 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scri
     expect(await mobile.locator("#agents").inputValue()).toBe("selected");
     expect(await visible()).toEqual([]);
     expect(external).toEqual([]);
-    // Four posts for setting and relaxing a named requirement plus
-    // two for previewing and saving the workspace one-ticket setting.
-    expect(origins).toEqual(Array(32).fill(ISSUER));
+    // Includes preview, issue and receipt for both fixed-key allocations.
+    expect(origins).toEqual(Array(35).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally {
     await engine.close();

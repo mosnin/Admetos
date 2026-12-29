@@ -77,6 +77,10 @@ Use `pnpm mcp:bench:details` for a one-request search versus three parallel desc
 
 Capture the four `MCP_LOAD` summaries. The [measurements](mcp-evidence.md#identity-and-issuer-work) explain the profile. Avoid recording full request traces in public build artifacts. Compare like-for-like distributions. A local run cannot replace an approved regional capacity test.
 
+## Personal read tickets
+
+Run `pnpm mcp:verify:key-slots` to exercise every stored subset and next read across 1–12 tools in SQLite. Run `pnpm mcp:verify:agent-spend` for the parallel Govern checks and `pnpm mcp:workerd` to race separate gateways against local D1. Check both [read authorization modes](../specs/mcp-permissions.md#limit-read-grants), the [evidence and scope](mcp-evidence.md#per-tool-key-tickets) and the [release drill](../runbooks/mcp.md#per-tool-key-rollout).
+
 ## Browser verification
 
 Run `pnpm mcp:check:browser` with the benchmark runner's Playwright and Chromium installation. The check explicitly fails if the browser cannot launch. Set `PLAYWRIGHT_MODULE` to a trusted Playwright package path and `CHROMIUM_PATH` to the installed executable if needed. It is also exercised in the existing browser benchmark workflow. The platform unit run skips this case unless `MCP_BROWSER_TEST=1`.

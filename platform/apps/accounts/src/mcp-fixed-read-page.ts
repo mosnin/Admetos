@@ -50,7 +50,13 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
       <div class="ui-pad">
         ${input({ id: "read-grants", label: "Lifetime read grants (optional)",
           attrs: `name="readGrantLimit" inputmode="numeric" pattern="([1-9][0-9]{0,3}|${MCP_READ_GRANT_MAX})" maxlength="5" autocomplete="off" aria-describedby="grant-help"` })}
-        <p id="grant-help">Choose 1 to ${MCP_READ_GRANT_MAX.toLocaleString("en-US")} grants across all tools. Leave blank for no count limit. Each authorized read uses one grant, even if delivery fails. Checking available tools uses none.</p>
+        <p id="grant-help">Choose 1 to ${MCP_READ_GRANT_MAX.toLocaleString("en-US")} grants across all tools, or leave blank to skip a shared limit. Each authorized read uses one grant, even if delivery fails. Checking available tools uses none.</p>
+        <label class="ui-choice rounded-control" data-control>
+          <input type="checkbox" name="oncePerTool" value="yes">
+          <span class="ui-row-main"><span class="ui-row-title">One ticket per selected tool</span>
+          <span class="ui-row-meta">Use each read at most once. Leave the shared limit blank and provide exact arguments for every tool below. Up to ${MCP_FIXED_INPUT_TOOLS} tools.</span></span>
+        </label>
+        <p>Leave both settings empty for no count limit.</p>
       </div>
       <p class="ui-pad">Select up to ${MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
       ${choices || emptyState("No eligible reads on this page. Review workspace client rules, personal limits and app access.")}
@@ -88,6 +94,7 @@ export function readKeyReviewPage(r: FixedReadReview) {
         <p>Expires · <strong>${utc(r.expiresAt)}</strong></p>
         <p>The lifetime starts at preview. Earlier workspace, team or personal limits shorten the key’s lifetime.</p>
         <p>Lifetime read grants · <strong>${r.readGrantLimit ?? "No count limit"}</strong></p>
+        ${r.oncePerTool ? callout("One ticket per selected tool. Each tool can use only its own ticket. A failed read can spend it. Do not retry without checking the audit.") : ""}
         ${r.readGrantLimit ? "<p>Each approved tool read consumes one grant before delivery. A group can use several and may finish only in part. Failures consume any grants already issued. The count does not limit rows or bytes.</p>" : ""}
         ${stateWord("Graph off", "neutral")}
       </div>${tools}
@@ -102,12 +109,12 @@ export function readKeyReviewPage(r: FixedReadReview) {
       ${callout(warn, "warn")}
       <form method="post" action="${path}" aria-label="Confirm a fixed read key">
         ${hidden("name", r.name)}${hidden("org", r.slug)}${hidden("minutes", String(r.minutes))}
-        ${r.readGrantLimit ? hidden("readGrantLimit", String(r.readGrantLimit)) : ""}
+        ${r.oncePerTool ? hidden("oncePerTool", "yes") : r.readGrantLimit ? hidden("readGrantLimit", String(r.readGrantLimit)) : ""}
         ${r.inputReview ? hidden("inputReview", r.inputReview) : ""}
         ${hidden("readList", r.readList)}${hidden("id", r.id)}${hidden("start", String(r.start))}${hidden("stamp", r.stamp)}
         <div class="ui-pad"><label class="ui-choice ui-consent rounded-control" data-control>
           <input type="checkbox" required name="confirm" value="yes"><span class="ui-row-main">
-          <span class="ui-row-title">I reviewed these reads${r.inputReview ? ", their exact arguments" : ""} and the expiry${r.readGrantLimit ? " and accept the grant limit" : ""}</span>
+          <span class="ui-row-title">I reviewed these reads${r.inputReview ? ", their exact arguments" : ""} and the expiry${r.oncePerTool ? " and accept one ticket per tool" : r.readGrantLimit ? " and accept the grant limit" : ""}</span>
           <span class="ui-row-meta">Anyone with the key can attempt these reads. Store it in the host’s secret manager.</span></span></label></div>
         <div class="ui-foot">${button("Create fixed read key", 'name="intent" value="issue" data-primary')}
           <a class="ui-btn rounded-control" href="${esc(path + "?org=" + encodeURIComponent(r.slug))}">Start over</a></div>
