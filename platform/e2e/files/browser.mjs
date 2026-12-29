@@ -312,7 +312,14 @@ async function storage(page) {
   await input(page, "Name").fill(name);
   await input(page, "Name").press("Enter");
   await btn(page, name).click();
-  await input(page, "Upload files").setInputFiles({ name: "Delete.txt", mimeType: "text/plain", buffer: Buffer.from("Delete " + run) });
+  // A hidden file input is also present at the root during navigation.
+  // Exercise the destination's visible picker and verify the chosen parent.
+  await page.getByRole("heading", { name, exact: true }).waitFor();
+  await page.getByText("This folder is empty").waitFor();
+  await btn(page, "New").click();
+  const upload = page.waitForEvent("filechooser");
+  await item(page, "Upload files").click();
+  await (await upload).setFiles({ name: "Delete.txt", mimeType: "text/plain", buffer: Buffer.from("Delete " + run) });
   await btn(page, "Delete.txt").waitFor();
   await btn(page.getByRole("complementary", { name: "Uploads" }), "Dismiss").click();
   assert((await usage()).bytes > before.bytes);
