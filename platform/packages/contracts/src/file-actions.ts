@@ -21,6 +21,7 @@ import {DropActions,type DropReplies} from "./files-drop.js";
 import {TrashActions,type TrashReplies} from "./files-trash.js";
 import {TeamMoveActions,type TeamMoveReplies} from "./files-team-move.js";
 import {ReceiptActions,type ReceiptReplies} from "./files-receipts.js";
+import {CapacityActions,type CapacityReplies} from "./files-capacity.js";
 import {LiveActions,type LiveReplies} from "./files-live.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
@@ -109,6 +110,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   ...TrashActions,
   ...TeamMoveActions,
   ...ReceiptActions,
+  ...CapacityActions,
   ...LiveActions,
   ...HandoffActions,
   ...AdminActions,
@@ -203,7 +205,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends ReceiptReplies, TeamMoveReplies, TrashReplies, DropReplies, HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends CapacityReplies, ReceiptReplies, TeamMoveReplies, TrashReplies, DropReplies, HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   setStars:{updated:number;skipped:number};

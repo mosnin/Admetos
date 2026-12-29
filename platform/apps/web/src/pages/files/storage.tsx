@@ -6,6 +6,7 @@ import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { FormatsButton } from "./guide";
 import { Budgets } from "./budgets";
+import { CapacityLink } from "./storage-requests";
 import { CostSheet, CostComparison } from "./costs";
 import { GiB, dailyMicros, dollars } from "./pricing";
 
@@ -32,13 +33,14 @@ function Meter({ usage }: { usage: DriveUsageView }) {
 }
 
 export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
+  const alerts=(usage?.budgetAlerts??0)+(usage?.storageRequests??0);
   return (
     <div className="files-storage">
       <span>
-        <button type="button" onClick={open} className="files-storage-link" aria-description={usage?displayBytes(usage.bytes)+" used of "+displayBytes(usage.quota):undefined}>Storage</button>
-        {usage?.budgetAlerts ? (
+        <button type="button" onClick={open} className="files-storage-link" aria-description={usage?displayBytes(usage.bytes)+" used of "+displayBytes(usage.quota)+(alerts?" · "+alerts+" alerts":""):undefined}>Storage</button>
+        {alerts>0 ? (
           <span className="files-budget-badge" aria-hidden>
-            {usage.budgetAlerts}
+            {alerts}
           </span>
         ) : null}
       </span>
@@ -110,7 +112,7 @@ export function StorageSummary({
         <p className="tabular">
           {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads and drafts" : ""}
         </p>
-        {manager && <StorageControls usage={usage} name={name} reload={reload} tick={tick} />}
+        {manager ? <StorageControls usage={usage} name={name} reload={reload} tick={tick} /> : <CapacityLink usage={usage} reload={reload}/> }
       </div>
       <div>
         {usage.maxFileBytes != null && <h3>Up to {displayBytes(usage.maxFileBytes)} per file</h3>}
@@ -196,6 +198,7 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
             </span>
           ) : null}
         </button>
+        <CapacityLink usage={usage} reload={reload}/>
       </div>
       {budgets && <Budgets close={() => budget(false)} reload={reload} />}
       {costs && <CostSheet usage={usage} close={() => open(false)} />}
@@ -232,12 +235,13 @@ function StorageLimit({
   done: () => void;
 }) {
   const client = useClient();
-  const [value, setValue] = useState(String(usage.quota / GiB));
+  const [initial] = useState(usage.quota);
+  const [value, setValue] = useState(String(initial / GiB));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const bytes = Math.round(Number(value) * GiB);
   const floor = usage.bytes + (usage.reservedBytes ?? 0);
-  const invalid =
+  const invalid = initial!==usage.quota ? "The storage limit changed. Reopen this window to review the new limit." :
     !value.trim() || !Number.isSafeInteger(bytes) || bytes > ceiling || bytes < 0
       ? "Enter a limit between 0 and " + ceiling / GiB + " GiB."
       : bytes < floor
@@ -248,7 +252,7 @@ function StorageLimit({
     setSaving(true);
     setError("");
     try {
-      await client.driveSetQuota(bytes);
+      await client.driveSetQuota(bytes,initial);
       done();
     } catch (e) {
       setError(

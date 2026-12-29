@@ -185,7 +185,7 @@ export async function driveApi(
     if (seg[0] === "storage" && seg.length === 1) return answer(await drive.storage(c), (details) => details);
     if (seg[0] === "usage" && seg.length === 1) {
       const u = await drive.usage(c);
-      return json({ bytes: u.bytes, storageLocation:u.storageLocation, budgetAlerts:u.budgetAlerts, renderer:u.renderer, ocr:u.ocr, peakToday:u.peakToday, quota: u.quota, reservedBytes: u.reservedBytes, freeBytes: u.freeBytes, maxFileBytes: u.maxFileBytes, writesHeld: u.writesHeld, microsPerGiBMonth: u.microsPerGiBMonth, editLinks: u.editLinks ?? false, editLinkCount: u.editLinkCount ?? 0 });
+      return json({ bytes: u.bytes, storageLocation:u.storageLocation, budgetAlerts:u.budgetAlerts, storageRequests:u.storageRequests, renderer:u.renderer, ocr:u.ocr, peakToday:u.peakToday, quota: u.quota, reservedBytes: u.reservedBytes, freeBytes: u.freeBytes, maxFileBytes: u.maxFileBytes, writesHeld: u.writesHeld, microsPerGiBMonth: u.microsPerGiBMonth, editLinks: u.editLinks ?? false, editLinkCount: u.editLinkCount ?? 0 });
     }
     // What happened, from Drive's audit log (ADR 0053 decision 23): a file's, a folder's, or the workspace's for an owner or admin.
     if (seg[0] === "activity" && seg.length === 1) {
@@ -419,6 +419,10 @@ export async function driveApi(
 
   if (seg[0] === "quota" && seg.length === 1) {
     if (typeof b.bytes !== "number" || !Number.isSafeInteger(b.bytes) || b.bytes < 0) return json({ error: "invalid" }, 400);
+    if(b.expected!==undefined){
+      if(typeof b.expected!=="number"||!Number.isSafeInteger(b.expected)||b.expected<0)return json({error:"invalid"},400);
+      return answer(await drive.setQuota(c,b.bytes,b.expected),()=>({}));
+    }
     return answer(await drive.setQuota(c, b.bytes), () => ({}));
   }
 

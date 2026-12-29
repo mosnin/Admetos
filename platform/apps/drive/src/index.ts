@@ -364,8 +364,8 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   storage(c: DriveCaller) {
     return this.service().storage(c);
   }
-  setQuota(c: DriveCaller, bytes: number) {
-    return this.service().setQuota(c, bytes);
+  setQuota(c: DriveCaller, bytes: number, expected?: number) {
+    return this.service().setQuota(c, bytes, expected);
   }
   usage(c: DriveCaller) {
     return this.service().usage(c);

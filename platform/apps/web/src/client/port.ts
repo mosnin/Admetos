@@ -128,7 +128,7 @@ export interface AdmetosClient {
   driveUsage(): Promise<DriveUsageView>;
   driveArchive(ids: string[]): Promise<string>;
   driveStorage(): Promise<DriveStorage>;
-  driveSetQuota(bytes: number): Promise<void>;
+  driveSetQuota(bytes: number, expected?:number): Promise<void>;
   /** A file with its versions and who it is shared with. */
   driveFile(id: string): Promise<DriveFileDetail>;
   /** Who a folder is shared with (an editor sees them; others get an empty list). */

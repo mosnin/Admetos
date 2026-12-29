@@ -356,6 +356,7 @@ export type DriveUploadState = { state: "open"; received: number[]; expiresAt?: 
 export interface DriveUsageView {
   storageLocation?:import("@admetos/contracts").FilesStorageLocation;
   budgetAlerts?:number;
+  storageRequests?:number;
   renderer?:boolean;
   ocr?:boolean;
   peakToday?:number;

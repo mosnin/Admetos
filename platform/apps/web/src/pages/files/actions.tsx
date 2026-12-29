@@ -174,6 +174,9 @@ const ACTION_WORD: Record<string, (it: string | null) => string> = {
   "folder.forgotten": (it) => `stopped agents using ${it ?? "this folder"}`,
   "edit_links.set": () => "changed whether links allow editing",
   "quota.set": () => "changed the storage limit",
+  "capacity.requested": () => "requested more storage",
+  "capacity.withdrawn": () => "withdrew a storage request",
+  "capacity.declined": () => "declined a storage request",
 };
 const BY_WORD: Record<Exclude<DriveActivityRow["by"]["kind"], "system">, string> = {
   user: "Someone",

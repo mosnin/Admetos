@@ -149,7 +149,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
       return path + (filesContext ? "&ctx=" + encodeURIComponent(filesContext) : "");
     },
     driveStorage: () => get("/api/drive/storage"),
-    driveSetQuota: (bytes) => post("/api/drive/quota", { bytes }).then(() => undefined),
+    driveSetQuota: (bytes, expected) => post("/api/drive/quota", { bytes, expected }).then(() => undefined),
     driveFile: (id) => get(`/api/drive/files/${encodeURIComponent(id)}`),
     driveFolderShares: (id) => get<{ shares: DriveShareView[] }>(`/api/drive/folders/${encodeURIComponent(id)}`).then((r) => r.shares),
     driveNewFolder: (input) => post("/api/drive/folders", input),

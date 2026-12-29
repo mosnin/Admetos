@@ -1,3 +1,5 @@
+import { CapacityLink } from "./storage-requests";
+import type { DriveUsageView } from "../../client/types";
 import { ExpiryField, useExpiry } from "./expiry-field";
 import { formatGrantTime } from "./access-time";
 import { useSearchParams } from "react-router";
@@ -518,7 +520,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
   );
 }
 
-export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean }) {
+export function Inbox({ open, shared = false, storage }: { open: Reader; shared?: boolean; storage?: DriveUsageView }) {
   const { records,policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
   const alerts=useCommentAlerts(!shared);
@@ -566,7 +568,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
   }, [page, shared]);
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length && !result) return null;
-  const noWaiting = !records.count&&!alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting = !storage?.storageRequests && !records.count&&!alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -681,6 +683,7 @@ export function Inbox({ open, shared = false }: { open: Reader; shared?: boolean
             <>
               {noWaiting && <p className="files-notice">You’re caught up. Invitations and access requests will appear here.</p>}
               <ul className="files-inbox-list">
+                {storage && <CapacityLink usage={storage} reload={commands.refresh} inbox/>}
                 {data.requests.map((request) => (
                   <Decision key={request.id} request={request} edit={!!policy.data?.externalEdits} run={run} />
                 ))}

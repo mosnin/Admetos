@@ -778,6 +778,7 @@ export type FilesStorageLocation={jurisdiction:"eu";validThrough:string;current:
 export interface DriveUsage {
   storageLocation?:FilesStorageLocation;
   budgetAlerts?:number;
+  storageRequests?:number;
   renderer?:boolean;
   ocr?:boolean;
   peakToday?: number;
@@ -910,7 +911,7 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
   contentUrl(caller: DriveCaller, fileId: string, opts?: { download?: boolean }): Promise<DriveResult<{ url: string; expiresAt: string }>>;
   usage(caller: DriveCaller): Promise<DriveUsage>;
   storage(caller: DriveCaller): Promise<DriveResult<DriveStorage>>;
-  setQuota(caller: DriveCaller, bytes: number): Promise<DriveResult<null>>;
+  setQuota(caller: DriveCaller, bytes: number, expected?: number): Promise<DriveResult<null>>;
   /** Only the first-party Files picker calls this after checking the target installation. */
   attach(caller: DriveCaller, fileId: string, versionId: string, app: string): Promise<DriveResult<DriveFile>>;
   /**

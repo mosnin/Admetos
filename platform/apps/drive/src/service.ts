@@ -171,7 +171,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     abortRequestUpload: (at, id, token) => asHolder(at, () => abortRequestUpload(d, at.token, id, token).then(done)),
     usage: (c) => usage(d, person(c)),
     storage: (c) => result(() => storageBreakdown(d, person(c))),
-    setQuota: (c, bytes) => result(() => setQuota(d, person(c), bytes).then(done)),
+    setQuota: (c, bytes, expected) => result(() => setQuota(d, person(c), bytes, expected).then(done)),
     attach: (c, id, versionId, app) => result(() => attachFile(d, person(c), id, versionId, app)),
     copy: (c, id, into) => result(() => copyFile(d, person(c), id, into)),
     planCopy: (c, id, into) => result(() => planCopy(d, person(c), { folderId: id, into })),

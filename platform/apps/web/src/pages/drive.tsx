@@ -333,7 +333,7 @@ function Files() {
             {view === "shared" && <Inbox shared open={openIncoming} />}
             {overview&&!picker.choose&&drafts.notice}
             {inInbox ? (
-              <Inbox open={openIncoming} />
+              <Inbox open={openIncoming} storage={usage.data} />
             ) : !bare || org.ready ? (
               <Directory
                 search={search}

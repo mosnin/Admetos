@@ -2959,11 +2959,20 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
 export async function usage(d: Drive, p: Principal): Promise<DriveUsage> {
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const alerts=p.kind==="person"&&!p.guest&&p.role!=="member" ? `(${budgetAlerts})`:"0";
-  const u = (await d.db.prepare(`SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,(SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today, ${alerts} alerts FROM org_usage WHERE org_id = ?1`).bind(p.orgId,utcDay(d.now())).first<{alerts:number; peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
+  const team = p.kind === "person" && !p.guest && !p.personal;
+  const capacity = !team ? "0" : p.role === "member" ?
+    `(SELECT count(*) FROM files_capacity_request WHERE org_id=?1 AND user_id=?3 AND seen=0
+      AND state IN ('approved','declined','changed') AND expires>?4-2592000000)` :
+    `(SELECT count(*) FROM files_capacity_request WHERE org_id=?1 AND user_id<>?3 AND state='pending' AND expires>?4)`;
+  const u = (await d.db.prepare(`SELECT used_bytes, reserved_bytes, quota_bytes, writes_held, edit_links,
+     (SELECT peak_bytes FROM storage_day WHERE org_id=?1 AND day=?2) peak_today,
+     ${alerts} alerts, ${capacity} requests FROM org_usage WHERE org_id=?1`)
+    .bind(p.orgId,utcDay(d.now()),...(team?[p.userId,d.now()]:[]))
+    .first<{requests:number;alerts:number; peak_today:number|null;used_bytes: number; reserved_bytes: number; quota_bytes: number; writes_held: number; edit_links: number }>())!;
   // How many edit links turning them off would end: every one still in the table, as `setEditLinks` deletes them.
   const n = await d.db.prepare("SELECT count(*) AS n FROM share WHERE org_id = ? AND grantee_kind = 'link' AND role = 'editor' AND expires_at > ?").bind(p.orgId, d.now()).first<{ n: number }>();
   const scope=d.storageLocation;
-  return { ...(scope?{storageLocation:{...scope,current:scope.validThrough>=new Date(d.now()).toISOString().slice(0,10)}}:{}),...(u.alerts?{budgetAlerts:u.alerts}:{}),...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
+  return { ...(scope?{storageLocation:{...scope,current:scope.validThrough>=new Date(d.now()).toISOString().slice(0,10)}}:{}),...(u.alerts?{budgetAlerts:u.alerts}:{}),...(u.requests?{storageRequests:u.requests}:{}),...(d.renderer?{renderer:true}:{}),...(d.ocr?{ocr:true}:{}),bytes: u.used_bytes,...(u.peak_today!==null||u.used_bytes?{peakToday:Math.max(u.peak_today??0,u.used_bytes)}:{}), reservedBytes: u.reserved_bytes, quota: u.quota_bytes, freeBytes: DRIVE_FREE_BYTES, maxFileBytes: uploadLimit(d), writesHeld: u.writes_held === 1, microsPerGiBMonth: DRIVE_MICROS_PER_GIB_MONTH, editLinks: u.edit_links === 1, editLinkCount: n?.n ?? 0 };
 }
 
 /** Count shared objects once, in the live category that will retain them longest.
@@ -2989,14 +2998,19 @@ export async function storageBreakdown(d: Drive, p: Principal) {
 }
 
 /** An owner lowers (or, within the default, raises) the quota. Never below what is stored. */
-export async function setQuota(d: Drive, p: Principal, bytes: number): Promise<void> {
+export async function setQuota(d: Drive, p: Principal, bytes: number, expected?:number): Promise<void> {
   if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin sets the quota");
   const ceiling = p.personal ? DRIVE_DEFAULT_QUOTA.personal : DRIVE_DEFAULT_QUOTA.team;
   if (!Number.isSafeInteger(bytes) || bytes < 0 || bytes > ceiling) throw new DriveError("invalid", "Out of range");
   await ensureOrg(d, p.orgId, p.personal);
-  const r = await d.db.prepare("UPDATE org_usage SET quota_bytes = ? WHERE org_id = ? AND used_bytes + reserved_bytes <= ?").bind(bytes, p.orgId, bytes).run();
-  if (!r.meta.changes) throw new DriveError("conflict", "The workspace already stores more than that");
-  await auditStmt(d, p.orgId, actorOf(p), "quota.set", p.orgId, { bytes }).run();
+  if (expected !== undefined && (!Number.isSafeInteger(expected) || expected < 0)) throw new DriveError("invalid","Check the existing limit");
+  const [r] = await d.db.batch([
+    d.db.prepare(`UPDATE org_usage SET quota_bytes=?1 WHERE org_id=?2 AND used_bytes+reserved_bytes<=?1 AND deleting=0
+       AND (?3 IS NULL OR quota_bytes=?3) AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=?2 AND user_id=?4)`)
+      .bind(bytes,p.orgId,expected??null,p.userId),
+    auditStmt(d,p.orgId,actorOf(p),"quota.set",p.orgId,{bytes},{when:"changes()=1",args:[]}),
+  ]);
+  if (!r?.meta.changes) throw new DriveError("conflict", "The current limit or usage changed. Review storage again.");
 }
 
 // ---- activity (decision 23) ----------------------------------------------------
@@ -4655,6 +4669,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_draft_stage WHERE object_key IN (SELECT object_key FROM files_draft_stage WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_rendition WHERE rowid IN (SELECT rowid FROM files_rendition WHERE expires_at<=? LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_play WHERE rowid IN (SELECT rowid FROM files_play WHERE expires<=? LIMIT 2500)").bind(now),
+    d.db.prepare("DELETE FROM files_capacity_request WHERE id IN (SELECT id FROM files_capacity_request WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now-30*86400_000),
     d.db.prepare("DELETE FROM files_account_copy WHERE id IN (SELECT id FROM files_account_copy WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),
