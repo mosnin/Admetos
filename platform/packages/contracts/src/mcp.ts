@@ -13,11 +13,29 @@ import { PERSON_SCOPES, SCOPES, type Scope } from "./scopes.js";
 /** The gateway's access-token audience. Never an app's, so a gateway token verifies at no app. */
 export const MCP_AUDIENCE = "urn:admetos:mcp";
 
+/** These fields belong exclusively to a delegated product credential.
+ * Neither a gateway subject nor an inbound credential for re-exchange
+ * may carry them, including explicit false or null values. */
+export function hasMcpProductClaims(token: object) {
+  return "admetos_mcp" in token || "admetos_mcp_selection" in token ||
+    "admetos_agent_input" in token || "admetos_oauth_ticket" in token;
+}
+
 /** Opaque issuer lineage. Old readers reject a prefix they cannot
  * enforce. The prefix alone confers nothing, including on a refresh. */
 export function mcpGrantKind(id: string) {
   if (id.length === 32 && /^[0-9a-f]{32}$/.test(id)) return "ordinary";
   if (id.length === 35 && /^r1_[0-9a-f]{32}$/.test(id)) return "firstReads";
+  if (mcpGrantTicketNonce(id)) return "tickets";
+  return undefined;
+}
+
+/** Each code has its own random identifier. The UUID is the public
+ * per-consent input salt. Only Accounts sees the committed hashes. */
+export function mcpGrantTicketNonce(id: string) {
+  if (id.length === 72 && /^r2_[0-9a-f]{32}_[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id)) {
+    return id.slice(36);
+  }
   return undefined;
 }
 

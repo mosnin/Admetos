@@ -81,6 +81,12 @@ Capture the four `MCP_LOAD` summaries. The [measurements](mcp-evidence.md#identi
 
 Run `pnpm mcp:verify:key-slots` to exercise every stored subset and next read across 1–12 tools in SQLite. Run `pnpm mcp:verify:agent-spend` for the parallel Govern checks and `pnpm mcp:workerd` to race separate gateways against local D1. Check both [read authorization modes](../specs/mcp-permissions.md#limit-read-grants), the [evidence and scope](mcp-evidence.md#per-tool-key-tickets) and the [release drill](../runbooks/mcp.md#per-tool-key-rollout).
 
+## One-time OAuth verification
+
+Run `pnpm mcp:verify:oauth-tickets` for the [complete local SQLite sweep](mcp-evidence.md#one-time-oauth-tickets). The ordinary Accounts suite covers every prior balance with a rotating group and each independent release condition. The longer command applies the real reservation query to all 298 distinct nonempty groups within the three-position limit against all 4,096 prior balances, then injects 65,536 release conditions. Run on a quiet test machine. The test uses ephemeral data and a fixed SQLite clock during replay.
+
+Use `pnpm mcp:workerd` for two sender-bound gateway instances and the durable Drive store. Include `mcp-permissions-browser.test.ts` in [browser verification](#browser-verification), `mcp-python.test.ts` in [Python verification](#python-product-reads) and the packaged CLI in [package testing](#package-testing). Retain the evidence, environment and release identity with the change approval. No one of these tests certifies a particular deployed client.
+
 ## Browser verification
 
 Run `pnpm mcp:check:browser` with the benchmark runner's Playwright and Chromium installation. The check explicitly fails if the browser cannot launch. Set `PLAYWRIGHT_MODULE` to a trusted Playwright package path and `CHROMIUM_PATH` to the installed executable if needed. It is also exercised in the existing browser benchmark workflow. The platform unit run skips this case unless `MCP_BROWSER_TEST=1`.

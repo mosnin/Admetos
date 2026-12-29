@@ -9,7 +9,7 @@ import type { ProductRoutes } from "./routes.js";
 import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, type Operations } from "./operations.js";
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
-  mcpMount, mcpGatewayAudience, AccessTokenClaims,
+  mcpMount, mcpGatewayAudience, hasMcpProductClaims, mcpGrantKind, mcpGrantTicketNonce, AccessTokenClaims,
   mcpPermit, mcpCallDigest, mcpListRequest, mcpChangeListRequest,
   McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
   isMcpRead, admitsTool, admitsReadTicket, currentMcpProduct, validReviewGrant, type McpBrowseApp,
@@ -383,7 +383,13 @@ const LIMITER_DOWN_RETRY_SECONDS = 5;
 const redeemedKeys = new WeakMap<Caller, Record<string, unknown>>();
 // Populated exclusively by signed key presentations. Keep the approval
 // outside policy, client metadata, trace fields and catalog serialization.
-const fixedInputs = new WeakMap<Caller, McpFixedReadInputs>();
+// OAuth hosts receive a salt for the proof. Only Accounts has the
+// approved hash table for those calls. Keep both out of public identity.
+const fixedInputs = new WeakMap<Caller, McpFixedReadInputs | { nonce: string; consent: true }>();
+function consentTickets(caller: Caller) {
+  const input = fixedInputs.get(caller);
+  return !!input && "consent" in input;
+}
 // Unforgeable by an MCP caller. Keep signed run state out of logs, policy
 // objects, session bindings and the public representation of a principal.
 const agentRuns = new WeakMap<Caller, { apps: ReadonlyMap<string, number>; oncePerTool: boolean }>();
@@ -392,6 +398,7 @@ const proofKeys = new WeakMap<Caller, string>();
 const proved = new WeakSet<Caller>();
 
 function readInstructions(caller: Caller) {
+  if (consentTickets(caller)) return { consent: true as const, oncePerTool: true };
   const key = redeemedKeys.get(caller);
   return key?.admetos_metered_read === true
     ? { key: true as const, oncePerTool: key.admetos_key_once === true }
@@ -408,6 +415,11 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
     } catch {
       throw new Error("not a JWT");
     }
+    if (hasMcpProductClaims(unverified)) throw Error("Product credential at public gateway");
+    if ("mcpGrant" in unverified && (typeof unverified.mcpGrant !== "string" || !mcpGrantKind(unverified.mcpGrant) ||
+        unverified.aud === MCP_AGENT_READ_AUDIENCE || "admetos_agent_reads" in unverified ||
+        "agent" in unverified || "app" in unverified || "key" in unverified || "act" in unverified ||
+        unverified.client_id === MCP_ACCESS_KEY_CLIENT)) throw Error("Unexpected OAuth grant");
     if (unverified.aud === MCP_AGENT_READ_AUDIENCE || "admetos_agent_reads" in unverified) {
       if (presentation) throw Error("Invalid run presentation");
       const c = await verifyAgentReadToken(token, { issuer: opts.issuer, jwks });
@@ -466,7 +478,11 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
         (payload.admetos_key_once !== true || payload.admetos_metered_read !== true || !fixedInputs.has(caller))) {
       throw Error("Unexpected per-tool grant");
     }
-    if (typeof payload.mcpGrant === "string") consentGrants.set(caller, payload.mcpGrant);
+    if (typeof payload.mcpGrant === "string") {
+      consentGrants.set(caller, payload.mcpGrant);
+      const nonce = mcpGrantTicketNonce(payload.mcpGrant);
+      if (nonce) fixedInputs.set(caller, { nonce, consent: true });
+    }
     return caller;
   };
 }
@@ -798,7 +814,7 @@ export function createGateway(deps: GatewayDeps) {
         if (app.tools?.some(tool => !admitsTool(tool, app.scopes, caller.kind, caller.org.role) ||
             (tool.readTicket && (!isMcpRead(tool) || !currentMcpProduct(app) ||
               !admitsReadTicket(tool.readTicket, redeemedKeys.get(caller)?.admetos_metered_read === true ||
-                agentRuns.get(caller)?.oncePerTool === true, fixedInputs.has(caller)))))) {
+                agentRuns.get(caller)?.oncePerTool === true || consentTickets(caller), fixedInputs.has(caller)))))) {
           log({ event: "mcp.inconsistent_grant", app: app.id });
           continue;
         }
@@ -1250,7 +1266,7 @@ export function createGateway(deps: GatewayDeps) {
     const review = fixedInputs.get(caller);
     if (!review || app.protocolVersion !== MCP_STATELESS_VERSION || !isMcpRead(declaration(app, tool))) return;
     const proof = await mcpFixedReadProof(review.nonce, app.id, tool, args);
-    if (proof && review.hashes.includes(proof.digest)) return proof;
+    if (proof && ("consent" in review || review.hashes.includes(proof.digest))) return proof;
   }
 
   /**

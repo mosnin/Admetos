@@ -4,7 +4,7 @@ import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalJson, MCP_SELECTION_FORMAT } from "@admetos/contracts";
-import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "../src/mcp-receipts.js";
+import { verifyMcpOAuthTicketReceipt, compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "../src/mcp-receipts.js";
 import { runCli } from "../src/run.js";
 
 const privateId = "personal-identifier";
@@ -622,4 +622,89 @@ it("gates two local files and an optional list, flags a hidden relaxation and pr
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+const taskDigest = "sha256:" + createHash("sha256").update(JSON.stringify([
+  "admetos.oauth-read-list/v1", "private-workspace", privateId, "private-client", nonce, intended + "\n",
+])).digest("hex");
+const taskReceipt = {
+  format: "admetos.oauth-tickets/v1", nonce: crypto.randomUUID(), organizationId: "private-workspace",
+  target: ["client", privateId, "private-client"], approvedAt: 1800000000000,
+  approval: {
+    boundary: { ...boundary, apps: saved.apps, expiresAt: 1800000900 },
+    tickets: { v: 1, inputs: { v: 1, nonce, hashes }, readListDigest: taskDigest },
+  },
+};
+const taskIntent = { readList: intended, readInputs: JSON.stringify(inputs) };
+
+it("requires the private OAuth task, independent reference, original assignments and exact inputs together", async () => {
+  const task = file(taskReceipt);
+  const check = verifyMcpOAuthTicketReceipt;
+  const success = { ok: true, format: "admetos.oauth-ticket-check/v1", kind: "task", checked: "audit_and_exact_reads",
+    apps: 2, tools: 3, oncePerTool: true, hasSelectionDeadline: true };
+  expect(await check(task, taskIntent)).toEqual(success);
+  const copy = { ...taskIntent };
+  const inFlight = check(file(taskReceipt), copy);
+  copy.readInputs = "{}";
+  expect(await inFlight).toEqual(success);
+  const reorder = intended.split("\n");
+  expect(await check(task, { ...taskIntent,
+    readList: [reorder[0], ...reorder.slice(1).reverse()].join("\n") })).toEqual(success);
+  const changed = intended.replace("another context:read", "another drive:read").replace("hidden_tool drive:read", "hidden_tool context:read");
+  expect(await check(task, { ...taskIntent, readList: changed })).toEqual({ ok: false, problem: "different_assignment" });
+  expect(await check(task, { ...taskIntent, readList: intended.replace("another", "other") }))
+    .toEqual({ ok: false, problem: "different_selection" });
+  for (const [name] of Object.entries(inputs)) {
+    const actual = JSON.stringify({ ...inputs, [name]: { wrong: true } });
+    expect(await check(task, { ...taskIntent, readInputs: actual })).toEqual({ ok: false, problem: "different_inputs" });
+  }
+  for (const patch of [{ readInputs: "{}" }, { readInputs: undefined }, { readInputs: " ".repeat(8193) },
+    { readList: intended.replace("person", "agent") }, { allowGrouped: true }, { oncePerTool: true }, { readGrantLimit: 3 }]) {
+    expect(await check(task, { ...taskIntent, ...patch } as never)).toEqual({ ok: false, problem: "invalid_expectation" });
+  }
+  expect(await verifyMcpReceipt(task)).toEqual({ ok: false, problem: "invalid_receipt" });
+  expect((await compareMcpReceipts(task, task)).ok).toBe(false);
+  const raw = canonicalJson(taskReceipt);
+  const { approval } = taskReceipt;
+  const client = file(receipt(1, { target: taskReceipt.target, boundary: approval.boundary }));
+  for (const bad of [
+    client, allocated, constrained, { ...task, expected: after.expected }, pack("\uFEFF" + raw), pack(raw + " "),
+    pack('{"approval":null,' + raw.slice(1)), file({ ...taskReceipt, nonce }),
+    file({ ...taskReceipt, approval: { ...approval, boundary: { ...approval.boundary, expiresAt: 1802592001 } } }),
+    file({ ...taskReceipt, approval: { ...approval, boundary: { ...approval.boundary, graph: true } } }),
+    file({ ...taskReceipt, approval: { ...approval, tickets: { ...approval.tickets, nonce } } }),
+  ]) expect(await check(bad, taskIntent)).toEqual({ ok: false, problem: "invalid_receipt" });
+  for (const change of [{ organizationId: "other" }, { target: ["client", "other", "private-client"] },
+    { target: ["client", privateId, "other"] }]) {
+    expect(await check(file({ ...taskReceipt, ...change }), taskIntent)).toEqual({ ok: false, problem: "different_assignment" });
+  }
+});
+
+it("checks one-time OAuth receipts through the bounded offline CLI and refuses key and client modes", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "admetos-task-"));
+  try {
+    const task = file(taskReceipt), list = join(directory, "list"), args = join(directory, "inputs"), path = join(directory, "task");
+    await Promise.all([writeFile(path, task.bytes), writeFile(list, intended), writeFile(args, taskIntent.readInputs)]);
+    const run = async (...params: string[]) => {
+      const out: string[] = [];
+      let requests = 0;
+      const code = await runCli(params, { out: text => out.push(text), err: text => out.push(text), fetch: () => { requests++; throw Error(); } });
+      expect(requests).toBe(0);
+      for (const secret of [directory, taskDigest, task.expected, "private-client", "hidden_tool", "private-id", nonce, pin, ...hashes]) {
+        expect(out.join("")).not.toContain(secret);
+      }
+      return code;
+    };
+    const cmd = ["--check-mcp-receipt", path, "--expect", task.expected];
+    const target = [...cmd, "--read-list", list, "--target"];
+    expect(await run(...cmd)).toBe(1);
+    expect(await run(...target, "client")).toBe(1);
+    expect(await run(...target, "task")).toBe(2);
+    expect(await run(...target, "task", "--grants", "3", "--inputs", args, "--once-per-tool")).toBe(2);
+    expect(await run(...target, "task", "--inputs", args)).toBe(0);
+    await writeFile(args, taskIntent.readInputs.replace("private-id", "other"));
+    expect(await run(...target, "task", "--inputs", args)).toBe(1);
+    await writeFile(args, " ".repeat(8193));
+    expect(await run(...target, "task", "--inputs", args)).toBe(2);
+  } finally { await rm(directory, { recursive: true, force: true }); }
 });

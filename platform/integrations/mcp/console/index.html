@@ -199,7 +199,8 @@
               <option value="key">Fingerprint and exact fixed reads</option>
               <option value="once-key">Fixed reads · one ticket per tool</option>
               <option value="grouped-key">Older or editable key · allow grouped scopes</option>
-              <option value="client">Fingerprint and OAuth read list</option>
+              <option value="task">One-time OAuth reads · exact task</option>
+              <option value="client">Editable OAuth settings · grouped reads</option>
               <option value="agent">Fingerprint and agent read list</option>
               <option value="pair">Agent and workspace rules</option>
             </select></label>
@@ -237,7 +238,7 @@
           <p id="check-list-help" class="meta"></p>
         </div>
         <div id="check-inputs-field" hidden>
-          <label>Original arguments, if restricted<textarea id="check-inputs" class="rounded-control" rows="3" maxlength="8192" placeholder='{"drive_list_files":{"space":"workspace"}}' autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
+          <label><span id="check-inputs-label">Original arguments, if restricted</span><textarea id="check-inputs" class="rounded-control" rows="3" maxlength="8192" placeholder='{"drive_list_files":{"space":"workspace"}}' autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
           <p class="meta">Paste the JSON you kept privately. Leave this blank when the host chooses arguments. Never enter a key or secret.</p>
         </div>
         <div class="actions">

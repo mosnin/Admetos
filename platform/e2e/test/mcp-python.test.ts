@@ -22,6 +22,7 @@ import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js
 import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { oauthHost } from "../workerd/oauth.js";
 import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
 
 const python = process.env.MCP_PYTHON;
@@ -101,6 +102,11 @@ async function run(guarded?: "fixed-single-use") {
           expect(jwt.app).toBe("govern");
           expect(jwt.admetos_agent_input).toBe("once");
           expect(jwt.admetos_agent_reads).toBeUndefined();
+        } else if (jwt.admetos_oauth_ticket === true) {
+          expect(guarded).toBe("fixed-single-use");
+          expect(jwt.client_id).not.toBe("admetos-access-key");
+          expect(jwt.admetos_agent_input).toBeUndefined();
+          expect(jwt.mcpGrant).toBeUndefined();
         } else {
           expect(jwt.client_id).toBe("admetos-access-key");
           expect(jwt.admetos_agent_input).toBeUndefined();
@@ -128,7 +134,7 @@ async function run(guarded?: "fixed-single-use") {
         const names = JSON.parse(response.body).result.tools.map((t: { name: string }) => t.name);
         exposed.push({ bits: view.bits, names });
       } else expect(jwt.admetos_mcp_selection).toBeUndefined();
-      if (!denials && data.headers["mcp-method"] === "tools/call") {
+      if ((!denials || jwt.admetos_oauth_ticket === true) && data.headers["mcp-method"] === "tools/call") {
         const message = JSON.parse(data.body);
         for (const copy of [
           { ...data, body: JSON.stringify({ ...message, params: { ...message.params, arguments: { record: "other" } } }) },
@@ -202,7 +208,7 @@ async function run(guarded?: "fixed-single-use") {
       const run = (await issue(true)).access_token;
       const api = createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "python", version: "1" },
         fetch: async (input, init) => gateway.fetch(new Request(input, init)) });
-      for (const [token, kind] of [[run, "agent"], [await fixedKey(), "person"]] as const) {
+      async function exercise(token: string, kind: string, previous = token) {
         const auth = () => ({ token, signal: AbortSignal.timeout(30_000) });
         const prepared = await api.prepareReads({ ...auth(), names: ["notes_note.get"] });
         expect(prepared.complete).toBe(true);
@@ -210,16 +216,24 @@ async function run(guarded?: "fixed-single-use") {
           ...auth(), prepared, reads: [{ name: "notes_note.get", arguments: { record } }],
         });
         const before = reads;
+        // Only Accounts knows the task commitments. Its refusal stays
+        // generic. The other callers can reject before any exchange.
+        const result = token === previous ? { structuredContent: { error: { code: -32602 } } } :
+          { isError: true, content: [{ text: expect.stringContaining("Nothing was run.") }] };
         expect(await submit("other")).toMatchObject({ complete: false, outcomes: [{
-          state: "tool_error", reply: { result: { structuredContent: { error: { code: -32602 } } } },
+          state: "tool_error", reply: { result },
         }] });
         expect(reads).toBe(before);
         expect(await submit(record)).toMatchObject({
           complete: true, outcomes: [{ state: "success", result: { structuredContent: { kind, title: "Sample · 旅行" } } }],
         });
-        expect((await submit(record)).complete).toBe(false);
+        expect((await api.readPrepared({
+          ...auth(), token: previous, prepared, reads: [{ name: "notes_note.get", arguments: { record } }],
+        })).complete).toBe(false);
         expect(reads).toBe(before + 1);
       }
+      await exercise(run, "agent");
+      await exercise(await fixedKey(), "person");
       expect([fixedCalls, denials, reads]).toEqual([2, 2, 2]);
       expect(db.prepare("select ticket from admetos_mcp_read_redemptions").all()).toHaveLength(2);
       expect(exposed).toContainEqual({ bits: "AQ", names: ["note.get"] });
@@ -227,6 +241,16 @@ async function run(guarded?: "fixed-single-use") {
       if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_TICKETS " + JSON.stringify({
         guarded, protocol, reads, lookups, signedLists: exposed.length, bindingDenials: denials,
         credentials: ["agent", "person"], restarts: fixedCalls, weakHidden: 2, changed: 2, exhausted: 2,
+      }));
+      const oauth = await oauthHost({ send: async (_name, address, init) => local(address, init) },
+        acme.owner.browser, "acme", undefined, readList.replace(" agent", " person"), readInputs, "context:read");
+      expect(oauth.original).toBeTruthy();
+      await exercise(oauth.current, "person", oauth.original!);
+      expect([fixedCalls, denials, reads]).toEqual([3, 4, 3]);
+      const rows = db.prepare("select ticket from admetos_mcp_read_redemptions").all().length;
+      expect(rows).toBe(3);
+      if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_CONSENT " + JSON.stringify({
+        guarded, reads, lookups, signedLists: exposed.length, bindingDenials: denials, restarts: fixedCalls, rows,
       }));
       return;
     }
@@ -287,7 +311,7 @@ async function run(guarded?: "fixed-single-use") {
 
 // Both runtimes verify the same ephemeral ES256 credentials and complete
 // request. Only the ordered decision digest leaves this process in evidence.
-it.skipIf(!python)("agrees on signed product credentials, original arguments and current receipt", async () => {
+it.skipIf(!python).each([false, true])("agrees on signed credentials, arguments and receipt, OAuth task %s", async consent => {
   const { publicKey, privateKey } = await generateKeyPair("ES256");
   const keys = { keys: [{ ...await exportJWK(publicKey), kid: "test", alg: "ES256", use: "sig" }] };
   const verifier = { issuer: ISSUER, audience: "notes", jwks: createLocalJWKSet(keys) };
@@ -306,7 +330,8 @@ it.skipIf(!python)("agrees on signed product credentials, original arguments and
   }));
   const orgBase = { id: "org_test", slug: "test", name: "Test" };
   let observations = "";
-  for (const marker of [undefined, true, "once", 1, null]) {
+  const markers = consent ? [true, false, 1, null, "yes"] : [undefined, true, "once", 1, null];
+  for (const marker of markers) {
     const proofs = [];
     let batch = "";
     const iat = Math.floor(Date.now() / 1000);
@@ -318,9 +343,11 @@ it.skipIf(!python)("agrees on signed product credentials, original arguments and
       const jwt = await new SignJWT({
         iss: ISSUER, aud: "urn:admetos:app:notes", exp: iat + 60, iat, scope: "context:read",
         sub: machine ? "agent:" + agent.id : "user_test", client_id: key ? "admetos-access-key" : "client",
-        app: govern ? "govern" : "other", jti: compact ? "Z".repeat(32) : "test-nonce",
+        app: govern ? "govern" : consent ? undefined : "other", jti: compact ? "Z".repeat(32) : "test-nonce",
         org: { ...orgBase, role: machine ? "agent" : "member" }, ...(machine && { agent }),
-        admetos_agent_input: marker, ...(raw && { admetos_agent_reads: {} }),
+        ...(consent
+          ? { admetos_oauth_ticket: marker, ...(raw && { mcpGrant: "unexpected" }) }
+          : { admetos_agent_input: marker, ...(raw && { admetos_agent_reads: {} }) }),
         admetos_mcp: { purpose: "call", v: 1, effect: "read", tool: name, authority, destination, request,
           ...(fixed && { fixedInput }), ...(once && { singleUse: true }) },
       }).setProtectedHeader({ typ: "at+jwt", kid: "test", alg: "ES256" }).sign(privateKey);
@@ -334,6 +361,7 @@ it.skipIf(!python)("agrees on signed product credentials, original arguments and
         person.verifyAccessToken(jwt, [], mcpRequest);
       const accepts = await result.then(() => true, () => false);
       const allowed = !raw && !moved && (!once || compact) && (!fixed || !changed) && (
+        consent ? (marker === true && !machine && !key && !govern && fixed && once) :
         marker === undefined ? (!fixed && !once || !machine && key) :
         (machine && !key && govern && fixed && marker === (once ? "once" : true))
       );
@@ -344,7 +372,7 @@ it.skipIf(!python)("agrees on signed product credentials, original arguments and
     expect(found).toBe(batch);
     observations += batch;
   }
-  if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_POLICY " + JSON.stringify({
+  if (process.env.MCP_EVIDENCE === "1") console.log((consent ? "MCP_PYTHON_OAUTH " : "MCP_PYTHON_POLICY ") + JSON.stringify({
     cases: observations.length, allowed: observations.split("1").length - 1, digest: await mcpDigest(observations),
   }));
 }, 60_000);

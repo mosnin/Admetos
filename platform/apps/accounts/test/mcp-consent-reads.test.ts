@@ -186,7 +186,7 @@ describe("first OAuth read selection", () => {
     finally { now.mockRestore(); }
   });
 
-  it("replays the provider's final statement across 32,768 changes after confirmation", async () => {
+  it.each([false, true])("replays the provider's statement across 32,768 changes after confirmation, tickets %s", async tickets => {
     const w = await freshReads();
     const { sqlite: db } = w.env;
     const { id: user } = w.acme.owner;
@@ -197,14 +197,14 @@ describe("first OAuth read selection", () => {
     expect(await saveBoundary(w.env.auth.security.db, org, user, { kind: "workspace" }, 0,
       { version: 1, mode: "inherit" })).toBe(true);
     const { preview } = await w.begin();
-    const { fields } = await preview();
+    const { fields } = await preview(tickets ? { oncePerTool: "yes", readInputs: '{"agenda_read_note":{}}' } : {});
     // Capture the SQL and bindings *after* the provider has validated
     // this request. An empty result must leave the caller without a code.
     const attempts: { query: string; args: unknown[] }[] = [];
     const actual = db.prepare.bind(db);
     const spy = vi.spyOn(db, "prepare").mockImplementation(query => {
       const stmt = actual(query);
-      if (query.includes('insert into "mcpApproveReads"')) {
+      if (query.includes(tickets ? 'insert into "mcpApproveTickets"' : 'insert into "mcpApproveReads"')) {
         vi.spyOn(stmt, "all").mockImplementation((...args: unknown[]) => {
           attempts.push({ query, args });
           return [];
@@ -225,7 +225,7 @@ describe("first OAuth read selection", () => {
       when exists (select 1 from dropped where action='approval')
       begin select raise(ignore); end;
       create temp trigger skip before insert on auditLog
-      when new.target='client' and new.action in (select action from dropped)
+      when new.target in ('client','consent') and new.action in (select action from dropped)
       begin select raise(ignore); end;`);
     const run = (q: string, ...values: string[]) => {
       const stmt = db.prepare(q);
@@ -255,9 +255,10 @@ describe("first OAuth read selection", () => {
     const state = db.prepare(`select
       (select count(*) from mcpBoundary where kind='client') +
       (select count(*) from oauthConsent)*2 +
-      (select count(*) from auditLog where target='client' and action='mcp_permissions.changed')*4 +
+      (select count(*) from auditLog where target='${tickets ? "consent" : "client"}' and action='mcp_permissions.changed')*4 +
       (select count(*) from auditLog where target='client' and action='mcp_consent.granted')*8 +
-      (select count(*) from mcpReadApproval)*16`).pluck();
+      (select count(*) from mcpReadApproval)*16 +
+      (select count(tickets) from mcpReadApproval)*64`).pluck();
     const alter = Object.values(changes);
     const steps = new Array<number>(1 << alter.length);
     const replay = (i: number, bits: number) => {
@@ -274,17 +275,17 @@ describe("first OAuth read selection", () => {
       let rows = 0;
       try { rows = statement.all(...args).length; }
       catch (error) {
-        if (!(error instanceof Error) || !/Missing (MCP (selection audit|consent or audit)|first read approval)/.test(error.message)) throw error;
+        if (!(error instanceof Error) || !/Missing (MCP (selection audit|consent or audit)|first read approval|OAuth ticket audit)/.test(error.message)) throw error;
       }
       steps[bits] = Number(state.get()) - before + 32 * rows;
       db.exec("rollback to attempt; release attempt");
     };
     replay(0, 0);
     expect(steps.length).toBe(32_768);
-    expect(steps[0]).toBe(63);
+    expect(steps[0]).toBe(tickets ? 126 : 63);
     expect(steps.slice(1).every(n => n === 0)).toBe(true);
     expect([w.stored(), w.events(), w.selected()]).toEqual([[], [], []]);
-    if (process.env.MCP_EVIDENCE === "1") console.log("MCP_READ_CONSENT " + JSON.stringify({
+    if (process.env.MCP_EVIDENCE === "1") console.log((tickets ? "MCP_TASK_CONSENT " : "MCP_READ_CONSENT ") + JSON.stringify({
       axes: Object.keys(changes), observations: steps.map(n => n.toString(16).padStart(2, "0")).join(""),
     }));
   }, 30_000);

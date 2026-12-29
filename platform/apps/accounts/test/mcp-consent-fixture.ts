@@ -8,13 +8,15 @@ export const callback = "http://127.0.0.1:9632/complete";
 const resource = MCP_ORIGIN + "/acme";
 const type = "application/x-www-form-urlencoded";
 
-export async function world(firstReads = false, ticketed = false) {
+export async function world(firstReads = false, ticketed = false, extra: readonly string[] = []) {
   const env = await setup(firstReads ? { passwordHasher: cheapPasswordHasher } : {});
   const acme = await org(env, "acme");
   const { browser } = acme.owner;
   await register(env, {
     ...(manifest({ id: "agenda", firstParty: true, scopes: ["openid", "org:read", "context:read", "context:write"] }) as object),
     mcp: { url: "https://agenda.example.org/mcp", ...(firstReads ? { protocolVersion: MCP_STATELESS_VERSION } : {}), tools: [
+      ...extra.map(name => ({ name, effect: "read", readTicket: "fixed-single-use",
+        access: { scopes: ["context:read"], principals: ["person"] } })),
       { name: "read_note", effect: "read", access: { scopes: ["context:read"], principals: ["person"] } },
       ...(ticketed ? ["single-use", "fixed-single-use"].map((readTicket, n) => ({
         name: "ticketed_" + n, effect: "read", readTicket, access: { scopes: ["context:read"], principals: ["person"] },
@@ -102,8 +104,8 @@ export async function world(firstReads = false, ticketed = false) {
 export const readsPath = "/consent/reads";
 export const exactReads = "admetos.read-list/v1 person\nagenda_read_note context:read\n";
 
-export async function freshReads(ticketed = false) {
-  const w = await world(true, ticketed);
+export async function freshReads(ticketed = false, extra: readonly string[] = []) {
+  const w = await world(true, ticketed, extra);
   const { env, acme, browser, client_id } = w;
   const send = (params: URLSearchParams, origin = ISSUER, endpoint = readsPath, contentType = type) =>
     browser.fetch(endpoint, { method: "POST", headers: { origin, "content-type": contentType }, body: params.toString() });

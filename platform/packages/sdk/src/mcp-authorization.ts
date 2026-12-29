@@ -94,13 +94,18 @@ export async function checkMcpPermit(claim: unknown, request?: Request): Promise
  * lifetime applies to this credential class, including on old handlers. */
 export async function authorizeMcpRequest(
   raw: unknown, request: Request | undefined, claims: AccessTokenClaims | AgentTokenClaims, list?: unknown,
-  agentInput?: unknown,
+  agentInput?: unknown, oauthTicket?: unknown,
 ) {
   const permit = await checkMcpPermit(raw, request);
   const now = Math.floor(Date.now() / 1000);
   const prefix = "urn:admetos:app:";
   const app = typeof claims.aud === "string" && claims.aud.startsWith(prefix) ? claims.aud.slice(prefix.length) : "";
-  if (agentInput !== undefined) {
+  if (oauthTicket !== undefined) {
+    if (oauthTicket !== true || agentInput !== undefined || "agent" in claims || claims.app !== undefined ||
+        claims.client_id === MCP_ACCESS_KEY_CLIENT || claims.org.role === "agent" || claims.sub.startsWith("agent:") ||
+        permit?.purpose !== "call" || permit.effect !== "read" || !permit.singleUse ||
+        permit.fixedInput?.app !== app) throw Error("Invalid OAuth read approval");
+  } else if (agentInput !== undefined) {
     // A separate signed marker is mandatory. Only an exact input on a
     // Govern agent read may use this path. The once marker and the
     // product's durable redemption requirement must agree in both directions.

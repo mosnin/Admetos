@@ -46,6 +46,7 @@ type ConsentRecord = ClientRecord & {
   prior: string | null;
   selected: number;
   readMode: number | null;
+  ticketed: number;
   firstEnd: number | null;
   changedRegistration: number;
 };
@@ -72,6 +73,7 @@ export async function mcpConsent(
     select ${clientFields}, c.name, o.slug, o.name as workspace, a.id as "consentId",
       a."mcpRevision" as "consentRevision", a.scopes as prior,
       a."mcpReadMode" as "readMode",
+      exists(select 1 from "mcpReadApproval" f where f."consentId"=a.id and f.tickets is not null) as ticketed,
       case when a."mcpReadMode"=1 then (select json_extract(f.boundary,'$.expiresAt')
         from "mcpReadApproval" f where f."consentId"=a.id) end as "firstEnd",
       case when a."mcpReadMode"=1 and not exists(select 1 from "mcpReadApproval" f
@@ -89,18 +91,20 @@ export async function mcpConsent(
   if (rows.length !== 1 || !row || !row.publicClient || !row.slug) return;
   const registrationInfo = await registration(row);
   if (!registrationInfo || (row.consentId && !Number.isSafeInteger(row.consentRevision))) return;
-  if (row.readMode === 1 && (!row.firstEnd || !Number.isSafeInteger(row.firstEnd) || row.selected < 1)) return;
+  if (row.ticketed && row.readMode !== 1) return;
+  if (row.readMode === 1 && (!row.firstEnd || !Number.isSafeInteger(row.firstEnd) || (!row.ticketed && row.selected < 1))) return;
   const previous = consentScopes(row.prior).sort();
   const url = new URL(redirect);
   const returnsTo = url.host || url.protocol;
   const stamp = await makeSignature(JSON.stringify([
     "admetos.mcp.consent/v1", identity.userId, identity.sessionId, identity.orgId,
     row.slug, row.workspace, oauthQuery, registrationInfo.pin, row.name, row.consentId, row.consentRevision, previous,
-    row.readMode, row.firstEnd, row.selected, row.changedRegistration,
+    row.readMode, row.firstEnd, row.selected, row.changedRegistration, row.ticketed,
   ]), secret);
   return {
     identity, oauthQuery, stamp, scopes, clientId, registrationId: registrationInfo.pin.id, pin: registrationInfo.pin,
     canChooseReads: row.consentId === null && row.selected === 0 && scopes.some(isMcpReadScope),
+    canChooseTickets: row.consentId === null && scopes.some(isMcpReadScope), ticketed: row.ticketed === 1,
     readMode: row.readMode, firstEnd: row.firstEnd, selectionRevision: row.selected, changedRegistration: !!row.changedRegistration,
     registrationRevision: registrationInfo.revision, dpop: registrationInfo.dpop, consentId: row.consentId, consentRevision: row.consentRevision,
     clientName: row.name, returnsTo, protocol: url.protocol,
@@ -122,7 +126,9 @@ export function approvedMcpScopes(review: McpConsent, form: URLSearchParams):
   const approved = review.scopes.filter(scope => scope === "openid" || optional.includes(scope));
   if (!approved.length) return "invalid";
   const useCurrent = form.has("useCurrent");
-  if (useCurrent && (review.readMode !== 1 || single(form, "useCurrent") !== "yes")) return "invalid";
+  if (useCurrent && (review.ticketed || review.readMode !== 1 || single(form, "useCurrent") !== "yes")) return "invalid";
+  if (review.ticketed && (review.firstEnd! <= Math.floor(Date.now() / 1000) ||
+      optional.some(s => !review.previous.includes(s)))) return "invalid";
   if (review.readMode === 1 && !useCurrent &&
       (review.changedRegistration || optional.some(s => s !== "offline_access" && !review.previous.includes(s)))) return "invalid";
   return { approved, useCurrent };
@@ -146,7 +152,10 @@ export async function mcpConsentGrant(
     left join "mcpOAuthGrant" g on g."codeHash" = ${code} and g."consentId"=a.id and g.ceiling is null
       and g."expiresAt">cast(strftime('%s','now') as integer)
     where a."referenceId" = ${org} and a."userId" = ${user} and a."clientId" = ${client}
-      and case when substr(g.id,1,3)='r1_' then exists(select 1 from "mcpReadApproval" f where ${readRegistrationMatches})
+      and case when substr(g.id,1,3) in ('r1_','r2_') then exists(select 1 from "mcpReadApproval" f where ${readRegistrationMatches}
+        and case when substr(g.id,1,3)='r1_' then f.tickets is null else
+          a."mcpReadMode"=1 and f.tickets is not null and substr(g.id,37)=json_extract(f.tickets,'$.inputs.nonce')
+          and json_extract(f.boundary,'$.expiresAt')>unixepoch() end)
         else 1 end limit 2`.execute(store);
   const row = rows[0];
   if (rows.length !== 1 || !row || !scopes.length) return;
@@ -154,7 +163,7 @@ export async function mcpConsentGrant(
   if ((refreshing && !saved.has("offline_access")) || !scopes.every(s => saved.has(s))) return;
   if (row.grantId) {
     const kind = mcpGrantKind(row.grantId);
-    if (!kind || (kind === "firstReads" ? !row.readMode : row.readMode === 1)) return;
+    if (!kind || (kind === "ordinary" ? row.readMode === 1 : !row.readMode)) return;
   }
   return row.grantId ? { mcpGrant: row.grantId } : row.legacy && row.readMode === 0 ? {} : undefined;
 }
@@ -201,7 +210,8 @@ export function reviewedConsentAdapter(db: Sql, adapter: DBAdapter): DBAdapter |
     const now = data.updatedAt.toISOString();
     const id = consentId ?? reads?.consentId ?? generateRandomString(32, "a-z", "A-Z", "0-9");
     if (reads) {
-      if (consentId !== null || !review.canChooseReads || reads.approved.join(" ") !== approved.join(" ") ||
+      if (consentId !== null || !(reads.tickets ? review.canChooseTickets : review.canChooseReads) ||
+          reads.approved.join(" ") !== approved.join(" ") ||
           !await insertReadConsent(db, { id, live, scopes, resources, claims, now }, review, reads).catch(() => {
             // A storage error may contain SQL parameters. Never pass it
             // through to provider logs or retry an uncertain commit.
@@ -210,10 +220,12 @@ export function reviewedConsentAdapter(db: Sql, adapter: DBAdapter): DBAdapter |
           })) throw stale();
       return { ...data, id, userId, clientId, referenceId: orgId } as T;
     }
-    if (useCurrent && (consentId === null || review.readMode !== 1)) throw stale();
-    const lock = review.readMode === 1 ? sql`and exists (select 1 from "mcpBoundary"
-      where "organizationId"=${orgId} and selector=json_array('client',${userId},${clientId})
-        and revision=${review.selectionRevision})` : sql``;
+    if (useCurrent && (review.ticketed || consentId === null || review.readMode !== 1)) throw stale();
+    const lock = review.readMode === 1 ? sql`and coalesce((select revision from "mcpBoundary"
+      where "organizationId"=${orgId} and selector=json_array('client',${userId},${clientId})),0)=${review.selectionRevision}
+      and exists(select 1 from "mcpReadApproval" f where f."consentId"=${consentId}
+        and (f.tickets is not null)=${Number(review.ticketed)}
+        and (f.tickets is null or json_extract(f.boundary,'$.expiresAt')>unixepoch()))` : sql``;
     const statement = consentId === null
       ? sql`insert into "oauthConsent"
           (id,"clientId","userId","referenceId",resources,scopes,"requestedUserInfoClaims","createdAt","updatedAt")

@@ -513,10 +513,12 @@ Choose the minimum separately for each read when authoring a product manifest. I
 | Minimum | Personal connection | Govern agent | Service |
 | --- | --- | --- | --- |
 | Omitted | Existing eligibility, including OAuth | Existing eligibility | Required to redeem every marked call |
-| `single-use` | Fixed read key with a lifetime grant limit | Exact inputs with one ticket per tool | Shared store required at startup |
+| `single-use` | One-time OAuth task or fixed read key with a lifetime grant limit | Exact inputs with one ticket per tool | Shared store required at startup |
 | `fixed-single-use` | Same, plus the exact approved argument object for each selected read | Same one-ticket rule | Same store, plus exact proof |
 
 The minimum never grants a role or a tool. More restrictive workspace, membership, connection and local controls continue to apply. In the offline console use **App onboarding → Check a read-only pilot → Read ticket requirement**. This choice applies to every selected tool. Changing it invalidates earlier candidate and guide results. The original worksheet stays intact. For a separate CLI pilot use `--only read_entry --read-ticket fixed-single-use --listing ...`. Omitting the flag maintains compatibility with earlier CLI output. Check the exported candidate and report, then reproduce them independently. The same manifest needs to drive the product catalog and registration.
+
+An [OAuth task](mcp-permissions.md#choose-one-time-oauth-reads) always passes both requirements when otherwise eligible. Use the current SDK or Python rc5 and later compatible releases. Validate the product audience and marked human call. Only the product-bound ticket carries `admetos_oauth_ticket: true`. Reject mixed actor, key, public grant and agent markers. Verify both the current request digest and the original argument proof before any handler access. Never use an in-memory redemption cache on a protected route. Include two gateways, rotation and a second product worker in the release test.
 
 **Rollout order**
 
@@ -524,7 +526,7 @@ The minimum never grants a role or a tool. More restrictive workspace, membershi
 2. Stage the matching contracts, Accounts, gateway, reviewed definition policy, generated guide and product runtime. Verify the [signed listing](mcp-gateway.md) on a disabled route before enabling production traffic. The v2 namespace covers every registered name and its ticket minimum. Old issuers, consumers and reviewers cannot safely interoperate on that registration. Stop on disagreement even if a listing would omit the changed read.
 3. Reapprove affected installations and fixed selections. An installed minimum continues to restrict a looser registered release. A stricter setting applies immediately. Introducing a ticket rule on the same name as a previously installed action requires fresh review.
 4. Check a new key and, when applicable, a Govern run. The store must be present for `createMcpProduct` and `createMcpReadAdapter(...).open`. The D1 `productAdapter` uses its own database and requires gateway delegation for *all* tool lists and calls on a deployment containing such a rule. Isolate any native routes that have separate authentication. Leave routes disabled until their authorization has been reviewed.
-5. To withdraw access, remove the local grant and revoke the key or agent, then confirm denial. If a primary may have lost committed tickets, stop admission across all replicas. Restore durable state or wait past every potentially live ticket including the clock margin before allowing new requests. Never respond to a mismatch by clearing a requirement or falling back to general access.
+5. To withdraw access, remove the local grant and revoke the client consent, key or agent, then confirm denial. If a primary may have lost committed tickets, stop admission across all replicas. Restore durable state or wait past every potentially live ticket including the clock margin before allowing new requests. Never respond to a mismatch by clearing a requirement or falling back to general access.
 
 The [decision record](../adr/0201-mcp-product-tickets.md) defines the guarantees and their assumptions.
 

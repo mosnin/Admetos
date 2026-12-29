@@ -59,6 +59,7 @@ import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./devi
 import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedAppNames, installationEntries, installedTools, reviewDigest, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { fitsEditableBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
+import { ownerTicketReview } from "./mcp-ticket-receipt.js";
 import { readListPreview } from "./mcp-read-list.js";
 import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
@@ -1031,10 +1032,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return ["Admetos", ...ART_APPS, ...apps];
   }
 
-  async function readCallback(url: string, consentId: string) {
+  async function readCallback(url: string, consentId: string, ticketed: boolean) {
     const codes = URL.canParse(url) ? new URL(url).searchParams.getAll("code") : [];
     if (codes.length !== 1 || !codes[0]) return false;
-    return matchesReadCode(auth.security.db, await storedTokenHash(codes[0]), consentId).catch(() => false);
+    return matchesReadCode(auth.security.db, await storedTokenHash(codes[0]), consentId, ticketed).catch(() => false);
   }
 
   // The restricted flow has a dedicated form. Do not treat an invalid
@@ -1052,7 +1053,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!result) return errorPage("Check the new connection, requested scopes, workspace and read list. Restart from the client to review again.");
     if (result.step !== "approve") {
       const client = selfChosenName(review.clientName, await registeredAppNames((await auth.$context).adapter));
-      return result.step === "choose" ? readConsentChoices(review, client, result.menu)
+      return result.step === "choose" ? readConsentChoices(review, client, result.menu, result.ticketed)
         : readConsentReview(review, client, result.choice);
     }
     const { reads } = result;
@@ -1060,7 +1061,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const saved = await withConsentReview({ ...review.identity, decision: { review, approved, reads } }, () =>
       callAuth(c, "/oauth2/consent", { accept: true, oauth_query: review.oauthQuery, scope: approved.join(" ") }));
     const url = redirectUrl(saved.json);
-    if (!url || !await readCallback(url, reads.consentId)) {
+    if (!url || !await readCallback(url, reads.consentId, !!reads.tickets)) {
       return errorPage("The connection could not be confirmed. Review MCP permissions before trying again.");
     }
     return seeOther(url, saved.cookies);
@@ -1072,13 +1073,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const one = (key: string) => form.getAll(key).length === 1 ? form.get(key)! : "";
     const oauth_query = one("oauth_query");
     const accept = one("accept");
-    if (form.has("step") || form.has("readReview") || form.has("readList")) return errorPage("Invalid consent form");
+    if (["step", "readReview", "readList", "oncePerTool", "inputReview", "readInputs", "choice"].some(k => form.has(k))) return errorPage("Invalid consent form");
     if (!oauth_query || (accept !== "true" && accept !== "false")) return errorPage("Invalid consent form");
     const query = new URLSearchParams(oauth_query);
     const marker = query.getAll("resource").includes(MCP_AUDIENCE) || form.has("mcp_review") || form.has("permission");
     const clientId = query.get("client_id");
     let result: AuthCall;
-    let retained: string | undefined;
+    let retained: { id: string; ticketed: boolean } | undefined;
     if (accept === "true" && (marker || (clientId && await isMcpClient((await auth.$context).adapter, clientId)))) {
       const review = await reviewMcp(c, oauth_query);
       if (!review) return errorPage("The connection or workspace changed. Start again from the client.");
@@ -1089,7 +1090,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         return mcpConsentPage(review, selfChosenName(review.clientName, names), true);
       }
       const { approved } = choices;
-      if (review.readMode === 1 && !choices.useCurrent && review.consentId) retained = review.consentId;
+      if (review.readMode === 1 && !choices.useCurrent && review.consentId) retained = { id: review.consentId, ticketed: review.ticketed };
       result = await withConsentReview({ ...review.identity, decision: { review, ...choices } }, () =>
         callAuth(c, "/oauth2/consent", { accept: true, oauth_query, scope: approved.join(" ") }));
     } else {
@@ -1097,7 +1098,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     const url = redirectUrl(result.json);
     if (!url) return errorPage(errorMessage(result.json));
-    if (retained && !await readCallback(url, retained)) return errorPage("Review the current connection in MCP permissions before trying again.");
+    if (retained && !await readCallback(url, retained.id, retained.ticketed)) return errorPage("Review the current connection in MCP permissions before trying again.");
     return seeOther(url, result.cookies);
   });
 
@@ -2029,24 +2030,30 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const target = form.get("target");
     const revision = form.get("revision");
     const digest = form.get("digest");
-    if ([...form].length !== 4 || !org || !target || !revision || !/^[1-9][0-9]{0,12}$/.test(revision) ||
+    const task = revision === "consent";
+    if ([...form].length !== 4 || !org || !target || !revision || (!task && !/^[1-9][0-9]{0,12}$/.test(revision)) ||
         !digest || !/^sha256:[a-f0-9]{64}$/.test(digest)) return c.text("Invalid form", 400);
     const store = auth.security.db;
     const context = await permissionContext((await auth.$context).adapter, store, user.id, org, target);
     if (!context) return c.text("No such workspace or connection", 404);
     const option = context.directory.option;
-    const file = await selectionReceipt(store, context.org.id, user.id, option.target, Number(revision), digest, option.value);
+    const approval = task && option.target.kind === "client" && option.via?.kind === "oauth"
+      ? await ownerTicketReview(store, context.org.id, user.id, option.target.clientId, option.value, digest) : undefined;
+    const file = task ? approval && canonicalJson(approval.file)
+      : await selectionReceipt(store, context.org.id, user.id, option.target, Number(revision), digest, option.value);
     if (!file) return c.text("Receipt unavailable. Reload and review the current revision.", 409);
     // Record release before any bytes leave Accounts. Only the action,
     // actor, target kind and reference are needed for attribution.
     await audit.record({
       action: "mcp_receipt.exported", actorType: "user", actorId: user.id, userId: user.id,
-      organizationId: context.org.id, target: option.target.kind, detail: { revision: Number(revision), receipt: digest },
+      organizationId: context.org.id, target: task ? "consent" : option.target.kind,
+      detail: { revision: task ? 1 : Number(revision), receipt: digest },
     });
     return new Response(file, {
       headers: {
         "content-type": "application/json; charset=utf-8", "cache-control": "no-store",
-        "content-disposition": `attachment; filename="admetos-mcp-selection-${revision}.json"`,
+        "content-disposition": task ? 'attachment; filename="admetos-oauth-tickets.json"'
+          : `attachment; filename="admetos-mcp-selection-${revision}.json"`,
         "x-content-type-options": "nosniff", "referrer-policy": "no-referrer",
       },
     });

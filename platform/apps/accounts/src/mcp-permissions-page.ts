@@ -28,6 +28,34 @@ const choices = (label: string, body: string) => `<fieldset class="ui-sec"><lege
 const utc = (epoch: number) => new Date(epoch * 1000).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 const end = (epoch?: number) => epoch === undefined ? "No scheduled end" : utc(epoch);
 
+function ticketList(names: readonly string[], spent: readonly number[]) {
+  return names.map((name, i) =>
+    `<li><span class="ui-row-title">${i + 1}. ${esc(name)}</span><span class="ui-row-meta">${spent.includes(i + 1) ? "Issued" : "Unused"}</span></li>`).join("");
+}
+
+function taskReview(e: PermissionEditor) {
+  if (!e.task) return "";
+  const { digest, expiresAt, names, usage } = e.task;
+  return `<div id="oauth-tickets" class="ui-sec">
+    <h3>OAuth task · One ticket per selected tool</h3>
+    <p>${usage.used} of ${usage.limit} tickets issued · Ends ${utc(expiresAt)}</p>
+    <ul class="ui-list">${ticketList(names, usage.spent)}</ul>
+    <p>At page load. All sign-ins and refreshes share these tickets. Issued tickets can be spent even if delivery fails. An unused ticket still needs the exact arguments and current access.</p>
+    <p>Edits here can narrow the task. Its original tools, arguments and deadline stay fixed. Disconnect the client before starting a new task.</p>
+    <details>
+      <summary>Download the task receipt</summary>
+      <p>This private file covers the original task. Usage and editable settings are separate. Store it privately. Compare its fingerprint with the entry under ${e.admin
+        ? `<a href="/orgs/${esc(encodeURIComponent(e.org.slug))}/audit?kind=mcp">Audit log · MCP settings</a>`
+        : "Audit log · MCP settings with a workspace admin"}.</p>
+      <p><code class="ui-fingerprint">${esc(digest)}</code></p>
+      <form method="post" action="/mcp-permissions/receipt" aria-label="Download OAuth task receipt">
+        ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", "consent")}${hidden("digest", digest)}
+        ${button("Download task receipt")}
+      </form>
+    </details>
+  </div>`;
+}
+
 function deadline(e: PermissionEditor, selected?: number) {
   const original = e.selected.boundary.mode === "off" ? undefined : e.selected.boundary.expiresAt;
   const now = Math.floor(Date.now() / 1000);
@@ -141,7 +169,7 @@ function previewPanel(preview: PermissionPreview): string {
       ${preview.coverage.length ? `<h3>Current connection settings</h3>
         ${preview.coverage.map(row => `<p><strong>${esc(row.label)}</strong> · ${row.more ? "First " + row.total + " only" : row.total + " total"}
           · ${row.inheriting} inherit · ${row.custom} custom · ${row.blocked} off or expired</p>`).join("")}
-        <p>A selection requirement blocks connections set to inherit. Other limits can still apply. These counts exclude Admetos specialist sessions.</p>` : ""}
+        <p>A selection requirement blocks connections set to inherit. An OAuth task counts as an individual selection while its approval is active. Other limits can still apply. These counts exclude Admetos specialist sessions.</p>` : ""}
       ${preview.individualBlocked ? callout("Inherit is blocked here. Select specific tools or start with read access.", "warn")
         : boundary.mode === "inherit" ? callout("Inherit removes this restriction on tools and graph reads across all pages, including future tools.", "warn") : ""}
       ${boundary.mode === "off" ? callout("Turn off blocks all product tools and graph reads on every page.", "warn") : ""}
@@ -155,7 +183,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const { revision } = e.selected;
   const boundary = preview?.boundary ?? e.selected.boundary;
   const custom = boundary.mode === "custom" ? boundary : undefined;
-  const blocked = e.parentRequiresSelection && !e.managesEnrollment;
+  const blocked = e.parentRequiresSelection && !e.managesEnrollment && !e.task;
   const enrollment = e.managesEnrollment ? choices("Individual connections", [
     choice("enrollment", "allow", "Allow inheritance", "Connections without their own selection follow these limits. Stricter workspace and team rules still apply.", !boundary.requireSelection),
     choice("enrollment", "require", "Require individual selections",
@@ -224,7 +252,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         <div class="ui-form-row"><a class="ui-btn rounded-control" href="${esc(inputsUrl(e.org.slug, e.option.value))}">Limit change inputs</a>
           ${e.selected.boundary.inputLimits ? `<a href="${esc(inputsUrl(e.org.slug, e.option.value, { saved: "1" }))}">Review saved limits</a>` : ""}
         </div><p>Set per-call maximums or allowed values for supported fields, including research costs.</p>`}
-      ${e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
+      ${e.task ? taskReview(e) : e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
         e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
       ${e.option.via?.kind === "agent" ? `<p>Agent credentials · ${agentChoice(e.selected.boundary.agentReads)}</p>
         <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value) + "#agent-credentials")}">Set agent credentials</a>` : ""}
@@ -237,8 +265,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     const spent = e.option.grantUsage?.spent;
     const selection = e.selected.boundary;
     const tickets = spent && selection.mode === "custom" && selection.oncePerTool
-      ? mcpReadInputNames(selection.apps).map((name, i) =>
-        `<li><span class="ui-row-title">${i + 1}. ${esc(name)}</span><span class="ui-row-meta">${spent.includes(i + 1) ? "Issued" : "Unused"}</span></li>`).join("")
+      ? ticketList(mcpReadInputNames(selection.apps), spent)
       : "";
     const fixed = panel({
       id: "permissions", label: "Fixed read key", note: "Revision " + revision,
@@ -326,7 +353,9 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(revision))}
         ${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}
         ${e.keyRequiresSelection ? callout("This key always needs its own selection. Keep access off or choose tools within the scopes it was created with.") : ""}
-        ${e.parentRequiresSelection ? callout("A higher level requires a separate selection for each connection. Inheriting alone gives a connection no product or graph access.", "warn") : ""}
+        ${e.parentRequiresSelection ? callout(e.task
+          ? "A higher level requires an individual selection. The ticket review supplies one for this task only."
+          : "A higher level requires a separate selection for each connection. Inheriting alone gives a connection no product or graph access.", "warn") : ""}
         ${enrollment}${modes}${deadline(e, boundary.mode === "off" ? undefined : boundary.expiresAt)}
         <fieldset class="ui-sec ui-custom"><legend class="ui-sec-h">Custom access</legend>
           <p>Choose tools, then preview their required scopes or check the scopes yourself. Existing approvals and budgets still apply.</p>

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { MCP_ACCESS_KEY_GRANT, MCP_CLIENT_SCOPES, MCP_ORIGIN } from "@admetos/contracts";
 import { pkcePair } from "@admetos/sdk";
-import { verifyMcpReceipt } from "@admetos/conformance";
+import { verifyMcpOAuthTicketReceipt, verifyMcpReceipt } from "@admetos/conformance";
 import { type Browser, ISSUER, follow, manifest, org, register, setup, tokenRequest } from "@admetos/accounts/test/helpers.js";
 import { callback, world } from "@admetos/accounts/test/mcp-consent-fixture.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
@@ -144,6 +144,87 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews first OAuth reads with 
     expect(origins).toEqual(Array(7).fill(ISSUER));
     expect(assetReferrers).toEqual([]);
   } finally { await engine.close(); }
+});
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("connects one-time OAuth reads and downloads the task with scripts disabled", { timeout: 60_000 }, async () => {
+  const w = await world(true, true);
+  const request = await w.open("openid offline_access context:read context:write events:read");
+  const engine = await launch();
+  if (!engine) throw new Error("The task review requires Playwright and Chromium.");
+  try {
+    const { context, redirectTo, external, origins, assetReferrers } = await routeAccounts(engine, w.browser);
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(6500);
+    await tab.setViewportSize({ width: 360, height: 780 });
+    expect((await tab.goto(request.url)).status()).toBe(200);
+    await fits(tab);
+    await tab.locator('input[value="context:write"]').check();
+    await submit(tab, "Choose one-time reads", 200);
+    expect(await tab.locator("input:checked").count()).toBe(0);
+    const inputs = { agenda_ticketed_1: { key: "fixture-private-value" }, agenda_read_note: {} };
+    const readInputs = JSON.stringify(inputs);
+    const list = "admetos.read-list/v1 person\nagenda_read_note context:read\nagenda_ticketed_1 context:read\n";
+    await tab.locator("summary").filter({ hasText: "available" }).click();
+    for (const name of Object.keys(inputs)) await tab.locator(`input[value="${name} context:read"]`).check();
+    await tab.locator("#maximum").selectOption("15");
+    await tab.locator('input[name="stay"]').check();
+    await tab.locator("#read-inputs").fill(readInputs);
+    await submit(tab, "Preview read access", 200);
+    expect(await tab.locator("#approved-list").inputValue()).toBe(list);
+    expect(JSON.parse(await tab.locator("#approved-inputs").inputValue())).toEqual(inputs);
+    expect(await tab.locator('form[aria-label="Confirm read access"]').innerHTML()).not.toContain("fixture-private-value");
+    expect(await tab.locator('input[name="confirm"]:checked').count()).toBe(0);
+    expect(await tab.locator("body").innerText()).toContain("One ticket per selected tool");
+    expect(await tab.locator("body").innerText()).not.toMatch(/context:write|events:read|private_note/);
+    expect(w.stored()).toEqual([]);
+    await tab.setViewportSize({ width: 1280, height: 900 });
+    await fits(tab);
+    await tab.locator('input[name="confirm"]').check();
+    await submit(tab, "Connect with these reads", 200);
+    const callbackUrl = new URL(redirectTo());
+    expect(callbackUrl.origin + callbackUrl.pathname).toBe(callback);
+    const first = await w.token({ grant_type: "authorization_code", code: callbackUrl.searchParams.get("code")!,
+      code_verifier: request.verifier, redirect_uri: callback });
+    expect(first.status).toBe(200);
+    const fresh = await w.refresh(first.refresh!);
+    expect(fresh.status).toBe(200);
+    expect(await w.tools(fresh.access!)).toEqual(["read_note", "ticketed_1"]);
+    const { id } = w.env.sqlite.prepare("select id from oauthConsent where clientId=?").get(w.client_id) as { id: string };
+    const personal = ISSUER + "/mcp-permissions?org=acme&target=client:" + id;
+    expect((await tab.goto(personal)).status()).toBe(200);
+    const usage = tab.locator("#oauth-tickets");
+    expect(await usage.innerText()).toContain("0 of 2 tickets issued");
+    expect(await usage.getByText("Unused", { exact: true }).count()).toBe(2);
+    await usage.locator("summary").click();
+    const digest = await usage.locator(".ui-fingerprint").innerText();
+    await tab.setViewportSize({ width: 360, height: 780 });
+    await fits(tab);
+    const [download] = await Promise.all([
+      tab.waitForEvent("download", { timeout: 6500 }),
+      usage.getByRole("button", { name: "Download task receipt" }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe("admetos-oauth-tickets.json");
+    const file = readFileSync(await download.path(), "utf8");
+    expect(file).not.toContain("fixture-private-value");
+    expect("sha256:" + createHash("sha256").update(file).digest("hex")).toBe(digest);
+    const evidence = { bytes: new TextEncoder().encode(file), expected: digest };
+    expect(await verifyMcpOAuthTicketReceipt(evidence, { readList: list, readInputs })).toMatchObject({
+      ok: true, kind: "task", apps: 1, tools: 2, oncePerTool: true,
+    });
+    expect((await verifyMcpReceipt(evidence)).ok).toBe(false);
+    const repeated = await w.open("openid offline_access context:read context:write events:read");
+    expect((await tab.goto(repeated.url)).status()).toBe(200);
+    await fits(tab);
+    expect(await tab.locator("body").innerText()).toContain("One ticket per selected tool");
+    expect(await tab.locator('input[value="context:write"]').count()).toBe(0);
+    expect(await tab.locator("body").innerText()).not.toMatch(/Remove the first read limit|Choose one-time reads/);
+    expect(external).toEqual([]);
+    expect(origins).toEqual(Array(4).fill(ISSUER));
+    expect(assetReferrers).toEqual([]);
+  } finally {
+    await engine.close();
+    w.env.sqlite.close();
+  }
 });
 
 it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scripts disabled, including a stale tab", { timeout: 90_000 }, async () => {

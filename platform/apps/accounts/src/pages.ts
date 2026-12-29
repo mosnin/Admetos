@@ -1361,6 +1361,7 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   if (!d || (e.action !== "mcp_permissions.changed" && e.action !== "mcp_clients.changed") ||
       !Number.isSafeInteger(d.revision)) return [];
   const parts = ["Revision " + d.revision];
+  if (e.target === "consent" && d.oncePerTool === true) parts.push("One OAuth ticket per selected tool");
   if (e.action === "mcp_clients.changed") {
     if (d.dpop === 1) parts.push("DPoP required for OAuth");
     if (d.dpop === 0) parts.push("DPoP optional for OAuth");
@@ -1446,6 +1447,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
             const setting = e.action.startsWith("mcp_consent.") || e.action === "mcp_permissions.changed" || e.action === "mcp_clients.changed" || e.action === "mcp_receipt.exported";
             const about = e.action === "agent.mcp_reads" ? "· " + agent(e.target) : setting ? ({
               workspace: "· Workspace", team: "· Team", person: "· Personal", agent: "· Agent", key: "· Access key", client: "· AI connection",
+              consent: "· OAuth read task",
             } as Record<string, string>)[e.target ?? ""] ?? "" :
               e.userId && e.userId !== e.actorId ? who(e.userId) : e.target && e.target !== e.userId && !internal.test(e.target) ? `<code>${esc(e.target)}</code>` : "";
             return row({

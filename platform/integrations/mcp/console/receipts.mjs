@@ -1,5 +1,5 @@
 import { MCP_SELECTION_REASONS } from "../../../packages/contracts/src/index.ts";
-import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
+import { verifyMcpOAuthTicketReceipt, compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
 
 function minimum(limit) {
   if (!limit) return "no added minimum";
@@ -25,7 +25,7 @@ const messages = {
   different_target: "Choose two revisions for the same setting in the same workspace.",
   immutable_key: "A fixed key has only one revision. Use Verify a saved receipt.",
   missing_commitment: "This file lacks the per-tool scope fingerprint. Only use the older or editable key option if a grouped comparison is sufficient.",
-  different_assignment: "The exact list differs. Check the scope assignment for each tool, workspace and key.",
+  different_assignment: "The exact list differs. Check the scope assignment for each tool and the original connection.",
   missing_inputs: "This key restricts arguments. Choose exact fixed reads and include the original JSON.",
   different_inputs: "The read arguments differ. Check the restrictions and values for every selected tool.",
   invalid_receipt: "Could not verify this receipt. Check the original file and its independent audit fingerprint.",
@@ -73,7 +73,8 @@ function startSingle({ byId, element, fill }) {
     const pair = kind.value === "pair";
     byId("check-pair-fields").hidden = !pair;
     byId("check-local-field").hidden = kind.value !== "agent";
-    fill("check-file-label", pair ? "Agent receipt" : "Saved receipt");
+    const task = kind.value === "task";
+    fill("check-file-label", pair ? "Agent receipt" : task ? "OAuth task receipt" : "Saved receipt");
     fill("check-digest-label", pair ? "Agent audit fingerprint" : "Audit fingerprint");
     fill("check-list-label", pair ? "Original agent read list (optional)" : "Original read list");
     check.textContent = pair ? "Verify agent rules" : "Verify receipt";
@@ -82,15 +83,17 @@ function startSingle({ byId, element, fill }) {
     const key = once || kind.value === "key" || kind.value === "grouped-key";
     byId("check-grants-field").hidden = !key;
     byId("check-list-field").hidden = audit;
-    byId("check-inputs-field").hidden = !once && kind.value !== "key";
+    byId("check-inputs-field").hidden = !task && !once && kind.value !== "key";
+    fill("check-inputs-label", task || once ? "Original arguments (required)" : "Original arguments, if restricted");
     fill("check-list-help", pair ?
       "Include the list to check every selected tool and the combined scopes for each app against both receipts. This cannot detect two tools swapping scopes inside one app." :
+      task ? "Use the task receipt, the original person list and the exact arguments. Get the fingerprint from the task approval in Audit log. Editable OAuth settings have a separate receipt." :
       once ? "Enter the number of selected tools, the original list and the exact reviewed arguments. Require one ticket per tool." :
       kind.value === "key" ?
       "Check every tool and its own scopes against the fixed key’s original list. Enter none for a key with no grant limit." :
       "Check all apps, tools and each app’s combined scopes with graph access off. Grouped checks cannot detect a scope swap within one app.");
     check.disabled = !file.files.length || !digest.value.trim() || (!audit && !pair && !list.value) ||
-      (once && !inputs.value) || (key && !grants.value) || (pair && (!rule.value || !workspace.files.length || !otherDigest.value.trim()));
+      ((task || once) && !inputs.value) || (key && !grants.value) || (pair && (!rule.value || !workspace.files.length || !otherDigest.value.trim()));
     fill("check-saved-status", "");
     status.removeAttribute("data-result");
     details.replaceChildren();
@@ -120,6 +123,7 @@ function startSingle({ byId, element, fill }) {
     const pair = result.format === "admetos.mcp.agent-receipts/v1";
     fill("check-saved-status", pair ? result.checked === "credential_rules_and_grouped_reads"
       ? "Both fingerprints, the combined rule and grouped reads match." : "Both fingerprints and the combined rule match." :
+      result.kind === "task" ? "Task fingerprint, exact reads and arguments match." :
       result.checked === "audit" ? "Receipt matches the supplied fingerprint." :
       result.checked === "audit_and_exact_reads" ? (result.hasFixedInputs ?
         "Fingerprint, exact reads, arguments and grant limit match." : "Fingerprint, exact reads and grant limit match.") :
@@ -130,6 +134,17 @@ function startSingle({ byId, element, fill }) {
       row.append(element("dt", label), element("dd", String(value)));
       rows.append(row);
     };
+    if (result.kind === "task") {
+      add("Selected apps", result.apps);
+      add("Selected tools", result.tools);
+      add("Tickets", "One per selected tool");
+      add("Argument restrictions", "Set");
+      add("Selection deadline", "Set");
+      details.append(rows, element("p",
+        "This verifies the original task. Check current access and issued tickets in Accounts.", "warning"));
+      details.hidden = false;
+      return;
+    }
     if (pair) {
       add("Combined rule", rules[result.rule]);
       for (const [title, item] of [["Workspace", result.workspace], ["Agent", result.agent]]) {
@@ -206,6 +221,14 @@ function startSingle({ byId, element, fill }) {
         const [parent, agent] = await Promise.all([readReceipt({ file: workspace, digest: otherDigest }), readReceipt({ file, digest })]);
         if (id !== request) return;
         const result = await verifyMcpAgentReceipts(parent, agent, wanted);
+        if (id === request) show(result);
+        return;
+      }
+      if (target === "task") {
+        const wanted = { readList: list.value, readInputs: inputs.value };
+        const input = await readReceipt({ file, digest });
+        if (id !== request) return;
+        const result = await verifyMcpOAuthTicketReceipt(input, wanted);
         if (id === request) show(result);
         return;
       }

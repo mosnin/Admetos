@@ -91,7 +91,7 @@ Check **Current MCP access** again after a role or installation change. If a cus
 
 On **Connect an MCP client**, check the workspace name and slug, the issuer address in your browser and the return destination. The client supplied its own name. If anything is unexpected, choose **Deny**. Denying this request leaves any older approval in place. To end it, revoke the connection in Accounts.
 
-Select only the requested permissions you need. For a one-time Drive lookup choose `drive:read`. Leave **Stay connected**, **Shared workspace data**, paid operations and all write permissions unchecked. Choosing **Allow selected** with no optional permissions gives sign-in only when the host requests `openid`. The host may still show gateway controls and general guides. It has no product or graph permissions from sign-in alone. A host that cannot use a smaller grant may ask again or report a connection failure. Check compatibility before granting anything more.
+Select only the requested permissions you need. For a one-time Drive lookup with known inputs, consider [one-time OAuth reads](#choose-one-time-oauth-reads). For an ordinary read-only Drive connection choose `drive:read`. Leave **Stay connected**, **Shared workspace data**, paid operations and all write permissions unchecked. Choosing **Allow selected** with no optional permissions gives sign-in only when the host requests `openid`. The host may still show gateway controls and general guides. It has no product or graph permissions from sign-in alone. A host that cannot use a smaller grant may ask again or report a connection failure. Check compatibility before granting anything more.
 
 **Stay connected** permits refresh without another sign-in. **Shared workspace data** permits `events:read` across apps, subject to the [graph choices](#shared-workspace-data). Both are independent of product tools. **Paid operations** can incur charges. Scope approval is a ceiling. Current workspace, team, person, installation, tool selection, policy and record access can reduce it further.
 
@@ -112,9 +112,37 @@ For a new connection, use **Choose specific reads** on **Connect an MCP client**
 
 The end time stops product access under this selection. It does not sign you out, cancel refresh tokens or delete copies of prior results. A later edit in **MCP permissions** can reduce access, including disabling every grant. Broadening the settings cannot add a tool to the original grant or extend its deadline. Its refreshes and new sign-ins keep that first limit by default.
 
-For a wider grant, review the exact client under **MCP permissions** first. Check the settings revision, tools and end time. Then request a new consent screen from the host. Only if you want the change, select **Remove the first read limit for new sign-ins** and check the scopes. This is a one-way change for this consent. From this sign-in onward new authorizations use your current editable settings. Earlier limited grants keep their original restriction. Scopes such as `drive:app` and `connections:use` can then enable actions if your editable settings allow them. Changing a registration, even temporarily, retires the initial grants. Check any new registration independently before approving it. Revoke the connection to end sign-in. For immutable choices, fixed arguments or a lifetime grant limit, use a [fixed read key](#create-a-fixed-read-key) in a compatible host if the workspace allows keys.
+For a wider grant, review the exact client under **MCP permissions** first. Check the settings revision, tools and end time. Then request a new consent screen from the host. Only if you want the change, select **Remove the first read limit for new sign-ins** and check the scopes. This is a one-way change for this consent. From this sign-in onward new authorizations use your current editable settings. Earlier limited grants keep their original restriction. Scopes such as `drive:app` and `connections:use` can then enable actions if your editable settings allow them. Changing a registration, even temporarily, retires the initial grants. Check any new registration independently before approving it. Revoke the connection to end sign-in. For immutable arguments use [one-time OAuth reads](#choose-one-time-oauth-reads) on a fresh connection. A [fixed read key](#create-a-fixed-read-key) also supports shared lifetime limits if the workspace allows keys.
 
 If the option is missing, check the client, requested scopes and any previous consent or restriction. For an existing connection, use **MCP permissions** to review individual tools. For a workspace that requires registration approval, follow [client review](#review-which-clients-can-connect) first. If a product or permission is missing, stop and check the installation and effective limits. A host that insists on broader access may be incompatible.
+
+## Choose one-time OAuth reads
+
+Use **Choose one-time reads** for a short task where you already know the tools and arguments. For instance, a reviewer needs the metadata and first few bytes of one specific file. Approve one ticket for each of two tools. Repeating the metadata request cannot use the content ticket. Each read concerns current data. File contents and permissions can change after review.
+
+1. Start a connection from a trusted host. On **Connect an MCP client**, verify the issuer, workspace, registered return address and proof mode. Choose **Choose one-time reads**. The host must have requested the necessary scopes. If you already approved this registration, first review what disconnecting it will interrupt. An existing editable client selection remains in force.
+2. Pick a maximum duration from 15 minutes to 30 days. The default is one hour. The clock starts at preview and an earlier limit wins. Leave refresh unchecked unless needed. The same tickets cover every access token, refresh and new sign-in for the consent.
+3. Select 1–12 eligible reads or paste a [person list](#prepare-a-read-list). Enter **Exact arguments for every read** following the [input rules](#restrict-the-read-arguments). Verify the file identifier privately. Use the exact arguments the host will supply, including any defaults. For example, after substituting the reviewed file identifier, the following object authorizes two different reads.
+
+   ```json
+   {
+     "drive_get_file": { "file": "REVIEWED_FILE_ID" },
+     "drive_read_file": { "file": "REVIEWED_FILE_ID", "maxBytes": 9 }
+   }
+   ```
+
+4. Choose **Preview read access**. Check the full tool names, argument values, permissions, deadline, refresh choice and destination. Keep the approved list and JSON in private storage if you need a receipt check. Never paste a credential. To change a value, start over. Only you should confirm **Connect with these reads**.
+5. Tell the host to use exactly those arguments. Choosing a task in Accounts does not deliver them to the host. Discovery and validation spend nothing. A ticket counts as issued as soon as Accounts grants the product call. A lost reply, service failure or record refusal can leave no result and no ticket to retry.
+6. In **MCP permissions**, choose the client and find **OAuth task · One ticket per selected tool**. Reload for current **Issued** or **Unused** status. Unused still requires current access. A grouped request may succeed for only some tools. Never replay the whole group on an uncertain result.
+7. To stop the task, turn off access or disconnect the client. Narrower settings apply immediately on the next live check. Widening them cannot add tools, alter arguments, extend the task or restore spent tickets. A new task or ordinary access requires disconnecting and authorizing again. This can affect all sessions on this client in this workspace.
+
+### Verify the task
+
+Under **Download the task receipt**, save the private JSON. Get the matching SHA-256 independently from **Audit log → MCP settings → OAuth read task** with a workspace administrator. Check actor, time, workspace and connection. The same-page fingerprint only helps locate the record. Avoid sending the file, inputs or login information to an agent.
+
+In the offline toolkit choose **Product tools → Verify a saved receipt → One-time OAuth reads · exact task**. Supply the file, independent fingerprint, original person list and original argument JSON. The check covers each tool’s own scope assignment and arguments, even when two assignments have the same overall scopes. A receipt for editable settings or an access key fails this check. Close the panel to clear it. [Command-line and library verification](../../packages/conformance/README.md#verify-a-one-time-oauth-task) is also available.
+
+The receipt covers the original task. It cannot establish current access, spending, delivery, product behavior or the trustworthiness of the independent audit source. Keep it and any original values under your retention policy. A leaked file can enable guesses about small sets of possible arguments. Disconnecting removes the stored task and ticket history. Separately retained audit records and previously downloaded copies may remain.
 
 ## Check current access
 
@@ -183,7 +211,7 @@ The [planner](../../packages/sdk/README.md#compare-group-plans) assumes all read
 
 ## When a product requires a ticket
 
-Some reads appear on the **Fixed read key** page only for people who can get a sufficiently narrow key. An ordinary OAuth connection cannot use those reads. A pasted list is subject to the same checks. On the key page look for the following labels.
+For a host using OAuth, choose [one-time reads](#choose-one-time-oauth-reads) to satisfy either ticket requirement. An ordinary OAuth connection cannot use those reads. For a key, choose a sufficiently narrow **Fixed read key**. A pasted list is subject to the same checks. On the key page look for the following labels.
 
 - **Requires a grant limit** means the service accepts one delivery per issued ticket. Choose a lifetime grant count or [one ticket per selected tool](#one-ticket-per-selected-tool). A shared count of one allows at most one opportunity for the entire key.
 - **Requires a grant limit and exact arguments** also means the key must be restricted to one reviewed argument object for each selected name. Include `{}` for tools with no arguments. Keep the input file private.
@@ -328,7 +356,7 @@ The **Individual connections** section appears on **Everyone in this workspace**
 | Rule | Consequence |
 | --- | --- |
 | **Allow inheritance** | A connection can use inherited permissions unless a higher level requires its own selection. This is the compatibility default. |
-| **Require individual selections** | An OAuth client, key or covered agent needs a saved custom selection at its own level. Until then, both app tools and graph reads are off. A workspace rule covers agents. A team rule covers member connections. A personal rule covers only that member's clients and keys. |
+| **Require individual selections** | An OAuth client, key or covered agent needs a custom selection at its own level. An approved one-time OAuth task qualifies. Its editable client rules still apply. Until then, both app tools and graph reads are off. A workspace rule covers agents. A team rule covers member connections. A personal rule covers only that member's clients and keys. |
 
 A custom selection can come from the read preset, a [read list](#prepare-a-read-list) or a manual choice. An empty custom selection enables nothing. Individual **Inherit** is blocked while the requirement applies. Saving only a workspace or personal list does not satisfy it. Each level can still remove access. Owners and admins configure agents. A member configures their own clients within the workspace limits. Client registration review remains a separate operator responsibility.
 
@@ -454,7 +482,7 @@ A fixed key has just one revision. Use the [offline toolkit](../../integrations/
 1. Follow [Verify a saved revision](#verify-a-saved-revision) to get the original file and the correct fingerprint from separate sources. Check the intended organization, actor, connection, time and revision privately. A receipt contains sensitive data.
 2. In **Product tools → Verify a saved receipt**, choose the file and enter the audit fingerprint. **Audit fingerprint only** checks the saved rule and reports counts without listing names.
 3. For a key with separate tickets choose **Fixed reads · one ticket per tool**. For other new fixed keys choose **Fingerprint and exact fixed reads**. Paste the original person list. Enter the number of selected tools for separate tickets, the shared count for a pooled key, or `none` for no count limit. Include the original argument JSON if you pinned values. Choose **Verify receipt**. Require a match for the fingerprint, exact reads, allocation, count limit and any pinned arguments. Check that **Argument restrictions** shows the intended setting. This checks each tool’s scopes, including when another tool needs the same scope. Reordering complete lines is harmless.
-4. For OAuth or agent lists, choose that connection type. For older or editable keys, use **Older or editable key** only if a grouped check is acceptable. A grouped check covers every app and tool, the combined scopes for each app, graph off and any expected grant limit. Two tools can exchange scopes within an app and still match that grouping. A per-tool fingerprint in the file always has to match.
+4. For [one-time OAuth reads](#verify-the-task), use the task check. For editable OAuth or agent lists, choose that connection type. For older or editable keys, use **Older or editable key** only if a grouped check is acceptable. A grouped check covers every app and tool, the combined scopes for each app, graph off and any expected grant limit. Two tools can exchange scopes within an app and still match that grouping. A per-tool fingerprint in the file always has to match.
 5. Investigate any difference before proceeding. Confirm product versions and [check live access](#check-a-read-list-after-setup) separately. Close the section to clear its fields. Keep downloaded files under your retention rules.
 
 The audit fingerprint binds an approval to file contents. It cannot establish authenticity without an independently trusted audit record. A copied receipt can be stale. The original grant limit is independent of today’s usage, and an early revocation can end access before the recorded deadline. [Library and CLI instructions](../../packages/conformance/README.md#verify-one-private-receipt) support the same checks.

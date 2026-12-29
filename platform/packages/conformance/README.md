@@ -572,6 +572,29 @@ The library takes the **workspace first**. The CLI takes the agent receipt first
 
 These receipts establish the two supplied records against the chosen fingerprints. They may have been saved at different times. They provide no guarantee of simultaneous validity, current membership, unexpired authority, tool safety, available slots or successful delivery. Check live authorization before acting. The same file limits, privacy precautions and exit codes as the single-file check apply.
 
+## Verify a one-time OAuth task
+
+Use the original person list, the original arguments, the private [task receipt](../../docs/specs/mcp-permissions.md#verify-the-task) and a fingerprint from an independently trusted audit entry. The toolkit can run this check offline without a shell. For the CLI use regular files in an access-controlled directory. The fingerprint is visible to process observers.
+
+```sh
+admetos-conformance --check-mcp-receipt task.json --expect "$AUDIT_DIGEST" \
+  --read-list reads.txt --target task --inputs arguments.json
+```
+
+```ts
+import { verifyMcpOAuthTicketReceipt } from "@admetos/conformance";
+
+const report = await verifyMcpOAuthTicketReceipt(
+  { bytes: originalBytes, expected: auditDigest },
+  { readList: originalList, readInputs: originalJson },
+);
+if (!report.ok) throw new Error("OAuth task review failed");
+```
+
+The `admetos.oauth-tickets/v1` file commits to the original consent. This check requires one ticket per tool, graph off, a limited lifetime, the same names, each tool's own scope assignment and a matching argument object for every name. A list with the same combined scopes and different assignments fails. Task mode accepts neither a grant count nor grouped matching. The regular selection verifier rejects a task even when the choices match. Keep the original bytes unchanged.
+
+`admetos.oauth-ticket-check/v1` returns aggregate app and tool counts and the verified constraints. A mismatch returns a problem code. CLI exit codes are 0 for match, 1 for failed verification and 2 for usage or input file errors. A pass establishes no current authority, balance or delivery. Compare the actor, destination, workspace, deadlines and deployment separately.
+
 ## Compare private permission receipts
 
 With [independent approvals](../../docs/specs/mcp-permissions.md#independent-approvals), inspect `changeApproval.changes` for ordinary writes and `changeApproval.irreversible` for higher risk. Each pair counts people including the required admins. A missing pair adds no minimum. The CLI includes a reduction on any axis in `underlying.relaxesSafety`, even under a pause. `--no-expansion` fails in that case. A receipt cannot confirm that any vote occurred.

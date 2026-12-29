@@ -546,3 +546,91 @@ it("rolls back the entire per-tool group if the second counter or its audit cann
     expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(2);
   } finally { w.sqlite.close(); }
 }, 30_000);
+
+it.each([[true, true], [true, false], [false, true], [false, false]] as const)(
+  "shares approved tickets across OAuth tokens, grouped exchange %s, DPoP %s", async (grouped, bound) => {
+  const w = await world(false, true);
+  try {
+    const proofs = bound ? await createGatewayProofs({ issuer: ISSUER, url }) : undefined;
+    const host = await oauthHost({ async send(_, address, init) { return w.publicIssuer(address, init); } },
+      w.acme.owner.browser, "acme", proofs, list, exact);
+    const reservations = new Set<string>();
+    const counts = { groups: 0 };
+    const replica = () => {
+      const server = w.fresh(true, "off", async (input, init) => {
+        expect(new Headers(init?.headers).has("dpop")).toBe(false);
+        if (exchange(init)) counts.groups++;
+        return w.accountsFetch(input, init);
+      }, true, { reserve({ key }) {
+        if (reservations.has(key)) return false;
+        reservations.add(key);
+        return true;
+      } }, grouped);
+      return createGatewayClient({ url, proofs, client: { name: "consent", version: "1" },
+        fetch: async (input, init) => server.fetch(new Request(input, init)) });
+    };
+    const a = replica(), b = replica();
+    const intro = await a.request({ ...auth(host.current), id: 1, method: "server/discover" });
+    expect(intro.result).toMatchObject({ instructions: expect.stringContaining("One ticket per selected tool for this OAuth consent") });
+    const checked = await a.prepareReadList({ ...auth(host.current), list, principal: "person" });
+    expect(checked.complete).toBe(true);
+    const initial = [drive[0]!];
+    const available = await b.prepareReads({ ...auth(host.original!), names: initial });
+    const debit = () => w.sqlite.prepare("select slot from mcpOAuthTicketUse order by slot").pluck().all();
+    expect(debit()).toEqual([]);
+    reset(w);
+    const attempts = await Promise.all([
+      a.readPrepared({ ...auth(host.current), reads: reads(initial), prepared: selectPreparedReads(checked, initial) }),
+      b.readPrepared({ ...auth(host.original!), reads: reads(initial), prepared: available }),
+    ]);
+    expect(attempts.filter(v => v.complete)).toHaveLength(1);
+    expect(debit()).toEqual([0]);
+    const request = (query: string) => b.readGroup({ ...auth(host.current), prepared: selectPreparedReads(checked, drive),
+      reads: [{ name: drive[0]! }, { name: drive[1]!, arguments: { query } }] });
+    expect((await request("unapproved")).complete).toBe(false);
+    expect(debit()).toEqual([0]);
+    expect(await request("fixture")).toMatchObject({
+      complete: false, status: "returned",
+      outcomes: [{ name: drive[0], state: "unconfirmed" }, { name: drive[1], state: "success" }],
+    });
+    expect(debit()).toEqual([0, 1]);
+    expect(counts.groups).toBe(grouped ? 2 : 0);
+    const actions = w.seen.filter(r => r.method === "tools/call");
+    expect(actions).toHaveLength(2);
+    for (const action of actions) expect(action.permit).toMatchObject({ singleUse: true, fixedInput: { app: "drive" } });
+    expect((await request("fixture")).complete).toBe(false);
+    expect(w.seen.filter(r => r.method === "tools/call")).toHaveLength(2);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("preserves OAuth ticket debits after losing the exchange response and never retries a group", async () => {
+  const w = await world(false, true);
+  try {
+    const host = await oauthHost({ async send(_, address, init) { return w.publicIssuer(address, init); } },
+      w.acme.owner.browser, "acme", undefined, list, exact);
+    let attempts = 0;
+    const api = client(w, async (input, init) => {
+      const response = await w.accountsFetch(input, init);
+      if (!exchange(init)) return response;
+      attempts++;
+      if (attempts !== 1) return response;
+      await response.body?.cancel();
+      throw Error("exchange response lost");
+    });
+    const prepared = await api.prepareReads({ ...auth(host.current), names: drive });
+    expect(prepared.complete).toBe(true);
+    reset(w);
+    const read = (token: string) => api.readGroup({ ...auth(token), prepared, reads: reads(drive) });
+    const still = () => w.sqlite.prepare(`select json_extract(detail,'$.readGrantSlot') as slot
+      from auditLog where action='token.exchanged' and json_type(detail,'$.oauthReadReceipt')='text' order by slot`).all();
+    expect(await read(host.current)).toMatchObject({ status: "returned", complete: false,
+      outcomes: drive.map(name => ({ name, state: "unconfirmed" })) });
+    expect(attempts).toBe(1);
+    expect(still()).toEqual([{ slot: 1 }, { slot: 2 }]);
+    // A separate forced replay under the old token cannot recover either ticket.
+    expect((await read(host.original!)).complete).toBe(false);
+    expect(attempts).toBe(2);
+    expect(still()).toEqual([{ slot: 1 }, { slot: 2 }]);
+    expect(w.seen.filter(c => c.method === "tools/call")).toEqual([]);
+  } finally { w.sqlite.close(); }
+}, 30_000);

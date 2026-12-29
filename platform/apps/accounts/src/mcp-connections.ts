@@ -160,7 +160,9 @@ async function enrollmentCoverage(store: Sql, org: string, actor: string, parent
   }
   const now = Date.now();
   const sources = {
-    client: sql`select distinct json_array('client',a."userId",a."clientId")
+    client: sql`select distinct json_array('client',a."userId",a."clientId"),
+        case when a."mcpReadMode"=1 then (select json_extract(f.boundary,'$.expiresAt')
+          from "mcpReadApproval" f where f."consentId"=a.id and f.tickets is not null) end
       from "oauthConsent" a
       join "oauthClient" c on c."clientId" = a."clientId"
       join "oauthClientResource" r on r."clientId" = a."clientId" and r."resourceId" = ${MCP_AUDIENCE}
@@ -169,7 +171,7 @@ async function enrollmentCoverage(store: Sql, org: string, actor: string, parent
         ${dock ? sql`and a."clientId" <> ${dock}` : sql``}
         and exists (select 1 from member m where m."userId" = a."userId" and m."organizationId" = a."referenceId")
       order by a."userId",a.id`,
-    key: sql`select json_array('key',k."userId",k.id)
+    key: sql`select json_array('key',k."userId",k.id),null
       from "mcpAccessKey" k
       left join "membershipVersion" v on v."organizationId" = k."organizationId" and v."userId" = k."userId"
       where k."organizationId" = ${org} and k."revokedAt" is null and k."expiresAt" > ${now}
@@ -177,18 +179,20 @@ async function enrollmentCoverage(store: Sql, org: string, actor: string, parent
         ${owners("k.userId")}
         and exists (select 1 from member m where m."userId" = k."userId" and m."organizationId" = k."organizationId")
       order by k."userId",k.id`,
-    agent: sql`select json_array('agent',"agentId") from "agentPrincipal"
+    agent: sql`select json_array('agent',"agentId"),null from "agentPrincipal"
       where "organizationId" = ${org} and status = ${AGENT_STATUS.active} order by "agentId"`,
   };
   const kinds: Individual[] = parent.kind === "workspace" ? ["client", "key", "agent"] : ["client", "key"];
   const groups = kinds.map(kind => sql`select * from (
-    with seen(selector) as materialized (${sources[kind]} limit ${SAMPLE + 1}),
-      sample as (select selector from seen limit ${SAMPLE}),
+    with seen(selector,taskEnd) as materialized (${sources[kind]} limit ${SAMPLE + 1}),
+      sample as (select selector,taskEnd from seen limit ${SAMPLE}),
       modes as (
         select case
-          when b.selector is null then 'inherit'
           when json_extract(b.boundary,'$.safety') = 'paused' then 'off'
           when json_extract(b.boundary,'$.expiresAt') <= ${Math.floor(now / 1000)} then 'off'
+          when json_extract(b.boundary,'$.mode') = 'off' or s.taskEnd <= ${Math.floor(now / 1000)} then 'off'
+          when s.taskEnd is not null then 'custom'
+          when b.selector is null then 'inherit'
           else json_extract(b.boundary,'$.mode') end as mode
         from sample s left join "mcpBoundary" b indexed by "mcpBoundary_mcp_coverage"
           on b."organizationId" = ${org} and b.selector = s.selector

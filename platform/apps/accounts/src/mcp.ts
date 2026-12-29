@@ -8,7 +8,7 @@ import type { OAuthExtensionGrantHandler } from "@better-auth/oauth-provider";
 import { base64url, createLocalJWKSet, jwtVerify, type JSONWebKeySet, type JWTPayload, type JWTVerifyGetKey } from "jose";
 import {
   ACCESS_TOKEN_TYPE,
-  mcpMount, mcpGatewayAudience, mcpGrantKind,
+  mcpMount, mcpGatewayAudience, mcpGrantKind, hasMcpProductClaims,
   AGENT_AUTHORITY_APP,
   AGENT_LAYER_APP,
   AGENTS_GATEWAY_SCOPE,
@@ -62,13 +62,14 @@ import { list } from "./installations.js";
 import { REGISTERED_NAMES, permittedAtSnapshot, type CatalogEntry } from "./mcp-directory.js";
 import type { Db } from "./org.js";
 import type { AuditInput, AuditLog } from "./audit.js";
-import type { ClientPin, ClientRecord } from "./mcp-registration.js";
+import type { ClientPin } from "./mcp-registration.js";
 import { resolveLimits, resolveOAuthLimits, type LimitSnapshot } from "./mcp-boundaries.js";
 import type { Sql } from "./limits.js";
 import { agentReadSpend } from "./mcp-agent-spend.js";
 import type { ReadSlotSpend } from "./mcp-read-slots.js";
 import { keyReadSpend } from "./mcp-key-spend.js";
-import { agentState, consentState, liveMembership } from "./mcp-identity.js";
+import { oauthReadSpend } from "./mcp-oauth-spend.js";
+import { agentState, consentState, liveMembership, type ConsentRow } from "./mcp-identity.js";
 import type { AccessKeyCheck } from "./access-keys.js";
 
 /**
@@ -177,11 +178,12 @@ type Presented = ReturnType<typeof mcpSubjectResolver>;
 export async function resolveAuthority(
   rules: Sql, payload: JWTPayload, accessKeys?: AccessKeyCheck, targets?: Targets, signingKey?: SigningKeyCheck,
 ) {
+  if (hasMcpProductClaims(payload)) throw new Refused("invalid_grant", "unexpected product credential");
   // Copy the exact bounded target set before yielding. Never resolve a
   // different selection from the one named in the database statement.
   const apps = targets && targets !== "graph" ? [...targets] : undefined;
   const resolve = async (actor: Subject, limits: LimitSnapshot,
-    { limit, client, perToolKey }: { limit?: number; client?: ClientRecord; perToolKey?: { role: string; teams: string } } = {},
+    { limit, client, perToolKey }: { limit?: number; client?: ConsentRow; perToolKey?: { role: string; teams: string } } = {},
   ) => {
     const { subject, access } = client
       ? await resolveOAuthLimits(actor, limits, client)
@@ -190,7 +192,15 @@ export async function resolveAuthority(
         access.perToolKey !== (perToolKey ? true : undefined) || payload.admetos_key_once !== access.perToolKey) {
       throw new Refused("invalid_grant", "the key and its read limit differ");
     }
-    if (actor.kind === "agent" && actor.reads) {
+    const ticketed = typeof payload.mcpGrant === "string" && mcpGrantKind(payload.mcpGrant) === "tickets";
+    if (access.consentTickets !== ticketed || (payload.mcpGrant !== undefined && !client)) {
+      throw new Refused("invalid_grant", "the consent and grant differ");
+    }
+    if (ticketed) {
+      if (!access.fixedInputs || !client || client.grantId !== payload.mcpGrant || actor.kind !== "person" ||
+          actor.keyId || actor.specialist || "app" in payload || "key" in payload || "act" in payload ||
+          "admetos_read_inputs" in payload) throw new Refused("invalid_grant", "the consent approval changed");
+    } else if (actor.kind === "agent" && actor.reads) {
       if (payload.admetos_read_inputs !== undefined ||
           canonicalJson(access.fixedInputs ?? null) !== canonicalJson(actor.reads.inputs ?? null)) {
         throw new Refused("invalid_grant", "the agent read inputs changed");
@@ -202,7 +212,9 @@ export async function resolveAuthority(
     }
     const products = apps ? await permittedAtSnapshot(subject, access, apps, limits.products) : undefined;
     let spend: ReadSlotSpend | undefined;
-    if (actor.kind === "agent" && actor.reads?.oncePerTool) {
+    if (ticketed && actor.kind === "person" && client) {
+      spend = oauthReadSpend(rules, actor, client, limits);
+    } else if (actor.kind === "agent" && actor.reads?.oncePerTool) {
       spend = agentReadSpend(rules, actor, payload.iss, payload.jti, actor.reads.inputs!, limits);
     } else if (perToolKey) {
       if (actor.kind !== "person" || !actor.keyId || actor.clientId !== MCP_ACCESS_KEY_CLIENT ||
@@ -634,7 +646,7 @@ export function tokenExchangeGrant(
         ...(permit && permit.purpose !== "list" ? { tool: permit.tool } : {}),
       });
     }
-    const accessToken = await appToken(ctx, jwtOptions, { subject, org: subject.org, issuer, iat, exp }, appId, reach);
+    const accessToken = await appToken(ctx, jwtOptions, { subject, org: subject.org, issuer, iat, exp, consentTickets: access.consentTickets }, appId, reach);
     if (Date.now() >= exp * 1000) throw grantError("invalid_grant", "the subject token has expired");
     return {
       access_token: accessToken,
@@ -650,7 +662,7 @@ export function tokenExchangeGrant(
 }
 
 type GrantContext = Parameters<OAuthExtensionGrantHandler>[0]["ctx"];
-type Issue = { subject: Subject; org: OrgClaim; issuer: string; iat: number; exp: number };
+type Issue = { consentTickets: boolean; subject: Subject; org: OrgClaim; issuer: string; iat: number; exp: number };
 
 /** Ordinary exchange and batched discovery issue the very same per-app
  * JWT. There is no product-verifier mode that accepts a combined token. */
@@ -659,6 +671,10 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
   resolvedKey?: NonNullable<Awaited<ReturnType<typeof resolveSigningKey>>>) {
   const { subject, org, issuer, iat, exp } = issue;
   const once = subject.kind === "agent" && subject.reads?.oncePerTool;
+  if (issue.consentTickets && (subject.kind !== "person" || subject.keyId || subject.specialist ||
+      (permit?.purpose !== "list" && (permit?.purpose !== "call" || !permit.singleUse || !permit.fixedInput || permit.effect !== "read")))) {
+    throw grantError("invalid_grant", "an exact OAuth ticket is required");
+  }
   if (once && permit?.purpose !== "list" &&
       (permit?.purpose !== "call" || !permit.singleUse || !permit.fixedInput || permit.effect !== "read")) {
     throw grantError("invalid_grant", "a single-use agent ticket is required");
@@ -666,6 +682,7 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
   const common = {
     iss: issuer, aud: appAudience(appId), iat, exp, jti: generateRandomString(32, "a-z", "A-Z", "0-9"),
     client_id: subject.clientId, org, scope: scopes.join(" "), ...(permit ? { admetos_mcp: permit } : {}),
+    ...(issue.consentTickets && permit?.purpose === "call" && { admetos_oauth_ticket: true }),
     ...(subject.kind === "agent" && subject.reads?.inputs && permit?.purpose === "call" && permit.fixedInput
       ? { admetos_agent_input: once ? "once" : true } : {}),
     ...(selection ? { admetos_mcp_selection: selection } : {}),
@@ -768,7 +785,7 @@ async function readGrantSet(
   });
   if (records.length) await audit.recordBatch(records);
   fresh();
-  const issue = { subject, org: subject.org, issuer: jwtOptions.jwt?.issuer ?? "", iat, exp };
+  const issue = { subject, org: subject.org, issuer: jwtOptions.jwt?.issuer ?? "", iat, exp, consentTickets: access.consentTickets };
   const key = count ? await resolveSigningKey(ctx, jwtOptions) : null;
   const entries = await Promise.all(selected.map(async slot => slot && ({
     scope: slot.scope, access_token: await appToken(ctx, jwtOptions, issue, slot.app, slot.reach, key ?? undefined),
@@ -816,7 +833,7 @@ async function discoverySet(
   const iat = Math.floor(Date.now() / 1000);
   const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, iat + EXCHANGED_TOKEN_TTL_SECONDS);
   if (exp <= iat) throw grantError("invalid_grant", "the subject token has expired");
-  const issue = { subject, org: subject.org, issuer, iat, exp };
+  const issue = { subject, org: subject.org, issuer, iat, exp, consentTickets: access.consentTickets };
   const decisions = await Promise.all(batch.map(async target => {
     const { app } = target;
     try {

@@ -2,7 +2,7 @@ import { sql } from "kysely";
 import { generateRandomString } from "better-auth/crypto";
 import {
   MCP_FIXED_INPUT_TOOLS, MCP_READ_GROUP_LIMIT, MCP_GATEWAY_APP,
-  type McpFixedReadInputs, type McpFixedReadProof,
+  type McpFixedReadInputs, type McpFixedReadProof, type OrgClaim,
 } from "@admetos/contracts";
 import { INSTALLATION_STATUS } from "./installations.js";
 import type { LimitSnapshot } from "./mcp-boundaries.js";
@@ -23,6 +23,19 @@ interface Cell {
 }
 
 export type ReadSlotSpend = (deadline: number, cells: readonly (Cell | null)[]) => Promise<ReadonlySet<number>>;
+
+/** The caller supplies a materialized principal from prospectiveMemberQuery
+ * as p. A missing row at review time must still be absent at debit. */
+export function unchangedMember(org: OrgClaim, member: { role: string; teams: string }, current: LimitSnapshot) {
+  const policies = JSON.stringify(current.selections.map(r => [r.target, r.ruleRevision]));
+  return sql`(select count(*) from principal)=1
+    and p.version is ${org.membershipVersion ?? null} and p.verified=1 and p.role=${member.role}
+    and p.teams=${member.teams} and p.slug=${org.slug} and p."orgName"=${org.name}
+    and not exists (
+      select 1 from json_each(${policies}) r left join "mcpBoundary" b
+        on b."organizationId"=${org.id} and b.selector=json_extract(r.value,'$[0]')
+      where b.revision is not json_extract(r.value,'$[1]'))`;
+}
 
 /** The issuer checks each name, proof, access and scope before creating
  * its cell. Only those cells can identify slots on the current authority.

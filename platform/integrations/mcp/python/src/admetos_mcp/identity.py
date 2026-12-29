@@ -356,7 +356,30 @@ def verify(
     # Accounts exchanges a Govern run for a product-bound proof. A marker
     # must match both the principal and the signed permit in either direction.
     key = claims["client_id"] == "admetos-access-key"
-    if "admetos_agent_input" in claims:
+    if "admetos_oauth_ticket" in claims:
+        incompatible = {
+            "sid",
+            "mcpGrant",
+            "app",
+            "key",
+            "agent",
+            "admetos_agent_input",
+            "admetos_key_once",
+            "admetos_metered_read",
+            "admetos_read_inputs",
+        }
+        if (
+            claims["admetos_oauth_ticket"] is not True
+            or kind != "person"
+            or key
+            or incompatible.intersection(claims)
+            or permit.get("singleUse") is not True
+            or "fixedInput" not in permit
+            or permit["purpose"] != "call"
+            or permit.get("effect") != "read"
+        ):
+            raise ValueError("Invalid OAuth read approval")
+    elif "admetos_agent_input" in claims:
         marker = claims["admetos_agent_input"]
         if (
             kind != "agent"

@@ -455,6 +455,32 @@ const GRAPH: Record<
 };
 
 describe("sign-in", () => {
+  it("recognizes single-use OAuth tasks without exposing the grant or its salt", async () => {
+    const verify = gatewayTokenVerifier({ issuer: ISSUER, jwks });
+    const nonce = crypto.randomUUID();
+    const grant = "r2_" + "b".repeat(32) + "_" + nonce;
+    const signIn = (patch: Record<string, unknown>) => sign({
+      client_id: "cl_public", mcpGrant: grant, scope: "context:read", org: ACME, ...patch,
+    }, MCP_AUDIENCE, "usr_ada00001");
+    for (const patch of [
+      { admetos_mcp: {} }, { admetos_mcp_selection: {} }, { admetos_oauth_ticket: null },
+      { admetos_oauth_ticket: true }, { admetos_agent_input: "once" },
+      { mcpGrant: grant.slice(0, -1) }, { mcpGrant: 3 }, { key: "mak_1" }, { client_id: MCP_ACCESS_KEY_CLIENT },
+      { act: { sub: "usr_bob00001" } }, { app: "drive" }, { admetos_key_once: true }, { admetos_metered_read: true },
+      { admetos_read_inputs: { v: 1, nonce, hashes: ["sha256:" + "5".repeat(64)] } },
+    ]) await expect(verify(await signIn(patch))).rejects.toThrow();
+    const token = await signIn({});
+    const actor = await verify(token);
+    expect(actor).toMatchObject({ kind: "person", connection: { client: "cl_public" } });
+    expect(JSON.stringify(actor)).not.toContain(nonce);
+    const { res, json } = await w.rpc(token, "initialize", {
+      protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" },
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(json)).toContain("One ticket per selected tool for this OAuth consent");
+    expect(JSON.stringify(json)).not.toContain(nonce);
+  });
+
   it("keeps resource and challenge URLs under a path-mounted gateway", async () => {
     const base = "https://admetos.si/mcp/workspaces";
     const gw = world({ publicBase: base + "/" }).gateway;

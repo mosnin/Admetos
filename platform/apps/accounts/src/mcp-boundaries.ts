@@ -7,6 +7,8 @@ import type { Sql } from "./limits.js";
 import { productSlots, type ProductSlot } from "./mcp-product-slots.js";
 import { registration, type ClientRecord } from "./mcp-registration.js";
 import type { Subject } from "./mcp.js";
+import type { McpOAuthTicketApproval } from "@admetos/contracts";
+import { consentTicketUsage, ticketReceipt } from "./mcp-ticket-receipt.js";
 
 /** Keep the same live membership predicate for writes and cross-member counts.
  * The caller's id and role come from Accounts, never from an editor field. */
@@ -172,6 +174,7 @@ type LimitRow = { target: string | null; selector: string | null; ruleRevision: 
 export type LimitSnapshot = {
   org: string; selections: LimitRow[]; products?: ProductSlot[];
   firstReads?: McpBoundary;
+  oauthApproval?: McpOAuthTicketApproval;
 };
 
 /** Read the current identity and every applicable limit at one SQLite
@@ -263,7 +266,7 @@ function snapshotSelections(subject: LimitIdentity, snapshot: LimitSnapshot) {
 }
 
 export function resolveLimits(subject: Subject, snapshot: LimitSnapshot): McpAccess {
-  return evaluateSelection(subject, snapshotSelections(subject, snapshot), snapshot.firstReads);
+  return evaluateSelection(subject, snapshotSelections(subject, snapshot), snapshot);
 }
 
 /** Only a client policy can consume the callback fingerprint. Decode
@@ -277,25 +280,30 @@ export async function resolveOAuthLimits(subject: Subject, snapshot: LimitSnapsh
   const layers = snapshotSelections(subject, snapshot);
   const pin = layers.some(r => r.boundary.clients) ? (await registration(client))?.pin : undefined;
   const live = { ...subject, registration: pin };
-  return { subject: live, access: evaluateSelection(live, layers, snapshot.firstReads) };
+  return { subject: live, access: evaluateSelection(live, layers, snapshot) };
 }
 
 /** An explanation may inspect the layers. Run the exact runtime evaluator
  * on a shallow copy so its last-item extraction leaves all layers visible. */
 export function inspectLimits(identity: LimitIdentity, snapshot: LimitSnapshot) {
   const layers = snapshotSelections(identity, snapshot);
-  return { layers, via: connectionFor(identity), access: evaluateSelection(identity, layers.slice(), snapshot.firstReads) };
+  return { layers, via: connectionFor(identity), access: evaluateSelection(identity, layers.slice(), snapshot) };
 }
 
 export async function subjectAccess(db: Sql, subject: Subject): Promise<McpAccess> {
   return evaluateSelection(subject, await readBoundaries(db, subject.org.id, targetsFor(subject)));
 }
 
-function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[], firstReads?: McpBoundary): McpAccess {
+function evaluateSelection(subject: LimitIdentity, rows: SavedBoundary[], snapshot?: LimitSnapshot): McpAccess {
   // targetsFor always ends in exactly one verified client, key or agent.
   const connection = rows.pop()!.boundary;
   const parents = rows.map(r => r.boundary);
   const via = connectionFor(subject);
+  const { firstReads, oauthApproval } = snapshot ?? {};
+  if (oauthApproval) {
+    if (via.kind !== "oauth" || firstReads !== oauthApproval.boundary) throw Error("Invalid consent restriction");
+    return mcpAccess(parents, connection, { ...via, approval: oauthApproval });
+  }
   if (firstReads) {
     if (via.kind !== "oauth") throw Error("Unexpected OAuth read restriction");
     if (firstReads !== connection) parents.push(firstReads);
@@ -514,15 +522,21 @@ export async function exportBoundaries(db: Sql, userId: string) {
 export async function exportFirstReads(db: Sql, userId: string) {
   const { rows } = await sql<{
     clientId: string; org: string; mode: number; initialAt: number; initialBoundary: string; initialReceipt: string;
+    initialTickets: string | null; usedSlots: string | null;
   }>`select a."clientId", a."referenceId" as org, a."mcpReadMode" as mode, f.at as "initialAt",
-      f.boundary as "initialBoundary", f.receipt as "initialReceipt"
+      f.boundary as "initialBoundary", f.receipt as "initialReceipt", f.tickets as "initialTickets",
+      case when f.tickets is not null then (
+        select json_group_array(h.slot) from "mcpOAuthTicketUse" h where h."consentId"=a.id) end as "usedSlots"
     from "oauthConsent" a join "mcpReadApproval" f on f."consentId"=a.id
     where a."userId"=${userId} order by a."referenceId",a."clientId"`.execute(db);
   const result = [];
   for (const row of rows) {
-    const boundary = await firstReadCeiling(row.org, userId, row.clientId, row);
+    const task = row.initialTickets != null ? await ticketReceipt(row.org, userId, row.clientId, row) : undefined;
+    const boundary = task?.file.approval.boundary ?? await firstReadCeiling(row.org, userId, row.clientId, row);
+    const usage = task && consentTicketUsage(task.file.approval.tickets.inputs.hashes.length, row.usedSlots);
     result.push({
       organizationId: row.org, clientId: row.clientId, approvedAt: row.initialAt, boundary,
+      ...(usage && { oncePerTool: true, readGrantLimit: usage.limit, readGrantsUsed: usage.used, spentReadTickets: usage.spent }),
       appliesToNewSignIns: row.mode === 1, digest: JSON.parse(row.initialReceipt).digest as string,
     });
   }

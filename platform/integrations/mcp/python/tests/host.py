@@ -110,7 +110,7 @@ async def run(data):
                     catalog.namespace,
                 )
                 return credential.covers("tools/call", params, receipt)
-            except ValueError:
+            except (KeyError, TypeError, ValueError):
                 return False
 
         return "".join("1" if approve(*case) else "0" for case in data["proofs"])

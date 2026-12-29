@@ -99,6 +99,8 @@ if (!reply.complete) throw Error("Stop and reconcile individual outcomes");
 
 This example uses [one ticket per tool](../../docs/specs/mcp-gateway.md#one-ticket-per-selected-tool). Discovery spends nothing. If an exchange commits, a timeout or product error can still consume the ticket. Stop after an uncertain response. Each new grant starts a separate allowance. Require a fresh decision before issuing one.
 
+For people, the same product can support [one-time OAuth tasks](../../docs/specs/mcp-permissions.md#choose-one-time-oauth-reads). Use the ordinary OAuth session and read APIs. The owner reviews exact arguments in Accounts. Prepare the original names and pass the exact argument objects when calling. Unknown outcomes require owner review. Tokens for a consent share tickets across refresh, sign-in and gateways. Never log grant claims, input proofs or private results. Use the [product requirements](../../docs/specs/mcp-product-guide.md#require-read-tickets) for service integration.
+
 Omit `oncePerTool` to allow repeated approved reads until expiry or revocation. Omitting `readInputs` as well allows fresh values for the approved tools. There is no automatic refresh or general-agent fallback. `verifyAgentReadToken` verifies the signed profile. Actual access also requires private Accounts revalidation and product authorization. See the [wire profile](../../docs/specs/tokens.md#agent-read-tokens) and [agent skill](../../integrations/mcp/agents/admetos-agent-reads/SKILL.md).
 
 ### Interactive OAuth

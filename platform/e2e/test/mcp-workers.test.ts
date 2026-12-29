@@ -777,6 +777,40 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
     expect(savedInputs.results).toHaveLength(2);
     expect(JSON.stringify(savedInputs.results)).not.toContain(file);
+    // A task belongs to the user's consent even after rotation and while
+    // two independently compiled gateways share the same proof key.
+    const task = await oauthHost(stack, acme.member.browser, "acme", proofs, [
+      "admetos.read-list/v1 person", "drive_get_file drive:read", "drive_read_file drive:read", "",
+    ].join("\n"), JSON.stringify({ drive_read_file: { maxBytes: 9, file }, drive_get_file: { file } }));
+    const taskPeer = createGatewayClient({
+      url: address, client: { name: "task-host", version: "1" }, proofs,
+      fetch: (url, init) => stack.send("mcp", String(url), init),
+    });
+    const asClient = (token = task.current) => ({ token, signal: AbortSignal.timeout(15_000) });
+    const reserved = async () => (await accounts.prepare("select slot from mcpOAuthTicketUse order by slot").all()).results;
+    const reviewedTask = await taskPeer.prepareReads({ ...asClient(), names: selected.map(r => r.name) });
+    expect(reviewedTask.complete).toBe(true);
+    const wrongFile = await taskPeer.request({ ...asClient(), id: 904, method: "tools/call",
+      params: { name: "drive_get_file", arguments: { file: other } } });
+    expect(wrongFile.result?.isError).toBe(true);
+    expect(await reserved()).toEqual([]);
+    expect(task.original).toBeTruthy();
+    const contenders = await Promise.all([taskPeer, signed].map((api, i) => api.request({
+      ...asClient(i ? task.original : task.current), id: 905 + i, method: "tools/call", params: selected[0]!,
+    })));
+    expect(contenders.filter(r => (r.result?.structuredContent as Record<string, unknown> | undefined)?.urn === file)).toHaveLength(1);
+    expect(await reserved()).toEqual([{ slot: 0 }]);
+    const repeatTask = () => signed.readGroup({ ...asClient(), prepared: reviewedTask, reads: selected });
+    expect(await repeatTask()).toMatchObject({ status: "returned", complete: false, outcomes: [
+      { name: "drive_get_file", state: "unconfirmed" },
+      { name: "drive_read_file", state: "success", structuredContent: { content: "Example 1", truncated: true } },
+    ] });
+    expect(await reserved()).toEqual([{ slot: 0 }, { slot: 1 }]);
+    expect((await repeatTask()).complete).toBe(false);
+    expect(await spent()).toBe(47);
+    const commitments = await accounts.prepare("select tickets from mcpReadApproval where tickets is not null").all();
+    expect(commitments.results).toHaveLength(1);
+    expect(JSON.stringify(commitments.results)).not.toContain(file);
     const policyTraces = stack.policy.requests.map(r => r.context.traceId);
     expect(policyTraces.length).toBeGreaterThan(1);
     expect(new Set(policyTraces).size).toBe(policyTraces.length);
@@ -787,7 +821,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

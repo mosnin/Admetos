@@ -126,7 +126,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1136);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1160);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -1020,6 +1020,34 @@ test("a single private receipt can be checked against the audit and a separate g
     await page.fill("#check-read-list", list);
     await submit("failed");
     assert.match(await page.textContent("#check-saved-status"), /another kind/);
+    await page.selectOption("#check-kind", "task");
+    await page.fill("#check-read-list", list);
+    assert.ok(await page.isDisabled("#check-saved"));
+    assert.ok(await page.isHidden("#check-grants"));
+    await page.fill("#check-inputs", JSON.stringify({ drive_list_files: privateInputs }));
+    await submit("failed"); // An equally restricted key is the wrong document.
+    const task = { ...input, buffer: Buffer.from(JSON.stringify({
+      approval: {
+        boundary: { apps: JSON.parse(buffer).boundary.apps, expiresAt: 1800000900, graph: false, mode: "custom", version: 1 },
+        tickets: { inputs: { hashes: [slot], nonce, v: 1 }, readListDigest: "sha256:" + digest(JSON.stringify([
+          "admetos.oauth-read-list/v1", "private-org", "private-id", "private-client", nonce, list,
+        ])), v: 1 },
+      },
+      approvedAt: 1800000000000, format: "admetos.oauth-tickets/v1", nonce: "00000000-0000-4000-8000-000000000001",
+      organizationId: "private-org", target: ["client", "private-id", "private-client"],
+    })) };
+    await page.setInputFiles("#saved-receipt", task);
+    await page.fill("#saved-digest", "sha256:" + digest(task.buffer));
+    await submit("verified");
+    assert.match(await page.textContent("#check-saved-status"), /Task fingerprint, exact reads and arguments match/);
+    const summary = await page.textContent("#check-saved-details");
+    assert.match(summary, /One per selected tool/);
+    assert.doesNotMatch(summary, /private-|list_files|sha256:|drive:read|review\.json|undefined/);
+    await page.locator("#check-saved-status").scrollIntoViewIfNeeded();
+    await view("receipt-task");
+    await page.fill("#check-inputs", '{"drive_list_files":{}}');
+    await submit("failed");
+    assert.match(await page.textContent("#check-saved-status"), /arguments differ/);
     await page.click("#receipt-check summary");
     await cleared();
     await page.click("#receipt-check summary");

@@ -24,7 +24,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
   const { scopes, previous, replacing, returnsTo, protocol } = review;
   const login = scopes.includes("openid");
   const sections = order.map(label => {
-    const here = scopes.filter(s => s !== "openid" && group(s) === label);
+    const here = scopes.filter(s => s !== "openid" && group(s) === label && (!review.ticketed || previous.includes(s)));
     if (!here.length) return "";
     const caution = label === "Paid operations" ? "Can spend" : label === "Shared workspace data" ? "Across apps" : "";
     return `<fieldset class="ui-sec"><legend class="ui-sec-h">${esc(label)}${caution ? stateWord(caution, "warn") : ""}</legend>
@@ -51,9 +51,20 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
       <strong>Limit this connection to specific reads</strong>
       <p>Choose tools or paste a read list. Review the minimum permissions and an expiry before connecting. This separate option ignores the checkboxes below.</p>
       ${chooseReadForm(review, "Choose specific reads")}
-      </div>` : ""}<form method="post" action="/consent" aria-label="Choose MCP permissions">
+      </div>` : ""}
+      ${review.canChooseTickets ? `<div class="ui-pad ui-sec">
+        <strong>One ticket per selected tool</strong>
+        <p>Choose up to 12 reads and the exact arguments for each. Each tool can be used once across sign-ins and refreshes. This task stays within your current limits and leaves your saved permissions unchanged.</p>
+        ${chooseReadForm(review, "Choose one-time reads", undefined, true)}
+      </div>` : ""}
+      <form method="post" action="/consent" aria-label="Choose MCP permissions">
       ${hidden("oauth_query", review.oauthQuery)}${hidden("mcp_review", review.stamp)}
-      ${review.firstEnd ? `<div class="ui-pad ui-sec">
+      ${review.ticketed && review.firstEnd ? `<div class="ui-pad ui-sec">
+        <strong>One ticket per selected tool · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
+        <p>This sign-in keeps the original tools, arguments and deadline. Refresh and sign-in share any remaining tickets. Only previously approved permissions are shown. To approve a new task, disconnect this client in Accounts first.</p>
+        ${review.changedRegistration || review.firstEnd <= Date.now() / 1000
+          ? callout("This task has ended or its registration changed. Deny and check your connection in Accounts.", "warn") : ""}
+      </div>` : review.firstEnd ? `<div class="ui-pad ui-sec">
         <strong>First read limit · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
         ${review.changedRegistration ? callout("The client registration changed. Its first read approval no longer works. Deny this request if you cannot verify the change. Review the destination and your current limits before considering a new grant.", "warn") :
           "<p>Keep this limit for the original tools and deadline. You can reduce permissions or change refresh. A new product permission requires a separate decision below.</p>"}

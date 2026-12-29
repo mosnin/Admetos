@@ -3,14 +3,14 @@ import { sql } from "kysely";
 import {
   MCP_ACCESS_KEY_CLIENT, MCP_ACCESS_KEY_SCOPES, MCP_READ_GRANT_MAX, MCP_READ_LIST_LIMIT,
   McpBoundary, Slug, canonicalJson, formatMcpReadList, hasCredentialPrefix,
-  mcpFixedReadListDigest, McpFixedReadInputs, mcpFixedReadInputs,
+  mcpFixedReadListDigest,
 } from "@admetos/contracts";
 import { currentTrace } from "@admetos/sdk/trace";
 import { ACCESS_KEYS_PER_PERSON, ACCESS_KEY_NAME_MAX, newAccessKeySecret } from "./access-keys.js";
 import { findOrg } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { inspectLimits, receiptMarker } from "./mcp-boundaries.js";
-import { readMenu, requestedReads, reviewReads } from "./mcp-read-review.js";
+import { readMenu, requestedReads, reviewInputs, reviewReads } from "./mcp-read-review.js";
 import { liveMembership, prospectiveMemberQuery, prospectiveKeyState } from "./mcp-identity.js";
 import { listUserOrgs, type Db } from "./org.js";
 
@@ -75,20 +75,9 @@ async function prepare(
       (issue && (form.get("start") !== String(start) || form.get("stamp")!.length > 128))) return;
   const list = requestedReads(form.get("readList")!, choices);
   if (!list) return;
-  // Submit literal arguments only for the first local review. Confirmation
-  // carries a signed table of fingerprints, never another copy of the inputs.
-  let fixedReadInputs: McpFixedReadInputs | undefined;
-  let displayedInputs: string | undefined;
-  if (binding !== null && issue) {
-    if (binding.length > 1536 || !binding) return;
-    try { fixedReadInputs = McpFixedReadInputs.parse(JSON.parse(binding)); }
-    catch { return; }
-    if (canonicalJson(fixedReadInputs) !== binding || fixedReadInputs.hashes.length !== list.rows.length) return;
-  } else if (binding) {
-    fixedReadInputs = await mcpFixedReadInputs(binding, list.rows.map(r => r.name), crypto.randomUUID());
-    if (!fixedReadInputs) return;
-    displayedInputs = JSON.stringify(JSON.parse(binding), null, 2);
-  }
+  const input = await reviewInputs(list, binding, issue);
+  if (!input) return;
+  const { fixedReadInputs, displayedInputs } = input;
   if (once && !fixedReadInputs) return;
   const readGrantLimit = once ? list.rows.length : rawLimit ? Number(rawLimit) : undefined;
   const workspace = await findOrg(adapter, slug);

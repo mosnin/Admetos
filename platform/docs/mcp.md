@@ -17,6 +17,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Compare two full settings or require that a change only reduces access | [Review a change across all pages](specs/mcp-permissions.md#compare-two-saved-revisions) |
 | Verify exactly which settings were saved | [Download and check a private revision receipt](specs/mcp-permissions.md#verify-a-saved-revision) |
 | Restrict a key to a file, query or other fixed selector | [Review exact arguments](specs/mcp-permissions.md#restrict-the-read-arguments) and [verify privately](specs/mcp-permissions.md#check-one-receipt) |
+| Authorize one exact read per tool in an OAuth host | [Review a task](specs/mcp-permissions.md#choose-one-time-oauth-reads), [verify the receipt](../packages/conformance/README.md#verify-a-one-time-oauth-task), [test it](testing/mcp-evidence.md#one-time-oauth-tickets) |
 | Give one connection a few specific reads | [Choose on first OAuth sign-in](specs/mcp-permissions.md#choose-specific-reads-at-sign-in), [preview a list](specs/mcp-permissions.md#prepare-a-read-list) or [create a fixed read key](specs/mcp-permissions.md#create-a-fixed-read-key) |
 | Find out what can be used today | [Generated product inventory](specs/mcp-products.md) and [twelve built-in tools](specs/mcp-gateway.md#tools) |
 | Inspect search results in a supported chat host | [Optional search view](specs/mcp-gateway.md#optional-search-view) |
@@ -234,6 +235,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1089–D1105](adr/0201-mcp-product-tickets.md) | Can the product require single use and exact arguments for individual reads? | [Product choices](specs/mcp-product-guide.md#require-read-tickets), [users](specs/mcp-permissions.md#when-a-product-requires-a-ticket) and [checks](testing/mcp-evidence.md#product-ticket-minimum) |
 | [D1106–D1117](adr/0202-mcp-python-tickets.md) | How do Python products verify Govern reads, ticket minima and mixed deployments? | [ASGI setup](../integrations/mcp/python/README.md#ticket-requirements) and [signed cases](testing/mcp-evidence.md#python-ticket-checks) |
 | [D1118–D1136](adr/0203-mcp-key-slots.md) | Can a person reserve one read per selected tool? | [User steps](specs/mcp-permissions.md#one-ticket-per-selected-tool), [rollout](runbooks/mcp.md#per-tool-key-rollout) and [checks](testing/mcp-evidence.md#per-tool-key-tickets) |
+| [D1137–D1160](adr/0204-mcp-oauth-tickets.md) | Can a person give an OAuth host one exact opportunity per tool across all sign-ins and refreshes? | [Review steps](specs/mcp-permissions.md#choose-one-time-oauth-reads) and [checks](testing/mcp-evidence.md#one-time-oauth-tickets) |
 
 ## Limits that affect a rollout
 

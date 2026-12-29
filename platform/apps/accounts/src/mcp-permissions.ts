@@ -6,6 +6,7 @@ import { catalogWindow } from "./mcp-directory.js";
 import { minimumScopes, type ScopeDraft } from "./mcp-scope-plan.js";
 import { readBoundaries, teamTargets, type BoundaryTarget } from "./mcp-boundaries.js";
 import { findOrgClaim, listUserOrgs, type Db } from "./org.js";
+import { ownerTicketReview } from "./mcp-ticket-receipt.js";
 
 /** All choices are derived from this person's live membership. The form
  * cannot name another person's id or choose an arbitrary OAuth client. */
@@ -28,6 +29,9 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
   const { workspaces, org, admin, directory } = context;
   const { option } = directory;
   const { target } = option;
+  const review = option.firstReads === "retained" && target.kind === "client"
+    ? await ownerTicketReview(store, org.id, userId, target.clientId, option.value) : undefined;
+  const task = review?.status;
   const chain: BoundaryTarget[] = [];
   if (target.kind !== "workspace") chain.push({ kind: "workspace" });
   const teams = "userId" in target ? await permissionTeams(store, org.id, userId) : [];
@@ -57,8 +61,8 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
       const held = scopeCeiling.filter(s => target.kind !== "agent" || app.agentScopes.includes(s));
       const kind = target.kind === "workspace" ? undefined : target.kind === "agent" ? "agent" :
         target.kind === "team" ? "people" : "person";
-      // OAuth and general keys cannot acquire single-use tickets.
-      const future = target.kind !== "client" && target.kind !== "key";
+      // A client with an approved OAuth task can select guarded reads.
+      const future = (target.kind !== "client" || !!task) && target.kind !== "key";
       const visible = await (future ? parent.choices : parent.apply)(app, held, kind, org.role);
       if (!visible) return null;
       if (inputsOnly && (!currentMcpProduct(app) ||
@@ -73,8 +77,14 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
     }));
     return available.filter(a => a !== null);
   }, { maxTools: 1000, reach: { scopes: scopeCeiling, agent: target.kind === "agent" } });
+  const connectionPreview = (saved: McpBoundary) => {
+    const via = review && option.via?.kind === "oauth"
+      ? { ...option.via, approval: review.file.approval } : option.via;
+    return mcpAccess(parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], saved, via);
+  };
   return {
-    workspaces, org, admin, deniedClient, clientRules, ...directory, selected, apps, after, next, only, inherited: parent.restricted,
+    workspaces, org, admin, deniedClient, clientRules, ...directory, task, connectionPreview,
+    selected, apps, after, next, only, inherited: parent.restricted,
     teamLimits, parentInputs: rows.some(r => !!r.boundary.inputLimits), parentSafety: parent.safety, parentReview: parent.requireChangeReview, parentApproval: parent.changeApproval,
     managesEnrollment, keyRequiresSelection, parentRequiresSelection, parentExpiresAt: parent.expiresAt,
     graphTools: scopeCeiling.includes("events:read") ? parent.graphTools : [],
@@ -200,7 +210,7 @@ export async function previewSelection(editor: PermissionEditor, boundary: McpBo
     // This previews the stored tool choices independently of which
     // credential the agent can present. Keep the rule on the saved row.
     const saved = b.agentReads && editor.option.via?.kind === "agent" ? { ...b, agentReads: undefined } : b;
-    return mcpAccess(editor.parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], saved, editor.option.via);
+    return editor.connectionPreview(saved);
   };
   const prior = projection(editor.selected.boundary);
   const next = projection(boundary);
@@ -227,7 +237,7 @@ export async function previewSelection(editor: PermissionEditor, boundary: McpBo
     readList, scopes, boundary, changes, forgotten, coverage: await editor.coverage(),
     endBefore: prior.expiresAt, endAfter: next.expiresAt,
     keptElsewhere: [...retained].filter(a => !visible.has(a)).length,
-    individualBlocked: !editor.managesEnrollment && editor.parentRequiresSelection && boundary.mode === "inherit",
+    individualBlocked: !editor.managesEnrollment && editor.parentRequiresSelection && !editor.task && boundary.mode === "inherit",
     requiresBefore: editor.parentRequiresSelection || !!previous.requireSelection,
     requiresAfter: editor.parentRequiresSelection || !!boundary.requireSelection,
     graphBefore: editor.graphTools.filter(tool => prior.graphTools.includes(tool)),

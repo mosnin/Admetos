@@ -437,6 +437,62 @@ class ProductTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await submit(), 200)
         self.assertEqual((len(self.lookups), len(self.calls)), (1, 1))
 
+    async def test_oauth_task_matches_consent_and_redeems_once(self):
+        msg, proof = self.fixed_call()
+        receipt = "decision-4"
+        extra = {"admetos-receipt-id": receipt}
+        fixed = {"fixedInput": proof, "singleUse": True}
+        actor = {"jti": "q" * 32}
+        approved = {**actor, "admetos_oauth_ticket": True}
+        visits = []
+
+        async def claim(ticket, expires):
+            visits.append(ticket)
+            return visits.count(ticket) == 1
+
+        app = self.serve(self.catalog, redeem=claim)
+
+        async def submit(claims, permit=fixed, payload=msg):
+            token = sign(payload, claims=claims, permit=permit, receipt=receipt)
+            return await request(app, payload, signed=token, extra=extra)
+
+        for who in [
+            actor,
+            {**approved, "client_id": "admetos-access-key"},
+            {**approved, **AGENT},
+            {**approved, "jti": "bad_ticket"},
+            *({**approved, "admetos_oauth_ticket": value} for value in [False, 1, None, "once"]),
+        ]:
+            self.assertEqual((await submit(who))[0], 401)
+        for key in (
+            "admetos_key_once",
+            "admetos_metered_read",
+            "admetos_read_inputs",
+            "admetos_agent_input",
+            "admetos_agent_reads",
+            "mcpGrant",
+            "sid",
+            "app",
+            "key",
+            "agent",
+            "act",
+            "cnf",
+        ):
+            self.assertEqual((await submit({**approved, key: None}))[0], 401)
+        for permit in [{}, {"fixedInput": proof}, {"singleUse": True}, {**fixed, "singleUse": 1}]:
+            self.assertEqual((await submit(approved, permit))[0], 401)
+        changed = message(args={"record": "other"}, meta=msg["params"]["_meta"])
+        self.assertEqual((await submit(approved, payload=changed))[0], 401)
+        listing = message("tools/list")
+        selection = {"v": 1, "catalog": self.catalog.namespace, "count": 1, "bits": "AQ"}
+        token = sign(listing, claims={**approved, "admetos_mcp_selection": selection})
+        self.assertEqual((await request(app, listing, signed=token))[0], 401)
+        self.assertFalse(self.lookups or visits or self.calls)
+        self.assertIn("structuredContent", (await submit(approved))[1]["result"])
+        self.assertTrue((await submit(approved))[1]["result"]["isError"])
+        self.assertEqual(visits, [digest(["admetos.mcp-read-ticket/v1", ISSUER, APP, approved["jti"]])] * 2)
+        self.assertEqual([person.kind for person, _ in self.calls], ["person"])
+
     async def test_agent_proof_matches_actor_input_and_usage(self):
         msg, proof = self.fixed_call()
         receipt = "decision-2"

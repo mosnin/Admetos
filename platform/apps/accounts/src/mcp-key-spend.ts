@@ -4,7 +4,7 @@ import { currentTrace } from "@admetos/sdk/trace";
 import type { Sql } from "./limits.js";
 import type { LimitSnapshot } from "./mcp-boundaries.js";
 import { prospectiveMemberQuery } from "./mcp-identity.js";
-import { readSlots, type ReadSlotSpend } from "./mcp-read-slots.js";
+import { readSlots, unchangedMember, type ReadSlotSpend } from "./mcp-read-slots.js";
 
 /** One exchange only. Recheck the primary at the point of debit. The
  * snapshot was already validated against every required permission layer.
@@ -19,7 +19,6 @@ export function keyReadSpend(
   if (current.org !== org.id || !current.selections.some(r => r.target === selector && r.ruleRevision === 1)) {
     throw Error("Missing fixed read selection");
   }
-  const policies = JSON.stringify(current.selections.map(r => [r.target, r.ruleRevision]));
   return async (deadline, cells) => {
     const { reads, checks, accepted } = readSlots(org.id, exp, inputs, current, deadline, cells);
     if (!reads.length) return new Set();
@@ -33,13 +32,7 @@ export function keyReadSpend(
           and k."revokedAt" is null and k."expiresAt">=${deadline * 1000} and k."fixedReadDigest" is not null
           and k."readGrantLimit"=${inputs.hashes.length} and k."readGrantsUsed"<k."readGrantLimit"
           and k."readGrantMask" is not null and unixepoch()<${deadline} and ${at}<${deadline * 1000}
-          and (select count(*) from principal)=1 and k."membershipVersion" is p.version
-          and p.version is ${org.membershipVersion ?? null} and p.verified=1 and p.role=${member.role}
-          and p.teams=${member.teams} and p.slug=${org.slug} and p."orgName"=${org.name}
-          and not exists (
-            select 1 from json_each(${policies}) r left join "mcpBoundary" b
-              on b."organizationId"=k."organizationId" and b.selector=json_extract(r.value,'$[0]')
-            where b.revision is not json_extract(r.value,'$[1]'))
+          and k."membershipVersion" is p.version and ${unchangedMember(org, member, current)}
           and ${sql.join(checks, sql` and `)}
       )
       insert into "mcpReserveFixedSlot" (id,"at","organizationId","userId","keyId","target",

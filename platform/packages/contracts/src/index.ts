@@ -14,6 +14,7 @@ export * from "./mcp-comparison.js";
 export * from "./mcp-directory.js";
 export * from "./mcp-read-list.js";
 export * from "./mcp-read-inputs.js";
+export * from "./mcp-oauth-tickets.js";
 export * from "./mcp-agent-reads.js";
 export * from "./mcp-read-check.js";
 export * from "./mcp-change.js";

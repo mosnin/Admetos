@@ -13,6 +13,7 @@ import { inspectLimits, targetsFor, type LimitIdentity, type LimitSnapshot } fro
 import { permissionTeams } from "./mcp-connections.js";
 import { catalogWindow, permitted, readChoices } from "./mcp-directory.js";
 import { agentState, consentState, liveMembership } from "./mcp-identity.js";
+import { consentTicketUsage } from "./mcp-ticket-receipt.js";
 import { permissionContext } from "./mcp-permissions.js";
 import { registration } from "./mcp-registration.js";
 import type { Db } from "./org.js";
@@ -23,6 +24,7 @@ type Ceiling = {
   limits: LimitSnapshot;
   scopes: string[];
   keyEnd?: number;
+  ticketUsage?: ReturnType<typeof consentTicketUsage>;
   needsGovern?: boolean;
 };
 
@@ -62,10 +64,13 @@ async function ceiling(store: Sql, context: Context, viewer: string): Promise<Ce
     return { identity: { kind: "person", userId, org, clientId, specialist: true },
       limits: state.limits, scopes: [AGENTS_GATEWAY_SCOPE] };
   }
-  if (app || row.audience !== MCP_AUDIENCE || row.scopes === null || option.via?.kind !== "oauth") return null;
+  if (app || row.audience !== MCP_AUDIENCE || row.scopes === null || option.via?.kind !== "oauth" ||
+      option.value !== "client:" + row.consentId) return null;
   return {
     identity: { kind: "person", userId, org, clientId, dpop: row.dpop === 1, registration: (await registration(row))?.pin },
     limits: state.limits, scopes: consentScopes(row.scopes),
+    ticketUsage: state.limits.oauthApproval &&
+      consentTicketUsage(state.limits.oauthApproval.tickets.inputs.hashes.length, row.usedSlots),
   };
 }
 
@@ -86,7 +91,7 @@ export async function connectionLimits(
   const connection = layers.at(-1)!.boundary;
   const keySelection = via.kind === "key" && via.requiresSelection === true;
   const needsSelection = keySelection || layers.slice(0, -1).some(r => r.boundary.requireSelection);
-  const missingSelection = needsSelection && connection.mode !== "custom";
+  const missingSelection = needsSelection && connection.mode !== "custom" && !access.consentTickets;
   const clients = layers[0]!.boundary.clients;
   const rule = via.kind === "agent" ? mcpAgentRule(clients, connection.agentReads) : undefined;
   const agentReads = rule === "off" || rule === "general" ? undefined : rule;
@@ -134,7 +139,7 @@ export async function connectionLimits(
   return {
     org: { slug, name: context.org.name }, target: value, label, kind: via.kind, summaries,
     fixedRead: context.directory.option.fixedRead === true,
-    grantUsage: context.directory.option.grantUsage,
+    grantUsage: live.ticketUsage ?? context.directory.option.grantUsage,
     firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
     keyEnd, keySelection, missingSelection, clientBlocked, agentReads, needsGovern, expired, now, safety: access.safety,
     requireChangeReview: access.requireChangeReview,

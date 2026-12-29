@@ -9,23 +9,32 @@ import type { start } from "./stack.mjs";
 /** Test-only human review through the same script-free choices. */
 export async function approveReadFields(
   fields: URLSearchParams, firstReads: string, submit: (fields: URLSearchParams) => Promise<Response>,
+  inputs?: string, proofs = true,
 ) {
   fields.set("readList", firstReads);
   fields.set("minutes", "15");
   fields.set("stay", "yes");
   fields.set("step", "preview");
+  if (inputs) {
+    fields.set("oncePerTool", "yes");
+    fields.set("readInputs", inputs);
+  }
   const preview = await submit(fields);
   expect(preview.status).toBe(200);
   const page = await preview.text();
   if (firstReads.includes("drive:app")) expect(page).toContain("Some scopes can also cover actions");
-  expect(page).toContain("proof of possession (DPoP)");
+  expect(page).toContain(proofs ? "proof of possession (DPoP)" : "This client uses bearer tokens");
   expect(page).not.toContain(">drive:write<");
   expect(page).not.toContain(">events:read<");
   const form = page.split('aria-label="Confirm read access">')[1]!.split("</form>")[0]!;
-  for (const key of ["start", "readReview"]) {
+  if (inputs) {
+    expect(page).toContain("One ticket per selected tool");
+    fields.delete("readInputs");
+  }
+  for (const key of ["start", "readReview", ...(inputs ? ["inputReview"] : [])]) {
     const value = new RegExp(`name="${key}" value="([^"]+)"`).exec(form)?.[1];
     expect(value).toBeTruthy();
-    fields.set(key, value!);
+    fields.set(key, value!.replaceAll("&quot;", '"').replaceAll("&amp;", "&"));
   }
   fields.set("confirm", "yes");
   fields.set("step", "approve");
@@ -36,7 +45,7 @@ export async function approveReadFields(
  * follow an authorization code to a listener or return it to the test. */
 export async function oauthHost(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, slug: string, proofs?: GatewayProofs,
-  firstReads?: string,
+  firstReads?: string, inputs?: string, permission = "drive:read",
 ) {
   const resource = MCP_ORIGIN + "/" + slug;
   const redirect = "http://127.0.0.1:6274/oauth/callback";
@@ -71,20 +80,20 @@ export async function oauthHost(
     const url = new URL(ISSUER + "/oauth2/authorize");
     url.search = new URLSearchParams({
       response_type: "code", client_id, redirect_uri: redirect, resource,
-      scope: "openid offline_access drive:read" + (firstReads ? " drive:app drive:write events:read" : ""),
+      scope: "openid offline_access " + permission + (firstReads && permission === "drive:read" ? " drive:app drive:write events:read" : ""),
       code_challenge: challenge, code_challenge_method: "S256", state: "worker-check", prompt: "consent",
       ...(proofs ? { dpop_jkt: proofs.thumbprint } : {}),
     }).toString();
-    const callback = await approveScopes(stack, browser, url, redirect, scopes, !!proofs, firstReads);
+    const callback = await approveScopes(stack, browser, url, redirect, scopes, !!proofs, firstReads, inputs);
     return () => token({
       grant_type: "authorization_code", code: callback.searchParams.get("code")!, redirect_uri: redirect,
       code_verifier: verifier,
     });
   }
-  const choices = ["offline_access", "drive:read"];
+  const choices = ["offline_access", permission];
   const first = await (await reviewScopes(choices))();
   const rotated = await renew(first);
-  if (firstReads) return { current: rotated.access_token, previous: [] };
+  if (firstReads) return { current: rotated.access_token, previous: [], original: first.access_token };
   const login = await (await reviewScopes([]))();
   expect(login.refresh_token).toBeUndefined();
   const restored = await (await reviewScopes(choices))();
@@ -98,7 +107,7 @@ export async function oauthHost(
 
 async function approveScopes(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, url: URL, redirect: string,
-  scopes: readonly string[], proofs: boolean, firstReads?: string,
+  scopes: readonly string[], proofs: boolean, firstReads?: string, inputs?: string,
 ) {
   const form = "application/x-www-form-urlencoded";
   let current = url;
@@ -118,7 +127,7 @@ async function approveScopes(
     } else if (!location && current.pathname === "/consent") {
       const html = await page.text();
       review = /name="mcp_review" value="([^"]+)"/.exec(html)?.[1] ?? "";
-      expect(html).toContain('name="permission" value="drive:read"');
+      if (scopes[1]) expect(html).toContain(`name="permission" value="${scopes[1]}"`);
       expect(html).toContain(proofs ? "private key with every MCP request" : "This registration can use bearer tokens");
     } else await page.body?.cancel();
     if (!location) {
@@ -136,7 +145,7 @@ async function approveScopes(
     body: body.toString(),
   });
   if (firstReads) {
-    await approveReadFields(fields, firstReads, submit);
+    await approveReadFields(fields, firstReads, submit, inputs, proofs);
   } else {
     fields.set("accept", "true");
     for (const scope of scopes) fields.append("permission", scope);

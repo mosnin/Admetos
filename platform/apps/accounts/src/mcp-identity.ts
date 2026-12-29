@@ -7,6 +7,8 @@ import { INSTALLATION_STATUS } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { graphSource, grantsGraph, type GraphSource } from "./mcp-graph-source.js";
 import { clientFields, readRegistrationMatches, type ClientRecord } from "./mcp-registration.js";
+import { mcpGrantTicketNonce } from "@admetos/contracts";
+import { ticketReceipt } from "./mcp-ticket-receipt.js";
 import { strongestRole } from "./org.js";
 import { canManage, firstReadCeiling, readPrincipalState } from "./mcp-boundaries.js";
 
@@ -131,7 +133,7 @@ export async function appendKeyUse(db: Sql, row: CredentialRow, digest: string, 
   return rows.length === 1;
 }
 
-interface ConsentRow extends MemberRow, ClientRecord {
+export interface ConsentRow extends MemberRow, ClientRecord {
   metadata: string | null;
   audience: string | null;
   scopes: string | null;
@@ -142,6 +144,10 @@ interface ConsentRow extends MemberRow, ClientRecord {
   initialAt?: number | null;
   initialBoundary?: string | null;
   initialReceipt?: string | null;
+  initialTickets?: string | null;
+  consentId?: string | null;
+  consentRevision?: number | null;
+  usedSlots?: string | null;
   sessionEnd?: string | null;
   refreshEnd?: string | null;
 }
@@ -167,10 +173,14 @@ export async function consentState(
   // An ordinary token still needs the mode to refuse a missing pin. It
   // never needs a second join or the full review. The management page
   // presents the maximum for a *new* sign-in under the current mode.
-  const pinned = grantId !== undefined && mcpGrantKind(grantId) === "firstReads";
+  const kind = grantId ? mcpGrantKind(grantId) : undefined;
+  const pinned = kind === "firstReads" || kind === "tickets";
   const withApproval = pinned || (!grantId && !sid);
+  const usage = !grantId && !sid ? sql`,case when f.tickets is not null then (
+    select json_group_array(slot) from "mcpOAuthTicketUse" h where h."consentId"=a.id) end as "usedSlots"` : sql``;
   const record = withApproval ? sql`, f."at" as "initialAt", f.boundary as "initialBoundary",
-    f.receipt as "initialReceipt"` : sql``;
+    f.receipt as "initialReceipt", f.tickets as "initialTickets", a.id as "consentId",
+    a."mcpRevision" as "consentRevision" ${usage}` : sql``;
   const approval = withApproval ? sql`left join "mcpReadApproval" f on ${readRegistrationMatches}
     ${pinned ? sql`and g.id is not null` : sql`and a."mcpReadMode"=1`}` : sql``;
   // Collapsing identical records is safe. Conflicting rows never combine
@@ -191,7 +201,16 @@ export async function consentState(
   if (pinned || identity.readMode === 1) {
     if (!withApproval || !identity.readMode || (grantId && identity.grantId !== grantId)) return;
     try {
-      state.limits.firstReads = await firstReadCeiling(org, user, client, identity);
+      if (identity.initialTickets != null) {
+        if (identity.readMode !== 1 || (grantId && kind !== "tickets")) return;
+        const { file } = await ticketReceipt(org, user, client, identity);
+        if (grantId && mcpGrantTicketNonce(grantId) !== file.approval.tickets.inputs.nonce) return;
+        state.limits.firstReads = file.approval.boundary;
+        state.limits.oauthApproval = file.approval;
+      } else {
+        if (kind === "tickets") return;
+        state.limits.firstReads = await firstReadCeiling(org, user, client, identity);
+      }
     } catch { return; }
   }
   return state;

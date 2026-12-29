@@ -1941,3 +1941,39 @@ pnpm mcp:workerd
 - Eleven compiled Workers and local D1 ran the [replica test](../../e2e/test/mcp-workers.test.ts). Two gateways raced the same Drive metadata read. Only one succeeded. A later group could still spend the content ticket. Both spent, the key stopped trading. The [script-free browser](../../e2e/test/mcp-permissions-browser.test.ts) tested 375 and 1,280 pixel layouts, unchecked defaults, independent selection, review, usage, receipt download and separate audit lookup. Demanding a shared count of one for a single per-tool ticket failed the allocation check as intended.
 
 This covers all single-slot transitions for the supported size. It does not cover every interleaving, HTTP response, clock change or storage failover. Check a representative restored primary, independent product redemption stores and live client behavior before rollout.
+
+## One-time OAuth tickets
+
+29 December 2026. [ADR 0204](../adr/0204-mcp-oauth-tickets.md) adds a consent-level rule to the [personal setup](../specs/mcp-permissions.md#choose-one-time-oauth-reads). These results use disposable identities, local storage and synthetic product data. They establish no vendor certification or production latency.
+
+```sh
+pnpm mcp:verify:oauth-tickets
+pnpm --filter @admetos/accounts exec vitest run test/mcp-oauth-tickets.test.ts test/mcp-consent-reads.test.ts
+pnpm --filter @admetos/conformance exec vitest run test/mcp-receipts.test.ts
+pnpm --filter @admetos/e2e exec vitest run test/mcp-migrations.test.ts test/mcp-group-grants.test.ts
+pnpm mcp:workerd
+```
+
+Follow [Python and browser verification](mcp.md#python-product-reads) with the **installed** wheel and Chromium. Set `MCP_EVIDENCE=1` for the detailed signed decision records in the E2E and consent suites. Never collect request bodies, form values or tokens from a real workspace.
+
+**Consent.** [First read form tests](../../apps/accounts/test/mcp-consent-reads.test.ts) replay the final issuer statement across 15 binary changes. Each of the editable-selection and ticketed versions has 32,768 outcomes. Only the unchanged case commits. The task commits consent, immutable approval, ticket commitments, two audit entries and the returned identifier. The editable client row is untouched. [Owner tests](../../apps/accounts/test/mcp-oauth-tickets.test.ts) include stale forms, credential rotation, lost eligibility after disconnection, a pre-existing edit, a narrower subsequent edit, a separately downloaded receipt and owner-only usage. [Migration tests](../../e2e/test/mcp-migrations.test.ts) cover an old first read code, new codes for an earlier approval, a released approval, a task, foreign-key cleanup, a failed transaction and an omitted audit insert.
+
+**Issuance.** The [SQLite test](../../apps/accounts/test/mcp-oauth-grid.test.ts) captures the real reservation query from a 12-tool task and checks every distinct nonempty request set of size one to three. It uses an in-memory primary and freezes the database clock for replay. It verifies exact returned identities, prior plus new positions, issue numbers, positions in audit and total event count before rolling back each trial. For a set of size `k` with `r` free positions, the count is `C(12,k) × C(k,r) × 2^(12−k)`. Sum over eligible sizes to obtain this distribution.
+
+| Newly issued | Requests |
+| --- | ---: |
+| 0 | 204,800 |
+| 1 | 497,664 |
+| 2 | 405,504 |
+| 3 | 112,640 |
+| Total | 1,220,608 |
+
+The count-weighted sum is 1,646,592 issued positions. Set order is ascending prior mask then ascending requested mask. The digest of the canonical JSON string of decimal counts is `sha256:f8e94ddfe9ad3127d7e93ffaf0b5d4a7b26d467c23153f6ef515d8545b876e01`. All 4,096 balances differ on at least one singleton. This calculation covers unique subsets. Separate regressions exercise repeated names, missing positions and races.
+
+The [release check](../../apps/accounts/test/mcp-oauth-grid.test.ts) replays a three-ticket call against 16 binary changes covering membership, verification, workspace, person and client limits, grant, expiry, consent, scope history, resource, registration, proof mode, installation, product metadata, reservation and audit. One of 65,536 observations emits three positions. Every other observation emits zero. Eleven additional isolated changes include team membership, registration metadata, a changed callback and revocation. An interrupted second insert cannot leave a partial issue.
+
+**SDKs.** Two clean builds of `admetos_mcp-0.9.0rc5-py3-none-any.whl` produced `sha256:6ae16e93f4e4246f036fa392d29d4b6b45b8394bb651b5adf324619e45dd1175`. The Python suite covers 21 tests. The [cross-runtime suite](../../e2e/test/mcp-python.test.ts) passed against the installed wheel on Python 3.11.18, 3.12.14 and 3.13.5. It includes the [earlier 2,560 signed cases](#signed-approval-cases) and 2,560 new task cases. The new cases cross five marker values with nine bits for agent, key, app, proof, single-use flag, compact id, changed argument, moved receipt and public grant. Only JSON true and mask 56 pass. The ordered decision digest is `sha256:9436db2fc99822f8eb493a7fd594784e32c86ec976776adfd6cf9f1f1d71974f`. Each SDK received the same signed test tokens. Guarded ASGI reads exercised a Govern agent, personal key and OAuth client, each admitted once. All three replays after a restart failed.
+
+**User and transport.** A [script-disabled browser](../../e2e/test/mcp-permissions-browser.test.ts) completed a task at 360 and 1,280 pixels, rotated credentials and downloaded a separate receipt. The [offline verifier](../../packages/conformance/test/mcp-receipts.test.ts) checks both private inputs and the independent audit fingerprint. The [two-gateway test](../../e2e/test/mcp-group-grants.test.ts) covers bearer and sender-bound access on both the individual and grouped issuer paths. When a grouped response disappears after issuance, neither debit is recovered by a forced replay under the earlier token. The [compiled rehearsal](../../e2e/test/mcp-workers.test.ts) uses 11 Worker bundles and two gateway instances. A changed file uses no slot, one of two attempts for the first file wins, and a group containing both names can still use the second ticket. The final Drive redemption count is 47 across all credential exercises.
+
+Independent finite checks in the private `/pro` replay reconstruct the consent writes, request counts, minimum logical state, necessity of each release observation and signed task decisions. These checks rely on the issuer and product primary assumptions in the [rollout](../runbooks/mcp.md#one-time-oauth-rollout). A passing digest cannot attest to a live host or to the contents of an external database.

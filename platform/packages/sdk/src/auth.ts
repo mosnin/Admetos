@@ -100,15 +100,22 @@ export function admetosVerifier(opts: AdmetosAuthOptions) {
       if ("cnf" in payload) throw new Error("sender-bound token requires request proof");
       if (isAgentToken(payload as { sub?: unknown; org?: { role?: unknown } })) throw new Error("agent token where a person or app is required");
       if ("admetos_agent_input" in payload || "admetos_agent_reads" in payload) throw Error("Unexpected agent read claim");
+      if ("admetos_oauth_ticket" in payload && (payload.admetos_oauth_ticket !== true || !payload.admetos_mcp ||
+          "mcpGrant" in payload || "key" in payload || "app" in payload || "agent" in payload || "sid" in payload ||
+          "admetos_key_once" in payload || "admetos_read_inputs" in payload || "admetos_metered_read" in payload)) {
+        throw Error("Unexpected OAuth ticket");
+      }
       const claims = AccessTokenClaims.parse(payload);
       if (claims.aud === MCP_GRAPH_AUDIENCE || Array.isArray(claims.aud) && claims.aud.includes(MCP_GRAPH_AUDIENCE)) {
         // A graph exchange never buys a general Events bearer. Reject
         // missing, multi-audience, ordinary user and unbound credentials.
         const permit = mcpGraphAuthority(claims, payload.admetos_mcp);
-        if (!permit || "admetos_mcp_selection" in payload || !mcpRequest || !await mcpGraphAllows(permit, mcpRequest)) {
+        if (!permit || "admetos_oauth_ticket" in payload || "admetos_mcp_selection" in payload || !mcpRequest || !await mcpGraphAllows(permit, mcpRequest)) {
           throw new Error("invalid MCP graph request");
         }
-      } else if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload) await authorizeMcpRequest(payload.admetos_mcp, mcpRequest, claims, payload.admetos_mcp_selection);
+      } else if (payload.admetos_mcp !== undefined || "admetos_mcp_selection" in payload) {
+        await authorizeMcpRequest(payload.admetos_mcp, mcpRequest, claims, payload.admetos_mcp_selection, undefined, payload.admetos_oauth_ticket);
+      }
       for (const s of needs) if (!hasScope(claims.scope, s)) throw new Error(`missing scope ${s}`);
       return claims;
     },
@@ -161,6 +168,7 @@ export async function verifyAgentToken(
   if (typeof payload.exp !== "number" || typeof payload.iat !== "number" || payload.exp - payload.iat > AGENT_TOKEN_TTL_SECONDS) {
     throw new Error("agent token lifetime out of bounds");
   }
+  if ("admetos_oauth_ticket" in payload) throw Error("Unexpected OAuth ticket");
   if ("admetos_agent_reads" in payload || payload.aud === MCP_AGENT_READ_AUDIENCE ||
       (Array.isArray(payload.aud) && payload.aud.includes(MCP_AGENT_READ_AUDIENCE))) {
     throw new Error("agent read tokens require private gateway verification");

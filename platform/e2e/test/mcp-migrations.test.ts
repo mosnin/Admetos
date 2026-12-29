@@ -5,7 +5,7 @@ import { MCP_COMMANDS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
-// 0019, 0022, 0023, 0025, 0028, 0029 and 0030 add columns and run once.
+// 0019, 0022, 0023, 0025, 0028, 0029, 0030, 0038 and 0039 add columns and run once.
 function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
   const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
   const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
@@ -475,5 +475,78 @@ describe("global MCP schema rollout", () => {
         expect(plan).not.toContain("TEMP B-TREE");
       }
     });
+  });
+});
+
+it("upgrades first read approvals without converting their grants and commits OAuth tasks independently", () => {
+  const digest = "sha256:" + "d".repeat(64);
+  const pin = "sha256:" + "a".repeat(64);
+  const receipt = JSON.stringify({ revision: 1, nonce: crypto.randomUUID(), digest });
+  const selection = JSON.stringify({ version: 1, mode: "custom", graph: false, expiresAt: Math.floor(Date.now() / 1000) + 600,
+    apps: [{ app: "agenda", binding: pin, tools: ["note"], scopes: ["context:read"] }] });
+  const code = (id: string, client: string) => `insert into verification values ('${id}','${id}',
+    '{"type":"authorization_code","query":{"client_id":"${client}"},"userId":"u","referenceId":"o"}',
+    datetime('now','+1 minute'),1,1);`;
+  fixture("accounts", "0039_mcp_oauth_tickets.sql", `
+    insert into user (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+    insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+    insert into member (id,userId,organizationId,role,createdAt) values ('m','u','o','owner',1);
+    insert into oauthResource (id,identifier,name) values ('r','urn:admetos:mcp','MCP');
+    insert into oauthClient (id,clientId,redirectUris,name,tokenEndpointAuthMethod) values
+      ('one','old','["https://app.example/cb"]','Existing','none'),
+      ('two','fresh','["https://app.example/b"]','New','none');
+    insert into oauthClientResource (id,clientId,resourceId) values
+      ('o','old','urn:admetos:mcp'), ('n','fresh','urn:admetos:mcp');
+    insert into mcpApproveReads values ('a','old','u','o','["urn:admetos:mcp"]','["openid","context:read"]',
+      null,'2026-12-25T00:00:00Z',unixepoch()*1000,'${selection}',null,'${receipt}',0);
+    ${code("before", "old")}
+  `, db => {
+    const nonce = crypto.randomUUID();
+    const tickets = { v: 1, readListDigest: pin, inputs: { v: 1, nonce, hashes: [digest] } };
+    const grant = (id: string) => db.prepare("select id from mcpOAuthGrant where codeHash=?").get(id)?.id;
+    const approve = (input: unknown = tickets) => db.prepare(`insert into mcpApproveTickets values
+      ('b','fresh','u','o','["urn:admetos:mcp"]','["openid","context:read"]',null,
+      '2026-12-25T00:00:00Z',unixepoch()*1000,?,null,?,?,(select max(seq) from auditLog)) returning id`)
+      .get(selection, receipt, JSON.stringify(input));
+    const old = grant("before");
+    expect(old).toMatch(/^r1_[0-9a-f]{32}$/);
+    expect(db.prepare("select boundary,receipt,tickets from mcpReadApproval").all()).toEqual([{ boundary: selection, receipt, tickets: null }]);
+    db.exec(code("after", "old"));
+    expect(grant("after")).toMatch(/^r1_[0-9a-f]{32}$/);
+    db.exec("update oauthConsent set mcpReadMode=2,scopes=scopes where id='a'");
+    db.exec(code("released", "old"));
+    expect(grant("released")).toMatch(/^[0-9a-f]{32}$/);
+    expect(grant("before")).toBe(old);
+    const previous = db.prepare("select seq,action,outcome from auditLog order by seq").all();
+    for (const invalid of [null, {}, { ...tickets, args: {} }, { ...tickets, readListDigest: "x".repeat(71) },
+      ...[{ nonce: "0".repeat(36) }, { hashes: [] }, { hashes: [digest, pin] }, { hashes: ["sha256:" + "Z".repeat(64)] },
+        { nonce: JSON.parse(receipt).nonce }, { arguments: { secret: "test" } }].map(patch =>
+        ({ ...tickets, inputs: { ...tickets.inputs, ...patch } }))]) {
+      expect(() => approve(invalid)).toThrow();
+    }
+    for (const trigger of [
+      "mcpReadApproval", "auditLog when new.action='mcp_consent.granted'", "auditLog when new.target='consent'",
+    ]) {
+      db.exec("create temp trigger omit before insert on " + trigger + " begin select raise(ignore); end;");
+      expect(() => approve()).toThrow();
+      db.exec("drop trigger omit");
+      expect(db.prepare("select id from oauthConsent").all()).toEqual([{ id: "a" }]);
+      expect(db.prepare("select seq,action,outcome from auditLog order by seq").all()).toEqual(previous);
+    }
+    expect(approve()).toEqual({ id: "b" });
+    expect(() => approve()).toThrow();
+    expect(db.prepare("select boundary,receipt from mcpBoundary").all()).toEqual([{ boundary: selection, receipt }]);
+    expect(db.prepare("select tickets from mcpReadApproval where consentId='b'").get()).toEqual({ tickets: JSON.stringify(tickets) });
+    db.exec(code("task", "fresh"));
+    expect(grant("task")).toMatch(new RegExp("^r2_[0-9a-f]{32}_" + nonce + "$"));
+    expect(() => db.exec("update oauthConsent set mcpReadMode=2,scopes=scopes where id='b'")).toThrow();
+    expect(() => db.exec("insert into mcpOAuthTicketUse values ('a',0,unixepoch()*1000)")).toThrow();
+    expect(() => db.exec("insert into mcpOAuthTicketUse values ('b',1,unixepoch()*1000)")).toThrow();
+    db.exec("insert into mcpOAuthTicketUse values ('b',0,unixepoch()*1000)");
+    expect(() => db.exec("delete from mcpOAuthTicketUse")).toThrow();
+    db.exec("delete from oauthConsent where id='b'");
+    expect(db.prepare("select * from mcpOAuthTicketUse").all()).toEqual([]);
+    expect(grant("task")).toBeUndefined();
+    expect(grant("before")).toBe(old);
   });
 });

@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   AgentId, MCP_SELECTION_FORMAT, McpAgentRule, mcpAgentRule, McpAgentRequirement, McpBoundary, Sha256Ref, canonicalJson, compareMcpBoundaries, mcpGraphSelection, mcpInputRuleCount,
   mcpBoundaryApplies, mcpBoundaryBytes, MCP_READ_GRANT_MAX, MCP_READ_LIST_BYTES,
+  McpOAuthTicketReceipt, mcpOAuthReadListDigest, type McpReadList,
   MCP_FIXED_INPUT_BYTES, mcpFixedReadInputs, mcpFixedReadBoundary, mcpFixedReadListDigest, mcpReadGroups, parseMcpReadList,
 } from "@admetos/contracts";
 import { parseJson } from "@admetos/sdk/mcp-wire";
@@ -28,7 +29,7 @@ export interface McpReceiptFile {
   expected: string;
 }
 
-async function verify({ bytes, expected }: McpReceiptFile) {
+async function canonicalReceipt<T extends z.ZodType>({ bytes, expected }: McpReceiptFile, schema: T): Promise<z.output<T> | undefined> {
   if (!(bytes instanceof Uint8Array) || bytes.byteLength < 2 || bytes.byteLength > MCP_RECEIPT_BYTES ||
       !Sha256Ref.safeParse(expected).success) return;
   const copy = new Uint8Array(bytes);
@@ -37,9 +38,15 @@ async function verify({ bytes, expected }: McpReceiptFile) {
   // Preserve a BOM so it fails the exact text check. Canonical equality
   // also excludes duplicate fields, suffixes and alternate encodings.
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(copy);
-  const file = Receipt.parse(parseJson(text));
+  const file = schema.parse(parseJson(text));
+  if (canonicalJson(file) === text) return file;
+}
+
+async function verify(input: McpReceiptFile) {
+  const file = await canonicalReceipt(input, Receipt);
+  if (!file) return;
   const kind = file.target[0];
-  if (canonicalJson(file) !== text || !mcpBoundaryApplies(kind, file.boundary) ||
+  if (!mcpBoundaryApplies(kind, file.boundary) ||
       (mcpFixedReadBoundary(file.boundary) && file.revision !== 1) ||
       new TextEncoder().encode(JSON.stringify(file.boundary)).length > mcpBoundaryBytes(kind)) return;
   if (file.boundary.mode === "custom" && file.boundary.fixedReadListDigest !== undefined) {
@@ -85,6 +92,48 @@ const Expectation = z.discriminatedUnion("target", [
  * an older or editable key with only per-app evidence. */
 export type McpReceiptExpectation = z.infer<typeof Expectation>;
 
+function sameSelection(list: McpReadList, b: McpOAuthTicketReceipt["approval"]["boundary"] | Extract<McpBoundary, { mode: "custom" }>) {
+  const grouped = mcpReadGroups(list);
+  if (grouped.length !== b.apps.length) return false;
+  const saved = new Map(b.apps.map(a => [a.app, a]));
+  const same = (actual: string[], ordered: string[]) => actual.length === ordered.length &&
+    actual.slice().sort().every((value, i) => value === ordered[i]);
+  return grouped.every(group => {
+    const app = saved.get(group.app);
+    return !!app && same(app.tools, group.tools) && same(app.scopes, group.scopes);
+  });
+}
+
+const OAuthExpectation = z.strictObject({ readList, readInputs: z.string().min(2).max(MCP_FIXED_INPUT_BYTES) });
+export type McpOAuthTicketExpectation = z.infer<typeof OAuthExpectation>;
+
+/** The independent reference authenticates the original task. The two
+ * private inputs are mandatory because this mode checks every assignment.
+ * Never emit the ticket table, addresses, names or original values. */
+export async function verifyMcpOAuthTicketReceipt(input: McpReceiptFile, expected: McpOAuthTicketExpectation) {
+  let intent: McpOAuthTicketExpectation;
+  try { intent = OAuthExpectation.parse(expected); }
+  catch { return { ok: false, problem: "invalid_expectation" } as const; }
+  const file = await canonicalReceipt(input, McpOAuthTicketReceipt).catch(() => undefined);
+  if (!file) return { ok: false, problem: "invalid_receipt" } as const;
+  try {
+    const list = parseMcpReadList(intent.readList);
+    if (!list || list.principal !== "person") return { ok: false, problem: "invalid_expectation" } as const;
+    const { boundary, tickets } = file.approval;
+    if (!sameSelection(list, boundary)) return { ok: false, problem: "different_selection" } as const;
+    const nonce = tickets.inputs.nonce;
+    const digest = await mcpOAuthReadListDigest(file.organizationId, file.target[1], file.target[2], nonce, list);
+    if (digest !== tickets.readListDigest) return { ok: false, problem: "different_assignment" } as const;
+    const table = await mcpFixedReadInputs(intent.readInputs, list.rows.map(row => row.name), nonce);
+    if (!table) return { ok: false, problem: "invalid_expectation" } as const;
+    if (canonicalJson(table) !== canonicalJson(tickets.inputs)) return { ok: false, problem: "different_inputs" } as const;
+    return {
+      ok: true, format: "admetos.oauth-ticket-check/v1", kind: "task", checked: "audit_and_exact_reads",
+      apps: boundary.apps.length, tools: list.rows.length, oncePerTool: true, hasSelectionDeadline: true,
+    } as const;
+  } catch { return { ok: false, problem: "invalid_expectation" } as const; }
+}
+
 async function matchExpectation(file: z.output<typeof Receipt>, expected: McpReceiptExpectation) {
   const list = parseMcpReadList(expected.readList);
   if (!list || list.principal !== (expected.target === "agent" ? "agent" : "person")) return "invalid_expectation";
@@ -95,15 +144,7 @@ async function matchExpectation(file: z.output<typeof Receipt>, expected: McpRec
   if (b.mode !== "custom" || b.graph) return "different_selection";
   if (expected.target === "key" && (b.readGrantLimit ?? null) !== expected.readGrantLimit) return "different_limit";
   if (expected.target === "key" && b.oncePerTool !== expected.oncePerTool) return "different_allocation";
-  const grouped = mcpReadGroups(list);
-  if (grouped.length !== b.apps.length) return "different_selection";
-  const saved = new Map(b.apps.map(a => [a.app, a]));
-  const same = (actual: string[], ordered: string[]) => actual.length === ordered.length &&
-    actual.slice().sort().every((value, i) => value === ordered[i]);
-  for (const group of grouped) {
-    const savedApp = saved.get(group.app);
-    if (!savedApp || !same(savedApp.tools, group.tools) || !same(savedApp.scopes, group.scopes)) return "different_selection";
-  }
+  if (!sameSelection(list, b)) return "different_selection";
   if (expected.target === "key" && file.target[0] === "key") {
     if (b.fixedReadListDigest === undefined) {
       if (!expected.allowGrouped) return "missing_commitment";

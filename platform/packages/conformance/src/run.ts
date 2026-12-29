@@ -6,7 +6,7 @@ import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 import { canonicalJson, McpAgentRequirement, McpAgentRule, McpReadTicket } from "@admetos/contracts";
 import { verifyMcpMandateHistory, type McpMandateHistory } from "./mcp-mandate-history.js";
-import { compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
+import { verifyMcpOAuthTicketReceipt, compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
 import { scaffoldMcpStore } from "./mcp-store.js";
 import { scaffoldMcp } from "./scaffold.js";
@@ -31,6 +31,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
        admetos-conformance --check-mcp-mandate-history <file> --expect <capture-digest>
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file> [--once-per-tool]|--allow-grouped]]]
+       admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target task --inputs <file>
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target agent --agent-rule <inherit|selected|fixed|once>
        admetos-conformance --check-mcp-agent <agent-receipt> --expect <audit-digest> --workspace <workspace-receipt> --expect-workspace <audit-digest> --rule <general|selected|fixed|once|off> [--read-list <file>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
@@ -54,6 +55,8 @@ Key lists require an exact read commitment unless --allow-grouped permits
 an older or editable key. Use --inputs with the original private JSON
 when verifying a key restricted to exact arguments. For an agent list,
 --agent-rule also checks the individual requirement.
+Use --target task for one-time OAuth reads. Supply the original person
+list and --inputs. A task always checks exact assignments and arguments.
 
 --check-mcp-agent checks two saved levels in the same workspace against
 the exact combined credential rule. An optional list must match the agent's
@@ -211,6 +214,7 @@ async function singleReceipt(args: string[], io: CliIo) {
   const target = args[7];
   const agentRule = target === "agent" && args.length === 10 && args[8] === "--agent-rule"
     ? args[9] === "inherit" ? "inherit" : McpAgentRequirement.safeParse(args[9]).data : undefined;
+  const task = target === "task" && args.length === 10 && args[8] === "--inputs";
   const grouped = args.length === 11 && args[10] === "--allow-grouped";
   const once = args.length === 13 && args[12] === "--once-per-tool";
   const inputs = (args.length === 12 || once) && args[10] === "--inputs";
@@ -221,12 +225,21 @@ async function singleReceipt(args: string[], io: CliIo) {
       (match && (args[4] !== "--read-list" || args[6] !== "--target" ||
         (target === "key"
           ? args[8] !== "--grants" || (once && limit === null) || (limit !== null && (!/^[1-9][0-9]{0,4}$/.test(args[9]!) || limit > MCP_READ_GRANT_MAX))
-          : !agentRule && (args.length !== 8 || (target !== "agent" && target !== "client")))))) {
+          : !task && !agentRule && (args.length !== 8 || (target !== "agent" && target !== "client")))))) {
     io.err(USAGE);
     return 2;
   }
   try {
     const input = { bytes: await localBytes(args[1]!, MCP_RECEIPT_BYTES, true), expected: args[3]! };
+    if (task) {
+      const read = async (i: number, n: number) => new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
+        .decode(await localBytes(args[i]!, n, true));
+      const result = await verifyMcpOAuthTicketReceipt(input, {
+        readList: await read(5, MCP_READ_LIST_BYTES), readInputs: await read(9, MCP_FIXED_INPUT_BYTES),
+      });
+      io.out(JSON.stringify(result, null, 2));
+      return result.ok ? 0 : 1;
+    }
     let selection: McpReceiptExpectation | undefined;
     if (target === "key" || target === "agent" || target === "client") {
       const readList = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
