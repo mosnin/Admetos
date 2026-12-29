@@ -5,11 +5,13 @@ import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
-import { publicAccountAsset, WEB, ISSUER, STORE } from "./session-runtime.mjs";
+import { publicAccountAsset } from "./session-runtime.mjs";
 
-// Use the real registered origins, resolved to this ephemeral TLS socket
-// only in one clean test browser. All other DNS resolution is disabled.
-export async function localBrowser(state, editor) {
+// Map the registered test origins to this ephemeral TLS socket only in
+// one clean browser. The interactive version always uses .test hostnames.
+export async function localBrowser(state, editor, { headed = false } = {}) {
+  if (headed && !state.review) throw Error("Only the isolated local review can open a test browser window");
+  const { WEB, ISSUER, STORE } = state.sites;
   const hosts = [WEB, ISSUER, STORE].map((origin) => new URL(origin).hostname);
   if (editor) hosts.push("notebook.example.test");
   const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
@@ -97,6 +99,8 @@ export async function localBrowser(state, editor) {
   const browser = await chromium
     .launch({
       executablePath: chrome,
+      headless: !headed,
+      ...(state.review ? { handleSIGINT: false, handleSIGTERM: false } : {}),
       args: [
         "--disable-background-networking",
         "--no-proxy-server",
@@ -115,6 +119,7 @@ export async function localBrowser(state, editor) {
   return {
     browser,
     errors,
+    headed,
     async close() {
       try {
         await browser.close();
@@ -126,13 +131,26 @@ export async function localBrowser(state, editor) {
 }
 
 export async function signIn(local, state, person, where = state.people.studio, pass) {
-  const page = await local.browser.newPage({ viewport: { width: 1440, height: 965 }, reducedMotion: "reduce" });
+  const { WEB } = state.sites;
+  const page = await local.browser.newPage({
+    ...(local.headed ? { viewport: null } : { viewport: { width: 1440, height: 965 }, reducedMotion: "reduce" }),
+    ...(state.review ? { serviceWorkers: "block" } : {}),
+  });
+  if (state.review) {
+    const allowed = new Set(Object.values(state.sites));
+    await page.context().route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (allowed.has(url.origin) && url.protocol === "https:") return route.continue();
+      return route.abort("blockedbyclient");
+    });
+    await page.context().routeWebSocket("**/*", (ws) => ws.close());
+  }
   page.setDefaultTimeout(30000);
   page.on("console", (m) => {
     if (m.type() === "error" && /violates.*content security policy/i.test(m.text())) local.errors.push("Web CSP violation");
   });
   page.on("pageerror", (e) => local.errors.push(e.name));
-  if (process.env.FILES_TEST_DEBUG) {
+  if (!state.review && process.env.FILES_TEST_DEBUG) {
     page.on("response", (r) => {
       const url = new URL(r.url());
       if (r.request().isNavigationRequest() || r.status() >= 400)
@@ -160,6 +178,18 @@ export async function signIn(local, state, person, where = state.people.studio, 
     await page.locator(`form:has(input[name=organizationId][value="${where.id}"]) button`).click();
   await page.waitForURL(WEB + "/files");
   await page.getByRole("button", { name: "New", exact: true }).waitFor();
+  if (state.review) {
+    // After bootstrap, interactive reviewers never have to enter credentials.
+    await page
+      .context()
+      .route(state.sites.ISSUER + "/{login,signup,register,sign-in,sign-up}**", (route) =>
+        route.fulfill({
+          status: 401,
+          contentType: "text/plain; charset=utf-8",
+          body: "This local session ended. Close the test windows and restart files:local.",
+        }),
+      );
+  }
   return page;
 }
 

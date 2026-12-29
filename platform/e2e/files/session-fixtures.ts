@@ -25,7 +25,7 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
     if (this.env.TEST_ONLY !== "local-files-browser") throw Error("Local fixture only");
     return localAuth(this.env);
   }
-  async createPeople(withEditor = false) {
+  async createPeople(withEditor = false, review = false) {
     if (this.env.TEST_ONLY !== "local-files-browser" || (await this.env.DB.prepare('SELECT id FROM "user" LIMIT 1').first()))
       throw Error("Expected an empty local test database");
     const { auth, env } = this.#auth();
@@ -47,12 +47,31 @@ export default class Fixtures extends WorkerEntrypoint<TestEnv> {
     };
     const operator = await person("Operator");
     env.OPERATOR_USER_IDS = operator.user.id;
-    const { clientId, clientSecret } = await registerAppFromManifest(auth, web, { headers: operator.headers });
+    // The interactive sample has its own registered callbacks. No real web
+    // origin can ever receive these local sessions, even on logout.
+    if (review !== (this.env.ISSUER === "https://accounts.admetos.test")) throw Error("Unexpected test issuer");
+    const local = "https://app.admetos.test";
+    const manifest = review
+      ? {
+          ...web,
+          homepage: local,
+          auth: {
+            ...web.auth,
+            redirectUris: [local + "/auth/callback"],
+            postLogoutRedirectUris: [local],
+            backchannelLogoutUri: local + "/auth/backchannel-logout",
+          },
+        }
+      : web;
+    const { clientId, clientSecret } = await registerAppFromManifest(auth, manifest, { headers: operator.headers });
     const app = await registerAppFromManifest(auth, product, { headers: operator.headers });
     const tool = withEditor ? await registerAppFromManifest(auth, editor, { headers: operator.headers }) : undefined;
     const owner = await person("Amelia"),
       member = await person("Casey");
-    const studio = await auth.api.createOrganization({ headers: owner.headers, body: { name: "Field Studio", slug: "field-studio" } });
+    const studio = await auth.api.createOrganization({
+      headers: owner.headers,
+      body: { name: review ? "Field Studio · Local test" : "Field Studio", slug: "field-studio" },
+    });
     const archive = await auth.api.createOrganization({ headers: owner.headers, body: { name: "Print Archive", slug: "print-archive" } });
     if (!studio || !archive || !clientSecret || !app.clientSecret) throw Error("Could not set up the local account");
     await auth.api.addMember({ body: { organizationId: studio.id, userId: member.user.id, role: "member" } });

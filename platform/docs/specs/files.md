@@ -4,6 +4,8 @@
 
 See also the [service contract](drive.md), [design decisions](../adr/0053-admetos-drive.md), [Cloudflare setup](../runbooks/files.md) and [acceptance tests](../testing/files.md).
 
+[Try the sample workspace](../testing/files-session.md#try-files-inside-admetos) with disposable accounts, local D1 and R2 and no cloud credentials.
+
 ## Using Files
 
 **Home** shows recent folders, files to continue working on and the current library. Each suggestion explains when you last opened the file or when it changed. Choose the location beneath a file to return to its folder. List and Grid share the same setting as the library. On a phone, swipe the cards sideways to see more. To browse without fetching thumbnails or originals, open **View options** and clear **Show content previews**.

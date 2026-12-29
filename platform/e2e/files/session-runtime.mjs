@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { readdir, readFile, mkdtemp, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { join, extname } from "node:path";
-import { Miniflare, Response } from "miniflare";
+import { Log, LogLevel, Miniflare, Response } from "miniflare";
 import { unstable_splitSqlQuery } from "wrangler";
 import { build } from "esbuild";
 
@@ -12,15 +12,24 @@ const platform = fileURLToPath(new URL("../../", import.meta.url));
 export const ISSUER = "https://accounts.admetos.org",
   WEB = "https://app.admetos.org",
   STORE = "https://drive.admetos.org";
+const registered = Object.freeze({ WEB, ISSUER, STORE });
+// Only a dedicated, ephemeral browser is allowed to reach the interactive
+// fixture. It must never show a product or account on a real .org hostname.
+const reviewSites = Object.freeze({
+  WEB: "https://app.admetos.test",
+  ISSUER: "https://accounts.admetos.test",
+  STORE: "https://drive.admetos.test",
+});
 const key = () => randomBytes(32).toString("base64");
 const worker = (worker, exportName) => ({ type: "worker", worker, exportName });
 const local = (handler) => ({ type: "fetcher", handler });
 const unavailable = local(async () => new Response(null, { status: 503 }));
 const d1 = (id) => ({ type: "d1", id });
-const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-async function bundle(entry) {
+async function bundle(entry, quiet) {
   const out = await build({
     absWorkingDir: platform,
+    // Keep interactive file paths and account events out of terminal logs.
+    drop: quiet ? ["console"] : [],
     entryPoints: [entry],
     bundle: true,
     platform: "node",
@@ -84,7 +93,7 @@ async function asset(req, directory = root, headers = {}) {
   const contents = type && (await readFile(join(directory, path)).catch(() => null));
   return contents ? new Response(contents, { headers: { ...headers, "content-type": type } }) : new Response(null, { status: 404 });
 }
-export async function script(name, entry, bindings = {}, outboundService = unavailable, objects = {}, vars = {}) {
+export async function script(name, entry, bindings = {}, outboundService = unavailable, objects = {}, vars = {}, quiet = false) {
   const env = { ...bindings },
     exports = {};
   for (const [k, value] of Object.entries(vars)) env[k] = { type: "text", value };
@@ -97,16 +106,23 @@ export async function script(name, entry, bindings = {}, outboundService = unava
       name,
       compatibilityDate: "2026-12-01",
       compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
-      manifest: await bundle(entry),
+      manifest: await bundle(entry, quiet),
       env,
       exports,
     },
     dev: { rootPath: platform, outboundService, unsafeRegisterWorker: false },
   };
 }
-export async function start({ withEditor = false } = {}) {
+export async function start({ withEditor = false, review = false } = {}) {
+  if (withEditor && review) throw Error("The interactive workspace does not install external products");
+  const sites = review ? reviewSites : registered;
+  const { WEB, ISSUER, STORE } = sites;
   await readFile(join(root, "index.html"));
   const assetHeaders = await readAssetHeaders();
+  if (review) {
+    const name = "Content-Security-Policy";
+    assetHeaders[name] = assetHeaders[name].replaceAll(registered.ISSUER, ISSUER);
+  }
   // Keep the test on the exact entry modules used by Wrangler.
   for (const [app, path] of [
     ["web", "worker/entry.ts"],
@@ -142,26 +158,33 @@ export async function start({ withEditor = false } = {}) {
   });
   const scan = local(async (req) => {
     if (req.url !== "https://files-scanner.internal/scan" || req.method !== "POST") return new Response(null, { status: 404 });
-    const body = new Uint8Array(await req.arrayBuffer());
-    if (body.length !== Number(req.headers.get("x-files-length"))) return new Response(null, { status: 400 });
-    const hash = digest(body);
+    const digest = createHash("sha256");
+    let bytes = 0;
+    for await (const chunk of req.body ?? []) {
+      bytes += chunk.length;
+      digest.update(chunk);
+    }
+    if (bytes !== Number(req.headers.get("x-files-length"))) return new Response(null, { status: 400 });
+    const hash = digest.digest("hex");
     inspections.push(hash);
     const fault = faults.get(hash);
     if (fault === "offline") return new Response(null, { status: 503 });
-    if (fault === "partial") return Response.json({ verdict: "clean", bytes: body.byteLength - 1 });
-    if (fault === "reject") return Response.json({ verdict: "blocked", bytes: body.byteLength });
-    return Response.json({ verdict: "clean", bytes: body.byteLength });
+    if (fault === "partial") return Response.json({ verdict: "clean", bytes: bytes - 1 });
+    if (fault === "reject") return Response.json({ verdict: "blocked", bytes });
+    return Response.json({ verdict: "clean", bytes });
   });
+  const localScript = (name, entry, bindings, outboundService, objects, vars) =>
+    script(name, entry, bindings, outboundService, objects, vars, review);
   const workers = await Promise.all([
-    script(
+    localScript(
       "relay",
       "e2e/files/session-relay.ts",
       { WEB: worker("web"), ACCOUNTS: worker("accounts"), DRIVE: worker("drive") },
       unavailable,
       {},
-      { RELAY_KEY: relayKey },
+      { RELAY_KEY: relayKey, FILES_LOCAL_REVIEW: review ? "1" : "0" },
     ),
-    script(
+    localScript(
       "web",
       "apps/web/worker/entry.ts",
       {
@@ -174,7 +197,7 @@ export async function start({ withEditor = false } = {}) {
       { VAULT: "SessionVault" },
       { ISSUER, APP_ORIGIN: WEB, SESSION_KEY: key() },
     ),
-    script(
+    localScript(
       "accounts",
       "apps/accounts/src/index.ts",
       { DB: d1("accounts-store"), DRIVE: worker("drive", "DriveStore") },
@@ -182,7 +205,7 @@ export async function start({ withEditor = false } = {}) {
       {},
       { ...authVars, POSTMARK_TOKEN: deliveryKey, MAIL_FROM: "login@example.test" },
     ),
-    script(
+    localScript(
       "drive",
       "apps/drive/src/index.ts",
       {
@@ -193,9 +216,9 @@ export async function start({ withEditor = false } = {}) {
       },
       worker("accounts"),
       { RATE_LIMITER: "RateLimitCounter", LIVE_TEXT: "FilesTextRoom" },
-      { ISSUER, PUBLIC_URL: STORE, DRIVE_URL_SECRET: key(), FILES_REQUIRE_SCANNER: "1" },
+      { ISSUER, PUBLIC_URL: STORE, DRIVE_URL_SECRET: key(), FILES_REQUIRE_SCANNER: "1", ...(review ? { FILES_SCAN_LIMIT_MIB: "64" } : {}) },
     ),
-    script(
+    localScript(
       "collab",
       "apps/collab/src/index.ts",
       { COLLAB_DB: d1("files-rooms"), DRIVE: worker("drive", "DriveStore") },
@@ -203,7 +226,7 @@ export async function start({ withEditor = false } = {}) {
       { COLLAB_ROOM: "CollabRoom" },
       { ISSUER },
     ),
-    script(
+    localScript(
       "fixtures",
       "e2e/files/session-fixtures.ts",
       { DB: d1("accounts-store"), ACCOUNTS: worker("accounts"), DRIVE: worker("drive") },
@@ -221,6 +244,7 @@ export async function start({ withEditor = false } = {}) {
     telemetry: { enabled: false },
     enableDevRegistry: false,
     logRequests: false,
+    ...(review ? { log: new Log(LogLevel.NONE) } : {}),
     workers,
   };
   let runtime;
@@ -236,7 +260,7 @@ export async function start({ withEditor = false } = {}) {
     await runtime.ready;
     await migrations(runtime, "accounts", "apps/accounts");
     const fixtures = await runtime.getWorker("fixtures");
-    const { clientId, clientSecret, ...people } = await fixtures.createPeople(withEditor);
+    const { clientId, clientSecret, ...people } = await fixtures.createPeople(withEditor, review);
     front.config.env.CLIENT_ID = { type: "text", value: clientId };
     front.config.env.CLIENT_SECRET = { type: "text", value: clientSecret };
     await runtime.setOptions(opts);
@@ -246,6 +270,8 @@ export async function start({ withEditor = false } = {}) {
     await migrations(runtime, "collab", "packages/collab", "COLLAB_DB");
     return {
       runtime,
+      sites,
+      review,
       relayKey,
       db,
       store,

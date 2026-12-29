@@ -147,6 +147,7 @@ try {
     console.log("Browser schema boundary passed for", chunks.length, "chunks.");
     await run(process.execPath, "e2e/files/signed-session.mjs");
     await run(process.execPath, "e2e/files/session-editor.mjs");
+    await run(process.execPath, "e2e/files/local-review.mjs", "--built", "--check");
     await run("pnpm", "--filter", "@admetos/accounts", "exec", "vitest", "run", "test/files-authority.test.ts", "--testTimeout=30000");
     await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "test/files-settlement.test.ts", "--testTimeout=30000");
   }

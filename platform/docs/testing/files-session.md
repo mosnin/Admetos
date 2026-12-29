@@ -2,6 +2,30 @@
 
 Run from `platform/` after installing the workspace with its frozen lockfile. Use Node 24, an installed Chromium and OpenSSL with `req -addext`. The full `pnpm --filter @admetos/e2e files` suite performs these steps as well.
 
+## Try Files inside Admetos
+
+Use a machine with a desktop display. This builds the required packages and opens two disposable signed-in windows. Allow time for the local Workers to start and initialize their stores.
+
+~~~sh
+pnpm install --frozen-lockfile
+# Only when Chromium is missing
+pnpm --filter @admetos/e2e exec playwright-core install chromium
+pnpm --filter @admetos/e2e files:local --pair
+~~~
+
+Wait for the terminal to say the windows are ready. The hostnames end in `.test`. Never enter a real email address, password or other credentials. The command completes sign-in using disposable local identities. Only use public samples. Email delivery and malware inspection are simulated. The exercise caps individual uploads at 64 MiB.
+
+1. Amelia opens **Only me** in **Field Studio · Local test**. Edit the workshop brief, review the materials workbook, run the slides or open the photo and video. Open **Workshop** for the CSV and audio file. The signed-in Files API uploads these samples to the local store.
+2. Casey starts in **Workspace** in a separate browser context. Open **Field Studio** to see the shared crew note. Casey has no access to Amelia's private files yet.
+3. In Amelia's window, open **Actions for Field notes.md → Share**. Add `casey@example.test` with **Can comment**, then open **Shared with me** in Casey's window. Remove the grant in Amelia's window and refresh in Casey's window to check that the file is inaccessible.
+4. Create a folder or drop a few public samples onto **Only me**. Open Storage to see actual usage. Visit **Chat → Ask Files** to try choosing a saved file within Admetos.
+
+Omit `--pair` for one account. Use `--empty` for a blank workspace, `--built` to reuse current Web, SDK and contracts builds, or `--check` to run the two-account exercise headlessly and exit. Close every test window or press Ctrl+C in the terminal to stop. Local test stores and browser profiles are temporary. Any file saved separately on your device remains there.
+
+Chromium uses an ephemeral loopback certificate, a private profile and the hosts `app.admetos.test`, `accounts.admetos.test` and `drive.admetos.test`. Navigation outside these hosts is blocked. There are no changes to your hosts file, system certificates, personal browser, Cloudflare account or production registrations. Remote services and live billing are unavailable in this exercise. The local test is separate from [live storage verification](files-proof.md).
+
+## Automated sign-in and product checks
+
 ~~~sh
 pnpm --filter @admetos/contracts build
 pnpm --filter @admetos/sdk build

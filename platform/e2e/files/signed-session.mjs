@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { fileRoomId, fileAnchor } from "../../packages/collab/src/files.ts";
+import { api, data } from "./session-api.mjs";
 import { localBrowser, signIn } from "./session-browser.mjs";
 import { proofChecks } from "./proof-checks.mjs";
 import { proveStorage } from "./storage-proof.mjs";
@@ -14,36 +15,6 @@ const capture = async (page, name) => {
     await page.screenshot({ path: process.env.FILES_CAPTURE_DIR + "/signed-" + name + ".png", animations: "disabled" });
 };
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
-async function api(page, path, opts = {}) {
-  return page.evaluate(
-    async ({ path, body, ctx, raw, range, binary }) => {
-      const headers = new Headers();
-      if (ctx) headers.set("x-files-context", ctx);
-      if (body !== undefined) headers.set("content-type", binary ? "application/octet-stream" : "application/json");
-      if (range) headers.set("range", range);
-      const r = await fetch("/api/" + path, {
-        headers,
-        credentials: "same-origin",
-        redirect: "manual",
-        ...(body !== undefined ? { method: "POST", body: binary ? new TextEncoder().encode(body) : JSON.stringify(body) } : {}),
-      });
-      const result = {
-        status: r.status,
-        context: r.headers.get("x-files-context"),
-        cache: r.headers.get("cache-control"),
-        range: r.headers.get("content-range"),
-      };
-      if (!r.ok) return result;
-      return { ...result, body: raw ? await r.text() : await r.json() };
-    },
-    { path, ...opts },
-  );
-}
-async function data(page, path, opts) {
-  const result = await api(page, path, opts);
-  assert(result.status >= 200 && result.status < 300, "Unexpected HTTP " + result.status + " for " + path.split("/").slice(0, 2).join("/"));
-  return result.body;
-}
 async function upload(page, name, content) {
   const done = page.waitForResponse(
     (r) => r.url().startsWith(WEB + "/api/drive/uploads/") && r.url().endsWith("/complete") && r.request().method() === "POST",

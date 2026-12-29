@@ -6,17 +6,19 @@ interface Services {
   ACCOUNTS: Fetcher;
   DRIVE: Fetcher;
   RELAY_KEY: string;
+  FILES_LOCAL_REVIEW: string;
 }
 export default {
   async fetch(req: Request, env: Services) {
     if (req.headers.get("x-local-socket") !== env.RELAY_KEY) return new Response(null, { status: 404 });
     const origin = new URL(req.url).origin;
+    const suffix = env.FILES_LOCAL_REVIEW === "1" ? "admetos.test" : "admetos.org";
     const site =
-      origin === "https://app.admetos.org"
+      origin === "https://app." + suffix
         ? env.WEB
-        : origin === "https://accounts.admetos.org"
+        : origin === "https://accounts." + suffix
           ? env.ACCOUNTS
-          : origin === "https://drive.admetos.org"
+          : origin === "https://drive." + suffix
             ? env.DRIVE
             : null;
     if (!site) return new Response(null, { status: 404 });
