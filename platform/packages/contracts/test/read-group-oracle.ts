@@ -48,7 +48,7 @@ function stateIndex() {
   };
 }
 
-export function groupOracle() {
+export function groupOracle(fixedRequests = false) {
   const memo = stateIndex();
   if (memo.states !== 4_636_059) throw Error("Unexpected number of assignment states");
   const empty = [0];
@@ -77,6 +77,7 @@ export function groupOracle() {
         const candidate = change + tail;
         let accepted = true;
         for (let i = best.length - 1; i >= 0; i--) {
+          if (fixedRequests && Math.floor(best[i]! / 10_000) !== Math.floor(candidate / 10_000)) continue;
           if (covers(best[i]!, candidate)) { accepted = false; break; }
           if (covers(candidate, best[i]!)) best.splice(i, 1);
         }

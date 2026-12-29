@@ -163,14 +163,27 @@
           </details>
           <details id="read-delivery" hidden>
             <summary>Compare grouped reads</summary>
-            <p>Compare small, independent reads that can run in any order and share the same input sources. Each read still needs approval and a fresh access check.</p>
-            <div class="read-controls">
-              <label>Mixed-app requests in this estimate<select class="rounded-control" id="read-group-cap"></select></label>
+            <p>Compare small reads that share the same sources and can run in any order. A wave starts its requests together and waits for every reply. Each read still needs approval and a fresh access check.</p>
+            <div class="read-controls wave-controls">
+              <label>Mixing apps<select class="rounded-control" id="read-group-cap"></select></label>
+              <label>Requests per wave<select class="rounded-control" id="read-wave-parallel">
+                <option value="1">1 at a time</option>
+                <option value="2">Up to 2</option>
+                <option value="3">Up to 3</option>
+              </select></label>
+              <label>Reads per wave<select class="rounded-control" id="read-wave-reads"></select></label>
               <label id="read-group-picker">Plan<select class="rounded-control" id="read-group-plan"></select></label>
             </div>
             <p id="read-group-summary" role="status"></p>
-            <ol id="read-group-members" aria-label="Reads per request" tabindex="0"></ol>
-            <p class="meta">Each app in a request needs a fresh listing. These estimates assume full access and exclude initial review. Your choice stays on this page. It changes no permissions, sends no requests and sets no gateway limit.</p>
+            <div id="wave-comparison" hidden>
+              <div class="wave-totals">
+                <div><span>Waves</span><strong id="wave-count"></strong></div>
+                <div><span>Peak requests</span><strong id="wave-requests"></strong></div>
+                <div><span>Peak reads</span><strong id="wave-peak"></strong></div>
+              </div>
+              <ol id="read-group-members" aria-label="Requests in dispatch order" tabindex="0"></ol>
+            </div>
+            <p class="meta">Each app in a request needs a fresh listing. Estimates assume full access and exclude initial review. Fewer waves can cost more requests and may take longer. This page stays offline. Your estimates change no permissions or gateway limits.</p>
           </details>
         </div>
         <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>

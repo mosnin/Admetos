@@ -2,6 +2,8 @@
 
 Branch decision, 28 December 2026. Combines [review selection](0164-mcp-read-selection.md), [group costs](0165-mcp-group-plans.md), [scheduling](0176-mcp-waves.md) and the existing [group wire contract](0162-mcp-read-group.md). The [SDK](../../packages/sdk/src/mcp-read-plan.ts) adds no server tool or authority. See [usage](../../packages/sdk/README.md#review-and-run-a-read-plan) and [execution checks](../testing/mcp-evidence.md#read-plan-execution).
 
+The subsequent [combined planner](0178-mcp-joint.md) adds a hard wave limit and an optional preference for fewer waves, keeping the same serial default.
+
 ## Decisions
 
 | ID | Decision | Reason and cost |

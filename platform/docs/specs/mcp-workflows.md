@@ -86,6 +86,14 @@ In this example two waves take one triple and one pair each. Indexes refer to th
 
 [The proof](../adr/0176-mcp-waves.md#proof) covers the number of waves and the two peak counts for this partition. It assumes each independent read can safely start without prior results. Latency can still increase on a slow product or at quota saturation.
 
+## Compare schedules
+
+In the offline toolkit, open **Product tools → Compare grouped reads** after choosing two or more eligible reads. Keep apps separate unless combining them is appropriate for the task and permitted by the user. Choose the maximum number of requests per wave and, optionally, a smaller limit on total reads in flight. See how many waves the host would need and which requests could start together. The plan picker appears only when more than one efficient choice fits.
+
+Each change of selection restores separate apps and a serial schedule. Comparing other concurrency limits preserves any explicit read cap. No preference is saved to the read list. This page does not obtain current schemas, authorize access, build a signed credential or run the plan.
+
+Use [the SDK examples](../../packages/sdk/README.md#compare-schedules) to calculate exact options under additional upper bounds. The counts assume every eligible request can start. Product latency, rate limits, consent changes and incomplete responses can change the actual result. Fewer waves may require additional signed requests. Check [the decision record](../adr/0178-mcp-joint.md) for examples where the preferred choice depends on all four counts.
+
 ## Review and run
 
 Use the [private SDK preview](../../packages/sdk/README.md#review-and-run-a-read-plan) when the host can show every argument and the user wants all reads completed for the same purpose. The server runs its existing guarded group protocol. Only the trusted host can manage the preview. Keep it away from model context, logs and shared caches.

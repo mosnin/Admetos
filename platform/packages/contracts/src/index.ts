@@ -18,6 +18,7 @@ export * from "./mcp-read-plan.js";
 export * from "./mcp-resolution.js";
 export * from "./mcp-read-group-plan.js";
 export * from "./mcp-read-schedule.js";
+export * from "./mcp-read-run.js";
 export * from "./mcp-workflow.js";
 export * from "./mcp-definitions.js";
 export * from "./mcp-adoption.js";

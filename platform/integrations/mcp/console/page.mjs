@@ -269,6 +269,7 @@ const areas = new Map([
   ["0175", "Single-use reads"],
   ["0176", "Read scheduling"],
   ["0177", "Read plan execution"],
+  ["0178", "Read scheduling costs"],
 ]);
 options("area", areas);
 function decisions() {

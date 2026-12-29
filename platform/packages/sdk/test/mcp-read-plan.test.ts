@@ -155,6 +155,21 @@ it("enforces same-app by default, ceilings, exact membership, supported inputs a
   expect({ sends, invoked }).toEqual({ sends: [], invoked: 0 });
 });
 
+it("requires an explicit choice or cap before trading more requests for fewer waves", async () => {
+  const { api, report, reads, sends } = await fixture(12);
+  const limits = { maxParallelGroups: 2, maxInFlightReads: 4 };
+  const base = { report, reads, limits };
+  const plan = api.reviewReadPlan({ ...base, priority: "waves" });
+  expect(plan).toMatchObject({ requests: 6, productListings: 6, waveCount: 3, peakGroups: 2, peakReads: 4 });
+  expect(api.reviewReadPlan(base)).toMatchObject({ requests: 4, productListings: 4, waveCount: 4, peakGroups: 1, peakReads: 3 });
+  expect(api.reviewReadPlan({ ...base, limits: { ...limits, maxWaves: 3 } })).toEqual(plan);
+  expect(api.reviewReadPlan({ ...base, requests: 6 })).toEqual(plan);
+  expect(() => api.reviewReadPlan({ ...base, limits: { ...limits, maxWaves: 3, maxRequests: 5 } })).toThrow(TypeError);
+  expect(() => api.reviewReadPlan({ ...base, priority: "unknown" as never })).toThrow(TypeError);
+  expect(sends).toHaveLength(0);
+  expect(await api.runReadPlan({ ...auth(), plan })).toMatchObject({ status: "complete", successes: 12, requestsStarted: 6, wavesStarted: 3 });
+});
+
 it("settles every started sibling, preserves partial receipts and stops at the barrier", async () => {
   for (const behavior of ["throw", "partial", "refuse"] as const) {
     const { api, report, reads, sends } = await fixture(18, 1, async i => i === 2 ? behavior : "ok");

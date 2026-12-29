@@ -268,6 +268,13 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 :is(#comparison-plan,#read-checks,#read-delivery) summary {padding:.875rem 0; font-size:.9375rem; font-weight:550}
 #read-delivery .read-controls label {min-width:0}
 #read-delivery .read-controls select {width:100%; max-width:100%}
+#read-builder #read-delivery .wave-controls {grid-template-columns:minmax(0,1.25fr) repeat(2,minmax(0,1fr)); gap:.75rem}
+#read-group-picker {grid-column:1/-1}
+#wave-comparison .wave-totals {display:grid; grid-template-columns:repeat(3,1fr); background:var(--canvas);
+  gap:.5rem; border-radius:.75rem; padding:1rem; margin:0 0 1rem}
+.wave-totals span {font-size:.8125rem; color:var(--second)}
+.wave-totals strong {display:block; margin-top:.25rem; font-size:1.375rem; font-weight:550; font-variant-numeric:tabular-nums}
+#read-group-members .wave-label {color:var(--accent); font-weight:600; margin-right:.75rem; font-size:.8125rem}
 #read-delivery[open] {padding-bottom:1rem}
 #read-delivery #read-group-summary {font-weight:550; margin:1rem 0}
 #read-group-members {max-height:18rem; overflow:auto; overscroll-behavior:contain; padding-left:2rem; margin:0 0 1rem}
@@ -309,6 +316,11 @@ th:first-child,td:first-child {text-align:left; padding-left:0}
 :is(#read-builder,.receipt-panel) .actions {margin:1rem 0}
 @media (max-width:36rem) {
   #read-builder .read-controls,.receipt-panel .pair {grid-template-columns:minmax(0,1fr)}
+  #read-builder #read-delivery .wave-controls {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #read-delivery .wave-controls label:first-child {grid-column:1/-1}
+  #wave-comparison .wave-totals {padding:.75rem}
+  #wave-comparison .wave-totals span {font-size:.75rem}
+  #read-group-picker select {font-size:.8125rem}
   #read-builder textarea {font-size:1rem}
   .receipt-panel textarea {min-height:6rem}
   :is(#read-builder,.receipt-panel) .secondary {width:100%}

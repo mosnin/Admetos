@@ -1,7 +1,7 @@
 import {
-  MCP_READ_GROUP_ARGUMENT_BYTES, MCP_READ_LIST_LIMIT, planMcpReadGroups, scheduleMcpReadGroups,
-  type McpReadGroup, type McpReadGroupCost, type McpReadGroupLimits, type McpReadGroupOutcome,
-  type McpReadSchedule, type McpReadWaveLimits, type McpSearchDetails, type TaintLabel,
+  MCP_READ_GROUP_ARGUMENT_BYTES, MCP_READ_LIST_LIMIT, planMcpReadRuns,
+  type McpReadGroup, type McpReadRunCost, type McpReadRunLimits, type McpReadGroupOutcome,
+  type McpReadSchedule, type McpSearchDetails, type TaintLabel,
 } from "@admetos/contracts";
 import { snapshotReadGroup, type GatewayReadGroup } from "./mcp-read-group.js";
 import { freezeReadResult, selectPreparedReads, type GatewayReadListReport } from "./mcp-read-list.js";
@@ -13,14 +13,16 @@ export interface GatewayReadReview {
   /** Independent, freely reorderable reads of one provenance and purpose. */
   reads: readonly GatewayRead[];
   /** Default no mixed groups and one group at a time. */
-  limits?: McpReadGroupLimits & McpReadWaveLimits & { maxReads?: number };
-  /** Choose a specific cost point. Default fewest requests. */
+  limits?: McpReadRunLimits;
+  /** Default fewest requests. Choosing waves can increase request and listing counts. */
+  priority?: "requests" | "waves";
+  /** Restrict choices to this exact request count. */
   requests?: number;
   untrustedInput?: TaintLabel;
 }
 
 /** Private local preview. References are zero-based. No grant or token. */
-export interface GatewayReadPlan extends McpReadGroupCost, McpReadSchedule {
+export interface GatewayReadPlan extends McpReadRunCost, McpReadSchedule {
   version: 1;
   /** Original input order. */
   reads: {
@@ -122,31 +124,26 @@ function json<T>(value: T): T {
 }
 
 function arrange(input: GatewayReadReview) {
-  const { report, reads, requests, limits = {}, untrustedInput } = input;
-  if (!Array.isArray(reads) || reads.length < 2 || reads.length > MCP_READ_LIST_LIMIT) throw invalid();
-  const { maxReads = MCP_READ_LIST_LIMIT, maxParallelGroups = 1, maxInFlightReads,
-    maxMixedGroups = 0, ...costs } = fields(limits, [
-    "maxReads", "maxParallelGroups", "maxInFlightReads", "maxMixedGroups", "maxRequests", "maxProductListings",
-  ]);
+  const { report, reads, requests, limits = {}, priority = "requests", untrustedInput } = input;
+  if (!Array.isArray(reads) || reads.length < 2 || reads.length > MCP_READ_LIST_LIMIT ||
+      (priority !== "requests" && priority !== "waves")) throw invalid();
   const count = dense(reads);
-  if (!Number.isSafeInteger(maxReads) || maxReads < count) throw invalid();
   const items = Array.from({ length: count }, (_, i) => {
     const { name, arguments: args = {} } = fields(own(reads, i) as GatewayRead, ["name", "arguments"]);
     if (typeof name !== "string") throw invalid();
     return { name, arguments: json(args) };
   });
   const label = untrustedInput === undefined ? {} : { untrustedInput: json(untrustedInput) };
-  const plans = planMcpReadGroups(items.map(r => r.name), { ...costs, maxMixedGroups });
-  const choice = requests === undefined ? plans[0] : plans.find(p => p.requests === requests);
+  const plans = planMcpReadRuns(items.map(r => r.name), limits)
+    .filter(p => requests === undefined || p.requests === requests);
+  if (priority === "waves") plans.sort((a, b) => a.waveCount - b.waveCount);
+  const choice = plans[0];
   if (!choice) throw invalid();
-  const { groups, ...cost } = choice;
-  const schedule = scheduleMcpReadGroups(groups.map(g => g.names.length),
-    { maxParallelGroups, ...(maxInFlightReads === undefined ? {} : { maxInFlightReads }) });
-  if (!schedule) throw invalid();
+  const { groups, ...schedule } = choice;
   const index = new Map(items.map((r, i) => [r.name, i]));
   const waves: number[] = [];
   schedule.waves.forEach((wave, i) => wave.groups.forEach(g => { waves[g] = i; }));
-  const preview: GatewayReadPlan = { version: 1, ...cost, ...schedule, reads: [], groups: [] };
+  const preview: GatewayReadPlan = { version: 1, ...schedule, reads: [], groups: [] };
   const signal = new AbortController().signal;
   const dispatch = groups.map(({ names }, group) => {
     const positions = names.map(name => index.get(name)!);
@@ -225,7 +222,7 @@ export function createReadPlanScope() {
     return report;
   }
   function reviewReadPlan(input: GatewayReadReview) {
-    const request = fields(input, ["report", "reads", "limits", "requests", "untrustedInput"]);
+    const request = fields(input, ["report", "reads", "limits", "priority", "requests", "untrustedInput"]);
     if (!reviews.has(request.report)) throw invalid();
     const { preview, dispatch } = arrange(request);
     pending.set(preview, dispatch);

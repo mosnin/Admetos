@@ -1,5 +1,5 @@
 import {
-  formatMcpReadList, mcpReadGroups, planMcpReadChecks, planMcpReadGroups,
+  formatMcpReadList, mcpReadGroups, planMcpReadChecks, planMcpReadRuns,
   MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT,
   MCP_FIXED_INPUT_TOOLS, parseMcpReadInputs,
 } from "../../../packages/contracts/src/index.ts";
@@ -141,16 +141,23 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
 
   const delivery = byId("read-delivery");
   const cap = byId("read-group-cap");
+  const parallel = byId("read-wave-parallel");
+  const inFlight = byId("read-wave-reads");
   const choice = byId("read-group-plan");
   const members = byId("read-group-members");
-  let plans = [], feasible = [];
+  let plans = [], feasible = [], deliveryNames = [];
   function showDelivery() {
     const plan = feasible[choice.selectedIndex];
-    members.hidden = !plan;
+    byId("wave-comparison").hidden = !plan;
     members.replaceChildren();
     members.scrollTop = 0;
+    fill("wave-count", String(plan?.waveCount ?? ""));
+    fill("wave-requests", String(plan?.peakGroups ?? ""));
+    fill("wave-peak", String(plan?.peakReads ?? ""));
     if (!plan) {
-      fill("read-group-summary", plans.length ? "No plan fits this limit. An app with just one read cannot form its own pair or triple." : "");
+      fill("read-group-summary", deliveryNames.length < 2 ? "" : !plans.length
+        ? "No plan fits. A two-read limit needs an even number of reads."
+        : "No plan fits this mixing limit. Check whether each app can form its own pairs or triples.");
       return;
     }
     const reads = plan.groups.reduce((total, group) => total + group.names.length, 0);
@@ -159,30 +166,58 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
         ? " and " + count(reads - plan.productListings, "fewer app listing") : " and the same number of app listings") +
         " than " + reads + " separate reads."
       : count(plan.requests, "request") + " · " + count(plan.productListings, "app listing") + " · " + plan.mixedGroups + " mixed");
-    for (const group of plan.groups) {
-      const apps = [...new Set(group.names.map(name => labels.get(name)))];
-      const item = element("li", apps.join(" + "));
-      item.append(...group.names.map(name => toolName("code", name)));
-      members.append(item);
+    for (const [i, wave] of plan.waves.entries()) {
+      for (const position of wave.groups) {
+        const group = plan.groups[position];
+        const apps = [...new Set(group.names.map(name => labels.get(name)))];
+        const item = element("li", apps.join(" + "));
+        const label = element("span", "Wave " + (i + 1));
+        label.className = "wave-label";
+        item.prepend(label);
+        item.append(...group.names.map(name => toolName("code", name)));
+        members.append(item);
+      }
     }
   }
   function constrainDelivery() {
     feasible = plans.filter(p => p.mixedGroups <= Number(cap.value));
     choice.replaceChildren(...feasible.map((p, i) => new Option(
-      count(p.requests, "request") + " · " + count(p.productListings, "listing") + " · " + p.mixedGroups + " mixed", String(i))));
+      count(p.requests, "request") + " · " + count(p.waveCount, "wave") + " · " +
+        count(p.productListings, "listing") + " · " + p.mixedGroups + " mixed", String(i))));
     byId("read-group-picker").hidden = feasible.length < 2;
     showDelivery();
+  }
+  function scheduleDelivery() {
+    const maxParallelGroups = Number(parallel.value);
+    const selectedCap = Number(cap.value);
+    const selectedReads = inFlight.value;
+    const bound = 3 * maxParallelGroups;
+    // Keep a previously chosen hard read cap even if it exceeds the
+    // new physical maximum. Restoring parallelism never loses the cap.
+    const end = Math.max(bound, Number(selectedReads));
+    inFlight.replaceChildren(new Option("Auto · " + bound, ""),
+      ...Array.from({ length: end - 1 }, (_, i) => new Option("Up to " + (i + 2), String(i + 2))));
+    inFlight.value = selectedReads;
+    plans = deliveryNames.length < 2 ? [] : planMcpReadRuns(deliveryNames, {
+      maxMixedGroups: 32, maxParallelGroups, ...(selectedReads ? { maxInFlightReads: Number(selectedReads) } : {}),
+    });
+    const counts = [...new Set([...plans.map(p => p.mixedGroups), selectedCap].filter(Boolean))].sort((a, b) => a - b);
+    cap.replaceChildren(new Option("Keep apps separate", "0"),
+      ...counts.map(n => new Option("Up to " + count(n, "mixed request"), String(n))));
+    cap.value = String(selectedCap);
+    constrainDelivery();
   }
   function renderDelivery(rows) {
     delivery.open = false;
     delivery.hidden = rows.length < 2;
-    plans = rows.length < 2 ? [] : planMcpReadGroups(rows.map(row => row.name));
-    // Estimate only. Reset to separate apps on every change of selection.
-    const counts = [...new Set(plans.map(p => p.mixedGroups).filter(Boolean))].sort((a, b) => a - b);
-    cap.replaceChildren(new Option("Keep apps separate", "0"),
-      ...counts.map(n => new Option("Up to " + count(n, "mixed request"), String(n))));
-    constrainDelivery();
+    deliveryNames = rows.map(row => row.name);
+    cap.value = "0";
+    parallel.value = "1";
+    inFlight.value = "";
+    scheduleDelivery();
   }
+  parallel.addEventListener("change", scheduleDelivery);
+  inFlight.addEventListener("change", scheduleDelivery);
   cap.addEventListener("change", constrainDelivery);
   choice.addEventListener("change", showDelivery);
 
