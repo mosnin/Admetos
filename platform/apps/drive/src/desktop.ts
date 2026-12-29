@@ -1,4 +1,5 @@
-import { privateDeviceName, portableDeviceName, launcherName, type DesktopRequest } from "@admetos/contracts";
+import type { DesktopRequest } from "@admetos/contracts";
+import { privateDeviceName, portableDeviceName, launcherName } from "@admetos/sdk/files";
 import { activeDesktop, checkRoot, missing, noteDesktop, type Mount } from "./desktop-store.js";
 import { contentType, desktopProperties, desktopTag, modified, type DesktopEntry } from "./desktop-properties.js";
 import { DriveError, streamContent, type Drive } from "./drive.js";

@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { memoryLimiter } from "@admetos/sdk/ratelimit";
-import { launcherName, portableDeviceName, privateDeviceName, type DesktopRequest } from "@admetos/contracts";
+import type { DesktopRequest } from "@admetos/contracts";
+import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/sdk/files";
 import { command } from "../src/commands.js";
 import { desktopLookup, manageDesktop } from "../src/desktop-store.js";
 import { desktopNames, readDesktop } from "../src/desktop.js";

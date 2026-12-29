@@ -1,4 +1,4 @@
-import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/contracts";
+import { launcherName, portableDeviceName, privateDeviceName } from "@admetos/sdk/files";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { isValidName, MiB } from "../formats";

@@ -541,3 +541,5 @@ export function takeFileTemplate():{action:string;ticket:string}|null{
  window.history.replaceState(window.history.state,"",url.href);
  return {action:match[1]!,ticket:match[2]!};
 }
+
+export { launcherName, portableDeviceName, privateDeviceName } from "./file-device-names.js";
