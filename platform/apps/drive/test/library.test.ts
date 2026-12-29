@@ -79,6 +79,14 @@ describe("Files library", () => {
     expect(raw.prepare("SELECT count(*) n FROM file_preference WHERE target_id = ?").get(a.id)).toEqual({ n: 0 });
   });
 
+  it("finds saved messages as documents within the reader's library", async () => {
+    const { drive, service } = world();
+    const saved = await writeFile(drive, person(ADA), { name: "Enquiry.EML", space: mine, bytes: text("Subject: Enquiry\r\n\r\nHello") });
+    const find = (c: typeof ada) => service.library(c, { view: "search", filters: { type: "document", extension: "eml" } });
+    expect(value(await find(ada)).order).toEqual([saved.id]);
+    expect(value(await find(bob)).order).toEqual([]);
+  });
+
   it("applies advanced search to all matching files with inherited access, dates and private preferences", async () => {
     const { drive, service, clock } = world();
     const date = "2026-12-21";

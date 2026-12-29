@@ -25,6 +25,7 @@ import { FormatsButton, useUnsupported } from "./guide";
 import { family } from "./support";
 import { FileMatchLocation, FileReview, useFileReview } from "../../lib/file-review";
 
+const Message = lazy(() => import("./message"));
 const DeckReader = lazy(() => import("./slides/stage"));
 const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
@@ -141,6 +142,7 @@ type Opened =
   | { kind: "office"; doc: OfficeDocument }
   | { kind: "protected"; bytes: ArrayBuffer }
   | { kind: "zip"; archive: Archive }
+  | { kind: "message"; message: import("./message-data").SavedMessage; archive: Archive }
   | { kind: "error"; message: string };
 
 /** The same bounded decoders serve both revisions and archive members.
@@ -151,7 +153,13 @@ async function decodeDocument(
   ext: string,
   signal: AbortSignal,
   mediaType?: string,
+  offline?: import("../../lib/offline-files").OfflineFiles,
 ): Promise<Opened> {
+  if (reader === "message") {
+    const { readMessage, attachmentArchive } = await import("./message-reader");
+    const message = await readMessage(bytes, signal, offline);
+    return { kind: "message", message, archive: attachmentArchive(message) };
+  }
   if (reader === "pdf") return { kind: "pdf", bytes };
   if (reader === "office") return { kind: "office", doc: await (await import("./office")).readOffice(bytes, signal) };
   const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -400,7 +408,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
       const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit: max!, signal }));
       signal.throwIfAborted();
       if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
-      return decodeDocument(bytes,reader,ext,signal,item.mediaType);
+      return decodeDocument(bytes,reader,ext,signal,item.mediaType,local?.manager);
     }
     void read().then(
       (data) => {
@@ -474,12 +482,15 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
       />
     );
   if (opened.kind === "office") return <DocumentView doc={opened.doc} item={item} onEdit={onEdit} allowCopy={allowCopy} />;
-  if (opened.kind === "zip")
-    return (
+  if (opened.kind === "zip" || opened.kind === "message") {
+    const browser = (
       <ArchiveView
         archive={opened.archive}
         origin={local ? undefined : {item,folderToken}}
-        expired={() => setOpened({kind:"error",message:lost})}
+        expired={() => setOpened({
+          kind: "error",
+          message: opened.kind === "message" ? "Access to this message has changed. Check your permissions and reopen the file." : lost,
+        })}
         save={onExtract}
         name={item.name}
         destination={destination}
@@ -496,6 +507,8 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
         )}
       />
     );
+    return opened.kind === "message" ? <Message message={opened.message}>{browser}</Message> : browser;
+  }
   const editable = onEdit && !(opened.kind === "table" && (opened.table.truncated || opened.table.malformed));
   const action = editable ? (
     <Button size="sm" onClick={() => onEdit({ item, mode: opened.kind, name: item.name, text: opened.text, contentType: item.mediaType })}>
@@ -697,7 +710,7 @@ function ArchiveContent({
       fail();
       return;
     }
-    void decodeDocument(bytes, reader, ext, signal).then(
+    void decodeDocument(bytes, reader, ext, signal, undefined, offline).then(
       (value) => {
         if (!signal.aborted) show(value);
       },
@@ -727,6 +740,7 @@ function ArchiveContent({
       </div>
     );
   }
+  if (opened.kind === "message") return <Message message={opened.message} />;
   if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} allowCopy={allowCopy} />;
   if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} offline={offline} />;
   if (opened.kind === "table") return <SheetGrid allowCopy={allowCopy} sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;

@@ -366,7 +366,7 @@ export function ArchiveView({
             onChange={(e) => go({ query: e.target.value })}
           />
         </label>
-        <select aria-label="Sort archive" value={sort} disabled={busy} onChange={(e) => go({ sort: e.target.value as Sort })}>
+        <select aria-label={label === "Attachments" ? "Sort attachments" : "Sort archive"} value={sort} disabled={busy} onChange={(e) => go({ sort: e.target.value as Sort })}>
           <option value="name">Name A–Z</option>
           <option value="reverse">Name Z–A</option>
           <option value="largest">Largest first</option>
@@ -397,7 +397,7 @@ export function ArchiveView({
       <div className="files-zip-info">
         <span role="status">
           {busy
-            ? "Reading archive…"
+            ? label === "Attachments" ? "Reading attachment…" : "Reading archive…"
             : directory.length.toLocaleString() +
               (query.trim()
                 ? directory.length === 1
@@ -492,7 +492,7 @@ export function ArchiveView({
         </ul>
         {!directory.length && (
           <p className="files-message">
-            {query.trim() ? "No matching files or folders in this " + label + "." : "This archive folder is empty."}
+            {label === "Attachments" ? "No matching attachments." : query.trim() ? "No matching files or folders in this " + label + "." : "This archive folder is empty."}
           </p>
         )}
       </div>

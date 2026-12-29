@@ -34,6 +34,9 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
       await workbook();
       await (await import("./workbook/engine")).warmWorkbook(manager);
     }
+  } else if (reader === "message") {
+    await Promise.all([import("./message"), import("./archive"), import("./archive-view")]);
+    await (await import("./message-reader")).warmMessage(manager);
   } else if (reader === "table") await Promise.all([import("./grid"), import("./table"), import("./paged-text")]);
   else if (reader === "zip") await Promise.all([import("./archive"), import("./archive-view")]);
 }

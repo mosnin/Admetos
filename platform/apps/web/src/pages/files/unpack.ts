@@ -24,7 +24,7 @@ export function planUnpack(
   name: string,
   selected?: ReadonlySet<string>,
 ): UnpackPlan {
-  const base = name.replace(/\.(zip|tar\.gz|tar|tgz|gz)$/i, "").trim();
+  const base = name.replace(/\.(zip|tar\.gz|tar|tgz|gz|eml)$/i, "").trim();
   const folder = isValidName(base) ? base : "Extracted files";
   const files = new Set<string>();
   const folders = new Set<string>();

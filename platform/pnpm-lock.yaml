@@ -458,6 +458,9 @@ importers:
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
+      postal-mime:
+        specifier: 4.3.1
+        version: 4.3.1
       pptxgenjs:
         specifier: 4.0.1
         version: 4.0.1
@@ -2952,6 +2955,10 @@ packages:
     resolution: {integrity: sha512-wPYSwEBJY9GHraISXqyqtx0na0LpO3XEX7jNDhntbex7tzUS7kLnZsOlFruFJB4Hi/rhDMjXGqHewDZ68nYZVw==}
     engines: {node: '>=20'}
     hasBin: true
+
+  postal-mime@4.3.1:
+    resolution: {integrity: sha512-O254tjdWcKUUEtZ6M0/PlXnxIoPMjDMfOnxiKS6Ag8/BPqPQUFuZ7O6HJRG8/0fItz6pZH5pwL/2w28osfe2fQ==}
+    engines: {node: '>=20'}
 
   postcss@8.5.34:
     resolution: {integrity: sha512-P1Qzj0XXZjMda74C7qiVnBG90UKNbyNUAOeQRBW8X63RsIMV57gevRqjnkELdwtZ/S2/uQFksJhmwuN8xShLPw==}
@@ -5510,6 +5517,8 @@ snapshots:
   pkce-challenge@5.0.2: {}
 
   playwright-core@1.62.1: {}
+
+  postal-mime@4.3.1: {}
 
   postcss@8.5.34:
     dependencies:

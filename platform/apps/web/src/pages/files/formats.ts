@@ -15,7 +15,7 @@ export const names = {
   other: "Other files",
 };
 export type Kind = keyof typeof names;
-export type Reader = "text" | "markdown" | "code" | "table" | "office" | "pdf" | "audio" | "video" | "image" | "zip" | "download";
+export type Reader = "text" | "markdown" | "code" | "table" | "office" | "pdf" | "audio" | "video" | "image" | "zip" | "message" | "download";
 export type Format = { kind: Kind; reader: Reader; label: string };
 export const MiB = 1024 ** 2;
 // PDF.js keeps a document-sized address space, even in range mode.
@@ -27,6 +27,7 @@ export const limits: Partial<Record<Reader, number>> = {
   code: 4 * MiB,
   table: 8 * MiB,
   office: 24 * MiB,
+  message: 16 * MiB,
   pdf: 48 * MiB,
   zip: 5 * 1024 * MiB,
 };
@@ -55,6 +56,7 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   });
   if (file.kind === "folder") return { kind: "folder", reader: "download", label: "Folder" };
   if (mime === "application/x-age") return {kind:"other",reader:"download",label:"Encrypted"};
+  if (ext === "eml" || mime === "message/rfc822") return typed("document", "message", "EML");
   if (mime === "image/svg+xml" || ext === "svg") return typed("code", "code", "SVG");
   if (mime === "application/pdf" || ext === "pdf") return { kind: "pdf", reader: "pdf", label: "PDF" };
   if (mime.startsWith("image/") || /^(png|jpe?g|webp|gif|avif|bmp|ico|heic|heif|tiff?)$/.test(ext) || file.kind === "image")

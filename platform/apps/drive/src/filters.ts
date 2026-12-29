@@ -47,7 +47,7 @@ function shareFilter(filters: FilesFilters, bind: (v: string) => string) {
 // The only patterns that enter SQL are constants from this table. Filter
 // values, including extensions chosen by the user, always use bindings.
 const extensions = {
-  document: "md markdown mdx txt text readme doc docx docm dotx pages rtf odt epub srt vtt",
+  document: "md markdown mdx txt text readme doc docx docm dotx pages rtf odt epub eml srt vtt",
   sheet: "xls xlsx xlsm xltx csv tsv ods",
   slides: "ppt pptm pptx odp key",
   pdf: "pdf",
@@ -58,7 +58,7 @@ const extensions = {
   zip: "zip rar bz2 7z tar gz tgz xz",
 };
 const detected = {
-  document: "n.media_type IN ('text/markdown','application/msword') OR (n.media_type='text/plain' AND instr(n.name,'.')=0)",
+  document: "n.media_type IN ('text/markdown','application/msword','message/rfc822') OR (n.media_type='text/plain' AND instr(n.name,'.')=0)",
   sheet: "n.media_type IN ('text/csv','text/tab-separated-values') OR n.media_type LIKE '%spreadsheet%'",
   slides: "n.media_type LIKE '%presentation%'",
   pdf: "n.media_type='application/pdf'",

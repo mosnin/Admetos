@@ -319,7 +319,7 @@ function Versions({
   const picker = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
-  const [extract, setExtract] = useState<File | null>(null);
+  const [extract, setExtract] = useState<{ entry: File; source: DriveItem } | null>(null);
   const [confirm, setConfirm] = useState<{ one: DriveFileDetail["versions"][number]; op: "release" | "delete" }>();
   const [restoring, setRestoring] = useState<string>();
   const [conflict, setConflict] = useState<File>();
@@ -350,6 +350,7 @@ function Versions({
   const canCopy = !file.delivery?.denied.includes("copy");
   const [privateFile,encrypt]=useState<DriveItem>();
   const canSeal=canOpen&&canCopy&&!file.delivery?.denied.includes("offline")&&!choose&&!file.external&&!item.trashedAt&&item.app==="drive"&&!!item.versionId;
+  const staleCopy = !!extract && (extract.source.versionId !== item.versionId || !canOpen || !canCopy);
   const editable = writable && !controls.blocked && canOpen;
   const checkout = controls.lock?.mode === "checkout" && controls.lock.mine;
   const desktop=useDesktopCheckout({
@@ -392,7 +393,12 @@ function Versions({
         try {
           // The permission can change with the confirmation or intake
           // review still open. Recheck before submitting the first byte.
-          if (extract && source === extract) await checkArchive(client, item, true);
+          if (extract && source === extract.entry) {
+            // Keep the revision captured at selection even if a realtime
+            // update replaced the original during a confirmation dialog.
+            if (staleCopy) throw new ClientError("forbidden");
+            await checkArchive(client, extract.source, true);
+          }
           if(checkedOut){
             const latest=await client.files({op:"approvals",id:item.id});
             if(latest.version!==checkedOut.base||latest.lock?.token!==checkedOut.token||!latest.lock.mine||!latest.writable){
@@ -503,7 +509,7 @@ function Versions({
                       }
                     : undefined
                 }
-                onExtract={busy || !canCopy ? undefined : setExtract}
+                onExtract={busy || !canCopy ? undefined : (entry) => setExtract({ entry, source: item })}
                 destination={busy || !canCopy ? undefined : destination}
               />
             )}
@@ -744,8 +750,9 @@ function Versions({
             <Button onClick={() => setExtract(null)}>Cancel</Button>
             <Button
               variant="primary"
+              disabled={staleCopy}
               onClick={() => {
-                if (extract) void save(extract, false);
+                if (extract && !staleCopy) void save(extract.entry, false);
                 setExtract(null);
               }}
             >
@@ -754,7 +761,11 @@ function Versions({
           </>
         }
       >
-        Save {extract?.name} to {personal ? "My files" : "Only me"}?
+        {staleCopy ? (
+          <p role="alert">The source or your access changed. Close this dialog and reopen the file to choose a copy.</p>
+        ) : (
+          <>Save {extract?.entry.name} to {personal ? "My files" : "Only me"}?</>
+        )}
       </Modal>
       {confirm && (
         <Modal

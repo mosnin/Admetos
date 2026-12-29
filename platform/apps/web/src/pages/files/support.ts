@@ -82,6 +82,14 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Edit simple PPTX text or a copy. Files presentations support editable layers, pictures and speaker notes.",
       "Original · PPTX · Text" + pdf,
     ),
+    message: legend(
+      "Saved email",
+      "EML, message/rfc822",
+      "Plain text and message headers · 16 MiB, 100 attachments. No tracking images or remote content.",
+      "Name, description and eligible UTF-8 source up to 8 MiB. Find searches the decoded body.",
+      "Read only. Inspect attachments and save a private copy when permitted.",
+      "Original · Attachments",
+    ),
     legacy: legend(
       "Legacy Office",
       "DOC, PPT, XLS, RTF",

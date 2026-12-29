@@ -146,6 +146,6 @@ export type Archive = Awaited<ReturnType<typeof openArchive>>;
 // archive browser only needs a listing and bounded member reads.
 export type BrowsableArchive = Omit<Archive, "entries"> & {
   entries: ReadonlyMap<string, ListedEntry>;
-  label?: "ZIP" | "TAR" | "TAR.GZ" | "GZIP";
+  label?: "ZIP" | "TAR" | "TAR.GZ" | "GZIP" | "Attachments";
   retained?: number;
 };
