@@ -70,6 +70,8 @@ export function Viewer(props: Props) {
   const denied = resource.data?.delivery?.denied ?? [];
   const protectedFile = denied.includes("download");
   const index = gallery.findIndex((item) => item.id === id);
+  const title = (!resource.error && (resource.data?.item.name || gallery[index]?.name)) || "File preview";
+  const position = index >= 0 && gallery.length > 1 ? (index + 1) + " of " + gallery.length : "";
   const previous = gallery[index - 1];
   const next = index < 0 ? undefined : gallery[index + 1];
   useEffect(() => {
@@ -94,7 +96,7 @@ export function Viewer(props: Props) {
     }
   }, [resource.status, resource.error, resource.data, historical, missing, id, client]);
   return (
-    <FilesWindow title={(!resource.error && resource.data?.item.name) || "File preview"} onClose={() => !pending && onClose()}>
+    <FilesWindow title={position ? title + ", " + position : title} onClose={() => !pending && onClose()}>
       <div
         className="files-viewer"
         data-no-copy={denied.includes("copy")}
@@ -121,7 +123,7 @@ export function Viewer(props: Props) {
           <button type="button" className="files-glyph" aria-label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending}>
             ×
           </button>
-          <h2 title={resource.error ? undefined : resource.data?.item.name}>{(!resource.error && resource.data?.item.name) || "Preview"}</h2>
+          <h2 title={resource.error ? undefined : title}>{title}</h2>
           {resource.data && !resource.error && !missing && (
             <>
               {!resource.data.external && <PresenceStack subject={{ kind: "file", id, title: resource.data.item.name }} />}
@@ -190,10 +192,11 @@ export function Viewer(props: Props) {
                 {!protectedFile && (
                   <a
                     className="files-link"
+                    aria-label={historical ? "Download v" + historical.version : "Download"}
                     download={resource.data.item.name}
                     href={client.driveContentUrl(id, { version: historical?.id ?? resource.data.item.versionId, download: true })}
                   >
-                    {historical ? "Download v" + historical.version : "Download"}
+                    <span aria-hidden="true">{historical ? "Download v" + historical.version : "Download"}</span>
                   </a>
                 )}
                 <Button size="sm" variant={details ? "primary" : "secondary"} aria-pressed={details} onClick={() => setDetails(!details)}>
@@ -231,13 +234,13 @@ export function Viewer(props: Props) {
             )}
           </Load>
         )}
-        {index >= 0 && gallery.length > 1 && (
+        {position && (
           <div className="files-gallery">
             <button disabled={!previous || pending} aria-label="Previous file" onClick={() => previous && onStep(previous)}>
               ‹
             </button>
-            <span className="tabular" aria-live="polite">
-              {index + 1} of {gallery.length}
+            <span className="tabular">
+              {" " + position}
             </span>
             <button disabled={!next || pending} aria-label="Next file" onClick={() => next && onStep(next)}>
               ›
@@ -438,7 +441,7 @@ function Versions({
               />
             )}
           </div>
-          <aside className="files-side" hidden={!details} aria-label="File details">
+          {details && <aside className="files-side" aria-label="File details">
             <div className="files-side-heading">
               <h3>File details</h3>
               <button className="files-glyph" aria-label="Hide details" onClick={toggle}>
@@ -641,7 +644,7 @@ function Versions({
                 <Discussion subject={fileSubject({ ...file, versions: file.versions.map((one) => ({ ...one, current: one.id === v?.id })) })} />
               </>
             )}
-          </aside>
+          </aside>}
         </div>
       </FileReview.Provider>
       {privateFile&&<Suspense fallback={<p role="status">Opening local encryption…</p>}><Encryption key={privateFile.versionId} cloud={privateFile} saved={onChange} close={()=>encrypt(undefined)}/></Suspense>}

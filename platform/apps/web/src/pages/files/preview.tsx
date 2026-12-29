@@ -27,7 +27,7 @@ const ArchiveView = lazy(() => import("./archive-view").then((m) => ({ default: 
 
 export const loading = (
   <p className="files-message" role="status">
-    Opening file…
+    &nbsp;Opening file…
   </p>
 );
 const unable = "Preview unavailable. Download the original or open it in a linked app.";

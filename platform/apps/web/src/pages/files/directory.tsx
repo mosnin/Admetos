@@ -8,11 +8,11 @@ import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsa
 import { Folder, Upload } from "../../components/icons";
 import { Load } from "../../components/load";
 import { Button, Modal, inputCls } from "../../components/ui";
-import { useClient, useResource, type Resource } from "../../lib/data";
+import { useClient, type Resource } from "../../lib/data";
 import { appName, now } from "../../lib/format";
 import { useShell } from "../../shell";
 import type { Destination } from "../drive";
-import { driveKey, finishEdit, focusRow, freshFolderName, NEW_FOLDER, validName, spaceOptions } from "./actions";
+import { driveKey, finishEdit, focusRow, freshFolderName, NEW_FOLDER, validName } from "./actions";
 import { Browser, Filter, Options, type View } from "./browser";
 import type { DisplaySettings } from "./display";
 import type { Commands } from "./commands";
@@ -92,10 +92,7 @@ export function Directory(props: Props) {
   const { viewer } = useShell();
   const [roles,openRoles]=useState(false);
   const personal = viewer?.workspace.personal ?? true;
-  const members = useResource(personal ? "members:none" : "members", (c) =>
-    personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
-  );
-  const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
+  const { members, spaces } = org;
   const manager = viewer?.workspace.role === "owner" || viewer?.workspace.role === "admin";
   const trashSpaces = [
     ...(personal ? [{ value: "workspace", label: "My files" }] : spaces),
@@ -278,8 +275,12 @@ export function Directory(props: Props) {
       {overview&&!props.choose&&!props.chooseFolder&&<CatchUp tick={tick}/>}
       {overview && org.settings.suggestions && <Suggestions open={(d, all) => props.onOpen(d, all, false, true)} />}
       {view==="home"&&resource.data?.folder?.meeting&&at.folder&&!props.choose&&!props.chooseFolder&&<Suspense fallback={null}><MeetingLinks key={at.folder} folder={at.folder} tick={tick} open={props.onOpen}/></Suspense>}
-      {view==="home"&&resource.data&&!props.choose&&!props.chooseFolder&&<LinkedItems key={at.folder??home} tick={tick} location={at.folder??home} changed={props.commands.refresh}/>}
-      {view === "home" && resource.data && <Shortcuts key={at.folder ?? home} location={at.folder ?? home} open={props.onOpen} />}
+      {view === "home" && resource.data && !props.choose && !props.chooseFolder && (
+        <LinkedItems key={"linked:" + (at.folder ?? home)} tick={tick} location={at.folder ?? home} changed={props.commands.refresh} />
+      )}
+      {view === "home" && resource.data && (
+        <Shortcuts key={"shortcuts:" + (at.folder ?? home)} location={at.folder ?? home} open={props.onOpen} />
+      )}
       {overview && (
         <div className="files-suggest-title files-home-heading">
           <h3>{personal ? "My files" : org.spaceName(home) + (home === "workspace" ? " workspace" : "")}</h3>

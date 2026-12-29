@@ -168,6 +168,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     pending,
     manager,
     hasTeams:!!members.data?.teams.length,
+    members,
     personal,
     workspace,
     workspaceId: viewer?.workspace.id,

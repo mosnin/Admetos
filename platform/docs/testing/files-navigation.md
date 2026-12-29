@@ -51,3 +51,27 @@ directory to collect screenshots. These can contain fixture names.
    Check that inaccessible parents remain hidden, and that a contributor
    who can add a file cannot grant folder access. Verify the same denial
    after a role change from another session.
+
+## Screen reader check
+
+Use an isolated Linux test desktop with a fresh English Orca profile,
+a session bus, AT-SPI and a private Chromium profile. Orca debug logs can
+include window titles, URLs, content and accessibility events from the
+whole desktop. Keep the log in a private temporary directory. Never
+record a signed-in production desktop.
+
+1. Start the screen reader with `orca -e speech -d braille --debug-file "$private/orca.log"`. Use a working Speech Dispatcher output module.
+2. In that same graphical session run
+   `FILES_TEST_SCREEN_READER=1 pnpm --filter @admetos/e2e files`.
+   The final keyboard test launches headed Chromium with the accessible
+   tree enabled, sets the list view and drives the keyboard on three
+   synthetic files. Leave the test browser in front.
+3. Run `node e2e/files/check-reader.mjs "$private/orca.log"` from
+   `platform`. This checks 17 utterances in sequence, including the
+   selection count, the action menu, the details panel, preview name
+   and position, focus return and the search field. The check prints
+   no captured content. Remove the private log after testing.
+
+This checks the words sent to speech output. It does not measure
+pronunciation, interruption, braille output or usability with a physical
+keyboard and touch screen. Orca wording may vary by version and locale.

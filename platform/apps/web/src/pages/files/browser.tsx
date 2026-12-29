@@ -279,6 +279,19 @@ export function Browser(props: Props) {
   const loadedIds=new Set(shown.map(d=>d.id));
   const candidates=frozen?[...shown,...frozen.filter(d=>!loadedIds.has(d.id))]:shown;
   const chosen = candidates.filter((d) => selected.has(d.id));
+  const [announcement, announce] = useState("");
+  const lastCount = useRef(0);
+  useEffect(() => {
+    const count = chosen.length;
+    if (lastCount.current === count) return;
+    // Keep the live region mounted when the toolbar disappears. Let a range
+    // extension finish before announcing the total over the focused item.
+    const timer = window.setTimeout(() => {
+      lastCount.current = count;
+      announce(count ? "Selected " + count.toLocaleString() + (count === 1 ? " item" : " items") : "Selection cleared");
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [chosen.length]);
   const anyone = chosen.length > 0;
   const canArrange = chosen.every((d) => allowed(d,"arrange"));
   const canRemove=chosen.every(d=>allowed(d,"remove"));
@@ -530,7 +543,7 @@ export function Browser(props: Props) {
           </div>
         ) : (
           <div className="files-name-wrap">
-            <span hidden id={"row-hint-"+d.id}>{format(d).label} · {stamp(date)}{d.sizeBytes!=null?" · "+displayBytes(d.sizeBytes):""}{d.commentOnly?" · Can comment":d.readOnly?" · View only":""}. Space to select, Shift F10 for actions.</span>
+            <span hidden id={"row-hint-"+d.id}>{format(d).label} · {stamp(date)}{d.sizeBytes!=null?" · "+displayBytes(d.sizeBytes):""}{d.commentOnly?" · Can comment":d.readOnly?" · View only":""}. Space to {marked?"deselect":"select"}, Shift F10 for actions.</span>
             <span className="files-emblem">
               <Tile key={d.versionId} d={d} large={layout === "grid" && !isFolder} />
             </span>
@@ -727,6 +740,7 @@ export function Browser(props: Props) {
         }
       }}
     >
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
       {review&&<SelectionReview
         at={props.at} label={scopeDetails} loaded={shown} total={props.total}
         narrowOnly={!!props.choose||!!props.chooseFolder} close={()=>showReview(false)} reset={clear} pick={pick}
@@ -737,7 +751,7 @@ export function Browser(props: Props) {
             <button className="files-glyph" aria-label="Clear selection" onClick={clear}>
               ×
             </button>
-            <span className="files-selected-count" aria-live="polite">{chosen.length} selected</span>
+            <span className="files-selected-count">{chosen.length} selected</span>
             {props.more && !everyone && (
               <Button size="sm" loading={props.collecting} onClick={selectAll}>
                 Select all {props.total?.toLocaleString()}
