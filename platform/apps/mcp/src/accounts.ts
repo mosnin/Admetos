@@ -7,6 +7,7 @@ import {
   currentMcpProduct, mcpExchangeTools, mcpIssuedPermit, mcpListSelectionSize, type McpExchangePermit, type PolicyEffect,
 } from "@admetos/contracts";
 import { appAudience, exchangeToken, TokenRequestError } from "@admetos/sdk/auth";
+import { privateGroupGrants } from "./group-grants.js";
 import { privateReadResolution } from "./read-resolution.js";
 import { ONLY_READS } from "./catalog.js";
 import type { CheckListing } from "./definitions.js";
@@ -21,11 +22,15 @@ import type { Accounts, CatalogApp, CatalogWorkspace, ProductToken } from "./gat
  * with the gateway's own client credentials, of each exchange.
  */
 export function httpAccounts(opts: {
+  groupService?: (id: string) => string | undefined;
   readService?: (id: string) => string | undefined;
   privateSubjects?: boolean; batchDiscovery?: boolean; requireAccessVersion?: boolean; checkListing?: CheckListing;
   issuer: string; clientId: string; clientSecret: string; fetch?: typeof fetch;
 }): Accounts {
   if (opts.privateSubjects && !opts.fetch) throw new Error("Delegated subjects require the private issuer binding");
+  if (opts.groupService && (!opts.privateSubjects || !opts.requireAccessVersion || !opts.checkListing)) {
+    throw new Error("Grouped read issuance needs reviewed routes and the delegated issuer");
+  }
   if (opts.readService && (!opts.privateSubjects || !opts.requireAccessVersion || !opts.checkListing || opts.batchDiscovery === false)) {
     throw new Error("Private read resolution needs reviewed listings and the delegated issuer");
   }
@@ -94,7 +99,7 @@ export function httpAccounts(opts: {
     if (permit.purpose !== "list" && claims.admetos_mcp_selection !== undefined) throw invalidBinding();
     if (!product) {
       if (opts.requireAccessVersion || "onlyReads" in permit || "onlyChange" in permit) throw invalidBinding();
-      return claims.exp;
+      return { exp: claims.exp, claims };
     }
     const tools = mcpExchangeTools(product, permit);
     if (!tools) throw invalidBinding();
@@ -114,7 +119,7 @@ export function httpAccounts(opts: {
         }
       } catch { throw invalidBinding(); }
     }
-    return claims.exp;
+    return { exp: claims.exp, claims };
   }
 
   async function exchangeDiscovery(callerToken: string, apps: CatalogApp[], signal: AbortSignal) {
@@ -161,6 +166,9 @@ export function httpAccounts(opts: {
   }
 
   return {
+    ...(opts.groupService ? { exchangeGroup: privateGroupGrants({
+      issuer: opts.issuer, send: doFetch, basic, service: opts.groupService, verify: verifyBinding,
+    }) } : {}),
     ...(opts.readService ? { resolveReads: privateReadResolution({
       issuer: opts.issuer, send: doFetch, basic, service: opts.readService, verify: verifyBinding,
     }) } : {}),

@@ -10,7 +10,7 @@ import { IDEMPOTENCY_KEY, NATIVE_OPERATION_KEY, OPERATION_DAYS, operationId, typ
 import { decodeJwt, jwtVerify, type JWTVerifyGetKey } from "jose";
 import {
   mcpMount, mcpGatewayAudience, AccessTokenClaims,
-  mcpPermit, mcpListRequest, mcpChangeListRequest,
+  mcpPermit, mcpCallDigest, mcpListRequest, mcpChangeListRequest,
   McpFixedReadInputs, type McpFixedReadProof, mcpFixedReadProof,
   isMcpRead, admitsTool, currentMcpProduct, validReviewGrant, type McpBrowseApp,
   MCP_COMMAND_STATUS,
@@ -191,6 +191,7 @@ export interface CatalogApp {
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
 export type ProductToken = { access_token: string; scope: string; expires_in?: number };
+type GroupGrant = { app: CatalogApp; permit: McpExchangePermit; signal: AbortSignal; issued: ProductToken };
 type DiscoveryIssuer = (app: CatalogApp) => Promise<ProductToken>;
 type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIssuer };
 
@@ -201,6 +202,9 @@ export interface Accounts {
   /** Undefined only for an unsupported route before any I/O. */
   resolveReads?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     targets: ReadonlyMap<string, ReadonlySet<string>>): Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer } | undefined>;
+  /** Private, one exact ordered slot per call. Undefined before I/O only. */
+  exchangeGroup?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
+    targets: readonly { app: CatalogApp; permit: McpExchangePermit }[]): Promise<(ProductToken | null)[] | undefined>;
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
   catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
@@ -1208,8 +1212,9 @@ export function createGateway(deps: GatewayDeps) {
     /** The gateway's own `_meta` on the call, beside the idempotency key: undo's conditional write (`IF_MATCH_META`). */
     meta: Record<string, unknown> = {},
     onBytes?: (bytes: number) => void,
+    group?: GroupGrant,
   ): Promise<CallOutcome> {
-    const signal = AbortSignal.timeout(t.call);
+    const signal = group?.signal ?? AbortSignal.timeout(t.call);
     const callMeta = { ...meta, ...(idempotencyKey ? { [IDEMPOTENCY_META]: idempotencyKey } : {}) };
     const payload = { name: tool, arguments: args, ...(Object.keys(callMeta).length ? { _meta: callMeta } : {}) };
     const params = app.protocolVersion ? statelessParams(payload) : payload;
@@ -1221,10 +1226,22 @@ export function createGateway(deps: GatewayDeps) {
     if (constrained && (!fixedInput || !headers || !needsPermit(app) || Object.keys(callMeta).length)) {
       return { error: { code: -32602, message: "The exact input approval could not be confirmed. Nothing was run." } };
     }
-    const open = async (fresh: boolean) => downstreamSession(token, app, signal, fresh, {
-      params, receipt: headers?.[RECEIPT_ID_HEADER], ...(fixedInput ? { fixedInput } : {}),
-      ...(typeof meta[MCP_DEFINITION_META] === "string" ? { definition: meta[MCP_DEFINITION_META] } : {}),
-    });
+    const open = async (fresh: boolean) => {
+      if (!group) return downstreamSession(token, app, signal, fresh, {
+        params, receipt: headers?.[RECEIPT_ID_HEADER], ...(fixedInput ? { fixedInput } : {}),
+        ...(typeof meta[MCP_DEFINITION_META] === "string" ? { definition: meta[MCP_DEFINITION_META] } : {}),
+      });
+      const { permit, issued } = group;
+      // Verify the exact body, fixed-input slot and receipt again at
+      // dispatch. These short-lived grants never enter a session cache.
+      if (fresh || group.app !== app || !headers || !currentMcpProduct(app) || !isMcpRead(declaration(app, tool)) ||
+          permit.purpose !== "call" || permit.effect !== "read" || permit.tool !== tool ||
+          canonicalJson(permit.fixedInput ?? null) !== canonicalJson(fixedInput ?? null) ||
+          permit.request !== await mcpCallDigest(params, headers[RECEIPT_ID_HEADER])) throw Error("Invalid read grant");
+      signal.throwIfAborted();
+      return { session: await openScrubbed(app, issued.access_token, token, signal),
+        scope: issued.scope, reused: false, secret: issued.access_token };
+    };
     let opened: Awaited<ReturnType<typeof open>>;
     try {
       opened = await open(false);
@@ -2354,13 +2371,37 @@ export function createGateway(deps: GatewayDeps) {
       return "allowed" in gate ? ReceiptId.safeParse(gate.allowed.id).data : undefined;
     }));
     if (allowed.some(id => !id) || new Set(allowed).size !== ready.length) return refused("policy");
+    // This optional private exchange runs only after *all* policy
+    // decisions. A transport or envelope failure must never cause a
+    // second exchange. Issuance might already have used a lifetime grant.
+    let group: (GroupGrant | null)[] | undefined;
+    if (deps.accounts.exchangeGroup) {
+      const signal = AbortSignal.timeout(t.call);
+      try {
+        const targets = await Promise.all(ready.map(async ({ app, tool, values }, i) => {
+          const fixedInput = fixedInputs.has(caller) ? await approvedInput(caller, app, tool, values) : undefined;
+          if (fixedInputs.has(caller) && !fixedInput) throw Error("Missing read approval");
+          const params = statelessParams({ name: tool, arguments: values });
+          return { app, permit: await mcpPermit(app, { params, receipt: allowed[i]!, fixedInput }) };
+        }));
+        const issued = await deps.accounts.exchangeGroup(token, signal, caller.org, targets);
+        if (issued !== undefined) {
+          if (issued.length !== targets.length) throw Error("Missing read grants");
+          group = targets.map((target, i) => issued[i] ? { ...target, issued: issued[i]!, signal } : null);
+        }
+      } catch {
+        group = ready.map(() => null);
+      }
+    }
     const outcomes = await Promise.all(ready.map(async (member, i): Promise<McpReadGroupOutcome> => {
       const { app, name, tool, values, output } = member;
       const receipt = allowed[i]!;
+      const grant = group?.[i];
+      if (group && !grant) return { name, receipt, state: "unconfirmed" };
       const bytes = groupDelivery();
       try {
         const answer = await forward(token, caller, app, tool, values, { id: receipt },
-          undefined, candidate => candidate === tool, false, {}, bytes.charge);
+          undefined, candidate => candidate === tool, false, {}, bytes.charge, grant ?? undefined);
         return groupMemberResult(name, receipt, output, answer.result, bytes.exceeded());
       } catch {
         return { name, receipt, state: "unconfirmed" };

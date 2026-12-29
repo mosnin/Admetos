@@ -34,6 +34,7 @@ CHOICES = {
     "searchView": ["supported", "compatible", "off", "chatgpt"],
     "metadataCache": ["credential", "token", "off"],
     "batchDiscovery": ["on", "off", "private-reads"],
+    "groupGrants": ["separate", "private-reads"],
     "keyRecheck": ["compare", "read"],
     "publicRecheck": ["compare", "read"],
 }
@@ -123,6 +124,9 @@ def schema(apps: list[str]) -> dict:
         return {"type": "array", "items": items, "uniqueItems": True, "maxItems": maximum}
 
     host = string(r"https://[a-z0-9.-]+", 261)
+    gateway = obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)})
+    gateway["required"].remove("groupGrants")
+    gateway["properties"]["groupGrants"]["default"] = "separate"
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Admetos MCP deployment target",
@@ -134,7 +138,7 @@ def schema(apps: list[str]) -> dict:
             "databaseIds": obj({app: string(DATABASE, 36) for app in databases(apps)}),
             "origins": obj({app: string(r"https://[a-z0-9.-]+(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)*", 2048)
                             if app == "mcp" else host for app in origins(apps)}),
-            "gateway": obj({**{k: {"enum": v} for k, v in CHOICES.items()}, "browserOrigins": array(host, 128)}),
+            "gateway": gateway,
             "links": obj({k: array({"enum": options}, len(options)) for k, (_, options) in LINKS.items()}),
             "suspended": array({"enum": apps}, len(apps)),
         }),
@@ -169,6 +173,9 @@ def validate(target: dict, apps: list[str]) -> None:
     else:
         require(account != EXAMPLE_ACCOUNT and namespace != EXAMPLE_NAMESPACE, "replace rehearsal identity")
         require(tier != "staging" or namespace != "admetos", "stage namespace")
+    # Original v1 inputs predate the optional read issuance mode.
+    if isinstance(target["gateway"], dict) and "groupGrants" not in target["gateway"]:
+        del fixture["gateway"]["groupGrants"]
     for key in ["clientIds", "databaseIds", "gateway", "origins", "links"]:
         shape(target[key], fixture[key], key + " fields")
     for key, (_, accepted) in LINKS.items():
@@ -186,7 +193,7 @@ def validate(target: dict, apps: list[str]) -> None:
     for ident in ids:
         require(isinstance(ident, str) and re.fullmatch(DATABASE, ident) and UUID(ident).int != 0, "database id")
         require(ident.startswith(SYNTHETIC) == (tier == "rehearsal"), "database tier")
-    settings = target["gateway"]
+    settings = {"groupGrants": "separate", **target["gateway"]}
     for name, choices in CHOICES.items():
         require(settings[name] in choices, "gateway." + name)
     browser = settings["browserOrigins"]

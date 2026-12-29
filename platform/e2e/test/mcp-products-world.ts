@@ -137,15 +137,16 @@ export async function world(benchmark = false, privateSubjects = false) {
     ...definitions, products: [...definitions.products.filter(p => p.transport === "service"), review],
   });
   const policy = memoryPolicy();
-  const directory = (batchDiscovery = true, send = accountsFetch, resolve = false) => httpAccounts({
+  const directory = (batchDiscovery = true, send = accountsFetch, resolve = false, grouped = false) => httpAccounts({
+    groupService: grouped ? routing.readService : undefined,
     readService: resolve ? routing.readService : undefined,
     batchDiscovery, privateSubjects, issuer: ISSUER, clientId: client.clientId, clientSecret: client.clientSecret!,
     fetch: send, requireAccessVersion: true, checkListing: routing.checkListing,
   });
-  const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore) => createGateway({
+  const fresh = (batchDiscovery = true, metadataCache: "credential" | "token" | "off" = "credential", send = accountsFetch, resolve = false, proofs?: ProofStore, grouped = false) => createGateway({
     proofs,
     origin: MCP_ORIGIN, issuer: ISSUER, verify: gatewayTokenVerifier(mcpIssuer),
-    metadataCache, accounts: directory(batchDiscovery, send, resolve),
+    metadataCache, accounts: directory(batchDiscovery, send, resolve, grouped),
     fetch: async () => { throw new Error("unexpected network access"); },
     routes: routing,
     resolve: async (name) => { if (name !== "notes.example.com") throw new Error("unexpected public DNS"); return ["93.184.216.34"]; },
@@ -190,9 +191,12 @@ export async function world(benchmark = false, privateSubjects = false) {
   async function onboard() {
     const { d1, raw } = testD1();
     raw.exec(MCP_COMMANDS_SQL);
-    const state = { title: "First", allowed: true, calls: 0, loseReply: false, statusRequests: 0 };
+    const state = { title: "First", allowed: true, calls: 0, reads: 0, loseReply: false, statusRequests: 0 };
     const { catalog, handler } = notesServer("notes", "https://notes.example.com/mcp", {
-      get: async (_, id) => ({ id, title: state.title }),
+      get: async (_, id) => {
+        state.reads++;
+        return { id, title: state.title };
+      },
       rename: async (ctx, id, title) => {
         expect(ctx.operation).toMatch(/^sha256:/);
         state.title = title;

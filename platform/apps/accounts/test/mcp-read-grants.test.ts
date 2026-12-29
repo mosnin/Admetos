@@ -28,7 +28,7 @@ async function fixture(limit: number) {
     detail: { via: "mcp", scopes: "context:read", purpose: "call" as const, tool: "get" },
   };
   const reserve = auth.security.audit.reserveFixedRead.bind(auth.security.audit);
-  return { sqlite, input, reserve };
+  return { sqlite, input, reserve, group: auth.security.audit.reserveFixedReads.bind(auth.security.audit) };
 }
 
 // The model has two mutable variables. Enumerate every history prefix.
@@ -148,3 +148,97 @@ if (exhaustive) it("reaches the last allowed ordinal and stops on the next attem
     console.log("MCP_READ_GRANT_EDGE", JSON.stringify({ total: MCP_READ_GRANT_MAX, denied: 1 }));
   } finally { sqlite.close(); }
 }, 60_000);
+
+it("reserves the affordable prefix in order and rolls back an interrupted audit anywhere in a group", async () => {
+  for (const limit of [1, 2, 3, 4, 5, 6]) {
+    const { sqlite, input, reserve, group } = await fixture(limit);
+    try {
+      const reads = ["one", "two", "three"].map(tool => ({ app: "notes", detail: { ...input.detail, tool } }));
+      const usage = () => (sqlite.prepare("select readGrantsUsed as n from mcpAccessKey where id='k'").get() as { n: number }).n;
+      const ledger = () => sqlite.prepare(`select json_extract(detail,'$.tool') as tool,
+        json_extract(detail,'$.readGrantNumber') as n from auditLog where action='token.exchanged' order by seq`).all();
+      await expect(group({ ...input, reads: [] })).rejects.toThrow();
+      await expect(group({ ...input, reads: [...reads, reads[0]!] })).rejects.toThrow();
+      for (let i = 0; i < Math.min(3, limit); i++) {
+        await expect(group({ ...input, reads: reads.map((r, j) => i === j ? { ...r, app: "fault" } : r) })).rejects.toThrow();
+        expect(usage()).toBe(0);
+        expect(ledger()).toEqual([]);
+      }
+      for (const key of [{ expiresAt: 1 }, { userId: "u2" }, { organizationId: "o2" }, { limit: 77 }, { keyId: "other" }]) {
+        expect(await group({ ...input, ...key, reads })).toBe(0);
+      }
+      expect(await reserve(input)).toBe(true);
+      const first = Math.min(3, limit - 1);
+      expect(await group({ ...input, reads })).toBe(first);
+      expect(await group({ ...input, reads })).toBe(limit - 1 - first);
+      expect(await reserve(input)).toBe(false);
+      expect(await group({ ...input, reads })).toBe(0);
+      expect(usage()).toBe(limit);
+      expect(ledger()).toEqual(Array.from({ length: limit }, (_, i) =>
+        ({ n: i + 1, tool: i === 0 ? "get" : reads[(i - 1) % 3]!.detail.tool })));
+    } finally { sqlite.close(); }
+  }
+});
+
+const groupAudit = process.env.MCP_GROUP_GRANT_AUDIT === "1";
+it("compares every mixed group and single debit prefix to its ordered receipt history", async () => {
+  const depth = groupAudit ? 4 : 2;
+  const limits = [1, 2, 3, 4, 5, 6, MCP_READ_GRANT_MAX];
+  const actions = ["single", "pair", "triple", "lost2", "lost3", "fault1", "fault2", "fault3", "revoked", "stale"] as const;
+  const transcript = createHash("sha256");
+  const stats = { cases: 0, debits: 0, lost: 0, partial: 0, aborted: 0, zero: 0 };
+  for (const limit of limits) {
+    const { sqlite, input, reserve, group } = await fixture(limit);
+    const state = sqlite.prepare("select readGrantsUsed as n, revokedAt is not null as closed, readGrantRef as ref from mcpAccessKey");
+    const ledger = sqlite.prepare(`select target, json_extract(detail,'$.readGrantNumber') n,
+      json_extract(detail,'$.readGrantRef') ref, json_extract(detail,'$.readGrantLimit') cap
+      from auditLog where action='token.exchanged' order by seq`);
+    const revoke = sqlite.prepare("update mcpAccessKey set revokedAt=unixepoch()*1000 where revokedAt is null");
+    const visit = async (path: string, history: string[], closed: boolean) => {
+      if (path.length >= depth) return;
+      for (const [index, action] of actions.entries()) {
+        sqlite.exec("savepoint branch");
+        try {
+          const mark = path + index;
+          const width = action === "single" ? 1 : action === "pair" || action === "lost2" ? 2 : 3;
+          const revoked = closed || action === "revoked";
+          const available = revoked || action === "stale" ? 0 : Math.min(width, limit - history.length);
+          const fault = action.startsWith("fault") ? Number(action.at(-1)) - 1 : -1;
+          const interrupted = fault >= 0 && fault < available;
+          const reads = ["notes", "drive", "cards"].slice(0, width)
+            .map((name, i) => ({ app: i === fault ? "fault" : name, detail: input.detail }));
+          let observed: number;
+          try {
+            if (action === "revoked") { revoke.run(); observed = 0; }
+            else if (action === "single") observed = Number(await reserve(input));
+            else observed = await group({ ...input, reads, ...(action === "stale" && { expiresAt: 1 }) });
+          } catch (e) {
+            if (!(e instanceof Error) || !e.message.includes("test interrupted audit")) throw e;
+            observed = -1;
+          }
+          if (observed !== (interrupted ? -1 : available)) throw Error("Wrong grant at " + [limit, mark]);
+          const accepted = interrupted ? 0 : available;
+          const after = history.concat(reads.slice(0, accepted).map(read => read.app));
+          const key = state.get() as { n: number; closed: number; ref: string };
+          const entries = ledger.all() as { n: number; target: string; ref: string; cap: number }[];
+          if (key.n !== after.length || key.closed !== Number(revoked) || entries.length !== after.length ||
+              entries.some((r, i) => r.n !== i + 1 || r.target !== after[i] || r.ref !== key.ref || r.cap !== limit)) {
+            throw Error("Wrong audit at " + [limit, mark]);
+          }
+          stats.cases++;
+          stats.debits += accepted;
+          if (action.startsWith("lost")) stats.lost += accepted;
+          if (accepted > 0 && accepted < width) stats.partial++;
+          if (interrupted) stats.aborted++;
+          if (observed === 0) stats.zero++;
+          transcript.update([limit, mark, observed, after.length, Number(revoked)].join("/") + "\n");
+          await visit(mark, after, revoked);
+        } finally { sqlite.exec("rollback to branch; release branch"); }
+      }
+    };
+    try { await visit("", [], false); }
+    finally { sqlite.close(); }
+  }
+  expect(stats.cases).toBe(limits.length * (10 ** (depth + 1) - 10) / 9);
+  if (groupAudit) console.log("MCP_GROUP_BUDGET", JSON.stringify({ ...stats, digest: transcript.digest("hex") }));
+}, 180_000);

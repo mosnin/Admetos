@@ -19,6 +19,7 @@ export * from "./mcp-approval-check.js";
 export * from "./mcp-read-group.js";
 export * from "./mcp-read-plan.js";
 export * from "./mcp-resolution.js";
+export * from "./mcp-group-grants.js";
 export * from "./mcp-read-group-plan.js";
 export * from "./mcp-read-schedule.js";
 export * from "./mcp-read-run.js";

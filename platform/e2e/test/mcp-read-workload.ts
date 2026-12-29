@@ -4,6 +4,7 @@ import { mintAgentToken } from "@admetos/sdk/auth";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import billing from "../../apps/billing/admetos.app.json";
+import collab from "../../apps/collab/admetos.app.json";
 import candor from "../../apps/candor/admetos-app.json";
 import cards from "../../apps/cards/admetos.app.json";
 import drive from "../../apps/drive/admetos.app.json";
@@ -19,12 +20,12 @@ export function waveList(actor: "fixed" | "agent") {
 }
 
 /** Shared disposable workspaces and identical grants for local comparisons. */
-export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves") {
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants") {
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const govern = await register(env, manifest({ id: "govern", firstParty: true, scopes: ["openid", "org:read", "agents:read", "agents:act"] }));
-  const products = [drive, cards, candor, billing];
+  const products = [drive, cards, candor, billing, ...(compare === "grants" ? [collab] : [])];
   for (const product of products) await register(env, product);
   const workspaces: Awaited<ReturnType<typeof org>>[] = [];
   for (let i = 0; i < cohorts; i++) {
@@ -34,7 +35,7 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     }
     workspaces.push(workspace);
   }
-  const stack = await fixture(bundles, env, client, compare === "resolution" ? compare : undefined);
+  const stack = await fixture(bundles, env, client, compare === "resolution" || compare === "grants" ? compare : undefined);
   async function actors(i: number) {
     const db = await stack.db("drive");
     const w = workspaces[i]!;
@@ -42,7 +43,10 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     await db.prepare(`insert into folder (id,org_id,space_kind,space_ref,name,created_by_type,created_by,created_at)
       values (?,?,'workspace','',?,'user',?,?)`)
       .bind("fld_groupfixture_" + i, w.id, marker, w.owner.id, Date.now()).run();
-    const fixed = await stack.fixedRead(w.owner.browser, w.slug, compare === "waves" ? waveList("fixed") : [
+    const shared = ["admetos.read-list/v1 person", "candor_evidence_list drive:app", "collab_recent_notifications collab:inbox",
+      "drive_list_files drive:read", "drive_search_files drive:read", ""].join("\n");
+    const capped = compare === "grants" ? await stack.fixedRead(w.member.browser, w.slug, shared, 150) : undefined;
+    const fixed = await stack.fixedRead(w.owner.browser, w.slug, compare === "grants" ? shared : compare === "waves" ? waveList("fixed") : [
       "admetos.read-list/v1 person", "billing_wallet_summary billing:summary", "candor_evidence_list drive:app",
       "drive_list_files drive:read", "",
     ].join("\n"));
@@ -55,7 +59,7 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     // second enrollment must never become a cross-tenant workload.
     if (i) await expect(mint(0)).rejects.toMatchObject({ code: "invalid_grant" });
     const agent = (await mint(i)).access_token;
-    return { marker, fixed, agent, slug: w.slug };
+    return { marker, fixed, capped, agent, slug: w.slug };
   }
   return { stack, actors, async close() {
     try { await stack.dispose(); }

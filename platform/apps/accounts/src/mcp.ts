@@ -1,6 +1,6 @@
 import { SigningKeyChanged, signingKeyHint, type SigningKeyCheck } from "./mcp-public-key.js";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
-import { encodeMcpReadResolution, parseJson } from "@admetos/sdk/mcp-wire";
+import { encodeMcpGroupGrants, encodeMcpReadResolution, parseJson } from "@admetos/sdk/mcp-wire";
 import { APIError } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { resolveSigningKey, signJWT, type JwtOptions } from "better-auth/plugins";
@@ -29,6 +29,8 @@ import {
   McpDiscoveryRequest,
   McpDiscoveryEnvelope,
   MCP_ACCESS_VERSION,
+  MCP_GROUP_GRANTS_RESOURCE, MCP_GROUP_GRANTS_TYPE, MCP_GROUP_GRANTS_REQUEST_BYTES,
+  McpGroupGrantsRequest, isMcpRead,
   MCP_READ_RESOLUTION_TYPE,
   MCP_READ_RESOLUTION_RESOURCE,
   MCP_READ_RESOLUTION_REQUEST_BYTES,
@@ -329,6 +331,19 @@ async function bindExchange(entry: CatalogEntry, body: Record<string, unknown>) 
   return narrowExchange(entry, request, scopes);
 }
 
+// Same check before either debit path. The product must still bind
+// the signed proof to its actual request body.
+function checkInput(access: McpAccess, entry: CatalogEntry, permit: ReturnType<typeof mcpIssuedPermit> | undefined) {
+  if (permit?.purpose === "call") {
+    if (!access.matchesInput(entry.id, permit.tool, permit.fixedInput) || (permit.fixedInput &&
+        (permit.effect !== "read" || entry.protocolVersion !== MCP_STATELESS_VERSION))) {
+      throw new Refused("invalid_target", "the requested read is outside the input approval");
+    }
+  } else if (access.fixedInputs && permit?.purpose !== "list") {
+    throw new Refused("invalid_target", "a reviewed read is required");
+  }
+}
+
 const invalidExchangeScope = () => new Refused("invalid_scope", "no valid scopes for the requested operation");
 
 /** Only after checking an incoming binding or constructing it ourselves
@@ -416,6 +431,23 @@ export function tokenExchangeGrant(
       throw grantError("invalid_request", "send subject_token with subject_token_type access_token");
     }
     if ("actor_token" in body) throw grantError("invalid_request", "actor tokens are not accepted");
+    if (str("requested_token_type") === MCP_GROUP_GRANTS_TYPE) {
+      if (!delegatedSubject()) throw grantError("unauthorized_client", "grouped grants need the private gateway");
+      if (body.resource !== MCP_GROUP_GRANTS_RESOURCE || "scope" in body || "audience" in body) {
+        throw grantError("invalid_target", "use the exact group resource and no scope override");
+      }
+      let group: McpGroupGrantsRequest;
+      try {
+        const raw = body.admetos_mcp;
+        if (typeof raw !== "string" || raw.length > MCP_GROUP_GRANTS_REQUEST_BYTES ||
+            new TextEncoder().encode(raw).length > MCP_GROUP_GRANTS_REQUEST_BYTES) throw Error();
+        group = McpGroupGrantsRequest.parse(parseJson(raw));
+        if (raw !== canonicalJson(group)) throw Error();
+      } catch {
+        throw grantError("invalid_request", "invalid grouped read bindings");
+      }
+      return readGrantSet(ctx, jwtOptions, present, subjectToken, group, audit);
+    }
     if (str("requested_token_type") === MCP_READ_RESOLUTION_TYPE) {
       // Only the named gateway binding, with client authentication above.
       // An HTTP header alone cannot establish delegatedSubject().
@@ -495,17 +527,7 @@ export function tokenExchangeGrant(
       if (reach.approval && !independentApproval(reach.approval, subject, claims)) {
         throw new Refused("invalid_grant", "independent approval is unavailable");
       }
-      // Check the exact tool slot against current authority before debiting
-      // a grant. The product must bind the signed proof to its actual body.
-      const bound = reach.permit;
-      if (bound?.purpose === "call") {
-        if (!access.matchesInput(appId, bound.tool, bound.fixedInput) || (bound.fixedInput &&
-            (bound.effect !== "read" || entry.protocolVersion !== MCP_STATELESS_VERSION))) {
-          throw new Refused("invalid_target", "the requested read is outside the input approval");
-        }
-      } else if (access.fixedInputs && bound?.purpose !== "list") {
-        throw new Refused("invalid_target", "a reviewed read is required");
-      }
+      checkInput(access, entry, reach.permit);
     } catch (err) {
       if (err instanceof Refused) {
         // A token this issuer signed but that no longer resolves (a removed member, a revoked agent) is audited in its workspace.
@@ -589,6 +611,96 @@ async function appToken(ctx: GrantContext, jwtOptions: JwtOptions, issue: Issue,
     ? { ...common, sub: `agent:${subject.agentId}`, app: subject.app, agent: { id: subject.agentId, name: subject.name } }
     : { ...common, sub: subject.userId };
   return signJWT(ctx, { options: jwtOptions, resolvedKey, header: { typ: "at+jwt" }, payload });
+}
+
+/** Authenticate one live group and recheck every call independently.
+ * No policy bypass, scope union, common product bearer or action cache.
+ * The success ledger records issuance reservations, as for single calls. */
+async function readGrantSet(
+  ctx: GrantContext, jwtOptions: JwtOptions, present: Presented, token: string,
+  input: McpGroupGrantsRequest, audit: AuditLog,
+) {
+  let claims: JWTPayload | undefined;
+  let subject: Subject;
+  let access: McpAccess;
+  let products: CatalogEntry[];
+  try {
+    const proof = await present(token, [...new Set(input.calls.map(c => c.app))].sort());
+    claims = proof.claims;
+    if (proof.error) throw proof.error;
+    ({ subject, access } = proof.value);
+    if (input.org.id !== subject.org.id || input.org.slug !== subject.org.slug) {
+      throw new Refused("invalid_grant", "the subject workspace differs");
+    }
+    products = proof.value.products ?? [];
+  } catch (err) {
+    if (!(err instanceof Refused)) throw err;
+    if (claims) await auditExchange(audit, claims, MCP_GATEWAY_APP, "failure", { reason: err.code, purpose: "call" });
+    throw grantError(err.code, err.message);
+  }
+  const verified = claims;
+  const iat = Math.floor(Date.now() / 1000);
+  const exp = Math.min(subject.exp, access.expiresAt ?? Infinity, iat + MCP_CALL_TTL_SECONDS);
+  const fresh = () => {
+    if (Date.now() >= exp * 1000) throw grantError("invalid_grant", "the subject token has expired");
+  };
+  fresh();
+  const decisions = await Promise.all(input.calls.map(async ({ app, permit }) => {
+    try {
+      const entry = products.find(e => e.id === app);
+      if (!entry || !currentMcpProduct(entry) || !isMcpRead(entry.tools.find(t => t.name === permit.tool))) {
+        throw new Refused("invalid_target", "a current reviewed read is required");
+      }
+      const reach = await bindExchange(entry, { admetos_mcp: JSON.stringify(permit) });
+      checkInput(access, entry, reach.permit);
+      return { app, reach, detail: { via: MCP_GATEWAY_APP, scopes: reach.scopes.join(" "), purpose: "call" as const, tool: permit.tool } };
+    } catch (err) {
+      if (!(err instanceof Refused)) throw err;
+      return { app, reason: err.code };
+    }
+  }));
+
+  const limit = access.readGrantLimit;
+  const reads = decisions.flatMap(d => d.detail ? [{ app: d.app, detail: d.detail }] : []);
+  let count = reads.length;
+  if (limit !== undefined && count) {
+    if (subject.kind !== "person" || !subject.keyId) throw grantError("invalid_grant", "expected a fixed key");
+    count = await audit.reserveFixedReads({
+      userId: subject.userId, organizationId: subject.org.id, keyId: subject.keyId,
+      limit, expiresAt: exp, reads,
+    }).catch(() => {
+      throw new APIError("SERVICE_UNAVAILABLE", {
+        error: "temporarily_unavailable", error_description: "Read grant status unknown. Check the key before another request.",
+      });
+    });
+  }
+  let position = 0;
+  const records: AuditInput[] = [];
+  const selected = decisions.map(({ app, reach, detail, reason }) => {
+    if (!reach || !detail || position++ >= count) {
+      records.push(exchangeEntry(verified, app, "failure", { purpose: "call", reason: reason ?? "read_grant_unavailable" }));
+      return null;
+    }
+    // Capped grants already have an audit bound to their ordinal.
+    if (limit === undefined) records.push(exchangeEntry(verified, app, "success", detail));
+    else reach.permit = mcpIssuedPermit(reach.permit!, true);
+    return { app, reach, scope: detail.scopes };
+  });
+  if (records.length) await audit.recordBatch(records);
+  fresh();
+  const issue = { subject, org: subject.org, issuer: jwtOptions.jwt?.issuer ?? "", iat, exp };
+  const key = count ? await resolveSigningKey(ctx, jwtOptions) : null;
+  const entries = await Promise.all(selected.map(async slot => slot && ({
+    scope: slot.scope, access_token: await appToken(ctx, jwtOptions, issue, slot.app, slot.reach, key ?? undefined),
+  })));
+  const wire = encodeMcpGroupGrants({
+    v: 1, accessVersion: MCP_ACCESS_VERSION, org: input.org, request: await mcpDigest(input), entries,
+  });
+  fresh();
+  return {
+    access_token: wire, issued_token_type: MCP_GROUP_GRANTS_TYPE, token_type: "N_A",
+    expires_in: exp - iat, expires_at: exp, scope: "", refresh_token: undefined, id_token: undefined,
+  } as unknown as Awaited<ReturnType<OAuthExtensionGrantHandler>>;
 }
 
 /** Resolve the subject, permission levels and installation block once per

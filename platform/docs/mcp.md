@@ -2,7 +2,7 @@
 
 One workspace address connects an AI host to the products installed there. Accounts decides who is asking and which tools may be offered. Govern reviews what the caller wants to do. Each product checks the actual record, connection or balance it owns. A product can always refuse.
 
-**Release status, 28 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
+**Release status, 29 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
 
 | I need to… | Start here |
 | --- | --- |
@@ -215,6 +215,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D819–D827](adr/0184-mcp-vote-evidence.md) | Which votes count when an approval is opened, polled and used? | [Protocol](specs/mcp-gateway.md#approvals) and [finite tests](testing/mcp-evidence.md#approval-evidence) |
 | [D828–D851](adr/0185-mcp-approval-minimums.md) | How can a user require independent approval and keep it effective through issuance? | [Settings](specs/mcp-permissions.md#independent-approvals), [rollout](runbooks/mcp.md#independent-approval-rollout) and [evidence](testing/mcp-evidence.md#approval-minimums) |
 | [D852–D867](adr/0186-mcp-approval-checks.md) | How can the original host inspect a hold, verify the votes have stayed the same and resume once? | [Protocol](specs/mcp-gateway.md#private-approval-checks), [SDK](../packages/sdk/README.md#resume-a-private-hold) and [evidence](testing/mcp-evidence.md#private-approval-replies) |
+| [D868–D886](adr/0187-mcp-group-grants.md) | How can two or three approved reads share an issuer request and keep independent authority, accounting and replay limits? | [Protocol](specs/mcp-gateway.md#private-grouped-read-grants), [measurements](testing/mcp-evidence.md#private-grouped-read-grants) and [rollout](runbooks/mcp.md#rolling-out-private-grouped-read-grants) |
 
 ## Limits that affect a rollout
 

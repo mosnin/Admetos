@@ -19,7 +19,7 @@ export function privateReadResolution(opts: {
   send: typeof fetch;
   basic: () => string;
   service: (id: string) => string | undefined;
-  verify: (issued: ProductToken, id: string, permit: McpExchangePermit, caller: JWTPayload, product: CatalogApp) => Promise<number>;
+  verify: (issued: ProductToken, id: string, permit: McpExchangePermit, caller: JWTPayload, product: CatalogApp) => Promise<{ exp: number }>;
 }): NonNullable<Accounts["resolveReads"]> {
   return async (callerToken, signal, workspace, targets) => {
     const routes = new Map<string, string>();
@@ -72,7 +72,7 @@ export function privateReadResolution(opts: {
         if (!names.length) throw invalid();
         const permit = await mcpListRequest(product, names);
         const issued = { access_token, scope, expires_in: expires };
-        const exp = await opts.verify(issued, product.id, permit, caller, product);
+        const { exp } = await opts.verify(issued, product.id, permit, caller, product);
         return [product.id, { product, names, issued, exp }] as const;
       }));
       signal.throwIfAborted();

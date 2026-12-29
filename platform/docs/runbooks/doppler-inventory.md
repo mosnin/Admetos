@@ -174,8 +174,11 @@ Repo `Admetos`, `platform/apps/mcp`. Runs on Cloudflare Workers. Doppler configs
 | `MCP_BROWSER_ORIGINS` | no | Cloudflare Workers |
 | `MCP_CLIENT_ID` | no | Cloudflare Workers |
 | `MCP_CLIENT_SECRET` | yes | Cloudflare Workers |
+| `MCP_GROUP_GRANTS` | no | Cloudflare Workers |
+| `MCP_METADATA_CACHE` | no | Cloudflare Workers |
 | `MCP_PROFILE` | no | Cloudflare Workers |
 | `MCP_ROUTES` | no | Cloudflare Workers |
+| `MCP_SEARCH_VIEW` | no | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | no | Cloudflare Workers |
 | `OTEL_EXPORTER_OTLP_HEADERS` | yes | Cloudflare Workers |
 | `POLICY_SECRET` | yes | Cloudflare Workers |

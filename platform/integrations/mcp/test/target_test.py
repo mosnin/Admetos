@@ -175,6 +175,7 @@ class TestTargets(unittest.TestCase):
         stage = local_stage()
         stage["origins"]["mcp"] = stage["origins"]["accounts"] + "/mcp/workspaces"
         stage["gateway"].update({"metadataCache": "off", "batchDiscovery": "private-reads",
+                                 "groupGrants": "private-reads",
                                  "publicRecheck": "read", "keyRecheck": "read"})
         stage["suspended"] = ["drive"]
         stage["gateway"]["browserOrigins"] = ["https://assistant.stage.admetos.org"]
@@ -211,6 +212,7 @@ class TestTargets(unittest.TestCase):
             if app == "mcp":
                 self.assertEqual(cfg["vars"]["MCP_METADATA_CACHE"], "off")
                 self.assertEqual(cfg["vars"]["MCP_BATCH_DISCOVERY"], "private-reads")
+                self.assertEqual(cfg["vars"]["MCP_GROUP_GRANTS"], "private-reads")
                 self.assertNotIn("MCP_PRODUCT_DRIVE", workers.bindings(cfg))
                 self.assertNotIn("MCP_CLIENT_SECRET", cfg["vars"])
 
@@ -328,6 +330,7 @@ class TestTargets(unittest.TestCase):
             ("origins", "web", "https://site.invalid/\nextra"),
             ("gateway", "metadataCache", "forever"),
             ("gateway", "batchDiscovery", True),
+            ("gateway", "groupGrants", "always"),
             ("gateway", "browserOrigins", ["*"]),
             ("gateway", "browserOrigins", ["https://accounts.admetos.org"]),
             ("links", "billingClients", ["messaging"]),
@@ -446,6 +449,19 @@ class TestTargets(unittest.TestCase):
         right.account = before.account
         self.assertTrue(compare.difference(before, right, "isolation")["ok"])
         self.assertEqual(compare.difference(before, right, "isolation", separate=True)["issues"], ["shared.account"])
+
+    def test_earlier_gateway_inputs_keep_separate_grants_and_review_opt_in(self):
+        earlier = copy.deepcopy(self.fixture)
+        del earlier["gateway"]["groupGrants"]
+        record, files, _ = review.candidate(inputs.pretty(earlier))
+        before = compare.facts(record, files)
+        self.assertEqual(before.settings["MCP_GROUP_GRANTS"], "separate")
+        enabled = copy.deepcopy(self.fixture)
+        enabled["gateway"]["groupGrants"] = "private-reads"
+        record, files, _ = review.candidate(inputs.pretty(enabled))
+        delta = compare.difference(before, compare.facts(record, files), "rollout")
+        self.assertTrue(delta["manualReviewRequired"])
+        self.assertEqual(delta["changed"]["settings"], ["MCP_GROUP_GRANTS"])
 
     def test_rollout_lists_changes_even_when_no_state_move_is_required(self):
         fact = compare.facts(self.review, self.files)

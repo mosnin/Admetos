@@ -12,6 +12,8 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 MCP_PROFILE = "enterprise"
 # Set off during mixed-version rollouts to keep individually bound exchanges.
 MCP_BATCH_DISCOVERY = "on"
+# Opt in to "private-reads" only after the grouped issuance rollout check.
+MCP_GROUP_GRANTS = "separate"
 # Same verified key and reviewed grant can reuse descriptions for up to
 # 30 seconds. Use "token" for exact JWT partitioning or "off" for no reuse.
 MCP_METADATA_CACHE = "credential"

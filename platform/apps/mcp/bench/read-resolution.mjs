@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
-import { load, pct, validateTrials, workerRun } from "./paired.mjs";
+import { groupedReport, load, workerRun } from "./paired.mjs";
 
 const protocol = "admetos.resolution-trials/v1";
 const kinds = ["fixed", "agent"];
@@ -34,32 +34,8 @@ export function collectResolutionRun(log) {
   return workerRun(log, "MCP_RESOLUTION_TRIALS ", validateRun);
 }
 
-function compare(pairs) {
-  const deltas = pairs.map(p => p.separate - p.combined);
-  const faster = side => pairs.filter(p => p.order === side && p.combined < p.separate).length;
-  const latency = mode => [50, 95, 99, 100].map(q => pct(pairs.map(p => p[mode]), q));
-  return {
-    pairs: pairs.length,
-    faster: deltas.filter(t => t > 0).length,
-    fasterFirst: faster("combined"), fasterSecond: faster("separate"),
-    medianSavedUs: pct(deltas, 50),
-    separate: latency("separate"), combined: latency("combined"),
-  };
-}
-
 export function report(data) {
-  const key = r => r.observations.flatMap(p => modes.map(m => p[m])).join(",");
-  const runs = validateTrials(data, protocol, validateRun, key);
-  return kinds.flatMap(kind => tasks.map(task => {
-    const matches = p => p.kind === kind && p.task === task;
-    const groups = runs.map(r => r.observations.filter(matches));
-    const clusters = groups.flatMap(pairs => Array.from({ length: 6 }, (_, i) => pairs.filter(p => p.cohort === i)));
-    return {
-      kind, task, ...compare(groups.flat()), runs: groups.map(compare),
-      clusters: clusters.length,
-      positiveMedian: clusters.filter(pairs => compare(pairs).medianSavedUs > 0).length,
-    };
-  }));
+  return groupedReport(data, { protocol, validateRun, kinds, tasks, cohorts: 6 });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

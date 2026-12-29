@@ -1,0 +1,31 @@
+# 0187 Issue independent read grants in one private exchange
+
+29 December 2026. See the [contract](../specs/mcp-gateway.md#private-grouped-read-grants), [deployment procedure](../runbooks/mcp.md#rolling-out-private-grouped-read-grants) and [measurements](../testing/mcp-evidence.md#private-grouped-read-grants).
+
+## Decisions
+
+| ID | Decision | Reason and cost |
+| --- | --- | --- |
+| D868 | Keep the existing host API and the width of two or three. Optimize only the exchange after policy. | Two calls on one product can have different scopes, inputs, costs, receipts and outcomes. Sharing a host request preserves these distinctions. |
+| D869 | Keep `MCP_GROUP_GRANTS=separate` by default. Offer `private-reads` independently of the discovery mode. | Operators can isolate each change and revert just the affected path. Only the explicitly selected class of reads can share issuance. |
+| D870 | Use the grouped path only with enterprise routing, named private Accounts binding and a reviewed service for every product. Decide before sending the request. | A public route keeps ordinary issuance for the entire group. An interrupted exchange might already have charged the key. Never start another exchange to recover. |
+| D871 | Finish the ordinary admission checks, full quota charge and distinct policy receipts before requesting action grants. | A partial policy failure opens zero action grants. Policy and product calls remain separate per member. |
+| D872 | Use a dedicated resource and issued type. Authenticate the original subject and the confidential gateway client. | Only the trusted gateway presents this delegation. The issuer still relies on the gateway for policy orchestration. |
+| D873 | Bind a fresh UUID, current access format, exact workspace and ordered set of two or three unique call commitments. Use canonical JSON with a 4 KiB ceiling. | Matching the packet digest detects stale replies and reordered requests. The nonce provides correlation. It confers no authority or durable replay protection. |
+| D874 | Take one fresh issuer snapshot for the subject and distinct products. Evaluate every declaration, destination, authority, reach and optional fixed input separately. | Membership and access checks share work within this request. The object check still belongs to each product. Raw arguments stay outside the grant request. |
+| D875 | Encode a member refusal as a null slot. Refuse the entire exchange on an invalid subject, malformed request or infrastructure failure. | Independent members may still succeed if one application loses access after policy. Host responses reveal no issuer diagnostics. |
+| D876 | Collect eligible slots in input order. For a capped key, reserve the affordable prefix of this filtered list. | The winner of a concurrent reservation can take multiple grants. The caller controls priority within a group. No fairness promise applies across requests. |
+| D877 | Materialize current capacity inside one database statement. Pass ordered ordinals to the existing reservation view and compare the returned ID set before signing. | The same triggers enforce both paths. A failed insert rolls back the statement. SQLite return order carries no meaning. |
+| D878 | Audit all uncapped successes and member refusals before signing. Retain one audit per committed debit, including a lost response. | A second audit write can fail after a cap reservation. The committed debit remains consumed. An exchange audit records authorization, never product execution. |
+| D879 | Issue a separate short-lived JWT per authorized action with a common issue and end time. Mark every capped action single-use. | No combined bearer, audience or scope union reaches a product. Sharing one signing-key lookup leaves the signature cost per action intact. |
+| D880 | Send a bounded canonical metadata header and one positional JWT segment per member, empty for a refusal. | The delimiter is outside both alphabets. This avoids encoding the tickets twice. Duplicate tokens, ambiguous nulls and unexpected fields fail closed. |
+| D881 | Require consistent workspace, correlation, expiry, actor, distinct ticket IDs, exact scopes and commitments for every returned ticket before releasing any. | A corrupt packet stops all dispatch. The gateway checks a trusted service reply. The product independently verifies the signature, request and access. |
+| D882 | Rebuild and compare the actual downstream call with its receipt and input proof. Keep grants out of session reuse. | A mismatch stops the affected dispatch. Neither a stale product session nor a second ticket can silently replace the approved one. |
+| D883 | Include grouped issuance and all deliveries in the same action deadline. Return unconfirmed results on ambiguous issuance. | A slow issuer leaves less time to deliver. Automatic retries could spend another grant. |
+| D884 | Preserve old version-one deployment input by treating omission as separate. Include the effective setting in compiled configuration and target comparison. | The switch changes the reviewed deployment. Regenerate and review artifacts after an upgrade. |
+| D885 | Compare three actors and three read mixes with matched inputs, roles, warmed services, both execution orders and repeated processes. Check audit counts, labels and outcomes alongside timings. | Faster medians alone cannot justify deployment. Local workerd bypasses production network latency and uses a fixture for policy. |
+| D886 | Keep the grant limit model independent of measured latency. Test mixed single and grouped histories with loss and audit interruption. | A bounded state space can validate transition rules. It cannot establish distributed availability or an optimal production policy. |
+
+## Accounting invariant
+
+For a live fixed key with limit `L`, committed grants `u` and `r` independently authorized slots, the next successful statement reserves `n = min(r, L − u)` and records precisely the ordinals `u+1` through `u+n`. On stale authority or no capacity it reserves zero. A trigger abort leaves the earlier prefix intact. Each committed prefix is monotone and bounded by `L` under serialized database writes. Every subsequent loss, signing failure or timeout leaves that prefix intact. Product single-use checks remain necessary to bound redemption. No group claims atomic delivery.

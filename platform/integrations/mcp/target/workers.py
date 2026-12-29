@@ -33,7 +33,7 @@ ENDPOINTS = {
 }
 SPECIAL = {
     "accounts": {"MCP_PUBLIC_RECHECK", "MCP_KEY_RECHECK"},
-    "mcp": {"MCP_PROFILE", "MCP_BATCH_DISCOVERY", "MCP_METADATA_CACHE", "MCP_SEARCH_VIEW",
+    "mcp": {"MCP_PROFILE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS", "MCP_METADATA_CACHE", "MCP_SEARCH_VIEW",
             "MCP_BROWSER_ORIGINS", "MCP_ROUTES", "MCP_CLIENT_ID"},
     "web": {"CLIENT_ID"},
 }
@@ -102,6 +102,7 @@ def variables(app: str, template: dict, target: dict, routes: str) -> dict:
     if app == "mcp":
         values.update({
             "MCP_PROFILE": "enterprise", "MCP_BATCH_DISCOVERY": settings["batchDiscovery"],
+            "MCP_GROUP_GRANTS": settings.get("groupGrants", "separate"),
             "MCP_METADATA_CACHE": settings["metadataCache"], "MCP_SEARCH_VIEW": settings["searchView"],
             "MCP_BROWSER_ORIGINS": canonical(sorted(settings["browserOrigins"])).decode(),
             "MCP_ROUTES": routes, "MCP_CLIENT_ID": target["clientIds"]["mcp"],

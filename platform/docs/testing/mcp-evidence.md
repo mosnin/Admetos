@@ -1646,3 +1646,57 @@ Run `pnpm mcp:verify:approval-replies` from `platform`. On December 29, 2026 the
 The same suite separately checks marker agreement at preview and hold, changed protocol metadata, product errors, original labels, receipt pairing and expiry while awaiting a proof. The [gateway tests](../../apps/mcp/test/change.test.ts) use both listing surfaces. Reordered votes succeed. Another eligible voter, an extra ballot, changed dates, the exact deadline or an expiry during policy stop delivery. Twelve simultaneous valid wire attempts yielded one product reply and one report in the fixture. A lost product response left status available without a second attempt or a replay copy.
 
 `pnpm mcp:workerd` signs in through a disposable SDK OAuth session. It exercises discovery, registration, consent, PKCE, DPoP, refresh and revocation against local Workers. Alternate requests reach two gateway instances. A direct execute on the same authorized session was refused. After refresh, two concurrent local resume attempts yielded one Drive folder, one additional witnessed issuance and one execution report. Disconnect disabled the original pending object. This uses the real local D1, Durable Object and product bindings with a separately authenticated in-process substitute for Govern. It does not verify hosted Operate task delivery or marketplace clients.
+
+## Private grouped read grants
+
+[Protocol](../specs/mcp-gateway.md#private-grouped-read-grants) · [Decisions](../adr/0187-mcp-group-grants.md) · [Rollout](../runbooks/mcp.md#rolling-out-private-grouped-read-grants)
+
+Run `pnpm mcp:verify:group-grants`. The [Accounts fixture](../../apps/accounts/test/mcp-read-grants.test.ts) runs real migration triggers on SQLite. The state search includes every nonempty word up to length four on ten operations at limits 1 through 6 and 10,000. It mixes single and grouped reservations, lost pair and triple responses, failures at each audit position, revocation and expiry. Include only the final transition of each word in the counters. Its earlier transitions occur separately as shorter words.
+
+Node 22 and 24 and an independent Python reconstruction using `/pro` agreed on all 77,770 prefixes. The final transitions committed 26,997 grants, including 11,334 with lost responses. There were 3,870 partial allocations, 6,543 interrupted statements and 56,882 successful statements returning zero rows. The ordered trace digest was `sha256:66dbf9b7a4995e1899fb98b40415dff77f56b71a6edd1e3e0ba02b7848ad2760`. In the four-input marginal decision table, key validity, time validity, capacity for that row and atomic audit all affect the result. Test database ordering, migrations and durability on each real target too.
+
+The [gateway tests](../../e2e/test/mcp-group-grants.test.ts) cover a fresh policy barrier, one removed installation after policy, mixed public and service routes, same-product scopes, fixed arguments, two competing hosts, a lost issuer response with the last two grants, refreshed sender-bound consent, invalid requests and 25 failed responses or transports. The latter release no action and never attempt a second action exchange. The [wire tests](../../packages/sdk/test/mcp-group-grants.test.ts) check every refusal layout, duplicate tickets, metadata ambiguity, maximum scopes and token sizes.
+
+### Issuer work per admitted group
+
+`pnpm mcp:bench:grants:cost` counts calls to the Accounts SQLite fixture's `prepare` during one warmed host request, including discovery and key exchange when applicable. This is a statement count proxy. D1 work, rows touched, trigger costs and CPU time can differ. The byte columns include only the uncompressed action exchange forms and response bodies. Each compact result avoids re-encoding its tickets, saving 811 to 1,281 bytes relative to wrapping the same complete JSON envelope in base64url. A pair's **response alone** grew by 110 bytes. The smaller request still reduced total bytes in these fixtures.
+
+| Credential | Reads | Preparations separate → combined | Total bytes separate → combined | Fewer bytes |
+| --- | --- | ---: | ---: | ---: |
+| Fixed key | Same product | 15 → 11 | 5,253 → 4,834 | 8.0% |
+| Fixed key | Pair | 15 → 11 | 5,255 → 4,836 | 8.0% |
+| Fixed key | Triple | 19 → 11 | 7,909 → 6,447 | 18.5% |
+| Agent | Same product | 12 → 8 | 5,720 → 5,126 | 10.4% |
+| Agent | Pair | 12 → 8 | 5,723 → 5,129 | 10.4% |
+| Agent | Triple | 16 → 8 | 8,611 → 6,799 | 21.0% |
+| Capped key | Same product | 15 → 11 | 5,372 → 4,916 | 8.5% |
+| Capped key | Pair | 15 → 11 | 5,375 → 4,919 | 8.5% |
+| Capped key | Triple | 19 → 11 | 8,089 → 6,553 | 19.0% |
+
+With private discovery a three-product agent group falls from four private issuer requests to two, including listing. All six product requests, three decisions, three signed actions and three product access checks remain. A key trade still costs another request. No performance mode combines product authorization.
+
+### Private action timing
+
+Run `pnpm mcp:bench:grants` three times in separate processes on a quiet machine, keeping the full local logs private. Pass those three files to `node apps/mcp/bench/group-grants.mjs` to extract validated numeric observations. Review that output separately. `pnpm mcp:bench:grants:report` replays the [stored observations](mcp-grant-trials.json). Use [the load fixture](../../e2e/test/mcp-grants-load.test.ts) to inspect the order, labels, actor rotation, counters and response comparisons.
+
+Each local workerd run uses six disposable workspaces, fixed owner and capped member keys, and delegated agents. Both gateways use private read resolution with listing retention off. Same-product pairs list and search Drive. The second pair lists Drive files and Candor evidence. Triples add recent Collab notifications. The initial attempt to use Cards was ineligible for this fixed key. We retained its scope restriction and chose an eligible third read before collecting this series.
+
+Each actor first prepares three read sets and runs two warm-up cycles followed by six measured cycles. Each cycle exercises both paths on all three read sets. This uses 112 read units per actor. The fixture checks all 864 group calls and 54 preparations per process, 2,016 policy decisions and action grants, 1,836 listing grants and 112 debits per capped key. It checks receipts, label source and timing, workspace markers, exact response agreement apart from volatile fields and zero unexpected outbound requests. The policy service and product providers are fixtures.
+
+The timer surrounds the SDK `readGroup` call. Values are milliseconds, separate → combined, with nearest-rank percentiles. Savings are the median of the paired differences. A positive block has a positive median saving in its six pairs for that workspace and process.
+
+| Credential | Reads | Faster | Positive blocks | Median saved | Median | p95 | p99 | Worst |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fixed key | Same product | 67/108 | 11/18 | 3.07 | 54.01 → 50.34 | 73.57 → 72.76 | 125.37 → 83.89 | 141.32 → 90.41 |
+| Fixed key | Pair | 70/108 | 11/18 | 2.83 | 58.04 → 54.73 | 90.63 → 81.85 | 115.26 → 101.18 | 116.70 → 106.86 |
+| Fixed key | Triple | 84/108 | 16/18 | 6.22 | 72.65 → 65.52 | 100.63 → 100.84 | 131.82 → 121.54 | 137.68 → 172.87 |
+| Agent | Same product | 79/108 | 15/18 | 3.38 | 48.08 → 43.52 | 72.57 → 70.65 | 109.36 → 87.58 | 127.46 → 184.30 |
+| Agent | Pair | 81/108 | 15/18 | 4.26 | 51.82 → 48.52 | 79.56 → 68.31 | 172.44 → 77.46 | 190.48 → 84.90 |
+| Agent | Triple | 85/108 | 14/18 | 8.62 | 64.12 → 56.67 | 102.45 → 89.23 | 226.99 → 108.99 | 229.28 → 231.26 |
+| Capped key | Same product | 68/108 | 11/18 | 2.34 | 57.76 → 55.23 | 96.86 → 90.02 | 141.09 → 105.29 | 164.32 → 119.37 |
+| Capped key | Pair | 73/108 | 13/18 | 4.46 | 64.03 → 58.48 | 103.77 → 98.24 | 131.18 → 154.28 | 336.01 → 253.17 |
+| Capped key | Triple | 87/108 | 16/18 | 8.36 | 79.70 → 68.54 | 128.18 → 118.48 | 162.61 → 131.76 | 345.07 → 142.00 |
+
+Grouping was faster in 694 of 972 pairs, 355 of 486 when first and 339 of 486 when second. The three processes contributed 224, 245 and 225 faster pairs. All 27 process and workload combinations had positive paired medians. Only 122 of 162 individual blocks did. Aggregate median latency improved on all nine workloads, p95 and p99 on eight each and maximum on six. The fixed triple p95 and capped pair p99 are examples of regressions. Do not infer regional tails or service objectives from these local results.
+
+A separate `/pro` analysis reconstructed order and positions from array indices. It reproduced all 1,944 timings in the paired summaries, then split the 54 cells by actor, workload, process and first path. Each cell has 18 observations. Combined issuance won 49 cells at the median, 35 at p90 and 39 at maximum. With 18 observations nearest-rank p95 equals maximum. The greatest extra time over each cell's fastest option was 1.080, 21.158 and 163.509 ms for combined issuance, compared with 19.699, 66.216 and 228.203 ms for separate issuance. Neither path minimizes every cell at any of those three levels. All 162 single-cell omissions kept the review on hold. Keep the mode opt-in and test on the intended topology.

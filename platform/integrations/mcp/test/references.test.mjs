@@ -109,6 +109,7 @@ const adrs = [
   "docs/adr/0184-mcp-vote-evidence.md",
   "docs/adr/0185-mcp-approval-minimums.md",
   "docs/adr/0186-mcp-approval-checks.md",
+  "docs/adr/0187-mcp-group-grants.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -142,7 +143,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 867);
+  assert.ok(decisions.length >= 886);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -310,6 +311,34 @@ test("replays private issuer trials only for complete paired workloads", async (
   assert.deepEqual(collectResolutionRun(line + done), dataset.runs[0]);
   for (const bad of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectResolutionRun(bad));
+  }
+});
+
+test("replays the nine grouped action workloads and refuses incomplete or repeated processes", async () => {
+  const { report, collectGrantRun } = await import("../../../apps/mcp/bench/group-grants.mjs");
+  const raw = read("docs/testing/mcp-grant-trials.json");
+  const dataset = JSON.parse(raw);
+  const metrics = report(dataset);
+  assert.equal(metrics.length, 9);
+  assert(metrics.every(m => m.pairs === 108 && m.clusters === 18 && m.runs.length === 3));
+  assert.deepEqual(metrics.map(m => [m.faster, m.medianSavedUs, m.positiveMedian]), [[67,3068,11],[70,2833,11],[84,6221,16],[79,3378,15],[81,4260,15],[85,8616,14],[68,2336,11],[73,4459,13],[87,8360,16]]);
+  for (const change of [
+    r => r.pop(), r => r[0] = r[2], r => r[0].observations.shift(),
+    r => r[0].observations[0].cohort++, r => r[1].observations[0].kind = "agent",
+    r => r[1].observations[0].order = "separate", r => r[1].observations[0].task = "pair",
+    r => r[1].observations[36].combined = 0,
+    r => r[2].observations[45].separate = 0.1,
+    r => r[2].observations[133].extra = "unexpected",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_GRANT_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectGrantRun(line + done), dataset.runs[0]);
+  for (const bad of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
+    assert.throws(() => collectGrantRun(bad));
   }
 });
 

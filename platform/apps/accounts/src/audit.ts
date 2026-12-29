@@ -196,6 +196,45 @@ export class AuditLog {
     return true;
   }
 
+  /** Reserve an ordered prefix of eligible reads on one capped key.
+   * Materialize the primary counter once. Each inserted row then takes
+   * the next ordinal via the same trigger as an individual request.
+   * An interrupted trigger rolls back every debit in this statement. */
+  async reserveFixedReads(input: {
+    organizationId: string; userId: string; keyId: string; limit: number; expiresAt: number;
+    reads: readonly { app: string; detail: { via: string; scopes: string; purpose: "call"; tool: string } }[];
+  }): Promise<number> {
+    if (!input.reads.length || input.reads.length > 3) throw Error("Invalid read group");
+    const at = Date.now();
+    const reads = input.reads.map(({ app, detail }) => ({
+      id: `aud_${generateRandomString(24, "a-z", "A-Z", "0-9")}`, app, detail,
+    }));
+    const { rows } = await sql<{ id: string }>`
+      with budget as materialized (
+        select id,"organizationId","userId","readGrantLimit","readGrantsUsed","readGrantRef"
+        from "mcpAccessKey"
+        where id=${input.keyId} and "userId"=${input.userId} and "organizationId"=${input.organizationId}
+          and "readGrantLimit"=${input.limit} and "readGrantsUsed"<"readGrantLimit"
+          and "revokedAt" is null and "expiresAt">${at} and "fixedReadDigest" is not null
+          and unixepoch()<${input.expiresAt} and ${at}<${input.expiresAt * 1000}
+      )
+      insert into "mcpReserveFixedRead" ("id","at","organizationId","userId","keyId","target","traceId",
+        "detail","readGrantLimit","ordinal","readGrantRef")
+      select json_extract(r.value,'$.id'),${at},k."organizationId",k."userId",k.id,
+        json_extract(r.value,'$.app'),${currentTrace()?.traceId ?? null},json_extract(r.value,'$.detail'),
+        k."readGrantLimit",k."readGrantsUsed"+r.key+1,k."readGrantRef"
+      from budget k cross join json_each(${JSON.stringify(reads)}) r
+      where k."readGrantsUsed"+r.key<k."readGrantLimit"
+      order by r.key
+      returning id`.execute(this.db);
+    // RETURNING order is unspecified. Validate the whole expected set
+    // before signing anything. Never retry a committed statement.
+    const accepted = new Set(rows.map(r => r.id));
+    if (rows.length > reads.length || accepted.size !== rows.length ||
+        reads.some((r, i) => accepted.has(r.id) !== (i < rows.length))) throw Error("Unexpected read group result");
+    return rows.length;
+  }
+
   /** One statement, one event time and trace, a separate id and row per
    * decision. Never split on failure. D1 allows 100 parameters, 12 per row. */
   async recordBatch(events: readonly AuditInput[]): Promise<void> {

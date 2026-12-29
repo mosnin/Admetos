@@ -1,4 +1,6 @@
 import { openResolution } from "./mcp-resolution-wire.js";
+import { openGroupGrants } from "./mcp-group-wire.js";
+export { encodeMcpGroupGrants } from "./mcp-group-wire.js";
 export { encodeMcpReadResolution, MAX_RESOLUTION_WIRE } from "./mcp-resolution-wire.js";
 import { productAdapter } from "./mcp-context.js";
 export { productAdapter };
@@ -118,6 +120,10 @@ export function parseJson(text: string): unknown {
 
 export function decodeMcpReadResolution(value: string) {
   return openResolution(value, parseJson);
+}
+
+export function decodeMcpGroupGrants(value: string) {
+  return openGroupGrants(value, parseJson);
 }
 
 export async function readJson(message: Pick<Request, "headers" | "body">, limit = MAX_RESPONSE_BYTES, signal?: AbortSignal, onBytes?: (bytes: number) => void): Promise<unknown> {

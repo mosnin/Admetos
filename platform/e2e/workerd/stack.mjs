@@ -142,12 +142,15 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   // state. Use the first Worker's DO namespaces, just like two isolates
   // handling one operation. Each has its own client and metadata caches.
   const mcp = workers.find(w => w.name === worker("mcp"));
-  if (compare === "resolution") {
+  const gatewayPair = compare === "resolution" || compare === "grants";
+  if (gatewayPair) {
     // Use identical Worker dispatch for both, including metadata retention.
-    mcp.bindings = { ...mcp.bindings, MCP_METADATA_CACHE: "off", MCP_BATCH_DISCOVERY: "on" };
+    mcp.bindings = { ...mcp.bindings, MCP_METADATA_CACHE: "off", MCP_GROUP_GRANTS: "separate",
+      MCP_BATCH_DISCOVERY: compare === "resolution" ? "on" : "private-reads" };
   }
   const replica = {
     ...mcp, name: "gateway-replica", routes: [],
+    ...(compare === "grants" ? { bindings: { ...mcp.bindings, MCP_GROUP_GRANTS: "private-reads" } } : {}),
     ...(compare === "resolution" ? { bindings: { ...mcp.bindings, MCP_BATCH_DISCOVERY: "private-reads" } } : {}),
     durableObjects: pairs(Object.entries(mcp.durableObjects),
       ([key, config]) => [key, { ...config, scriptName: mcp.name }]),
@@ -156,7 +159,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   // code, configuration and D1 database. Only the key check setting differs.
   const accounts = workers.find(w => w.name === worker("accounts"));
   const flag = compare === "public" ? "MCP_PUBLIC_RECHECK" : "MCP_KEY_RECHECK";
-  const versions = compare && compare !== "resolution" ? ["read", "compare"].map(mode => ({
+  const versions = compare && !gatewayPair ? ["read", "compare"].map(mode => ({
     ...accounts, name: "key-issuer-" + mode, routes: [],
     bindings: { ...accounts.bindings, [flag]: mode },
   })) : [];
@@ -207,7 +210,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
         };
       },
       resolution: async mode => {
-        assert.equal(compare, "resolution");
+        assert(gatewayPair);
         assert(["separate", "combined"].includes(mode));
         const service = await mf.getWorker(mode === "combined" ? replica.name : mcp.name);
         return async (input, options) => {
