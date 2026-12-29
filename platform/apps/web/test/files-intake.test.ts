@@ -37,6 +37,22 @@ describe("upload review", () => {
     expect(result[0]!.sources.slice(1).map((s) => s.path)).toEqual([["Album (2)"], ["Album (2)", "By date"]]);
     expect(result[1]!.target).toEqual({ folder: null, replace: "one", baseVersionId: "one-v1" });
   });
+  it("only replaces a matching name after checking the extra audience on that exact file",async()=>{
+    const drop={root:null,proof:"a".repeat(64),nonce:crypto.randomUUID(),expires:Date.now()+50000};
+    const group={sources:["one","two"].map(name=>({file:new File(["Hi"],name+".txt"),path:[]})),target:{folder:null,drop}};
+    const client={files:async(input:{op:string;reviewReplacement?:boolean})=>{
+      if(input.op!=="preflight")return null;
+      expect(input.reviewReplacement).toBe(true);
+      return [{id:"One",versionId:"first",name:"one.txt",matches:1},{id:"Two",versionId:"second",name:"two.txt",matches:1,
+        audience:{proof:"b".repeat(64),direct:1,external:1,apps:0}}];
+    },driveUsage:async()=>usage} as unknown as AdmetosClient;
+    const check=await inspect(client,group);
+    const result=resolveIntake(group,check,{"file:0":"replace","file:1":"replace"});
+    expect(result[0]!.sources[0]?.file?.name).toBe("one (2).txt");
+    expect(result[0]!.target).toEqual({folder:null,drop});
+    expect(result[1]!.target).toEqual({folder:null,drop:{...drop,replace:"b".repeat(64)},replace:"Two",baseVersionId:"second"});
+  });
+
   it("captures all 101 trash entries and refuses a changed result set during discovery", async () => {
     const items = Array.from({ length: 101 }, (_, i) => ({ id: String(i), trashedAt: "2026-12-01T00:00:00.000Z" }) as DriveItem);
     let total = 101;

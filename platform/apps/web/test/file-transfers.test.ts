@@ -30,6 +30,25 @@ describe("the shell's Files transfers", () => {
     expect(again.folder).not.toBe(a.folder);
   });
 
+  it("uses pathless Files for a flat drop and refuses to silently lose a folder in a mixed drop", async () => {
+    const file=new File(["A"],"Proposal.txt");
+    Object.defineProperty(file,"webkitRelativePath",{value:"Funding/Proposal.txt"});
+    const broken=vi.fn(()=>{throw new Error("No OS path")});
+    const data={items:[{kind:"file",webkitGetAsEntry:()=>({isFile:true,file:broken})}],files:[file]};
+    await expect(droppedFiles(data as unknown as DataTransfer)).resolves.toEqual([{path:["Funding"],file}]);
+    expect(broken).not.toHaveBeenCalled();
+    await expect(droppedFiles({items:[{kind:"file",webkitGetAsEntry:()=>({isDirectory:true})},{kind:"file"}],files:[file]} as unknown as DataTransfer)).rejects.toThrow("could not be read");
+  });
+
+  it("keeps a reviewed destination for each level of a directory upload",async()=>{
+    const c=fakeClient("new");
+    const make=vi.spyOn(c,"driveNewFolder");
+    const drop={root:null,proof:"a".repeat(64),nonce:crypto.randomUUID(),expires:Date.now()+50000};
+    const dir=await destinations(c,{...root,drop,actor})(["Budget","FY2027"]);
+    expect(dir).toMatchObject({drop,actor});
+    expect(make.mock.calls.map(([input])=>input.drop)).toEqual([drop,drop]);
+  });
+
   it("drains paged drops and creates empty folders without fake files or extra reservations", async () => {
     const directory = (name: string, pages: unknown[][] = []) => ({
       name,

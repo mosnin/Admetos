@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { FileCollision, BudgetReplies } from "@admetos/contracts";
+import { DropReview, ExistingAudience } from "./drop-review";
+import type { DropReplies, FileCollision, BudgetReplies } from "@admetos/contracts";
 import type { AdmetosClient } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";
 import type { useUploads } from "../../components/file-transfers";
@@ -13,7 +14,7 @@ import { displayBytes, MiB } from "./formats";
 import { previewAdvisory } from "./support";
 
 type Group = { sources: SourceEntry[]; target: UploadTarget };
-type Intent = Group & { resolve: (groups: Group[]) => void; reject: (e: Error) => void };
+type Intent = Group & { reviewDestination?: "drop" | "picker"; resolve: (groups: Group[]) => void; reject: (e: Error) => void };
 type Choice = "keep" | "replace" | "skip";
 type Conflict = { key: string; name: string; existing?: FileCollision; directory: boolean };
 type Check = { allowance?: BudgetReplies["allowance"]; conflicts: Conflict[]; usage: DriveUsageView };
@@ -48,6 +49,7 @@ export async function inspect(client: AdmetosClient, group: Group): Promise<Chec
     for (let i = 0; i < names.length; i += 12) {
       const found = await client.files({
         op: "preflight",
+        ...(target.drop ? { reviewReplacement: true as const } : {}),
         space: target.space ?? "workspace",
         folder: target.folder,
         names: names.slice(i, i + 12),
@@ -105,8 +107,23 @@ export function resolveIntake(group: Group, check: Check, choices: Record<string
     }
     const choice = choices[conflict.key] ?? "keep";
     if (choice === "skip") return;
-    if (choice === "replace" && conflict.existing?.versionId && conflict.existing.matches === 1 && s.file && !s.path.length) {
-      out.push({ sources: [s], target: { ...group.target, replace: conflict.existing.id, baseVersionId: conflict.existing.versionId } });
+    if (
+      choice === "replace" &&
+      conflict.existing?.versionId &&
+      conflict.existing.matches === 1 &&
+      (!group.target.drop || conflict.existing.audience) &&
+      s.file &&
+      !s.path.length
+    ) {
+      out.push({
+        sources: [s],
+        target: {
+          ...group.target,
+          ...(group.target.drop ? { drop: { ...group.target.drop, replace: conflict.existing.audience!.proof } } : {}),
+          replace: conflict.existing.id,
+          baseVersionId: conflict.existing.versionId,
+        },
+      });
       return;
     }
     const fresh = (s.path.length && renamedDirs.get(k)) || renamed(name, taken, !!s.path.length);
@@ -114,7 +131,8 @@ export function resolveIntake(group: Group, check: Check, choices: Record<string
     if (s.path.length) {
       renamedDirs.set(k, fresh);
       ordinary.push({ ...s, path: [fresh, ...s.path.slice(1)] });
-    } else if (s.file) ordinary.push({ file: new File([s.file], fresh, { type: s.file.type, lastModified: s.file.lastModified }), path: [] });
+    } else if (s.file)
+      ordinary.push({ file: new File([s.file], fresh, { type: s.file.type, lastModified: s.file.lastModified }), path: [] });
   });
   if (ordinary.length) out.unshift({ sources: ordinary, target: group.target });
   return out;
@@ -128,11 +146,17 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   const [requests, set] = useState<Intent[]>([]);
   const head = requests[0];
   const [check, setCheck] = useState<Check>();
+  const [area, setArea] = useState<DropReplies["reviewDrop"] | null>();
+  const chooseArea = (request: Intent, target: UploadTarget) => {
+    setArea(undefined);
+    set((q) => q.map((entry) => (entry === request ? { ...entry, target } : entry)));
+  };
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const seq = useRef(0);
   const finish = (request: Intent, groups: Group[], error?: Error) => {
     set((q) => q.filter((v) => v !== request));
     setCheck(undefined);
+    setArea(undefined);
     setChoices({});
     if (error) request.reject(error);
     else request.resolve(groups);
@@ -140,6 +164,31 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   useEffect(() => {
     if (!head) return;
     const n = ++seq.current;
+    if (head.reviewDestination && !head.target.drop) {
+      const { folder, space = "workspace" } = head.target;
+      // Ask about the destination first. No local name, path or content
+      // travels in this request, even for the collision check.
+      void client.files({ op: "reviewDrop", folder, space }).then(
+        (result) => {
+          if (seq.current !== n) return;
+          // A picker opened from an explicitly labelled location can proceed
+          // unless there are additional grants or an inherited audience.
+          const labelled = head.reviewDestination === "picker" && result.audience !== "shared" && !result.access.length;
+          if (labelled || (!folder && (result.audience === "self" || result.audience === "account"))) {
+            chooseArea(head, { ...head.target, drop: result.approval });
+          } else setArea(result);
+        },
+        () => {
+          if (seq.current !== n) return;
+          if (!folder && (space === "private" || viewer?.workspace.personal)) {
+            finish(head, [], new Error("Couldn’t check the private destination. Try again."));
+          } else setArea(null);
+        },
+      );
+      return () => {
+        seq.current++;
+      };
+    }
     void inspect(client, head).then(
       (result) => {
         if (seq.current !== n) return;
@@ -155,7 +204,9 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           finish(
             head,
             [],
-            new Error(e instanceof Error && e.name === "Error" ? e.message : "Couldn’t verify the upload destination or storage. Try again."),
+            new Error(
+              e instanceof Error && e.name === "Error" ? e.message : "Couldn’t verify the upload destination or storage. Try again.",
+            ),
           );
       },
     );
@@ -163,10 +214,17 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       seq.current++;
     };
   }, [head, client]);
-  const enqueue = (group: Group) => new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
-  const add = (sources: SourceEntry[], target: UploadTarget) => {
+  const enqueue = (group: Group & { reviewDestination?: "drop" | "picker" }) =>
+    new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
+  const add = (sources: SourceEntry[], target: UploadTarget, reviewDestination: "picker" | "drop" = "picker") => {
     if (!sources.length) return;
-    void enqueue({ sources, target }).then(
+    try {
+      checkSources(sources);
+    } catch (err) {
+      onError((err as Error).message);
+      return;
+    }
+    void enqueue({ sources, target, reviewDestination }).then(
       (groups) => {
         for (const batch of groups) uploads.add(batch.sources, batch.target);
       },
@@ -179,6 +237,17 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
     if (chosen?.sources[0]?.file) return { file: chosen.sources[0].file, target: chosen.target };
   };
   let dialog = null;
+  if (head && area !== undefined) {
+    dialog = (
+      <DropReview
+        target={head.target}
+        sources={head.sources}
+        result={area}
+        onClose={() => finish(head, [])}
+        onChoose={(target) => chooseArea(head, target)}
+      />
+    );
+  }
   if (head && check) {
     const { usage, conflicts } = check;
     const skipped = new Set(conflicts.filter((c) => choices[c.key] === "skip").map((c) => c.key));
@@ -207,7 +276,11 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
         footer={
           <>
             <Button onClick={() => finish(head, [])}>Cancel</Button>
-            <Button variant="primary" disabled={blocked && !!incoming.length} onClick={() => finish(head, resolveIntake(head, check, choices))}>
+            <Button
+              variant="primary"
+              disabled={blocked && !!incoming.length}
+              onClick={() => finish(head, resolveIntake(head, check, choices))}
+            >
               {!incoming.length ? "Skip all" : incoming.length === 1 ? "Continue" : "Continue with " + incoming.length}
             </Button>
           </>
@@ -251,6 +324,10 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
                         new Date(c.existing.updatedAt).toLocaleString()
                     : "Also in this upload"}
                 </small>
+                {!c.directory && c.existing?.audience && <ExistingAudience access={c.existing.audience} />}
+                {!c.directory && head.target.drop && c.existing?.versionId && c.existing.matches === 1 && !c.existing.audience && (
+                  <small>Couldn’t verify sharing for replacement. Keep a separate copy or skip this file.</small>
+                )}
               </span>
               <select
                 className={inputCls}
@@ -259,22 +336,26 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
                 onChange={(e) => setChoices({ ...choices, [c.key]: e.target.value as Choice })}
               >
                 <option value="keep">Keep both</option>
-                {!c.directory && c.existing?.versionId && c.existing.matches === 1 && <option value="replace">Replace as new version</option>}
+                {!c.directory && c.existing?.versionId && c.existing.matches === 1 && (!head.target.drop || c.existing.audience) && (
+                  <option value="replace">Replace as new version</option>
+                )}
                 <option value="skip">Skip</option>
               </select>
             </label>
           ))}
-          {conflicts.length > 0 && <p>Keeping both adds a number to the new name. Replacing preserves access, links and earlier versions.</p>}
+          {conflicts.length > 0 && (
+            <p>Keeping both adds a number to the new name. Replacing preserves access, links and earlier versions.</p>
+          )}
           <p>
             Up to {displayBytes(estimateNow.projected)} of {displayBytes(usage.quota)} after upload. {displayBytes(usage.freeBytes ?? 0)}{" "}
             included.
           </p>
           {estimateNow.over > 0 && (
             <p>
-              Additional storage costs {dollars(usage.microsPerGiBMonth ?? 0)} per GiB over 30 days. Today’s peak is {displayBytes(pricing.peak)}
-              . Including reservations, up to {dollars(pricing.today)} today
-              {pricing.increase > 0 ? " (+" + dollars(pricing.increase) + " from this upload)" : ""} and {dollars(pricing.monthly)} over 30 days
-              at this usage. Duplicate bytes may reduce the total.
+              Additional storage costs {dollars(usage.microsPerGiBMonth ?? 0)} per GiB over 30 days. Today’s peak is{" "}
+              {displayBytes(pricing.peak)}. Including reservations, up to {dollars(pricing.today)} today
+              {pricing.increase > 0 ? " (+" + dollars(pricing.increase) + " from this upload)" : ""} and {dollars(pricing.monthly)} over 30
+              days at this usage. Duplicate bytes may reduce the total.
             </p>
           )}
           {allowance && (
@@ -298,5 +379,10 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       </Modal>
     );
   }
-  return { uploads: { ...uploads, add }, review, dialog, checking: !!head && !check };
+  return {
+    uploads: { ...uploads, add, drop: (sources: SourceEntry[], target: UploadTarget) => add(sources, target, "drop") },
+    review,
+    dialog,
+    checking: !!head && !check && area === undefined,
+  };
 }

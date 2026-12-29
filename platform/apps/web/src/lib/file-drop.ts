@@ -28,7 +28,17 @@ export function checkSources(sources: SourceEntry[]) {
 export async function droppedFiles(data: DataTransfer): Promise<SourceEntry[]> {
   const items = Array.from(data.items).filter((item) => item.kind === "file");
   const roots = items.map((item) => item.webkitGetAsEntry?.());
-  if (!roots.length || roots.some((entry) => !entry)) return sourceFiles([...data.files]);
+  // A webview, another tab or a virtual volume can supply a valid File
+  // without a corresponding OS path. Calling entry.file() there can lose
+  // bytes (WebKit NotFoundError) and flatten webkitRelativePath in Firefox.
+  if (!roots.some((entry) => entry?.isDirectory)) {
+    const files=sourceFiles([...data.files]);
+    if(!files.length||files.length<items.length)throw new Error("Some files could not be read. Choose them from your device.");
+    return files;
+  }
+  // Do not silently upload a subset or turn unreadable directories into
+  // zero-byte objects when a browser returns mixed kinds.
+  if(roots.some(entry=>!entry))throw new Error("Some files or folders could not be read. Choose them from your device.");
   const out: SourceEntry[] = [];
   let directories = 0;
   async function walk(entry: FileSystemEntry, path: string[]) {

@@ -133,9 +133,9 @@ export interface AdmetosClient {
   driveFile(id: string): Promise<DriveFileDetail>;
   /** Who a folder is shared with (an editor sees them; others get an empty list). */
   driveFolderShares(id: string): Promise<DriveShareView[]>;
-  driveNewFolder(input: { actor?: FilesActor; name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
+  driveNewFolder(input: { drop?:import("@admetos/contracts").DropApproval; actor?: FilesActor; name: string; parent: string | null; space?: DriveSpaceChoice }): Promise<DriveItem>;
   /** Begin an upload: a new file in a folder, or a new version of `replace`. Parts go next, then finish. */
-  driveStartUpload(input: { sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval; actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string; checkoutToken?: string }): Promise<DriveUploadTicket>;
+  driveStartUpload(input: { drop?:import("@admetos/contracts").DropApproval; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval; actor?: FilesActor; name: string; bytes: number; mediaType?: string; folder: string | null; space?: DriveSpaceChoice; replace?: string; baseVersionId?: string; checkoutToken?: string }): Promise<DriveUploadTicket>;
   /** Part n (from 1). Sending a part again replaces it, which is how an upload resumes. */
   driveSendPart(handle: string, n: number, bytes: Blob): Promise<void>;
   /** Which parts Drive holds; once finished, the version it made (finishing again answers the same file). */

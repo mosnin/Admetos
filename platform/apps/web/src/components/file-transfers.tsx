@@ -21,6 +21,7 @@ type Progress = {
 type Transfer = {
   file?: File;
   destination: () => Promise<UploadTarget>;
+  reviewed?:boolean;
   handle?: string;
   recovered?: boolean;
   stop?: AbortController;
@@ -36,8 +37,8 @@ export function destinations(client: AdmetosClient, target: UploadTarget) {
     if (!dirs.has(key)) {
       const pending = resolve(path.slice(0, -1))
         .then(async (parent) => {
-          const folder = await client.driveNewFolder({ name: path.at(-1)!, parent: parent.folder, space: parent.space, actor: parent.actor });
-          return { folder: folder.id, space: parent.space, actor: parent.actor };
+          const folder = await client.driveNewFolder({ name: path.at(-1)!, parent: parent.folder, space: parent.space, actor: parent.actor, ...(parent.drop?{drop:parent.drop}:{}) });
+          return { folder: folder.id, space: parent.space, actor: parent.actor, ...(parent.drop?{drop:parent.drop}:{}) };
         })
         .catch((e) => {
           dirs.delete(key);
@@ -103,7 +104,7 @@ export class TransferQueue {
         ...(!file ? { folder: true as const } : {}),
         sent: 0,
       });
-      this.jobs.set(key, { file, destination: () => dirs(path) });
+      this.jobs.set(key, { file, destination: () => dirs(path), reviewed:!!target.drop });
     }
     this.pump(true);
   }
@@ -164,7 +165,7 @@ export class TransferQueue {
             return;
           }
           row.state = "failed";
-          row.error = e instanceof PrivateIdentityError ? "This looks like a private age key. Keep it outside Files." : e instanceof ClientError ? ERROR_COPY[e.code] : "Upload failed. Try again.";
+          row.error = e instanceof PrivateIdentityError ? "This looks like a private age key. Keep it outside Files." : job.reviewed && e instanceof ClientError && e.code==="conflict" ? "The file, sharing or destination changed. Drop it again to review." : e instanceof ClientError ? ERROR_COPY[e.code] : "Upload failed. Try again.";
           if (e instanceof ClientError && ["not_found", "conflict", "blocked"].includes(e.code)) {
             if (!job.recovered) job.handle = undefined;
             row.sent = 0;

@@ -651,8 +651,17 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
       }
       if (input.op==="index") return {inspection:"basic",bytes:0,status:"name",max:524288,ocr:false} as never;
       if (input.op==="quarantine") return {engine:"basic",items:[]} as never;
+      if (input.op==="reviewDrop"){
+        const n=input.folder?need(input.folder):undefined;
+        const space=n?.space??input.space;
+        const approval={root:input.folder,nonce:crypto.randomUUID(),expires:Date.now()+3600000,proof:"a".repeat(64)};
+        const audience=space==="private"?"self":space==="workspace"?(scenario==="org"?"workspace":"account"):"team";
+        const access=(n?.shares??[]).filter(g=>g.role!=="upload").map(g=>({kind:g.kind,role:g.role,count:1}));
+        return {approval,audience,access,...(n?{name:n.item.name}:{})} as never;
+      }
       if (input.op==="preflight") return [...nodes.values()].filter(n=>!hidden(n)&&n.parent===input.folder&&n.space===input.space&&input.names.includes(n.item.name))
-        .map(n=>({id:n.item.id,name:n.item.name,versionId:n.current,bytes:n.item.sizeBytes,updatedAt:n.item.updatedAt,matches:1})) as never;
+        .map(n=>({id:n.item.id,name:n.item.name,versionId:n.current,bytes:n.item.sizeBytes,updatedAt:n.item.updatedAt,matches:1,
+          ...(input.reviewReplacement?{audience:{proof:"b".repeat(64),direct:n.shares.length,external:0,apps:0}}:{})})) as never;
       if(input.op==="agentAccess"){
         const n=need(input.id);
         const direct=n.shares.find(s=>s.kind==="agent"&&s.ref===input.agent&&(!s.expiresAt||Date.parse(s.expiresAt)>Date.now()));

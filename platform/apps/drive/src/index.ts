@@ -237,10 +237,10 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   search(c: DriveCaller, q: string) {
     return this.service().search(c, q);
   }
-  createFolder(c: DriveCaller, input: { space: DriveSpace; parentId: string | null; name: string }) {
+  createFolder(c: DriveCaller, input: { drop?:import("@admetos/contracts").DropApproval; space: DriveSpace; parentId: string | null; name: string }) {
     return this.service().createFolder(c, input);
   }
-  startUpload(c: DriveCaller, input: { space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; sync?: import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval }) {
+  startUpload(c: DriveCaller, input: { drop?:import("@admetos/contracts").DropApproval; space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; sync?: import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval }) {
     return this.service().startUpload(c, input);
   }
   pendingTransfers(c: DriveCaller) {

@@ -80,6 +80,7 @@ import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
 import { sweepHolds } from "./preservation.js";
 import { publishCopy } from "./transfers.js";
+import { beginDrop, publishDrop, reviewReplacement } from "./drop.js";
 import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
@@ -227,6 +228,7 @@ interface FolderRow {
 interface UploadRow {
   account_copy:string|null;
   sync_review:string|null;
+  drop_review:string|null;
   product_review:string|null;
   proposal_id:string|null;
   app_grant:string|null;
@@ -507,21 +509,23 @@ export async function limitedFolder(d:Drive,p:Principal,location:string,name:str
   const result=await buildFolder(d,p,{space:{kind:"private",userId:p.userId},parentId:null,name},location);
   return {id:result.id};
 }
-export async function createFolder(d: Drive, p: Principal, input: { space?: DriveSpace; parentId: string | null; name: string }): Promise<DriveFolder> {
+export async function createFolder(d: Drive, p: Principal, input: { drop?:import("@admetos/contracts").DropApproval; space?: DriveSpace; parentId: string | null; name: string }): Promise<DriveFolder> {
   return buildFolder(d,p,input);
 }
-async function buildFolder(d: Drive, p: Principal, input: { space?: DriveSpace; parentId: string | null; name: string },anchor?:string): Promise<DriveFolder> {
+async function buildFolder(d: Drive, p: Principal, input: { drop?:import("@admetos/contracts").DropApproval; space?: DriveSpace; parentId: string | null; name: string },anchor?:string): Promise<DriveFolder> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A folder needs a name without slashes");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const place = await placeFor(d, p, input.space, input.parentId);
+  const drop=input.drop?await beginDrop(d,p,place,input.drop):undefined;
   if (place.folderId && (await ancestors(d, place.folderId)).length >= DRIVE_MAX_DEPTH - 1) throw new DriveError("invalid", "Folders nest at most 32 deep");
   const id = newId("fld");
   const actor = actorOf(p);
   await d.db.batch([
+    ...(drop?.guards??[]),
     d.db
-      .prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, p.orgId, place.kind, place.ref, place.folderId, name.data, actor.type, actor.id, d.now()),
+      .prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at,drop_batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,?)")
+      .bind(id, p.orgId, place.kind, place.ref, place.folderId, name.data, actor.type, actor.id, d.now(),drop?.batch??null),
     ...(anchor?[
       d.db.prepare("UPDATE folder SET limited_id=id WHERE id=?").bind(id),
       d.db.prepare("INSERT INTO files_anchor(root,org_id,location,created_by,created_at) VALUES (?,?,?,?,?)").bind(id,p.orgId,anchor,actor.id,d.now()),
@@ -529,7 +533,10 @@ async function buildFolder(d: Drive, p: Principal, input: { space?: DriveSpace; 
     ]:[]),
     eventStmt(d, p.orgId, DRIVE_EVENT_TYPES.folderCreated, driveUrn("folder", id), { org: p.orgId, folderId: id, space: place.kind, by: evActor(actor) }),
     auditStmt(d, p.orgId, actor, "folder.created", id),
-  ]);
+  ]).catch(err=>{
+    if(String(err).includes("upload_target_unavailable"))throw new DriveError("conflict","Review the current upload destination and sharing again");
+    throw err;
+  });
   return folderView((await folderRow(d, id))!);
 }
 
@@ -537,7 +544,7 @@ async function buildFolder(d: Drive, p: Principal, input: { space?: DriveSpace; 
 
 /** Resolve exact destinations beyond the first visible page. Return the newest
  * match and multiplicity, so an ambiguous replacement can never be implicit. */
-export async function preflight(d:Drive,p:Principal,input:{folder:string|null;space:string;names:string[]}):Promise<FileCollision[]> {
+export async function preflight(d:Drive,p:Principal,input:{folder:string|null;space:string;names:string[];reviewReplacement?:true}):Promise<FileCollision[]> {
   if (p.kind!=="person") throw new DriveError("forbidden","Only people can upload here");
   const space:DriveSpace=input.space==="private"?{kind:"private",userId:p.userId}:
     input.space==="workspace"?{kind:"workspace"}:{kind:"team",teamId:input.space.slice(5)};
@@ -555,8 +562,11 @@ export async function preflight(d:Drive,p:Principal,input:{folder:string|null;sp
         row_number() OVER(PARTITION BY lower(name) ORDER BY updated_at DESC,id) AS n FROM matches
     ) SELECT * FROM ranked WHERE n=1`).bind(p.orgId,target.kind,target.ref,target.folderId,names)
       .all<{id:string;name:string;version_id:string|null;bytes:number|null;updated_at:number;copies:number}>();
-  return rows.results.map(r=>({id:r.id,name:r.name,updatedAt:iso(r.updated_at),matches:r.copies,
-    ...(r.version_id?{versionId:r.version_id,bytes:r.bytes!}:{})}));
+  return Promise.all(rows.results.map(async r=>{
+    const audience=input.reviewReplacement&&r.version_id&&r.copies===1?await reviewReplacement(d,p,r.id,r.version_id,target.folderId):undefined;
+    return {id:r.id,name:r.name,updatedAt:iso(r.updated_at),matches:r.copies,
+      ...(audience?{audience}:{}),...(r.version_id?{versionId:r.version_id,bytes:r.bytes!}:{})};
+  }));
 }
 
 export function budgetError(e:unknown){
@@ -604,7 +614,7 @@ async function checkContentLock(d:Drive,id:string,p?:Principal,base?:string){
 export async function startUpload(
   d: Drive,
   p: Principal,
-  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
+  input: { space?: DriveSpace; folderId?: string | null; name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; drop?:import("@admetos/contracts").DropApproval; sync?:import("@admetos/contracts").SyncUpload; product?: import("@admetos/contracts").FileCreationApproval },
 ): Promise<DriveUploadTicket> {
   const name = DriveName.safeParse(input.name);
   if (!name.success) throw new DriveError("invalid", "A file needs a name without slashes");
@@ -637,9 +647,12 @@ export async function startUpload(
   }
   if(input.product&&(input.replaceFileId||p.kind!=="person"))throw new DriveError("forbidden","Create a new file as a person");
   if(input.sync&&(input.product||p.kind!=="person"||p.guest||input.folderId!==place.folderId))throw new DriveError("forbidden","Choose a sync folder");
+  if(input.drop&&(input.sync||input.product||input.checkoutToken||(input.replaceFileId&&!input.baseVersionId)))
+    throw new DriveError("invalid","A reviewed drop needs a destination and current version");
+  const drop=input.drop?await beginDrop(d,p,place,input.drop,input.replaceFileId?{id:input.replaceFileId,version:input.baseVersionId!}:undefined):undefined;
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
-  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, ...(checkoutToken?{checkoutToken}:{}), resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
+  return openUpload(d, p.orgId, place, fileId, { name: name.data, bytes: input.bytes, mediaType: input.mediaType, replaceFileId: input.replaceFileId, baseVersionId: input.baseVersionId, ...(checkoutToken?{checkoutToken}:{}), ...(drop?{dropReview:drop.stamp}:{}), resumable: !sync && !product && input.mediaType!=="application/x-age" && !!input.resumable && p.kind === "person" && !input.replaceFileId }, actorOf(p), `${d.publicUrl}/v1/uploads`, p.kind === "person" ? p.role : null,p.kind==="person"?p.guest?.invitation:undefined,p.kind==="app"?p.selection?.id:undefined,product,sync);
 }
 
 /**
@@ -652,7 +665,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; dropReview?:string },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
@@ -677,10 +690,10 @@ async function openUpload(
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?)`,
+        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?)`,
       )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null)
+      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), incoming?.expires ?? d.now() + DRIVE_UPLOAD_TTL_SECONDS * 1000, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null)
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
@@ -1140,6 +1153,10 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   const stmts: D1PreparedStatement[] = [d.db.prepare("INSERT INTO file_upload_guard(id) VALUES (?)").bind(u.id)];
   if(u.account_copy){
     try{stmts.push(...await publishCopy(d,u,sha256));}
+    catch(e){await abort(d,u,"completing");throw e;}
+  }
+  if(u.drop_review){
+    try{stmts.push(...await publishDrop(d,u));}
     catch(e){await abort(d,u,"completing");throw e;}
   }
   if(u.sync_review){

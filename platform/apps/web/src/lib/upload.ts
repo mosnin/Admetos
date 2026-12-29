@@ -7,6 +7,7 @@ import { ClientError } from "../client/port";
 import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
+  drop?:import("@admetos/contracts").DropApproval;
   sync?:import("@admetos/contracts").SyncUpload;
   product?: import("@admetos/contracts").FileCreationApproval;
   /** Prevent a queued write if another tab has switched the session. */
@@ -65,7 +66,7 @@ interface Transfer<T> {
 export async function uploadFile(client: AdmetosClient, file: Blob & { name: string }, target: UploadTarget, opts: UploadOptions = {}): Promise<DriveItem> {
   return send(
     {
-      start: () => client.driveStartUpload({ ...(target.sync?{sync:target.sync}:{}), ...(target.product ? { product: target.product } : {}), ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}), ...(target.checkoutToken ? { checkoutToken: target.checkoutToken } : {}) }),
+      start: () => client.driveStartUpload({ ...(target.drop?{drop:target.drop}:{}), ...(target.sync?{sync:target.sync}:{}), ...(target.product ? { product: target.product } : {}), ...(target.actor ? { actor: target.actor } : {}), name: file.name, bytes: file.size, ...(file.type ? { mediaType: file.type } : {}), folder: target.folder, ...(target.space ? { space: target.space } : {}), ...(target.replace ? { replace: target.replace } : {}), ...(target.baseVersionId ? { baseVersionId: target.baseVersionId } : {}), ...(target.checkoutToken ? { checkoutToken: target.checkoutToken } : {}) }),
       part: (h, n, b) => client.driveSendPart(h, n, b),
       status: (h) => client.driveUploadStatus(h),
       finish: (h) => client.driveFinishUpload(h),

@@ -17,6 +17,7 @@ import {DeviceActions,type DeviceReplies} from "./files-devices.js";
 import {FolderSyncActions,type FolderSyncReplies} from "./files-sync.js";
 import {AccountCopyActions,type AccountCopyReplies} from "./files-transfers.js";
 import {HoldActions,type HoldReplies} from "./files-preservation.js";
+import {DropActions,type DropReplies} from "./files-drop.js";
 import {LiveActions,type LiveReplies} from "./files-live.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
@@ -94,6 +95,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   ...FolderSyncActions,
   ...AccountCopyActions,
   ...HoldActions,
+  ...DropActions,
   ...LiveActions,
   ...HandoffActions,
   ...AdminActions,
@@ -136,6 +138,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
   z.strictObject({
     op: z.literal("preflight"),
+    reviewReplacement:z.literal(true).optional(),
     folder: item.nullable(),
     space: z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{8,64})$/),
     names: z.array(z.string().min(1).max(255)).max(50),
@@ -167,6 +170,7 @@ export interface FileAccess {
   without: Record<string, DriveRole | "none">;
 }
 export interface FileCollision {
+  audience?:import("./files-drop.js").ReplacementReview;
   name: string;
   id: string;
   versionId?: string;
@@ -175,7 +179,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends DropReplies, HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   setStars:{updated:number;skipped:number};

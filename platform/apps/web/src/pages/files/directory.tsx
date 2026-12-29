@@ -34,7 +34,7 @@ import { StorageSummary } from "./storage";
 import {CollectionCheck} from "./source-check";
 import { CatchUp, SearchAnswers } from "./sources";
 import { Recovery } from "./recovery";
-import type { useUploads } from "../../components/file-transfers";
+import type { useIntake } from "./intake";
 
 const Templates=lazy(()=>import("./templates"));
 const Encryption=lazy(()=>import("./encryption"));
@@ -58,7 +58,7 @@ interface Props {
   commands: Commands;
   usage: Resource<DriveUsageView>;
   go: (to: Destination) => void;
-  uploads: ReturnType<typeof useUploads>;
+  uploads: ReturnType<typeof useIntake>["uploads"];
   onOpen: (item: DriveItem, order: DriveItem[], details?: boolean, suggested?: boolean) => void;
   onCreate: (draft: Draft, place: DrivePlace) => void;
 }
@@ -248,6 +248,7 @@ export function Directory(props: Props) {
             <SymbolIcon name="lock" size={15} />
             Limited access · Only invited members and teams can open this folder.
           </span>
+          {!personal&&<button className="files-link" onClick={()=>go({ view:"home",space:"private" })}>Switch to Only me</button>}
         </div>
       )}
       {!personal && !outside && !folder?.limited && view === "home" && resource.data && (
@@ -257,7 +258,7 @@ export function Directory(props: Props) {
             {audience}
           </span>
           {home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
-          {home !== "private" && (
+          {(home !== "private"||!!at.folder) && (
             <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
               Switch to Only me
             </button>
@@ -536,7 +537,7 @@ function Contents(
   const drop = (transfer: DataTransfer, destination?: DriveItem) => {
     const place = destination ? { folder: destination.id, space: destination.space ?? home } : here;
     void droppedFiles(transfer).then(
-      (sources) => uploads.add(sources, place),
+      (sources) => uploads.drop(sources, place),
       (e) => commands.setError(e instanceof Error ? e.message : "Couldn’t read these files."),
     );
   };
@@ -635,18 +636,10 @@ function Contents(
       {dragging && (
         <div className="files-drop-hint" role="status">
           <Upload size={32} />
-          Drop to upload to {label}
-          {!personal && (
-            <small>
-              {data.folder?.sharedSpace
-                ? "Shared with people who can access this folder"
-                : home === "workspace"
-                  ? viewer?.workspace.name + " members can edit"
-                  : home === "private"
-                    ? "Private space · folder grants apply"
-                    : "Team members can edit"}
-            </small>
-          )}
+          {at.folder||(!personal&&home!=="private") ? <>
+             Drop to review the upload
+             <small>{label} · Check who has access or choose {personal?"My files":"Only me"}</small>
+          </>:<>Drop to upload to {label}<small>Private unless you share</small></>}
         </div>
       )}
     </div>

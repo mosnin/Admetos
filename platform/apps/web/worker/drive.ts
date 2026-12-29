@@ -2,7 +2,7 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { parseSearch } from "../src/lib/files-search";
@@ -523,11 +523,13 @@ export async function driveApi(
     if (b.baseVersionId !== undefined && (!replace || typeof b.baseVersionId !== "string" || !idOk(b.baseVersionId, "ver_"))) return json({ error: "invalid" }, 400);
     if (b.checkoutToken!==undefined && (!b.actor || !b.baseVersionId || b.sync!==undefined || b.product!==undefined ||
        typeof b.checkoutToken!=="string" || !/^lck_[0-9a-f]{32}$/.test(b.checkoutToken)))return json({error:"invalid"},400);
+    const drop=b.drop===undefined?null:DropApproval.safeParse(b.drop);
+    if(drop&&(!drop.success||!b.actor||b.sync!==undefined||b.product!==undefined||b.checkoutToken!==undefined||!!replace!==!!drop.data.replace||(replace&&!b.baseVersionId)))return json({error:"invalid"},400);
     const sync=b.sync===undefined?null:SyncUpload.safeParse(b.sync);
     if(sync&&(!sync.success||!b.actor||b.product!==undefined))return json({error:"invalid"},400);
     const reviewed = b.product === undefined ? null : FileCreationApproval.safeParse(b.product);
     if(reviewed && (!b.actor || !reviewed.success || replace)) return json({error:"invalid"},400);
-    const r = await drive.startUpload(c, { ...(b.checkoutToken ? {checkoutToken:b.checkoutToken}:{}), ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
+    const r = await drive.startUpload(c, { ...(drop?{drop:drop.data}:{}), ...(b.checkoutToken ? {checkoutToken:b.checkoutToken}:{}), ...(sync?{sync:sync.data}:reviewed ? {product:reviewed.data}:b.actor && !replace ? { resumable: true } : {}), ...(b.baseVersionId ? { baseVersionId: b.baseVersionId } : {}), space: spaceOf(b.space, c), folderId: folder, name, bytes, ...(typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {}), ...(replace ? { replaceFileId: replace } : {}) });
     if (!r.ok) return answer(r, () => null);
     const ticket: DriveUploadTicket = { handle: await sealHandle(sessionKey, owner, { id: r.value.uploadId, token: r.value.token }), parts: r.value.parts, partBytes: r.value.partBytes };
     return json(ticket, 201);
@@ -547,7 +549,9 @@ export async function driveApi(
     const name = str(b.name);
     const parent = b.parent === null || b.parent === undefined ? null : str(b.parent, 64);
     if (!name || (parent !== null && !idOk(parent, "fld_"))) return json({ error: "invalid" }, 400);
-    return answer(await drive.createFolder(c, { space: spaceOf(b.space, c), parentId: parent, name }), (f) => toDriveFolderItem(f, false, viewer));
+    const drop=b.drop===undefined?null:DropApproval.safeParse(b.drop);
+    if(drop&&(!drop.success||!b.actor||drop.data.replace))return json({error:"invalid"},400);
+    return answer(await drive.createFolder(c, { ...(drop?{drop:drop.data}:{}), space: spaceOf(b.space, c), parentId: parent, name }), (f) => toDriveFolderItem(f, false, viewer));
   }
   if (seg[0] === "items" && idOk(seg[1]) && seg.length === 3) {
     const id = seg[1];
