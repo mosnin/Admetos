@@ -11,7 +11,7 @@ import { textHits } from "./text-sections.js";
 
 type CandidatePage = { actor: Principal; now: number; offset: number };
 type ExpectedText = { version: string; stamp: string };
-export const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || COALESCE(p.text_bytes, ''), '')";
+export const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || p.places_ready || ':' || COALESCE(p.text_bytes, ''), '')";
 export interface FullTextIndex {
   put(orgId: string, fileId: string, name: string, body: string, expected?: ExpectedText): Promise<void>;
   remove(fileIds: string[]): Promise<void>;

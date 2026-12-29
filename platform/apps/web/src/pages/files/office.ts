@@ -153,11 +153,13 @@ function openDocument(doc: Document): OfficeDocument {
     let cells = 0,
       chars = 0;
     for (const table of children(book, "table")) {
+      if (/^(false|0)$/.test(table.getAttribute("table:display") ?? "")) continue;
       const rows: string[][] = [];
       let truncated = false;
       for (const row of descendants(table, "table-row")) {
         const values: string[] = [];
         for (const cell of Array.from(row.children)) {
+          if (cell.localName !== "table-cell" && cell.localName !== "covered-table-cell") continue;
           const repeat = count(cell, "columns");
           const text = cell.textContent ?? "";
           if (values.length + repeat > columnLimit && text) truncated = true;

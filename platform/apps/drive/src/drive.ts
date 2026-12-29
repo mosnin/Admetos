@@ -1581,8 +1581,10 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
       text=new TextEncoder().encode(places.text);
     }
   } else if(bytes && p.media_type==="application/zip") {
-    places=(await officeParts(bytes,PREVIEW_TEXT_CHARS))??emptyMap();
-    text=places.text ? new TextEncoder().encode(places.text):null;
+    places=(await officeParts(bytes,SEARCH_TEXT_BYTES))??emptyMap();
+    // A refreshed package may now contain no visible text. Replace stale
+    // derived bytes as part of the same retryable indexing job.
+    text=places.text||p.text_bytes ? new TextEncoder().encode(places.text):null;
   } else if (bytes && isImage(p.media_type)) {
     needs=+supportedScan(p.media_type,bytes.length);
     if (d.thumbnailer&&!p.thumbnail) {
@@ -1660,7 +1662,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   const [made] = await d.db.batch([
     d.db.prepare(`UPDATE preview SET thumbnail = MAX(thumbnail,?), text_bytes = COALESCE(?,text_bytes),
       places_ready=max(places_ready,?),recognition=?,recognized_pages=?,needs_recognition=? WHERE object_key = ? AND state = 'pending'`)
-      .bind(thumb ? 1 : 0, text ? text.length : null, places?1:0,state,recognized,needs,p.object_key),
+      .bind(thumb ? 1 : 0, text ? text.length : null, places?(p.media_type==="application/zip"?2:1):0,state,recognized,needs,p.object_key),
     ...(places?[d.db.prepare(`INSERT OR REPLACE INTO files_text_map(object_key,sections,cells,clipped)
       SELECT ?,?,?,? WHERE changes()=1`)
       .bind(p.object_key,JSON.stringify(places.sections),JSON.stringify(places.cells),Number(places.clipped))]:[])

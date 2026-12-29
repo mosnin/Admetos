@@ -76,6 +76,8 @@ In Markdown use Ctrl or Command with B, I or K for bold, italics or a link. Swit
 
 **Details** shows search coverage. Eligible text is indexed in stages up to 8 MiB. Eligible Office and PDF sources up to 20 MiB have bounded text extraction. With the optional processor, **Recognize text** can read scans and the first eight pages of a PDF. A search hit can open the matching paragraph, sheet, slide, page, line or caption. Read the coverage notice before concluding that something is absent.
 
+Search results for supported Office files can show the worksheet and address, document paragraph or slide. Click the result to open that location in the version that matched. For a repeated range in an OpenDocument spreadsheet, the link opens the first matching cell. A result outside the grid’s row or column limits can still be read in the original.
+
 ### Find inside a file
 
 In a text or code preview, choose **Find** or press Ctrl or Command with F. Enter a phrase from one line and press Enter. Files searches the UTF-8 source, including punctuation. **Aa** matches case. Enter moves forward, Shift with Enter moves back and Escape closes Find. In signed-in previews that permit copying, **Copy link** points to the exact match in that version. A link does not grant access.

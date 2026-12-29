@@ -269,25 +269,74 @@ async function word(parts: Parts, out: TextMap) {
   }
 }
 
+function repeated(raw: string | undefined, maximum: number) {
+  const n = Math.floor(Number(raw));
+  return n > 0 ? Math.min(n, maximum) : 1;
+}
 async function openDocument(parts: Parts, out: TextMap) {
   let value = "",
     tab = 0,
-    page = 0;
+    page = 0,
+    paragraph = 0;
+  let row = 0,
+    nextRow = 0,
+    column = 0;
+  let cell: [number, number] | undefined;
+  let ignore = 0;
+  const inBook = (stack: string[]) => stack.includes("spreadsheet");
   await read(parts.get("content.xml"), {
     open(tag, a, stack) {
-      if (tag === "table" && stack.at(-2) === "spreadsheet") out.begin("worksheet", ++tab, a["table:name"] || "Sheet " + tab);
+      if (ignore) return;
+      if (tag === "table" && stack.at(-2) === "spreadsheet") {
+        if (/^(false|0)$/.test(a["table:display"] ?? "")) {
+          ignore = stack.length;
+          return;
+        }
+        const name = (a["table:name"] ?? "")
+          .replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, " ")
+          .trim()
+          .slice(0, 100);
+        out.begin("worksheet", ++tab, name || "Sheet " + tab);
+        row = nextRow = 0;
+        column = 0;
+        if (name) {
+          out.append(name);
+          out.newline();
+        }
+      }
+      if (inBook(stack)) {
+        if (tag === "table-row") {
+          row = nextRow;
+          nextRow += repeated(a["table:number-rows-repeated"], 1048576);
+          column = 0;
+        }
+        if ((tag === "table-cell" || tag === "covered-table-cell") && stack.at(-2) === "table-row") {
+          // Repeated ranges are stored once. Open their first occurrence,
+          // without expanding a document-controlled repeat count in memory.
+          cell = column < 16384 && row < 1048576 ? [row, column] : undefined;
+          column += repeated(a["table:number-columns-repeated"], 16384);
+        }
+      }
       if (tag === "page" && stack.at(-2) === "presentation") out.begin("slide", ++page);
-      if (tag === "tab" || tag === "s") value += " ";
+      if ((tag === "p" || tag === "h") && stack.includes("text") && !inBook(stack) && !stack.includes("presentation"))
+        out.begin("paragraph", ++paragraph);
+      if (tag === "tab" || tag === "s" || tag === "line-break") value += " ";
     },
     text(v, _tag, stack) {
-      if (stack.includes("p") || stack.includes("h")) value += v;
+      if (!ignore && (stack.includes("p") || stack.includes("h"))) value += v;
     },
     close(tag, stack) {
+      if (ignore) {
+        if (stack.length < ignore) ignore = 0;
+        return;
+      }
       if (tag === "p" || tag === "h") {
-        out.append(value);
+        out.append(value, cell);
         out.newline();
         value = "";
+        if (stack.includes("text") && !inBook(stack) && !stack.includes("presentation")) out.end();
       }
+      if (tag === "table-cell" || tag === "covered-table-cell") cell = undefined;
       if (tag === "page" || (tag === "table" && stack.at(-1) === "spreadsheet")) out.end();
     },
   });
@@ -321,7 +370,7 @@ export async function officeParts(bytes: Uint8Array, limit: number): Promise<Map
     else if (parts.has("xl/workbook.xml") || [...parts.keys()].some((p) => sheetPath.test(p))) await workbook(parts, out);
     else if (parts.has("content.xml")) await openDocument(parts, out);
     else await presentation(parts, out);
-    return out.result.text ? out.result : null;
+    return out.result.text ? out.finish() : null;
   } catch {
     return null;
   } finally {

@@ -50,7 +50,7 @@ async function indexed(name: string, bytes: Uint8Array, ocr?: string) {
     d = w.drive;
   if (ocr) {
     d.ocr = { extract: async () => ocr };
-    await command(d,person(ADA,"owner"),{op:"recognition",set:{automatic:true,revision:0}});
+    await command(d, person(ADA, "owner"), { op: "recognition", set: { automatic: true, revision: 0 } });
   }
   const f = await writeFile(d, ada, { name, bytes, space });
   expect(await makePreviews(d)).toBe(1);
@@ -145,5 +145,68 @@ describe("Indexed document positions", () => {
         100,
       ),
     ).toBeNull();
+  });
+});
+
+describe("large and OpenDocument location maps", () => {
+  it("finds a value beyond both the old cell index and the first 256 KiB and upgrades a legacy map in the background", async () => {
+    const rows = Array.from(
+      { length: 2100 },
+      (_, i) => '<row><c t="inlineStr"><is><t>Gauge ' + i + " 🌿</t></is></c>" + "<c><v>1234567</v></c>".repeat(19) + "</row>",
+    ).join("");
+    const bytes = await doc({
+      "xl/workbook.xml": '<workbook><sheets><sheet name="Tides"/></sheets></workbook>',
+      "xl/worksheets/sheet1.xml":
+        "<worksheet><sheetData>" +
+        rows +
+        '<row r="2101"><c r="D2101" t="inlineStr"><is><t>Breakwater</t></is></c></row></sheetData></worksheet>',
+    });
+    const { find, raw, d, f } = await indexed("Deep.xlsx", bytes);
+    const location = { kind: "worksheet", number: 1, name: "Tides", cell: { row: 2100, column: 3 } };
+    expect(await find("Breakwater")).toMatchObject({ location, order: [f.id] });
+    const ask = async () =>
+      (await command(d, ada, {
+        op: "evidence",
+        mode: "question",
+        files: [{ id: f.id, version: f.versionId }],
+        question: "Breakwater",
+      })) as SourceReplies["evidence"];
+    expect((await ask()).sources[0]?.passages[0]?.location).toEqual(location);
+    expect((await indexStatus(d, ada, f.id)).bytes).toBeGreaterThan(256 * 1024);
+    expect(raw.prepare("SELECT places_ready FROM preview").get()).toEqual({ places_ready: 2 });
+    raw.exec("UPDATE preview SET places_ready=1;UPDATE files_text_map SET cells='[]'");
+    expect((await find("Breakwater")).location).not.toHaveProperty("cell");
+    await sweep(d);
+    expect(await find("Breakwater")).toMatchObject({ location });
+    expect(raw.prepare("SELECT places_ready FROM preview").get()).toEqual({ places_ready: 2 });
+    expect(await makePreviews(d)).toBe(0);
+  }, 20000);
+  it("uses the first address of a repeated ODS cell after empty repeated rows and ignores suppressed sheets", async () => {
+    const bytes = await doc({
+      "content.xml":
+        "<office:document-content><office:body><office:spreadsheet>" +
+        '<table:table table:name="Ports"><table:table-row><table:table-cell><text:p>Home</text:p></table:table-cell></table:table-row></table:table>' +
+        '<table:table table:name="Private" table:display="false"><table:table-row><table:table-cell><text:p>Undisclosed</text:p></table:table-cell></table:table-row></table:table>' +
+        '<table:table table:name="South"><table:table-row table:number-rows-repeated="389"><table:table-cell/></table:table-row>' +
+        '<table:table-row table:number-rows-repeated="2"><table:table-cell table:number-columns-repeated="34"/><table:covered-table-cell/><table:table-cell table:number-columns-repeated="3"><text:p>Écluse</text:p><text:p>Dockmaster</text:p></table:table-cell></table:table-row>' +
+        "<table:table-row><table:table-cell><text:p>Lockkeeper</text:p></table:table-cell></table:table-row></table:table>" +
+        "</office:spreadsheet></office:body></office:document-content>",
+    });
+    const { find } = await indexed("Canal.ods", bytes);
+    expect((await find("Undisclosed")).order).toEqual([]);
+    const sheet = { kind: "worksheet", number: 2, name: "South" };
+    for (const term of ["Écluse", "Dockmaster"]) expect((await find(term)).location).toEqual({ ...sheet, cell: { row: 389, column: 35 } });
+    expect((await find("Lockkeeper")).location).toEqual({ ...sheet, cell: { row: 391, column: 0 } });
+    expect((await find("South")).location).toEqual(sheet);
+  });
+  it("keeps headings and blank paragraphs in ODT paragraph numbering", async () => {
+    const { find } = await indexed(
+      "Brief.odt",
+      await doc({
+        "content.xml":
+          "<office:document-content><office:body><office:text><text:h>Intro</text:h><text:p/><text:p>Site <text:span>Wetlands</text:span></text:p></office:text></office:body></office:document-content>",
+      }),
+    );
+    expect((await find("Wetlands")).location).toEqual({ kind: "paragraph", number: 3 });
   });
 });

@@ -1,3 +1,4 @@
+import { CellIndex, cellAt, type Block, type Cell } from "./cell-index.js";
 import type { FileTextLocation } from "@admetos/contracts";
 import type { Drive } from "./drive.js";
 
@@ -5,8 +6,7 @@ import type { Drive } from "./drive.js";
 // bytes or JavaScript code units. Include the end and never use an
 // unindexed adjacent cell as a fallback for a missing position.
 type Section = [start: number, end: number, kind: FileTextLocation["kind"], number: number, name?: string];
-type Cell = [start: number, end: number, row: number, column: number];
-export type MappedText = { text: string; sections: Section[]; cells: Cell[]; clipped: boolean };
+export type MappedText = { text: string; sections: Section[]; cells: (Block | Cell)[]; clipped: boolean };
 export const emptyMap = (): MappedText => ({ text: "", sections: [], cells: [], clipped: false });
 export function characters(value: string) {
   let n = 0;
@@ -14,11 +14,16 @@ export function characters(value: string) {
   return n;
 }
 
-// Bound the offset table separately from the text. If a workbook is
-// very dense we still retain the exact sheet and every indexed value.
+// Keep precise locations independent of the size of a sheet's values.
+// Only worksheet groups are retained while reading a large XML part.
 export class TextMap {
   result = emptyMap();
+  private cellIndex = new CellIndex();
   private length = 0;
+  finish() {
+    this.result.cells = this.cellIndex.finish();
+    return this.result;
+  }
   private section?: Section;
   private next = "";
   constructor(private limit: number) {}
@@ -72,7 +77,7 @@ export class TextMap {
         this.result.sections.push(this.section);
       }
       this.section[1] = this.length;
-      if (cell && this.result.cells.length < 16000) this.result.cells.push([start, this.length, ...cell]);
+      if (cell && !this.cellIndex.add(start, this.length, ...cell)) this.result.clipped = true;
     }
   }
 }
@@ -94,7 +99,8 @@ export function pageMap(pages: string[], limit: number, recognized?: ReadonlySet
     out.text += gap + kept;
     const start = end + gap.length + 1;
     end = start - 1 + characters(kept);
-    if (out.sections.length < 1000) out.sections.push(recognized?.has(i + 1) ? [start, end, "page", i + 1, "recognized"] : [start, end, "page", i + 1]);
+    if (out.sections.length < 1000)
+      out.sections.push(recognized?.has(i + 1) ? [start, end, "page", i + 1, "recognized"] : [start, end, "page", i + 1]);
   }
   return out;
 }
@@ -116,29 +122,39 @@ export async function lookupLocations(d: Drive, org: string, points: Point[]) {
     SELECT key n,json_extract(value,'$[0]') id,json_extract(value,'$[1]') version,
       json_extract(value,'$[2]') at FROM json_each(?2)
    )
-   SELECT r.n,
+   SELECT r.n,r.at,
     (SELECT value FROM json_each(m.sections)
       WHERE r.at BETWEEN json_extract(value,'$[0]') AND json_extract(value,'$[1]') LIMIT 1) part,
     (SELECT value FROM json_each(m.cells)
-      WHERE r.at BETWEEN json_extract(value,'$[0]') AND json_extract(value,'$[1]') LIMIT 1) cell
+      WHERE r.at BETWEEN coalesce(json_extract(value,'$.from'),json_extract(value,'$[0]'))
+        AND coalesce(json_extract(value,'$.to'),json_extract(value,'$[1]')) LIMIT 1) cell
    FROM requested r CROSS JOIN file f JOIN file_version v ON v.id=f.version_id AND v.file_id=f.id
    JOIN files_text_map m ON m.object_key=v.object_key
    WHERE f.id=r.id AND f.org_id=?1 AND f.version_id=r.version AND f.scan='clean'
      AND v.scan='clean' AND f.trashed_at IS NULL AND r.at>0`,
     )
     .bind(org, JSON.stringify(points))
-    .all<{ n: number; part: string | null; cell: string | null }>();
+    .all<{ n: number; at: number; part: string | null; cell: string | null }>();
   for (const row of rows.results) {
     if (!row.part) continue;
     const [, , kind, number, name] = JSON.parse(row.part) as Section;
     if (kind === "worksheet") {
-      const cell = row.cell ? (JSON.parse(row.cell) as Cell) : undefined;
+      const cell = row.cell ? cellAt(row.cell, row.at) : undefined;
       output.set(row.n, { kind, number, name: name ?? "Sheet " + number, ...(cell ? { cell: { row: cell[2], column: cell[3] } } : {}) });
     } else output.set(row.n, { kind, number });
   }
   return output;
 }
 export async function backfillLocations(d: Drive) {
+  await d.db
+    .prepare(
+      `UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?,places_ready=0
+   WHERE object_key IN (SELECT object_key FROM preview
+    WHERE places_ready=1 AND state='done' AND text_bytes IS NOT NULL AND media_type='application/zip'
+    ORDER BY created_at,object_key LIMIT 2)`,
+    )
+    .bind(d.now())
+    .run();
   await d.db
     .prepare(
       `UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?

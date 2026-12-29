@@ -32,6 +32,12 @@ Review the [data location inventory and optional EU storage setup](files-locatio
 
 For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_SCANNER_SERVICE` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
 
+### Updating existing Office search results
+
+Migration 0084 adds a partial index for the preview queue. Each scheduled sweep can renew two old Office maps. Existing results remain readable while the new Worker is rolling out. The Worker reads both original tuples and grouped addresses. Only a current, visible revision can supply a location. The last preview deletion also removes its map.
+
+The new Office extractor considers up to 524,288 UTF-16 code units. The workspace indexes at most 512 KiB of their UTF-8 text. Position maps cover up to 150,000 cells. XML part size, total expansion and node limits apply independently. A cell outside the preview grid may still appear in a search result. A password-protected package requires local unlocking and its decrypted text never joins this index.
+
 ## Desktop access
 
 See [computer folders](../specs/files-sync.md) for read-only WebDAV and the separate reviewed sync workflow. Keep native requests on the exact HTTPS app origin. Forward Basic authorization, OPTIONS, PROPFIND, HEAD, GET, Depth, range and conditional headers to Web without caching or rewriting paths. Exclude the entire `/api/files-desktop/*` path, authorization, request bodies and setup responses from request logs, analytics, tracing and error reports. Paths can contain private filenames.
