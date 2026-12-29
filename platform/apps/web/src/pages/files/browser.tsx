@@ -427,6 +427,7 @@ export function Browser(props: Props) {
     if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
     if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
     if (exposures[d.id]?.length && allowed(d,"share")) list.push(action("Manage external access","share"));
+    if(!props.choose&&!props.chooseFolder&&org.canTransfer(d)&&!blocked.includes("share"))list.push({label:"Move to team library…",onSelect:()=>org.transfer(d)});
     if(!d.readOnly&&d.space==="private"&&!d.limited&&!d.sharedSpace&&!props.personal&&!props.choose&&!props.chooseFolder)list.push({label:"Hand over management",onSelect:()=>org.offer(d.id)});
     if (allowed(d,"share")) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));

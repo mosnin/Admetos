@@ -1,5 +1,5 @@
 import type { FolderSyncCommand, FolderSyncReplies, FolderPair, FolderIncident, SyncFile } from "@admetos/contracts";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, visibleItem, visiblePage, type Drive } from "./drive.js";
+import { actorOf, auditStmt, canRead, canWrite, DriveError, spaceKey, visibleItem, visiblePage, type Drive } from "./drive.js";
 import { enforce, restricted } from "./delivery.js";
 import type { Person } from "./guest.js";
 import { newId, sha256Hex } from "./util.js";
@@ -126,9 +126,10 @@ export async function handleSync(d: Drive, p: Person, a: FolderSyncCommand): Pro
           `INSERT OR IGNORE INTO files_sync_pair(org_id,user_id,root_id,id,label,created,updated)
     SELECT ?1,?2,?3,?4,?5,?6,?6 WHERE (SELECT count(*) FROM files_sync_pair WHERE org_id=?1 AND user_id=?2 AND root_id=?3)<10
     AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=?1 AND user_id=?2)
-    AND (SELECT count(*) FROM files_sync_pair WHERE org_id=?1 AND user_id=?2)<50`,
+    AND (SELECT count(*) FROM files_sync_pair WHERE org_id=?1 AND user_id=?2)<50
+    AND EXISTS(SELECT 1 FROM folder WHERE org_id=?1 AND id=?3 AND space_kind=?7 AND space_ref=?8 AND trashed_at IS NULL AND limited_id IS NULL)`,
         )
-        .bind(...base, id, a.label, now),
+        .bind(...base, id, a.label, now, root.space.kind, spaceKey(root.space).ref),
       audit("pair"),
     );
     return fetchPair(id);

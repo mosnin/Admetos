@@ -31,7 +31,7 @@ type Snapshot = {
 // The same ordered snapshot is used at preview, request, acceptance and in
 // the conditional commit. All four bind org + root + now. No master link,
 // guest address, object key or file content enters a stored offer.
-const snapshotSql = `WITH RECURSIVE
+export const privateTreeSql = `WITH RECURSIVE
  dirs(id) AS (
    SELECT id FROM folder WHERE org_id=?1 AND id=?2
    UNION SELECT h.id FROM folder h JOIN dirs x ON h.parent_id=x.id WHERE h.org_id=?1 LIMIT 501
@@ -69,13 +69,13 @@ const snapshotSql = `WITH RECURSIVE
    AND (u.replace_file_id IN (SELECT id FROM nodes) OR u.folder_id IN (SELECT id FROM dirs))),
  'allowed',EXISTS(SELECT 1 FROM org_usage WHERE org_id=?1 AND deleting=0 AND personal=0 AND used_bytes+reserved_bytes<=quota_bytes)
  ) AS body`;
-async function inspect(d: Drive, p: Person, id: string, accepted?: Offer) {
+export async function inspectPrivateTree(d: Drive, p: Person, id: string, accepted?: Offer) {
   if (!accepted) {
     const item = await visibleItem(d, p, id),
       node = item?.file ?? item?.folder;
     if (!node || !item?.writable || node.space.kind !== "private" || (node.space.userId !== p.userId && p.role === "member")) throw denied();
   }
-  const result = await d.db.prepare(snapshotSql).bind(p.orgId, id, d.now()).first<{ body: string }>();
+  const result = await d.db.prepare(privateTreeSql).bind(p.orgId, id, d.now()).first<{ body: string }>();
   if (!result) throw changed();
   const snap = JSON.parse(result.body) as Snapshot;
   const root = snap.nodes.find((n) => n[0] === id);
@@ -127,7 +127,7 @@ async function inspect(d: Drive, p: Person, id: string, accepted?: Offer) {
 
 async function offer(d: Drive, p: Person, a: Extract<HandoffCommand, { op: "offerHandoff" }>, ctx: FilesContext) {
   if (!ctx.memberRole || p.userId === a.recipient) throw denied();
-  const { preview, summary } = await inspect(d, p, a.id);
+  const { preview, summary } = await inspectPrivateTree(d, p, a.id);
   if (preview.digest !== a.digest) throw changed();
   if (preview.manager === a.recipient || (preview.departure && a.former !== "none")) throw denied();
   const id = newId("hof"),
@@ -141,7 +141,8 @@ async function offer(d: Drive, p: Person, a: Extract<HandoffCommand, { op: "offe
       .prepare(
         `INSERT OR IGNORE INTO files_handoff(id,org_id,target_id,manager,sender,recipient,former,keep_links,digest,summary,created_at,expires_at,status)
    SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,'pending' WHERE NOT EXISTS(SELECT 1 FROM departed WHERE org_id=?2 AND user_id IN (?5,?6))
-   AND (SELECT count(*) FROM files_handoff WHERE org_id=?2 AND sender=?5 AND status='pending')<50`,
+   AND (SELECT count(*) FROM files_handoff WHERE org_id=?2 AND sender=?5 AND status='pending')<50
+   AND EXISTS(SELECT 1 FROM ${preview.folder ? 'folder' : 'file'} WHERE org_id=?2 AND id=?3 AND space_kind='private' AND space_ref=?4 AND trashed_at IS NULL)`,
       )
       .bind(id, p.orgId, a.id, preview.manager, p.userId, a.recipient, a.former, +a.keepLinks, a.digest, data, now, now + week),
     auditStmt(
@@ -210,7 +211,7 @@ async function answer(d: Drive, p: Person, a: Extract<HandoffCommand, { op: "ans
     return { ok: true };
   }
   if (!ctx.memberRole || row.sender !== a.sender || (row.manager !== row.sender && ctx.memberRole === "member")) throw denied();
-  const plan = await inspect(d, p, row.target_id, row);
+  const plan = await inspectPrivateTree(d, p, row.target_id, row);
   if (row.digest !== plan.preview.digest) throw changed();
   const token = newId("hft"),
     now = d.now(),
@@ -225,7 +226,7 @@ async function answer(d: Drive, p: Person, a: Extract<HandoffCommand, { op: "ans
    AND recipient=?6 AND status='pending' AND expires_at>?3 AND digest=?7
    AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=?1 AND user_id IN (sender,recipient))
    AND (manager=sender OR EXISTS(SELECT 1 FROM departed WHERE org_id=?1 AND user_id=manager))
-   AND (${snapshotSql})=?8`,
+   AND (${privateTreeSql})=?8`,
       )
       .bind(p.orgId, row.target_id, now, token, row.id, p.userId, row.digest, plan.body),
     // Short-lived ZIP tickets are invalidated too. Remove ones listing a
@@ -325,7 +326,7 @@ export async function handleHandoff(d: Drive, p: Person, a: HandoffCommand, ctx:
   if (p.guest || p.personal || !canRead(p)) throw denied();
   switch (a.op) {
     case "handoffPreview":
-      return (await inspect(d, p, a.id)).preview;
+      return (await inspectPrivateTree(d, p, a.id)).preview;
     case "handoffs":
       return queue(d, p, a.offset ?? 0);
     case "offerHandoff":

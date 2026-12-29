@@ -9,7 +9,7 @@ import type {
   InboxReplies,
   SharedTarget,
 } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canRead, DriveError, isLimited, visibleItem, visiblePage, type Drive } from "./drive.js";
+import { accessReport, actorOf, auditStmt, canRead, DriveError, isLimited, spaceKey, visibleItem, visiblePage, type Drive } from "./drive.js";
 import {enforce,restricted} from "./delivery.js";
 import { guestFor, policy, type Person } from "./guest.js";
 
@@ -135,7 +135,7 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
     recipient = a.email.toLowerCase();
   if (sender === recipient) throw new DriveError("invalid", "You already have access");
   await throttle(d, p, "invite", 60);
-  await requireManager(d, p, a.id);
+  const location = spaceKey((await requireManager(d, p, a.id)).space);
   await enforce(d,p,p.orgId,a.id,["external","share"]);
   await checkExternal(d, p.orgId, a.role);
   const id = make("inv"),
@@ -150,12 +150,13 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
     d.db
       .prepare(
         `INSERT OR IGNORE INTO file_invitation(id,org_id,sender_id,sender_email,target_id,recipient_email,role,note,created_at,expires_at,updated_at,state)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,'pending')`,
+     SELECT ?,?,?,?,?,?,?,?,?,?,?,'pending' FROM ${a.id.startsWith('fld_') ? 'folder' : 'file'}
+     WHERE id=? AND org_id=? AND space_kind=? AND space_ref=? AND trashed_at IS NULL`,
       )
-      .bind(id, p.orgId, p.userId, sender, a.id, recipient, a.role, a.note, now, end, now),
+      .bind(id, p.orgId, p.userId, sender, a.id, recipient, a.role, a.note, now, end, now, a.id, p.orgId, location.kind, location.ref),
     auditStmt(d, p.orgId, actorOf(p), "file.invited", a.id, { invite: id, role: a.role }, { when: "changes()=1", args: [] }),
   ]);
-  if (!added?.meta.changes) throw new DriveError("conflict", "An invitation is already active for this person");
+  if (!added?.meta.changes) throw new DriveError("conflict", "An invitation is active or the item moved. Check access before trying again.");
   return { id };
 }
 async function decide(

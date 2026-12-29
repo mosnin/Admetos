@@ -268,7 +268,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 function spaceOf(kind: SpaceKind, ref: string): DriveSpace {
   return kind === "workspace" ? { kind } : kind === "private" ? { kind, userId: ref } : kind === "team" ? { kind, teamId: ref } : { kind, appId: ref };
 }
-function spaceKey(s: DriveSpace): { kind: SpaceKind; ref: string } {
+export function spaceKey(s: DriveSpace): { kind: SpaceKind; ref: string } {
   return { kind: s.kind, ref: s.kind === "workspace" ? "" : s.kind === "private" ? s.userId : s.kind === "team" ? s.teamId : s.appId };
 }
 
@@ -572,6 +572,7 @@ export async function preflight(d:Drive,p:Principal,input:{folder:string|null;sp
 
 export function budgetError(e:unknown){
  const message=String(e);
+ if(message.includes("team_move_stale"))return new DriveError("conflict","The library changed. Review the destination again.");
  if(message.includes("files_space_full"))return new DriveError("quota_exceeded","The destination has reached its storage budget");
  if(message.includes("files_org_full"))return new DriveError("quota_exceeded","This workspace has reached its storage limit");
  if(message.includes("files_org_closed"))return new DriveError("not_found","This workspace is being deleted");
@@ -2343,9 +2344,10 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
         `INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, maker_role, max_files)
          SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
          WHERE (? = 0 OR EXISTS (SELECT 1 FROM org_usage WHERE org_id = ? AND edit_links = 1))
-           AND (? = 0 OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND org_id = ? AND trashed_at IS NULL))`,
+           AND (? = 0 OR EXISTS (SELECT 1 FROM folder WHERE id = ? AND org_id = ? AND trashed_at IS NULL))
+           AND EXISTS (SELECT 1 FROM ${isFolder ? 'folder' : 'file'} WHERE id=? AND org_id=? AND space_kind=? AND space_ref=?)`,
       )
-      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), (editLink || viewFolder) && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null, editLink ? 1 : 0, node.org_id, viewFolder ? 1 : 0, node.id, node.org_id),
+      .bind(shareId, node.org_id, node.kind, node.id, g.kind, gid, input.role, linkToken ? await sha256Hex(linkToken) : null, exp, actor.type, actor.id, d.now(), (editLink || viewFolder) && p.kind === "person" ? p.role : null, editLink ? DRIVE_EDIT_LINK_UPLOADS : null, editLink ? 1 : 0, node.org_id, viewFolder ? 1 : 0, node.id, node.org_id, node.id, node.org_id, node.space_kind, node.space_ref),
     auditStmt(d, node.org_id, actor, `${node.kind}.shared`, node.id, { share: shareId, grantee: g.kind }, made),
   ];
   if(input.message!==undefined&&g.kind==="person"&&p.kind==="person"&&g.userId!==p.userId) {
@@ -2353,9 +2355,10 @@ export async function share(d: Drive, p: Principal, id: string, input: { grantee
     stmts.push(d.db.prepare("INSERT INTO files_notice(id,org_id,user_id,target_id,share_id,sender_id,note,created_at) SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM share WHERE id=?)").bind(id,node.org_id,g.userId,node.id,shareId,p.userId,input.message.trim().slice(0,500),d.now(),shareId));
   }
   if (node.kind === "file") stmts.push(eventStmt(d, node.org_id, DRIVE_EVENT_TYPES.fileShared, driveUrn("file", node.id), { org: node.org_id, fileId: node.id, space: node.space_kind, by: evActor(actor), shareId, grantee: g.kind, role: input.role }, made));
-  await d.db.batch(stmts);
+  const [written] = await d.db.batch(stmts);
   if (editLink && !(await d.db.prepare("SELECT 1 AS x FROM share WHERE id = ?").bind(shareId).first())) throw new DriveError("forbidden", "Edit links are off in this workspace");
   if (viewFolder && !(await d.db.prepare("SELECT 1 FROM share WHERE id = ?").bind(shareId).first())) throw new DriveError("not_found", "Folder unavailable");
+  if (!written?.meta.changes) throw new DriveError("conflict", "The location changed. Review sharing again.");
   // Only the Web holder page can browse a folder. Return a Web-relative
   // URL for the session Worker to resolve against its own trusted origin.
   return linkToken ? { shareId, linkUrl: viewFolder ? "/r/" + linkToken : `${d.publicUrl}/l/${linkToken}` } : { shareId };
@@ -2516,14 +2519,15 @@ export async function requestFiles(
   const actor = actorOf(p);
   const shareId = newId("shr");
   const token = `dfr_${randomText(40)}`;
-  await d.db.batch([
+  const [written] = await d.db.batch([
     d.db
       .prepare(
-        "INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, note, maker_role, max_files, max_bytes) VALUES (?, ?, 'folder', ?, 'link', '', 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO share (id, org_id, target_kind, target_id, grantee_kind, grantee_id, role, link_hash, expires_at, created_by_type, created_by, created_at, note, maker_role, max_files, max_bytes) SELECT ?, ?, 'folder', ?, 'link', '', 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ? FROM folder WHERE id=? AND org_id=? AND space_kind=? AND space_ref=? AND trashed_at IS NULL",
       )
-      .bind(shareId, folder.org_id, folder.id, await sha256Hex(token), exp, actor.type, actor.id, d.now(), note, p.role, maxFiles, maxBytes),
-    auditStmt(d, folder.org_id, actor, "folder.shared", folder.id, { share: shareId, grantee: "link", role: "upload" }),
+      .bind(shareId, folder.org_id, folder.id, await sha256Hex(token), exp, actor.type, actor.id, d.now(), note, p.role, maxFiles, maxBytes, folder.id, folder.org_id, folder.space_kind, folder.space_ref),
+    auditStmt(d, folder.org_id, actor, "folder.shared", folder.id, { share: shareId, grantee: "link", role: "upload" }, { when: "changes()=1", args: [] }),
   ]);
+  if (!written?.meta.changes) throw new DriveError("conflict", "The folder changed. Review the request again.");
   return { shareId, token, expiresAt: iso(exp) };
 }
 

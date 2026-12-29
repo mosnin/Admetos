@@ -185,6 +185,7 @@ export function Directory(props: Props) {
                   { label:"Search in folder", onSelect:() => go({...here,folder:folderItem.id,searchFolder:true}) },
                   ...(allowed(folderItem,"share") ? [{ label:"Share", onSelect:() => props.commands.setSharing(folderItem) }] : []),
                   { label:"Copy link", onSelect:() => props.commands.run("link",[folderItem],here) },
+                  ...(org.canTransfer(folderItem)&&!denied?.includes("share") ? [{label:"Move to team library…",onSelect:()=>org.transfer(folderItem)}] : []),
                   ...(sources.length ? [{ label:"Highlights", onSelect:highlights }] : []),
                   ...(!outside && !folderItem.limited && !denied?.includes("offline") ? [
                     { label:"Sync folder", onSelect:() => org.syncFolder({root:folderItem.id,name:folderItem.name,space:home}) },
@@ -251,7 +252,7 @@ export function Directory(props: Props) {
           {home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
           {(home !== "private"||!!at.folder) && (
             <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
-              Switch to Only me
+              {home==="private" ? "Go to private root" : "Switch to Only me"}
             </button>
           )}
         </div>

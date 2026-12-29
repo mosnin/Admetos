@@ -101,6 +101,7 @@ export function listingAt(params: URLSearchParams, personal: boolean): { at: Dri
   return { view, at, space };
 }
 
+const TeamMove = lazy(() => import("./files/team-move"));
 const ProductRequest = lazy(() => import("./files/products"));
 
 export function DrivePage() {
@@ -375,6 +376,7 @@ function Files() {
         </div>
         {connected && <ConnectedApps close={() => manageApps(false)} />}
         {org.panel==="dataRules"&&<DataRules close={()=>org.show(undefined)} refresh={refresh}/>}
+        {org.teamMove&&<Suspense fallback={<p role="status">Opening team transfer…</p>}><TeamMove key={org.teamMove.id} item={org.teamMove}/></Suspense>}
         {org.handoff&&<OfferHandoff key={org.handoff} id={org.handoff} close={()=>org.offer(undefined)}/>}
         {org.panel==="exits"&&<ExitBoard close={()=>org.show(undefined)}/>}
         {org.panel==="accessReview"&&<SecurityReview close={()=>org.show(undefined)} changed={refresh}/>}

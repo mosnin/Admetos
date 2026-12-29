@@ -12,6 +12,7 @@ import {
   DriveError,
   getFile,
   sharingControls,
+  spaceKey,
   startUpload,
   streamVersion,
   versionAction,
@@ -154,7 +155,7 @@ export async function connect(
       .prepare(
         `INSERT INTO files_app_grant(id,org_id,app_id,app_name,origin,installation,owner,file_id,version_id,action,created_at,expires_at,viewer_action,action_stamp)
    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM file WHERE id=? AND org_id=? AND version_id=? AND trashed_at IS NULL AND scan='clean'
-   AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
+   AND space_kind=? AND space_ref=? AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
       )
       .bind(
         id,
@@ -174,6 +175,8 @@ export async function connect(
         f.id,
         p.orgId,
         a.version,
+        f.space.kind,
+        spaceKey(f.space).ref,
         p.orgId,
         p.userId,
       ),

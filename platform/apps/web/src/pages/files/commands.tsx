@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useOrganizer } from "./organization";
 import { ReviewDelivery, type Delivery, type ClipboardItems } from "./transfer-actions";
 import type { BulkInput } from "../../client/port";
 import type { DriveItem, DrivePlace } from "../../client/types";
@@ -305,6 +306,7 @@ export function useCommands(refresh: () => void) {
 export type Commands = ReturnType<typeof useCommands>;
 
 export function CommandDialogs({ commands: c }: { commands: Commands }) {
+  const org = useOrganizer();
   const { status, setStatus, moving, setMoving, purge, setPurge, coloring, setColoring } = c;
   const client = useClient();
   const [held, setHeld] = useState(false);
@@ -339,6 +341,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
           exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
           onClose={() => setMoving(undefined)}
           onFolder={c.refresh}
+          onTeam={!moving.copy&&!moving.shortcut&&moving.items.length===1&&org.canTransfer(first)?()=>{setMoving(undefined);org.transfer(first)}:undefined}
           onMove={async (folder, name, space) => {
             if (
               moving.shortcut ||

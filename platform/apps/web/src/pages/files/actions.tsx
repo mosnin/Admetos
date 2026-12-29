@@ -146,6 +146,7 @@ export function History({ target }: { target: string }) {
 // Each action in plain words, given what it was done to ("Reports", or "this folder" on the item's own history).
 // An action with no phrase here is not shown at all, so an internal name never reaches the page.
 const ACTION_WORD: Record<string, (it: string | null) => string> = {
+  "library.transferred": it => "moved " + (it || "this item") + " into a team library",
   "file.described": it=>it?"updated the description of "+it:"updated the description",
   "file.labeled":it=>it?"changed labels on "+it:"changed a label",
   "file.created": (it) => (it ? `added ${it}` : "added it"),
@@ -383,6 +384,7 @@ export function MoveSheet({
   start,
   onClose,
   onMove,
+  onTeam,
   exclude,
   onFolder,
 }: {
@@ -393,6 +395,7 @@ export function MoveSheet({
   start: string | null;
   onClose: () => void;
   onMove: (to: string | null, toName: string, space: DriveSpaceChoice) => Promise<boolean>;
+  onTeam?: () => void;
   onFolder?: () => void;
 }) {
   const { viewer } = useShell();
@@ -484,6 +487,7 @@ export function MoveSheet({
       }
     >
       <div>
+        {onTeam && <button className="files-link mb-3" disabled={saving} onClick={onTeam}>Move to team library…</button>}
         {wantsSpaces && (
           <label className="block text-[13px] mb-3">
             {verb==="Add shortcut"?"Shortcut location":"Copy to"}

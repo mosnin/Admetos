@@ -117,6 +117,7 @@ const row: Group[] = [
       ["Rename", "edit", "F2"],
       ["Move to", "move"],
       ["Move to…", "move"],
+      ["Move to team library…", "people"],
       ["Copy", "copy", "mod C"],
       ["Copy to clipboard", "copy", "mod C"],
       ["Cut", "cut", "mod X"],

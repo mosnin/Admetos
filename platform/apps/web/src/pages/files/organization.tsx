@@ -40,6 +40,9 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
   const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }),"fresh");
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
+  const [teamMove,transfer]=useState<DriveItem>();
+  const destinations=(members.data?.teams??[]).filter(t=>manager||spaces.some(s=>s.value==="team:"+t.id)).sort((a,b)=>a.name.localeCompare(b.name));
+  const canTransfer=(d:DriveItem)=>!!destinations.length&&!personal&&!d.readOnly&&!d.sharedSpace&&d.space==="private"&&!d.trashedAt&&!d.limited;
   const [handoff,offer]=useState<string>();
   const handoffs=useResource("files:handoffs",c=>personal?Promise.resolve(null):c.files({op:"handoffs"}),"fresh");
   const approvals = useResource("files:approval-count", (c) =>
@@ -122,7 +125,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
         : workspace
       : space === "private"
         ? "Only me"
-        : (spaces.find((s) => s.value === space)?.label ?? "Team files");
+        : (spaces.find((s) => s.value === space)?.label ?? destinations.find(t=>"team:"+t.id===space)?.name ?? "Team files");
   const rootName = (d: DriveItem) => (d.sharedSpace ? "Shared with me" : d.space ? spaceName(d.space) : appName(d.app));
   const locate = (d: DriveItem) =>
     d.restrictedParent
@@ -172,6 +175,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   }, [details?.id]);
   return {
     records,assignments,inbox,handoffs,handoff,offer,
+    teamMove,transfer,destinations,canTransfer,
     awaiting,
     policy,
     pending,

@@ -7,7 +7,7 @@ import {
   type DesktopSetup,
 } from "@admetos/contracts";
 import type { RateLimiter } from "@admetos/sdk/ratelimit";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, visibleItem, type Drive } from "./drive.js";
+import { actorOf, auditStmt, canRead, canWrite, DriveError, spaceKey, visibleItem, type Drive } from "./drive.js";
 import { devicePolicy } from "./devices.js";
 import { enforce } from "./delivery.js";
 import type { Person } from "./guest.js";
@@ -126,12 +126,12 @@ export async function manageDesktop(d: Drive, p: Person, action: DesktopAction, 
     )
       throw deny();
     if (!(await policy(d, p)).allowed) throw deny();
-    await checkRoot(d, p, a.root);
+    const root = await checkRoot(d, p, a.root);
     const q = d.db
       .prepare(
         `INSERT OR IGNORE INTO files_desktop(org_id,user_id,root,space_kind,space_ref,id,label,session_key,created,expires,secret_digest,sealed_ticket)
    SELECT ?1,?2,f.id,f.space_kind,f.space_ref,?5,?6,?7,?8,?9,?10,?11 FROM folder f
-   WHERE f.org_id=?1 AND f.id=?3 AND f.trashed_at IS NULL AND f.limited_id IS NULL
+   WHERE f.org_id=?1 AND f.id=?3 AND f.space_kind=?13 AND f.space_ref=?14 AND f.trashed_at IS NULL AND f.limited_id IS NULL
    AND (f.space_kind IN ('team','workspace') OR (f.space_kind='private' AND f.space_ref=?2))
    AND ${enabledSql}
    AND (SELECT count(*) FROM files_desktop WHERE org_id=?1 AND user_id=?2 AND expires>?8)<?12
@@ -150,6 +150,8 @@ export async function manageDesktop(d: Drive, p: Person, action: DesktopAction, 
         setup.digest,
         setup.ticket,
         cap,
+        root.space.kind,
+        spaceKey(root.space).ref,
       );
     await commit(q, "connect", a.root, { id: setup.id, hours: a.hours });
   }
