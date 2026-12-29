@@ -189,6 +189,8 @@ function startSingle({ byId, element, fill }) {
       add("Graph reads", result.graphReads);
     }
     if (result.hasClientRules) add("Saved client reviews", result.savedReviews);
+    if (result.requireOAuthTickets) add("OAuth tasks", "One ticket per selected tool required");
+    if (result.requireKeyTickets) add("Access keys", "One ticket per selected tool required");
     if (result.requiresSelection) add("Individual selection", "Required");
     if (result.hasSelectionDeadline) add("Selection deadline", "Set");
     details.append(rows);
@@ -289,7 +291,7 @@ export function startReceiptReview({ byId, element, fill }) {
   window.addEventListener("pagehide", clear);
   window.addEventListener("hashchange", clear);
 
-  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs, agentCredentials }) {
+  function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs, agentCredentials, ticketRules }) {
     status.dataset.result = "verified";
     fill("comparison-status", "Both files match the supplied fingerprints. " + headings[relation]);
     const rows = element("dl");
@@ -307,6 +309,14 @@ export function startReceiptReview({ byId, element, fill }) {
       if (agentCredentials?.mayExpand) details.append(element("p",
         "The later rule accepts more agent credential types when access is enabled.", "warning"));
     }
+    for (const [field, label] of [["requireOAuthTickets", "OAuth tickets"], ["requireKeyTickets", "Key tickets"]]) {
+      if (before[field] || after[field]) {
+        const state = x => x[field] ? "required" : "no ticket rule";
+        details.append(element("p", label + " · " + state(before) + " → " + state(after)));
+      }
+    }
+    if (ticketRules?.mayExpand.length) details.append(element("p",
+      "More credentials may qualify if access is enabled · " + ticketRules.mayExpand.map(k => k === "oauth" ? "OAuth" : "keys").join(", "), "warning"));
     if (skippedRevisions) details.append(element("p", "Intermediate revisions omitted · " + skippedRevisions, "warning"));
     const reasons = keys => keys.map(k => MCP_SELECTION_REASONS[k]).join(", ");
     if (underlying) {

@@ -48,6 +48,8 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
         })}
       </div>
       <div class="ui-pad">
+        ${e.keyTickets ? hidden("oncePerTool", "yes") +
+          callout("This workspace requires one ticket per selected tool and exact arguments. Even a failed read can spend a ticket.", "warn") : `
         ${input({ id: "read-grants", label: "Lifetime read grants (optional)",
           attrs: `name="readGrantLimit" inputmode="numeric" pattern="([1-9][0-9]{0,3}|${MCP_READ_GRANT_MAX})" maxlength="5" autocomplete="off" aria-describedby="grant-help"` })}
         <p id="grant-help">Choose 1 to ${MCP_READ_GRANT_MAX.toLocaleString("en-US")} grants across all tools, or leave blank to skip a shared limit. Each authorized read uses one grant, even if delivery fails. Checking available tools uses none.</p>
@@ -56,20 +58,20 @@ export function readKeyChoicesPage(e: FixedReadChoices) {
           <span class="ui-row-main"><span class="ui-row-title">One ticket per selected tool</span>
           <span class="ui-row-meta">Use each read at most once. Leave the shared limit blank and provide exact arguments for every tool below. Up to ${MCP_FIXED_INPUT_TOOLS} tools.</span></span>
         </label>
-        <p>Leave both settings empty for no count limit.</p>
+        <p>Leave both settings empty for no count limit.</p>`}
       </div>
-      <p class="ui-pad">Select up to ${MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
+      <p class="ui-pad">Select up to ${e.keyTickets ? MCP_FIXED_INPUT_TOOLS : MCP_READ_LIST_LIMIT} tools on this page or paste a read list below. A read can expose private information. Only include data this host may receive.</p>
       ${choices || emptyState("No eligible reads on this page. Review workspace client rules, personal limits and app access.")}
       ${e.after || e.next ? `<div class="ui-pad">Switching pages clears unsaved choices. A pasted list can cover several pages.
         ${e.after ? `<a class="ui-btn rounded-control" href="${nav()}">First apps</a>` : ""}
         ${e.next ? `<a class="ui-btn rounded-control" href="${nav(e.next)}">Next apps</a>` : ""}</div>` : ""}
       ${readListField()}
-      <details class="ui-sec"><summary class="ui-pad">Restrict the arguments for every read</summary>
+      <details class="ui-sec"${e.keyTickets ? " open" : ""}><summary class="ui-pad">Restrict the arguments for every read</summary>
       <div class="ui-pad">
-        <p>Optional. For up to ${MCP_FIXED_INPUT_TOOLS} selected reads, enter one JSON object with a complete set of arguments for each tool. Omitted and extra arguments will differ. Leave blank to let the host choose arguments.</p>
+        <p>${e.keyTickets ? "Required." : "Optional."} For up to ${MCP_FIXED_INPUT_TOOLS} selected reads, enter one JSON object with a complete set of arguments for each tool. Omitted and extra arguments will differ.${e.keyTickets ? "" : " Leave blank to let the host choose arguments."}</p>
         <p>Use short selectors such as a file ID and byte limit. Never enter credentials or confidential text. Keep the original arguments privately. Accounts will retain fingerprints for matching.</p>
         <span class="ui-field"><label class="ui-label" for="read-inputs">Exact read arguments</label>
-        <textarea class="ui-input rounded-control" name="readInputs" id="read-inputs" maxlength="${MCP_FIXED_INPUT_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
+        <textarea class="ui-input rounded-control" name="readInputs" id="read-inputs"${e.keyTickets ? " required" : ""} maxlength="${MCP_FIXED_INPUT_BYTES}" spellcheck="false" autocomplete="off" autocapitalize="off" rows="5"
           placeholder='{"drive_list_files":{"space":"workspace"}}'></textarea></span>
         <p>Use ordinary JSON, whole numbers and direct text, up to 8 KiB. Include every selected tool, even if its arguments are <code>{}</code>. Check required fields with the host first.</p>
       </div></details>

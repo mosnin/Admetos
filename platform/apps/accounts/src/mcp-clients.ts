@@ -6,6 +6,7 @@ import { findOrg } from "./installations.js";
 import type { Sql } from "./limits.js";
 import { findOrgClaim, type Db } from "./org.js";
 import { canManage, safetyBoundary, saveBoundary, fitsEditableBoundary } from "./mcp-boundaries.js";
+import { ticketImpact } from "./mcp-ticket-impact.js";
 import { clientFields, publicRegistration, registration, recordId, type ClientRecord, type ClientPin } from "./mcp-registration.js";
 
 const PAGE = 12;
@@ -138,6 +139,7 @@ export async function clientEditor(
   const rules = saved.boundary.clients ?? ALL;
   const directory = await clients(store, org.id, actor, rules.approved, list === "approved", after);
   return { actor, sessionId, org, saved, rules, ...directory, list, after,
+    ticketImpact: (oauth: boolean, keys: boolean) => ticketImpact(store, org.id, actor, oauth, keys),
     agentImpact: () => agentImpact(store, org.id, actor),
     proofImpact: () => proofImpact(store, org.id, actor) };
 }
@@ -153,6 +155,7 @@ export interface ClientChange {
   until: number;
   impact?: Awaited<ReturnType<typeof proofImpact>>;
   agents?: Awaited<ReturnType<typeof agentImpact>>;
+  tickets?: Awaited<ReturnType<typeof ticketImpact>>;
 }
 
 export function one(form: URLSearchParams, key: string) {
@@ -175,6 +178,12 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
     // Older forms omit dpop. Never accept omission to remove a rule.
     const requireDpop = flag("dpop");
     if (requireDpop === undefined && (form.has("dpop") || editor.rules.requireDpop)) return;
+    const requireOAuthTickets = flag("oauthTickets");
+    const requireKeyTickets = one(form, "keys") === "once";
+    // Accept legacy binary forms only while both rules remain absent.
+    if ((requireKeyTickets || editor.rules.requireKeyTickets || editor.rules.requireOAuthTickets ||
+        form.has("ticketPolicy") || form.has("oauthTickets")) &&
+        (one(form, "ticketPolicy") !== "1" || requireOAuthTickets === undefined)) return;
     const agents = one(form, "agents");
     const agentReads = McpAgentRequirement.safeParse(agents).data;
     // Older binary controls cannot edit or clear a more specific rule.
@@ -182,7 +191,9 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
     const parsed = McpClientRules.safeParse({
       ...(requireDpop && { requireDpop: true }),
       ...(agentReads && { agentReads }),
-      oauth: one(form, "oauth"), keys: flag("keys"), specialists: flag("specialists"), agents: agentReads ? true : flag("agents"),
+      ...(requireOAuthTickets && { requireOAuthTickets: true }),
+      ...(requireKeyTickets && { requireKeyTickets: true }),
+      oauth: one(form, "oauth"), keys: requireKeyTickets ? true : flag("keys"), specialists: flag("specialists"), agents: agentReads ? true : flag("agents"),
       approved: editor.rules.approved,
     });
     if (!parsed.success) return;
@@ -202,11 +213,14 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
   // This is a change detector, never a credential. The session, exact
   // Origin, current admin role, current registrations and CAS still apply.
   const changeAgents = action === "settings" && agentMode(rules) !== agentMode(editor.rules);
-  const [impact, agents] = await Promise.all([
+  const oauthChange = rules.requireOAuthTickets !== editor.rules.requireOAuthTickets;
+  const keyChange = rules.requireKeyTickets !== editor.rules.requireKeyTickets;
+  const [impact, agents, tickets] = await Promise.all([
     action === "settings" && rules.requireDpop !== editor.rules.requireDpop ? editor.proofImpact() : undefined,
     changeAgents ? editor.agentImpact() : undefined,
+    oauthChange || keyChange ? editor.ticketImpact(oauthChange, keyChange) : undefined,
   ]);
-  if (changeAgents && !agents) return;
+  if ((changeAgents && !agents) || ((oauthChange || keyChange) && !tickets)) return;
   const now = Math.floor(Date.now() / 1000);
   const value = one(form, "confirmation") ?? "";
   const expires = Number(/^v3\.([1-9][0-9]{0,11})\./.exec(value)?.[1]);
@@ -215,9 +229,9 @@ export async function proposeClientChange(editor: ClientEditor, form: URLSearchP
   const signature = await makeSignature(canonicalJson([
     "admetos.client-preview/v3", editor.org.id, editor.actor, editor.sessionId,
     editor.saved.witness, editor.saved.source, editor.saved.revision, action, pin ?? null, rules,
-    impact ?? null, agents ?? null, until,
+    impact ?? null, agents ?? null, tickets?.digest ?? null, until,
   ]), secret);
-  return { action, rules, card, pin, confirmation: `v3.${until}.${signature}`, until, impact, agents };
+  return { action, rules, card, pin, confirmation: `v3.${until}.${signature}`, until, impact, agents, tickets };
 }
 
 export function matchesClientReview(change: ClientChange, proof?: string) {
@@ -229,6 +243,7 @@ export function clientSelection(editor: ClientEditor, change: ClientChange): Mcp
   const { clients: _previous, ...prior } = editor.saved.boundary;
   const { oauth, approved, keys, specialists, agents } = change.rules;
   const unrestricted = !change.rules.requireDpop && !change.rules.agentReads &&
+    !change.rules.requireOAuthTickets && !change.rules.requireKeyTickets &&
     oauth === "all" && !approved.length && keys && specialists && agents;
   return unrestricted ? prior : { ...prior, clients: change.rules };
 }
@@ -236,7 +251,7 @@ export function clientSelection(editor: ClientEditor, change: ClientChange): Mcp
 // Close the gap between rebuilding a review and committing it. Removal
 // must still work for an inactive or deleted registration. Preserve the
 // same bounded counts displayed on the review, never a list of members.
-function clientCheck(e: ClientEditor, { action, pin, card, agents, impact }: ClientChange) {
+function clientCheck(e: ClientEditor, { action, pin, card, agents, impact, tickets }: ClientChange) {
   const org = e.org.id;
   if (action === "approve") {
     if (!pin || !card?.current) return sql`0`;
@@ -246,6 +261,7 @@ function clientCheck(e: ClientEditor, { action, pin, card, agents, impact }: Cli
       and exists (select 1 from "oauthClientResource" r where r."clientId" = c."clientId" and r."resourceId" = ${MCP_AUDIENCE}))`;
   }
   const checks = [];
+  if (tickets) checks.push(tickets.check());
   if (agents) checks.push(sql`${activeAgents(org)} = ${agents.total + Number(agents.more)}`);
   if (impact) checks.push(sql`(
     ${registrationIds(org, e.actor, IMPACT_LIMIT + 1, true)}

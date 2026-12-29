@@ -7,7 +7,8 @@ import { esc, hidden, notice, page } from "./pages.js";
 import { button, callout, emptyState, panel, select, stateWord, view } from "./ui.js";
 
 const oauth = { all: "All registrations", approved: "Reviewed registrations only" };
-const toggles = { keys: "Access keys", specialists: "Admetos specialists" };
+const keyOptions = { on: "Allow", once: "One ticket per tool only", off: "Block" };
+const keyMode = (r: McpClientRules) => r.requireKeyTickets ? "once" : on(r.keys);
 const modes = {
   on: "Allow general agent access", ...agentRequirements, off: "Block agents",
 };
@@ -18,7 +19,6 @@ const effects = {
   once: "Govern must fix the exact inputs and allow only one ticket per selected tool in each run. Even a lost response can spend it. Each new grant starts a new allowance. Agents cannot use the graph.",
   off: "All MCP agent tokens lose product and graph access, including active read grants.",
 };
-const kinds = Object.keys(toggles) as (keyof typeof toggles)[];
 const on = (b: boolean) => b ? "on" : "off";
 const options = (entries: Record<string, string>, value: string) => Object.entries(entries)
   .map(([id, name]) => `<option value="${esc(id)}"${id === value ? " selected" : ""}>${esc(name)}</option>`).join("");
@@ -57,7 +57,23 @@ function cardView(e: ClientEditor, card: ClientCard) {
 
 function summary(r: McpClientRules) {
   return `<p>OAuth · ${oauth[r.oauth]} · ${r.approved.length} saved · DPoP ${r.requireDpop ? "required" : "optional"}</p><p>` +
-    kinds.map(k => toggles[k] + " " + on(r[k])).join(" · ") + "</p><p>Agents · " + modes[agentMode(r)] + "</p>";
+    `OAuth tickets ${r.requireOAuthTickets ? "required" : "optional"} · Access keys · ${keyOptions[keyMode(r)]}</p>` +
+    `<p>Admetos specialists ${on(r.specialists)} · Agents · ${modes[agentMode(r)]}</p>`;
+}
+
+function ticketNotes({ rules, tickets }: ClientChange) {
+  if (!tickets) return "";
+  const { oauth, keys } = tickets;
+  const report = (counts: NonNullable<typeof oauth>, name: string, records: string) =>
+    `<p><strong>${name} · ${counts.total}</strong><br>${counts.ticketed} with one ticket per tool · ${counts.ordinary} without</p>` +
+    (counts.more ? callout(`Sample only. Counts cover the first ${counts.scanned} ${records} in member and record order.`, "warn") : "");
+  return (oauth ? report(oauth, "Consents for public MCP registrations", "OAuth consent records") +
+    `<p>${rules.requireOAuthTickets ? "Existing approvals without tickets lose product and graph access. Disconnect and reconnect to approve a task." :
+      "Consents without tickets can qualify again. Check existing consent and tool permissions before saving."}</p>` : "") +
+    (keys ? report(keys, "Unexpired, unrevoked keys", "unrevoked key records") +
+      `<p>${rules.requireKeyTickets ? "Only fixed read keys with one ticket per tool can qualify. This excludes shared allowances." :
+        rules.keys ? "Keys without individual tickets can qualify again. Review existing keys before saving." : "No access key can qualify."}</p>` : "") +
+    "<p>These counts describe credential types. A task may have ended, used its tickets or lost access under another rule.</p>";
 }
 
 function preview(e: ClientEditor, change: ClientChange) {
@@ -81,7 +97,8 @@ function preview(e: ClientEditor, change: ClientChange) {
     : "This stops new product and graph grants through this registration for everyone in this workspace.";
   const values = action === "settings" ? hidden("oauth", rules.oauth) + hidden("dpop", on(!!rules.requireDpop)) +
     hidden("agents", agentMode(rules)) + hidden("agentPolicy", "1") +
-    kinds.map(k => hidden(k, on(rules[k]))).join("") : "";
+    hidden("ticketPolicy", "1") + hidden("oauthTickets", on(!!rules.requireOAuthTickets)) +
+    hidden("keys", keyMode(rules)) + hidden("specialists", on(rules.specialists)) : "";
   return panel({
     id: "confirmation", label, note: "Not saved",
     bodyHtml: `<div class="ui-pad">${card ? identity(card) : ""}
@@ -89,7 +106,7 @@ function preview(e: ClientEditor, change: ClientChange) {
       <p class="ui-label">Current</p>${summary(e.rules)}
       <p class="ui-label">Proposed</p>${summary(rules)}
       ${comparisonNote(compareMcpBoundaries("workspace", e.saved.boundary, clientSelection(e, change)))}
-      ${impactNote}${reach}${callout(warning, "warn")}
+      ${impactNote}${ticketNotes(change)}${reach}${callout(warning, "warn")}
       <p>This review expires in five minutes and applies only to this session.</p>
       <p>Already issued permits can still finish. Keep the current permissions and installation reviews in place.</p>
       <form method="post" action="/mcp-clients" class="ui-form-row">
@@ -107,9 +124,16 @@ function settings(e: ClientEditor) {
     id: "dpop", attrs: 'name="dpop"', label: "OAuth sender proof", optionsHtml: options({
       off: "Allow bearer tokens", on: "Require DPoP",
     }, on(!!e.rules.requireDpop)),
-  }) + kinds.map(k => select({
-    id: k, attrs: `name="${k}"`, label: toggles[k], optionsHtml: options({ on: "Allow", off: "Block" }, on(e.rules[k])),
-  })).join("") + hidden("agentPolicy", "1") + select({
+  }) + hidden("ticketPolicy", "1") + select({
+    id: "oauthTickets", attrs: 'name="oauthTickets"', label: "OAuth permissions", optionsHtml: options({
+      off: "Allow regular consent", on: "One ticket per tool only",
+    }, on(!!e.rules.requireOAuthTickets)),
+  }) + select({
+    id: "keys", attrs: 'name="keys"', label: "Access keys", optionsHtml: options(keyOptions, keyMode(e.rules)),
+  }) + select({
+    id: "specialists", attrs: 'name="specialists"', label: "Admetos specialists",
+    optionsHtml: options({ on: "Allow", off: "Block" }, on(e.rules.specialists)),
+  }) + hidden("agentPolicy", "1") + select({
     id: "agents", attrs: 'name="agents"', label: "Agents", optionsHtml: options(modes, agentMode(e.rules)),
   });
   return panel({
@@ -118,6 +142,8 @@ function settings(e: ClientEditor) {
       ${fields(e, "settings")}
       <p>These rules cover all members of this workspace. They limit new product and graph grants. Tool permissions, consent and product checks still apply.</p>
       <div class="ui-form-row">${controls}</div>
+      <p>One ticket per tool limits a consent, key or agent grant to one use of each approved read with exact arguments.
+        It excludes changes and graph access. Even a lost response can spend a ticket. Separate tasks get separate allowances.</p>
       <p>Selected reads require an approved list from Govern for each task. Exact read inputs also lock the arguments.
         Both choices exclude changes and graph access. An approved read can run more than once during the grant.</p>
       <p>DPoP requires a client to register for sender proofs and sign each request with its private key. Check host support before requiring it.</p>

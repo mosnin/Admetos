@@ -1,4 +1,4 @@
-import { currentMcpProduct, mcpLimitFact, MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, type McpAccess, type Scope } from "@admetos/contracts";
+import { currentMcpProduct, mcpLimitFact, MCP_GRAPH_TOOLS, Slug, admitsTool, compareMcpBoundaries, isMcpRead, mcpParentSelection, MCP_READ_LIST_APPS, MCP_SCOPES, MCP_STATELESS_VERSION, McpBoundary, mcpAccess, mcpBinding, mcpClientAllowed, missingMcpTickets, type McpAccess, type Scope } from "@admetos/contracts";
 import { ACCESS_KEY_PRESETS } from "./access-keys.js";
 import { permissionConnections, permissionTeams, type ConnectionFilter } from "./mcp-connections.js";
 import type { Sql } from "./limits.js";
@@ -48,8 +48,11 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
   const clientRules = (target.kind === "workspace" ? selected : rows[0])?.boundary.clients;
   // The read-list editor can prepare a narrower selection for a
   // restricted agent. No credential is presented or authorized here.
-  const deniedClient = !!clientRules && !!option.via &&
-    (option.via.kind === "agent" ? !clientRules.agents : !mcpClientAllowed(clientRules, option.via));
+  const via = review && option.via?.kind === "oauth"
+    ? { ...option.via, approval: review.file.approval } : option.via;
+  const missingTickets = !!clientRules && !!via && missingMcpTickets(clientRules, via, selected.boundary);
+  const deniedClient = !!clientRules && !!via &&
+    (via.kind === "agent" ? !clientRules.agents : !mcpClientAllowed(clientRules, via, undefined, selected.boundary));
   const keyRequiresSelection = option.via?.kind === "key" && option.via.requiresSelection === true;
   const parentRequiresSelection = rows.some(r => r.boundary.requireSelection);
   // Show what can be selected, even when the connection starts blocked.
@@ -78,12 +81,10 @@ export async function permissionEditor(db: Db, store: Sql, userId: string, slug?
     return available.filter(a => a !== null);
   }, { maxTools: 1000, reach: { scopes: scopeCeiling, agent: target.kind === "agent" } });
   const connectionPreview = (saved: McpBoundary) => {
-    const via = review && option.via?.kind === "oauth"
-      ? { ...option.via, approval: review.file.approval } : option.via;
     return mcpAccess(parentRequiresSelection ? [{ version: 1, mode: "inherit", requireSelection: true }] : [], saved, via);
   };
   return {
-    workspaces, org, admin, deniedClient, clientRules, ...directory, task, connectionPreview,
+    workspaces, org, admin, deniedClient, missingTickets, clientRules, ...directory, task, connectionPreview,
     selected, apps, after, next, only, inherited: parent.restricted,
     teamLimits, parentInputs: rows.some(r => !!r.boundary.inputLimits), parentSafety: parent.safety, parentReview: parent.requireChangeReview, parentApproval: parent.changeApproval,
     managesEnrollment, keyRequiresSelection, parentRequiresSelection, parentExpiresAt: parent.expiresAt,

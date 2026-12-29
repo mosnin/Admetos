@@ -1,7 +1,7 @@
 import {
   AGENT_LAYER_APP, AGENTS_GATEWAY_SCOPE, MCP_ACCESS_KEY_CLIENT, MCP_AUDIENCE,
   MCP_READ_LIST_APPS, MCP_SCOPES, Slug, currentMcpProduct, mcpClientAllowed, mcpGraphSelection, mcpInputFieldLookup,
-  mcpAccess, mcpAgentRule, mcpReadRow,
+  mcpAccess, mcpAgentRule, mcpReadRow, missingMcpTickets,
 } from "@admetos/contracts";
 import { AGENT_AUTHORITY_SCOPE, AGENT_STATUS } from "./agents.js";
 import { accessKeyCheck } from "./access-keys.js";
@@ -95,7 +95,9 @@ export async function connectionLimits(
   const clients = layers[0]!.boundary.clients;
   const rule = via.kind === "agent" ? mcpAgentRule(clients, connection.agentReads) : undefined;
   const agentReads = rule === "off" || rule === "general" ? undefined : rule;
-  const clientBlocked = !agentReads && !!clients && !mcpClientAllowed(clients, via);
+  const reviewed = via.kind === "oauth" && limits.oauthApproval ? { ...via, approval: limits.oauthApproval } : via;
+  const missingTickets = !!clients && missingMcpTickets(clients, reviewed, connection);
+  const clientBlocked = !agentReads && !!clients && !mcpClientAllowed(clients, reviewed, undefined, connection);
   // Display only. No running token exists on this page. For an agent
   // requiring selected reads, show the union of eligible singleton selections.
   // Keep enrollment, expiry, safety and saved tool ceilings. No synthetic
@@ -141,7 +143,7 @@ export async function connectionLimits(
     fixedRead: context.directory.option.fixedRead === true,
     grantUsage: live.ticketUsage ?? context.directory.option.grantUsage,
     firstReads: limits.firstReads?.mode === "custom" ? limits.firstReads.expiresAt : undefined,
-    keyEnd, keySelection, missingSelection, clientBlocked, agentReads, needsGovern, expired, now, safety: access.safety,
+    keyEnd, keySelection, missingSelection, clientBlocked, missingTickets, agentReads, needsGovern, expired, now, safety: access.safety,
     requireChangeReview: access.requireChangeReview,
     changeApproval: access.changeApproval,
     graphScope, graph: graphTools.length > 0, graphTools,

@@ -10,6 +10,7 @@ import { permissionConnections } from "../src/mcp-connections.js";
 import { resolveAuthority } from "../src/mcp.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
 import { exportAccount } from "../src/rights.js";
+import { personalRule } from "./mcp-personal-rule.js";
 import { freshReads } from "./mcp-consent-fixture.js";
 
 const secret = "private-note-123";
@@ -18,8 +19,8 @@ const inputs = { agenda_read_note: { id: secret }, agenda_ticketed_1: {} };
 const task = { oncePerTool: "yes", readList, readInputs: JSON.stringify(inputs), stay: "yes" };
 const scopes = "openid offline_access context:read";
 
-async function start() {
-  const w = await freshReads(true);
+async function start(existing?: Awaited<ReturnType<typeof freshReads>>) {
+  const w = existing ?? await freshReads(true);
   const gateway = await register(w.env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const { pending, form, preview, finish } = await w.begin();
   expect(pending.html).toContain("Choose one-time reads");
@@ -272,4 +273,76 @@ it("keeps prior client rules and checks their revision before a fresh task and a
   expect((await w.send(blocked.form("preview", { ...task, minutes: "15" }))).status).toBe(400);
   expect(w.stored()).toEqual([]);
   expect(w.selected()).toEqual(paused);
+});
+
+it("gates ordinary OAuth grants immediately and applies live restrictions to qualifying approvals", async () => {
+  const w = await freshReads(true);
+  const ordinary = await (await (await w.open(scopes)).approve("context:read", "offline_access"))();
+  const before = await w.tools(ordinary.access!);
+  expect(before).toContain("read_note");
+  const older = await w.open();
+  const rules = await personalRule(w.browser, 0, { keys: "on" });
+  expect(rules.html).toContain("Consents for public MCP registrations · 1");
+  expect(rules.html).toContain("0 with one ticket per tool · 1 without");
+  expect(rules.html).not.toContain("Unexpired, unrevoked keys");
+  await rules.commit();
+  expect((await older.submit(older.fields(["context:read"]))).ok).toBe(false);
+  expect(await w.tools(ordinary.access!)).toEqual([]);
+  const token = await w.refresh(ordinary.refresh!);
+  if (token.access) expect(await w.tools(token.access)).toEqual([]);
+  const id = w.env.sqlite.prepare("select id from oauthConsent where clientId=?").pluck().get(w.client_id) as string;
+  const query = "?org=acme&target=client:" + id;
+  expect(await (await w.browser.fetch("/mcp-permissions" + query)).text()).toContain("workspace requires one-time OAuth reads");
+  expect(await (await w.browser.fetch("/mcp-permissions/current" + query)).text()).toContain("One-time OAuth reads are required");
+  const page = await w.open();
+  expect(page.html).toContain("Sign in only");
+  expect(page.html).not.toContain('name="permission"');
+  expect(page.html).not.toContain("Choose one-time reads");
+  expect((await page.submit(page.fields(["context:read"]))).status).toBe(400);
+  const release = await personalRule(w.browser, 1, { keys: "on", oauthTickets: "off" });
+  await release.commit();
+  expect(await w.tools(ordinary.access!)).toEqual(before);
+});
+
+it("allows separate enrollment, binds consent to the rule and keeps a task narrow across policy edits", async () => {
+  const w = await freshReads(true);
+  const stale = await w.begin();
+  const old = await stale.preview(task);
+  await (await personalRule(w.browser, 0)).commit();
+  expect((await w.send(old.fields)).ok).toBe(false);
+  const fresh = await w.begin();
+  expect(fresh.pending.html).toContain("Sign in only");
+  expect(fresh.pending.html).toContain("Choose one-time reads");
+  expect(fresh.pending.html).not.toContain("Choose specific reads");
+  expect(fresh.pending.html).not.toContain('name="permission"');
+  expect((await w.send(fresh.form())).status).toBe(400);
+  const login = await (await fresh.pending.approve())();
+  expect(login.status).toBe(200);
+  expect(w.stored()).toEqual([{ scopes: '["openid"]' }]);
+  const id = w.env.sqlite.prepare("select id from oauthConsent where clientId=?").pluck().get(w.client_id);
+  const revoke = await w.browser.fetch("/oauth2/delete-consent", {
+    method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify({ id }),
+  });
+  expect(revoke.status).toBe(200);
+  const current = await start(w);
+  expect((await current.spend(current.access)).status).toBe(200);
+  const query = "?org=acme&target=client:" +
+    w.env.sqlite.prepare("select id from oauthConsent where clientId=?").pluck().get(w.client_id);
+  for (const page of ["/mcp-permissions", "/mcp-permissions/current"]) {
+    const body = await (await w.browser.fetch(page + query)).text();
+    expect(body).not.toMatch(/Workspace client rules block|requires one-time OAuth reads|One-time OAuth reads are required/);
+  }
+  await (await personalRule(w.browser, 1, { dpop: "on" })).commit();
+  expect(await w.tools(current.access)).toEqual([]);
+  expect((await current.spend(current.access, 1)).status).toBe(400);
+  expect(current.spent()).toEqual([0]);
+  const relax = await personalRule(w.browser, 2, { keys: "on", oauthTickets: "off" });
+  expect(relax.html).toContain("1 with one ticket per tool · 0 without");
+  expect(relax.html).not.toContain(secret);
+  await relax.commit();
+  // The catalog describes the approved set. Spending is checked again
+  // atomically at exchange, even when one sibling remains available.
+  expect(await w.tools(current.access)).toEqual(["read_note", "ticketed_1"]);
+  expect((await current.spend(current.access)).status).toBe(400);
+  expect((await current.spend(current.access, 1)).status).toBe(200);
 });

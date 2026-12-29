@@ -21,7 +21,16 @@ export async function readMenu(store: Sql, actor: Candidate, offered: readonly S
   const { org, parents, via } = actor;
   if (after !== undefined && !Slug.safeParse(after).success) return;
   const mode = via.kind === "key" ? { kind: "key" as const } : via;
-  const access = mcpAccess(parents.map(({ requireSelection: _, ...b }) => b), undefined, mode);
+  // Directory preview only. A new key or task can supply the missing
+  // proof at confirmation. All pins, switches, scopes and parent limits
+  // still apply here. reviewReads uses the complete original parents.
+  const keyTickets = via.kind === "key" && parents.some(p => p.clients?.requireKeyTickets);
+  const access = mcpAccess(parents.map(({ requireSelection: _, ...b }) => {
+    if (!b.clients) return b;
+    if (keyTickets) return { ...b, clients: { ...b.clients, requireKeyTickets: undefined } };
+    if (via.kind === "oauth" && actor.ticketed) return { ...b, clients: { ...b.clients, requireOAuthTickets: undefined } };
+    return b;
+  }), undefined, mode);
   const scopes = offered.filter(s => !MCP_SPEND_SCOPES.includes(s));
   const result = await catalogWindow(store, org.id, access.candidates, after, MCP_READ_LIST_APPS, async products => {
     const visible = await (via.kind === "key" || actor.ticketed ? readChoices : permitted)(products, { kind: "person", org, scopes }, access);
@@ -33,7 +42,7 @@ export async function readMenu(store: Sql, actor: Candidate, offered: readonly S
     }));
   }, { maxTools: 1000, reach: { scopes, agent: false } });
   const apps = access.expired ? [] : result.apps.filter(a => a.tools.length);
-  return { apps, org, after, next: access.expired ? undefined : result.next };
+  return { apps, org, after, next: access.expired ? undefined : result.next, keyTickets };
 }
 export type ReadMenu = NonNullable<Awaited<ReturnType<typeof readMenu>>>;
 

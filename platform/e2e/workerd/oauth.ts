@@ -127,7 +127,13 @@ async function approveScopes(
     } else if (!location && current.pathname === "/consent") {
       const html = await page.text();
       review = /name="mcp_review" value="([^"]+)"/.exec(html)?.[1] ?? "";
-      if (scopes[1]) expect(html).toContain(`name="permission" value="${scopes[1]}"`);
+      if (inputs) {
+        expect(html).toContain("Choose one-time reads");
+        if (html.includes("This workspace requires a separate ticket")) {
+          expect(html).not.toContain('name="permission"');
+          expect(html).toContain("Sign in only");
+        }
+      } else if (scopes[1]) expect(html).toContain(`name="permission" value="${scopes[1]}"`);
       expect(html).toContain(proofs ? "private key with every MCP request" : "This registration can use bearer tokens");
     } else await page.body?.cancel();
     if (!location) {

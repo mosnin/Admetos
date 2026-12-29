@@ -23,7 +23,8 @@ const explanations: Partial<Record<Scope, string>> = {
 export function mcpConsentPage(review: McpConsent, client: string, invalid = false) {
   const { scopes, previous, replacing, returnsTo, protocol } = review;
   const login = scopes.includes("openid");
-  const sections = order.map(label => {
+  const signInOnly = review.requiresTickets && !review.ticketed;
+  const sections = signInOnly ? "" : order.map(label => {
     const here = scopes.filter(s => s !== "openid" && group(s) === label && (!review.ticketed || previous.includes(s)));
     if (!here.length) return "";
     const caution = label === "Paid operations" ? "Can spend" : label === "Shared workspace data" ? "Across apps" : "";
@@ -40,8 +41,16 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
       <span class="ui-row-meta">${returnsTo !== protocol ? esc(protocol.replace(/:$/, "").toUpperCase()) + " · " : ""}The client supplied its own name. Check the destination before you continue.</span></div>
     <div>${review.dpop ? "This client must prove it holds its private key with every MCP request (DPoP)." :
       "This registration can use bearer tokens. Anyone who has one may be able to use the selected access."}</div>
-    <div>${login ? "Signing in is required. Leave every optional permission unchecked to connect without product or graph access." :
-      "Choose at least one permission to continue. Only allow access this client needs."}</div>
+    ${signInOnly ? callout("This workspace requires a separate ticket for each tool. " +
+      (review.registrationNeeds === "proof" ? "For product access, use a client registered for DPoP." :
+        review.registrationNeeds === "review" ? "An administrator must review this registration first. After approval, disconnect and reconnect the same registration." :
+        review.canChooseTickets ? "Choose one-time reads for product access." :
+        replacing ? "To approve a new task, disconnect this client in Accounts and reconnect with read permissions." :
+          "Start again from your client with read permissions to choose one-time reads.") +
+      (login ? " Sign-in alone can help an administrator review this registration. It provides no product or graph access." :
+        " This request does not include a sign-in permission."), "warn") :
+      `<div>${login ? "Signing in is required. Leave every optional permission unchecked to connect without product or graph access." :
+      "Choose at least one permission to continue. Only allow access this client needs."}</div>`}
     ${replacing ? callout("Allowing this request replaces your previous permissions for this client in this workspace. Unchecked or omitted scopes will no longer be available for new MCP calls.", "warn") : ""}
     ${invalid ? callout("No changes were saved. Check the requested permissions and choose again.", "warn") : ""}
   </div>`;
@@ -64,7 +73,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
         <p>This sign-in keeps the original tools, arguments and deadline. Refresh and sign-in share any remaining tickets. Only previously approved permissions are shown. To approve a new task, disconnect this client in Accounts first.</p>
         ${review.changedRegistration || review.firstEnd <= Date.now() / 1000
           ? callout("This task has ended or its registration changed. Deny and check your connection in Accounts.", "warn") : ""}
-      </div>` : review.firstEnd ? `<div class="ui-pad ui-sec">
+      </div>` : !signInOnly && review.firstEnd ? `<div class="ui-pad ui-sec">
         <strong>First read limit · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
         ${review.changedRegistration ? callout("The client registration changed. Its first read approval no longer works. Deny this request if you cannot verify the change. Review the destination and your current limits before considering a new grant.", "warn") :
           "<p>Keep this limit for the original tools and deadline. You can reduce permissions or change refresh. A new product permission requires a separate decision below.</p>"}
@@ -76,7 +85,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
       </div>` : ""}
       ${sections}
       <div class="ui-pad">Installed apps and workspace rules can limit access further. Review individual tools and graph reads in Accounts.</div>
-      <div class="ui-foot">${button("Deny", 'name="accept" value="false"')}${button("Allow selected", 'name="accept" value="true" data-primary')}</div>
+      <div class="ui-foot">${button("Deny", 'name="accept" value="false"')}${signInOnly && !login ? "" : button(signInOnly ? "Sign in only" : "Allow selected", 'name="accept" value="true" data-primary')}</div>
     </form>`,
   });
   return page("Connect an MCP client", view({

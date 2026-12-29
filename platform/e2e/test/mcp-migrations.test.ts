@@ -5,7 +5,7 @@ import { MCP_COMMANDS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
-// 0019, 0022, 0023, 0025, 0028, 0029, 0030, 0038 and 0039 add columns and run once.
+// 0019, 0022, 0023, 0025, 0028, 0029, 0030, 0038, 0039 and 0040 add columns and run once.
 function fixture(app: string, before: string, seed: string, check: (db: DatabaseSync, tail: string[]) => void) {
   const dir = new URL(`../../${app === "collab" ? "packages" : "apps"}/${app}/migrations/`, import.meta.url);
   const all = readdirSync(dir).filter(f => f.endsWith(".sql")).sort();
@@ -548,5 +548,44 @@ it("upgrades first read approvals without converting their grants and commits OA
     expect(db.prepare("select * from mcpOAuthTicketUse").all()).toEqual([]);
     expect(grant("task")).toBeUndefined();
     expect(grant("before")).toBe(old);
+  });
+});
+
+it("preserves client settings on upgrade and requires a reviewed ticket transition", () => {
+  const before = JSON.stringify({ version: 1, mode: "inherit",
+    clients: { keys: true, approved: [], oauth: "approved", requireDpop: true, agents: true, specialists: false } });
+  const after = JSON.stringify({ ...JSON.parse(before), clients: { ...JSON.parse(before).clients,
+    requireOAuthTickets: true, requireKeyTickets: true } });
+  fixture("accounts", "0040_mcp_personal_tickets.sql", `
+    insert into user (id,name,email,emailVerified,createdAt,updatedAt) values ('u','Owner','owner@example.invalid',1,1,1);
+    insert into organization (id,name,slug,createdAt) values ('o','Workspace','workspace',1);
+    insert into member (id,userId,organizationId,role,createdAt) values ('m','u','o','owner',1);
+    insert into mcpBoundary(organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+      values('o','["workspace"]','workspace',9,'${before}',1,'u'),
+            ('o','["agent","a"]','agent',1,'{"mode":"off","version":1}',1,'u');`, (db, release) => {
+    expect(() => db.exec(release[0]!)).toThrow(/duplicate column/);
+    const current = () => db.prepare("select revision,ticketRevision,boundary from mcpBoundary where kind='workspace'").get();
+    expect(current()).toEqual({ revision: 9, ticketRevision: 0, boundary: before });
+    const marker = JSON.stringify({ revision: 10, nonce: crypto.randomUUID(), digest: "sha256:" + "a".repeat(64) });
+    const edit = db.prepare(`update mcpBoundary set revision=10, ticketRevision=?, receipt=?, boundary=? where kind='workspace'`);
+    expect(() => edit.run(0, marker, after)).toThrow("personal ticket edit required");
+    expect(() => edit.run(10, null, after)).toThrow("personal ticket edit required");
+    expect(() => edit.run(10, marker, after.replace('"keys":true', '"keys":false'))).toThrow("invalid personal ticket rule");
+    expect(current()).toEqual({ revision: 9, ticketRevision: 0, boundary: before });
+    edit.run(10, marker, after);
+    for (const enabled of ["off", "on"]) {
+      db.exec("pragma recursive_triggers=" + enabled);
+      expect(() => db.exec("delete from mcpBoundary where kind='workspace'")).toThrow("personal ticket edit required");
+      expect(() => db.exec(`insert or replace into mcpBoundary (organizationId,selector,kind,revision,boundary,updatedAt,updatedBy)
+        values('o','["workspace"]','workspace',11,'${before}',2,'u')`)).toThrow();
+      expect(() => db.exec(`update or replace mcpBoundary set rowid=(select rowid from mcpBoundary where kind='workspace')
+        where kind='agent'`)).toThrow();
+      expect(current()).toEqual({ revision: 10, ticketRevision: 10, boundary: after });
+    }
+    expect(db.prepare("select count(*) as n from auditLog where action='mcp_clients.changed'").get()?.n).toBe(2);
+    const detail = db.prepare(`select detail from auditLog where action='mcp_clients.changed' order by seq desc limit 1`).get();
+    expect(JSON.parse(String(detail?.detail))).toMatchObject({ dpop: 1, keys: 1, oauthTickets: 1, keyTickets: 1 });
+    db.exec("delete from organization where id='o'");
+    expect(current()).toBeUndefined();
   });
 });

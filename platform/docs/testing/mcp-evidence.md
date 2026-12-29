@@ -1977,3 +1977,23 @@ The [release check](../../apps/accounts/test/mcp-oauth-grid.test.ts) replays a t
 **User and transport.** A [script-disabled browser](../../e2e/test/mcp-permissions-browser.test.ts) completed a task at 360 and 1,280 pixels, rotated credentials and downloaded a separate receipt. The [offline verifier](../../packages/conformance/test/mcp-receipts.test.ts) checks both private inputs and the independent audit fingerprint. The [two-gateway test](../../e2e/test/mcp-group-grants.test.ts) covers bearer and sender-bound access on both the individual and grouped issuer paths. When a grouped response disappears after issuance, neither debit is recovered by a forced replay under the earlier token. The [compiled rehearsal](../../e2e/test/mcp-workers.test.ts) uses 11 Worker bundles and two gateway instances. A changed file uses no slot, one of two attempts for the first file wins, and a group containing both names can still use the second ticket. The final Drive redemption count is 47 across all credential exercises.
 
 Independent finite checks in the private `/pro` replay reconstruct the consent writes, request counts, minimum logical state, necessity of each release observation and signed task decisions. These checks rely on the issuer and product primary assumptions in the [rollout](../runbooks/mcp.md#one-time-oauth-rollout). A passing digest cannot attest to a live host or to the contents of an external database.
+
+## Personal ticket rules
+
+29 December 2026. [ADR 0205](../adr/0205-mcp-personal-tickets.md) enforces a separate ticket per exact tool on personal OAuth approvals or keys, independently. Run `pnpm mcp:verify:personal-tickets`. The [model test](../../packages/contracts/test/mcp-personal-tickets.test.ts) covers 128 combinations of registration mode, sender proof, OAuth ticket requirement, two pins, agents and specialists. Three key modes give 384 policies. For each policy it tests 24 routes including an unknown route, keys with editable, fixed, pooled and separate approvals, and each combination of missing, reviewed, alternate and changed registrations, proof and task class.
+
+| Observations | Count |
+| --- | ---: |
+| Credential admission decisions | 9,216 |
+| Product and graph projections, including enrollment, pause and a second off switch | 73,728 |
+| Ordered policy pairs | 147,456 |
+| Equivalent in the sample | 1,104 |
+| Broader | 21,846 |
+| Narrower | 21,846 |
+| Both gains and losses | 102,660 |
+
+The independent private `/pro` replay constructed accepted sets, computed all ordered differences and checked the full projection trace. For each of the 24 routes, it verified sufficiency of the proposed inputs and tested making each of eight policy inputs unavailable by the decision deadline. Each claimed necessary input was decisive in some pair of cases. The complete Cartesian sample and those timing checks establish minimality only for the modeled variables. The projection byte trace hashes to `809dc8dbf0479d8ccfd248aa1ca20e979aff2459ba1d7764e3ca34830288dc09` and the comparison byte trace to `0a99c783cf27bdf266ca9ec9ed6c4851635e283b5bf2bc19b78eed63af52d108` using SHA-256.
+
+**Integration checks.** Run `pnpm mcp:verify:client-writes`, Accounts tests for `mcp-consent-reads`, `mcp-fixed-read` and `mcp-oauth-tickets`, conformance `mcp-receipts` and end-to-end `mcp-migrations`. The [client tests](../../apps/accounts/test/mcp-clients.test.ts) exercise both indexed prefixes, stale sample replacement without a count change, omission of controls by a previous form, ignored audit writes, unrelated edits, disabling keys and simultaneous agent changes. The [receipt gate](../../packages/conformance/test/mcp-receipts.test.ts) rejects hidden relaxations under an off switch. The [migration fixture](../../e2e/test/mcp-migrations.test.ts) preserves an older selection, checks both recursive-trigger modes and allows organization deletion.
+
+With `MCP_BROWSER_TEST=1` run `mcp-permissions-browser` using the local Chromium configuration. Verify enrollment, administrator review, reuse of the approved registration, exact tasks, fixed key controls, removal and immediate denial. `pnpm mcp:workerd` compiled eleven Workers and tested the two controls together with DPoP on local D1. The previous general key lost access. Two independent key positions and two OAuth task positions redeemed through the replica trials. These checks use synthetic records. Verify actual host registration behavior, D1 timing, regional consistency and product limits separately.

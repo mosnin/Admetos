@@ -299,7 +299,8 @@ async function receipts(args: string[], io: CliIo) {
       { bytes: await localBytes(args[5]!, MCP_RECEIPT_BYTES, true), expected: args[7]! },
     );
     const ok = result.ok && (!gate || (result.mayExpand.length === 0 && result.skippedRevisions === 0 &&
-      !result.agentCredentials?.mayExpand && !result.underlying?.mayExpand.length && !result.underlying?.relaxesSafety));
+      !result.agentCredentials?.mayExpand && !result.ticketRules?.mayExpand.length &&
+      !result.underlying?.mayExpand.length && !result.underlying?.relaxesSafety));
     io.out(JSON.stringify({ ...result, ok, verified: result.ok, noExpansionRequired: gate }, null, 2));
     return ok ? 0 : 1;
   } catch {

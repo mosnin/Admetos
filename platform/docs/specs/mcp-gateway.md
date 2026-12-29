@@ -266,6 +266,20 @@ A client follows the same OAuth flow with PKCE, resource indicators, registratio
 
 Use `prepareReads` or `prepareReadList` to check the live surface. Supply the approved inputs through the normal read methods. Pass no grant ids or proofs as tool arguments. Avoid automatic retries, including on partial or missing replies. If an eligible article or file changes after approval, the read may return current contents. The exact input commitment does not pin a record version.
 
+## Personal ticket policy
+
+[Workspace controls](mcp-permissions.md#require-one-ticket-per-personal-tool) · [ADR 0205](../adr/0205-mcp-personal-tickets.md)
+
+The normalized client rules optionally contain `requireOAuthTickets: true` and `requireKeyTickets: true`. Omission leaves that credential class unchanged. A blocked key class cannot also request a key minimum. Only the workspace boundary can supply client rules. Enrollment is a separate operation.
+
+- The issuer supplies the verified immutable task on a qualifying OAuth connection. It checks the grant class, nonce, current registration and approval. An access token containing a tool list, a previous first-read selection, a host-provided flag or an editable connection rule cannot qualify on its own.
+- A qualifying access key requires an individual selection. Its server-owned, fixed read list includes the list digest, committed inputs, one ticket for every position and a matching total. A shared limit of one remains a different credential class.
+- Product and graph admission use the same credential check. An approved task or qualifying key contributes a fixed read-only selection with graph access off. Current permissions, installation identity, expiry, the exact call commitment, issuer debit and product redemption still apply. A catalog is a description of choices. Repeated use can be denied after a successful lookup.
+- A strict workspace allows sign-in alone when the client requests `openid`. Its new product approval must use the one-time review. A host requiring broad scopes or a new registration at each authorization can be incompatible with that policy. Preserve the registered client identity through administrative enrollment. DPoP and callback binding remain separate requirements.
+- An ordinary credential issued before the change can remain valid for authentication. Its product and graph admission can return when the rule is relaxed. A strict task keeps its original ceiling and spent positions even if the workspace later permits ordinary consent. No claim, request parameter, host profile or metadata override can opt out.
+
+The account review stamp includes the workspace revision. A concurrent workspace edit invalidates even an unsubmitted scope form. Hosts should start a new authorization in this case. Never silently retry by requesting a broader credential.
+
 ## Token exchange
 
 The gateway subject for a lifetime-limited key carries `admetos_metered_read: true`. Accounts verifies that limit against live state. The caller cannot request `singleUse`. After a successful debit, Accounts adds `singleUse: true` inside that product's signed read permit. The gateway checks the exact expected permit, including presence or absence of that field. The [product claims it once](mcp-product-guide.md#single-use-reads) before dispatch. Leave listings and status calls unmarked.

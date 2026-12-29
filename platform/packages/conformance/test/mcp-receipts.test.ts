@@ -619,6 +619,15 @@ it("gates two local files and an optional list, flags a hidden relaxation and pr
     const refusal = await run(...diff, "--no-expansion");
     expect(refusal.exit).toBe(1);
     expect(JSON.parse(refusal.text)).toMatchObject({ ok: false, verified: true, agentCredentials: { mayExpand: true } });
+    const prior = file(receipt(3, { target: ["workspace"], boundary: { ...inactive, clients: {
+      keys: true, agents: true, specialists: true, oauth: "all", approved: [], requireOAuthTickets: true, requireKeyTickets: true,
+    } } }));
+    const general = file(workspaceRecord("general", 4, inactive));
+    await Promise.all([writeFile(a, prior.bytes), writeFile(w, general.bytes)]);
+    const dropTickets = await run("--compare-mcp-receipts", a, "--from", prior.expected, "--later", w, "--to", general.expected, "--no-expansion");
+    expect(dropTickets.exit).toBe(1);
+    expect(JSON.parse(dropTickets.text)).toMatchObject({ ok: false, verified: true, relation: "equivalent",
+      before: { requireKeyTickets: true, requireOAuthTickets: true }, ticketRules: { mayExpand: ["oauth", "keys"], mayReduce: [] } });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

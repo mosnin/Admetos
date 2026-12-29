@@ -236,6 +236,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1106–D1117](adr/0202-mcp-python-tickets.md) | How do Python products verify Govern reads, ticket minima and mixed deployments? | [ASGI setup](../integrations/mcp/python/README.md#ticket-requirements) and [signed cases](testing/mcp-evidence.md#python-ticket-checks) |
 | [D1118–D1136](adr/0203-mcp-key-slots.md) | Can a person reserve one read per selected tool? | [User steps](specs/mcp-permissions.md#one-ticket-per-selected-tool), [rollout](runbooks/mcp.md#per-tool-key-rollout) and [checks](testing/mcp-evidence.md#per-tool-key-tickets) |
 | [D1137–D1160](adr/0204-mcp-oauth-tickets.md) | Can a person give an OAuth host one exact opportunity per tool across all sign-ins and refreshes? | [Review steps](specs/mcp-permissions.md#choose-one-time-oauth-reads) and [checks](testing/mcp-evidence.md#one-time-oauth-tickets) |
+| [D1161–D1180](adr/0205-mcp-personal-tickets.md) | Can an owner require separate tickets for personal OAuth clients and keys, including existing sessions? | [User steps](specs/mcp-permissions.md#require-one-ticket-per-personal-tool) and [checks](testing/mcp-evidence.md#personal-ticket-rules) |
 
 ## Limits that affect a rollout
 

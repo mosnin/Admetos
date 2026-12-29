@@ -135,6 +135,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}
         ${panel({ id: "fixed", label: "Fixed read key", bodyHtml: `<div class="ui-pad">
           <p>Limit a key to an exact list of product reads for 15 minutes to 30 days. Graph access stays off. Changing the list requires a new key.</p>
+          <p>If your workspace requires one ticket per tool, choose fixed reads and specify the exact arguments. Other keys cannot access products or the graph in that workspace.</p>
           <a class="ui-btn rounded-control" href="/mcp-keys/reads">Choose fixed reads</a></div>` })}
         ${form}`,
     }),

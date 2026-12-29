@@ -24,7 +24,10 @@ function gates(state: ConnectionLimits) {
     state.safety && "Active safety limit · " + safetyName(state.safety) + ". Workspace graph access is blocked.",
     state.requireChangeReview && "Changes need a matching preview. Direct actions, credential tools and automatic undo are blocked. Human approval depends on policy.",
     state.changeApproval && "Minimum independent approvals · " + approvalLabel(state.changeApproval) + ". Other policies may require more.",
-    clientBlocked && "Workspace client rules block this connection. A workspace administrator can review the client policy.",
+    state.missingTickets
+      ? state.kind === "key" ? "A fixed read key with one ticket per selected tool is required. This key cannot be converted."
+        : "One-time OAuth reads are required. This connection needs a new task approval."
+      : clientBlocked && "Workspace client rules block this connection. A workspace administrator can review the client policy.",
     needsGovern && "This agent needs an active Govern installation with agents:act in this workspace.",
     expired && "A saved limit has expired. It continues to block access until the affected setting changes.",
     summaries.slice(0, -1).some(s => s.mode === "off") && "A higher permission level is off. Every level must allow a tool for it to appear here.",

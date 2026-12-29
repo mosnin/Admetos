@@ -38,7 +38,7 @@ export const MCP_SELECTION_REASONS = {
   keys: "access keys",
   agents: "agents",
   specialists: "specialists",
-  oauth: "OAuth registrations, callbacks or sender proofs",
+  oauth: "OAuth registrations, callbacks, sender proofs or ticket rules",
   unknown: "requests without a connection type",
   graph: "workspace graph",
   catalog: "inherited and future apps",
@@ -62,7 +62,10 @@ function compareClients(a: McpClientRules | undefined, b: McpClientRules | undef
   for (const key of ["keys", "specialists"] as const) {
     if (!a[key] && (!b || b[key])) more.add(key);
   }
-  if (a.requireDpop && !b?.requireDpop && (b?.oauth !== "approved" || b.approved.length)) more.add("oauth");
+  if (a.requireKeyTickets && (!b || b.keys && !b.requireKeyTickets)) more.add("keys");
+  const permitsOAuth = b?.oauth !== "approved" || b.approved.length > 0;
+  if (permitsOAuth && ((a.requireDpop && !b?.requireDpop) ||
+      (a.requireOAuthTickets && !b?.requireOAuthTickets))) more.add("oauth");
   if (a.oauth === "approved") {
     const pins = new Map(a.approved.map(p => [p.id, p.binding]));
     if (!b || b.oauth === "all" || b.approved.some(p => pins.get(p.id) !== p.binding)) more.add("oauth");
@@ -125,6 +128,21 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
   return [...more].sort();
 }
 
+// Report credential transitions independently of today's enrollment,
+// product selection, pause and registration list. Blocking all keys is
+// stricter than keeping only keys with one ticket per tool.
+function ticketChanges(a?: McpClientRules, b?: McpClientRules) {
+  const keyRank = (r?: McpClientRules) => r?.keys === false ? 0 : r?.requireKeyTickets ? 1 : 2;
+  if (a?.requireKeyTickets === b?.requireKeyTickets && a?.requireOAuthTickets === b?.requireOAuthTickets) return {};
+  const additions = (left?: McpClientRules, right?: McpClientRules) => {
+    const more: ("oauth" | "keys")[] = [];
+    if (left?.requireOAuthTickets && !right?.requireOAuthTickets) more.push("oauth");
+    if (keyRank(left) < keyRank(right)) more.push("keys");
+    return more;
+  };
+  return { ticketRules: { mayExpand: additions(a, b), mayReduce: additions(b, a) } };
+}
+
 /** Partial order on abstract product and graph ceilings only. Inputs must
  * be validated boundaries for the same target. No result grants access. */
 export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary, after: McpBoundary) {
@@ -142,6 +160,7 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, agentReads: reads, ...b } = after;
   return {
     ...limits,
+    ...ticketChanges(before.clients, after.clients),
     ...(prior !== future ? { agentCredentials: { mayExpand: prior < future, mayReduce: prior > future } } : {}),
     ...(oldInputs || inputs ? { changeInputs: {
       mayExpand: relaxesMcpInputLimits(oldInputs, inputs), mayReduce: relaxesMcpInputLimits(inputs, oldInputs),

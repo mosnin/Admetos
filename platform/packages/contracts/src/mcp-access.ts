@@ -66,13 +66,16 @@ function admitsAgent(requirement?: McpAgentRequirement, run?: McpAgentReadIndex)
 export const McpClientRules = z.strictObject({
   oauth: z.enum(["all", "approved"]),
   requireDpop: z.literal(true).optional(),
+  /** Admission minima for separate personal credential classes. */
+  requireOAuthTickets: z.literal(true).optional(),
+  requireKeyTickets: z.literal(true).optional(),
   approved: z.array(ClientPin).max(256).refine(pins => distinct(pins.map(p => p.id))),
   keys: z.boolean(),
   specialists: z.boolean(),
   agents: z.boolean(),
   /** These restrictions apply only to independent agents. */
   agentReads: McpAgentRequirement.optional(),
-}).refine(r => r.agents || !r.agentReads);
+}).refine(r => (r.agents || !r.agentReads) && (r.keys || !r.requireKeyTickets));
 export type McpClientRules = z.infer<typeof McpClientRules>;
 export const McpAgentRule = z.enum(["off", ...McpAgentRequirement.options, "general"]);
 export type McpAgentRule = z.infer<typeof McpAgentRule>;
@@ -88,12 +91,25 @@ export type McpConnection =
   | { kind: "key"; requiresSelection?: boolean }
   | { kind: "specialist" | "agent" };
 
-export function mcpClientAllowed(rules: McpClientRules, connection?: McpConnection, run?: McpAgentReadIndex) {
+/** Call only with the issuer-validated task or saved key selection. An
+ * ordinary read-only selection and a pooled limit both lack this property. */
+export function missingMcpTickets(rules: McpClientRules, connection: McpConnection, selection?: McpBoundary) {
+  if (connection.kind === "oauth") return !!rules.requireOAuthTickets && !connection.approval;
+  return connection.kind === "key" && !!rules.requireKeyTickets &&
+    (connection.requiresSelection !== true || selection?.mode !== "custom" || selection.oncePerTool !== true ||
+     !selection.fixedReadInputs || !selection.fixedReadListDigest ||
+     selection.readGrantLimit !== selection.fixedReadInputs.hashes.length);
+}
+
+export function mcpClientAllowed(
+  rules: McpClientRules, connection?: McpConnection, run?: McpAgentReadIndex, selection?: McpBoundary,
+) {
   switch (connection?.kind) {
     case "agent": return rules.agents && admitsAgent(rules.agentReads, run);
     case "specialist": return rules.specialists;
-    case "key": return rules.keys;
+    case "key": return rules.keys && !missingMcpTickets(rules, connection, selection);
     case "oauth": {
+      if (missingMcpTickets(rules, connection, selection)) return false;
       const pin = connection.registration;
       // A proof presented voluntarily by a bearer-capable client does
       // not meet the registration requirement.
@@ -366,7 +382,7 @@ export function mcpAccess(parents: readonly McpBoundary[], connection?: McpBound
     parents.some(b => b.agentReads !== undefined) ||
     (connection?.agentReads !== undefined && (via?.kind !== "agent" || !admitsAgent(connection.agentReads, run))) ||
     boundaries.some(b => b.mode === "off") || connection?.requireSelection === true || !!connection?.clients ||
-    (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via, run))) ||
+    (managed && parents.some(b => b.clients && !mcpClientAllowed(b.clients, via, run, connection))) ||
     (required && !approval && connection?.mode !== "custom");
   const ends = boundaries.flatMap(b => b.mode !== "off" && b.expiresAt !== undefined ? [b.expiresAt] : []);
   const expiresAt = ends.length ? Math.min(...ends) : undefined;

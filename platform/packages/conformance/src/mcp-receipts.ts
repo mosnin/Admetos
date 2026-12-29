@@ -73,6 +73,8 @@ function counts(b: McpBoundary, kind: z.output<typeof Receipt>["target"][0]) {
     ...(b.mode === "custom" && b.readGrantLimit !== undefined ? { readGrantLimit: b.readGrantLimit } : {}),
     ...(b.mode === "custom" && b.oncePerTool ? { oncePerTool: true as const } : {}),
     savedReviews: b.clients?.approved.length ?? 0,
+    ...(b.clients?.requireOAuthTickets && { requireOAuthTickets: true as const }),
+    ...(b.clients?.requireKeyTickets && { requireKeyTickets: true as const }),
   };
 }
 

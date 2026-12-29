@@ -4,6 +4,7 @@ import { decodeJwt } from "jose";
 import { ACCESS_TOKEN_TYPE, MCP_ACCESS_KEY_GRANT, MCP_STATELESS_VERSION, TOKEN_EXCHANGE_GRANT, mcpPermit, type McpDestinationGrant } from "@admetos/contracts";
 import { McpFixedReadInputs, canonicalJson, mcpFixedReadProof, type McpFixedReadProof } from "@admetos/contracts";
 import { ACCESS_KEYS_PER_PERSON, accessKeyCheck, mintAccessKey } from "../src/access-keys.js";
+import { personalRule } from "./mcp-personal-rule.js";
 import { resolveAuthority } from "../src/mcp.js";
 import { saveBoundary } from "../src/mcp-boundaries.js";
 import { appendKeyUse, credentialState } from "../src/mcp-identity.js";
@@ -672,8 +673,8 @@ it("shows product minima and requires a sufficient grant before signing a review
   }
 });
 
-async function perToolKey() {
-  const w = await world(true);
+async function perToolKey(existing?: ReadWorld) {
+  const w = existing ?? await world(true);
   const { browser, gateway, env, trade, directory } = w;
   const result = await browser.post(route, { ...setupInputs, readGrantLimit: "", oncePerTool: "yes" });
   expect(result.status).toBe(200);
@@ -702,7 +703,7 @@ async function perToolKey() {
       resource: appAudience(app.id), admetos_mcp: JSON.stringify({ ...permit, ...(!listing && { fixedInput: proofs[use] }) }),
     }));
   };
-  const balance = () => env.sqlite.prepare("select readGrantsUsed as n,readGrantMask as mask,readGrantLimit as cap from mcpAccessKey").get();
+  const balance = () => env.sqlite.prepare("select readGrantsUsed as n,readGrantMask as mask,readGrantLimit as cap from mcpAccessKey where id=?").get(id);
   const id = reviewed.id!;
   const page = async () => (await browser.fetch("/mcp-permissions?org=acme&target=key:" + id)).text();
   return { ...w, page, balance, proofs, ask, key, token, id };
@@ -813,3 +814,42 @@ it.each(["role", "teams", "membership", "verified", "parent", "product", "key"])
       expect(w.balance()).toEqual({ n: 0, mask: 0, cap: 2 });
     } finally { spy.mockRestore(); }
   });
+
+it("requires individual tickets on existing and new keys while preserving accrued usage", async () => {
+  // Both credential formats target the same unrestricted read definitions.
+  const w = await world();
+  const { acme, browser, directory } = w;
+  const pooled = await limited(w, 2);
+  expect((await pooled.use(0)).status).toBe(200);
+  expect(pooled.count()).toBe(1);
+  const rules = await personalRule(acme.owner.browser, 0, { oauthTickets: "off" });
+  expect(rules.html).toContain("Unexpired, unrevoked keys · 1");
+  expect(rules.html).toContain("0 with one ticket per tool · 1 without");
+  expect(rules.html).not.toContain("Consents for public MCP registrations");
+  await rules.commit();
+  expect((await directory(pooled.token)).body).toMatchObject({ apps: [] });
+  expect((await pooled.use(1)).status).toBe(400);
+  expect(pooled.count()).toBe(1);
+  const query = "?org=acme&target=key:" + pooled.id;
+  expect(await (await browser.fetch("/mcp-permissions" + query)).text()).toContain("workspace requires a fixed read key");
+  expect(await (await browser.fetch("/mcp-permissions/current" + query)).text()).toContain("This key cannot be converted");
+  const menu = await (await browser.fetch(route + "?org=acme")).text();
+  expect(menu).toContain("workspace requires one ticket per selected tool");
+  expect(menu).toContain('name="oncePerTool" value="yes"');
+  expect(menu).not.toContain('name="readGrantLimit"');
+  for (const ordinary of [input, setupInputs, { ...setupInputs, readGrantLimit: "2" }]) {
+    expect((await browser.post(route, ordinary)).status).toBe(400);
+  }
+  const specific = await perToolKey(w);
+  expect((await specific.ask(0)).status).toBe(200);
+  expect((await specific.ask(0)).status).toBe(400);
+  expect(specific.balance()).toEqual({ n: 1, mask: 1, cap: 2 });
+  const release = await personalRule(acme.owner.browser, 1, { oauthTickets: "off", keys: "on" });
+  expect(release.html).toContain("1 with one ticket per tool · 1 without");
+  expect(release.html).not.toContain(marker);
+  await release.commit();
+  expect((await pooled.use(1)).status).toBe(200);
+  expect(pooled.count()).toBe(2);
+  expect((await specific.ask(0)).status).toBe(400);
+  expect((await specific.ask(1)).status).toBe(200);
+});

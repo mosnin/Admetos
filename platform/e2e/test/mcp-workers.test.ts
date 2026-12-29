@@ -750,6 +750,23 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       where action='token.exchanged' and json_type(detail,'$.agentReadRef')='text' order by n`).all();
     expect(issuedRows.results).toEqual([{ n: 1 }, { n: 2 }]);
     expect((await primary.request({ ...exactCred(), method: "tools/list", id: 302 })).status).toBe(401);
+    // Apply both personal rules with a proof requirement on the live D1
+    // migration. Existing general keys stop working on the next exchange.
+    const currentPolicy = await accounts.prepare("select revision from mcpBoundary where organizationId=? and kind='workspace'")
+      .bind(acme.id).first("revision");
+    const controls = new URLSearchParams({
+      org: "acme", list: "connected", action: "settings", revision: String(currentPolicy), intent: "preview",
+      oauth: "all", dpop: "on", keys: "once", agents: "on", agentPolicy: "1", specialists: "on", ticketPolicy: "1", oauthTickets: "on",
+    });
+    const personalReview = await stack.submit(acme.owner.browser, "/mcp-clients", controls);
+    expect(personalReview).toContain("Unexpired, unrevoked keys");
+    expect(personalReview).toContain("Consents for public MCP registrations");
+    controls.set("confirmation", /name="confirmation" value="(v3\.[0-9]+\.[^"]+)"/.exec(personalReview)![1]!);
+    controls.set("intent", "save");
+    expect(await stack.submit(acme.owner.browser, "/mcp-clients", controls)).toContain("Workspace client rules saved.");
+    expect((await retrieve(author, { file })).isError).toBe(true);
+    expect(await accounts.prepare("select ticketRevision from mcpBoundary where organizationId=? and kind='workspace'")
+      .bind(acme.id).first("ticketRevision")).toBe(Number(currentPolicy) + 1);
     // A single-use key has two separate tickets. Race the first one
     // through both replicas, then include it alongside the second.
     const allocated = await stack.fixedRead(acme.member.browser, "acme", [
@@ -821,7 +838,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, boundedChange: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, agentPolicies: policyRevision, oncePerTool: agentDeliveries.length, keySlots: 2, oauthTickets: 2, personalTicketRules: 2, contenders: burst.length, reviewedAttempts: reviews.length, approvedAttempts: approvedDeliveries.length, guardedAttempts: guardedAttempts.length, executedReports: stack.approvals.reports.filter(r => r.outcome.outcome === "executed").length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

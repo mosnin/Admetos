@@ -53,6 +53,7 @@
     "mcp:verify:input-limits": "MCP_INPUT_LIMITS=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-input-limits.test.ts --silent=false --reporter=verbose",
     "mcp:verify:agent-receipts": "MCP_AGENT_RECEIPTS=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-receipts.test.ts --silent=false --reporter=verbose",
     "mcp:verify:agent-requirements": "MCP_AGENT_REQUIREMENT_WRITE=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-agent-requirements.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:personal-tickets": "MCP_PERSONAL_TICKET_GRID=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-personal-tickets.test.ts --silent=false --reporter=verbose",
     "mcp:verify:oauth-tickets": "MCP_OAUTH_TICKET_GRID=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-oauth-grid.test.ts --silent=false --reporter=verbose",
     "mcp:verify:key-slots": "MCP_KEY_SLOT_AUDIT=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-key-slots.test.ts --silent=false --reporter=verbose",
     "mcp:verify:agent-spend": "MCP_AGENT_SPEND=1 pnpm --filter @admetos/accounts exec vitest run test/mcp-agent-spend-grid.test.ts --silent=false --reporter=verbose",

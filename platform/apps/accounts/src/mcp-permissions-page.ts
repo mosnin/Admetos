@@ -216,7 +216,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const pin = e.option.via?.kind === "oauth" ? e.option.via.registration : undefined;
   const registry = e.admin ? `<p><a href="/mcp-clients?org=${esc(e.org.slug)}">Manage workspace clients</a></p>` : "";
   const profile = !e.clientRules ? "" : `<p>Workspace clients · ${e.clientRules.oauth === "all" ? "All OAuth registrations" : "Reviewed OAuth registrations only"}
-    · DPoP ${e.clientRules.requireDpop ? "required" : "optional"} · Keys ${e.clientRules.keys ? "on" : "off"} · Specialists ${e.clientRules.specialists ? "on" : "off"}
+    · DPoP ${e.clientRules.requireDpop ? "required" : "optional"}${e.clientRules.requireOAuthTickets ? " · One-time OAuth reads only" : ""}
+    · Keys ${e.clientRules.requireKeyTickets ? "require one ticket per tool" : e.clientRules.keys ? "on" : "off"} · Specialists ${e.clientRules.specialists ? "on" : "off"}
     · Agents ${!e.clientRules.agents ? "off" : e.clientRules.agentReads === "once" ? "require one ticket per tool"
       : e.clientRules.agentReads === "fixed" ? "require exact read inputs"
       : e.clientRules.agentReads === "selected" ? "require selected reads" : "on"}</p>`;
@@ -258,6 +259,9 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value) + "#agent-credentials")}">Set agent credentials</a>` : ""}
       ${e.option.via?.kind === "agent" && e.clientRules?.agents !== false && (e.clientRules?.agentReads || e.selected.boundary.agentReads)
         ? callout("General agent tokens are blocked. Only eligible reads selected by Govern can run. Broader choices saved here can take effect if the credential rules are relaxed. Use View current access to check the eligible reads.", "warn")
+        : e.missingTickets ? callout(e.option.via?.kind === "key"
+          ? "This workspace requires a fixed read key with one ticket per selected tool. Editing this key cannot meet that requirement."
+          : "This workspace requires one-time OAuth reads. Check which sessions would be affected before disconnecting and reviewing a new task.", "warn")
         : e.deniedClient ? callout("Workspace client rules block this connection. You can prepare selections and preview what they would allow if the connection is admitted. Product and graph access stay off until then.", "warn") : ""}
     </div>`,
   });

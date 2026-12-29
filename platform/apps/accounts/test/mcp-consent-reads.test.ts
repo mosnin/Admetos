@@ -294,13 +294,16 @@ describe("first OAuth read selection", () => {
     const w = await freshReads();
     const save = (n: number) => saveBoundary(w.env.auth.security.db, w.acme.id, w.acme.owner.id,
       { kind: "workspace" }, n, { version: 1, mode: "inherit" });
-    const { preview } = await w.begin();
     for (const rev of [0, 1]) {
+      const { preview, form } = await w.begin();
       const { fields } = await preview();
       expect(await save(rev)).toBe(true);
       expect((await w.send(fields)).status).toBe(400);
+      // Reopen the consent page even to preview again. A workspace
+      // edit may have removed the first-read option altogether.
+      expect((await w.send(form("preview", { readList: exactReads, minutes: "15" }))).status).toBe(400);
     }
-    const { fields } = await preview();
+    const { fields } = await (await w.begin()).preview();
     w.env.sqlite.prepare(`insert into membershipVersion (organizationId,userId,version) values (?,?,1)
       on conflict(organizationId,userId) do update set version=version+1`).run(w.acme.id, w.acme.owner.id);
     expect((await w.send(fields)).status).toBe(400);

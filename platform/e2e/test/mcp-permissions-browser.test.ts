@@ -849,3 +849,85 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews change input limits on 
     expect(external).toEqual([]);
   } finally { await engine.close(); }
 });
+
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("enrolls a reviewed registration under mandatory personal ticket rules without scripts", { timeout: 60_000 }, async () => {
+  const w = await world(true, true);
+  const engine = await launch();
+  if (!engine) throw new Error("The enrollment check requires Chromium.");
+  try {
+    const { context, redirectTo, external, origins, assetReferrers } = await routeAccounts(engine, w.browser);
+    const tab = await context.newPage();
+    tab.setDefaultTimeout(6500);
+    await tab.setViewportSize({ width: 360, height: 780 });
+    const clients = ISSUER + "/mcp-clients?org=acme&list=connected";
+    expect((await tab.goto(clients)).status()).toBe(200);
+    await fits(tab);
+    await tab.locator("#oauth").selectOption("approved");
+    await tab.locator("#keys").selectOption("once");
+    await tab.locator("#oauthTickets").selectOption("on");
+    await tab.locator("#agents").selectOption("once");
+    await submit(tab, "Preview client rules", 200);
+    await fits(tab);
+    expect(await tab.locator("body").innerText()).toContain("Consents for public MCP registrations · 0");
+    expect(await tab.locator("body").innerText()).toContain("Unexpired, unrevoked keys · 0");
+    await submit(tab, "Save client rules", 200);
+    const check = async () => {
+      expect(await tab.locator("#keys").inputValue()).toBe("once");
+      expect(await tab.locator("#oauthTickets").inputValue()).toBe("on");
+      expect(await tab.locator("#agents").inputValue()).toBe("once");
+    };
+    await check();
+    expect((await tab.goto(ISSUER + "/mcp-keys/reads?org=acme")).status()).toBe(200);
+    expect(await tab.locator('input[name="oncePerTool"]').inputValue()).toBe("yes");
+    expect(await tab.locator('input[name="readGrantLimit"]').count()).toBe(0);
+    expect(await tab.locator("#read-inputs").isVisible()).toBe(true);
+    await fits(tab);
+    const scopes = "openid offline_access context:read context:write";
+    const pending = await w.open(scopes);
+    expect((await tab.goto(pending.url)).status()).toBe(200);
+    await fits(tab);
+    expect(await tab.locator('input[name="permission"]').count()).toBe(0);
+    expect(await tab.locator("body").innerText()).toContain("Sign-in alone");
+    expect(await tab.locator("body").innerText()).toContain("An administrator must review this registration first");
+    expect(await tab.locator("body").innerText()).not.toContain("Choose one-time reads");
+    await submit(tab, "Sign in only", 200);
+    expect(w.stored()).toEqual([{ scopes: '["openid"]' }]);
+    expect((await tab.goto(clients)).status()).toBe(200);
+    await submit(tab, "Review registration", 200);
+    await fits(tab);
+    await submit(tab, "Approve registration", 200);
+    await check();
+    const { id } = w.env.sqlite.prepare("select id from oauthConsent where clientId=?").get(w.client_id) as { id: string };
+    expect((await w.browser.fetch("/oauth2/delete-consent", {
+      method: "POST", headers: { origin: ISSUER, "content-type": "application/json" }, body: JSON.stringify({ id }),
+    })).status).toBe(200);
+    const current = await w.open(scopes);
+    expect((await tab.goto(current.url)).status()).toBe(200);
+    expect(await tab.locator("body").innerText()).not.toContain("Choose specific reads");
+    await submit(tab, "Choose one-time reads", 200);
+    await tab.locator("summary").filter({ hasText: "available" }).click();
+    await tab.locator('input[value="agenda_ticketed_1 context:read"]').check();
+    await tab.locator("#maximum").selectOption("15");
+    await tab.locator("#read-inputs").fill('{"agenda_ticketed_1":{}}');
+    await submit(tab, "Preview read access", 200);
+    await fits(tab);
+    await tab.setViewportSize({ width: 1280, height: 900 });
+    await tab.locator('input[name="confirm"]').check();
+    await submit(tab, "Connect with these reads", 200);
+    const grant = await w.token({ grant_type: "authorization_code", code: new URL(redirectTo()).searchParams.get("code")!,
+      code_verifier: current.verifier, redirect_uri: callback });
+    expect(grant.status).toBe(200);
+    expect(await w.tools(grant.access!)).toEqual(["ticketed_1"]);
+    expect((await tab.goto(clients)).status()).toBe(200);
+    await submit(tab, "Review removal", 200);
+    await submit(tab, "Remove review", 200);
+    await check();
+    expect(await w.tools(grant.access!)).toEqual([]);
+    expect(origins).toEqual(Array(10).fill(ISSUER));
+    expect(external).toEqual([]);
+    expect(assetReferrers).toEqual([]);
+  } finally {
+    await engine.close();
+    w.env.sqlite.close();
+  }
+});

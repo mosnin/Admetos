@@ -440,6 +440,7 @@ export async function saveBoundary(
   // Retain the original pause reserve for documents saved before ADR 0183.
   const inputs = change?.control === "inputLimits";
   let agentEdit = false;
+  let ticketEdit = false;
   const reserve = !change || inputs || change.control === "agentReads" || change.control === "clients" || change.control === "changeApproval" ? "all" : change.control === "changeReview" ? "review" : "pause";
   if (!fitsEditableBoundary(target, parsed, reserve)) return false;
   // Ordinary editors cannot create, clear or change a restriction.
@@ -450,6 +451,9 @@ export async function saveBoundary(
     if (change.control === "clients") {
       if (target.kind !== "workspace" || change.choice !== "workspace") return false;
       agentEdit = before.clients?.agentReads !== parsed.clients?.agentReads;
+      ticketEdit = before.clients?.requireOAuthTickets !== parsed.clients?.requireOAuthTickets ||
+        before.clients?.requireKeyTickets !== parsed.clients?.requireKeyTickets;
+      if (ticketEdit && !change.clientCheck) return false;
     } else if (change.clientCheck) return false;
     if (change.control === "agentReads") {
       if (target.kind !== "agent" || change.choice !== "agent:" + target.agentId) return false;
@@ -471,7 +475,8 @@ export async function saveBoundary(
     const field = change.control === "changeReview" ? "requireChangeReview" : change.control;
     if (canonicalJson(before) === canonicalJson(parsed) ||
         canonicalJson({ ...before, [field]: parsed[field] }) !== canonicalJson(parsed)) return false;
-  } else if (!revision && (parsed.agentReads || parsed.clients?.agentReads || parsed.safety || parsed.requireChangeReview || parsed.changeApproval || parsed.inputLimits)) return false;
+  } else if (!revision && (parsed.clients?.requireOAuthTickets || parsed.clients?.requireKeyTickets ||
+      parsed.agentReads || parsed.clients?.agentReads || parsed.safety || parsed.requireChangeReview || parsed.changeApproval || parsed.inputLimits)) return false;
   const verified = change ? sql`${safetyWitness(orgId, actor, target, change)} = ${change.witness}
     and unixepoch() < ${change.until} ${change.clientCheck ? sql`and (${change.clientCheck})` : sql``}
     ${change.inputEdit?.check ? sql`and ${change.inputEdit.check}` : sql``}` : sql`1`;
@@ -480,6 +485,8 @@ export async function saveBoundary(
       and json_type("mcpBoundary".boundary,'$.requireChangeReview') is ${parsed.requireChangeReview ? "true" : null}
       and json_extract("mcpBoundary".boundary,'$.changeApproval') is ${parsed.changeApproval ? JSON.stringify(parsed.changeApproval) : null}
       and json_extract("mcpBoundary".boundary,'$.agentReads') is ${parsed.agentReads ?? null}
+      and json_type("mcpBoundary".boundary,'$.clients.requireOAuthTickets') is ${parsed.clients?.requireOAuthTickets ? "true" : null}
+      and json_type("mcpBoundary".boundary,'$.clients.requireKeyTickets') is ${parsed.clients?.requireKeyTickets ? "true" : null}
       and json_extract("mcpBoundary".boundary,'$.clients.agentReads') is ${parsed.clients?.agentReads ?? null}
       and json_extract("mcpBoundary".boundary,'$.inputLimits') is ${parsed.inputLimits ? JSON.stringify(parsed.inputLimits) : null}`;
   const team = target.kind === "team" ? target.teamId : null;
@@ -492,9 +499,10 @@ export async function saveBoundary(
   // upsert. A stale editor should see a conflict without invoking them.
   const { rows } = await sql<{ revision: number }>`
     insert into "mcpBoundary" ("organizationId","selector","kind","userId","keyId","teamId","revision","boundary","updatedAt","updatedBy","traceId","receipt"
-      ${inputs ? sql`, "inputRevision"` : sql``}${agentEdit ? sql`, "agentReadRevision"` : sql``})
+      ${inputs ? sql`, "inputRevision"` : sql``}${agentEdit ? sql`, "agentReadRevision"` : sql``}
+      ${ticketEdit ? sql`, "ticketRevision"` : sql``})
     select ${orgId}, ${id}, ${target.kind}, ${owner}, ${key}, ${team}, ${revision + 1}, ${value}, ${at}, ${actor}, ${currentTrace()?.traceId ?? null}, ${marker}
-      ${inputs || agentEdit ? sql`, ${revision + 1}` : sql``}
+      ${inputs || agentEdit ? sql`, ${revision + 1}` : sql``}${ticketEdit ? sql`, ${revision + 1}` : sql``}
     where ${canManage(orgId, actor, admin)} and ${liveTarget(orgId, target, change ? "custom" : boundary.mode, true)}
       and ${verified} and coalesce((
         select "revision" = ${revision} and (${guard}) from "mcpBoundary"
@@ -505,6 +513,7 @@ export async function saveBoundary(
       "updatedBy" = excluded."updatedBy", "traceId" = excluded."traceId", "receipt" = excluded."receipt"
       ${inputs ? sql`, "inputRevision" = excluded."inputRevision"` : sql``}
       ${agentEdit ? sql`, "agentReadRevision" = excluded."agentReadRevision"` : sql``}
+      ${ticketEdit ? sql`, "ticketRevision" = excluded."ticketRevision"` : sql``}
     where "mcpBoundary"."revision" = ${revision}
     returning "revision"`.execute(db);
   return rows.length === 1;

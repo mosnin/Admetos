@@ -306,6 +306,24 @@ Every dynamic registration needs its own approval, including another installatio
 
 The default allows all eligible OAuth registrations and all three other connection types. A block applies to new product and graph grants for existing sessions too. It does not cancel an operation in progress, disconnect a host, erase previous results or prevent an account from signing in. The host might still see the gateway's general tools. See [client admission](../adr/0100-mcp-client-admission.md) for the exact rules.
 
+### Require one ticket per personal tool
+
+Owners and admins can apply two independent controls in **Manage workspace clients**. Use **One ticket per tool only** under **OAuth permissions**, **Access keys**, or both. Agents and specialists have separate controls. A ticket limits one tool on one credential. A member can have other credentials and a new task gets its own tickets.
+
+| Control | Eligible for product access under the strict rule | Blocked by this rule |
+| --- | --- | --- |
+| OAuth permissions | A current [one-time task](#choose-one-time-oauth-reads) on the same registration | Ordinary consent, sign-in alone, individual tool settings alone and a first read list without tickets |
+| Access keys | A [fixed key](#one-ticket-per-selected-tool) with exact inputs and a separate ticket for every tool | Ordinary keys, list-only keys and shared allowances, even with exact arguments |
+
+Neither strict credential supports graph reads or changes. Every call still needs live workspace, membership, installation, connection, product and resource access. The OAuth proof and registration controls also apply. Other routes to the product, including its direct API, have their own rules.
+
+1. Before saving, use **Preview client rules**. Counts refer to individual credentials. One registration may have many consents. The preview samples the first 256 records per changed ticket rule, in member and record order. Only public MCP consents and unexpired, unrevoked keys in those samples are counted. A spent or blocked task can still be counted. Check the sample warning before planning a rollout.
+2. Save the rules. Existing credentials are checked again on new requests. Have the user choose **Choose one-time reads** for OAuth or create a **Fixed read key** with the exact arguments. Editing an existing key cannot add tickets.
+3. If the registration needs review, **Sign in only** allows enrollment when the host requests `openid`. Check the registered callbacks as described above. After administrator approval, disconnect and reconnect with the same registration. A host that creates a different registration each time needs a stable client configuration for this procedure. DPoP requires a compatible host.
+4. To stop a credential permanently, revoke it. Blocking a credential class preserves existing settings. Relaxing the rule can restore ordinary access. Spent tickets remain spent. Check **Current connection settings** and the audit before retrying any uncertain call.
+
+See [rollout and rollback](../runbooks/mcp.md#personal-ticket-policy-rollout) and [the decision record](../adr/0205-mcp-personal-tickets.md).
+
 ### Choose which agent runs to allow
 
 In **Manage workspace clients**, set **Agents** for independent agent principals. A first-party specialist acting for a member has a separate control.

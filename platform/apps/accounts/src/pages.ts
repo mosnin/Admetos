@@ -1363,6 +1363,10 @@ function mcpSettingsMeta(e: AuditEntry, showFiles: boolean): string[] {
   const parts = ["Revision " + d.revision];
   if (e.target === "consent" && d.oncePerTool === true) parts.push("One OAuth ticket per selected tool");
   if (e.action === "mcp_clients.changed") {
+    if (d.oauthTickets === 1) parts.push("OAuth requires one ticket per tool");
+    if (d.oauthTickets === 0) parts.push("Regular OAuth consent allowed");
+    if (d.keyTickets === 1) parts.push("Keys require one ticket per tool");
+    if (d.keyTickets === 0 && d.keys === 1) parts.push("Regular keys allowed");
     if (d.dpop === 1) parts.push("DPoP required for OAuth");
     if (d.dpop === 0) parts.push("DPoP optional for OAuth");
     if (d.agentReads === "once") parts.push("Agents require one ticket per tool");

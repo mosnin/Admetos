@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { sql } from "kysely";
-import { MCP_AUDIENCE, MCP_CLIENT_SCOPES, isMcpReadScope, mcpGrantKind, type Scope } from "@admetos/contracts";
+import { MCP_AUDIENCE, MCP_CLIENT_SCOPES, McpClientRules, mcpClientAllowed, isMcpReadScope, mcpGrantKind, type Scope } from "@admetos/contracts";
 import { createLogger } from "@admetos/sdk/trace";
 import type { Sql } from "./limits.js";
 import { insertReadConsent, type ConsentReadApproval } from "./mcp-consent-reads.js";
@@ -41,6 +41,8 @@ type ConsentRecord = ClientRecord & {
   name: string | null;
   slug: string;
   workspace: string;
+  workspaceRevision: number;
+  ticketPolicy: string | null;
   consentId: string | null;
   consentRevision: number | null;
   prior: string | null;
@@ -71,6 +73,9 @@ export async function mcpConsent(
   // Neither a client secret nor a refresh token belongs on this path.
   const { rows } = await sql<ConsentRecord>`
     select ${clientFields}, c.name, o.slug, o.name as workspace, a.id as "consentId",
+      coalesce(policy.revision,0) as "workspaceRevision",
+      case when json_type(policy.boundary,'$.clients.requireOAuthTickets') is 'true'
+        then json_extract(policy.boundary,'$.clients') end as "ticketPolicy",
       a."mcpRevision" as "consentRevision", a.scopes as prior,
       a."mcpReadMode" as "readMode",
       exists(select 1 from "mcpReadApproval" f where f."consentId"=a.id and f.tickets is not null) as ticketed,
@@ -85,6 +90,7 @@ export async function mcpConsent(
     join member m on m."organizationId" = ${identity.orgId} and m."userId" = ${identity.userId}
     join organization o on o.id = m."organizationId"
     join "user" u on u.id = m."userId" and u."emailVerified" = 1
+    left join "mcpBoundary" policy on policy."organizationId"=m."organizationId" and policy.selector='["workspace"]'
     left join "oauthConsent" a on a."clientId" = c."clientId" and a."userId" = m."userId" and a."referenceId" = m."organizationId"
     where c."clientId" = ${clientId} limit 2`.execute(store);
   const row = rows[0];
@@ -93,18 +99,27 @@ export async function mcpConsent(
   if (!registrationInfo || (row.consentId && !Number.isSafeInteger(row.consentRevision))) return;
   if (row.ticketed && row.readMode !== 1) return;
   if (row.readMode === 1 && (!row.firstEnd || !Number.isSafeInteger(row.firstEnd) || (!row.ticketed && row.selected < 1))) return;
+  // Under mandatory tasks, show how to enroll an unreviewed client.
+  // Only the credential requirement is deferred until the user creates
+  // a task. The live grant rechecks the entire rule on every request.
+  const policy = row.ticketPolicy && McpClientRules.safeParse(JSON.parse(row.ticketPolicy)).data;
+  if (row.ticketPolicy && !policy) return;
+  const registrationNeeds = policy && !mcpClientAllowed({ ...policy, requireOAuthTickets: undefined }, {
+    kind: "oauth", registration: registrationInfo.pin, dpop: registrationInfo.dpop,
+  }) ? policy.requireDpop && !registrationInfo.dpop ? "proof" : "review" : undefined;
   const previous = consentScopes(row.prior).sort();
   const url = new URL(redirect);
   const returnsTo = url.host || url.protocol;
   const stamp = await makeSignature(JSON.stringify([
     "admetos.mcp.consent/v1", identity.userId, identity.sessionId, identity.orgId,
     row.slug, row.workspace, oauthQuery, registrationInfo.pin, row.name, row.consentId, row.consentRevision, previous,
-    row.readMode, row.firstEnd, row.selected, row.changedRegistration, row.ticketed,
+    row.readMode, row.firstEnd, row.selected, row.changedRegistration, row.ticketed, row.workspaceRevision, !!policy, registrationNeeds,
   ]), secret);
   return {
     identity, oauthQuery, stamp, scopes, clientId, registrationId: registrationInfo.pin.id, pin: registrationInfo.pin,
-    canChooseReads: row.consentId === null && row.selected === 0 && scopes.some(isMcpReadScope),
-    canChooseTickets: row.consentId === null && scopes.some(isMcpReadScope), ticketed: row.ticketed === 1,
+    workspaceRevision: row.workspaceRevision, requiresTickets: !!policy, registrationNeeds,
+    canChooseReads: !policy && row.consentId === null && row.selected === 0 && scopes.some(isMcpReadScope),
+    canChooseTickets: !registrationNeeds && row.consentId === null && scopes.some(isMcpReadScope), ticketed: row.ticketed === 1,
     readMode: row.readMode, firstEnd: row.firstEnd, selectionRevision: row.selected, changedRegistration: !!row.changedRegistration,
     registrationRevision: registrationInfo.revision, dpop: registrationInfo.dpop, consentId: row.consentId, consentRevision: row.consentRevision,
     clientName: row.name, returnsTo, protocol: url.protocol,
@@ -126,6 +141,7 @@ export function approvedMcpScopes(review: McpConsent, form: URLSearchParams):
   const approved = review.scopes.filter(scope => scope === "openid" || optional.includes(scope));
   if (!approved.length) return "invalid";
   const useCurrent = form.has("useCurrent");
+  if (review.requiresTickets && !review.ticketed && (optional.length || useCurrent)) return "invalid";
   if (useCurrent && (review.ticketed || review.readMode !== 1 || single(form, "useCurrent") !== "yes")) return "invalid";
   if (review.ticketed && (review.firstEnd! <= Math.floor(Date.now() / 1000) ||
       optional.some(s => !review.previous.includes(s)))) return "invalid";
@@ -195,6 +211,8 @@ export function reviewedConsentAdapter(db: Sql, adapter: DBAdapter): DBAdapter |
       and c."mcpRevision"=${review.registrationRevision} and c."tokenEndpointAuthMethod"='none'
       and c."softwareId" is null and coalesce(c."skipConsent",0)=0 and coalesce(c.disabled,0)=0
       and o.slug=${review.slug} and o.name=${review.workspace}
+      and coalesce((select revision from "mcpBoundary" where "organizationId"=o.id and selector='["workspace"]'),0)
+        =${review.workspaceRevision}
       and (s."activeOrganizationId"=o.id or not exists (
         select 1 from member n where n."userId"=s."userId" and n."organizationId"<>o.id
       ))
@@ -220,6 +238,9 @@ export function reviewedConsentAdapter(db: Sql, adapter: DBAdapter): DBAdapter |
           })) throw stale();
       return { ...data, id, userId, clientId, referenceId: orgId } as T;
     }
+    // Registration-only enrollment still lets an operator approve a new client.
+    if (review.requiresTickets && !review.ticketed &&
+        (useCurrent || approved.length !== 1 || approved[0] !== "openid")) throw stale();
     if (useCurrent && (review.ticketed || consentId === null || review.readMode !== 1)) throw stale();
     const lock = review.readMode === 1 ? sql`and coalesce((select revision from "mcpBoundary"
       where "organizationId"=${orgId} and selector=json_array('client',${userId},${clientId})),0)=${review.selectionRevision}
