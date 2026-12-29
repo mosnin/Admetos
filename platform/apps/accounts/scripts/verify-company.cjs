@@ -3,13 +3,7 @@
 const { chromium } = require("playwright");
 
 const assert = require("node:assert/strict");
-module.exports = async function verifyCompany({
-  mf,
-  issuer,
-  jar,
-  personal,
-  library,
-}) {
+async function withPilotPage({mf, issuer, jar}, test) {
   const browser = await chromium.launch({
     executablePath: process.env.CHROMIUM_PATH,
   });
@@ -56,6 +50,15 @@ module.exports = async function verifyCompany({
         body: Buffer.from(await res.arrayBuffer()),
       });
     });
+    await test(page);
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser.close();
+  }
+}
+
+module.exports = async function verifyCompany({mf,issuer,jar,personal}) {
+  await withPilotPage({mf,issuer,jar}, async (page) => {
     await page.goto(
       issuer + "/dashboard?org=" + encodeURIComponent(personal.slug),
     );
@@ -96,11 +99,9 @@ module.exports = async function verifyCompany({
       "pilot-workspace",
     );
     assert.equal(await page.getByText("Example plan").count(), 0);
-    assert.deepEqual(errors, []);
     console.log(
       "PASS signed-in Worker, D1 separation, no sample fallback, unconfigured states and switching",
     );
-  } finally {
-    await browser.close();
-  }
+  });
 };
+module.exports.withPilotPage = withPilotPage;

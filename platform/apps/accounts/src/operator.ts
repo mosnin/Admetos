@@ -27,7 +27,7 @@ export const MANIFEST_TIMEOUT_MS = 5_000;
 export type FetchedManifest = { ok: true; url: string; json: unknown } | { ok: false; problem: string };
 
 /** GET `<origin>/.well-known/admetos-app.json`, refusing anything but a small JSON answer from a public https host. */
-export async function fetchManifestFrom(origin: string, net: ManifestFetcher): Promise<FetchedManifest> {
+export async function fetchManifestFrom(origin: string, net: ManifestFetcher, release?: string): Promise<FetchedManifest> {
   let base: URL;
   try {
     base = new URL(origin.trim());
@@ -62,10 +62,17 @@ export async function fetchManifestFrom(origin: string, net: ManifestFetcher): P
     await res.body?.cancel();
     return { ok: false, problem: `${target} returned ${res.status}` };
   }
-  const text = await readCapped(res, MANIFEST_MAX_BYTES);
-  if (text === undefined) return { ok: false, problem: `${target} is larger than ${MANIFEST_MAX_BYTES / 1024} KB` };
+  const bytes = await readBytes(res, MANIFEST_MAX_BYTES);
+  if (bytes === undefined) return { ok: false, problem: `${target} is larger than ${MANIFEST_MAX_BYTES / 1024} KB` };
+  // The operator can carry a public SHA-256 receipt from an independently
+  // inspected release. Compare the served document before parsing it.
+  if (release !== undefined) {
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const hex = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
+    if (release !== "sha256:" + hex) return { ok: false, problem: "The manifest changed. Check the release again." };
+  }
   try {
-    return { ok: true, url: target.toString(), json: JSON.parse(text) as unknown };
+    return { ok: true, url: target.toString(), json: JSON.parse(new TextDecoder().decode(bytes)) as unknown };
   } catch {
     return { ok: false, problem: `${target} is not JSON` };
   }
@@ -73,12 +80,17 @@ export async function fetchManifestFrom(origin: string, net: ManifestFetcher): P
 
 /** The body as text, or undefined once it passes `max` bytes (declared or read). */
 export async function readCapped(res: Pick<Response, "headers" | "body">, max: number): Promise<string | undefined> {
+  const bytes = await readBytes(res, max);
+  return bytes && new TextDecoder().decode(bytes);
+}
+
+async function readBytes(res: Pick<Response, "headers" | "body">, max: number) {
   const declared = Number(res.headers.get("content-length") ?? "0");
   if (declared > max) {
     await res.body?.cancel();
     return undefined;
   }
-  if (!res.body) return "";
+  if (!res.body) return new Uint8Array(0);
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -98,7 +110,7 @@ export async function readCapped(res: Pick<Response, "headers" | "body">, max: n
     all.set(c, at);
     at += c.byteLength;
   }
-  return new TextDecoder().decode(all);
+  return all;
 }
 
 /** What the review page shows of a valid manifest. */

@@ -7,6 +7,8 @@ import { openLibrary, libraryView } from "./library.js";
 import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
 import { productPage } from "./products.js";
+import { scalarSite, scalarMismatch, scalarPath } from "./scalar-site.js";
+import { scalarSetup, reviewScalar, confirmScalar, scalarRegistered } from "./scalar-release.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { platformStyle } from "./platform-style.js";
@@ -265,6 +267,7 @@ const CODE_FORMAT = /^[0-9]{6}$/;
 const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
+  scalarPreviewIssuer?: string;
   companyHome?:boolean;
   cloudEvents?:ActivityOptions;
   cloudAgents?:boolean;
@@ -1500,7 +1503,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (mode === "export") return downloadBox(data);
       return pogglePage(data, space.slug, url.searchParams);
     }
-    const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
+    const common = { space, owner, manager, picker, db, hasPoggle: !!poggle,
+      ...(product === "scalar" && scalarDestination ? { scalarDestination } : {}) };
     if (url.pathname.startsWith("/dashboard/products")) {
       if (product && options.operators && isOperator(options.operators, user.id)) {
         const signInSetup = signInApps.some(app => app.id === product)
@@ -1578,6 +1582,27 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return session.user;
   }
 
+  const scalarDestination = scalarSite(issuer, options.scalarPreviewIssuer);
+  async function scalarReviewContext(id: string) {
+    const context = await auth.$context;
+    return {
+      db: context.adapter, operator: id, issuer, site: scalarDestination,
+      owner: isPlatformOwner(options.operators, id), secret: context.secret,
+      network: options.manifestFetcher ?? defaultManifestFetcher(),
+    };
+  }
+  app.get(scalarPath, async (c) => {
+    const pin = c.req.query("release");
+    const path = pin && /^sha256:[a-f0-9]{64}$/.test(pin) ? scalarPath + "?release=" + encodeURIComponent(pin) : scalarPath;
+    const user = await operator(c, path);
+    return user instanceof Response ? user : scalarSetup(await scalarReviewContext(user.id), pin);
+  });
+  app.post(scalarPath + "/review", async (c) => {
+    if (!sameOrigin(c)) return c.text("forbidden", 403);
+    const user = await operator(c, scalarPath);
+    return user instanceof Response ? user : reviewScalar(await scalarReviewContext(user.id), await form(c));
+  });
+
   app.get(signInPath, async (c) => {
     const user = await operator(c, signInPath);
     if (user instanceof Response) return user;
@@ -1640,6 +1665,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!checked.ok) return operatorAppsPage({ manifest: text, problems: checked.problems }, 400);
     const existing = await findApp((await auth.$context).adapter, checked.manifest.id);
     const from = existing ? await movedFrom(checked.manifest.id, checked.manifest.homepage) : undefined;
+    if (scalarMismatch(scalarDestination, checked.manifest, from))
+      return c.text("Review Scalar on its own Accounts issuer. Preview and production use separate clients.", 409);
     return operatorReviewPage({ manifest: text, summary: manifestSummary(checked.manifest), existing: Boolean(existing), ...(from ? { movedFrom: from } : {}) });
   });
 
@@ -1649,6 +1676,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await operator(c);
     if (user instanceof Response) return user;
     const f = await form(c);
+    if (f.scalarPin !== undefined) {
+      const current = await confirmScalar(await scalarReviewContext(user.id), f);
+      if (current instanceof Response) return current;
+      f.manifest = JSON.stringify(current);
+    }
     const preset = signInApps.find(app => app.id === f.preset);
     if (f.preset !== undefined && (!preset || f.confirmed !== "yes" || f.manifest !== undefined || f.rotate || f.move)) {
       return c.text("Review the application addresses before registering.", 400);
@@ -1663,6 +1695,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const claimed = json as { id?: unknown; homepage?: unknown } | null;
     if (claimed && typeof claimed.id === "string" && typeof claimed.homepage === "string") {
       const from = await movedFrom(claimed.id, claimed.homepage);
+      if (scalarMismatch(scalarDestination, claimed, from))
+        return c.text("Review Scalar on its own Accounts issuer. Preview and production use separate clients.", 409);
       if (from && f.move !== "true") {
         return operatorAppsPage({ manifest: f.manifest, problems: [`${claimed.id} is registered at ${from}. Confirm the move to register it elsewhere`] }, 400);
       }
@@ -1694,6 +1728,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
       });
     }
+    if (registered.appId === "scalar" && scalarDestination && claimed?.homepage === scalarDestination)
+      return scalarRegistered(await scalarReviewContext(user.id), registered);
     if (preset) {
       return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);
     }
