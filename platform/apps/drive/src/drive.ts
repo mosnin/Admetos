@@ -1770,11 +1770,12 @@ function holdConflict(err:unknown):never {
  if(String(err).includes("files_preserved"))throw preserved();
  throw err;
 }
-const releasable = (d:Drive) => `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
-  WHERE r.id=?1 AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=r.file_id) AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${Math.trunc(d.now())} AND f.version_id<>r.id AND f.trashed_at IS NULL)`;
-function forgetStmts(d: Drive, orgId: string, mine: { col: "id" | "file_id"; value: string }): D1PreparedStatement[] {
+const releasable = (now:number) => `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
+  WHERE r.id=?1 AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=r.file_id) AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${now} AND f.version_id<>r.id AND f.trashed_at IS NULL
+  AND NOT EXISTS(SELECT 1 FROM files_app_grant g WHERE g.file_id=r.file_id AND g.version_id=r.id AND g.revoked_at IS NULL AND g.expires_at>${now}))`;
+function forgetStmts(d: Drive, orgId: string, mine: { col: "id"; value: string; eligible: string } | { col: "file_id"; value: string }): D1PreparedStatement[] {
   const c = mine.col;
-  const guard = c === "id" ? " AND " + releasable(d) : "";
+  const guard = mine.col === "id" ? " AND " + mine.eligible : "";
   return [
     d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1${guard}`).bind(mine.value),
     // Capture opening usage on a day whose first operation is a purge.
@@ -1808,9 +1809,11 @@ async function pruneVersions(d: Drive, fileId: string, byLink = false, limit=-1)
 }
 
 async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?:D1PreparedStatement) {
+  // Hold one cutoff across object discovery, quota accounting and deletion.
+  const eligible = releasable(Math.trunc(d.now()));
   const out = await d.db.batch([
-    ...forgetStmts(d, v.org_id, { col: "id", value: v.id }),
-    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND "+releasable(d)).bind(v.id),
+    ...forgetStmts(d, v.org_id, { col: "id", value: v.id, eligible }),
+    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND "+eligible).bind(v.id),
     ...(audit ? [audit] : []),
   ]);
   await releaseObjects(d, forgottenKeys(out));
@@ -1844,10 +1847,11 @@ export async function versionAction(d:Drive,p:Principal,id:string,version:string
       ,retain_until=NULL ${keep?"":",retain_reason=NULL"}
       WHERE id=? AND file_id=? AND scan='clean' AND EXISTS(SELECT 1 FROM file WHERE id=? AND trashed_at IS NULL AND scan='clean'${app?" AND version_id=?":""})
       ${keep?"":`AND retained_at IS NOT NULL AND retained_by=?
+       AND NOT EXISTS(SELECT 1 FROM files_app_grant g WHERE g.file_id=file_version.file_id AND g.version_id=file_version.id AND g.revoked_at IS NULL AND g.expires_at>?)
        AND NOT EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
        AND NOT EXISTS(SELECT 1 FROM files_approval a
        WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?)))`}`)
-      .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by,d.now()])),
+      .bind(keep ? d.now():null,keep?p.userId:null,app??null,version,id,id,...(app?[version]:[]),...(keep?[]:[record.retained_by,d.now(),d.now()])),
     audit,
   ]);
   if (!changed?.meta.changes) throw new DriveError("conflict","The version changed");
@@ -1866,10 +1870,11 @@ export async function writeFile(d: Drive, p: Principal, input: { space?: DriveSp
 export async function getFile(d: Drive, p: Principal, id: string): Promise<{ file: DriveFile; level: number; versions: FileVersionInfo[]; shares: DriveShare[] }> {
   const { file, level } = await fileFor(d, p, id, VIEWER);
   const { results } = await d.db.prepare(`SELECT id, version, bytes, media_type, created_at,retained_at,retained_by,retained_for,created_by_type,created_by,change_note,note_revision,undo_until,retain_until,retain_reason,
-    EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
+    EXISTS(SELECT 1 FROM files_app_grant g WHERE g.file_id=file_version.file_id AND g.version_id=file_version.id AND g.revoked_at IS NULL AND g.expires_at>?)
+    OR EXISTS(SELECT 1 FROM files_record WHERE version_id=file_version.id AND kind='signature' AND state='completed')
     OR EXISTS(SELECT 1 FROM files_approval a WHERE a.version_id=file_version.id AND (a.state='approved' OR (a.state='pending' AND a.due_at>?))) AS protected
     FROM file_version WHERE file_id = ? AND scan='clean' ORDER BY version DESC`)
-    .bind(d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number;undo_until:number|null;retain_until:number|null;retain_reason:string|null }>();
+    .bind(d.now(),d.now(),file.id).all<{ id: string; version: number; bytes: number; media_type: string; created_at: number;retained_at:number|null;retained_by:string|null;retained_for:string|null;created_by_type:"user"|"agent"|"app"|"link";created_by:string;change_note:string|null;note_revision:number;protected:number;undo_until:number|null;retain_until:number|null;retain_reason:string|null }>();
   const invited=p.kind==="person"&&!!p.guest;
   const shares = !invited && level >= EDITOR ? await sharesOf(d, "file", file.id) : [];
   const manager=p.kind==="person" && level>=REMOVE && (level>=LIBRARIAN || (file.created_by_type==="user" && file.created_by===p.userId));
@@ -1881,7 +1886,7 @@ export async function getFile(d: Drive, p: Principal, id: string): Promise<{ fil
     }:{}),
     ...(v.retained_at!==null && p.kind==="person" ? {retained:{at:iso(v.retained_at),canRelease:!v.protected&&(manager || (level>=CONTRIBUTE && v.retained_by===p.userId)),...(level>=CONTRIBUTE && v.retained_for?{forApp:v.retained_for}:{}),...(v.retain_until?{until:iso(v.retain_until)}:{}),...(v.retain_reason?{reason:v.retain_reason}:{})}}
      :p.kind==="person"&&v.undo_until&&v.undo_until>d.now()?{retained:{at:iso(v.created_at),until:iso(v.undo_until),canRelease:false,undo:true}}:{}),
-    ...(v.retained_at===null && manager && v.id!==file.version_id && (v.undo_until??0)<=d.now() ? {removable:true}:{}),
+    ...(v.retained_at===null && !v.protected && manager && v.id!==file.version_id && (v.undo_until??0)<=d.now() ? {removable:true}:{}),
   }));
   if(invited)return {file:{...fileView(file),folderId:null},level,versions:versions.filter(v=>v.id===file.version_id).map(({id,version,bytes,mediaType,createdAt})=>({id,version,bytes,mediaType,createdAt})),shares:[]};
   return { file: fileView(file), level, versions, shares };

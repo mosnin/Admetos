@@ -15,7 +15,7 @@ import {
   spaceKey,
   startUpload,
   streamVersion,
-  versionAction,
+  CONTRIBUTE,
   type Drive,
   type Principal,
 } from "./drive.js";
@@ -125,10 +125,19 @@ export async function connect(
 ): Promise<GrantedFile> {
   if (!c.app || p.guest || !canWrite(p) || !canRead(p)) throw missing();
   const { id: app, origin } = c.app;
-  if (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || !URL.canParse(origin) || new URL(origin).protocol !== "https:" || new URL(origin).origin !== origin)
+  if (
+    !/^[a-z][a-z0-9-]{1,39}$/.test(app) ||
+    !URL.canParse(origin) ||
+    new URL(origin).protocol !== "https:" ||
+    new URL(origin).origin !== origin
+  )
     throw missing();
   if (a.action === "edit" && a.tracking !== "latest") throw new DriveError("invalid", "Save-back requires a live selection");
-  const [recipient, detail, rule] = await Promise.all([installation(d, p.orgId, app, origin), getFile(d, p, a.id), sharingControls(d, p, a.id)]);
+  const [recipient, detail, rule] = await Promise.all([
+    installation(d, p.orgId, app, origin),
+    getFile(d, p, a.id),
+    sharingControls(d, p, a.id),
+  ]);
   const f = detail.file;
   if (
     tool &&
@@ -148,14 +157,22 @@ export async function connect(
   if (f.versionId !== a.version) throw new DriveError("conflict", "The file changed");
   const id = "fga_" + crypto.randomUUID().replaceAll("-", "");
   const version = a.tracking === "keep" ? a.version : null;
-  const expires = d.now() + a.days * day;
-  if (version) await versionAction(d, p, f.id, version, "keep", app);
+  const now = d.now();
+  const expires = now + a.days * day;
+  if (version && detail.level < CONTRIBUTE) throw missing();
+  const inserted = { when: "changes()=1", args: [] };
+  // Put the grant, the exact version promise and their events in the same
+  // transaction. Losing a race with replacement must not create a stray pin.
   const [write] = await d.db.batch([
     d.db
       .prepare(
         `INSERT INTO files_app_grant(id,org_id,app_id,app_name,origin,installation,owner,file_id,version_id,action,created_at,expires_at,viewer_action,action_stamp)
    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? FROM file WHERE id=? AND org_id=? AND version_id=? AND trashed_at IS NULL AND scan='clean'
-   AND space_kind=? AND space_ref=? AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
+   AND space_kind=? AND space_ref=? AND name=? AND folder_id IS ?
+   AND EXISTS(SELECT 1 FROM file_version v WHERE v.id=file.version_id AND v.file_id=file.id AND v.scan='clean')
+   AND NOT EXISTS(SELECT 1 FROM org_usage WHERE org_id=file.org_id AND deleting=1)
+   AND NOT EXISTS(SELECT 1 FROM file_deletion WHERE target_id=file.id)
+   AND NOT EXISTS(SELECT 1 FROM departed WHERE org_id=? AND user_id=?)`,
       )
       .bind(
         id,
@@ -168,7 +185,7 @@ export async function connect(
         f.id,
         version,
         a.action,
-        d.now(),
+        now,
         expires,
         tool?.id ?? null,
         tool?.stamp ?? null,
@@ -177,9 +194,23 @@ export async function connect(
         a.version,
         f.space.kind,
         spaceKey(f.space).ref,
+        f.name,
+        f.folderId,
         p.orgId,
         p.userId,
       ),
+    ...(version
+      ? [
+          d.db
+            .prepare(
+              `UPDATE file_version SET retained_at=COALESCE(retained_at,?),retained_by=COALESCE(retained_by,?),
+          retained_for=COALESCE(retained_for,?),retain_until=NULL
+          WHERE changes()=1 AND id=? AND file_id=?`,
+            )
+            .bind(now, p.userId, app, version, f.id),
+          auditStmt(d, p.orgId, actorOf(p), "version.keep", f.id, { version, app }, inserted),
+        ]
+      : []),
     auditStmt(
       d,
       p.orgId,
@@ -187,7 +218,7 @@ export async function connect(
       "app.connected",
       f.id,
       { id, app, action: a.action, tracking: a.tracking, expiresAt: expires, ...(tool ? { viewerAction: tool.id } : {}) },
-      { when: "changes()=1", args: [] },
+      inserted,
     ),
   ]);
   if (!write?.meta.changes) throw new DriveError("conflict", "The file changed");
@@ -209,7 +240,10 @@ export async function apps(d: Drive, p: Person, file?: string) {
 }
 export async function disconnect(d: Drive, p: Person, id: string) {
   if (!canWrite(p) || p.guest) throw missing();
-  const g = await d.db.prepare("SELECT * FROM files_app_grant WHERE id=? AND org_id=? AND revoked_at IS NULL").bind(id, p.orgId).first<Grant>();
+  const g = await d.db
+    .prepare("SELECT * FROM files_app_grant WHERE id=? AND org_id=? AND revoked_at IS NULL")
+    .bind(id, p.orgId)
+    .first<Grant>();
   if (!g || (g.owner !== p.userId && !(await sharingControls(d, p, g.file_id)).manager)) throw missing();
   await d.db.batch([
     d.db.prepare("UPDATE files_app_grant SET revoked_at=? WHERE id=? AND revoked_at IS NULL").bind(d.now(), id),
@@ -293,7 +327,9 @@ export async function appMayFinish(d: Drive, id: string, orgId: string, appId: s
   const p: Application = { kind: "app", orgId, appId, personal: false };
   try {
     const row = await resolveSelection(d, p, id);
-    return row.file_id === file && row.action === "edit" && !row.version_id && (!row.viewer_action || !nextType || row.media_type === nextType);
+    return (
+      row.file_id === file && row.action === "edit" && !row.version_id && (!row.viewer_action || !nextType || row.media_type === nextType)
+    );
   } catch (e) {
     if (e instanceof DriveError && e.code === "not_found") return false;
     throw e;

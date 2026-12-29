@@ -48,7 +48,71 @@ async function setup() {
     },
   };
 }
+// Run a separate action immediately before an operation's final transaction.
+function interleave(w: Awaited<ReturnType<typeof setup>>, query: RegExp, run: () => Promise<unknown>) {
+  const db = w.d.db;
+  w.d.db = {
+    prepare: (sql: string) => db.prepare(sql),
+    batch: async (statements: D1PreparedStatement[]) => {
+      if (statements.some((s) => query.test((s as unknown as { sql: string }).sql))) {
+        w.d.db = db;
+        await run();
+      }
+      return db.batch(statements);
+    },
+  } as unknown as D1Database;
+}
+
 describe("file-bound app grants", () => {
+  it("does not retain a superseded version or leave events when another write wins before consent", async () => {
+    const w = await setup();
+    interleave(w, /INSERT INTO files_app_grant/, () =>
+      writeFile(w.d, w.actor, { name: w.f.name, replaceFileId: w.f.id, bytes: text("Updated") }),
+    );
+    await expect(w.allow()).rejects.toThrow(/changed/);
+    const history = (await getFile(w.d, w.actor, w.f.id)).versions;
+    expect(history).toHaveLength(2);
+    expect(history[1]).toMatchObject({ id: w.f.versionId, removable: true });
+    expect(history[1]).not.toHaveProperty("retained");
+    expect(w.audit().filter((e) => e.action === "app.connected" || e.action === "version.keep")).toEqual([]);
+    expect(w.raw.prepare("SELECT count(*) AS n FROM files_app_event").get()).toEqual({ n: 0 });
+  });
+  it("rolls back the grant, pin and feed event if saving the decision fails", async () => {
+    const w = await setup();
+    w.raw.exec(`CREATE TRIGGER consent_failure BEFORE INSERT ON audit_log WHEN NEW.action='app.connected'
+      BEGIN SELECT RAISE(ABORT,'failed_consent'); END;`);
+    await expect(w.allow()).rejects.toThrow("failed_consent");
+    expect((await getFile(w.d, w.actor, w.f.id)).versions[0]).not.toHaveProperty("retained");
+    expect(w.audit().some((e) => e.action === "version.keep")).toBe(false);
+    expect(w.raw.prepare("SELECT count(*) AS n FROM files_app_grant").get()).toEqual({ n: 0 });
+    expect(w.raw.prepare("SELECT count(*) AS n FROM files_app_event").get()).toEqual({ n: 0 });
+  });
+  it("protects a pin issued during release and keeps its exact bytes across 51 changes, trash and revocation", async () => {
+    const w = await setup();
+    const { d, f, actor, app } = w;
+    await versionAction(d, actor, f.id, f.versionId, "keep");
+    interleave(w, /UPDATE file_version SET retained_at/, () => w.allow());
+    await expect(versionAction(d, actor, f.id, f.versionId, "release")).rejects.toThrow(/changed/);
+    const [connection] = (await command(d, actor, { op: "apps" })) as GrantedFile[];
+    const id = connection!.grant.id;
+    expect((await getFile(d, actor, f.id)).versions[0]?.retained).toMatchObject({ canRelease: false, forApp: "notes" });
+    expect(w.audit().filter((e) => e.action === "app.connected")).toHaveLength(1);
+    for (let i = 1; i <= 51; i++) await writeFile(d, actor, { name: f.name, replaceFileId: f.id, bytes: text("Update " + i) });
+    const read = () => selectedContent(d, app, id, { versionId: f.versionId });
+    expect(await (await read()).text()).toBe("First");
+    await trash(d, actor, f.id);
+    await expect(read()).rejects.toThrow();
+    await restore(d, actor, f.id);
+    expect(await (await read()).text()).toBe("First");
+    await w.revoke(id);
+    await expect(read()).rejects.toThrow();
+    const prior = w.usageRow()!.used_bytes;
+    expect((await getFile(d, actor, f.id)).versions.at(-1)?.retained?.canRelease).toBe(true);
+    await versionAction(d, actor, f.id, f.versionId, "release");
+    expect((await getFile(d, actor, f.id)).versions).toHaveLength(50);
+    expect(w.usageRow()!.used_bytes).toBe(prior - f.bytes);
+    expect(w.audit().filter((e) => e.action === "version.release")).toHaveLength(1);
+  }, 45_000);
   it("uses a live installation on every range and confines a kept selection to one revision", async () => {
     const { d, actor, app, action, allow, f, other, install } = await setup();
     await expect(command(d, actor, action)).rejects.toThrow();
@@ -196,7 +260,10 @@ describe("Selection properties", () => {
     await expect(client(await h.personToken(ADA)).selectionProperties(id)).rejects.toMatchObject({ status: 404 });
     expect((await app.changes(cursor)).changes).toMatchObject([{ grant: id, kind: "changed" }]);
     const details = { op: "appDetails" as const, grant: id };
-    expect(await command(w.d, w.actor, details)).toEqual({ previousVersion: false, fields: [{ key: "Project code", value: "Wintergreen" }] });
+    expect(await command(w.d, w.actor, details)).toEqual({
+      previousVersion: false,
+      fields: [{ key: "Project code", value: "Wintergreen" }],
+    });
     await expect(command(w.d, person(BOB, "admin"), details)).rejects.toThrow();
     const general = JSON.stringify([
       await getFile(w.d, w.actor, w.f.id),
