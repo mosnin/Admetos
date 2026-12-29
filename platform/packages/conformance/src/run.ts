@@ -1,8 +1,11 @@
 import { constants } from "node:fs";
+import { createHash } from "node:crypto";
 import { open, readFile, realpath, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
+import { canonicalJson } from "@admetos/contracts";
+import { verifyMcpMandateHistory, type McpMandateHistory } from "./mcp-mandate-history.js";
 import { compareMcpReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES, type McpReceiptExpectation } from "./mcp-receipts.js";
 import { MCP_GUIDE_BYTES, prepareMcpGuide, verifyMcpGuide } from "./mcp-guide.js";
 import { scaffoldMcpStore } from "./mcp-store.js";
@@ -26,6 +29,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
        admetos-conformance --plan-mcp-evidence <subject> --policy <reviewers>
        admetos-conformance --check-mcp-evidence <plan> --expect <plan-id> --journal <file> --head <checkpoint-id> [--anchor <earlier-id>]
+       admetos-conformance --check-mcp-mandate-history <file> --expect <capture-digest>
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> [--read-list <file> --target <key|client|agent> [--grants <integer|none> [--inputs <file>|--allow-grouped]]]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
        admetos-conformance --plan-mcp <file>
@@ -36,6 +40,9 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
 --check-mcp-evidence requires an independently trusted plan and current
 journal head. A zero exit means the supplied evidence is current at this
 instant. Deployment and operator approval are separate decisions.
+
+--check-mcp-mandate-history checks one isolated spending history against
+its independent SHA-256 fingerprint. A missing reply blocks a pass.
 
 --check-mcp-receipt verifies a receipt against the independent fingerprint.
 With --read-list it checks the kind, graph off, exact names and scope union
@@ -163,6 +170,30 @@ async function evidence(args: string[], io: CliIo) {
     return result.ok ? 0 : 1;
   } catch {
     io.err("Invalid local evidence inputs. Check private regular files, sizes and formats.");
+    return 2;
+  }
+}
+
+async function mandateHistory(args: string[], io: CliIo) {
+  if (args.length !== 4 || !args[1] || args[1].startsWith("-") || args[2] !== "--expect" ||
+      !/^sha256:[0-9a-f]{64}$/.test(args[3]!)) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const bytes = await localBytes(args[1], 8 * 1024 * 1024, true);
+    if ("sha256:" + createHash("sha256").update(bytes).digest("hex") !== args[3]) {
+      io.err("The history differs from the trusted capture.");
+      return 1;
+    }
+    const text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    const value = parseJson(text) as McpMandateHistory;
+    const result = verifyMcpMandateHistory(value);
+    if (result.status === "invalid" || canonicalJson(value) !== text) throw Error();
+    io.out(JSON.stringify(result));
+    return result.ok ? 0 : 1;
+  } catch {
+    io.err("Supply one canonical local history up to 8 MiB in a regular file with no links.");
     return 2;
   }
 }
@@ -374,6 +405,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
     return 0;
   }
   if (args[0] === "--check-mcp-receipt") return singleReceipt(args, io);
+  if (args[0] === "--check-mcp-mandate-history") return mandateHistory(args, io);
   if (args[0] === "--compare-mcp-receipts") return receipts(args, io);
   if (args[0] === "--init-mcp-store") {
     if (args.length !== 4 || args[2] !== "--out" || args[3]!.startsWith("-")) { io.err(USAGE); return 2; }

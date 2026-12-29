@@ -7,6 +7,10 @@ export { verifyMcpCommands, type McpCommandFixture } from "./mcp-commands.js";
 export { verifyMcpReadRedemptions, type McpRedemptionFixture } from "./mcp-redemptions.js";
 export { verifyMcpPolicyService } from "./mcp-policy-service.js";
 export {
+  verifyMcpMandateHistory, MCP_MANDATE_HISTORY, MCP_MANDATE_HISTORY_MAX, MCP_MANDATE_HISTORY_LOST,
+  type McpMandateHistory, type McpMandateSample,
+} from "./mcp-mandate-history.js";
+export {
   MCP_POLICY_SERVICE_FORMAT, type McpPolicyActor, type McpPolicyGrant, type McpPolicyProfile,
   type McpPolicySandbox, type McpPolicyServices,
 } from "./mcp-policy-profile.js";

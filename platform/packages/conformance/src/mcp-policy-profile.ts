@@ -36,6 +36,7 @@ export function policyProfile() {
   }
   const grants = {
     single: issue({ calls: 1 }),
+    mixed: issue({ calls: 6, records: 13, recipients: 17 }),
     metered: issue({ calls: 3, records: 5, recipients: 3 }),
     stale: issue({ calls: 1 }, { grantee: { agent: actors.worker.id, version: "fixture/v0" } }),
     expired: issue({ calls: 1 }, { expiresAt: date(0) }),

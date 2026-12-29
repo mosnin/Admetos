@@ -220,6 +220,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D887–D905](adr/0188-mcp-policy-floor.md) | How does the gateway independently reject inconsistent decisions and preserve everyone’s veto? | [Minimum rules](specs/mcp-gateway.md#independent-policy-check), [proof and tests](testing/mcp-evidence.md#independent-policy-check) and [operator checks](runbooks/mcp.md#verify-the-policy-service) |
 | [D906–D919](adr/0189-mcp-mandate-evidence.md) | When can a mandate lift an approval requirement? | [gateway rules](specs/mcp-gateway.md#taint-labels-and-mandates) and [verification](testing/mcp-evidence.md#independent-policy-check) |
 | [D920–D934](adr/0190-mcp-policy-service.md) | How do service owners test decisions, actual spending and approval lifecycles? | [disposable service profile](testing/mcp-policy-service.md) and [rollout](runbooks/mcp.md#verify-the-policy-service) |
+| [D935–D949](adr/0191-mcp-spending-history.md) | Can the committed counters explain every concurrent decision? | [history format and test](testing/mcp-policy-service.md#verify-a-spending-history) and [proof](adr/0191-mcp-spending-history.md#why-the-check-is-exact) |
 
 ## Limits that affect a rollout
 

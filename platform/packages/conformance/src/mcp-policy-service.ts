@@ -9,6 +9,7 @@ import {
   MCP_POLICY_SERVICE_FORMAT as format, key, policyProfile, trace,
   type McpPolicyActor, type McpPolicyGrant, type McpPolicyProfile, type McpPolicySandbox, type McpPolicyServices,
 } from "./mcp-policy-profile.js";
+import { MCP_MANDATE_HISTORY, verifyMcpMandateHistory, type McpMandateSample } from "./mcp-mandate-history.js";
 
 function requireCheck(value: unknown): asserts value {
   if (!value) throw Error("Nonconforming policy service");
@@ -72,6 +73,7 @@ async function exercise(
   const counts = {
     decisions: 0, allowed: 0, denied: 0, required: 0, applied: 0, contenders: 12, ledgerReads: 0,
     opened: 0, votes: 0, stateReads: 0, isolated: 0, reports: 0, rechecks: 0,
+    mixedCalls: 0, mixedHistories: 0,
   };
   const receipts = new Set<string>();
   const { actors, org } = p;
@@ -197,6 +199,40 @@ async function exercise(
   await usage("single", 1);
   await ask("exhausted", single, "unusable");
   await usage("single", 1);
+
+  // Distinguish a valid ordering from a plausible aggregate. The first
+  // interval can exhaust either or both dimensions before the call cap.
+  // Zero-cardinality requests still consume the remaining call budget.
+  await usage("mixed");
+  let before = { ...NO_USE };
+  for (const batch of [
+    [[9, 0], [0, 13], [5, 5], [8, 4], [4, 8], [13, 17], [13, 0], [0, 17]],
+    [[1, 1], [4, 0], [0, 4], [0, 0]],
+    [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]],
+  ] as const) {
+    mark("mixed-decisions");
+    let tick = 0;
+    const attempts = await Promise.allSettled(batch.map(async ([records, recipients]): Promise<McpMandateSample> => {
+      const request = await question({ ...send, grant: "mixed", cardinality: { records, recipients } });
+      const begin = tick++;
+      const raw = await decide(request), end = tick++;
+      const granted = raw.decision === "allow";
+      checked(request, raw, granted ? "spent" : "unusable");
+      return { begin, end, records, recipients, result: granted ? "applied" : "limit" };
+    }));
+    const samples = attempts.map(x => { requireCheck(x.status === "fulfilled"); return x.value; });
+    mark("mixed-history");
+    const after = MandateUse.strict().parse(await service.usage("mixed", signal));
+    counts.ledgerReads++;
+    const report = verifyMcpMandateHistory({
+      format: MCP_MANDATE_HISTORY, budget: p.grants.mixed.budget, before, after, samples,
+    });
+    requireCheck(report.ok);
+    counts.mixedCalls += batch.length;
+    counts.mixedHistories++;
+    before = after;
+  }
+  requireCheck(before.calls === p.grants.mixed.budget.calls);
 
   const metered = { ...send, grant: "metered" } as const;
   await ask("missing-records", { ...metered, cardinality: { recipients: 1 } }, "unusable");

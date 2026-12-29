@@ -59,6 +59,10 @@ export function policySandbox(issuer: Issuer, intercept?: Intercept) {
       let release!: () => void;
       const barrier = new Promise<void>(resolve => { release = resolve; });
       signal.addEventListener("abort", () => release(), { once: true });
+      let arrived = 0;
+      let releaseMixed!: () => void;
+      const mixed = new Promise<void>(resolve => { releaseMixed = resolve; });
+      signal.addEventListener("abort", () => releaseMixed(), { once: true });
 
       // Force the contenders to observe the same pre-debit snapshot.
       // The conditional UPDATE is the final authority in this fixture.
@@ -67,6 +71,11 @@ export function policySandbox(issuer: Issuer, intercept?: Intercept) {
         const m = grants.find(g => g.id === request.context.mandate);
         if (!m || mandateProblems(m, request, { used: read(m.id), agentVersion: p.version }).length) return;
         eligible.add(request);
+        if (m === p.grants.mixed && arrived < 8) {
+          if (++arrived === 8) releaseMixed();
+          await mixed;
+          signal.throwIfAborted();
+        }
         if (m === p.grants.single && request.context.taint) {
           if (++checks.contenders === 12) release();
           await barrier;

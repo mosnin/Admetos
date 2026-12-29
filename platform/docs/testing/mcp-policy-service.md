@@ -8,11 +8,12 @@ From `platform` with the workspace installed, run the following checks.
 
 ```sh
 pnpm mcp:verify:policy-service
+pnpm mcp:verify:mandate-history
 pnpm mcp:verify:policy-floor
 pnpm mcp:verify:approval-coverage
 ```
 
-The [reference adapter](../../e2e/test/mcp-policy-sandbox.ts) uses the gateway's service-token, policy and approval HTTP clients, the Accounts test application and local public keys. It checks the issuer, audience, client and scope on each request. All HTTP stays in process. It uses the shared policy and ballot functions, a test implementation of one team rule and an in-memory SQLite database. A barrier makes all twelve contenders see the same available unit before attempting a conditional debit. Their receipt IDs and traces are distinct. These are simulated Govern and Operate services.
+The [reference adapter](../../e2e/test/mcp-policy-sandbox.ts) uses the gateway's service-token, policy and approval HTTP clients, the Accounts test application and local public keys. It checks the issuer, audience, client and scope on each request. All HTTP stays in process. It uses the shared policy and ballot functions, a test implementation of one team rule and an in-memory SQLite database. A barrier makes all twelve contenders see the same available unit before attempting a conditional debit. Their receipt IDs and traces are distinct. Eight mixed-size contenders also share a starting snapshot. Three [spending histories](#verify-a-spending-history) cover eighteen requests and check the independently committed totals. These are simulated Govern and Operate services.
 
 ## Connect an isolated service
 
@@ -57,17 +58,67 @@ Node 22 and 24 returned the same counts for the [local checks](../../e2e/test/mc
 
 | Observation | Expected |
 | --- | --- |
-| Authenticated HTTP calls excluding acquisition of one local service token | 104 |
-| Decisions including three rechecks | 52 total, 12 allows, 5 denials, 35 holds |
-| Applied mandates | 4, one winner of twelve, two metered spends and one pre-revocation spend |
-| Primary usage reads | 14 |
+| Authenticated HTTP calls excluding acquisition of one local service token | 122 |
+| Decisions including three rechecks | 70 total, 18 allows, 5 denials, 47 holds |
+| Applied mandates | 10, one winner of twelve, six mixed spends, two metered spends and one pre-revocation spend |
+| Primary usage reads | 18 |
 | Approval opens and attempted votes | 5 and 18 |
 | Positive state reads and absence checks | 31 and 13 |
 | Reports | 3, executed, failed and refused |
-| Independently injected service faults rejected | 53 of 53 |
+| Independently injected service faults rejected | 55 of 55 |
 
 The result format is `admetos.mcp-policy-service/v1`. Only `ok: true` passes this test. `approved` is always false. Record the revisions and isolated deployment identity alongside the report. The adapter can see the synthetic profile. It must never determine the expected answers itself. The checker cannot attest to the honesty of a test adapter or establish the durability of a real deployment on its own.
 
 On failure, retain only the returned stage in general logs. Use owner-restricted traces for investigation. For a spending mismatch, compare the original committed counters, all receipts and the terminal ledger state. For a voting mismatch, compare the original obligations and hash, the exact recorded roles, team membership at vote time, the requester chain and any later refusal. Do not edit a vote or reset a live budget to obtain a pass. If `dispose` fails, isolate the namespace and complete cleanup before running again.
 
 Repeat with your own policies, delivery outbox, clock skew, lost replies, retries at storage boundaries, concurrent failover and restored databases. Validate live membership, service-token rotation, audience isolation, audit retention, expected load and revocation propagation independently. Follow the [rollout procedure](../runbooks/mcp.md#verify-the-policy-service) and [decision record](../adr/0190-mcp-policy-service.md).
+
+## Verify a spending history
+
+Use one stable, otherwise eligible grant between two primary reads taken after preceding work has settled. This check covers the accounting decision only. Meter actual costs, including declared zeroes. A limit response means refusal **because of budget**. Omit no call. Missing cardinality, reset counters, an expired or revoked grant, intervention by another policy, service migration with unresolved state or another consumer takes the experiment outside this model. Use separate scenarios for those conditions.
+
+Record each invocation and response on a common sequence counter. Use each integer from zero through twice the sample count minus one exactly once. Record `begin` immediately before the request and `end` when the result is known or declared lost. Use `lost` for uncertainty including transport failure. A lost result may have spent one unit even if the product never ran. Confirm all in-flight work has drained before reading the closing committed counters.
+
+```ts
+import { MCP_MANDATE_HISTORY, verifyMcpMandateHistory, type McpMandateHistory } from "@admetos/conformance";
+import { canonicalJson } from "@admetos/contracts";
+
+const history: McpMandateHistory = {
+  format: MCP_MANDATE_HISTORY,
+  budget: { calls: 1, records: 4 },
+  before: { calls: 0, records: 0, recipients: 0, credits: 0 },
+  after: { calls: 1, records: 2, recipients: 1, credits: 0 },
+  samples: [
+    { begin: 0, end: 2, records: 1, recipients: 1, result: "limit" },
+    { begin: 1, end: 3, records: 2, recipients: 1, result: "applied" },
+  ],
+};
+const report = verifyMcpMandateHistory(history);
+const capture = new TextEncoder().encode(canonicalJson(history));
+```
+
+The second call could have spent the last call before the first returned. If the first had already returned before the second started, the same final counters would be inconsistent. See [the proof and bounds](../adr/0191-mcp-spending-history.md#why-the-check-is-exact).
+
+Keep the canonical UTF-8 bytes without a BOM or trailing newline, in a private regular file with no links. Preserve the original SHA-256 fingerprint independently, with the `sha256:` prefix and 64 lowercase hex digits. The local command reads up to 8 MiB, takes no service credentials and makes no network requests.
+
+```sh
+admetos-conformance --check-mcp-mandate-history spending.json --expect "$TRUSTED_CAPTURE_DIGEST"
+```
+
+The command exits 0 for complete consistent evidence, 1 for a digest mismatch or failed check, 2 for invalid input or file handling. A digest establishes byte equality to the supplied reference. The owner remains responsible for capture authenticity and completeness.
+
+| Status | Meaning |
+| --- | --- |
+| `consistent` | At least one valid order exists with every reply observed. This is the only passing status. |
+| `inconsistent` | The reported answers and balances cannot all be true in this model. Preserve the original records for investigation. |
+| `incomplete` | One or more debit assignments fit the counters. `alwaysSpent`, `neverSpent` and `uncertain` count missing replies by their status across all assignments. Every incomplete history blocks acceptance. |
+| `too-many-lost` | More than 16 missing replies. No subset search is attempted. |
+| `invalid` | Invalid input, including a capture outside 1–65,536 calls or unsupported credit metering. |
+
+Reports always carry `approved: false`. A compatible history gives no permission to retry. Never split overlapping calls into separate histories to evade a limit. A new capture can start after a drained boundary with a verified new starting balance.
+
+### Independent comparison
+
+`pnpm mcp:verify:mandate-history` checks all 15 interval patterns up to renaming three requests, seven budget profiles, three cost vectors per call, all 27 reply assignments and every distinct closing balance generated by subsets. The test tries every serial order independently. A second Python model generates feasible serial executions first, then hides chosen replies. Both models and Node 22 and 24 agreed on 476,280 cases. Complete passes numbered 5,211. Of 57,057 incomplete cases, 5,754 allowed multiple debit assignments. All 62,268 compatible cases had 68,457 distinct assignments in total. The ordered digest was `sha256:ee38f8fe78755bb3dc16e896b0f2ee7ba5194801b94f1375f317891dff9a5da5`.
+
+In a separate 64-case two-request check, `/pro` tested retention of the record limit, initial usage, overlap, second cost, second reply and observed record delta. Each could change the result with the other five fixed. This establishes the value of those facts on that grid. It does not establish a minimum schema for arbitrary real systems.

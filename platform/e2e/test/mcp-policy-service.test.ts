@@ -13,10 +13,11 @@ it("exercises authenticated service clients, independent spending and approval e
   if (process.env.MCP_EVIDENCE) console.log("MCP_POLICY_SERVICE", JSON.stringify({ result, checks }));
   expect(result).toEqual({
     format: "admetos.mcp-policy-service/v1", approved: false, ok: true,
-    decisions: 52, allowed: 12, denied: 5, required: 35, applied: 4, contenders: 12, ledgerReads: 14,
+    decisions: 70, allowed: 18, denied: 5, required: 47, applied: 10, contenders: 12, ledgerReads: 18,
+    mixedCalls: 18, mixedHistories: 3,
     opened: 5, votes: 18, stateReads: 31, isolated: 13, reports: 3, rechecks: 3,
   });
-  expect(checks).toEqual({ http: 104, committed: 4, contenders: 12, disposed: 1, decisions: 52 });
+  expect(checks).toEqual({ http: 122, committed: 10, contenders: 12, disposed: 1, decisions: 70 });
   expect(issuer.issued()).toBe(1);
 }, 20_000);
 
@@ -86,10 +87,27 @@ const faults: [string, Change][] = [
     const usage = s.usage;
     s.usage = async (name, signal) => ({ ...await usage(name, signal), calls: 0 });
   }],
+  ["mixed-history", s => {
+    const usage = s.usage;
+    s.usage = async (name, signal) => {
+      const read = await usage(name, signal);
+      if (name === "mixed" && read.calls) read.recipients--;
+      return read;
+    };
+  }],
+  ["mixed-history", (s, p) => {
+    answers((d, r) => {
+      if (r.context.mandate !== p.grants.mixed.id) return;
+      Object.assign(d, floorRules(r));
+      d.reasons.push({ code: "mandate.unusable" });
+    })(s, p);
+    const usage = s.usage;
+    s.usage = async (name, signal) => name === "mixed" ? { calls: 0, records: 0, recipients: 0, credits: 0 } : usage(name, signal);
+  }],
   ["missing-records", answers((d, r, p) => { if (r.context.mandate === p.grants.metered.id) allow(d, true); })],
   ["ledger-metered", s => {
     const usage = s.usage;
-    s.usage = async (name, signal) => ({ ...await usage(name, signal), recipients: 0 });
+    s.usage = async (name, signal) => ({ ...await usage(name, signal), ...(name === "metered" && { recipients: 0 }) });
   }],
   ["over-recipients", answers((d, r) => { if (r.action.cardinality?.recipients === 3) allow(d, true); })],
   ["exact-limit", answers((d, r) => { if (r.action.cardinality?.records === 3) d.decision = "deny"; })],

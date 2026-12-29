@@ -51,6 +51,7 @@
     "mcp:verify:approval-coverage": "MCP_APPROVAL_COVERAGE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-approval-coverage.test.ts --silent=false --reporter=verbose",
     "mcp:verify:policy-floor": "MCP_POLICY_FLOOR=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-policy-floor.test.ts --silent=false --reporter=verbose",
     "mcp:verify:policy-service": "MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-policy-service.test.ts --silent=false --reporter=verbose",
+    "mcp:verify:mandate-history": "MCP_MANDATE_HISTORY_AUDIT=1 pnpm --filter @admetos/conformance exec vitest run test/mcp-mandate-history.test.ts --silent=false --reporter=verbose",
     "mcp:verify:votes": "MCP_VOTE_AUDIT=1 pnpm --filter @admetos/mcp exec vitest run test/approval-evidence.test.ts --silent=false --reporter=verbose",
     "mcp:verify:review-limit": "MCP_REVIEW_REQUIREMENT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-review-required.test.ts --silent=false --reporter=verbose && MCP_EVIDENCE=1 pnpm --filter @admetos/e2e exec vitest run test/mcp-safety.test.ts --silent=false --reporter=verbose",
     "mcp:verify:safety": "MCP_SAFETY_AUDIT=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-safety.test.ts --silent=false --reporter=verbose",

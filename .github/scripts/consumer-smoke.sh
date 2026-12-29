@@ -37,7 +37,14 @@ import {
   TEST_MCP_OTHER_ORG_ID, TEST_ORG, verifyMcpPilotIsolation,
   verifyMcpProposal, verifyMcpCommands, verifyMcpCommandOrder, verifyMcpPolicyService,
   type McpPolicySandbox, MCP_POLICY_SERVICE_FORMAT,
+  verifyMcpMandateHistory, MCP_MANDATE_HISTORY,
 } from "@admetos/conformance";
+if (!verifyMcpMandateHistory({
+  format: MCP_MANDATE_HISTORY, budget: { calls: 1 },
+  before: { calls: 0, records: 0, recipients: 0, credits: 0 },
+  after: { calls: 1, records: 0, recipients: 0, credits: 0 },
+  samples: [{ begin: 0, end: 1, result: "applied", records: 0, recipients: 0 }],
+}).ok) throw Error("Missing conformance history support");
 let cleaned = false;
 const policyStop: McpPolicySandbox = {
   mode: "disposable", async provision() { throw Error("No service configured"); },
@@ -173,6 +180,20 @@ cat > tsconfig.json <<'JSON'
 JSON
 npx --no-install tsc -p .
 node --experimental-strip-types index.ts
+capture=$(node --input-type=module <<'JS'
+import { canonicalJson, NO_USE } from "@admetos/contracts";
+import { MCP_MANDATE_HISTORY } from "@admetos/conformance";
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+const text = canonicalJson({
+  format: MCP_MANDATE_HISTORY, budget: { calls: 1 }, before: NO_USE, after: { ...NO_USE, calls: 1 },
+  samples: [{ begin: 0, end: 1, result: "applied", records: 0, recipients: 0 }],
+});
+writeFileSync("spending.json", text);
+console.log("sha256:" + createHash("sha256").update(text).digest("hex"));
+JS
+)
+npx --no-install admetos-conformance --check-mcp-mandate-history spending.json --expect "$capture"
 
 for engine in d1 postgres convex; do
   npx --no-install admetos-conformance --init-mcp-store "$engine" --out "$engine"
