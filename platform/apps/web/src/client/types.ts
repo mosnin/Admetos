@@ -21,6 +21,7 @@ export interface Workspace {
 }
 
 export interface Viewer {
+  filesContext?: string;
   person: Person;
   workspace: Workspace;
   workspaces: Workspace[];

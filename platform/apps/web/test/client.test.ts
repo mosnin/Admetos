@@ -67,6 +67,7 @@ describe("client port", () => {
       "fileDesktop",
       "filePush",
       "fileRequest",
+      "fileWorkspaces",
       "files",
       "folderLink",
       "members",

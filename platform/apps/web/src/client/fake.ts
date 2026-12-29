@@ -1207,6 +1207,10 @@ export function fakeClient(scenario: Scenario = "solo", opts: { latencyMs?: numb
 
   return {
     viewer: () => wait(viewer),
+    fileWorkspaces: (linked = true) => wait(() => {
+      const { workspace, workspaces } = viewer();
+      return { workspace, workspaces: linked ? workspaces : [workspace] };
+    }),
     home: () =>
       wait((): Home => {
         const spent = agents.reduce((n, a) => n + a.spendMicros, 0);

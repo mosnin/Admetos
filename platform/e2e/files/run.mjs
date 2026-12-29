@@ -129,6 +129,7 @@ try {
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build");
+    await run("pnpm", "--filter", "@admetos/accounts", "exec", "vitest", "run", "test/files-authority.test.ts", "--testTimeout=30000");
     await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "test/files-settlement.test.ts", "--testTimeout=30000");
   }
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "DB", "--local", "--config", store, "--persist-to", state);
@@ -185,6 +186,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/export-sessions.mjs");
   await run(process.execPath, "e2e/files/folder-sync.mjs");
   await run(process.execPath, "e2e/files/encryption.mjs");
+  await run(process.execPath, "e2e/files/workspaces.mjs");
   await run(process.execPath, "e2e/files/account-copies.mjs");
   await run(process.execPath, "e2e/files/preservation.mjs");
   await run(process.execPath, "e2e/files/live.mjs");

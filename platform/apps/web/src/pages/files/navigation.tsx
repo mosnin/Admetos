@@ -170,6 +170,11 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         <OfflineButton close={()=>openDrawer(false)}/>
         {link("grid", "App files", { view: "apps" }, view === "apps")}
         {link("bin", "Trash", { view: "trash", appTrash: view === "apps" }, view === "trash")}
+        <div className="files-nav-line files-drawer-workspace">
+          <button type="button" aria-haspopup="dialog" onClick={()=>{openDrawer(false);show("workspaces")}}>
+            <SymbolIcon name="people" size={17}/><span>Switch workspace</span>
+          </button>
+        </div>
       </div>
       <div className="files-nav-groups">
         <div className="files-nav-section">

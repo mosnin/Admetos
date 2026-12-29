@@ -4,6 +4,7 @@ import type { DriveItem, DriveSpaceChoice } from "../../client/types";
 import {useRecordsPage} from "./record-queue";
 import {useTaskList} from "./work-items";
 import { useClient, useResource } from "../../lib/data";
+import { WorkspaceChooser } from "./workspaces";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
 import type { Destination } from "../drive";
@@ -24,7 +25,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -261,6 +262,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
   };
   return (
     <>
+      {panel === "workspaces" && <WorkspaceChooser close={close}/>}
       {panel === "keys" && (
         <Modal open title="Keyboard shortcuts" onClose={close}>
           <dl className="files-key-guide">

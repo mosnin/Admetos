@@ -24,9 +24,11 @@ The command needs loopback port 8794. It refuses to target an existing service. 
 
 | Check | Coverage |
 | --- | --- |
-| `e2e/test/files.test.ts` | In-process Accounts, registry, OAuth sign-in, Web session vault and service with memory adapters. Exercises another member, installation removal and logout. |
+| `e2e/test/files.test.ts` | In-process Accounts, OAuth, Web session vault, Files, product SDK and Collab on local test stores. Exercises personal and two team contexts, role changes, removal, signed app access, individual revocation, comments, native reads, uninstall and logout. |
 | `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |
 | `e2e/files/large.mjs` | Optional boundary checks. Reserve two 5 GiB uploads, reject one byte over the quota and file limits, then send either 256 MiB plus 313 bytes in 33 parts or exactly 5 GiB in 640 parts. Complete twice, restart the Workers, seek across an R2 part boundary (4 GiB in the full test), cancel a preview, check the complete stream against its SHA-256 digest, trash, delete and verify storage reclamation. |
+| `e2e/files/workspaces.mjs` | Workspace chooser, personal and team destinations, return link, mismatched tab, stale write and membership loss. Includes six accessibility checks. |
+| `apps/accounts/test/files-authority.test.ts` | Live session, agent and app checks, scope limits, resource linkage, active installations and separation of personal OAuth from server credentials. |
 | `e2e/files/health.mjs` | Offline Worker, D1 and R2 configuration checks with rejected resource, routing, privacy, access, migration and accounting faults. |
 | `e2e/test/files-settlement.test.ts`, `apps/drive/test/settlement.test.ts` | OAuth, test ledger, receipt checks, interrupted responses, workspace fairness, billing holds, ordered events and retry after a lost reply. |
 | `e2e/files/restore.mjs` | Isolated D1 and R2 restore with checksums, damaged-copy detection, consistency validation, revisions, revoked access, pending transfers and last-copy deletion. See the [recovery guide](../runbooks/files-recovery.md). |
@@ -47,7 +49,7 @@ The local Worker fixture replaces identity, the directory and unrelated products
 ```sh
 pnpm --filter @admetos/drive test
 pnpm --filter @admetos/web test
-pnpm --filter @admetos/accounts exec vitest run test/setup.test.ts
+pnpm --filter @admetos/accounts exec vitest run test/setup.test.ts test/files-authority.test.ts
 pnpm --filter @admetos/sdk exec vitest run test/files.test.ts
 pnpm -r --no-bail --workspace-concurrency=2 typecheck
 pnpm -r --no-bail --workspace-concurrency=1 test --testTimeout=30000 --maxWorkers=3

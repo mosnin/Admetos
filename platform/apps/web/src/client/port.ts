@@ -115,6 +115,7 @@ export interface AdmetosClient {
   drivePlanBulk(input: BulkInput): Promise<{ plan: string; digest: string; count: number; unchanged: number; refused: number }>;
   driveContentUrl(id: string, options?: ContentOptions): string;
   /** A bounded buffer for document readers. Media uses a streaming URL instead. */
+  fileWorkspaces(linked?: boolean): Promise<import("@admetos/contracts").FilesWorkspaceList>;
   filePush(action?:FilePushAction):Promise<FilePushDevice>;
   fileDesktop(action?:import("@admetos/contracts").DesktopAction):Promise<import("@admetos/contracts").DesktopStatus>;
   driveScan(actor:FilesActor,bytes:Blob,signal:AbortSignal):Promise<Blob>;
@@ -242,6 +243,7 @@ export const SURFACES: Record<Surface, { status: "live" | "pending"; source: str
   drivePreference: { status: "live", source: "DriveStore.preference" },
   drivePlanBulk: { status: "live", source: "DriveStore.planBulk" },
   driveContentUrl: { status: "live", source: "DriveStore.content" },
+  fileWorkspaces:{status:"live",source:"Admetos Accounts live membership through a Web-only FilesIdentity binding"},
   filePush:{status:"live",source:"Optional Web Push subscription in the signed-in session vault"},
   fileDesktop:{status:"live",source:"Files desktop connections within the active Admetos session"},
   driveScan: { status:"live",source:"DriveStore.searchablePdf, optional private recognition" },

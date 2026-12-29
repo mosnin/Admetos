@@ -25,6 +25,7 @@ import { Inbox, SharingPolicy } from "./files/inbox";
 import { Navigation, NavigationToggle } from "./files/navigation";
 import { Organizer, useOrganization, OrganizationDialogs } from "./files/organization";
 import { Inspector } from "./files/inspector";
+import { ClosedWorkspace, WorkspaceMismatch, useFilesTab } from "./files/workspaces";
 import { SymbolIcon } from "./files/symbol";
 import { useIntake } from "./files/intake";
 import { useDrafts } from "./files/working-drafts";
@@ -106,23 +107,13 @@ export function DrivePage() {
   const { viewer } = useShell();
   const [query]=useSearchParams();
   const requested=query.get("workspace");
+  const status = useFilesTab(viewer);
   // Keep the browser, menus and draft dialogs mounted for one identity.
   // A click during session startup must never land in a temporary account.
   if(!viewer)return <div className="panel-scroll files-panel"><PageHead title="Files" crumb="Files" sub="Opening your workspace…"/><div className="files-access-blocked" role="status"><div className="files-form-stack"><p>Checking your Admetos account…</p><a className="files-link" href={"/files?"+query.toString()}>Reload Files</a></div></div></div>;
-  if(requested&&requested!==viewer.workspace.id&&/^[a-zA-Z0-9_-]{1,128}$/.test(requested)){
-    const target=viewer.workspaces.find(w=>w.id===requested);
-    const resume="/files?"+query.toString();
-    return <div className="panel-scroll files-panel">
-     <PageHead title="Files" crumb="Files" sub={viewer.workspace.name}/>
-     <div className="files-access-blocked">
-       <div className="files-form-stack">
-         <h2>Open in {target?.name??"another workspace"}</h2>
-         <p>You’re signed in to {viewer.workspace.name}. This link points to a different Admetos workspace. Switch to the account that has access to continue.</p>
-         <a className="files-link" href={"/auth/login?"+new URLSearchParams({org:target?.slug??requested,return_to:resume})}>Choose account and continue</a>
-         <a className="files-link" href="/files">Stay in {viewer.workspace.name}</a>
-       </div>
-     </div>
-    </div>;
+  if (status) return <ClosedWorkspace ended={status==="ended"} viewer={viewer}/>;
+  if (requested!==null && requested!==viewer.workspace.id) {
+    return <WorkspaceMismatch viewer={viewer} requested={requested} resume={"/files?"+query.toString()+location.hash}/>;
   }
   // A new person or workspace gets a fresh cache and no prior selections.
   return (
@@ -252,6 +243,7 @@ function Files() {
   };
   const others: MenuItem[] = [
     { label: "Preferences", onSelect: () => org.show("options") },
+    { label: "Switch workspace", onSelect: () => org.show("workspaces") },
     { label:"Devices and transfers",onSelect:()=>org.show("devices")},
     { label: "Private drafts", onSelect:drafts.show },
     { label: "File recovery", onSelect:()=>commands.showRestore([]) },
@@ -281,7 +273,9 @@ function Files() {
         <PageHead
           title="Files"
           crumb="Files"
-          sub={workspace}
+          sub={<button type="button" className="files-current-workspace" aria-label={"Switch workspace, "+workspace} aria-haspopup="dialog" onClick={()=>org.show("workspaces")}>
+            <span dir="auto">{workspace}</span><SymbolIcon name="down" size={13}/>
+          </button>}
           actions={
             <Options label="Files settings" items={others}>
               …

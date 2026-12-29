@@ -4,6 +4,7 @@ import type { AccountCopyReplies, CopyDestination, CopyReview, CopyStatus } from
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { useClient } from "../../lib/data";
+import { useFileWorkspaces } from "./workspaces";
 import { useShell } from "../../shell";
 import { Button, Input, Select, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
@@ -35,7 +36,8 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
   const actor = { person: viewer?.person.id ?? "", workspace: viewer?.workspace.id ?? "" };
   const personal = !!viewer?.workspace.personal,
     email = viewer?.person.email ?? "";
-  const others = viewer?.workspaces.filter((w) => w.id !== actor.workspace && !w.personal) ?? [];
+  const directory = useFileWorkspaces();
+  const others = (directory.data?.workspaces ?? viewer?.workspaces ?? []).filter((w) => w.id !== actor.workspace && !w.personal);
   const [access, show] = useState<CopyStatus>(),
     [busy, wait] = useState(false),
     [error, fail] = useState(""),
@@ -61,7 +63,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
       ? /^org_[a-zA-Z0-9_-]{2,80}$/.test(org.trim()) && org.trim() !== actor.workspace
       : place === "address"
         ? /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(recv) && (!personal || recv.toLowerCase() !== email.toLowerCase())
-        : true;
+        : place === "personal" || !!workspace;
   const location = workspace ? "Only me in " + (others.find((w) => w.id === workspace)?.name ?? workspace) : "Personal Files";
   const allowed = access?.verified && access.allowed;
   const label = personal ? "My files" : "Only me";
@@ -325,6 +327,7 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                     <option value="id">My other workspace by ID</option>
                   </Select>
                 </label>
+                {directory.error && <p>Couldn’t load linked workspaces. <Button size="sm" onClick={directory.reload}>Retry</Button></p>}
                 {place === "address" && (
                   <label>
                     Recipient’s verified email

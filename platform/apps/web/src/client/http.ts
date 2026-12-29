@@ -2,7 +2,7 @@
 // the person's tokens server side and calls the platform (ADR 0050); no token, vendor SDK or platform
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
 import { type AdmetosClient, type ContentOptions, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
-import type { DriveShareView } from "./types";
+import type { DriveShareView, Viewer } from "./types";
 
 const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full", 451: "blocked" };
 
@@ -27,7 +27,23 @@ export async function api<T>(path: string, init: RequestInit = {}, fetcher: type
   throw new ClientError(STATUS[res.status] ?? "unavailable", undefined, res.status);
 }
 
-export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
+export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
+  // One tab keeps the context it opened with. Realtime refreshes and a new
+  // session cookie cannot redirect existing writes, including queued parts.
+  let filesContext: string | undefined;
+  const invalidate = (reason: string) => {
+    if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("admetos:files-context", { detail: reason }));
+  };
+  const fetcher: typeof fetch = async (input, init) => {
+    if (!filesContext || typeof input !== "string" || !/^\/api\/drive(?:[/?]|$)/.test(input)) return transport(input, init);
+    const headers = new Headers(init?.headers);
+    headers.set("x-files-context", filesContext);
+    const response = await transport(input, { ...init, headers });
+    const status = response.headers.get("x-files-context");
+    if (status === "changed" || status === "ended") invalidate(status);
+    else if (response.status === 401) invalidate("ended");
+    return response;
+  };
   const pending = (name: Surface) => () => Promise.reject(new ClientError("pending", SURFACES[name].source));
   const get = <T>(path: string) => api<T>(path, {}, fetcher);
   const post = <T>(path: string, body: unknown, key?: string) => api<T>(path, { method: "POST", body: JSON.stringify(body), headers: key ? { "idempotency-key": key } : {} }, fetcher);
@@ -36,9 +52,14 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
     return s ? `?${s}` : "";
   };
   const driveContentUrl = (id: string, opts: ContentOptions = {}) =>
-    `${opts.folderToken ? "/api/requests/" + encodeURIComponent(opts.folderToken) : "/api/drive"}/files/${encodeURIComponent(id)}/content${q({ v: opts.version, rendition:opts.rendition, offline:opts.offline?"1":undefined, download: opts.download ? "1" : undefined })}`;
+    `${opts.folderToken ? "/api/requests/" + encodeURIComponent(opts.folderToken) : "/api/drive"}/files/${encodeURIComponent(id)}/content${q({ v: opts.version, ctx: opts.folderToken ? undefined : filesContext, rendition:opts.rendition, offline:opts.offline?"1":undefined, download: opts.download ? "1" : undefined })}`;
   return {
-    viewer: () => get("/api/session"),
+    viewer: async () => {
+      const viewer = await get<Viewer>("/api/session");
+      if (filesContext && filesContext !== viewer.filesContext) invalidate("changed");
+      else filesContext = viewer.filesContext;
+      return viewer;
+    },
     work: (filter, cursor) => get(`/api/work${q({ filter, cursor })}`),
     wallet: () => get("/api/wallet"),
     setup: () => get("/api/setup"),
@@ -71,6 +92,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
       return at.selection ? post("/api/drive/selection"+query, at.selection) : get("/api/drive"+query);
     },
     driveContentUrl,
+    fileWorkspaces: (linked = true) => get("/api/drive/workspaces" + (linked ? "" : "?current=1")),
     filePush:input=>input?post("/api/drive/file-alerts",input):get("/api/drive/file-alerts"),
     fileDesktop:input=>input?post("/api/drive/desktop",input):get("/api/drive/desktop"),
     driveScan:async(actor,bytes,signal)=>{
@@ -124,7 +146,7 @@ export function httpClient(fetcher: typeof fetch = fetch): AdmetosClient {
       // Folder size isn't known locally. Surface a helpful limit or access
       // error before sending the browser to the download.
       if (ids.some(id => id.startsWith("fld_"))) await get(path + "&check=1");
-      return path;
+      return path + (filesContext ? "&ctx=" + encodeURIComponent(filesContext) : "");
     },
     driveStorage: () => get("/api/drive/storage"),
     driveSetQuota: (bytes) => post("/api/drive/quota", { bytes }).then(() => undefined),

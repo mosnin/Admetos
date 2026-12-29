@@ -45,6 +45,16 @@ try {
   await from.goto(origin + "/files?folder=" + folder);
   await click(from, "Actions for " + item.name);
   await menu(from, "Copy to another account…");
+  const destination = from.getByRole("dialog").getByRole("combobox", { name: /Destination/ });
+  await from.getByRole("option", { name: "Only me in Publishing" }).waitFor({ state: "attached" });
+  await destination.selectOption("org_publishing");
+  await click(from, "Review recipient");
+  await from
+    .getByText(/Only me in Publishing/)
+    .first()
+    .waitFor();
+  await click(from, "Back");
+  await destination.selectOption("personal");
   await click(from, "Review recipient");
   await snap(from, "sender");
   await click(from, "Create one-use code");
