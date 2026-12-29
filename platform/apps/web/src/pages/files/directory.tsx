@@ -5,7 +5,7 @@ import {useOfflinePanel} from "./offline";
 import {useRestrictions} from "./delivery";
 import {LibraryAllowance} from "./budgets";
 import {TeamRoles} from "./library-roles";
-import {lazy,Suspense, useEffect, useRef, useState } from "react";
+import {lazy,Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Folder, Upload } from "../../components/icons";
@@ -37,6 +37,7 @@ import { SymbolIcon } from "./symbol";
 import { StorageSummary } from "./storage";
 import {CollectionCheck} from "./source-check";
 import { CatchUp, SearchAnswers } from "./sources";
+import { FolderRecovery } from "./folder-recovery";
 import { Recovery } from "./recovery";
 import type { useIntake } from "./intake";
 
@@ -296,6 +297,13 @@ export function Directory(props: Props) {
           trash={() => go({ view: "trash" })}
         />
       )}
+      {view === "storage" && <FolderRecovery
+        key={viewer?.person.id + ":" + viewer?.workspace.id}
+        workspace={viewer?.workspace.name ?? "Your workspace"}
+        available={props.uploads.available}
+        tick={tick}
+        refresh={usage.reload}
+      />}
       {view === "storage" && <Quarantine tick={tick} refresh={props.commands.refresh} />}
       {(view === "storage" || (view === "home" && props.uploads.available && !!usage.data?.reservedBytes)) && (
         <Recovery
@@ -383,6 +391,10 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
   };
   const files = useRef<HTMLInputElement>(null);
   const directory = useRef<HTMLInputElement>(null);
+  const attachDirectory = useCallback((el: HTMLInputElement | null) => {
+    directory.current = el;
+    el?.setAttribute("webkitdirectory", "");
+  }, []);
   const choose = (el: HTMLInputElement) => {
     if (el.files?.length) uploads.add(sourceFiles(Array.from(el.files)), here);
     el.value = "";
@@ -392,10 +404,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
     <div className="files-create">
       <input ref={files} type="file" multiple hidden aria-label="Upload files" onChange={(e) => choose(e.currentTarget)} />
       <input
-        ref={(el) => {
-          directory.current = el;
-          el?.setAttribute("webkitdirectory", "");
-        }}
+        ref={attachDirectory}
         type="file"
         multiple
         hidden

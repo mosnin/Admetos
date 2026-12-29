@@ -26,7 +26,10 @@ export function useDisplay(onError: (message: string) => void) {
       }
     });
   };
-  return { current, change };
+  // Mount the writable folder with its actual sort. Switching from the
+  // default listing to a late preference can tear down the file picker
+  // between a user's selection and the browser's asynchronous change event.
+  return { current, change, ready: saved.status !== "loading" };
 }
 export type DisplaySettings = ReturnType<typeof useDisplay>;
 

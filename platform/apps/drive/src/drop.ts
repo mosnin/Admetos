@@ -33,7 +33,12 @@ async function approval(d: Drive, p: Person, place: Place, path: MoveSeal | unde
 /** Return only the chosen folder's own visible name. The opaque approval
  * covers the full path, including restricted parents, without naming them.
  * Counts reflect inherited grants, not a count of individual recipients. */
-export async function reviewDrop(d: Drive, p: Person, a: DropCommand): Promise<DropReplies["reviewDrop"]> {
+export async function reviewDrop(
+  d: Drive,
+  p: Person,
+  a: DropCommand,
+  receipt?: Pick<DropApproval, "nonce" | "expires">,
+): Promise<DropReplies["reviewDrop"]> {
   if (p.guest) throw stale();
   const space: DriveSpace =
     a.space === "private"
@@ -48,11 +53,12 @@ export async function reviewDrop(d: Drive, p: Person, a: DropCommand): Promise<D
   if (a.folder && !folder) throw stale();
   return {
     ...(folder ? { name: folder.name } : {}),
+    ...(p.filesSession && !p.consent ? {folderRecovery:true as const} : {}),
     audience: audience(p, place),
     levels: Math.max(0, DRIVE_MAX_DEPTH - 1 - (path?.ancestors.length ?? 0)),
     rootLevels: DRIVE_MAX_DEPTH - 1,
     access: path?.add ?? [],
-    approval: await approval(d, p, place, path?.seal, crypto.randomUUID(), d.now() + 24 * 3600000),
+    approval: await approval(d, p, place, path?.seal, receipt?.nonce ?? crypto.randomUUID(), receipt?.expires ?? d.now() + 24 * 3600000),
   };
 }
 
@@ -148,10 +154,29 @@ async function snapshot(d: Drive, org: string, person: string, place: Place, exi
   };
 }
 
+/** A recovery grant belongs to one review, generation and session. A
+ * signed generation covers the whole batch. D1 bounds individual slots. */
+export async function bindTree(d: Drive, base: DropApproval, id: string, revision: number): Promise<DropApproval> {
+  if (base.replace || base.sources || base.tree) throw stale();
+  const proof = await seal(d, ["folder-transfer", base.proof, id, revision]);
+  return { ...base, proof, tree: { id, revision, slot: 0 } };
+}
+export async function checkTreeRoot(d: Drive, p: Person, space: DropCommand["space"], drop: DropApproval) {
+  if (drop.replace || drop.sources || drop.tree) throw stale();
+  const where: DriveSpace =
+    space === "workspace"
+      ? { kind: "workspace" }
+      : space === "private"
+        ? { kind: "private", userId: p.userId }
+        : { kind: "team", teamId: space.slice(5) };
+  const place = await placeFor(d, p, where, drop.root);
+  return beginDrop(d, p, place, drop);
+}
+
 /** A folder import expands only under the reviewed root, through new
  * directories created for this batch. It must not follow an old sibling or
  * a grant added to a nested directory while the upload was in progress. */
-export async function beginDrop(d: Drive, p: Principal, place: Place, raw: DropApproval, existing?: Existing) {
+export async function beginDrop(d: Drive, p: Principal, place: Place, raw: DropApproval, existing?: Existing, entry?: "file" | "folder") {
   const parsed = DropApproval.safeParse(raw);
   if (!parsed.success || p.kind !== "person" || p.guest || place.kind === "app") throw stale();
   const input = parsed.data;
@@ -159,11 +184,31 @@ export async function beginDrop(d: Drive, p: Principal, place: Place, raw: DropA
   if (expires <= d.now() || !!existing !== !!input.replace) throw stale();
   const current = await snapshot(d, p.orgId, p.userId, place, existing);
   const top = place.folderId === root ? current.point : await location(d, root);
-  const expected = await approval(d, p, { ...place, folderId: root }, top?.seal, nonce, expires);
+  const base = await approval(d, p, { ...place, folderId: root }, top?.seal, nonce, expires);
+  const tree = input.tree;
+  if (
+    tree &&
+    (!entry ||
+      !p.filesSession ||
+      p.consent ||
+      input.sources ||
+      existing ||
+      (place.folderId === root) !== (entry === "folder" && tree.slot === 0))
+  )
+    throw stale();
+  const expected = tree ? await bindTree(d, base, tree.id, tree.revision) : base;
   if (!constantTimeEqual(input.proof, expected.proof)) throw stale();
   if (existing && (!current.extra || !constantTimeEqual(input.replace!, await replacementProof(d, p, existing.id, current.extra))))
     throw stale();
-  const batch = await sha256Hex(input.proof);
+  if (
+    tree &&
+    !(await d.db
+      .prepare("SELECT 1 FROM files_tree_batch WHERE id=? AND org_id=? AND user_id=? AND nonce=? AND revision=? AND expires>?")
+      .bind(tree.id, p.orgId, p.userId, input.nonce, tree.revision, d.now())
+      .first())
+  )
+    throw stale();
+  const batch = tree?.id ?? (await sha256Hex(input.proof));
   if (place.folderId !== root) {
     if (!current.point || (root && !current.point.ancestors.includes(root)) || existing) throw stale();
     const added = current.point.ancestors.filter((id) => !top?.ancestors.includes(id));

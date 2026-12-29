@@ -1,6 +1,7 @@
 import { personalReaders, rootName, personalRoot } from "../../lib/files-destination";
 import { useMemo, useState } from "react";
 import type { DriveUsageView } from "../../client/types";
+import { folderRoot } from "../../lib/folder-transfer";
 import { folderPlan } from "../../lib/folder-plan";
 import type { DropReplies } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
@@ -34,9 +35,11 @@ export function DropReview({
   const total = sources.reduce((n, s) => n + (s.file?.size ?? 0), 0);
   const [mode, pick] = useState<"split" | "skip">();
   const [limit, more] = useState(10);
+  const [recover, remember] = useState(true);
   const privateRoot = !target.folder && (result?.audience === "self" || result?.audience === "account");
   const levels = here && result ? result.levels : (result?.rootLevels ?? 31);
   const plan = useMemo(() => folderPlan(sources, levels), [sources, levels]);
+  const recoverRoot = !result?.folderRecovery || plan.changes.length || files < 2 ? undefined : folderRoot(sources, storage?.maxFileBytes);
   const selected = !plan.changes.length ? sources : mode === "split" ? plan.split : mode === "skip" ? plan.fits : undefined;
   const projected = storage
     ? storage.bytes + (storage.reservedBytes ?? 0) + (selected ?? sources).reduce((sum, f) => sum + (f.file?.size ?? 0), 0)
@@ -50,8 +53,9 @@ export function DropReview({
   const label = result?.name ?? spaceName(target.space);
   const confirm = () => {
     if (!selected?.length) return;
-    if (here && result) onChoose({ ...target, drop: result.approval }, selected);
-    else onChoose({ space: personalRoot(personal), folder: null }, selected);
+    const recovery = recover && recoverRoot ? { recoverRoot } : {};
+    if (here && result) onChoose({ ...target, ...recovery, drop: result.approval }, selected);
+    else onChoose({ space: personalRoot(personal), folder: null, ...recovery }, selected);
   };
   return (
     <Modal
@@ -82,6 +86,18 @@ export function DropReview({
             </small>
           </div>
         </div>
+        {recoverRoot && (
+          <label className="files-tree-option">
+            <input type="checkbox" checked={recover} onChange={(e) => remember(e.target.checked)} aria-label="Allow folder recovery" />
+            <span>
+              <strong>Resume this folder after a restart</strong>
+              <span>
+                Files keeps the folder name, progress and a fingerprint for up to 24 hours. Choose the folder again on this device to
+                continue.
+              </span>
+            </span>
+          </label>
+        )}
         <fieldset>
           <legend>
             {privateRoot ? "Destination in " : "Choose a destination in "}

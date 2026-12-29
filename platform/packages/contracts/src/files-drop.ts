@@ -7,11 +7,20 @@ const folder = z
   .regex(/^fld_[a-zA-Z0-9]{16,40}$/)
   .nullable();
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
+export const FolderTransferKey = z.string().regex(/^trq_[A-Za-z0-9]{24}$/);
+export const FolderTransferEntry = z.strictObject({
+  id: FolderTransferKey,
+  revision: z.number().int().min(1).max(1_000_000),
+  slot: z.number().int().min(0).max(1999),
+});
+export type FolderTransferEntry = z.infer<typeof FolderTransferEntry>;
 export const DropApproval = z.strictObject({
   root: folder,
   nonce: z.string().uuid(),
   expires: z.number().int().positive(),
   proof: digest,
+  /** Client selects a slot within this reviewed folder queue. */
+  tree: FolderTransferEntry.optional(),
   /** Returned by collision preflight for this exact existing version. */
   replace: digest.optional(),
   /** Additional conditions for a user saving excerpts. Grants no rights. */
@@ -34,6 +43,7 @@ export interface DropReplies {
     rootLevels: number;
     audience: "self" | "account" | "team" | "workspace" | "shared";
     access: MoveAccess[];
+    folderRecovery?: true;
     approval: DropApproval;
   };
 }

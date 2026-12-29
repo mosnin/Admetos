@@ -2,7 +2,7 @@
 // are local. Browser tabs use real cookies, PKCE redirects, the SessionVault,
 // Accounts membership checks, D1, R2 and the production DriveStore binding.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { fileRoomId, fileAnchor } from "../../packages/collab/src/files.ts";
 import { localBrowser, signIn } from "./session-browser.mjs";
 import { proofChecks } from "./proof-checks.mjs";
@@ -309,9 +309,27 @@ async function interruptedUpload(owner, member, start) {
   const name = "Interrupted installation notes.txt";
   const text = "Use the north wall for the large prints.";
   const bytes = Buffer.byteLength(text);
+  const action = (page, body) => data(page, "drive/actions", { body });
+  const delayed = "A second print should hang beside it.";
+  const rootName = "Gallery plan",
+    fingerprint = digest([name, text, delayed].join("/"));
+  const review = await action(owner, { op: "reviewDrop", folder: null, space: "private" });
+  assert(review.folderRecovery);
+  const drop = await action(owner, {
+    op: "startFolderTransfer",
+    space: "private",
+    name: rootName,
+    files: 2,
+    folders: 1,
+    bytes: bytes + Buffer.byteLength(delayed),
+    fingerprint,
+    drop: review.approval,
+  });
+  const create = { space: "private", actor: subject, name: rootName, parent: null };
+  const folder = (await data(owner, "drive/folders", { ctx, body: { ...create, drop } })).id;
   const opened = await data(owner, "drive/uploads", {
     ctx,
-    body: { name, bytes, space: "private", actor: subject, mediaType: "text/plain" },
+    body: { name, bytes, space: "private", actor: subject, mediaType: "text/plain", folder, drop, startIntent: randomUUID() },
   });
   const path = "drive/uploads/" + opened.handle;
   assert.equal((await api(owner, path + "/parts/1", { ctx, body: text, binary: true })).status, 200);
@@ -321,12 +339,28 @@ async function interruptedUpload(owner, member, start) {
   assert.equal(item.receivedBytes, bytes);
   assert.equal(item.review.audience, "self");
   assert.deepEqual((await data(member, "drive/transfers")).items, []);
-  return { item, bytes, text, name, path };
+  const key = { id: drop.tree.id, revision: 1, fingerprint };
+  const prior = await action(owner, { op: "reviewFolderTransfer", ...key });
+  assert.deepEqual(await action(member, { op: "folderTransfers" }), []);
+  return { item, bytes, text, name, path, tree: { key, create, prior, delayed, folder, drop } };
 }
 
 async function restartRecovery(state, owner, second, member, interrupted, extra) {
   const { item, bytes, text, name, path } = interrupted;
   const identity = await data(second, "session");
+  const { key, create, prior, delayed, folder, drop: oldDrop } = interrupted.tree;
+  const ctx = identity.filesContext;
+  const action = (body) => data(second, "drive/actions", { ctx, body });
+  const [receipt] = await action({ op: "folderTransfers" });
+  assert.equal(receipt.id, key.id);
+  assert.equal(receipt.started, 1);
+  const fresh = await action({ op: "reviewFolderTransfer", ...key });
+  assert.notEqual(fresh.proof, prior.proof);
+  assert.equal(fresh.files[0].transfer.id, item.id);
+  assert.equal((await api(second, "drive/actions", { ctx, body: { op: "resumeFolderTransfer", ...key, proof: prior.proof } })).status, 409);
+  const drop = await action({ op: "resumeFolderTransfer", ...key, proof: fresh.proof });
+  assert.equal((await data(second, "drive/folders", { ctx, body: { ...create, drop } })).id, folder);
+  assert.equal((await api(owner, "drive/folders", { body: { ...create, drop: oldDrop } })).status, 409);
   const { items } = await data(second, "drive/transfers");
   assert.equal(items.length, 1);
   assert.equal(items[0].id, item.id);
@@ -361,6 +395,29 @@ async function restartRecovery(state, owner, second, member, interrupted, extra)
   assert.equal((await api(owner, path)).status, 404);
   assert.deepEqual((await data(owner, "drive/transfers")).items, []);
   await checkObject(state, identity.person, identity.workspace, file, text, extra);
+  const entry = { ...drop, tree: { ...drop.tree, slot: 1 } };
+  const later = await data(second, "drive/uploads", {
+    ctx,
+    body: {
+      actor: create.actor,
+      name: "East wall.txt",
+      bytes: Buffer.byteLength(delayed),
+      mediaType: "text/plain",
+      folder,
+      space: "private",
+      drop: entry,
+      startIntent: randomUUID(),
+    },
+  });
+  const url = "drive/uploads/" + later.handle;
+  assert.equal((await api(second, url + "/parts/1", { ctx, body: delayed, binary: true })).status, 200);
+  const last = await data(second, url + "/complete", { ctx, body: {} });
+  await checkObject(state, identity.person, identity.workspace, last, delayed, extra + bytes);
+  assert.deepEqual(await action({ op: "folderTransfers" }), []);
+  const children = (await data(second, "drive?folder=" + folder)).items;
+  assert.deepEqual(children.map((n) => n.id).sort(), [file.id, last.id].sort());
+  assert.equal((await api(member, "drive/files/" + last.id + "/content", { raw: true })).status, 404);
+  console.log("The fresh login recovered the exact folder, retired the previous tab and uploaded its waiting file once.");
   console.log(
     "A fresh Accounts login resumed after a cold restart. Rejected the old review, resent zero parts and verified private D1 and R2 bytes.",
   );

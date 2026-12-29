@@ -36,6 +36,8 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating existing Office search results
 
+Migration 0087 adds private folder upload receipts. Apply it before deploying the storage Worker and Web changes. The storage Worker advertises recovery in the destination review. Reap expired records through the normal storage sweep and test deletion after member departure. Progress slots hold entry numbers and server references. Keep them out of logs and exports. Forgetting a receipt must leave existing files and quota reservations intact. A rollback needs a compatible storage Worker until existing recovery windows close.
+
 Migration 0086 adds temporary checks for cited uploads. Apply the migration and deploy the storage Worker before enabling the new save UI. The upload row binds source IDs, versions, caption edits and a scoped session digest. Successful completion and cancellation clear that field. A reviewed upload with citations cannot be resumed from a different session. The ordinary transfer policy is unchanged.
 
 Migration 0085 adds an edit identifier to each saved caption track. Existing tracks use a reserved value until the next edit. After applying the migration, deploy the Files and Web Workers together. Older open tabs must reload before updating or deleting captions. The Worker rejects edits that omit the identifier.

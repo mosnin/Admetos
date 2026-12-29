@@ -87,6 +87,7 @@ import { budgetAlerts } from "./budgets.js";
 import type { FileLibraryRole } from "@admetos/contracts";
 import { sweepHolds } from "./preservation.js";
 import { publishCopy } from "./transfers.js";
+import { treeSlotWrites, existingTreeFolder, isTreeConflict } from "./tree-transfer.js";
 import { beginDrop, publishDrop, recoveryAudience, reviewReplacement } from "./drop.js";
 import { beginExcerpts, publishExcerpts, sourceGuards } from "./source-access.js";
 import { beginSync,publishSync } from "./sync.js";
@@ -560,12 +561,22 @@ async function buildFolder(d: Drive, p: Principal, input: { drop?:import("@admet
   if (!name.success) throw new DriveError("invalid", "A folder needs a name without slashes");
   await ensureOrg(d, p.orgId, p.kind !== "agent" && p.personal);
   const place = await placeFor(d, p, input.space, input.parentId);
-  const drop=input.drop?await beginDrop(d,p,place,input.drop):undefined;
+  const drop=input.drop?await beginDrop(d,p,place,input.drop,undefined,"folder"):undefined;
+  if(input.drop?.tree){
+    const previous=await existingTreeFolder(d,input.drop,p.orgId,place.folderId,name.data);
+    if(previous){
+      const found=await folderFor(d,p,previous,CONTRIBUTE);
+      if(found.folder.trashed_at!==null||found.folder.parent_id!==place.folderId||found.folder.name!==name.data||
+         found.folder.space_kind!==place.kind||found.folder.space_ref!==place.ref)throw new DriveError("conflict","Check the original upload folder");
+      return folderView(found.folder);
+    }
+  }
   if (place.folderId && (await ancestors(d, place.folderId)).length >= DRIVE_MAX_DEPTH - 1) throw new DriveError("invalid", "Folders nest at most 32 deep");
   const id = newId("fld");
   const actor = actorOf(p);
   await d.db.batch([
     ...(drop?.guards??[]),
+    ...treeSlotWrites(d,input.drop,"folder",id,name.data),
     d.db
       .prepare("INSERT INTO folder (id, org_id, space_kind, space_ref, parent_id, name, created_by_type, created_by, created_at,drop_batch) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?,?)")
       .bind(id, p.orgId, place.kind, place.ref, place.folderId, name.data, actor.type, actor.id, d.now(),drop?.batch??null),
@@ -577,7 +588,7 @@ async function buildFolder(d: Drive, p: Principal, input: { drop?:import("@admet
     eventStmt(d, p.orgId, DRIVE_EVENT_TYPES.folderCreated, driveUrn("folder", id), { org: p.orgId, folderId: id, space: place.kind, by: evActor(actor) }),
     auditStmt(d, p.orgId, actor, "folder.created", id),
   ]).catch(err=>{
-    if(String(err).includes("upload_target_unavailable"))throw new DriveError("conflict","Review the current upload destination and sharing again");
+    if(isTreeConflict(err))throw new DriveError("conflict","Review the current upload destination and sharing again");
     throw err;
   });
   return folderView((await folderRow(d, id))!);
@@ -693,12 +704,13 @@ export async function startUpload(
   if(input.sync&&(input.product||p.kind!=="person"||p.guest||input.folderId!==place.folderId))throw new DriveError("forbidden","Choose a sync folder");
   if(input.drop&&(input.sync||input.product||input.checkoutToken||(input.replaceFileId&&!input.baseVersionId)))
     throw new DriveError("invalid","A reviewed drop needs a destination and current version");
-  const drop=input.drop?await beginDrop(d,p,place,input.drop,input.replaceFileId?{id:input.replaceFileId,version:input.baseVersionId!}:undefined):undefined;
+  const drop=input.drop?await beginDrop(d,p,place,input.drop,input.replaceFileId?{id:input.replaceFileId,version:input.baseVersionId!}:undefined,"file"):undefined;
   const sync=input.sync&&p.kind==="person"?await beginSync(d,p,input.sync,{...input,name:name.data,folderId:place.folderId}):undefined;
   const product=input.product&&p.kind==="person"?await beginProduct(d,p,input.product,place,name.data,input.bytes,input.mediaType):undefined;
   const excerpts=input.drop?.sources?await beginExcerpts(d,p,input.drop.sources):undefined;
   const resumable =
     !excerpts && !sync && !product && input.mediaType !== "application/x-age" && !!input.resumable && p.kind === "person" && !p.guest && !p.consent && !input.replaceFileId;
+  if(input.drop?.tree&&(!resumable||!input.startIntent))throw new DriveError("invalid","Use a new resumable folder entry");
   let startKey: string | undefined;
   if (input.startIntent !== undefined) {
     if (
@@ -710,7 +722,7 @@ export async function startUpload(
     ) {
       throw new DriveError("invalid", "Only a new personal upload can retry its initial request");
     }
-    startKey = await sha256Hex(canonicalJson(["files.upload.start.v1", p.orgId, p.userId, input.startIntent]));
+    startKey = await sha256Hex(canonicalJson(["files.upload.start.v1", p.orgId, p.userId, input.startIntent, ...(input.drop?.tree ? [input.drop.tree]:[])]));
   }
   return openUpload(
     d,
@@ -725,6 +737,7 @@ export async function startUpload(
       baseVersionId: input.baseVersionId,
       ...(checkoutToken ? { checkoutToken } : {}),
       ...(drop ? { dropReview: drop.stamp } : {}),
+      ...(input.drop?.tree ? { tree:input.drop } : {}),
       ...(excerpts ? { excerpts } : {}),
       ...(startKey ? { startKey } : {}),
       resumable,
@@ -749,7 +762,7 @@ async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string; excerpts?:string },
+  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string; excerpts?:string; tree?:import("@admetos/contracts").DropApproval },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
@@ -816,6 +829,7 @@ async function openUpload(
       storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
     }
     await d.db.batch([
+      ...treeSlotWrites(d,input.tree,"file",id,input.name),
       d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
         .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
       d.db.prepare(
@@ -833,6 +847,7 @@ async function openUpload(
       if(ticket)return ticket;
     }
     if(String(err).includes("files_content_locked"))throw new DriveError("conflict","The check-out changed. Review the file again");
+    if(input.tree&&isTreeConflict(err))throw new DriveError("conflict","Check this folder upload in Storage");
     if(String(err).includes("incoming_copy"))throw new DriveError("conflict","This copy has already started");
     if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
     throw budgetError(err);
@@ -3680,6 +3695,7 @@ export async function applyAccountsEvent(d: Drive, raw: unknown): Promise<boolea
         // What they asked Stored to remember is held to their role now too (decision 26).
         guarded(f.guard, "UPDATE folder SET remember_role = ? WHERE org_id = ? AND remember_by = ?", role, org, data.userId),
         guarded(f.guard, "DELETE FROM files_account_copy WHERE org_id=? AND user_id=?", org, data.userId),
+        guarded(f.guard, "DELETE FROM files_tree_batch WHERE org_id=? AND user_id=?", org, data.userId),
         guarded(f.guard, "DELETE FROM files_hold_grant WHERE org_id=? AND (user_id=? OR by_id=?)",org,data.userId,data.userId),
         guarded(f.guard, "UPDATE files_hold SET requested_by=NULL,requested_at=NULL,revision=revision+1 WHERE org_id=? AND requested_by=? AND closed_at IS NULL",org,data.userId),
         // Their uploads still unfinished are completed under the role they hold now.
@@ -4715,6 +4731,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     d.db.prepare("DELETE FROM files_capacity_request WHERE id IN (SELECT id FROM files_capacity_request WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now-30*86400_000),
     d.db.prepare("DELETE FROM files_throttle WHERE rowid IN (SELECT rowid FROM files_throttle WHERE window<? LIMIT 500)").bind(Math.floor(now/3600000)-1),
     d.db.prepare("DELETE FROM files_visitor WHERE invitation IN (SELECT invitation FROM files_visitor WHERE expires<=? ORDER BY expires LIMIT 200)").bind(now),
+    d.db.prepare("DELETE FROM files_tree_batch WHERE id IN (SELECT id FROM files_tree_batch WHERE expires<=? ORDER BY expires LIMIT 20)").bind(now),
     d.db.prepare("DELETE FROM files_account_copy WHERE id IN (SELECT id FROM files_account_copy WHERE expires<=? ORDER BY expires LIMIT 100)").bind(now),
     d.db.prepare("DELETE FROM files_sync_pair WHERE id IN (SELECT id FROM files_sync_pair WHERE updated<=? ORDER BY updated LIMIT 10)").bind(now-90*86400000),
     d.db.prepare("DELETE FROM files_session_grant WHERE rowid IN (SELECT rowid FROM files_session_grant WHERE expires<=? LIMIT 500)").bind(now),

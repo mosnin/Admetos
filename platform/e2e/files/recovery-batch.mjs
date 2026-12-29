@@ -97,7 +97,7 @@ try {
   await page.goto(origin + "/files?view=storage");
   const picker = page.getByLabel("Review originals", { exact: true });
   await picker.waitFor({ state: "attached" });
-  await accessibility(page.locator(".files-recovery"));
+  await accessibility(page.getByRole("region", { name: "Unfinished uploads", exact: true }));
   await picker.setInputFiles([paths[1]]);
   await check(ready).waitFor();
   assert(await check(ready).isChecked());

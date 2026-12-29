@@ -34,7 +34,7 @@ page.on("request", (r) => {
   if (n) parts.push(Number(n));
 });
 const button = (scope, title) => scope.getByRole("button", { name: title, exact: true });
-const row = (title) => page.locator(".files-recovery li").filter({ hasText: title });
+const row = (title) => page.getByRole("region", {name:"Unfinished uploads",exact:true}).locator("li").filter({ hasText: title });
 try {
   await page.goto(origin + "/files", { waitUntil: "domcontentloaded" });
   await button(page, "Review uploads").click();

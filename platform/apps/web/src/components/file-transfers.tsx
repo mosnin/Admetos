@@ -6,6 +6,7 @@ import { useClient } from "../lib/data";
 import { useShell } from "../lib/shell-context";
 import { type UploadTarget, uploadFile, PrivateIdentityError } from "../lib/upload";
 import { checkSources, type SourceEntry } from "../lib/file-drop";
+import { entryApproval } from "../lib/folder-transfer";
 import { displayBytes } from "../lib/file-format";
 import "./file-transfers.css";
 
@@ -24,6 +25,7 @@ type Progress = {
   saved?: { id: string; version: string };
 };
 type Transfer = {
+  receipt?: { id: string; revision: number; slot: number };
   file?: File;
   destination: () => Promise<UploadTarget>;
   reviewed?: boolean;
@@ -48,7 +50,7 @@ export function destinations(client: AdmetosClient, target: UploadTarget) {
             parent: parent.folder,
             space: parent.space,
             actor: parent.actor,
-            ...(parent.drop ? { drop: parent.drop } : {}),
+            ...(parent.drop ? { drop: entryApproval(parent.drop, target.slots?.folders.get(key))! } : {}),
           });
           return { folder: folder.id, space: parent.space, actor: parent.actor, ...(parent.drop ? { drop: parent.drop } : {}) };
         })
@@ -70,7 +72,8 @@ export class TransferQueue {
   private readonly rows = new Map<string, Progress>();
   private readonly jobs = new Map<string, Transfer>();
   private readonly observers = new Set<() => void>();
-  private value: { rows: Progress[]; open: boolean } = { rows: [], open: true };
+  private warning = "";
+  private value: { rows: Progress[]; open: boolean; warning?: string } = { rows: [], open: true };
   private timer?: ReturnType<typeof setTimeout>;
   private closed = false;
   private online = true;
@@ -88,7 +91,7 @@ export class TransferQueue {
     };
   };
   private publish(open = this.value.open) {
-    this.value = { rows: Array.from(this.rows.values(), (r) => ({ ...r })), open };
+    this.value = { rows: Array.from(this.rows.values(), (r) => ({ ...r })), open, ...(this.warning ? { warning: this.warning } : {}) };
     for (const observer of this.observers) observer();
   }
   private changed() {
@@ -119,7 +122,18 @@ export class TransferQueue {
         ...(!file ? { folder: true as const } : {}),
         sent: 0,
       });
-      this.jobs.set(key, { file, destination: () => dirs(path), reviewed: !!target.drop });
+      const destination = async () => {
+        const at = await dirs(path);
+        return file && at.drop?.tree ? { ...at, drop: entryApproval(at.drop, target.slots?.files.get(file))! } : at;
+      };
+      const slot = file ? target.slots?.files.get(file) : target.slots?.folders.get(path.join("/"));
+      const tree = target.drop?.tree;
+      this.jobs.set(key, {
+        file,
+        destination,
+        reviewed: !!target.drop,
+        ...(tree && slot !== undefined ? { receipt: { id: tree.id, revision: tree.revision, slot } } : {}),
+      });
     }
     this.pump(true);
     return keys;
@@ -264,7 +278,37 @@ export class TransferQueue {
     row.state = "queued";
     this.pump();
   }
+  private dismissEntries(keys: Iterable<string>) {
+    const groups = new Map<string, { id: string; revision: number; files: number[]; empty: number[] }>();
+    for (const key of keys) {
+      const job = this.jobs.get(key);
+      if (!job?.receipt || job.handle) continue;
+      const { id, revision, slot } = job.receipt;
+      const groupKey = id + "/" + revision;
+      const group = groups.get(groupKey) ?? { id, revision, files: [], empty: [] };
+      (job.file ? group.files : group.empty).push(slot);
+      groups.set(groupKey, group);
+    }
+    for (const group of groups.values()) {
+      void this.client.files({ op: "cancelFolderEntries", ...group }).then(
+        () => {
+          if (!this.closed) this.changed();
+        },
+        () => {
+          if (!this.closed) {
+            this.warning = "Canceled here. Check unfinished folders in Storage before resuming on another device.";
+            this.publish(true);
+          }
+        },
+      );
+    }
+  }
+  clearWarning() {
+    this.warning = "";
+    this.publish();
+  }
   remove(key: string) {
+    this.dismissEntries([key]);
     this.cancel(key);
     this.changed();
     this.pump();
@@ -274,6 +318,7 @@ export class TransferQueue {
     this.publish();
   }
   cancelAll() {
+    this.dismissEntries(this.jobs.keys());
     for (const key of this.jobs.keys()) this.cancel(key);
     this.publish();
     this.changed();
@@ -283,6 +328,7 @@ export class TransferQueue {
   }
   dispose() {
     this.closed = true;
+    this.warning = "";
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     for (const key of this.jobs.keys()) this.cancel(key);
@@ -383,36 +429,46 @@ function Uploads({ queue }: { queue: TransferQueue }) {
   const [count, setCount] = useState(8);
   const done = u.rows.filter((r) => r.state === "done").length;
   const failed = u.rows.filter((r) => r.state === "failed").length;
-  if (!u.rows.length) return null;
+  if (!u.rows.length && !u.warning) return null;
   const folders = u.rows.some((row) => row.folder);
   const order = { failed: 0, sending: 1, pausing: 1, paused: 2, waiting: 3, queued: 4, done: 5 };
   const waiting = u.rows.filter((r) => r.state === "waiting").length;
   const rows = [...u.rows].sort((a, b) => order[a.state] - order[b.state]);
   return (
     <aside className="files-transfers" aria-label="Uploads">
-      <div className="files-transfer-heading">
-        <button type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
-          <span role="status">
-            {done === u.rows.length
-              ? done + (folders ? (done === 1 ? " item added" : " items added") : done === 1 ? " file uploaded" : " files uploaded")
-              : done + " of " + u.rows.length + " uploaded"}
-            {failed > 0 ? " · " + failed + " failed" : ""}
-            {waiting > 0 ? " · Offline" : ""}
-          </span>
-          <span aria-hidden>{u.open ? "−" : "+"}</span>
-        </button>
-        {done > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
-            Clear
+      {u.warning && (
+        <div className="files-transfer-heading">
+          <span role="alert">{u.warning}</span>
+          <Button size="sm" onClick={() => queue.clearWarning()}>
+            Dismiss
           </Button>
-        )}
-        {u.rows.length - done > 1 && (
-          <Button size="sm" variant="ghost" onClick={() => queue.cancelAll()}>
-            Cancel all
-          </Button>
-        )}
-      </div>
-      {u.open && (
+        </div>
+      )}
+      {!!u.rows.length && (
+        <div className="files-transfer-heading">
+          <button type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
+            <span role="status">
+              {done === u.rows.length
+                ? done + (folders ? (done === 1 ? " item added" : " items added") : done === 1 ? " file uploaded" : " files uploaded")
+                : done + " of " + u.rows.length + " uploaded"}
+              {failed > 0 ? " · " + failed + " failed" : ""}
+              {waiting > 0 ? " · Offline" : ""}
+            </span>
+            <span aria-hidden>{u.open ? "−" : "+"}</span>
+          </button>
+          {done > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
+              Clear
+            </Button>
+          )}
+          {u.rows.length - done > 1 && (
+            <Button size="sm" variant="ghost" onClick={() => queue.cancelAll()}>
+              Cancel all
+            </Button>
+          )}
+        </div>
+      )}
+      {u.open && !!u.rows.length && (
         <ul>
           {rows.slice(0, count).map((row) => (
             <li key={row.key}>

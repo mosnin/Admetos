@@ -7,6 +7,9 @@ import { ClientError } from "../client/port";
 import type { DriveItem, DriveRequestReceipt, DriveSpaceChoice } from "../client/types";
 
 export interface UploadTarget {
+  /** In-memory picker intent. Never forwarded as a local path or handle. */
+  recoverRoot?: string;
+  slots?: import("./folder-transfer").TreeSlots;
   drop?: import("@admetos/contracts").DropApproval;
   sync?: import("@admetos/contracts").SyncUpload;
   product?: import("@admetos/contracts").FileCreationApproval;

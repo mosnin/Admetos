@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { folderManifest } from "../../lib/folder-transfer";
+import { ClientError } from "../../client/port";
 import { DropReview } from "./drop-review";
 import { ExistingAudience } from "./save-audience";
 import type { DropReplies } from "@admetos/contracts";
@@ -37,6 +39,7 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   const [requests, set] = useState<Intent[]>([]);
   const head = requests[0];
   const [check, setCheck] = useState<Check>();
+  const [prepare, saving] = useState<Group>();
   const [area, setArea] = useState<DropReplies["reviewDrop"] | null>();
   const chooseArea = (request: Intent, target: UploadTarget, sources = request.sources) => {
     setArea(undefined);
@@ -45,6 +48,11 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   const [choices, setChoices] = useState<Record<string, Choice>>({});
   const seq = useRef(0);
   const finish = (request: Intent, groups: Group[], error?: Error) => {
+    if (!error && groups.length === 1 && groups[0]?.target.recoverRoot && !groups[0].target.drop?.tree) {
+      saving(groups[0]);
+      return;
+    }
+    saving(undefined);
     set((q) => q.filter((v) => v !== request));
     setCheck(undefined);
     setArea(undefined);
@@ -272,10 +280,117 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
       </Modal>
     );
   }
+  if (head && prepare) {
+    dialog = <PrepareFolder group={prepare} finish={(g) => finish(head, g ? [g] : [])} />;
+  }
   return {
     uploads: { ...uploads, add, drop: (sources: SourceEntry[], target: UploadTarget) => add(sources, target, "drop") },
     review,
     dialog,
     checking: !!head && !check && area === undefined,
   };
+}
+
+/** After any collision and cost review, bind the final destination to
+ * the original folder. No source bytes are sent during this step. */
+function PrepareFolder({ group, finish }: { group: Group; finish: (ready?: Group) => void }) {
+  const client = useClient();
+  const [progress, show] = useState(0);
+  const [issue, fail] = useState("");
+  const [attempt, retry] = useState(0);
+  const control = useRef<AbortController | null>(null);
+  const count = group.sources.filter((entry) => entry.file).length;
+  const done = useRef(finish);
+  done.current = finish;
+  useEffect(() => {
+    const ac = new AbortController();
+    control.current = ac;
+    const { target, sources } = group;
+    const run = async () => {
+      const { recoverRoot, drop, ...place } = target;
+      if (!drop || !recoverRoot) throw new Error();
+      const manifest = await folderManifest(sources, drop.nonce, {
+        signal: ac.signal,
+        originalRoot: recoverRoot,
+        progress: (n) => {
+          if (!ac.signal.aborted) show(n);
+        },
+      });
+      ac.signal.throwIfAborted();
+      const approval = await client.files({
+        op: "startFolderTransfer",
+        space: target.space ?? "workspace",
+        drop,
+        name: manifest.root,
+        fingerprint: manifest.fingerprint,
+        bytes: manifest.bytes,
+        files: manifest.files.length,
+        folders: manifest.slots.folders.size,
+        empty: manifest.empty,
+      });
+      if (!approval.tree) throw new Error();
+      if (ac.signal.aborted) {
+        // Cancel a receipt created while the dialog was closing. A tab
+        // that already took ownership has a different revision.
+        const { id, revision } = approval.tree;
+        await client.files({ op: "forgetFolderTransfer", id, revision }).catch(() => undefined);
+        return;
+      }
+      done.current({ sources, target: { ...place, drop: approval, slots: manifest.slots } });
+    };
+    void run().catch((err) => {
+      if (!ac.signal.aborted)
+        fail(
+          err instanceof ClientError && err.status === 429
+            ? "Finish or forget another folder upload in Storage to make room for this recovery record."
+            : "Couldn’t prepare this folder. Check the original folder, your connection and the destination before trying again.",
+        );
+    });
+    return () => ac.abort();
+  }, [group, client, attempt]);
+  const cancel = () => {
+    control.current?.abort();
+    finish();
+  };
+  return (
+    <Modal
+      open
+      title="Preparing folder recovery"
+      onClose={cancel}
+      footer={
+        <>
+          <Button onClick={cancel}>Cancel</Button>
+          {issue && (
+            <Button
+              variant="primary"
+              onClick={() => {
+                fail("");
+                show(0);
+                retry((n) => n + 1);
+              }}
+            >
+              Try again
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="files-intake">
+        <strong dir="auto">{group.sources[0]?.path[0]}</strong>
+        {issue ? (
+          <p role="alert">{issue}</p>
+        ) : (
+          <>
+            <progress aria-label="Files checked" value={progress} max={Math.max(count, 1)} className="w-full" />
+            <p role="status">
+              {progress === count
+                ? "Saving your recovery information…"
+                : "Checking " + progress + " of " + count + " files on this device…"}
+            </p>
+          </>
+        )}
+        <p>Uploads start after this check. To resume after a restart, open Storage and choose this folder again.</p>
+      </div>
+    </Modal>
+  );
 }
