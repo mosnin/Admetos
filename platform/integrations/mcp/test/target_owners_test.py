@@ -41,6 +41,123 @@ class IndependentServices(unittest.TestCase):
             self.assertNotIn(value, result.stdout)
         return json.loads(result.stdout)
 
+    def test_handoff_contains_only_the_one_selected_suspended_service(self):
+        target = launch()
+        source = self.root / "settings.json"
+        source.write_bytes(inputs.pretty(target))
+        for app, publisher in PUBLISHERS.items():
+            dest = self.root / app
+            flags = ["--input", source, "--request-owner", dest, "--app", app,
+                     "--publisher", "first-party" if publisher else "independent"]
+            result = self.command(True, *flags)
+            self.assertEqual(list(dest.iterdir()), [dest / "request.json"])
+            data = (dest / "request.json").read_bytes()
+            self.assertEqual(json.loads(data), {
+                "format": "admetos.mcp-owner-request/v1", "app": app, "name": target["namespace"] + "-mcp-" + app,
+                "accountId": target["accountId"], "issuer": target["origins"]["accounts"], "firstParty": publisher,
+                "tier": target["tier"], "url": next(r["url"] for r in inputs.owner_workers(target) if r["app"] == app),
+            })
+            self.assertEqual(result, {
+                "format": "admetos.mcp-owner-handoff/v1", "ok": True, "tier": "rehearsal", "firstParty": publisher,
+                "requestId": inputs.digest(data), "approved": False, "deployed": False, "verifiedLive": False,
+            })
+            self.assertFalse(dest.stat().st_mode & 0o077)
+            self.assertFalse((dest / "request.json").stat().st_mode & 0o077)
+            self.command(False, *flags)
+            self.assertEqual((dest / "request.json").read_bytes(), data)
+
+        dest = self.root / "new"
+        flags = ["--input", source, "--request-owner", dest, "--app", "notebooks", "--publisher", "first-party"]
+        for bad in (flags[:-2], flags[:-1]+["unknown"], flags + ["--owner-input", self.snapshot],
+                    flags + ["--app", "projects"], flags[:-3]+["missing", *flags[-2:]],
+                    ["--input",source,"--plan","--app","notebooks"], ["--template","--publisher","independent"]):
+            self.command(False, *bad)
+            self.assertFalse(dest.exists())
+        inputs.owner_workers(target)[0]["enabled"] = True
+        source.write_bytes(inputs.pretty(target))
+        self.command(False, *flags)
+        source.write_bytes(self.source)
+        self.command(False, *flags)
+        self.assertFalse(dest.exists())
+
+    def test_owner_cli_materials_match_the_independent_controller_byte_for_byte(self):
+        target = launch()
+        incoming = self.root / "incoming"
+        incoming.mkdir(mode=0o700)
+        expected = {}
+        packages = {}
+        for i, (app, first_party) in enumerate(PUBLISHERS.items()):
+            work = self.root / app
+            request = review.request_owner(inputs.pretty(target), work, app,
+                                           "first-party" if first_party else "independent")
+            materials, controls = work / "build", work / "controls"
+            materials.mkdir()
+            controls.mkdir()
+            owner = self.snapshot / app
+            for file in contract.LIMITS.keys() - {"service.json"}:
+                (materials / file).write_bytes((owner / file).read_bytes())
+            build_id = inputs.digest((owner / "worker.mjs").read_bytes())
+            definition = json.loads((owner / "service.json").read_bytes())
+            evidence = definition.pop("evidence")
+            storage = inputs.SYNTHETIC + f"{i+888:012d}"
+            local = {"d1": storage}
+            definition.update(format="admetos.mcp-owner-build/v1", workerId=build_id, storage={
+                "authority": local, "redemptions": local if i else {"commitment": definition["storage"]["redemptions"]},
+            })
+            (materials / "build.json").write_bytes(inputs.pretty(definition))
+
+            def call(*args):
+                result = subprocess.run(
+                    ["node", inputs.SOURCE / "packages/conformance/workspace.mjs", "--package-mcp-worker",
+                     work / "request.json", "--expect", request["requestId"], "--materials", materials, *args],
+                    cwd=work, capture_output=True, timeout=60,
+                    env={"PATH": os.environ["PATH"], "HOME": str(work), "TMPDIR": str(work), "DO_NOT_TRACK": "1"},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr[:200])
+                self.assertFalse(result.stderr)
+                self.assertNotIn(storage.encode(), result.stdout)
+                self.assertNotIn(b"private-owner-value", result.stdout)
+                return json.loads(result.stdout)
+
+            measured = call()
+            self.assertEqual(measured["workerId"], build_id)
+            self.assertNotIn("artifactId", measured)
+            for key in contract.CONTROLS:
+                record = {"format": "admetos.mcp-owner-control/v1", "control": key, "decision": "pass",
+                          "recordId": evidence[key], "subjectId": measured["subjectId"]}
+                (controls / (key + ".json")).write_bytes(inputs.pretty(record))
+            package = call("--controls", controls, "--out", incoming / app)
+            self.assertEqual(package["subjectId"], measured["subjectId"])
+            self.assertFalse(package["signaturesChecked"] or package["approved"] or package["deployed"])
+            self.assertTrue(package["written"])
+            checked = call("--controls", controls, "--check", incoming / app, "--artifact", package["artifactId"])
+            self.assertTrue(checked["reproduced"])
+            self.assertFalse(checked["written"])
+            self.assertEqual(set(p.name for p in (incoming / app).iterdir()), set(contract.LIMITS))
+            service = json.loads((incoming / app / "service.json").read_bytes())
+            self.assertEqual(service["storage"]["authority"], contract.d1(storage))
+            for key in contract.CONTROLS:
+                self.assertEqual(service["evidence"][key], inputs.digest((controls / (key + ".json")).read_bytes()))
+            expected[app] = package["artifactId"]
+            packages[app] = package
+        source = self.root / "review"
+        review.prepare_owners(inputs.pretty(target), source, incoming)
+        for row in inputs.owner_workers(target):
+            app = row["app"]
+            data = json.loads((source / "artifacts" / (app + ".json")).read_bytes())
+            self.assertEqual(data["artifactId"], expected[app])
+            row["artifactId"] = expected[app]
+            row["enabled"] = True
+        pins = self.root / "pins"
+        pins.mkdir()
+        selected = pins_for(target, "owner", pins, source, PUBLISHERS)
+        record, files, _ = review.candidate(inputs.pretty(selected), incoming)
+        self.assertEqual(record["ownerServices"]["artifacts"], expected)
+        for release in record["releases"]:
+            if release["app"] in packages:
+                self.assertEqual(release["releaseId"], packages[release["app"]]["releaseId"])
+        self.assertFalse(any(b"private-owner-value" in data for data in files.values()))
+
     def test_no_deployment_module_or_authority_is_synthesized(self):
         plan, files = self.plan, self.files
         self.assertEqual((plan["services"], plan["databases"], plan["activeProducts"], plan["activeTools"]),

@@ -1,7 +1,7 @@
 import {
   MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, McpDefinitionPolicy, Slug,
   formatMcpReadList, isMcpPilotRead, isReservedAppId, mcpAdditionDigests, mcpDigest, mcpReadRow,
-  type McpDeploymentProduct, type McpReadRow,
+  type AppManifest, type McpDeploymentProduct, type McpReadRow,
 } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
 import { record } from "@admetos/sdk/mcp-wire";
@@ -57,6 +57,19 @@ function indexReviews(reviews: readonly McpServiceReview[], count: number) {
   return byApp;
 }
 
+/** Shared by the owner packaging check and controller composition. */
+export function privateServiceReads(manifest: AppManifest) {
+  if (!manifest.mcp?.tools.length || manifest.mcp.tools.length > MCP_READ_LIST_LIMIT) return;
+  const rows: McpReadRow[] = [];
+  for (const read of manifest.mcp.tools) {
+    const row = mcpReadRow(manifest.id, read, "person");
+    if (!row || !isMcpPilotRead(read) || read.output !== "untrusted" || read.readTicket !== "fixed-single-use" ||
+        read.access?.principals.length !== 1) return;
+    rows.push(row);
+  }
+  return rows;
+}
+
 /** Reproduce every independent stage from the SAME base. Restrict the
  * combined release to private, guarded person reads. No partial output,
  * runtime credentials, trust decision or cross-product permission. */
@@ -83,14 +96,11 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
           !parsed.manifest.mcp?.tools.length) {
         return reject("Check the pinned app, publisher class and MCP declaration for " + app + ".");
       }
-      for (const read of parsed.manifest.mcp.tools) {
-        const row = mcpReadRow(app, read, "person");
-        if (!row || !isMcpPilotRead(read) || read.output !== "untrusted" || read.readTicket !== "fixed-single-use" ||
-            read.access?.principals.length !== 1 || rows.length >= MCP_READ_LIST_LIMIT) {
-          return reject("Require one bounded list of untrusted person reads with fixed single-use tickets. Check " + app + ".");
-        }
-        rows.push(row);
+      const reads = privateServiceReads(parsed.manifest);
+      if (!reads || rows.length + reads.length > MCP_READ_LIST_LIMIT) {
+        return reject("Require one bounded list of untrusted person reads with fixed single-use tickets. Check " + app + ".");
       }
+      rows.push(...reads);
       const draft = await prepareMcpStage(manifest, listing, "service");
       if (!draft.ok || draft.entry.app !== app) return reject("Check the complete manifest and listing for " + app + ".");
       const destination = host(draft.entry.url);

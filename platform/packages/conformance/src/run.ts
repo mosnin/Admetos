@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { localBytes } from "./mcp-files.js";
 import { compose } from "./mcp-services-cli.js";
+import { ownerPackage } from "./mcp-owner-cli.js";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
 import { parseJson } from "@admetos/sdk/mcp-wire";
 import { canonicalJson, McpAgentRequirement, McpAgentRule, McpReadTicket } from "@admetos/contracts";
@@ -26,6 +27,8 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --init-mcp-store <d1|postgres|convex> --out <new-directory>
        admetos-conformance --mcp <file> [--listing <file>] [--previous <file>] [--previous-listing <file>]
        admetos-conformance --stage-mcp <file> --listing <file> --registry <file> --transport <service|public|disabled> --out <new-file>
+       admetos-conformance --package-mcp-worker <request> --expect <request-id> --materials <directory>
+           [--controls <directory> (--out <new-directory> | --check <directory> --artifact <artifact-id>)]
        admetos-conformance --compose-mcp <pins> --registry <file> --reviews <directory> --out <new-file>
        admetos-conformance --record-mcp <file> --listing <file> --registry <file>
        admetos-conformance --upgrade-mcp <file> --listing <file> --registry <file> --previous <file> --previous-listing <file> --from <release-id> --out <new-file>
@@ -94,6 +97,10 @@ cannot be replaced. Review the digest, binding and destination before use.
 --upgrade-mcp proposes one in-place change against a separately recorded
 release id. Retain the same route and provider exceptions. Review the
 complete diff before deploying. All three commands work offline.
+
+--package-mcp-worker measures five local build files against one pinned
+request. With four matching controls it exports or checks the controller's
+five-file service snapshot. No execution, signatures or approval.
 
 --compose-mcp combines independently pinned service additions against
 one base. Each app directory must contain admetos.app.json and tools-list.json.
@@ -485,6 +492,7 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
     }
   }
   if (args[0] === "--plan-mcp" || args[0] === "--prepare-mcp" || args[0] === "--pilot-mcp") return adoption(args, io);
+  if (args[0] === "--package-mcp-worker") return ownerPackage(args, io, USAGE);
   if (args[0] === "--compose-mcp") return compose(args, io, USAGE);
   if (["--stage-mcp", "--record-mcp", "--upgrade-mcp"].includes(args[0]!)) return stage(args, io);
   if (args[0] === "--guide-mcp") return guide(args, io);

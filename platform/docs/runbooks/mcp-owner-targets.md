@@ -29,6 +29,8 @@ The operator assigns a dedicated hostname for each app and its exact path. Paths
 
 For a mixed target also pass `--records` to `--template`. Complete [record service review](mcp-record-targets.md#pin-the-review) first. Leave the owner pins null during that step. The owner proposal uses the registry **including all reviewed managed additions**, even if suspended. A change to this baseline requires repeating the owner review.
 
+For a handoff to a separate owner, [issue a scoped request and package the service](mcp-service-package.md). This produces the same five files described below. Compare its artifact ID to the operator's independent measurement before pinning the release.
+
 ## Collect one immutable snapshot
 
 Place one directory per operator-selected app under the private directory `OWNERS`. Each directory must contain exactly these five ordinary files. No links, hidden entries, auxiliary modules, executable configuration or extra reports. Inputs are bounded per file. The normalized review payload across products is limited to 8 MiB.

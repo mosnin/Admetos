@@ -259,6 +259,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1399–D1408](adr/0218-mcp-pilot-outputs.md) | How do legacy read pilots meet the explicit output rule? | [Pilot preparation](specs/mcp-product-guide.md#prepare-a-fixed-ticket-pilot) and [checks](testing/mcp-evidence.md#pilot-output-labels) |
 | [D1409–D1416](adr/0219-mcp-target-payload.md) | How are large local registration requests read safely? | [Compiler inputs](runbooks/mcp-targets.md#local-registration-streams) and [tests](testing/mcp-evidence.md#registration-streams) |
 | [D1417–D1430](adr/0220-mcp-fixture-modules.md) | What does a complete local workspace run prove? | [Trusted test setup](runbooks/mcp-owner-targets.md#trusted-test-modules) and [observations](testing/mcp-evidence.md#compiled-workspace) |
+| [D1431–D1448](adr/0221-mcp-service-package.md) | How can one product package a private Worker for admission? | [Scoped handoff](runbooks/mcp-service-package.md) and [verification](testing/mcp-evidence.md#private-service-packaging) |
 
 ## Limits that affect a rollout
 

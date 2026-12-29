@@ -126,6 +126,25 @@ def prepare_records(source: bytes, root: Path) -> dict:
             "approved": False, "deployed": False, "verifiedLive": False}
 
 
+def request_owner(source: bytes, root: Path, app: str | None, publisher: str | None) -> dict:
+    """Issue one scoped handoff. It confers no approval or deployment right."""
+    require(publisher in ("first-party", "independent"), "specify the approved publisher class")
+    target = preflight.document(source.decode(), FILE_LIMIT)
+    validate(target, products(), preparing_owners=True)
+    options = [item for item in owner_workers(target) if item["app"] == app]
+    require(len(options) == 1 and not options[0]["enabled"], "choose one suspended owner")
+    record = {
+        "format": "admetos.mcp-owner-request/v1", "app": app, "firstParty": publisher == "first-party",
+        "name": target["namespace"] + "-mcp-" + app, "issuer": target["origins"]["accounts"],
+        "url": options[0]["url"], "accountId": target["accountId"], "tier": target["tier"],
+    }
+    data = pretty(record)
+    publish_local(root, {"request.json": data})
+    return {"format": "admetos.mcp-owner-handoff/v1", "ok": True, "tier": record["tier"],
+            "firstParty": record["firstParty"], "requestId": digest(data),
+            "approved": False, "deployed": False, "verifiedLive": False}
+
+
 def prepare_owners(source: bytes, root: Path, owner_input: Path | None) -> dict:
     apps = products()
     target = preflight.document(source.decode(), FILE_LIMIT)

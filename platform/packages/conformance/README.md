@@ -103,6 +103,8 @@ The command and `stageMcpProduct(manifest, {listing, registry, transport})` refu
 
 For 1–12 service additions with fixed single-use person reads, stage each against one base. Have the operator retain each proposal ID, app ID and publisher class independently. Under `reviews/<app>` supply `admetos.app.json` and `tools-list.json`. Follow the [operator workflow](../../docs/specs/mcp-service-composition.md) to prepare the pins.
 
+To prepare an independent private Worker for its operator, use `admetos-conformance --package-mcp-worker request.json --expect "$REQUEST_ID" --materials build`. Supply the independently verified request pin. This measures the exact manifest, listing, JavaScript, CycloneDX inventory and build record. Obtain review of its subject ID. Add `--controls decisions --out new-directory` to package it or `--controls decisions --check directory --artifact "$ARTIFACT_ID"` to verify it. See `platform/docs/runbooks/mcp-service-package.md` for the formats. The offline command verifies bytes. Separate authenticated review and target verification remain necessary.
+
 ```sh
 admetos-conformance --compose-mcp pins.json --registry definitions.json \
   --reviews reviews --out combined.json

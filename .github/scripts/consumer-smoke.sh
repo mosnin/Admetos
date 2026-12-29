@@ -223,9 +223,51 @@ printf '%s\n' '{"format":"admetos.mcp-definitions/v2","products":[]}' > empty.js
 if [[ -d private-review ]]; then
   mkdir reviews
   mv private-review reviews/notebooks
-  npx --no-install admetos-conformance --init-mcp-worker projects --origin https://projects.example.org \
-    --issuer https://accounts.example.org --out projects-pilot
+  npx --no-install admetos-conformance --init-mcp-worker projects --origin https://projects.admetos.invalid \
+    --issuer https://accounts.admetos.invalid --out projects-pilot
   node projects-pilot/export.mjs reviews/projects
+  # Synthetic release only. The submitted script must never execute.
+  mkdir materials controls
+  cp reviews/projects/{admetos.app,tools-list}.json materials/
+  node --input-type=module <<'JS'
+import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
+const write = (file, data) => writeFileSync(file, JSON.stringify(data), { flag: "wx" });
+const identity = { app: "projects", issuer: "https://accounts.admetos.invalid", url: "https://projects.admetos.invalid/mcp",
+  name: "admetos-rehearsal-mcp-projects", accountId: "0".repeat(32) };
+write("request.json", { format: "admetos.mcp-owner-request/v1", ...identity, firstParty: false, tier: "rehearsal" });
+const code = 'throw Error("Submitted code is inert");';
+writeFileSync("materials/worker.mjs", code);
+const hash = createHash("sha256").update(code).digest("hex");
+const d1 = "00000000-0000-4000-8000-000000000750";
+write("materials/build.json", { format:"admetos.mcp-owner-build/v1", ...identity, workerId:"sha256:" + hash,
+  versionId:"00000000-0000-4000-8000-000000000751", workersDev:false, previewUrls:false, routes:[],
+  storage:{ authority:{d1},redemptions:{d1} } });
+write("materials/inventory.cdx.json", { bomFormat:"CycloneDX", specVersion:"1.6", version:1,
+  components:[{ type:"file", name:"worker.mjs", "bom-ref":"worker:projects", "mime-type":"text/javascript",
+    hashes:[{ alg:"SHA-256", content:hash }] }] });
+JS
+  requestId=$(node -p '"sha256:" + require("node:crypto").createHash("sha256").update(require("node:fs").readFileSync("request.json")).digest("hex")')
+  packageArgs=(--package-mcp-worker request.json --expect "$requestId" --materials materials)
+  npx --no-install admetos-conformance "${packageArgs[@]}" > measurement.json
+  node --input-type=module <<'JS'
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+const { subjectId } = JSON.parse(readFileSync("measurement.json"));
+for (const control of ["privateService","access","redemption","recovery"]) {
+  const recordId = "sha256:" + createHash("sha256").update("synthetic " + control).digest("hex");
+  writeFileSync("controls/" + control + ".json", JSON.stringify({
+    format:"admetos.mcp-owner-control/v1", control, subjectId, recordId, decision:"pass",
+  }));
+}
+JS
+  npx --no-install admetos-conformance "${packageArgs[@]}" --controls controls --out submitted > artifact.json
+  artifact=$(node -p 'require("./artifact.json").artifactId')
+  npx --no-install admetos-conformance "${packageArgs[@]}" --controls controls --check submitted --artifact "$artifact"
+  if npx --no-install admetos-conformance "${packageArgs[@]}" --controls controls --check submitted --artifact "$requestId"; then
+    echo "A request pin cannot substitute for an artifact pin" >&2
+    exit 1
+  fi
   for app in projects notebooks; do
     npx --no-install admetos-conformance --stage-mcp "reviews/$app/admetos.app.json" \
       --listing "reviews/$app/tools-list.json" --registry empty.json --transport service \
