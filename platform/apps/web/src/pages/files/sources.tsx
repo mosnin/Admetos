@@ -139,6 +139,11 @@ function ReadAloud({ answer }: { answer: Answer }) {
     </Button>
   ) : null;
 }
+function coverage(source:CitedFile) {
+  const a=source.coverage;
+  if(!a)return "";
+  return " · " + displayBytes(a.read) + " read" + (a.total>a.read?" · "+displayBytes(a.total-a.read)+" remaining":"");
+}
 function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean }) {
   const { workspace } = useIdentity();
   const result = useRef<HTMLDivElement>(null);
@@ -189,6 +194,7 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
                 : s.kind === "extracted"
                   ? "Extracted text"
                   : "Text"}
+            {coverage(s)}
             {s.partial ? " · Partial coverage" : ""}
           </small>
           {s.passages.map((p, i) => (
@@ -217,6 +223,7 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
                 : s.partial
                   ? "No match within the reading limit"
                   : "No matching passage"}
+              {coverage(s)}
             </p>
           ))}
         </details>
@@ -424,7 +431,7 @@ export function Inquiry({
             }}
           />
         )}
-        <p>Checks up to 128 KiB of text or 1,000 captions per file. Only you see the excerpts. No model charge.</p>
+        <p>Checks up to 8 MiB per text file and 16 MiB of plain text in total. Other files use extracted text or up to 1,000 captions. Only you see the excerpts. No model charge.</p>
         {available && hasMedia && (
           <fieldset className="files-visual-check" disabled={reading}>
             <legend>Check visible text once</legend>

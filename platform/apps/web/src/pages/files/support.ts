@@ -22,7 +22,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     text: legend(
       "Plain text",
       "TXT, README, SRT, VTT",
-      "UTF-8 · 4 MiB",
+      "UTF-8 · Paged above 4 MiB",
       text,
       "Text and subtitles. Comment on a selection. Edit TXT together up to 128 KiB.",
       "Original · Text",
@@ -30,7 +30,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     markdown: legend(
       "Markdown",
       "MD, Markdown, MDX",
-      "Formatted or source · 4 MiB",
+      "Formatted or source · Paged text above 4 MiB",
       text,
       "Shortcuts and source comments. Edit MD and Markdown together up to 128 KiB.",
       "Original · Markdown",
@@ -38,21 +38,21 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     code: legend(
       "Code and data",
       "JS, TS, PY, SQL, YAML, JSON, XML, IPYNB, CSS and more",
-      "Source with language highlighting · 4 MiB",
+      "Source with language highlighting · Paged text above 4 MiB",
       text,
       "Source editing and selection comments. Code stays inert.",
     ),
     html: legend(
       "Web pages",
       "HTML, HTM, SVG",
-      "Source · 4 MiB. Optional static HTML up to 1 million characters",
+      "Paged text above 4 MiB. Optional static HTML up to 1 million characters",
       text,
       "Source without execution",
     ),
     table: legend(
       "Delimited text",
       "CSV, TSV",
-      "Grid · 8 MiB, up to 10,000 rows, 256 columns and 150,000 cells",
+      "Grid up to 8 MiB, 10,000 rows, 256 columns and 150,000 cells · Paged text above 8 MiB",
       text,
       "Sort, filter and edit complete tables",
       "Original · Delimited text",
@@ -154,6 +154,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   const cap = type === "legacy" && usage.renderer ? 24 * MiB : limits[reader];
   if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
+  if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
   if (/^(avi|mkv|mov|flac|heic|tiff?|m4v)$/.test(extension(file.name)))

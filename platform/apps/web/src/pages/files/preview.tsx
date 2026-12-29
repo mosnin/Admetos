@@ -25,6 +25,7 @@ const WriterReader = lazy(() => import("./writer/reader"));
 const Player = lazy(() => import("./player"));
 const ProtectedOffice=lazy(()=>import("./protected"));
 const Pdf = lazy(() => import("./pdf"));
+const PagedText = lazy(() => import("./paged-text"));
 const TextView = lazy(() => import("./text").then((m) => ({ default: m.TextView })));
 const SheetGrid = lazy(() => import("./grid").then((m) => ({ default: m.SheetGrid })));
 const ArchiveView = lazy(() => import("./archive-view").then((m) => ({ default: m.ArchiveView })));
@@ -321,13 +322,16 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
   const ext = extension(item.name);
   const max = limits[reader];
   const size = item.sizeBytes ?? 0;
+  const [query]=useSearchParams();
+  const at=sourcePosition(query, item.versionId);
+  const paged = !!max && ["text","code","markdown","table"].includes(reader) && (size > max || (reader==="table" && !!at?.bytes));
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
-  useUnsupported(item, reader === "download" || (!!max && size > max) || (opened?.kind === "error" && opened.message === unable));
+  useUnsupported(item, reader === "download" || (!!max && size > max && !paged) || (opened?.kind === "error" && opened.message === unable));
   const guide = personal ? <FormatsButton focus={family(item)} /> : null;
   useEffect(() => {
-    if (!max || size > max) return;
+    if (!max || paged || size > max) return;
     let archive: Archive | undefined;
     const controller = new AbortController();
     const { signal } = controller;
@@ -363,7 +367,8 @@ function PreviewBody({ item, local, onEdit, allowCopy = true, onFill, onMarkup, 
       controller.abort();
       void archive?.close();
     };
-  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry]);
+  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged]);
+  if (paged) return <PagedText key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {
     const src = client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     return reader === "image" ? (

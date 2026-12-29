@@ -113,13 +113,26 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
       return response.body;
     },
     driveRead: async (id, opts) => {
-      const response = await fetcher(driveContentUrl(id, opts), { credentials: "same-origin", signal: opts.signal });
+      const range = opts.range;
+      const end = range ? range.offset + range.length - 1 : 0;
+      if (range && (!opts.version || ![range.offset,range.length,range.total,end].every(Number.isSafeInteger)
+        || range.offset<0 || range.length<1 || range.length>opts.limit || end>=range.total))
+        throw new ClientError("invalid");
+      const response = await fetcher(driveContentUrl(id, opts), {
+        credentials: "same-origin", signal: opts.signal,
+        ...(range ? {redirect:"error", cache:"no-store", headers:{Range:"bytes="+range.offset+"-"+end}} : {})
+      });
       if (!response.ok) throw new ClientError(STATUS[response.status] ?? "unavailable");
+      if (range && (response.status!==206 || response.headers.get("content-range")!=="bytes "+range.offset+"-"+end+"/"+range.total)){
+        await response.body?.cancel();
+        throw new ClientError("invalid");
+      }
       if (Number(response.headers.get("content-length")) > opts.limit) {
         await response.body?.cancel();
         throw new ClientError("too_large");
       }
       const reader = response.body?.getReader();
+      if (!reader && range) throw new ClientError("invalid");
       if (!reader) return new ArrayBuffer(0);
       const parts: Uint8Array<ArrayBuffer>[] = [];
       let size = 0;
@@ -133,6 +146,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
         }
         parts.push(value as Uint8Array<ArrayBuffer>);
       }
+      if (range && size!==range.length)throw new ClientError("invalid");
       return new Blob(parts).arrayBuffer();
     },
     drivePicker: (input) => post("/api/drive/picker", input),

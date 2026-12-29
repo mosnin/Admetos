@@ -1,3 +1,6 @@
+import { words, lines, split, bestPassages } from "./source-passages.js";
+import { textBudget, readPlain } from "./source-text.js";
+export { bestPassages } from "./source-passages.js";
 import type { CitedFile, SourceCommand, SourcePassage, SourceReplies } from "@admetos/contracts";
 import { DriveError, textOf, type Drive, visiblePage } from "./drive.js";
 import type { Person } from "./guest.js";
@@ -8,7 +11,7 @@ import { checkCollection } from "./organize.js";
 import { preference } from "./library.js";
 import { isText } from "./sniff.js";
 import { PREVIEW_TEXT_CHARS } from "./preview.js";
-import {characters as codePointLength,lookupLocations,type Point} from "./search-locations.js";
+import { characters as codePointLength, lookupLocations, type Point } from "./search-locations.js";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 /** This service only quotes current, visible versions. It never sends
@@ -96,73 +99,12 @@ export async function handleSources(d: Drive, p: Person, a: SourceCommand): Prom
   }
 }
 
-const stop = new Set(
-  "a an and are as at be been by can could did do does for from give had has have how i in is it list me my of on or please show tell that the these this to us was we were what when where which who why will with would you about file files document documents say says find".split(
-    " ",
-  ),
-);
-function words(value: string) {
-  return (
-    value
-      .normalize("NFKD")
-      .toLowerCase()
-      .replace(/\p{M}/gu, "")
-      .match(/[\p{L}\p{N}]+/gu) ?? []
-  )
-    .filter((w) => !stop.has(w) && w.length <= 64)
-    .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w));
-}
-type Passage = SourcePassage & { trackRevision?: number };
+type Passage = SourcePassage;
 const maxRead = 128 * 1024;
-function* split(value: string, ref: Omit<Passage, "quote">): Generator<Passage> {
-  let remaining = value.trim();
-  while (remaining) {
-    const size = Math.min(420, remaining.length);
-    const edge = remaining.slice(0, size).search(/[.!?。！？](?:\s|$)/u);
-    let end = edge >= 0 ? edge + 1 : size === remaining.length ? size : Math.max(300, remaining.lastIndexOf(" ", size));
-    if (/[\uD800-\uDBFF]/.test(remaining[end - 1] ?? "")) end++;
-    yield { ...ref, quote: remaining.slice(0, end).trim() };
-    remaining = remaining.slice(end).trimStart();
-  }
-}
-function* lines(text: string) {
-  let line = 0;
-  for (const part of text.split(/\r\n?|\n/)) yield* split(part, { line: ++line });
-}
 function* cues(rows: { language: string; revision: number; start: number; end: number; body: string }[]) {
   for (const row of rows)
     yield* split(row.body, { timeMs: row.start, endMs: row.end, language: row.language, trackRevision: row.revision });
 }
-/** Ranking selects verbatim spans, with high coverage for a question.
- * A partial hit on one common term is not evidence for a multi-term query. */
-export function bestPassages(pieces: Iterable<Passage>, question: string, highlights: boolean) {
-  const terms = [...new Set(words(question))].slice(0, 25);
-  const candidates: { passage: Passage; tokens: string[]; order: number; score: number }[] = [];
-  const counts = new Map<string, number>();
-  let order = 0;
-  for (const passage of pieces) {
-    const tokens = [...new Set(words(passage.quote))];
-    if (!tokens.length) continue;
-    const matches = terms.filter((t) => tokens.includes(t)).length;
-    if (!highlights && (!matches || matches < Math.ceil(terms.length * 0.66))) continue;
-    if (highlights) for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
-    candidates.push({ passage, tokens, order: order++, score: matches * 10 + Math.min(1, tokens.length / 6) });
-  }
-  if (highlights)
-    for (const part of candidates) {
-      const weight = part.tokens.reduce((n, t) => n + Math.min(5, Math.log2(counts.get(t) ?? 1)), 0);
-      part.score += weight / Math.sqrt(part.tokens.length) + 1 / (part.order + 1);
-    }
-  const selected: typeof candidates = [];
-  for (const c of candidates.sort((a, b) => b.score - a.score)) {
-    if (selected.some((other) => other.passage.quote === c.passage.quote)) continue;
-    selected.push(c);
-    if (selected.length === 3) break;
-  }
-  if (highlights) selected.sort((a, b) => a.order - b.order);
-  return selected.map((c) => c.passage);
-}
-
 type Evidence = Extract<SourceCommand, { op: "evidence" }>;
 async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies["evidence"]> {
   if (a.mode === "question" && !a.question) throw new DriveError("invalid", "Enter a question");
@@ -195,15 +137,28 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     )
     .bind(p.orgId, JSON.stringify(authorized))
     .all<{ file_id: string; id: string; media_type: string; object_key: string; bytes: number }>();
+  const budgets = textBudget(results.filter((v) => isText(v.media_type)));
   const readings = new Map<
     string,
-    { visual?: CitedFile["visual"]; kind: CitedFile["kind"]; passages: Passage[]; characters: number; partial: boolean }
+    {
+      coverage?: NonNullable<CitedFile["coverage"]>;
+      visual?: CitedFile["visual"];
+      kind: CitedFile["kind"];
+      passages: Passage[];
+      characters: number;
+      partial: boolean;
+    }
   >();
   for (const { id, version } of authorized) {
     const v = results.find((r) => r.file_id === id && r.id === version);
     if (!v) continue;
-    const data = await textOf(d, v.object_key, v.media_type, v.bytes, maxRead);
+    if (isText(v.media_type) && v.bytes > maxRead) {
+      const reading = await readPlain(d.blobs, v, budgets.get(v.id)!, a.question, a.mode === "highlights");
+      if (reading) readings.set(id, reading);
+      continue;
+    }
     const plain = isText(v.media_type);
+    const data = await textOf(d, v.object_key, v.media_type, v.bytes, plain ? maxRead : 4 * PREVIEW_TEXT_CHARS);
     let kind: CitedFile["kind"] = "unreadable",
       characters = 0,
       partial = false,
@@ -213,18 +168,20 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
       characters = data.text.length;
       partial = data.truncated || (!plain && characters >= PREVIEW_TEXT_CHARS);
       passages = bestPassages(lines(data.text), a.question, a.mode === "highlights");
-      if(!plain&&passages.length&&(v.media_type==="application/pdf"||v.media_type==="application/zip")){
-        const parts=data.text.split("\n");
-        const terms=new Set(words(a.question));
-        const points=passages.map((entry):Point=>{
-          const line=(entry.line??1)-1;
-          const body=parts[line]??"";
-          const start=body.indexOf(entry.quote);
-          const word=terms.size?[...entry.quote.matchAll(/[\p{L}\p{N}]+/gu)].find(m=>words(m[0]).some(w=>terms.has(w))):undefined;
-          const before=parts.slice(0,line).join("\n")+(line?"\n":"")+body.slice(0,start+(word?.index??0));
-          return [id,version,start<0?0:1+codePointLength(before)];
+      if (!plain && passages.length && (v.media_type === "application/pdf" || v.media_type === "application/zip")) {
+        const parts = data.text.split("\n");
+        const terms = new Set(words(a.question));
+        const points = passages.map((entry): Point => {
+          const line = (entry.line ?? 1) - 1;
+          const body = parts[line] ?? "";
+          const start = body.indexOf(entry.quote);
+          const word = terms.size
+            ? [...entry.quote.matchAll(/[\p{L}\p{N}]+/gu)].find((m) => words(m[0]).some((w) => terms.has(w)))
+            : undefined;
+          const before = parts.slice(0, line).join("\n") + (line ? "\n" : "") + body.slice(0, start + (word?.index ?? 0));
+          return [id, version, start < 0 ? 0 : 1 + codePointLength(before)];
         });
-        for(const [n,location] of await lookupLocations(d,p.orgId,points))passages[n]!.location=location;
+        for (const [n, location] of await lookupLocations(d, p.orgId, points)) passages[n]!.location = location;
       }
     } else if (/^(audio|video)\//.test(v.media_type)) {
       const { results: subtitles } = await d.db

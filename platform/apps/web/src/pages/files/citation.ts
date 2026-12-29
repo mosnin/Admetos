@@ -8,9 +8,10 @@ export interface SourcePosition {
   language?: string;
   trackRevision?: number;
   line?: number;
+  bytes?: SourcePassage["bytes"];
 }
 const documentKeys = ["worksheet", "paragraph", "slide", "page"] as const;
-export const sourceKeys = ["line", "time", "language", "track", "area", ...documentKeys, "cell"] as const;
+export const sourceKeys = ["line", "time", "language", "track", "area", ...documentKeys, "cell", "atByte", "byteCount"] as const;
 
 function positive(value: string | null) {
   return value && /^[1-9][0-9]{0,8}$/.test(value) ? Number(value) : undefined;
@@ -36,6 +37,14 @@ export function sourcePosition(params: URLSearchParams, version?: string): Sourc
     return { location };
   }
   if (params.has("cell")) return;
+  if (params.has("atByte") || params.has("byteCount")) {
+    if (sourceKeys.some((k) => k !== "line" && k !== "atByte" && k !== "byteCount" && params.has(k))) return;
+    const offset = params.get("atByte") ?? "",
+      length = positive(params.get("byteCount")),
+      line = positive(params.get("line"));
+    if (!line || !/^(0|[1-9][0-9]{0,9})$/.test(offset) || !length || length > 2048 || Number(offset) + length > 5 * 1024 ** 3) return;
+    return { line, bytes: { offset: Number(offset), length } };
+  }
   if (params.has("line")) {
     const line = positive(params.get("line"));
     return line && !sourceKeys.slice(1).some((k) => params.has(k)) ? { line } : undefined;
@@ -75,6 +84,10 @@ export function positionQuery(at?: SourcePosition) {
     return "&" + p;
   }
   if (at?.line) p.set("line", String(at.line));
+  if (at?.line && at.bytes) {
+    p.set("atByte", String(at.bytes.offset));
+    p.set("byteCount", String(at.bytes.length));
+  }
   if (at?.timeMs !== undefined) p.set("time", String(at.timeMs));
   if (at?.language) p.set("language", at.language);
   if (at?.trackRevision) p.set("track", String(at.trackRevision));

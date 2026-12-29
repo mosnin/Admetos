@@ -23,6 +23,8 @@ export const SourceActions = [
 export type SourceCommand = z.infer<(typeof SourceActions)[number]>;
 export interface SourcePassage {
   quote: string;
+  /** UTF-8 offsets within one immutable revision, used for paged readers. */
+  bytes?: { offset:number; length:number };
   location?: FileTextLocation;
   line?: number;
   trackRevision?: number;
@@ -39,6 +41,7 @@ export interface CitedFile {
   kind: "text" | "extracted" | "captions" | "unreadable";
   visual?: { samples: number; video: boolean; unavailable?: true };
   partial: boolean;
+  coverage?: { read: number; total: number };
   passages: SourcePassage[];
 }
 export interface CatchUpItem {
