@@ -373,6 +373,16 @@ Keep `MCP_GROUP_GRANTS=separate` for initial deployment and during mixed upgrade
 5. Compare same-product pairs, two-product pairs and triples separately by actor. Check issuer work, request and response sizes, policy and product rates, tail latency, timeouts, missing outcomes, mixed deployments and quota contention. Inspect counts only. Never capture headers, tokens, argument values, private commitments or response bodies.
 6. Disable grouping for future requests on any compatibility or accounting discrepancy, or if cost, latency or delivery gets worse. Confirm all gateway instances have drained before rolling back the issuer. Never replay a group, reset an ordinal or clear single-use storage to recover an uncertain result.
 
+## Verify the policy service
+
+Use this check on every protocol, policy-engine, membership, tracing and approval change. The gateway applies an [independent minimum](../specs/mcp-gateway.md#independent-policy-check) automatically in enterprise mode. Keep the policy service mandatory throughout the rollout.
+
+1. Run `pnpm mcp:verify:policy-floor` and `pnpm mcp:verify:approval-coverage`. See the [local reference results](../testing/mcp-evidence.md#independent-policy-check). Confirm the shared policy version, rule vocabulary, time bounds, decision receipts and complete approval evidence with the Govern and Operate owners.
+2. On an authorized staging fixture, check a single allowed read, a mixed group and an approval recheck. Each policy question must have a new random trace even if the host reuses its transport trace. Confirm the matching W3C header and response trace, separate receipts and a matching arguments hash on every obligation. Restrict audit access. No raw policy messages in routine logs.
+3. Check an agent's production change and an attempt to take back another person's work. Expect denial. Check a sensitive change, a non-production irreversible agent request and an agent contacting an external system immediately after consuming untrusted content. Require the applicable independent approvals. Check person substitution, two agents with the same role and a veto by an eligible voter outside a named team.
+4. Independently verify a valid and an expired mandate, actual grantee and resource checks, budget consumption, agent ownership and labels around the configured time window. These facts can be invisible to the gateway. Test policy outages, malformed answers and mixed versions with isolated fixtures. Ensure no action grant, hold execution or product dispatch on disagreement.
+5. Include `"mcp.policy_mismatch": 0` in the [event budget](mcp-health.md#define-targets). Stop expansion on any mismatch. Check version compatibility and the exact stage history with the policy owner. If the policy service cannot satisfy the contract, keep affected actions suspended. Revert to a compatible reviewed release or repair the service. Never use a development fallback to restore access.
+
 ## Independent approval rollout
 
 First complete the [safety](#safety-limit-rollout) and [preview](#preview-requirement-rollout) checks. This feature starts inactive. Read the [decision record](../adr/0185-mcp-approval-minimums.md) and the [protocol and failure states](../specs/mcp-gateway.md#independent-approval-checks).

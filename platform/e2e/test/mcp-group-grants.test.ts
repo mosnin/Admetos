@@ -6,6 +6,7 @@ import {
 } from "@admetos/contracts";
 import { createGatewayClient, createGatewayProofs } from "@admetos/sdk/mcp-client";
 import { decodeMcpGroupGrants as decode } from "@admetos/sdk/mcp-wire";
+import { runWithTrace, startTrace } from "@admetos/sdk/trace";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
 import { world } from "./mcp-products-world.js";
 import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
@@ -74,6 +75,31 @@ it("keeps three approvals, receipts and product tickets, with one private exchan
     expect(groups).toHaveLength(2);
     expect(groups[0]!.nonce).not.toBe(groups[1]!.nonce);
     expect(w.policy.requests).toHaveLength(9);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("refuses a decision carrying its sibling's trace even when the receipts differ", async () => {
+  const w = await world(false, true);
+  try {
+    const api = client(w);
+    const prepared = await api.prepareReads({ ...auth(w.agent), names: drive });
+    const parent = startTrace();
+    const decide = w.policy.decide;
+    let first = "";
+    w.policy.decide = async (...args) => {
+      const d = await decide(...args);
+      first ||= d.traceId;
+      return { ...d, traceId: first };
+    };
+    reset(w);
+    const result = await runWithTrace("mcp", parent, () => api.readGroup({
+      ...auth(w.agent), reads: reads(drive), prepared,
+    }));
+    expect(result).toMatchObject({ status: "refused", reason: "policy" });
+    expect(w.policy.requests).toHaveLength(2);
+    expect(new Set([parent.traceId, ...w.policy.requests.map(r => r.context.traceId)]).size).toBe(3);
+    expect(w.counts).toEqual({ directory: 0, exchanges: 1, product: 1 });
+    expect(w.seen.map(r => r.method)).toEqual(["tools/list"]);
   } finally { w.sqlite.close(); }
 }, 30_000);
 

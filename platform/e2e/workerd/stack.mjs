@@ -65,7 +65,10 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
     const token = req.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
     if (!token) return new Response(null, { status: 401 });
     if (req.method === "POST" && req.url === govern + "/api/v2/enforce") {
-      const body = await decide(token, await req.json());
+      const request = await req.json();
+      const trace = /^00-([0-9a-f]{32})-[0-9a-f]{16}-0[01]$/.exec(req.headers.get("traceparent") ?? "");
+      if (!trace || trace[1] !== request.context.traceId) return reject();
+      const body = await decide(token, request);
       return body ? Response.json(body) : new Response(null, { status: 503 });
     }
     if (req.method === "POST" && req.url === govern + "/api/v2/approvals") {

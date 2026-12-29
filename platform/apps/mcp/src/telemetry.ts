@@ -16,7 +16,7 @@ export const gatewayEvents = [
   "mcp.held_call_ended", "mcp.held_call_late", "mcp.held_call_ran", "mcp.hold_unavailable",
   "mcp.journal_unavailable", "mcp.journaled", "mcp.meters_dropped", "mcp.meters_unavailable",
   "mcp.operation_checked", "mcp.operation_duplicate", "mcp.operation_unacknowledged", "mcp.operation_unavailable",
-  "mcp.policy_decision", "mcp.policy_unavailable", "mcp.rate_limited", "mcp.ratelimit_unavailable",
+  "mcp.policy_decision", "mcp.policy_mismatch", "mcp.policy_unavailable", "mcp.rate_limited", "mcp.ratelimit_unavailable",
   "mcp.registration_incomplete", "mcp.request_failed", "mcp.result_scrubbed", "mcp.taint_unrecorded",
   "mcp.tool_name_unlisted", "mcp.waitpoint_unavailable", "mcp.other",
 ] as const;

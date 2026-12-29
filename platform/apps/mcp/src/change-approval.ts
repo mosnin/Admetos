@@ -1,5 +1,5 @@
 import {
-  McpApprovalWitness, PolicyDecision, approvalCoverage, canonicalJson, latestVotes, mcpDigest, requesterIds,
+  McpApprovalWitness, PolicyDecision, approvalCoverage, canonicalJson, latestVotes, mcpApprovalImplies, mcpDigest, requesterIds,
   type ApprovalObligation, type ApprovalVote, type McpApprovalMinimum, type PolicyPrincipal,
 } from "@admetos/contracts";
 import type { HeldCall } from "./waitpoint.js";
@@ -27,12 +27,17 @@ export function withChangeApproval(remote: PolicyDecision, minimum: McpApprovalM
   if (!checked.success || canonicalJson(checked.data.obligations) !== canonicalJson(remote.obligations) ||
       remote.obligations.some(o => o.argumentsHash !== argumentsHash)) return;
   const extra = rules(minimum, argumentsHash);
-  const before = new Set(remote.obligations.map(o => canonicalJson(o)));
+  // Consider at most four subsets in order of size. Keep every remote
+  // obligation. A higher count alone cannot replace a wider veto.
+  const options = [[], ...extra.map(rule => [rule]), ...(extra.length === 2 ? [extra] : [])];
+  const obligations = options.map(add => [...remote.obligations, ...add])
+    .find(rows => mcpApprovalImplies(rows, extra));
+  if (!obligations) return;
   const combined = PolicyDecision.safeParse({
     ...remote, decision: "require_approval", maxAgeSeconds: 0,
     reasons: [...remote.reasons, { code: "policy.requires_approval", policy: "admetos.mcp.changeApproval",
       message: `Accounts minimum for this action is ${minimum.people} independent person(s), including ${minimum.admins} administrator(s).` }],
-    obligations: [...remote.obligations, ...extra.filter(o => !before.has(canonicalJson(o)))],
+    obligations,
   });
   return combined.success ? combined.data : undefined;
 }

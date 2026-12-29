@@ -33,7 +33,7 @@ import {
   RETURNS_CREDENTIAL_META,
   MCP_APPROVAL_RESPONSE_META, MCP_HELD_MATCH, MCP_APPROVAL_MATCH, McpApprovalFollow, currentMcpApproval,
   mcpApprovalInspectionId, mcpApprovalDeliveryId, mcpApprovalBinding,
-  mcpApprovalFor, mcpApprovedChangePermit, type McpChangeApproval, type McpExchangePermit,
+  mcpApprovalFor, mcpApprovedChangePermit, mcpPolicyDecisionMatches, type McpChangeApproval, type McpExchangePermit,
   nativeMcpName,
   resolveMcpName,
   MCP_CORS_EXPOSED_HEADERS,
@@ -120,7 +120,7 @@ import { DownstreamError, RpcError, openSession, type DownstreamSession } from "
 import { decodePosition, nativePage, type ListPosition } from "./native-page.js";
 import { searchPage, summary, words, type Anchor, type Hit, type IndexedTool } from "./search.js";
 import { DEFAULT_GATEWAY_LIMITS, addressBucket, type GatewayLimitClass, type GatewayLimits } from "./limits.js";
-import { PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
+import { PolicyMismatch, PolicyUnavailable, argumentsHash, decisionCache, toolAction, type PolicyDecisionPoint } from "./policy.js";
 import type { ApprovalAuthority } from "./govern.js";
 import type { HeldCall, Waitpoints } from "./waitpoint.js";
 import { compensatedEvent, type CallEvents } from "./bus.js";
@@ -1529,7 +1529,10 @@ export function createGateway(deps: GatewayDeps) {
     args: Record<string, unknown>,
     extra: { approval?: string; mandate?: string; compensates?: PolicyContext["compensates"] } = {},
   ): Promise<PolicyRequest> {
-    const traceId = currentTrace()?.traceId ?? startTrace().traceId;
+    // A decision echoes a trace, not the entire action. Give each live
+    // enterprise question its own correlation value, even for siblings
+    // in a group and even when the host supplied a traceparent.
+    const traceId = deps.enterprise ? startTrace().traceId : currentTrace()?.traceId ?? startTrace().traceId;
     const principal = policyPrincipal(caller);
     principal.scopes = principal.scopes.filter((s) => app.scopes.includes(s));
     // The label is the gateway's own record (ADR 0040); a store that cannot answer fails the check closed.
@@ -1549,15 +1552,30 @@ export function createGateway(deps: GatewayDeps) {
     };
   }
 
-  /** The decision point's answer, or undefined when none could be had. Never cached: for the re-check before a held call runs. */
-  async function decideNow(request: PolicyRequest): Promise<PolicyDecision | undefined> {
+  /** Both fresh admissions and approval rechecks require a decision
+   * consistent with the facts the gateway can verify independently. */
+  async function livePolicy(request: PolicyRequest) {
+    if (!deps.policy) throw new PolicyUnavailable("no decision point is configured");
+    const signal = AbortSignal.timeout(t.policy);
     try {
-      if (!deps.policy) throw new PolicyUnavailable("no decision point is configured");
-      const signal = AbortSignal.timeout(t.policy);
-      return await Promise.race([
+      const answer = await Promise.race([
         deps.policy.decide(request, signal),
         new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
       ]);
+      if (deps.enterprise && !mcpPolicyDecisionMatches(request, answer)) {
+        throw new PolicyMismatch("inconsistent decision or approval requirements");
+      }
+      return answer;
+    } catch (error) {
+      if (error instanceof PolicyMismatch) log({ event: "mcp.policy_mismatch", failed: "closed" });
+      throw error;
+    }
+  }
+
+  /** The decision point's answer, or undefined when none could be had. Never cached: for the re-check before a held call runs. */
+  async function decideNow(request: PolicyRequest): Promise<PolicyDecision | undefined> {
+    try {
+      return await livePolicy(request);
     } catch (err) {
       setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
       log({ event: "mcp.policy_unavailable", org: request.principal.org.id, app: request.action.app, tool: request.action.tool, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });
@@ -1598,12 +1616,7 @@ export function createGateway(deps: GatewayDeps) {
     const cached = Boolean(decision);
     if (!decision) {
       try {
-        if (!deps.policy) throw new PolicyUnavailable("no decision point is configured");
-        const signal = AbortSignal.timeout(t.policy);
-        decision = await Promise.race([
-          deps.policy.decide(request, signal),
-          new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new PolicyUnavailable("timed out")), { once: true })),
-        ]);
+        decision = await livePolicy(request);
       } catch (err) {
         setSpanAttributes({ "admetos.mcp.policy": "unavailable" });
         log({ event: "mcp.policy_unavailable", ...base, failed: "closed", reason: err instanceof PolicyUnavailable ? err.message : reason(err) });

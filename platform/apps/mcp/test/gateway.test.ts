@@ -33,7 +33,7 @@ import { appAudience } from "@admetos/sdk/auth";
 import { httpAccounts } from "../src/accounts.js";
 import { CORE_TOOLS, POLICY_DENIED, POLICY_UNAVAILABLE, TOOLS_PAGE_SIZE, createGateway, gatewayTokenVerifier, type CatalogApp } from "../src/gateway.js";
 import { httpGraph } from "../src/graph.js";
-import { PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
+import { PolicyMismatch, PolicyUnavailable, argumentsHash, httpPolicy, memoryPolicy } from "../src/policy.js";
 import { accountsServiceToken, memoryApprovals, sharedSecret } from "../src/govern.js";
 import { memoryWaitpoints } from "../src/waitpoint.js";
 import { d1DecisionStore, decisionLog, loggedWaitpoints } from "../src/decisions.js";
@@ -1230,7 +1230,7 @@ describe("the Govern adapter", () => {
     const reply = (r: Response) => httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => r }).decide(request, AbortSignal.timeout(1000));
     await expect(reply(new Response("no", { status: 503 }))).rejects.toBeInstanceOf(PolicyUnavailable);
     await expect(reply(new Response(null, { status: 307, headers: { location: "https://evil.test" } }))).rejects.toBeInstanceOf(PolicyUnavailable);
-    await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(Response.json({ ...answer, decision: "maybe" }))).rejects.toBeInstanceOf(PolicyMismatch);
     const obligation = { type: "approval", count: 1, reason: "policy.requires_approval", distinctRoles: false,
       approvers: ["person"], excludeRequester: true, argumentsHash: request.action.argumentsHash };
     const review = { ...answer, decision: "require_approval", obligations: [obligation] };
@@ -1238,7 +1238,7 @@ describe("the Govern adapter", () => {
     for (const patch of [{ otherControl: true }, { argumentsHash: "sha256:" + "7".repeat(64) }]) {
       await expect(reply(Response.json({ ...review, obligations: [{ ...obligation, ...patch }] }))).rejects.toBeInstanceOf(PolicyUnavailable);
     }
-    await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyUnavailable);
+    await expect(reply(Response.json({ ...answer, traceId: "0af7651916cd43dd8448eb211c80319c" }))).rejects.toBeInstanceOf(PolicyMismatch);
     await expect(httpPolicy({ url: "https://govern.test", credential: sharedSecret("x"), fetch: async () => { throw new TypeError("refused"); } }).decide(request, AbortSignal.timeout(1000))).rejects.toBeInstanceOf(PolicyUnavailable);
   });
 });

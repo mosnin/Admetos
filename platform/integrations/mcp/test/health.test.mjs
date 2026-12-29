@@ -19,6 +19,19 @@ const event = name => ({ service: "mcp", msg: "gateway", ...eventFields({ event:
 const ndjson = rows => Buffer.from(rows.map(v => JSON.stringify(v)).join("\r\n"));
 const budget = rule => ({ schema: "admetos.mcp.budget/v1", rules: [{ operation: "all", minimumRequests: 1, ...rule }] });
 
+test("can stop a canary on a policy mismatch independently of other service failures", async () => {
+  const targets = { ...budget({ maxP95Ms: 20 }), maxEvents: { "mcp.policy_mismatch": 0 } };
+  const rows = [request(10), event("mcp.policy_unavailable")];
+  assert.equal(checkBudget(await collectHealth([ndjson(rows)]), targets).ok, true);
+  const mismatch = { service: "mcp", msg: "gateway", ...eventFields({ event: "mcp.policy_mismatch", failed: "closed",
+    caller: "private", receipt: "private", policy: "private", traceId: "private" }) };
+  assert(!JSON.stringify(mismatch).includes("private"));
+  const report = await collectHealth([ndjson([...rows, mismatch])]);
+  assert(report.clean);
+  assert.equal(report.events["mcp.policy_mismatch"], 1);
+  assert.equal(checkBudget(report, targets).ok, false);
+});
+
 test("the vocabulary accounts for every gateway event emitted by the service", async () => {
   const found = new Set();
   for (const module of ["gateway", "autonomy", "decisions", "index", "journal"]) {

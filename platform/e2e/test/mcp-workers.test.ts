@@ -616,6 +616,9 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const savedInputs = await accounts.prepare("select boundary from mcpBoundary where json_type(boundary,'$.fixedReadInputs')='object'").all();
     expect(savedInputs.results).toHaveLength(1);
     expect(JSON.stringify(savedInputs.results)).not.toContain(file);
+    const policyTraces = stack.policy.requests.map(r => r.context.traceId);
+    expect(policyTraces.length).toBeGreaterThan(1);
+    expect(new Set(policyTraces).size).toBe(policyTraces.length);
     expect(stack.unexpected).toEqual([]);
     const commandCheck = await verifyMcpCommands({ open: () => d1McpCommands(db) });
     expect(commandCheck).toMatchObject({ ok: true, completed: 1, unresolved: 2, observations: 11, contenders: 8 });

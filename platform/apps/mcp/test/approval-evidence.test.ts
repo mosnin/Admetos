@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import {
   approvalCoverage, mcpDigest, requesterIds,
-  type ApprovalObligation, type ApprovalState, type ApprovalVote,
+  type ApprovalObligation, type ApprovalState, type ApprovalVote, type PolicyDecision,
 } from "@admetos/contracts";
 import { approvalEvidence, approvalProgress, coversCurrentApproval } from "../src/approval-evidence.js";
+import { withChangeApproval } from "../src/change-approval.js";
 import type { HeldCall } from "../src/waitpoint.js";
 
 const now = Date.UTC(2026, 11, 29, 12);
@@ -18,6 +19,32 @@ const two: ApprovalObligation = {
 };
 const admin: ApprovalObligation = { ...two, count: 1, role: "admin", team };
 const four: ApprovalObligation = { ...two, count: 4, approvers: ["agent", "person"], distinctRoles: true };
+
+it("keeps every remote requirement and adds only the necessary counts and vetoes inside ten slots", () => {
+  const minimum = { people: 3, admins: 1 };
+  const remote = (obligations: ApprovalObligation[]): PolicyDecision => ({
+    version: 1, traceId, receipt: { id: "pdr_a", at: iso(-60000) }, maxAgeSeconds: 0,
+    decision: "require_approval", obligations, reasons: [{ code: "policy.requires_approval" }],
+  });
+  const needs = (rows: ApprovalObligation[]) => withChangeApproval(remote(rows), minimum, hash);
+  const restricted = Array.from({ length: 10 }, (_, i) => ({ ...admin, team: "tem_" + String(i).repeat(26) }));
+  const nine = restricted.slice(0, 9);
+  // The team rules guarantee an administrator. A new people minimum
+  // grants all people a veto, including admins outside every team.
+  const result = needs(nine);
+  expect(result?.obligations).toEqual([...nine, { ...two, count: 3 }]);
+  expect(result?.receipt).toEqual(remote(nine).receipt);
+  expect(nine).toHaveLength(9);
+  expect(needs(restricted)).toBeUndefined();
+  const full = [...nine, { ...two, count: 5 }];
+  expect(needs(full)?.obligations).toEqual(full);
+  // A team-only rule cannot supply a veto to people outside the team.
+  expect(needs([{ ...admin, count: 5 }])?.obligations).toEqual([{ ...admin, count: 5 }, { ...two, count: 3 }]);
+  expect(needs([four])?.obligations).toEqual([four, { ...two, count: 3 }, { ...two, count: 1, role: "admin" }]);
+  expect(needs(Array(9).fill(four))).toBeUndefined();
+  expect(needs([{ ...two, argumentsHash: other }])).toBeUndefined();
+});
+
 const held: HeldCall = {
   handle: "apr_" + "s".repeat(26), orgId: "acme",
   principal: { sub: "usr_a", id: "usr_a", kind: "person" },

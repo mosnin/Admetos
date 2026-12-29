@@ -1700,3 +1700,27 @@ The timer surrounds the SDK `readGroup` call. Values are milliseconds, separate 
 Grouping was faster in 694 of 972 pairs, 355 of 486 when first and 339 of 486 when second. The three processes contributed 224, 245 and 225 faster pairs. All 27 process and workload combinations had positive paired medians. Only 122 of 162 individual blocks did. Aggregate median latency improved on all nine workloads, p95 and p99 on eight each and maximum on six. The fixed triple p95 and capped pair p99 are examples of regressions. Do not infer regional tails or service objectives from these local results.
 
 A separate `/pro` analysis reconstructed order and positions from array indices. It reproduced all 1,944 timings in the paired summaries, then split the 54 cells by actor, workload, process and first path. Each cell has 18 observations. Combined issuance won 49 cells at the median, 35 at p90 and 39 at maximum. With 18 observations nearest-rank p95 equals maximum. The greatest extra time over each cell's fastest option was 1.080, 21.158 and 163.509 ms for combined issuance, compared with 19.699, 66.216 and 228.203 ms for separate issuance. Neither path minimizes every cell at any of those three levels. All 162 single-cell omissions kept the review on hold. Keep the mode opt-in and test on the intended topology.
+
+## Independent policy check
+
+Run both suites from `platform`.
+
+```sh
+pnpm mcp:verify:policy-floor
+pnpm mcp:verify:approval-coverage
+```
+
+The [policy matrix](../../packages/contracts/test/mcp-policy-floor.test.ts) generates 112,000 requests from five callers including delegated and direct agents, five effect and reversibility cases, four environments, eight sensitive-area subsets, five undo cases, two mandate claims, seven label ages and initial or approval mode. It invokes the reference rules in 907,200 possible situations, including both sides of the 60-second and 24-hour boundaries. With 91,600 requests all modeled situations agreed. In every row the gateway's common rule was attained by a possible situation, and every reference answer passed the consistency check.
+
+There were 36,736 mandatory denials, 54,228 mandatory approval decisions and 21,036 rows in which an allow was possible. The last number is an upper bound on availability for this grid. A real service can deny any row. The digest of the ordered rule masks was `sha256:a7b2653d48e24dc5f9e29f22b3d1d236cf3710f7dc19903ff14c5f90e60f0632` on Node 22, Node 24 and an independent Python evaluator. The `/pro` decision test found that each of delegation, external contact, production, auth area, mandate claim and recent untrusted input can change the result on the 64-case subspace. Delaying any one of those observations lost a necessary distinction.
+
+The [approval test](../../packages/contracts/test/mcp-approval-coverage.test.ts) asks the real ballot counter how many people or roles qualified in each category, then computes the least support over all ballots satisfying each possible conjunction. It tests vetoes independently. A separate calculation in `/pro` compares sets of eligible vote counts and eligible dissenters. The [reasoning](../adr/0188-mcp-policy-floor.md#why-the-approval-comparison-works) gives the assumptions behind the runtime formula.
+
+| Teams | Largest count per requirement | Ballot profiles | Rule sets | Comparisons | Implied | Enough positive votes but missing a veto |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 5 | 20,736 | 46,656 | 1,399,680 | 1,050,089 | 12,037 |
+| 2 | 2 | 26,244 | 6,561 | 104,976 | 77,758 | 3,518 |
+
+For each grid include every person count from zero to the largest count **per role and membership category**, and every agent count with every possible number of distinct agent roles. Collapsing all people to one capped count would miss cases with administrators outside a team. A rule set specifies the largest required head count, distinct credit, people, admins, team members and team admins, including zero for an absent rule. Compare against every possible single requirement. The Node and Python tables agree byte for byte on their SHA-256 digests, `78c6cd96f60deee47e1637929325573a9f898b2d40420812b0a894c970194190` and `43e447d25a40ee1d757100a183d1519b5067cb394ffa8c5080949f08d08c4733` in table order. The independent populations contained 371 and 90 distinct support vectors respectively.
+
+The integration fixtures check stale and cross-call traces, a missing policy requirement, a team-only veto, an unusable receipt, recovery from a temporarily inconsistent approval recheck, sufficient existing obligations at the ten-row limit and failure when the full rule cannot fit. The workerd fixture checks trace uniqueness and the corresponding HTTP headers. The sample health budget stops on a mismatch even when ordinary latency passes. These checks use simulated policy and vote services. Run the [staging verification](../runbooks/mcp.md#verify-the-policy-service) before admitting real traffic.

@@ -44,13 +44,15 @@ The following **illustration** checks a synthetic workload. Replace every value 
     { "operation": "admetos_search", "minimumRequests": 400, "maxP95Ms": 500, "maxPartialPagePpm": 0 },
     { "operation": "admetos_call", "minimumRequests": 400, "maxP99Ms": 1500, "maxToolErrorPpm": 5000, "maxRpcErrorPpm": 0 }
   ],
-  "maxEvents": { "mcp.call_indeterminate": 0, "mcp.operation_unacknowledged": 0, "mcp.decisions_dropped": 0 }
+  "maxEvents": { "mcp.call_indeterminate": 0, "mcp.operation_unacknowledged": 0, "mcp.decisions_dropped": 0, "mcp.policy_mismatch": 0 }
 }
 ```
 
 Each rule requires a unique operation, positive integer `minimumRequests` and at least one upper bound. Use `all`, `unclassified` or a [reviewed operation](../../apps/mcp/src/telemetry.ts). Unknown keys fail. All ceilings are inclusive integers. Times range from 0 to 120,000 ms. Event counts and rates range from 0 to 1,000,000. Available ceilings are shown in the example. `maxEvents` applies to the entire window. A missing event counts as zero, so a separate source-coverage check matters. Avoid training targets on the same data used to validate them.
 
 ## Interpret the numbers
+
+Check `mcp.policy_mismatch` even if availability and latency pass. It signals that Govern returned a decision the gateway could not reconcile. It also contributes to `mcp.policy_unavailable`. A timeout can contribute only to the latter. Treat a mismatch as a reason to stop expansion and [verify the policy service](mcp.md#verify-the-policy-service). The event contains no decision details.
 
 | Measure | Interpretation |
 | --- | --- |

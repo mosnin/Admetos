@@ -6,6 +6,7 @@ import {
   mcpDefinitionDigest, mcpDigest, nativeMcpName, type McpExchangePermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
+import { runWithTrace, startTrace } from "@admetos/sdk/trace";
 import { CORE_TOOLS, createGateway, type Caller, type CatalogApp } from "../src/gateway.js";
 import { DEFAULT_GATEWAY_LIMITS } from "../src/limits.js";
 import { memoryGatewayLimiter } from "../src/rate-counter.js";
@@ -110,6 +111,55 @@ async function fixture(options: {
   const prepare = async () => ({ ...base, ...payload, ifChangeMatches: (await preview()).ifChangeMatches });
   return { gateway, rpc, prepare, preview, operations, waitpoints, approvals, tool, declared, app, live, calls, logs, requests, policy, permits };
 }
+
+it("refuses a policy response below the local floor before any exchange or hold", async () => {
+  for (const variant of ["allow", "veto", "wrongTrace", "invalidReceipt", "production"] as const) {
+    const w = await fixture();
+    w.declared.areas = ["billing"];
+    if (variant === "production") {
+      w.declared.environment = "production";
+      w.live.caller.delegation = [{ kind: "agent", id: "agt_other" }];
+    }
+    const decide = w.policy.decide;
+    w.policy.decide = async (...args) => {
+      const d = await decide(...args);
+      if (variant === "wrongTrace") return { ...d, traceId: "1".repeat(32) };
+      if (variant === "invalidReceipt") return { ...d, receipt: { ...d.receipt, id: "invalid id" } };
+      if (variant === "veto") return { ...d, obligations: [{ ...d.obligations[0]!, team: "tem_" + "a".repeat(26), count: 2 }] };
+      return { ...d, decision: "allow", obligations: [] };
+    };
+    expect(await w.rpc(await w.prepare()), variant).toMatchObject({
+      isError: true, structuredContent: { error: { code: -32031 } },
+    });
+    expect(w.logs).toContainEqual({ schema: "admetos.mcp.telemetry/v1", event: "mcp.policy_mismatch", failed: "closed" });
+    expect(w.policy.requests).toHaveLength(1);
+    expect(w.calls.length + w.approvals.opened.length).toBe(0);
+    expect(w.permits.every(p => p.purpose === "list")).toBe(true);
+  }
+});
+
+it("uses a fresh enterprise trace and repeats the policy floor check before claiming a hold", async () => {
+  const w = await fixture();
+  w.declared.areas = ["billing"];
+  const trace = startTrace();
+  await runWithTrace("mcp", trace, async () => {
+    const opened = await w.rpc(await w.prepare());
+    const id = PendingApproval.parse(opened.structuredContent).approval!.id;
+    expect(w.approvals.vote(id, { principal: { kind: "person", id: "usr_otheradmin", role: "admin" },
+      decision: "approve", at: new Date(w.live.now).toISOString() })).toBe("approved");
+    const follow = () => w.rpc({ id, mode: "execute" }, "admetos_approval");
+    const decide = w.policy.decide;
+    w.policy.decide = async (...args) => ({ ...await decide(...args), decision: "allow", obligations: [] });
+    await follow();
+    expect(w.calls).toHaveLength(0);
+    expect(w.permits.every(p => p.purpose === "list")).toBe(true);
+    w.policy.decide = decide;
+    await follow();
+    expect(w.calls).toHaveLength(1);
+    expect(w.policy.requests).toHaveLength(3);
+    expect(new Set([trace.traceId, ...w.policy.requests.map(r => r.context.traceId)]).size).toBe(4);
+  });
+});
 
 it("inspects one complete action without policy, logging its inputs or reserving the command, then binds the private delivery", async () => {
   expect(CORE_TOOLS.find(t => t.name === "admetos_change")?.annotations).toMatchObject({

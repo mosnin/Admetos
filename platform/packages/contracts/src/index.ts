@@ -30,6 +30,8 @@ export * from "./mcp-reconciliation.js";
 export * from "./objects.js";
 export * from "./billing.js";
 export * from "./policy.js";
+export * from "./mcp-approval-coverage.js";
+export * from "./mcp-policy-floor.js";
 export * from "./approvals.js";
 export * from "./agents.js";
 export * from "./claims.js";
