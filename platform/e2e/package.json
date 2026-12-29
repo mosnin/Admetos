@@ -8,6 +8,7 @@
     "test": "vitest run",
     "files": "node files/run.mjs",
     "mcp:check": "MCP_CHECK_VERBOSE=1 vitest run test/mcp-oauth.test.ts test/mcp-clients.test.ts",
+    "files:proof": "node files/prove-account.mjs",
     "files:session": "node files/signed-session.mjs"
   },
   "dependencies": {

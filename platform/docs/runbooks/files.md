@@ -118,7 +118,7 @@ Re-register existing [linked products](../specs/files-products.md#connect-an-ins
 Start with [deployment checks, daily settlement and recovery](files-recovery.md). Run the checks against the same environment as the approved release.
 
 1. Check `/healthz` on the selected storage host, then sign in to Web and open `/files`. Confirm the workspace name, quota and bytes correspond to the intended account. A healthy HTTP endpoint alone does not validate storage.
-2. In a disposable private folder upload a unique text sample and a file over 8 MiB. Reopen from a new session, download and compare both originals. Verify a middle video seek returns 206. Check reserved bytes return to baseline after completion.
+2. The optional [two-session storage check](../testing/files-proof.md) automates the byte and accounting checks for a dedicated production test team. For a manual check, in a disposable private folder upload a unique text sample and a file over 8 MiB. Reopen from a new session, download and compare both originals. Verify a middle video seek returns 206. Check reserved bytes return to baseline after completion.
 3. Use a second test member to verify the private folder is unavailable, grant read access and revoke it. Confirm a new read fails. Check the app picker with an installed test client and then after removing the grant.
 4. Trash and restore the samples. Delete only the approved test samples permanently. Check the quota, audit events, scheduled cleanup and billing outbox. Allow for deduplicated objects, retained versions, daily peak charging and queued deletions.
 

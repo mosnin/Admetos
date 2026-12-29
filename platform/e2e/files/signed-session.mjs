@@ -5,6 +5,8 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { fileRoomId, fileAnchor } from "../../packages/collab/src/files.ts";
 import { localBrowser, signIn } from "./session-browser.mjs";
+import { proofChecks } from "./proof-checks.mjs";
+import { proveStorage } from "./storage-proof.mjs";
 import { start, WEB } from "./session-runtime.mjs";
 const btn = (page, name) => page.getByRole("button", { name, exact: true });
 const capture = async (page, name) => {
@@ -274,6 +276,17 @@ async function verify(state, local) {
   assert.equal((await api(owner, "drive/files/" + personalFile.id + "/content", { raw: true })).status, 404);
   console.log("Personal and team versions stayed separate across account switches and reload.");
   await productCheck(state, owner, file, content);
+  const scope = { person: actor.id, workspace: studio.id };
+  await assert.rejects(proveStorage(owner, owner, scope), /two fresh/);
+  await assert.rejects(proveStorage(owner, member, scope), /signed-in test user/);
+  await assert.rejects(proveStorage(owner, second, { ...scope, workspace: archive.id }), /signed-in test user/);
+  const proof = await proveStorage(owner, second, scope);
+  assert.equal(proof.receipts.length, 2);
+  for (const receipt of proof.receipts) {
+    assert.equal((await api(member, "drive/files/" + receipt.id + "/content", { raw: true })).status, 404);
+  }
+  await proofChecks(state, proof);
+  console.log("New private samples, session guards, multipart retry, daily peak, R2 and both downloads passed.");
   await data(owner, "drive/items/" + file.id + "/shares", { body: { to: { kind: "person", id: person.id }, role: "viewer" } });
   assert.equal(await data(member, bytes, { raw: true }), content);
   await state.db.prepare('DELETE FROM "member" WHERE "organizationId"=? AND "userId"=?').bind(studio.id, person.id).run();

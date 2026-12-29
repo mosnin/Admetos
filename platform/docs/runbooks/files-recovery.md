@@ -21,6 +21,8 @@ Add `--reconcile` to check the Files database. This runs read-only SQL through t
 
 The output lists aggregate counts. One unique stored object should have one accounting owner, consistent bytes and one digest. Used bytes must match distinct objects and library totals. Open and completing transfers count as reservations alongside drafts. Library reservations cover uploads. The checker also flags missing current versions, quota conflicts, understated peaks, receipts attached to the wrong outcome, expired work older than 30 minutes, delayed events and older unsettled charges. The cleanup queue may be nonempty during normal activity. Repeat the check after a sweep and investigate any backlog that grows. It cannot inspect the actual R2 body, a missing unreferenced object, an external ledger or a backup.
 
+The optional [signed-in storage check](../testing/files-proof.md) creates two disposable files and compares their downloads with the precise D1 and R2 records. It runs separately from the read-only inventory command.
+
 ## Follow a charge
 
 For the test workspace, record the baseline quota and balance, the UTC date, current bytes, reservations and today's peak. Use an approved test ledger. Exercise the included limit and one billable peak under the workspace cap. A day uses the peak of unique stored bytes over the included amount. Versions and trash still count. Reservations reduce capacity without creating a charge. The amount rounds down to a millionth of a dollar each day.
