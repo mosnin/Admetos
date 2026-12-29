@@ -173,7 +173,9 @@ export class OfflineFiles {
     new Uint8Array(s.original.bytes).fill(0);
     if (s.draft) new Uint8Array(s.draft.bytes).fill(0);
     this.data.delete(id);
-    if (!this.data.size) {
+    // Another file may already have prepared its readers and encrypted
+    // its bytes. Its transfer owns cleanup until it commits or fails.
+    if (!this.data.size && (!this.state.pending || this.state.pending === id)) {
       this.key = undefined;
       this.cleanupReaders();
     }
@@ -210,7 +212,7 @@ export class OfflineFiles {
     await this.identity();
     return (await this.authorize(id)).detail.item;
   }
-  async keep(item: DriveItem, prepare: (writable: boolean) => Promise<void>, cancel?: AbortSignal) {
+  async keep(item: DriveItem, prepare: (writable: boolean, signal: AbortSignal) => Promise<void>, cancel?: AbortSignal) {
     cancel?.throwIfAborted();
     this.expire();
     const id = item.id,
@@ -246,7 +248,7 @@ export class OfflineFiles {
       const { detail, end, writable } = await this.authorize(id);
       ensureCurrent();
       if (!matches(detail.item)) throw new Error("This file changed. Open the current version first.");
-      await prepare(writable);
+      await prepare(writable, signal);
       ensureCurrent();
       const bytes = await this.client.driveRead(id, { version: item.versionId, offline: true, limit: offlineLimits.single, signal });
       try {

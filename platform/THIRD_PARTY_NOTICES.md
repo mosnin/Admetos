@@ -89,3 +89,18 @@ written new).
 ## Optional Files object recognition
 
 The optional private vision container downloads an unmodified [OpenCV Zoo YOLOX-S model](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_yolox) at build time. The Dockerfile pins its source and SHA-256. The model is distributed under the [Apache License 2.0](apps/drive/vision/MODEL_LICENSE). The image includes the license. No weights or external test images are included in this source tree.
+
+## Files archive reader
+
+The Files preview worker contains a WebAssembly build of selected libarchive,
+liblzma, bzip2 and zlib decoders, linked with the WASI runtime. The
+[build instructions](apps/web/tools/file-archives/README.md) list the source
+versions and verification steps. The app distributes the
+[licences and required notices](apps/web/public/files-archive-notices.txt).
+
+## Files saved email reader
+
+The email reader uses [postal-mime](https://github.com/postalsys/postal-mime)
+4.3.1 under the [MIT licence](apps/web/public/files-mail-license.txt).
+A [local patch](patches/postal-mime@4.3.1.patch) combines the decoded MIME
+parts directly from byte arrays so reading a message works in offline WebKit.

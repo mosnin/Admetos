@@ -155,6 +155,14 @@ The browser reads the archive on your device. The same selection and private ext
 
 Select a smaller group if the archive contains links or special files. Files will not create links, devices or special files when extracting. For sparse files, non-UTF-8 names, multi-part gzip, unsupported metadata or an archive above the limits, use a compatible local application.
 
+### Inspect 7Z, RAR, XZ and bzip2
+
+Open the archive, browse folders or search within the file. Select regular entries and choose **Extract selected** to review a private copy. Files checks the source revision and your access again before preparing the copy. The upload tray shows progress after confirmation.
+
+Single-stream `.xz` and `.bz2` files use the outer name without the compression suffix. Use `.tar.xz`, `.txz`, `.tar.bz2`, `.tbz` or `.tbz2` for a compressed TAR. Archive search and private storage work for these formats even when previewing the contents is unavailable.
+
+Files reads these formats in a dedicated browser worker. The preview supports up to 24 MiB compressed and 64 MiB expanded with up to 10,000 entries. The 96 MiB limit across nested previews and 24 MiB limit for an individual extracted file still apply. Large dictionaries, unsupported compression, split volumes and password protection can require a compatible desktop app. Download the original if allowed.
+
 ### Play photos
 
 If this browser can’t decode a HEIC, AVIF or TIFF image, a configured renderer can prepare a converted preview in the signed-in viewer, side panel and slideshow. It shows only the first image or TIFF page and may have less detail or different colors. The preview is limited to 4,096 pixels per side. Some HEIF layouts are unsupported. Download the original for all pages and full quality.

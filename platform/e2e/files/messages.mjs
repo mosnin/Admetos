@@ -141,7 +141,7 @@ try {
   assert.match(await body.innerText(), /ferry/);
   assert.equal(await btn("3 attachments", view).count(), 0);
   await view.getByText(/Open the message as its own file/).waitFor();
-  if (engine === "chromium") {
+  {
     await page.goto(origin + "/files?folder=" + root.id);
     await click("Actions for " + file.name);
     await page.getByRole("menuitem", { name: "Make available offline", exact: true }).click();
@@ -155,6 +155,11 @@ try {
     assert.match(await body.innerText(), /morning ferry/);
     await browse();
     assert.equal(await btn("Save to Files", view).count(), 0);
+    await view.locator('[data-archive-path="' + attachment + '"]').click();
+    await view.locator(".files-text").filter({ hasText: "Ferry at 10" }).waitFor();
+    await click("‹ Back to Attachments", view);
+    await view.locator('[data-archive-path="Gear.csv"]').click();
+    await view.locator(".files-sheet").getByText("Camera", { exact: true }).first().waitFor();
     await click("Close offline preview");
     await context.setOffline(false);
   }
@@ -205,7 +210,7 @@ try {
   console.log(
     engine,
     "saved email with inert text, private attachment bytes, archive entry, find, small screens, changed source, restricted copying and revocation passed" +
-      (engine === "chromium" ? " including offline and four accessibility checks" : ""),
+      (engine === "chromium" ? " including offline and four accessibility checks" : " including offline"),
   );
 } catch (error) {
   await snap("error");

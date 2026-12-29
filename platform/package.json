@@ -22,6 +22,9 @@
       "better-sqlite3",
       "esbuild",
       "workerd"
-    ]
+    ],
+    "patchedDependencies": {
+      "postal-mime@4.3.1": "patches/postal-mime@4.3.1.patch"
+    }
   }
 }

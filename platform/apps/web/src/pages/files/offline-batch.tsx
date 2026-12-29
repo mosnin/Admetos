@@ -12,7 +12,7 @@ import {
   type OfflinePlan,
   type OfflineProgress,
 } from "../../lib/offline-plan";
-import { designType, displayBytes, format, limits } from "./formats";
+import { displayBytes, offlineDownloadOnly } from "./formats";
 import { prepareOffline } from "./offline-edit";
 import { SymbolIcon } from "./symbol";
 
@@ -38,10 +38,6 @@ function failure(error: unknown) {
     )
     ? error.message
     : "Couldn’t prepare this file";
-}
-function hint(item: DriveItem) {
-  const reader = format(item).reader;
-  return item.mediaType === designType || reader === "download" || (item.sizeBytes ?? 0) > (limits[reader] ?? Infinity) ? "Download only" : null;
 }
 
 export function OfflineBatch({ manager, status, selection, workspace, close, view }: Props) {
@@ -124,7 +120,7 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
         if (signal.aborted || !live.current || !manager.snapshot().online || manager.snapshot().locked) break;
         setRun({ ids, active: item.id, errors: new Map(errors) });
         try {
-          await manager.keep(item, (writable) => prepareOffline(manager, item, writable), signal);
+          await manager.keep(item, (writable, task) => prepareOffline(manager, item, writable, task), signal);
         } catch (e) {
           if (signal.aborted || !live.current) break;
           errors.set(item.id, failure(e));
@@ -329,7 +325,7 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
                               </>
                             )}
                             {item.sizeBytes != null && displayBytes(item.sizeBytes)}
-                            {reason ? " · " + reason : hint(item) ? " · Download only" : ""}
+                            {reason ? " · " + reason : offlineDownloadOnly(item) ? " · Download only" : ""}
                           </small>
                         </span>
                       </label>

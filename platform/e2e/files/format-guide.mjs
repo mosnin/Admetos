@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { mkdtemp, open, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { as, origin, upload } from "./local-client.mjs";
 
@@ -29,7 +32,15 @@ const html = `<!doctype html><html><head><style>h1{color:#1f5582} .lead{color:#1
 <script>document.title='Unwanted title'</script><form><input name="absent"/></form></body></html>`;
 await upload("Garden.html", Buffer.from(html), { ...file, mediaType: "text/html" });
 await upload("Palette.ase", Buffer.from([0, 1, 2, 255, 16, 112, 115, 100]), file);
+const fixture = await mkdtemp(join(tmpdir(), "files-large-"));
 try {
+  const archive = join(fixture, "Photos.7z");
+  const handle = await open(archive, "wx", 0o600);
+  try {
+    await handle.truncate(24 * 1024 ** 2 + 1);
+  } finally {
+    await handle.close();
+  }
   await page.goto(origin + "/files?folder=" + folder.id);
   await b("Garden.html").click();
   await page.locator(".files-stage .files-source").waitFor();
@@ -56,11 +67,9 @@ try {
   await b("Close preview").click();
   const before = await owner.get("/usage");
   await page.setViewportSize({ width: 390, height: 830 });
-  await page
-    .getByLabel("Upload files", { exact: true })
-    .setInputFiles({ name: "Photos.7z", buffer: Buffer.alloc(9 * 1024 ** 2), mimeType: "application/x-7z-compressed" });
+  await page.getByLabel("Upload files", { exact: true }).setInputFiles(archive);
   const prompt = page.getByRole("dialog", { name: "Before you upload" });
-  await prompt.getByText(/Download to open/).waitFor();
+  await prompt.getByText(/Download to open.*24 MiB/).waitFor();
   await snap("format-warning");
   await prompt.getByRole("button", { name: "Cancel" }).click();
   const after = await owner.get("/usage");
@@ -74,5 +83,6 @@ try {
   await snap("format-error");
   throw err;
 } finally {
+  await rm(fixture, { recursive: true, force: true });
   await browser.close();
 }

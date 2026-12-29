@@ -2,9 +2,15 @@ import type { OfflineFiles } from "../../lib/offline-files";
 
 // Each parser runs in a dedicated, network-disabled Worker. Offline mode
 // warms its Worker during the authorized read and closes it on tab cleanup.
-export function localReader<T extends object>(script: string, name: string, unavailable: string) {
+export function localReader<T extends object, Input extends object = ArrayBuffer>(
+  script: string,
+  name: string,
+  unavailable: string,
+  problem?: (reason: string) => Error,
+  timeout = 15000,
+) {
   const endpoint = import.meta.env.DEV ? script : "/api/drive/calculation/" + script.split("/").at(-1);
-  type Reply = { id: number; ready?: boolean; value?: T };
+  type Reply = { id: number; ready?: boolean; value?: T; error?: string };
   type Pending = { finish: (reply?: Reply) => void };
   class Reader {
     private worker: Worker;
@@ -22,19 +28,19 @@ export function localReader<T extends object>(script: string, name: string, unav
       this.worker.terminate();
       for (const request of this.active.values()) request.finish();
     }
-    read(bytes?: ArrayBuffer, signal?: AbortSignal) {
+    read(bytes?: Input, signal?: AbortSignal) {
       return new Promise<T | undefined>((resolve, reject) => {
         signal?.throwIfAborted();
         if (this.closed) throw new Error(unavailable);
         const id = ++this.seq;
         const cancel = () => finish();
-        const timer = setTimeout(() => this.close(), 15000);
+        const timer = setTimeout(() => this.close(), bytes ? timeout : 15000);
         const finish = (reply?: Reply) => {
           this.active.delete(id);
           clearTimeout(timer);
           signal?.removeEventListener("abort", cancel);
           if (reply?.value || (!bytes && reply?.ready)) resolve(reply.value);
-          else reject(new Error(unavailable));
+          else reject(problem ? problem(reply?.error ?? unavailable) : new Error(unavailable));
         };
         this.active.set(id, { finish });
         signal?.addEventListener("abort", cancel, { once: true });
@@ -61,7 +67,7 @@ export function localReader<T extends object>(script: string, name: string, unav
     }
     await reader.read();
   }
-  async function read(bytes: ArrayBuffer, signal: AbortSignal, offline?: OfflineFiles) {
+  async function read(bytes: Input, signal: AbortSignal, offline?: OfflineFiles) {
     signal.throwIfAborted();
     const reader = offline ? prepared.get(offline) : new Reader();
     if (!reader) throw new Error(unavailable);

@@ -426,7 +426,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
           } else {
             const data = local?.data ?? await client.driveRead(item.id, {folderToken,version,limit:archiveCap ?? (version ? 8 * MiB : 64 * MiB),signal});
             signal.throwIfAborted();
-            archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal);
+            archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal, 0, local?.manager);
           }
         } catch (error) {
           return { kind: "error", message: accessLost(error) ? lost : zip.archiveNotice(error) ?? unable };
@@ -526,6 +526,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
     const browser = (
       <ArchiveView
         archive={opened.archive}
+        offline={local?.manager}
         origin={local ? undefined : {item,folderToken}}
         expired={() => setOpened({
           kind: "error",
@@ -587,7 +588,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
           />
         </>
       ) : (
-        <TextView link={matchLink} allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+        <TextView offline={local?.manager} link={matchLink} allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
       )}
     </div>
   );
@@ -789,7 +790,7 @@ function ArchiveContent({
   if (opened.kind === "table") return <SheetGrid allowCopy={allowCopy} sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
   if (opened.kind === "code" || opened.kind === "text" || opened.kind === "markdown")
     return (
-      <TextView allowCopy={allowCopy} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+      <TextView offline={offline} allowCopy={allowCopy} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
     );
   return (
     <p className="files-message" role="status">

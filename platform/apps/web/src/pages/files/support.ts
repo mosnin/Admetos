@@ -1,4 +1,4 @@
-import { streamLimit, streamType } from "./archive-path";
+import { packedType, streamLimit, streamType } from "./archive-path";
 import type { DriveItem, DriveUsageView } from "../../client/types";
 import { designType, displayBytes, extension, format, limits, MiB, pdfViewLimit } from "./formats";
 
@@ -157,6 +157,14 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "Inspect and extract selected regular files and folders to a private location",
       "Original · Eligible entries up to 24 MiB",
     ),
+    packed: legend(
+      "7Z, RAR and compressed archives",
+      "7Z, RAR, XZ, BZ2, TAR.XZ, TAR.BZ2, TXZ, TBZ, TBZ2",
+      "24 MiB compressed and 64 MiB expanded. Up to 10,000 entries and two nested levels. Encrypted and split archives need another app.",
+      names,
+      "Inspect and extract selected regular files and folders to a private location",
+      "Original · Eligible entries up to 24 MiB",
+    ),
     zip: legend(
       "ZIP archives",
       "ZIP",
@@ -167,7 +175,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     other: legend(
       "Other files",
-      "7Z, RAR, DMG, BIN and other formats",
+      "DMG, BIN and other formats",
       "Download to open",
       names,
       "In a compatible app",
@@ -180,6 +188,7 @@ export function family(file: Input): FamilyKey {
   const { kind, reader } = format(file);
   const ext = extension(file.name);
   if (file.mediaType === designType || ext === "psd") return "design";
+  if (reader === "zip" && packedType(file.name)) return "packed";
   if (reader === "zip" && streamType(file.name)) return "tar";
   if (reader === "office") return kind === "sheet" ? "sheet" : kind === "slides" ? "slides" : "doc";
   if (reader === "download") return /^(doc|xls|ppt|rtf)$/.test(ext) ? "legacy" : "other";
@@ -191,7 +200,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   const probe = { name: file.name, mediaType: file.type, kind: "other" as const };
   const { reader } = format(probe);
   const type = family(probe);
-  const cap = type === "legacy" && usage.renderer ? 24 * MiB : type === "tar" ? streamLimit(file.name) : limits[reader];
+  const cap = type === "legacy" && usage.renderer ? 24 * MiB : type === "tar" || type === "packed" ? streamLimit(file.name) : limits[reader];
   if (usage.maxFileBytes !== undefined && file.size > usage.maxFileBytes)
     return "Exceeds the " + displayBytes(usage.maxFileBytes) + " file limit.";
   if (type === "design") {
@@ -205,6 +214,7 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
     : "Download to open. The PDF preview limit is " + displayBytes(pdfViewLimit) + ".";
   if (cap && file.size > cap && ["text","code","markdown","table"].includes(reader)) return "Opens in read-only text sections above " + displayBytes(cap) + ".";
   if (cap && file.size > cap) return "Download to open. The preview limit is " + displayBytes(cap) + ".";
+  if (type === "packed") return "Preview up to 64 MiB expanded. Use a compatible app for protected or split archives.";
   if (reader === "epub") return "Read chapter text without images or external links. Protected books require an authorized reader.";
   if (reader === "iwork") return "Opens the saved PDF or image preview if included. Use the original for the full document.";
   if (reader === "download" && !cap) return "Download to open in a compatible app.";

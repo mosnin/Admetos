@@ -177,6 +177,29 @@ describe("session offline files", () => {
     await manager.keep(item, nothing);
     expect(text(await manager.open(item.id))).toBe(original);
   });
+  it("aborts late reader preparation on sign-out and keeps readers needed by another save", async () => {
+    const { manager, detail, client } = make();
+    await expect(
+      manager.keep(item, async (_, signal) => {
+        manager.clear();
+        expect(signal.aborted).toBe(true);
+      }),
+    ).rejects.toThrow();
+    expect(client.driveRead).not.toHaveBeenCalled();
+    await manager.keep(item, nothing);
+    const next = { ...item, id: "fil_second" };
+    detail.item = next;
+    const release = vi.fn();
+    await manager.keep(next, async (_, signal) => {
+      manager.onClear(release);
+      manager.remove(item.id);
+      expect(signal.aborted).toBe(false);
+      expect(release).not.toHaveBeenCalled();
+    });
+    expect(text(await manager.open(next.id))).toBe(original);
+    manager.remove(next.id);
+    expect(release).toHaveBeenCalledOnce();
+  });
   it("rejects a file moved after folder review, even when direct access remains", async () => {
     const { manager, client, detail } = make();
     detail.item.folder = "before";

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { parseMessage, messageText } from "../src/pages/files/message-data";
 import { attachmentArchive } from "../src/pages/files/message-reader";
 import { archiveDirectory, top } from "../src/pages/files/archive-directory";
@@ -29,6 +29,25 @@ const part = (name: string, text: string) =>
   ].join("\r\n");
 
 describe("Saved messages in Files", () => {
+  it("assembles plain and padded binary MIME parts without a Blob read in offline WebKit", async () => {
+    const original = "A\u0000\u00ff".repeat(81000) + "!";
+    const packet = multipart([
+      "Content-Type: text/plain; charset=utf-8\r\n\r\nMeet at nine.\r\nBring a map.",
+      part("Flight.bin", original),
+      part("Empty.bin", ""),
+    ]);
+    const fail = vi.spyOn(Blob.prototype, "arrayBuffer").mockRejectedValue(new DOMException("Disconnected", "NotReadableError"));
+    try {
+      const view = await parseMessage(packet);
+      expect(view.body).toBe("Meet at nine.\nBring a map.");
+      expect(view.attachments).toHaveLength(2);
+      expect(Buffer.from(view.attachments[0]!.bytes).equals(Buffer.from(original, "latin1"))).toBe(true);
+      expect(view.attachments[1]!.bytes.byteLength).toBe(0);
+      expect(fail).not.toHaveBeenCalled();
+    } finally {
+      fail.mockRestore();
+    }
+  });
   it("decodes charsets and headers with a literal plain-text body", async () => {
     const m = await parseMessage(
       bytes(

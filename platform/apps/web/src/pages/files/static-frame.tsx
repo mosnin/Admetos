@@ -1,24 +1,29 @@
 import { useEffect, useState } from "react";
-import StaticWorker from "./static-page.worker?worker";
+import type { OfflineFiles } from "../../lib/offline-files";
+import { readHtml } from "./text-reader";
 
-export default function StaticFrame({ html, title = "Static HTML preview" }: { html: string; title?: string }) {
+export default function StaticFrame({
+  html,
+  offline,
+  title = "Static HTML preview",
+}: {
+  html: string;
+  offline?: OfflineFiles;
+  title?: string;
+}) {
   const [page, set] = useState<{ source: string; body: string | null }>();
   useEffect(() => {
-    const worker = new StaticWorker();
+    const controller = new AbortController();
+    const { signal } = controller;
     const finish = (body: string | null) => {
-      clearTimeout(timeout);
-      worker.terminate();
-      set({ source: html, body });
+      if (!signal.aborted) set({ source: html, body });
     };
-    const timeout = setTimeout(() => finish(null), 4000);
-    worker.onmessage = ({ data }) => finish(typeof data === "string" ? data : null);
-    worker.onerror = () => finish(null);
-    worker.postMessage(html);
-    return () => {
-      clearTimeout(timeout);
-      worker.terminate();
-    };
-  }, [html]);
+    void readHtml({ html }, signal, offline).then(
+      (result) => finish(result.body),
+      () => finish(null),
+    );
+    return () => controller.abort();
+  }, [html, offline]);
   if (page?.source !== html)
     return (
       <p role="status" className="files-message">

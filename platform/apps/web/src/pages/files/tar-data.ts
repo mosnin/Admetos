@@ -48,7 +48,7 @@ async function gunzip(buffer: ArrayBuffer, limit: number) {
 }
 export async function readTarData(request: TarRequest): Promise<TarData> {
   const type = streamType(request.name);
-  if (!type) throw new ArchiveProblem("Choose a TAR, TGZ or gzip archive.");
+  if (!type || !["TAR","TAR.GZ","GZIP"].includes(type)) throw new ArchiveProblem("Choose a TAR, TGZ or gzip archive.");
   const limit = Math.min(maxTar, request.remaining);
   if (!Number.isSafeInteger(limit) || limit < 0) throw new ArchiveProblem(tooLarge);
   const bytes = type === "TAR" ? request.bytes : await gunzip(request.bytes, limit);

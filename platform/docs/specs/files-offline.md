@@ -14,7 +14,9 @@ A saved copy works for up to eight hours. Earlier grant and device approval expi
 
 ## Work without a connection
 
-Choose **Open offline files** and open a prepared copy. Images, audio and video use the browser’s local decoders. Supported documents, spreadsheets, slides, PDFs, tables and ZIP directories use local readers. Other formats can be downloaded when their access policy permits it. A separate download leaves Admetos and follows the device’s storage policy.
+Choose **Open offline files** and open a prepared copy. Images, audio and video use the browser’s local decoders. Supported documents, spreadsheets, slides, PDFs, tables, ebooks, saved emails and archives use local readers. Choose **Find** to search a text file. Inspect code and Markdown or choose **Preview HTML** for a static view of a web page. Scripts and remote content stay disabled.
+
+Open a saved archive or an email attachment to read supported files inside it. The tab prepares those viewers while connected. You can download a member to your device. To extract files into private cloud storage, reconnect and open the original in Files. Other formats can be downloaded when their access policy permits it. A separate download leaves Admetos and follows the device’s storage policy.
 
 | File | What you can change |
 |---|---|
@@ -39,4 +41,4 @@ Choose **Review**, then open the edited file. Use **Save version** if the origin
 - The tab loads reader and editor modules while preparing the copy. A local calculation worker runs a test formula for an editable XLSX file. PDF forms reuse a prepared PDF worker. Failed preparation does not mark the item ready.
 - The authenticated shell retains no persistent offline file store. The design follows [ADR 0050](../adr/0050-the-admetos-app.md). Desktop access and folder sync have [separate controls](files-sync.md).
 
-See the [offline browser checks](../../e2e/files/offline.mjs), [folder preparation and cancellation](../../e2e/files/offline-batch.mjs), [cold Office and PDF exercise](../../e2e/files/offline-office.mjs) and [permissions and concurrency tests](../../apps/web/test/offline-files.test.ts).
+See the [offline browser checks](../../e2e/files/offline.mjs), [archive member previews](../../e2e/files/offline-members.mjs), [folder preparation and cancellation](../../e2e/files/offline-batch.mjs), [cold Office and PDF exercise](../../e2e/files/offline-office.mjs) and [permissions and concurrency tests](../../apps/web/test/offline-files.test.ts).

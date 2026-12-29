@@ -7,7 +7,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { FilesWindow } from "./window";
 import { OfflineEditor } from "./offline-edit";
-import { displayBytes, format, extension, protectedOffice } from "./formats";
+import { displayBytes, format, extension, protectedOffice, offlineMedia } from "./formats";
 import { Preview } from "./preview";
 import { incrementalCost, dollars } from "./pricing";
 
@@ -45,13 +45,12 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
       .open(item.id, original)
       .then((data) => {
         if (!live) return;
-        const text = ["text", "markdown", "code", "table"].includes(reader) ? textOf(data) : undefined;
+        const text =
+          data.byteLength <= offlineLimits.edit && ["text", "markdown", "code", "table"].includes(reader) ? textOf(data) : undefined;
         const blob = new Blob([data], { type: "application/octet-stream" });
         const url = URL.createObjectURL(blob);
-        const mime = item.mediaType ?? "";
-        const media = /^(image\/(?:png|jpe?g|webp|gif|bmp|avif|tiff)|audio\/[\w.+-]+|video\/[\w.+-]+)$/i.test(mime)
-          ? URL.createObjectURL(new Blob([data], { type: mime }))
-          : undefined;
+        const mime = offlineMedia(item.mediaType);
+        const media = mime ? URL.createObjectURL(new Blob([data], { type: mime })) : undefined;
         stored = { data, url, text, media };
         ready(stored);
       })
@@ -266,9 +265,7 @@ export default function OfflineWindow({ manager, state, row, close, refresh }: P
               <audio controls aria-label={item.name} src={source.media} />
             ) : reader === "video" && source.media ? (
               <video controls playsInline aria-label={item.name} src={source.media} />
-            ) : reader !== "table" && source.text !== undefined ? (
-              <pre className="files-offline-source">{source.text || "Empty file"}</pre>
-            ) : ["zip", "pdf", "office", "table", "message", "iwork", "epub"].includes(reader) ? (
+            ) : ["zip", "pdf", "office", "table", "message", "iwork", "epub", "code", "markdown", "text"].includes(reader) ? (
               <Preview
                 item={{ ...item, sizeBytes: source.data.byteLength }}
                 local={{ data: source.data, manager }}

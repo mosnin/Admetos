@@ -27,6 +27,7 @@ const download = (file: File) => {
 };
 export function ArchiveView({
   archive: root,
+  offline,
   origin,
   expired,
   save,
@@ -35,6 +36,7 @@ export function ArchiveView({
   preview,
 }: {
   archive: Archive;
+  offline?: import("../../lib/offline-files").OfflineFiles;
   origin?: { item: DriveItem; folderToken?: string };
   expired: () => void;
   save?: (file: File) => void;
@@ -172,7 +174,7 @@ export function ArchiveView({
       if (action === "preview") {
         if (row.nested) {
           const retained = (root.retained ?? 0) + stack.reduce((n, s) => n + (s.archive.retained ?? 0), 0);
-          const child = await browseArchive(row.name, bytes, signal, retained);
+          const child = await browseArchive(row.name, bytes, signal, retained, offline);
           if (signal.aborted) {
             await child.close();
             return;

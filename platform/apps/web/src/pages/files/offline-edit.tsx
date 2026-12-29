@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from "react";
 import type { OfflineFiles, OfflineItem, OfflineState } from "../../lib/offline-files";
 import { Button, Modal } from "../../components/ui";
 import type { Draft } from "./draft";
-import { format, extension } from "./formats";
+import { format, extension, offlineDownloadOnly } from "./formats";
 
 const fields = () => import("./structured-editor");
 const writer = () => import("./writer/editor");
@@ -15,11 +15,17 @@ const Deck = lazy(slides);
 
 // Load code, styles and isolated workers during the permission-checked
 // pin operation. A fresh tab must never need to have edited a file first.
-export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["item"], writable: boolean) {
+export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["item"], writable: boolean, signal: AbortSignal) {
+  if (offlineDownloadOnly(item)) return;
   const { reader } = format(item),
     ext = extension(item.name);
+  const warm = async (load: Promise<(manager: OfflineFiles) => Promise<void>>) => {
+    const start = await load;
+    signal.throwIfAborted();
+    await start(manager);
+  };
   if (reader === "pdf") {
-    await (await import("./pdf")).warmPdf(manager);
+    await warm(import("./pdf").then((m) => m.warmPdf));
     if (writable) await fields();
   } else if (reader === "office") {
     await Promise.all([import("./office"), import("./grid"), import("./native-package")]);
@@ -32,19 +38,58 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
     if (ext === "pptx") await Promise.all([slides(), import("./slides/export")]);
     if (ext === "xlsx") {
       await workbook();
-      await (await import("./workbook/engine")).warmWorkbook(manager);
+      await warm(import("./workbook/engine").then((m) => m.warmWorkbook));
     }
   } else if (reader === "epub") {
     await import("./epub");
-    await (await import("./epub-reader")).warmBook(manager);
+    await warm(import("./epub-reader").then((m) => m.warmBook));
   } else if (reader === "iwork") {
     await Promise.all([import("./iwork"), import("./iwork-view")]);
-    await (await import("./pdf")).warmPdf(manager);
-  } else if (reader === "message") {
-    await Promise.all([import("./message"), import("./archive"), import("./archive-view")]);
-    await (await import("./message-reader")).warmMessage(manager);
+    await warm(import("./pdf").then((m) => m.warmPdf));
   } else if (reader === "table") await Promise.all([import("./grid"), import("./table"), import("./paged-text")]);
-  else if (reader === "zip") await Promise.all([import("./archive"), import("./archive-view")]);
+  else if (reader === "text") await Promise.all([import("./text"), import("./paged-text")]);
+  else if (reader === "code" || reader === "markdown") {
+    const [text] = await Promise.all([import("./text-reader"), import("./text"), import("./paged-text")]);
+    signal.throwIfAborted();
+    await Promise.all([text.warmText(manager), ...(["html", "htm"].includes(ext) ? [text.warmHtml(manager)] : [])]);
+  } else if (reader === "zip" || reader === "message") {
+    // No contents have been read yet. An attachment can itself be an
+    // archive, so prepare all bounded member viewers, including workers.
+    // Wait for the imports together and recheck the session before creating
+    // any long-lived workers. A sign-out during import must not leave one.
+    const [text, archive, mail, book, pdf] = await Promise.all([
+      import("./text-reader"),
+      import("./browse-archive"),
+      import("./message-reader"),
+      import("./epub-reader"),
+      import("./pdf"),
+      import("./archive"),
+      import("./archive-view"),
+      import("./text"),
+      import("./message"),
+      import("./epub"),
+      import("./iwork"),
+      import("./iwork-view"),
+      import("./table"),
+      import("./grid"),
+      import("./office"),
+      import("./native-package"),
+      import("./slides/stage"),
+      import("./slides/model"),
+      import("./writer/reader"),
+      import("./writer/model"),
+      import("./workbook/model"),
+    ]);
+    signal.throwIfAborted();
+    await Promise.all([
+      text.warmText(manager),
+      text.warmHtml(manager),
+      archive.warmArchives(manager),
+      mail.warmMessage(manager),
+      book.warmBook(manager),
+      pdf.warmPdf(manager),
+    ]);
+  }
 }
 
 export type OfflineEditing = {

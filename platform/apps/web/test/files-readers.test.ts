@@ -4,7 +4,7 @@ import type { DriveFolderView, DriveItem } from "../src/client/types";
 import { fakeClient } from "../src/client/fake";
 import { droppedFiles } from "../src/lib/file-drop";
 import { listingAt } from "../src/pages/drive";
-import { fileLink, format, isValidName, sortItems } from "../src/pages/files/formats";
+import { fileLink, format, isValidName, sortItems, offlineDownloadOnly, offlineMedia, MiB } from "../src/pages/files/formats";
 import { driveKey } from "../src/pages/files/actions";
 import { planUnpack, unpack } from "../src/pages/files/unpack";
 import { openArchive, safePath, type Archive } from "../src/pages/files/archive";
@@ -51,10 +51,21 @@ describe("Files links, types and ordering", () => {
     ["backup.tar", undefined, "zip"],
     ["backup.TGZ", "application/gzip", "zip"],
     ["sample.json.gz", "application/gzip", "zip"],
-    ["backup.tar.xz", undefined, "download"],
+    ["backup.tar.xz", undefined, "zip"],
     ["special.bin", "application/octet-stream", "download"],
   ])("chooses a safe reader for %s", (name, mediaType, expectation) => {
     expect(format({ ...file(name!), mediaType }).reader).toBe(expectation);
+  });
+  it("describes download-only copies consistently before offline preparation", () => {
+    for (const name of ["report.tsv", "report.txt", "excerpt.ts", "notes.md", "archive.zip", "logs.tar.gz"])
+      expect(offlineDownloadOnly({ ...file(name), sizeBytes: 32 * MiB })).toBe(false);
+    for (const name of ["book.epub", "report.docx", "archive.7z", "logs.txz", "raw.rar", "file.bin"])
+      expect(offlineDownloadOnly({ ...file(name), sizeBytes: 25 * MiB })).toBe(true);
+    expect(offlineDownloadOnly({ ...file("demo.jpg"), mediaType: "image/jpeg" })).toBe(false);
+    expect(offlineDownloadOnly({ ...file("demo.jpg"), mediaType: "application/octet-stream" })).toBe(true);
+    expect(offlineDownloadOnly({ ...file("design.svg"), mediaType: "image/svg+xml" })).toBe(false);
+    expect(offlineMedia("image/svg+xml")).toBeUndefined();
+    expect(offlineMedia("text/html")).toBeUndefined();
   });
   it("keeps selection links stable through renames and distinct between folders and files", () => {
     const item = file("🗒 & ?.pdf");
@@ -122,7 +133,10 @@ describe("file picker", () => {
   it("requires an exact HTTPS origin and workspace, a product, a valid mode and a unique request", () => {
     const args = { app: "notes", workspace: "org_studio", pick: "copy", origin: "https://notes.example", request: crypto.randomUUID() };
     const action = (override: Record<string, string>) => pickerIntent(new URLSearchParams({ ...args, ...override }), "org_studio");
-    expect(action({})).toEqual({ request: args.request, target: { app: args.app, workspace: args.workspace, mode: "copy", origin: args.origin } });
+    expect(action({})).toEqual({
+      request: args.request,
+      target: { app: args.app, workspace: args.workspace, mode: "copy", origin: args.origin },
+    });
     for (const origin of ["http://notes.example", "https://notes.example/path", "*", "https://foo@notes.example", "not-an-origin"])
       expect(action({ origin })).toBeNull();
     expect(action({ app: "" })).toBeNull();

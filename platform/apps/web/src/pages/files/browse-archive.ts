@@ -1,32 +1,17 @@
 import { type BrowsableArchive, type ListedEntry, memberLimit, openArchive } from "./archive";
 import { ArchiveProblem, maxArchiveMemory, safePath, streamLimit, streamType } from "./archive-path";
 import type { TarData, TarRequest } from "./tar-data";
-import TarWorker from "./tar.worker?worker";
+import type { OfflineFiles } from "../../lib/offline-files";
+import { localReader } from "./local-reader";
+import script from "./packed.worker.ts?worker&url";
 
-function inspect(request: TarRequest, signal?: AbortSignal) {
-  return new Promise<TarData>((resolve, reject) => {
-    signal?.throwIfAborted();
-    const worker = new TarWorker();
-    const timer = setTimeout(() => finish(undefined, "Opening the archive took too long. Try a smaller file."), 18000);
-    const stop = () => finish(undefined, "Reading stopped.");
-    function finish(result?: TarData, error?: string) {
-      clearTimeout(timer);
-      worker.terminate();
-      signal?.removeEventListener("abort", stop);
-      if (result) resolve(result);
-      else reject(new ArchiveProblem(error ?? "Couldn’t open this archive. Download to open with a compatible app."));
-    }
-    signal?.addEventListener("abort", stop, { once: true });
-    worker.onerror = worker.onmessageerror = () => finish();
-    worker.onmessage = ({ data }) => finish(data.result, data.error);
-    // Clone the input. The offline reader can still own the original.
-    try {
-      worker.postMessage(request);
-    } catch {
-      finish();
-    }
-  });
-}
+export const { warm: warmArchives, read: inspect } = localReader<TarData, TarRequest>(
+  script,
+  "Files archive",
+  "Couldn’t open this archive within the preview limit. Download to open with a compatible app.",
+  (reason) => new ArchiveProblem(reason),
+);
+
 export function tarListing(data: TarData, label: NonNullable<BrowsableArchive["label"]>, signal?: AbortSignal): BrowsableArchive {
   const entries = new Map<string, ListedEntry>();
   const duplicates = new Set<string>(),
@@ -94,7 +79,13 @@ export function tarListing(data: TarData, label: NonNullable<BrowsableArchive["l
   };
 }
 
-export async function browseArchive(name: string, bytes: ArrayBuffer, signal?: AbortSignal, retained = 0): Promise<BrowsableArchive> {
+export async function browseArchive(
+  name: string,
+  bytes: ArrayBuffer,
+  signal?: AbortSignal,
+  retained = 0,
+  offline?: OfflineFiles,
+): Promise<BrowsableArchive> {
   signal?.throwIfAborted();
   const remaining = maxArchiveMemory - retained;
   const label = streamType(name);
@@ -103,7 +94,7 @@ export async function browseArchive(name: string, bytes: ArrayBuffer, signal?: A
     return { ...(await openArchive(bytes, signal, { browse: true })), label: "ZIP", retained: bytes.byteLength };
   }
   if (bytes.byteLength > streamLimit(name)!) throw new ArchiveProblem("This archive exceeds the preview limit. Download to open.");
-  const result = await inspect({ bytes, name, remaining }, signal);
+  const result = await inspect({ bytes, name, remaining }, signal ?? new AbortController().signal, offline);
   signal?.throwIfAborted();
   return tarListing(result, label, signal);
 }

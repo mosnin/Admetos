@@ -114,7 +114,7 @@ try {
   await ctx.setOffline(false);
   await page.getByText("No offline copies").waitFor();
   await page.getByText(/access changed/).waitFor();
-  assert.equal(await page.locator(".files-offline-source").count(), 0);
+  assert.equal(await page.locator(".files-offline-stage .files-text").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Offline PDF, image, video, table, ZIP, encrypted edits, CRLF, conflict copy, reload cleanup, read-only and revoked access passed",

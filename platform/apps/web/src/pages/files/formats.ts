@@ -1,4 +1,4 @@
-import { streamType } from "./archive-path";
+import { streamLimit, streamType } from "./archive-path";
 import type { DriveItem } from "../../client/types";
 
 export const names = {
@@ -78,7 +78,6 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   if (ext === "ppt") return typed("slides", "download", "Slides");
   if (streamType(file.name)) return typed("zip", "zip", "Archive");
   if (mime === "application/zip" || ext === "zip") return typed("zip", "zip", "ZIP");
-  if (/^(rar|bz2|7z|xz)$/.test(ext)) return typed("zip", "download", "Archive");
   if (/^(csv|tsv)$/.test(ext) || /^text\/(csv|tab-separated-values)$/.test(mime)) return typed("sheet", "table", "Sheet");
   if (
     code.has(ext) ||
@@ -90,6 +89,19 @@ export function format(file: Pick<DriveItem, "kind" | "name" | "mediaType">): Fo
   if (/^(md|markdown|mdx)$/.test(ext) || mime === "text/markdown") return typed("document", "markdown", "MD");
   if (mime.startsWith("text/") || /^(txt|text|srt|vtt|readme)$/.test(ext) || file.kind === "document") return typed("document", "text", "Text");
   return typed("other", "download", "File");
+}
+
+const mediaType = /^(image\/(?:png|jpe?g|webp|gif|bmp|avif|tiff|heic|heif|x-icon)|audio\/[\w.+-]+|video\/[\w.+-]+)$/i;
+export function offlineMedia(mime?: string | null) {
+  return mime && mediaType.test(mime) ? mime : undefined;
+}
+export function offlineDownloadOnly(item: Pick<DriveItem, "kind" | "name" | "mediaType" | "sizeBytes">) {
+  const { reader } = format(item);
+  if (reader === "image" || reader === "audio" || reader === "video") return !offlineMedia(item.mediaType);
+  if (reader === "download") return true;
+  if (reader === "text" || reader === "code" || reader === "markdown" || reader === "table") return false;
+  const cap = reader === "zip" ? streamLimit(item.name) : limits[reader];
+  return cap !== undefined && (item.sizeBytes ?? 0) > cap;
 }
 
 export { isValidName, displayBytes } from "../../lib/file-format";

@@ -7,7 +7,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "
 import { Button } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
-import TextWorker from "./text.worker?worker";
+import type { OfflineFiles } from "../../lib/offline-files";
+import { readTextTokens } from "./text-reader";
 import { ReviewPaper } from "./review";
 import { useFileReview } from "../../lib/file-review";
 import { normalizedSource, sourceSelection, validSource, type SourceRange } from "./source-selection";
@@ -135,6 +136,7 @@ function lineOffset(text: string, line: number) {
 }
 
 export function TextView({
+  offline,
   version,
   link,
   allowCopy = true,
@@ -144,6 +146,7 @@ export function TextView({
   code = false,
   action,
 }: {
+  offline?: OfflineFiles;
   version?: string;
   link?: MatchLink | undefined;
   allowCopy?: boolean;
@@ -187,25 +190,17 @@ export function TextView({
   const readable = (markdown || code) && !!text && text.length <= 180000;
   useEffect(() => {
     if (!readable) return;
-    const worker = new TextWorker();
-    const fallback = () => {
-      worker.terminate();
-      clearTimeout(timer);
-      setParsed({ input: text, tokens: [] });
+    const controller = new AbortController();
+    const { signal } = controller;
+    const finish = (tokens: Token[] | Piece[]) => {
+      if (!signal.aborted) setParsed({ input: text, tokens });
     };
-    const timer = setTimeout(fallback, 3000);
-    worker.onmessage = ({ data }) => {
-      setParsed({ input: text, tokens: data });
-      worker.terminate();
-      clearTimeout(timer);
-    };
-    worker.onerror = fallback;
-    worker.postMessage({ text: saved, ext, markdown });
-    return () => {
-      clearTimeout(timer);
-      worker.terminate();
-    };
-  }, [text, saved, ext, markdown, readable]);
+    void readTextTokens({ text: saved, ext, markdown }, signal, offline).then(
+      ({ tokens }) => finish(tokens),
+      () => finish([]),
+    );
+    return () => controller.abort();
+  }, [text, saved, ext, markdown, readable, offline]);
   const tokens = parsed?.input === text ? parsed.tokens : undefined;
   const pieces = code && tokens?.length ? (tokens as Piece[]) : undefined;
   const pending = markdown && readable && !tokens;
@@ -339,7 +334,7 @@ export function TextView({
       )}
       <div className="files-reader-body">
         {html && frame ? (
-          <StaticFrame html={text} />
+          <StaticFrame html={text} offline={offline} />
         ) : !text ? (
           <p className="files-message">Empty file</p>
         ) : rendered && pending ? (

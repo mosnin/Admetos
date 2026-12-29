@@ -34,12 +34,10 @@ const languages: Record<string, string> = {
   svg: "markup",
 };
 export type Fragment = { token: string; text: string };
-self.onmessage = ({ data }: MessageEvent<{ text: string; ext: string; markdown: boolean }>) => {
-  const { text, ext, markdown } = data;
+export type TextRequest = { text: string; ext: string; markdown: boolean };
+function parse({ text, ext, markdown }: TextRequest) {
   if (markdown) {
-    const tokens = marked.lexer(text);
-    self.postMessage(tokens);
-    return;
+    return marked.lexer(text);
   }
   const grammar = Prism.languages[languages[ext] ?? ext];
   const output: Fragment[] = [];
@@ -50,5 +48,14 @@ self.onmessage = ({ data }: MessageEvent<{ text: string; ext: string; markdown: 
     else append(value.content, value.type, depth + 1);
   }
   if (grammar && typeof grammar === "object") append(Prism.tokenize(text, grammar));
-  self.postMessage(output);
+  return output;
+}
+self.onmessage = ({ data: { id, bytes } }: MessageEvent<{ id: number; bytes?: TextRequest }>) => {
+  if (!bytes) return void self.postMessage({ id, ready: true });
+  try {
+    if (bytes.text.length > 180000) throw new Error("Text too long");
+    self.postMessage({ id, value: { tokens: parse(bytes) } });
+  } catch {
+    self.postMessage({ id, error: "Text formatting unavailable." });
+  }
 };

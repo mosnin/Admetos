@@ -5,7 +5,7 @@ import { useShell } from "../../lib/shell-context";
 import { Button, Modal } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { designType, format, limits, displayBytes } from "./formats";
+import { offlineDownloadOnly, displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 import { prepareOffline } from "./offline-edit";
 import { OfflineBatch } from "./offline-batch";
@@ -96,7 +96,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
   const keep = async (item: DriveItem) => {
     fail("");
     try {
-      await manager.keep(item, (writable) => prepareOffline(manager, item, writable));
+      await manager.keep(item, (writable, signal) => prepareOffline(manager, item, writable, signal));
       open({});
     } catch (e) {
       fail(
@@ -109,8 +109,7 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
     }
   };
   const tooBig = !!pin && (pin.sizeBytes === null || pin.sizeBytes > offlineLimits.single);
-  const reader = pin ? format(pin).reader : undefined;
-  const onlineOnly = pin && reader && (pin.mediaType === designType || reader === "download" || (pin.sizeBytes ?? 0) > (limits[reader] ?? Infinity));
+  const onlineOnly = pin && offlineDownloadOnly(pin);
   const panelValue = {
     batch: (items: DriveItem[]) => {
       if (!busy && items.length) review([...items]);

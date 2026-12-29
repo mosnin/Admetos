@@ -31,7 +31,7 @@ const bucket = (file: DriveFile) => {
   if (/^(csv|xls[xm]?|ods|tsv)$/.test(ext)) return ["spreadsheets", "sheets", "tables"];
   if (/^(pptx?|odp|key)$/.test(ext)) return ["slides", "presentations", "decks"];
   if (/^(js|ts|tsx|jsx|py|rs|go|java|cpp|css|html|rb|kt|sql|sh|swift)$/.test(ext)) return ["code", "snippets", "source"];
-  if (/^(zip|tar|gz|7z|rar)$/.test(ext)) return ["archives", "zips"];
+  if (/^(zip|tar|tgz|gz|7z|rar|xz|bz2|tbz2?|txz)$/.test(ext)) return ["archives", "zips"];
   if (ext === "pdf") return ["pdf", "pdfs", "documents"];
   if (/^(md|docx?|txt|odt|rtf)$/.test(ext)) return ["documents", "docs"];
   return [];

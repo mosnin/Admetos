@@ -55,7 +55,7 @@ const extensions = {
   video: "mp4 webm mov avi m4v mkv ogv",
   audio: "mp3 wav m4a aac opus ogg flac weba",
   code: "svg js cjs mjs jsx ts tsx mts cts py pyw java php sh zsh fish rb swift scala r rs go c cc cpp h hpp cs json jsonl ndjson yaml yml sql toml xml css scss less sass html htm vue svelte astro kt kts dart lua pl ex exs erl hs groovy bash graphql gql proto log ini env conf properties tex clj ps1 ipynb diff patch",
-  zip: "zip rar bz2 7z tar gz tgz xz",
+  zip: "zip rar bz2 7z tar gz tgz xz tbz tbz2 txz",
 };
 const detected = {
   document: "n.media_type IN ('text/markdown','application/msword','message/rfc822') OR (n.media_type='text/plain' AND instr(n.name,'.')=0)",

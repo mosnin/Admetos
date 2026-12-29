@@ -1,0 +1,93 @@
+diff --git a/dist/cjs/chunk-writer.js b/dist/cjs/chunk-writer.js
+index aac95eb0366b0573bd87125e038787c7386ed3ab..3571b11f35fc38e125fced27dd10f3ee95ebd3f7 100644
+--- a/dist/cjs/chunk-writer.js
++++ b/dist/cjs/chunk-writer.js
+@@ -56,8 +56,16 @@ class ChunkWriter {
+     }
+     finalize() {
+         this.flush();
+-        // convert an array of arraybuffers into a blob and then back into a single arraybuffer
+-        return (0, decode_strings_js_1.blobToArrayBuffer)(new Blob(this.chunks, { type: 'application/octet-stream' }));
++        // Admetos Files. WebKit can reject Blob.arrayBuffer() offline.
++        // Both MIME decoders hold bounded Uint8Array views. Respect their
++        // offsets and copy into an independently transferable buffer.
++        const bytes = new Uint8Array(this.chunks.reduce((n, part) => n + part.byteLength, 0));
++        let offset = 0;
++        for (const part of this.chunks) {
++            bytes.set(part, offset);
++            offset += part.byteLength;
++        }
++        return Promise.resolve(bytes.buffer);
+     }
+ }
+ exports.default = ChunkWriter;
+diff --git a/dist/cjs/pass-through-decoder.js b/dist/cjs/pass-through-decoder.js
+index 755a1a713eedabc521e9dc50da76f4f469db3e69..121caac05fc1218f1e18ba6902954ba271ddee50 100644
+--- a/dist/cjs/pass-through-decoder.js
++++ b/dist/cjs/pass-through-decoder.js
+@@ -67,8 +67,16 @@ class PassThroughDecoder {
+             }
+         }
+         this.flushRun();
+-        // convert an array of arraybuffers into a blob and then back into a single arraybuffer
+-        return (0, decode_strings_js_1.blobToArrayBuffer)(new Blob(this.chunks, { type: 'application/octet-stream' }));
++        // Admetos Files. WebKit can reject Blob.arrayBuffer() offline.
++        // Both MIME decoders hold bounded Uint8Array views. Respect their
++        // offsets and copy into an independently transferable buffer.
++        const bytes = new Uint8Array(this.chunks.reduce((n, part) => n + part.byteLength, 0));
++        let offset = 0;
++        for (const part of this.chunks) {
++            bytes.set(part, offset);
++            offset += part.byteLength;
++        }
++        return Promise.resolve(bytes.buffer);
+     }
+ }
+ exports.default = PassThroughDecoder;
+diff --git a/dist/esm/chunk-writer.js b/dist/esm/chunk-writer.js
+index eb22f8a286b9e3084161b0dff59aeec2fa28d78b..9f601571b382df5c005fa1b9c8e3989d4e41a2f6 100644
+--- a/dist/esm/chunk-writer.js
++++ b/dist/esm/chunk-writer.js
+@@ -54,8 +54,16 @@ export default class ChunkWriter {
+     }
+     finalize() {
+         this.flush();
+-        // convert an array of arraybuffers into a blob and then back into a single arraybuffer
+-        return blobToArrayBuffer(new Blob(this.chunks, { type: 'application/octet-stream' }));
++        // Admetos Files. WebKit can reject Blob.arrayBuffer() offline.
++        // Both MIME decoders hold bounded Uint8Array views. Respect their
++        // offsets and copy into an independently transferable buffer.
++        const bytes = new Uint8Array(this.chunks.reduce((n, part) => n + part.byteLength, 0));
++        let offset = 0;
++        for (const part of this.chunks) {
++            bytes.set(part, offset);
++            offset += part.byteLength;
++        }
++        return Promise.resolve(bytes.buffer);
+     }
+ }
+ //# sourceMappingURL=chunk-writer.js.map
+\ No newline at end of file
+diff --git a/dist/esm/pass-through-decoder.js b/dist/esm/pass-through-decoder.js
+index 4d493af67ed6aecf6c6d306f012099d58c7a5944..3fbc4301fc44df289b6a211e9a3e6c7b82e43afc 100644
+--- a/dist/esm/pass-through-decoder.js
++++ b/dist/esm/pass-through-decoder.js
+@@ -65,8 +65,16 @@ export default class PassThroughDecoder {
+             }
+         }
+         this.flushRun();
+-        // convert an array of arraybuffers into a blob and then back into a single arraybuffer
+-        return blobToArrayBuffer(new Blob(this.chunks, { type: 'application/octet-stream' }));
++        // Admetos Files. WebKit can reject Blob.arrayBuffer() offline.
++        // Both MIME decoders hold bounded Uint8Array views. Respect their
++        // offsets and copy into an independently transferable buffer.
++        const bytes = new Uint8Array(this.chunks.reduce((n, part) => n + part.byteLength, 0));
++        let offset = 0;
++        for (const part of this.chunks) {
++            bytes.set(part, offset);
++            offset += part.byteLength;
++        }
++        return Promise.resolve(bytes.buffer);
+     }
+ }
+ //# sourceMappingURL=pass-through-decoder.js.map
