@@ -8,39 +8,6 @@
 .files-storage-review button {
   min-height: 28px;
 }
-.files-storage-distribution {
-  display: flex;
-  height: 7px;
-  border-radius: 8px;
-  overflow: hidden;
-  margin-top: 18px;
-}
-.files-storage-distribution > span {
-  background: var(--usage-color);
-  flex-basis: 0;
-}
-.files-storage-categories dt::before {
-  content: "";
-  background: var(--usage-color);
-  display: inline-block;
-  border-radius: 50%;
-  width: 8px;
-  height: 8px;
-  margin-inline-end: 6px;
-}
-.files-storage-summary .files-storage-categories {
-  margin-top: 8px;
-  gap: 10px 18px;
-}
-:is(.files-storage-distribution, .files-storage-categories) > :first-child {
-  --usage-color: var(--file-brand);
-}
-:is(.files-storage-distribution, .files-storage-categories) > :nth-child(2) {
-  --usage-color: #149681;
-}
-:is(.files-storage-distribution, .files-storage-categories) > :last-child {
-  --usage-color: #d89820;
-}
 
 .files-old-versions {
   padding: 14px clamp(16px, 3cqw, 28px) 20px;

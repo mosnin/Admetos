@@ -1,0 +1,85 @@
+/* Both the location rail and Storage use the whole workspace limit as
+   their denominator. An unfinished upload is a striped reservation. */
+.files-meter [data-storage-part],
+.files-storage-categories > [data-storage-part] {
+  --storage-color: var(--file-brand);
+}
+.files-meter [data-storage-part="history"],
+.files-storage-categories > [data-storage-part="history"] {
+  --storage-color: #118571;
+}
+.files-meter [data-storage-part="trash"],
+.files-storage-categories > [data-storage-part="trash"] {
+  --storage-color: #bf7817;
+}
+.files-meter [data-storage-part="reserved"],
+.files-storage-categories > [data-storage-part="reserved"] {
+  --storage-color: repeating-linear-gradient(135deg, hsl(var(--foreground) / 0.65) 0 2px, hsl(var(--foreground) / 0.18) 2px 4px);
+}
+.files-meter [data-storage-part] {
+  flex-shrink: 1;
+  min-width: 2px;
+  background: var(--storage-color);
+}
+.files-meter-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 12px;
+}
+.files-meter-caption > span {
+  font-weight: 550;
+  color: hsl(var(--foreground));
+}
+.files-storage-summary .files-storage-categories {
+  gap: 10px 18px;
+}
+.files-storage-categories dt::before {
+  content: "";
+  background: var(--storage-color);
+  display: inline-block;
+  border-radius: 2px;
+  width: 9px;
+  height: 9px;
+  margin-inline-end: 6px;
+}
+.files-meter-precise {
+  font-size: 12px;
+  margin: 10px 0;
+}
+.files-meter-precise summary {
+  color: var(--file-brand);
+  width: fit-content;
+  cursor: pointer;
+  line-height: 1.6;
+}
+.files-meter-precise dl {
+  margin: 8px 0;
+  background: var(--file-shade);
+  border-radius: 10px;
+  padding: 6px 12px;
+}
+.files-meter-precise dl div {
+  display: flex;
+  gap: 2px 8px;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding: 5px 0;
+  overflow-wrap: anywhere;
+}
+.files-meter-precise dd {
+  font-weight: 550;
+}
+@media (forced-colors: active) {
+  .files-meter {
+    outline: 1px solid ButtonText;
+  }
+  .files-meter [data-storage-part] {
+    background: Highlight;
+  }
+  .files-meter [data-storage-part="reserved"] {
+    border: 1px dashed ButtonText;
+    background: Canvas;
+  }
+}

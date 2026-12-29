@@ -192,6 +192,14 @@ Select files and choose **Organize → Restore by time**. To check an entire spa
 
 Review each proposed version and any skipped files, then select which ones to restore. Each restore saves a new version. Names, locations, permissions and locked files stay as they are. **Recent operations** shows progress and offers undo while eligible. If someone changes a restored file again, undo skips it. Use **Trash** for deleted files.
 
+### Check remaining storage
+
+Open **Storage** to see how much the workspace can still accept. Solid sections show saved bytes. Stripes show the space set aside for unfinished uploads and drafts. Both use the same storage limit. Files warns you at 90% of that limit. Billing holds can further reduce how much you can upload.
+
+**Exact storage usage** shows byte counts. Managers can see how much is in current files, older versions and Trash. Those totals include private files. You can only see names you have permission to open. **Refresh breakdown** gets fresh totals when the amounts changed during loading.
+
+Save another version only if you need it. Moving a file to Trash keeps its storage until permanent deletion. A copy can share the original’s bytes until one changes, so deleting either copy alone might free no space.
+
 ### Check what older versions use
 
 Go to **Storage → Review older versions**. Use a filename or part of one, filter by retention and browse 40 versions at a time. The largest revisions come first. The totals cover the workspace. The review lists only versions you can open outside Trash. Managers see the same access checks as everyone else.

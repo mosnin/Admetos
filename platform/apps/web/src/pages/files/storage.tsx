@@ -11,50 +11,40 @@ import { CapacityLink } from "./storage-requests";
 import { CostSheet, CostComparison } from "./costs";
 import { GiB, dailyMicros, dollars } from "./pricing";
 
-function Meter({ usage }: { usage: DriveUsageView }) {
-  const progress = (bytes: number) => Math.max(0, Math.min(100, (100 * bytes) / Math.max(1, usage.quota)));
-  const used = progress(usage.bytes);
-  const reserved = progress(usage.reservedBytes ?? 0);
-  return (
-    <span
-      className="files-meter"
-      data-used={used > 0}
-      role="meter"
-      aria-label="Storage used"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={used}
-      aria-valuetext={displayBytes(usage.bytes) + " of " + displayBytes(usage.quota)}
-      data-full={used + reserved >= 90}
-    >
-      <span style={{ width: used + "%" }} />
-      <span style={{ width: reserved + "%" }} />
-    </span>
-  );
-}
+import { allocation } from "./storage-allocation";
+import { StorageBalance, StorageMeter } from "./storage-meter";
 
 export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
-  const alerts=(usage?.budgetAlerts??0)+(usage?.storageRequests??0);
+  const balance = usage && allocation(usage);
+  const alerts = (usage?.budgetAlerts ?? 0) + (usage?.storageRequests ?? 0);
   return (
     <div className="files-storage">
       <span>
-        <button type="button" onClick={open} className="files-storage-link" aria-description={usage?displayBytes(usage.bytes)+" used of "+displayBytes(usage.quota)+(alerts?" · "+alerts+" alerts":""):undefined}>Storage</button>
-        {alerts>0 ? (
+        <button
+          type="button"
+          onClick={open}
+          className="files-storage-link"
+          aria-description={balance ? balance.text + (alerts ? " · " + alerts + " alerts" : "") : undefined}
+        >
+          Storage
+        </button>
+        {alerts > 0 ? (
           <span className="files-budget-badge" aria-hidden>
             {alerts}
           </span>
         ) : null}
       </span>
-      {usage && (
+      {usage && balance && (
         <>
           <span className="tabular">
             {displayBytes(usage.bytes)}
             <span className="files-limit"> of {displayBytes(usage.quota)}</span>
           </span>
-          <Meter usage={usage} />
+          <StorageMeter value={balance} />
           {usage.freeBytes != null && (
             <small>
-              {displayBytes(usage.freeBytes)} included · {displayBytes(usage.quota)} limit
+              {displayBytes(usage.freeBytes)} included ·{" "}
+              {usage.reservedBytes ? displayBytes(usage.reservedBytes) + " reserved" : displayBytes(balance.available) + " available"}
             </small>
           )}
         </>
@@ -104,8 +94,6 @@ export function StorageSummary({
         </Button>
       </div>
     );
-  const reserved = usage.reservedBytes ?? 0;
-  const available = Math.max(0, usage.quota - usage.bytes - reserved);
   return (
     <>
       <section className="files-storage-summary" aria-label={"Storage for " + name}>
@@ -114,14 +102,13 @@ export function StorageSummary({
           <p>
             <strong>{displayBytes(usage.bytes)}</strong> used of {displayBytes(usage.quota)}
           </p>
-          <Meter usage={usage} />
-          <p className="tabular">
-            {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads and drafts" : ""}
-          </p>
           {manager ? (
             <StorageControls usage={usage} name={name} reload={reload} tick={tick} />
           ) : (
-            <CapacityLink usage={usage} reload={reload} />
+            <>
+              <StorageBalance usage={usage} />
+              <CapacityLink usage={usage} reload={reload} />
+            </>
           )}
         </div>
         <div>
@@ -183,33 +170,23 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
     }
   }, [tick, resource.reload]);
   const details = resource.data;
-  if (resource.error)
+  if (!details || resource.error)
     return (
-      <Button size="sm" onClick={resource.reload}>
-        Retry storage details
-      </Button>
+      <>
+        <StorageBalance usage={usage} />
+        {resource.error && <Button size="sm" onClick={resource.reload}>Retry storage details</Button>}
+      </>
     );
-  if (!details) return null;
-  const categories = [
-    ["Current files", details.current],
-    ["Older versions", details.history],
-    ["Trash", details.trash],
-  ] as const;
   return (
     <>
-      {categories.some(([, n]) => n > 0) && (
-        <div aria-hidden className="files-storage-distribution">
-          {categories.map(([label, n]) => <span key={label} style={{ flexGrow: n }} />)}
-        </div>
-      )}
-      <dl className="files-storage-categories">
-        {categories.map(([label, n]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd className="tabular">{displayBytes(n)}</dd>
-          </div>
-        ))}
-      </dl>
+      <StorageBalance
+        usage={usage}
+        details={details}
+        reload={() => {
+          reload();
+          resource.reload();
+        }}
+      />
       {usage.peakToday !== undefined && (
         <p>
           Today’s peak · {displayBytes(usage.peakToday)} · {dollars(dailyMicros(usage, usage.peakToday))} so far
@@ -237,7 +214,7 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
             </span>
           ) : null}
         </button>
-        <CapacityLink usage={usage} reload={reload}/>
+        <CapacityLink usage={usage} reload={reload} />
       </div>
       {budgets && <Budgets close={() => budget(false)} reload={reload} />}
       {costs && <CostSheet usage={usage} close={() => open(false)} />}
