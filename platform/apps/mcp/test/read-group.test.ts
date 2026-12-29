@@ -226,6 +226,20 @@ describe("guarded group admission", () => {
     expect(w.events).toEqual([]);
   });
 
+  it("charges a wide inspection as exactly two windows before directory access", async () => {
+    for (const n of [7, 12]) {
+      const limiter = memoryGatewayLimiter(() => 5000);
+      const take = vi.spyOn(limiter, "takeUnits");
+      const w = await fixture({ capacity: 3, limiter });
+      const inspect = () => w.raw({ ticketReads: Array.from({ length: n }, (_, i) => "notes_read" + i) }, {}, "admetos_search");
+      // Even an issuer without support consumes the declared admission cost.
+      expect((await inspect()).result?.isError).toBe(true);
+      expect((await inspect()).status).toBe(429);
+      expect(take.mock.calls.map(row => row[2])).toEqual([2, 2]);
+      expect(w.events).toEqual([]);
+    }
+  });
+
   it("charges the full group once and refuses an insufficient tier or unavailable counter before discovery", async () => {
     const limiter = memoryGatewayLimiter(() => 5000);
     const take = vi.spyOn(limiter, "takeUnits");

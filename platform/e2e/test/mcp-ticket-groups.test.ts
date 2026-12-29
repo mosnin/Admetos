@@ -2,10 +2,15 @@ import { expect, it } from "vitest";
 import { base64url } from "jose";
 import { MCP_GROUP_GRANTS_TYPE, MCP_ORIGIN, McpGroupGrantsRequest, canonicalJson } from "@admetos/contracts";
 import { createGatewayClient } from "@admetos/sdk/mcp-client";
-import { decodeMcpGroupGrants } from "@admetos/sdk/mcp-wire";
+import { MCP_READ_RESOLUTION_TYPE, McpTicketResolutionRequest, type McpTicketResolutionEnvelope } from "@admetos/contracts";
+import {
+  decodeMcpGroupGrants, decodeMcpReadResolution, decodeMcpTicketResolution, encodeMcpReadResolution, encodeMcpTicketResolution,
+} from "@admetos/sdk/mcp-wire";
 import { world } from "./mcp-products-world.js";
 import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
-import { oauthHost } from "../workerd/oauth.js";
+import { connectGatewayOAuth } from "@admetos/sdk/mcp-oauth";
+import { ISSUER } from "@admetos/accounts/test/helpers.js";
+import { approveScopes, oauthHost } from "../workerd/oauth.js";
 
 type World = Awaited<ReturnType<typeof world>>;
 const holders = ["key", "oauth", "agent", "pool"] as const;
@@ -283,5 +288,322 @@ it.each(["key", "agent", "oauth"] as const)("enforces the required %s group acro
       and outcome='success' and json_extract(detail,'$.purpose')='call'`).pluck().all();
     expect(events).toHaveLength(3);
     for (const event of events) expect(JSON.parse(String(event))).toMatchObject({ issueTogether: true });
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+const planInput: Record<string, Record<string, unknown>> = {
+  candor_access_requests_list: {}, candor_answers_search: { query: "example" }, candor_disclosures_list: {},
+  candor_evidence_list: {}, candor_review_list: {}, drive_list_files: {}, drive_search_files: { query: "fixture" },
+};
+const planNames = Object.keys(planInput).sort();
+const planList = ["admetos.read-list/v1 person", ...planNames.map(n =>
+  n + (n.startsWith("candor_") ? " drive:app" : " drive:read")), ""].join("\n");
+const planReads = planNames.map(name => ({ name, arguments: planInput[name]! }));
+const planLimits = { maxMixedGroups: 3, maxParallelGroups: 1 };
+
+it.each(holders)("checks and dispatches one seven-read decision with %s", async kind => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, kind, 7, planList, JSON.stringify(planInput));
+    const bodies: string[] = [];
+    const api = client(w, (input, init) => {
+      if (String(input).endsWith("/mcp/apps")) bodies.push(String(init?.body));
+      return w.accountsFetch(input, init);
+    }, true, false);
+    const principal = kind === "agent" ? "agent" : "person";
+    const report = await api.prepareTicketPlan({ ...auth(token), list: planList.replace(" person", " " + principal), principal });
+    expect(report).toMatchObject({ complete: true, readCheck: 4, ticketMode: kind === "pool" ? "shared" : "per_tool",
+      checkedGroups: 1, plan: { rateUnits: 2, requests: 1, ticketReads: planNames } });
+    expect(bodies).toHaveLength(1);
+    expect(JSON.parse(bodies[0]!)).toMatchObject({ v: 2, reads: planNames });
+    expect(bodies[0]).not.toMatch(/query|arguments|fixture|sha256:|amk_/);
+    expect(calls(w)).toHaveLength(0);
+    expect(w.policy.requests).toHaveLength(0);
+    const plan = api.reviewReadPlan({ report, reads: planReads, limits: planLimits });
+    expect(plan).toMatchObject({ requireAllTickets: true, requests: 3 });
+    const run = await api.runReadPlan({ ...auth(token), plan });
+    expect(run).toMatchObject({ status: "complete", successes: 7, requestsStarted: 3 });
+    expect(calls(w)).toHaveLength(7);
+    if (kind !== "pool" && kind !== "key") {
+      const later = await api.checkTicketPlan({ ...auth(token), names: planNames });
+      expect(later).toMatchObject({ complete: true, fits: false, mode: "per_tool" });
+      expect(Object.keys(later).sort()).toEqual(["complete", "fits", "mode", "readCheck", "reads"]);
+    }
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it.each(holders)("rechecks a seven-read %s decision after a competing debit", async kind => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, kind, 7, planList, JSON.stringify(planInput));
+    const api = client(w);
+    const principal = kind === "agent" ? "agent" : "person";
+    const report = await api.prepareTicketPlan({ ...auth(token), list: planList.replace(" person", " " + principal), principal });
+    const plan = api.reviewReadPlan({ report, reads: planReads, limits: planLimits });
+    const index = plan.groups[0]!.reads[0]!;
+    const other = client(w, w.accountsFetch, false, false);
+    const prepared = await other.prepareReads({ ...auth(token), names: [planNames[index]!] });
+    expect((await other.readPrepared({ ...auth(token), prepared, reads: [planReads[index]!] })).complete).toBe(true);
+    const fresh = await api.checkTicketPlan({ ...auth(token), names: planNames });
+    expect(fresh).toMatchObject({ complete: true, fits: false });
+    const run = await api.runReadPlan({ ...auth(token), plan });
+    if (kind === "pool") {
+      // This decision never reserved all seven. Earlier complete groups
+      // can run. The last group cannot consume a partial pool.
+      const last = plan.groups.at(-1)!.reads.length;
+      expect(run).toMatchObject({ status: "stopped", successes: 7 - last, requestsStarted: 3 });
+      expect(run.groups.at(-1)).toMatchObject({ status: "refused", reason: "tickets" });
+      expect(calls(w)).toHaveLength(8 - last);
+    } else {
+      expect(run).toMatchObject({ status: "stopped", successes: 0, requestsStarted: 1,
+        groups: [{ status: "refused", reason: "tickets" }, { status: "not_started" }, { status: "not_started" }] });
+      expect(calls(w)).toHaveLength(1);
+    }
+    const survivor = plan.groups.at(-1)!.reads[0]!;
+    expect((await other.checkReadBudget({ ...auth(token), names: [planNames[survivor]!] })).fits).toBe(true);
+    await expect(api.runReadPlan({ ...auth(token), plan })).rejects.toThrow(TypeError);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("separates shared balances six and seven with one live check and withholds incomplete decisions", async () => {
+  const w = await world(false, true);
+  try {
+    const api = client(w);
+    const paired = [await issue(w, "pool", 6, planList, JSON.stringify(planInput)),
+      await issue(w, "pool", 7, planList, JSON.stringify(planInput))];
+    for (const [index, token] of paired.entries()) {
+      const split = await api.prepareTicketList({ ...auth(token), principal: "person", list: planList });
+      expect(split).toMatchObject({ complete: false, ticketIssue: "shared_split" });
+      const result = await api.checkTicketPlan({ ...auth(token), names: planNames });
+      expect(result).toMatchObject({ complete: true, mode: "shared", fits: index === 1 });
+      expect(Object.keys(result).sort()).toEqual(["complete", "fits", "mode", "readCheck", "reads"]);
+      const fewer = await api.checkTicketPlan({ ...auth(token), names: ["drive_missing", ...planNames.slice(1)] });
+      expect(fewer).toMatchObject({ complete: false, fits: false });
+      expect(fewer.reads[0]).toEqual({ name: "drive_missing", state: "unavailable" });
+    }
+    const unmetered = await issue(w, "unmetered", 7, planList, JSON.stringify(planInput));
+    expect(await api.prepareTicketPlan({ ...auth(unmetered), list: planList, principal: "person" }))
+      .toMatchObject({ complete: false, ticketIssue: "unmetered" });
+    expect(calls(w)).toHaveLength(0);
+    expect(w.policy.requests).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("refuses stale or inconsistent plan replies before either window and keeps the wide POST private", async () => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, "pool", 100, planList, JSON.stringify(planInput));
+    let fault = "", attempts = 0;
+    let first: Request | undefined, replay: unknown;
+    const api = client(w, async (input, init) => {
+      const reply = await w.accountsFetch(input, init);
+      if (!String(input).endsWith("/mcp/apps")) return reply;
+      attempts++;
+      first ??= new Request(input, init);
+      const data = await reply.json() as Record<string, unknown> & { check: { request: string; plan: unknown } };
+      if (!fault) replay = data;
+      if (fault === "earlier") return Response.json(replay);
+      if (fault === "missing") delete data.apps;
+      if (fault === "v1") data.selection = 1;
+      if (fault === "workspace") data.org = { id:"wrong", slug:"acme" };
+      if (fault === "targets") data.targets = ["drive"];
+      if (fault === "no approvals") data.apps = [];
+      if (fault === "mode") data.check.plan = { mode:"per_tool", fits:true };
+      if (fault === "count") data.check.plan = { mode:"shared", fits:true, available:7 };
+      if (fault === "earlier format") return Response.json({ ...data, check:{ request:data.check.request, budget:{ mode:"shared", available:6 } } });
+      if (fault === "lost") throw Error("Simulated interruption");
+      return Response.json(data);
+    }, true, false);
+    const inspect = () => api.checkTicketPlan({ ...auth(token), names:planNames });
+    expect(await inspect()).toMatchObject({ complete:true, fits:true, mode:"shared" });
+    const before = w.counts.product;
+    for (fault of ["earlier", "missing", "v1", "workspace", "targets", "no approvals", "mode", "count", "earlier format", "lost"]) {
+      const initial = attempts;
+      await expect(inspect(), fault).rejects.toThrow(/HTTP 503/);
+      expect(attempts).toBe(initial + 1);
+      expect(w.counts.product).toBe(before);
+    }
+    const req = first!;
+    const headers = new Headers(req.headers);
+    const body = await req.text();
+    const delegate = { method:"POST", headers, body };
+    const current = JSON.parse(body);
+    expect(body).toBe(canonicalJson(current));
+    expect((await w.publicIssuer(req.url, delegate)).status).toBe(404);
+    expect((await w.accountsFetch(req.url + "?selection=2", delegate)).status).toBe(404);
+    const bearer = new Headers(headers);
+    bearer.set("authorization", bearer.get("authorization")!.replace(/^Admetos-Subject /, "Bearer "));
+    expect((await w.accountsFetch(req.url, { ...delegate, headers:bearer })).status).toBe(404);
+    for (const text of [body + "\n", '{"v":2,' + body.slice(1), " ".repeat(4096) + body,
+      canonicalJson({ ...current, v:1 }), canonicalJson({ ...current, reads:planNames.slice(1) }),
+      canonicalJson({ ...current, reads:[...planNames, ...planNames] }),
+      canonicalJson({ ...current, fits:true }), canonicalJson({ ...current, reads: [...planNames, "admetos_read"] })]) {
+      expect((await w.accountsFetch(req.url, { ...delegate, body:text })).status).toBe(400);
+    }
+    const moved = canonicalJson({ ...current, org:{ ...current.org, slug:"other" } });
+    expect((await w.accountsFetch(req.url, { ...delegate, body:moved })).status).toBe(401);
+    expect(w.policy.requests).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("offers ticketReads only on a capable gateway and keeps it separate from every other search option", async () => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, "key", 7, planList, JSON.stringify(planInput));
+    for (const groups of [true, false]) {
+      const api = client(w, w.accountsFetch, groups, false);
+      const list = await api.request({ ...auth(token), method:"tools/list", id:1, params:{} });
+      const schema = (list.result?.tools as { name:string; inputSchema:{ properties:object } }[])
+        .find(tool => tool.name === "admetos_search")!.inputSchema;
+      expect(Object.hasOwn(schema.properties, "ticketReads")).toBe(groups);
+      const before = w.counts.directory;
+      for (const args of [
+        { ticketReads:planNames.slice(1) }, { ticketReads:[...planNames, planNames[0]] },
+        { ticketReads:planNames, query:"text" }, { ticketReads:planNames, includeReadBudget:true },
+        { ticketReads:planNames, reads:planNames.slice(0, 2) }, { ticketReads:planNames, rankWindows:1 },
+      ]) {
+        const bad = await api.request({ ...auth(token), method:"tools/call", id:2,
+          params:{ name:"admetos_search", arguments:args } });
+        expect(bad.result?.isError).toBe(true);
+      }
+      if (!groups) await expect(api.checkTicketPlan({ ...auth(token), names:planNames })).rejects.toThrow(/Unconfirmed read check/);
+      expect(w.counts.directory).toBe(before);
+    }
+    expect(w.seen).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("keeps two disjoint narrow listings for eight reads in one product", async () => {
+  const w = await world(false, true);
+  try {
+    const inputs = {
+      candor_access_requests_list: {}, candor_answers_search: { query: "fixture" }, candor_disclosure_log_verify: {},
+      candor_disclosures_list: {}, candor_evidence_get: { evidence: "urn:admetos:candor:evidence:ev_sample" },
+      candor_evidence_list: {}, candor_review_get: { review: "urn:admetos:candor:review:rev_sample" }, candor_review_list: {},
+    };
+    const names = Object.keys(inputs);
+    const list = ["admetos.read-list/v1 person", ...names.map(n => n + " drive:app"), ""].join("\n");
+    const token = await issue(w, "key", 8, list, JSON.stringify(inputs));
+    const checked = await client(w).checkTicketPlan({ ...auth(token), names: [...names].reverse() });
+    expect(checked).toMatchObject({ readCheck: 4, complete: true, fits: true });
+    expect(checked.reads.map(r => r.name)).toEqual([...names].reverse());
+    expect(w.listings.map(row => row.names.length).sort()).toEqual([2, 6]);
+    expect(w.listings.flatMap(row => row.names).sort()).toEqual(names.map(n => n.slice("candor_".length)));
+    for (const { selected, names } of w.listings) expect([...selected].sort()).toEqual(names);
+    expect(calls(w)).toEqual([]);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("retains a proof-bound host review after OAuth refresh and refuses a second plan", async () => {
+  const w = await world(false, true);
+  try {
+    const proofs = new Set<string>();
+    const gateway = w.fresh(true, "credential", w.accountsFetch, true, {
+      reserve({ key }) {
+        if (proofs.has(key)) return false;
+        proofs.add(key);
+        return true;
+      },
+    }, true);
+    const scopes = ["offline_access", "drive:read", "drive:app"] as const;
+    const signal = () => AbortSignal.timeout(15_000);
+    const session = await connectGatewayOAuth({
+      issuer: ISSUER, gatewayBase: MCP_ORIGIN, workspace: "acme", signal: signal(), scopes,
+      client: { name: "Local ticket review", version: "1" }, redirectUri: "http://127.0.0.1:6274/oauth/callback",
+      authorize: async ({ url, redirectUri }) => (await approveScopes(
+        { async send(_, u, init) { return w.publicIssuer(u, init); } },
+        w.acme.owner.browser, new URL(url), redirectUri, scopes, true, planList, JSON.stringify(planInput),
+      )).href,
+      fetch: async (input, init) => {
+        const req = new Request(input, init);
+        if (new URL(req.url).origin === MCP_ORIGIN) return gateway.fetch(req);
+        expect(new URL(req.url).origin).toBe(ISSUER);
+        return w.publicIssuer(req);
+      },
+    });
+    const check = () => session.checkTicketPlan({ signal: signal(), names: planNames });
+    const args = { list: planList, principal: "person" as const };
+    const before = proofs.size;
+    await expect(session.prepareTicketPlan({ ...args, signal: signal(), principal: "agent" as "person" })).rejects.toThrow(TypeError);
+    await expect(session.checkTicketPlan({ signal: signal(), names: planNames.slice(1) })).rejects.toThrow(TypeError);
+    expect(proofs.size).toBe(before);
+    expect(await check()).toMatchObject({ complete: true, fits: true, mode: "per_tool" });
+    const report = await session.prepareTicketPlan({ ...args, signal: signal() });
+    const plan = session.reviewReadPlan({ report, reads: planReads, limits: planLimits });
+    await session.refresh(signal());
+    expect(await session.runReadPlan({ plan, signal: signal() })).toMatchObject({
+      status: "complete", successes: 7, requestsStarted: 3,
+    });
+    expect(await check()).toMatchObject({ complete: true, fits: false });
+    expect(await session.prepareTicketPlan({ ...args, signal: signal() })).toMatchObject({
+      complete: false, ticketIssue: "unavailable",
+    });
+    expect(proofs.size).toBe(before + 7);
+    expect(calls(w)).toHaveLength(7);
+    await session.disconnect(signal());
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("binds both cold windows to one current authority read and refuses a changed joint listing", async () => {
+  const w = await world(false, true);
+  try {
+    const token = await issue(w, "agent", 7, planList, JSON.stringify(planInput));
+    let earlier: string, mutation = "", completed = 0, attempts = 0;
+    const changes: Record<string, (e: McpTicketResolutionEnvelope) => void> = {
+      missing: e => { e.entries.pop(); },
+      workspace: e => { e.org.id = "different"; },
+      nonce: e => { e.request = "sha256:" + "0".repeat(64); },
+      mode: e => { e.plan = { mode: "shared", fits: true }; },
+      scope: e => { e.entries[0]!.scope = "events:read"; },
+      wrongGrant: e => { e.entries[1]!.access_token = e.entries[0]!.access_token; },
+    };
+    const host = (cache: "credential" | "off") => {
+      const gw = w.fresh(true, cache, async (input, init) => {
+        attempts++;
+        const result = await w.accountsFetch(input, init);
+        if (String(input).endsWith("/mcp/apps")) return result;
+        const fields = new URLSearchParams(String(init?.body));
+        expect(fields.get("requested_token_type")).toBe(MCP_READ_RESOLUTION_TYPE);
+        const raw = fields.get("admetos_mcp")!;
+        const request = McpTicketResolutionRequest.parse(JSON.parse(raw));
+        expect(request.targets.flatMap(t => t.reads.map(n => t.app + "_" + n))).toEqual(planNames);
+        expect(raw).not.toMatch(/fixture|arguments|available|spent|ticketMode/);
+        const data = await result.json() as { access_token: string };
+        const envelope = decodeMcpTicketResolution(data.access_token);
+        expect(envelope.plan).toEqual({ mode: "per_tool", fits: true });
+        expect(envelope.entries.map(e => e.product.id)).toEqual(["candor", "drive"]);
+        expect(() => decodeMcpReadResolution(data.access_token)).toThrow();
+        if (!mutation) earlier = data.access_token;
+        else if (mutation === "old") data.access_token = earlier;
+        else if (mutation === "version") {
+          const { plan: _, ...rest } = envelope;
+          data.access_token = encodeMcpReadResolution({ ...rest, v: 1 });
+        } else {
+          changes[mutation]!(envelope);
+          data.access_token = encodeMcpTicketResolution(envelope);
+        }
+        completed++;
+        return Response.json(data);
+      }, true, undefined, true);
+      return createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "fresh-plans", version: "1" },
+        fetch: (input, init) => gw.fetch(new Request(input, init)) });
+    };
+    const warm = host("credential"), cold = host("off");
+    const inspect = (api: typeof cold) => api.checkTicketPlan({ ...auth(token), names: [...planNames].reverse() });
+    const full = await inspect(warm);
+    expect(full).toMatchObject({ fits: true, complete: true });
+    expect(full.reads.map(r => r.name)).toEqual([...planNames].reverse());
+    expect({ attempts, completed, products: w.listings.length }).toEqual({ attempts: 1, completed: 1, products: 2 });
+    expect(w.listings.map(r => r.selected.length).sort()).toEqual([2, 5]);
+    expect(await inspect(warm)).toEqual(full);
+    expect({ attempts, completed, products: w.listings.length }).toEqual({ attempts: 2, completed: 1, products: 2 });
+    for (mutation of ["old", "version", ...Object.keys(changes)]) {
+      const before = attempts;
+      await expect(inspect(cold), mutation).rejects.toThrow(/HTTP 503/);
+      expect({ attempts, completed, products: w.listings.length }, mutation)
+        .toEqual({ attempts: before + 1, completed: before, products: 2 });
+    }
+    expect(w.policy.requests).toHaveLength(0);
+    expect(calls(w)).toHaveLength(0);
   } finally { w.sqlite.close(); }
 }, 30_000);

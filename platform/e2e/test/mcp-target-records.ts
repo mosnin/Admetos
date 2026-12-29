@@ -34,14 +34,21 @@ async function ticketPlans(stack: Stack, acme: Workspace, url: string, paused: b
   const totals: { used: number; mask: number }[] = [];
   const delivered = new Map(recordApps.map(app => [app, 0]));
   const receipts = new Set<string>();
-  for (const competing of paused ? [false] : [false, true]) {
+  const attempts = paused ? [false] : [false, true];
+  for (const { snapshot, competing } of [false, true].flatMap(snapshot => attempts.map(competing => ({ snapshot, competing })))) {
+    const marker = snapshot ? "MCP_PLAN_SNAPSHOT " : "MCP_TICKET_PLAN ";
+    const before = receipts.size;
     const token = await stack.fixedRead(acme.member.browser, "acme", list, undefined, exact, true);
     const auth = () => ({ token, signal: AbortSignal.timeout(30_000) });
     let requests = 0;
     const api = createGatewayClient({ url, client: { name: "ticket-list", version: "1" },
       fetch: (input, init) => requests++ % 2 ? stack.replica(input, init) : stack.send("mcp", String(input), init) });
-    const report = await api.prepareTicketList({ ...auth(), principal: "person", list });
-    expect(requests).toBe(2);
+    const inspect = { ...auth(), principal: "person" as const, list };
+    const report = await (snapshot ? api.prepareTicketPlan(inspect) : api.prepareTicketList(inspect));
+    expect(requests).toBe(snapshot ? 1 : 2);
+    if (snapshot) expect(report).toMatchObject({
+      readCheck: 4, checkedGroups: 1, plan: { requests: 1, rateUnits: 2, productListings: 12 },
+    });
     const control = { paused, competing, checks: requests };
     if (paused) {
       expect(report).toMatchObject({ complete: false, ticketIssue: "checks" });
@@ -49,7 +56,7 @@ async function ticketPlans(stack: Stack, acme: Workspace, url: string, paused: b
       expect(() => api.reviewReadPlan({ report, reads })).toThrow(TypeError);
       totals.push({ used: 0, mask: 0 });
       expect(await ledgers()).toEqual(totals);
-      console.log("MCP_TICKET_PLAN " + JSON.stringify({ ...control, requests, groups: 0, successes: 0, spent: 0 }));
+      console.log(marker + JSON.stringify({ ...control, requests, groups: 0, successes: 0, spent: 0 }));
       continue;
     }
     expect(report).toMatchObject({ complete: true, ticketMode: "per_tool" });
@@ -85,17 +92,18 @@ async function ticketPlans(stack: Stack, acme: Workspace, url: string, paused: b
       }
     }
     expect(JSON.stringify(run)).not.toContain("Other tenant");
-    expect(receipts.size).toBe(competing ? 15 : 12);
+    expect(receipts.size - before).toBe(competing ? 3 : 12);
     await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
-    expect(requests).toBe(competing ? 4 : 6);
+    expect(requests).toBe(control.checks + run.requestsStarted);
     const mask = charged.reduce((sum, i) => sum | 1 << i, 0);
-    totals.unshift({ used: charged.length, mask });
+    totals.push({ used: charged.length, mask });
+    totals.sort((a, b) => a.used - b.used);
     expect(await ledgers()).toEqual(totals);
     for (const index of charged) {
       const app = recordApps[index]!;
       delivered.set(app, delivered.get(app)! + 1);
     }
-    console.log("MCP_TICKET_PLAN " + JSON.stringify({ ...control, requests, groups: run.requestsStarted,
+    console.log(marker + JSON.stringify({ ...control, requests, groups: run.requestsStarted,
       successes: run.successes, spent: charged.length }));
   }
   return { delivered, ledgers, totals };

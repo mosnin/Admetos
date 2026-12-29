@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { MCP_FIXED_INPUT_TOOLS } from "./mcp-read-inputs.js";
 import { MCP_READ_GROUP_LIMIT } from "./mcp-read-issuance.js";
 import { Slug } from "./ids.js";
 import { MCP_ACCESS_VERSION, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
@@ -13,6 +14,11 @@ export const MCP_READ_CHECK_LIMIT = MCP_DISCOVERY_WIDTH;
 export const MCP_READ_CHECK_VERSION = 1;
 export const MCP_PREPARED_READ_VERSION = 2;
 export const MCP_BUDGET_CHECK_VERSION = 3;
+export const MCP_TICKET_PLAN_VERSION = 4;
+// This check always pays for exactly two separate listing windows.
+const twoWindows: 12 = MCP_FIXED_INPUT_TOOLS;
+export const MCP_TICKET_PLAN_LIMIT = twoWindows;
+export const MCP_TICKET_PLAN_MIN = MCP_READ_CHECK_LIMIT + 1;
 /** Opaque comparison value for one connection's observed read.
  * Never a permission, operation identifier, receipt or signature. */
 export const McpReadGuard = z.string().length(71).regex(/^sha256:[0-9a-f]{64}$/);
@@ -26,6 +32,11 @@ export function canonicalMcpProductName(value: string) {
 export const canonicalMcpReadName = canonicalMcpProductName;
 const name = z.string().max(192).refine(value => !!canonicalMcpReadName(value));
 export const McpReadNames = z.array(name).min(1).max(MCP_READ_CHECK_LIMIT)
+  .refine(names => names.length === new Set(names).size);
+
+/** A separate request form leaves the width of every existing wire and
+ * downstream selection unchanged. Require unique, canonical read names. */
+export const McpTicketPlanNames = z.array(name).min(MCP_TICKET_PLAN_MIN).max(MCP_TICKET_PLAN_LIMIT)
   .refine(names => names.length === new Set(names).size);
 
 /** Group only validated names. Retain request order separately. */
@@ -79,6 +90,20 @@ export const McpReadBudgetRequest = z.strictObject({
   org: z.strictObject({ id: z.string().min(1).max(256), slug: Slug }), reads: McpReadNames,
 });
 export type McpReadBudgetRequest = z.infer<typeof McpReadBudgetRequest>;
+
+/** A single issuer statement checks all the named grants. Only a bit
+ * survives. In particular no shared headroom or ticket index travels. */
+export const McpTicketPlanRequest = McpReadBudgetRequest.extend({
+  v: z.literal(2), reads: McpTicketPlanNames,
+});
+export type McpTicketPlanRequest = z.infer<typeof McpTicketPlanRequest>;
+export const McpBudgetRequest = z.discriminatedUnion("v", [McpReadBudgetRequest, McpTicketPlanRequest]);
+export type McpBudgetRequest = z.infer<typeof McpBudgetRequest>;
+const mode = z.enum(["no_ticket_limit", "per_tool", "shared"]);
+export const McpTicketPlanDecision = z.strictObject({ mode, fits: z.boolean() })
+  .refine(d => !d.fits || d.mode !== "no_ticket_limit");
+export type McpTicketPlanDecision = z.infer<typeof McpTicketPlanDecision>;
+export const McpTicketPlanReply = z.strictObject({ request: McpReadGuard, plan: McpTicketPlanDecision });
 
 /** Only called with current, authority-filtered products. The product
  * listing can still remove these names before the public projection. */
@@ -163,3 +188,15 @@ export const McpReadBudgetCheck = z.strictObject({
   return result.fits === (result.complete && !result.groupUnavailable && mcpReadBudgetFits(budget, result.reads.length));
 });
 export type McpReadBudgetCheck = z.infer<typeof McpReadBudgetCheck>;
+
+/** A plan has no per-name balance projection. Suppress any positive
+ * decision on a missing entry, repeated guard or unmetered credential. */
+export const McpTicketPlanCheck = z.strictObject({
+  readCheck: z.literal(MCP_TICKET_PLAN_VERSION), complete: z.boolean(), fits: z.boolean(), mode,
+  reads: z.array(prepared).min(MCP_TICKET_PLAN_MIN).max(MCP_TICKET_PLAN_LIMIT),
+}).refine(consistent).refine(result => {
+  if (result.fits && (!result.complete || result.mode === "no_ticket_limit")) return false;
+  const guards = result.reads.flatMap(row => row.state === "listed" ? [row.ifReadMatches] : []);
+  return guards.length === new Set(guards).size;
+});
+export type McpTicketPlanCheck = z.infer<typeof McpTicketPlanCheck>;

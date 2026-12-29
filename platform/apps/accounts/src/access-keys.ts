@@ -260,7 +260,7 @@ function usable(row: KeyState, now: number): LiveKey | string {
 /** An already traded token must still have a live key for exactly this
  * member and workspace. Every call hits Accounts' database. */
 export type AccessKeyCheck = (
-  keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, budget?: boolean,
+  keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, budget?: boolean | "plan",
 ) => Promise<(LiveKey & { limits: LimitSnapshot; usage?: import("./mcp-read-budget.js").KeyUsage }) | string>;
 
 export function accessKeyCheck(db: Sql, now: () => number = Date.now): AccessKeyCheck {

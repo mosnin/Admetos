@@ -170,10 +170,11 @@
           <details id="read-checks">
             <summary>Check this list after setup</summary>
             <p id="read-check-summary"></p>
-            <p>Confirm the workspace and caller. In a client that supports conditional reads, use each group with <code>admetos_search</code> to inspect current access. This page stays offline.</p>
+            <p>Confirm the workspace and caller. Use the arguments below with <code>admetos_search</code> in a client that supports conditional reads. This page stays offline.</p>
             <label>How to check<select class="rounded-control" id="read-check-kind" aria-describedby="read-check-mode">
               <option value="guards">Compare before reading</option>
               <option value="budget">Check tickets and compare</option>
+              <option value="plan" id="read-ticket-option" disabled>One ticket check for 7–12 reads</option>
             </select></label>
             <p id="read-check-mode" role="status" class="small"></p>
             <label id="read-check-picker">Request group<select class="rounded-control" id="read-check-group"></select></label>

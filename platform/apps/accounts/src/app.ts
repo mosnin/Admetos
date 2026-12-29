@@ -9,7 +9,7 @@ import {
   CONNECTIONS_CATALOG,
   MCP_ACCESS_VERSION, McpCatalogView, projectMcpDirectory, currentMcpProduct,
   MCP_DIRECTORY_SELECTION_VERSION, MCP_CATALOG_PAGE_BYTES, McpDirectorySelection,
-  MCP_BUDGET_REQUEST_BYTES, McpReadBudgetRequest, mcpReadTargets, mcpDigest,
+  MCP_BUDGET_REQUEST_BYTES, McpBudgetRequest, MCP_TICKET_DIRECTORY_VERSION, mcpReadTargets, mcpDigest,
   Slug,
   MCP_AUDIENCE,
   MCP_ORIGIN,
@@ -1311,12 +1311,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       const aware = c.req.query("access") === String(MCP_ACCESS_VERSION);
       const selected = c.req.query("selection") !== undefined;
       let targets = only !== undefined && Slug.safeParse(only).success ? [only] : undefined;
-      let snapshot: McpReadBudgetRequest | undefined;
+      let snapshot: McpBudgetRequest | undefined;
       if (checkBudget) {
         try {
           let raw = "", bytes = 0;
           for await (const chunk of utf8Chunks(c.req.raw, MCP_BUDGET_REQUEST_BYTES, c.req.raw.signal, n => bytes += n)) raw += chunk;
-          snapshot = McpReadBudgetRequest.parse(parseJson(raw));
+          snapshot = McpBudgetRequest.parse(parseJson(raw));
           if (new URL(c.req.url).search || c.req.header("content-type") !== "application/json" ||
               raw !== canonicalJson(snapshot) || new TextEncoder().encode(raw).length !== bytes) throw Error();
         } catch {
@@ -1346,12 +1346,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       // issuer reads these exact products alongside the live principal
       // and every applicable limit. Preserve whole grants and target order.
       if (selected || snapshot) {
-        if (!products || !targets || (snapshot && !proof.value.budget)) throw new Error("Missing MCP directory selection");
+        const plan = snapshot?.v === 2;
+        if (!products || !targets || (snapshot && !(plan ? proof.value.plan : proof.value.budget))) {
+          throw new Error("Missing MCP directory selection");
+        }
         const visible = new Map(products.filter(visibleInputs).filter(currentMcpProduct).map(a => [a.id, a]));
         const apps = targets.flatMap(t => visible.get(t) ?? []);
         const reply = new TextEncoder().encode(JSON.stringify({
-          org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION, selection: MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
-          ...(snapshot && { check: { request: await mcpDigest(snapshot), budget: proof.value.budget } }),
+          org: { id, slug, name }, accessVersion: MCP_ACCESS_VERSION,
+          selection: plan ? MCP_TICKET_DIRECTORY_VERSION : MCP_DIRECTORY_SELECTION_VERSION, targets, apps,
+          ...(snapshot && { check: { request: await mcpDigest(snapshot),
+            ...(plan ? { plan: proof.value.plan } : { budget: proof.value.budget }) } }),
         }));
         if (reply.byteLength > MCP_CATALOG_PAGE_BYTES) {
           return c.json({ error: "selection_too_large" }, 413, { "cache-control": "no-store" });

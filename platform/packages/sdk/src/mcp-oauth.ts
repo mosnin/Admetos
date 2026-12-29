@@ -9,7 +9,7 @@ import { createChangeScope } from "./mcp-change.js";
 import { createGatewayClient } from "./mcp-client.js";
 import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
-import { inspectReadList } from "./mcp-read-list.js";
+import { inspectReadList, inspectTicketPlan, snapshotTicketNames } from "./mcp-read-list.js";
 import { createReadPlanScope } from "./mcp-read-plan.js";
 import { verifyWorkflow } from "./mcp-workflows.js";
 import { createGatewayProofs, generateGatewayProofKey } from "./mcp-proof.js";
@@ -435,6 +435,15 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
       if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
       return plans.remember(await inspectReadList({ signal, principal, list }, async names =>
         api.checkReadBudget(await bind({ signal, names })), true));
+    },
+    async checkTicketPlan(input: Input<"checkTicketPlan">) {
+      return api.checkTicketPlan(await bind({ signal: input.signal, names: snapshotTicketNames(input.names) }));
+    },
+    async prepareTicketPlan(input: Input<"prepareTicketPlan"> & { principal: "person" }) {
+      const { signal, principal, list } = input;
+      if (principal !== "person") throw new TypeError("Use a personal read list for OAuth");
+      return plans.remember(await inspectTicketPlan({ signal, principal, list }, async names =>
+        api.checkTicketPlan(await bind({ signal, names }))));
     },
     async checkWorkflow(input: Input<"checkWorkflow">) {
       const { signal } = input;

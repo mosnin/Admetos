@@ -16,6 +16,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Check if a group of reads fits its remaining tickets | [User guide](specs/mcp-permissions.md#check-remaining-read-tickets) and [host API](../packages/sdk/README.md#check-read-tickets) |
 | Make two or three tickets usable only together | [Owner choices](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [safe rollout](runbooks/mcp.md#required-ticket-group-rollout) |
 | Run a larger ticketed plan | [Check the limits](specs/mcp-permissions.md#review-several-ticketed-groups) and [review a plan](../packages/sdk/README.md#review-a-ticketed-plan) |
+| Inspect seven to twelve tickets in a single request | [Protocol](specs/mcp-gateway.md#one-ticket-decision), [SDK example](../packages/sdk/README.md#check-a-whole-ticket-plan) and [rollout](runbooks/mcp.md#ticket-plan-rollout) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | End one OAuth authorization across devices | [Disconnect a client](specs/mcp-permissions.md#disconnect-an-oauth-client) |
@@ -267,6 +268,8 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1464–D1484](adr/0223-mcp-issue-together.md) | How can an owner require one debit for all approved reads? | [Permissions](specs/mcp-permissions.md#require-all-tickets-in-one-request) and [checks](testing/mcp-evidence.md#required-ticket-groups) |
 | [D1485–D1495](adr/0224-mcp-schema-packing.md) | How can a growing database fit a single read-only metadata check? | [Runbook](runbooks/mcp.md#database-comparison) and [schema tests](testing/mcp-evidence.md#schema-query-version-3) |
 | [D1496–D1514](adr/0225-mcp-client-guides.md) | How can a workspace ship reviewed skills for independent apps? | [Client instructions](../integrations/mcp/README.md#private-product-guides) and [tests](testing/mcp-evidence.md#private-client-guides) |
+| [D1515–D1538](adr/0226-mcp-ticket-snapshot.md) | How can a host check seven to twelve tickets at once? | [Host API](../packages/sdk/README.md#check-a-whole-ticket-plan) and [verification](testing/mcp-evidence.md#one-ticket-decision) |
+| [D1539–D1550](adr/0227-mcp-ticket-evidence.md) | How much issuer work and latency did a single ticket check save, and what can a missing response mean? | [Measurements and model](testing/mcp-evidence.md#ticket-inspection-latency) |
 
 ## Limits that affect a rollout
 

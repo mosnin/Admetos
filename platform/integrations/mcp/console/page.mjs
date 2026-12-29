@@ -330,6 +330,8 @@ const areas = new Map([
   ["0223", "Required ticket groups"],
   ["0224", "Bounded schema checks"],
   ["0225", "Private product guides"],
+  ["0226", "One inspection for a ticket plan"],
+  ["0227", "Ticket plan verification"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

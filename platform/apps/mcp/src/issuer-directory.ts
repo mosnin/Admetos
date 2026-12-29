@@ -1,6 +1,6 @@
 import {
   MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_SIZE, MCP_CATALOG_VIEW_VERSION, MCP_STATELESS_VERSION,
-  MCP_DIRECTORY_SELECTION_VERSION, McpDirectorySelection,
+  MCP_DIRECTORY_SELECTION_VERSION, McpDirectorySelection, MCP_TICKET_DIRECTORY_VERSION, McpTicketDirectorySelection,
   McpBrowseApp, McpDestination, Slug, ToolPolicyDeclaration, currentMcpProduct, validReviewGrant, type McpCatalogView,
 } from "@admetos/contracts";
 import { TokenRequestError } from "@admetos/sdk/auth";
@@ -16,14 +16,18 @@ function invalid(): never {
 /** A new issuer returns one entry per authorized page position. An older
  * issuer ignores the optional view and sends the full page. Never accept
  * partial projections as input to a different operation. */
-export function decodeDirectory(body: unknown, requireAccessVersion: boolean, page?: PageRequest, targets?: readonly string[]) {
+export function decodeDirectory(body: unknown, requireAccessVersion: boolean, page?: PageRequest, targets?: readonly string[],
+  purpose?: "ticket-plan") {
   if (!record(body) || (requireAccessVersion || body.accessVersion !== undefined) && body.accessVersion !== MCP_ACCESS_VERSION) {
     throw new TokenRequestError("invalid_catalog", "Unsupported catalog");
   }
   const projected = body.projection !== undefined || body.entries !== undefined || body.view !== undefined;
+  if (purpose && !targets) invalid();
   if (targets) {
+    const version = purpose ? MCP_TICKET_DIRECTORY_VERSION : MCP_DIRECTORY_SELECTION_VERSION;
+    const selection = purpose ? McpTicketDirectorySelection : McpDirectorySelection;
     if (!requireAccessVersion || page || projected || body.page !== undefined || body.next !== undefined ||
-        body.selection !== MCP_DIRECTORY_SELECTION_VERSION || !McpDirectorySelection.safeParse(targets).success ||
+        body.selection !== version || !selection.safeParse(targets).success ||
         !Array.isArray(body.targets) || body.targets.length !== targets.length ||
         body.targets.some((v, i) => v !== targets[i])) invalid();
   } else if (body.selection !== undefined || body.targets !== undefined) invalid();

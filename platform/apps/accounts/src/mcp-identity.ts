@@ -93,8 +93,9 @@ export async function credentialState(store: Sql, lookup: { hash: string }) {
   return rows.length === 1 ? rows[0] : undefined;
 }
 
-export function keyPrincipalState(store: Sql, keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, usage = false) {
-  return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }, usage), orgId, { kind: "key", keyId, userId }, apps, signingKey);
+export function keyPrincipalState(store: Sql, keyId: string, userId: string, orgId: string, apps?: readonly string[], signingKey?: SigningKeyCheck, usage: boolean | "plan" = false) {
+  return readPrincipalState(store, credentialQuery({ keyId, userId, orgId }, !!usage), orgId, { kind: "key", keyId, userId }, apps,
+    signingKey, usage === "plan" ? "ticket-plan" : undefined);
 }
 
 export function prospectiveMemberQuery(userId: string, orgId: string) {
@@ -155,7 +156,7 @@ export interface ConsentRow extends MemberRow, ClientRecord {
   refreshEnd?: string | null;
 }
 export async function consentState(
-  store: Sql, org: string, user: string, client: string, apps?: readonly string[], sid?: string, grantId?: string, signingKey?: SigningKeyCheck, budget = false,
+  store: Sql, org: string, user: string, client: string, apps?: readonly string[], sid?: string, grantId?: string, signingKey?: SigningKeyCheck, budget: boolean | "plan" = false,
 ) {
   // Specialists have no ordinary consent. Match the live session and
   // longest still-unrevoked gateway refresh grant for that same connection.
@@ -198,7 +199,8 @@ export async function consentState(
     ${lineage} ${approval}
     where m."userId" = ${user} and m."organizationId" = ${org} limit 2`;
   const state = await readPrincipalState(store, query, org,
-    { kind: "client", userId: user, clientId: client, compareFirst: withApproval }, apps, signingKey);
+    { kind: "client", userId: user, clientId: client, compareFirst: withApproval }, apps, signingKey,
+    budget === "plan" ? "ticket-plan" : undefined);
   if (!state) return;
   const { identity } = state;
   if (pinned || identity.readMode === 1) {
@@ -232,7 +234,7 @@ export function agentReadClient(clientId: string) {
 }
 
 export async function agentState(store: Sql, org: string, agent: string, request: {
-  apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck; readClient?: string; usage?: { ref: string; exp: number };
+  apps?: readonly string[]; graph?: boolean; signingKey?: SigningKeyCheck; readClient?: string; ticketPlan?: true; usage?: { ref: string; exp: number };
 } | { viewer: string }) {
   // Only an agent's authenticated exchange may preload a product. A human
   // review must prove current administrator membership in the same read.
@@ -260,7 +262,7 @@ export async function agentState(store: Sql, org: string, agent: string, request
       where p."organizationId" = ${org} and p."agentId" = ${agent} ${guard}
         ${run ? sql`and p."appId" = ${AGENT_AUTHORITY_APP}` : sql``} limit 2`;
     const state = await readPrincipalState(store, query, org, { kind: "agent", agentId: agent }, review ? undefined : request.apps,
-      review ? undefined : request.signingKey);
+      review ? undefined : request.signingKey, !review && request.ticketPlan ? "ticket-plan" : undefined);
     if (!state) return;
     const { status, name, slug, orgName, scopes, graphApp } = state.identity;
     const graphScope = !!graph && grantsGraph(state.identity);

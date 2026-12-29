@@ -1,5 +1,5 @@
 import {
-  MCP_READ_GROUP_LIMIT, MCP_RECEIPT_META, McpReadGroupOutcome,
+  MCP_TICKET_PLAN_MIN, MCP_TICKET_PLAN_LIMIT, MCP_READ_GROUP_LIMIT, MCP_RECEIPT_META, McpReadGroupOutcome,
   UNTRUSTED_OUTPUT_META, type ToolOutput,
 } from "@admetos/contracts";
 import { record, TooLarge, type RpcMessage } from "@admetos/sdk/mcp-wire";
@@ -38,11 +38,16 @@ export const ordinaryGroupTool = {
   inputSchema: { ...groupTool.inputSchema, properties: { reads, untrustedInput } },
 } as const;
 
-/** This direct call is the only route. Malformed widths cost the
- * ordinary request charge and cannot pass the independent schema. */
+/** Price a wide inspection as two windows and a group by members.
+ * Malformed widths cost one unit and cannot pass the independent schema. */
 export function groupCharge(m: RpcMessage): number {
   const p = m.params;
-  if (m.method !== "tools/call" || !record(p) || p.name !== groupTool.name || !record(p.arguments)) return 1;
+  if (m.method !== "tools/call" || !record(p) || !record(p.arguments)) return 1;
+  if (p.name === "admetos_search") {
+    const plan = p.arguments.ticketReads;
+    return Array.isArray(plan) && plan.length >= MCP_TICKET_PLAN_MIN && plan.length <= MCP_TICKET_PLAN_LIMIT ? 2 : 1;
+  }
+  if (p.name !== groupTool.name) return 1;
   const reads = p.arguments.reads;
   return Array.isArray(reads) && reads.length >= 2 && reads.length <= MCP_READ_GROUP_LIMIT ? reads.length : 1;
 }

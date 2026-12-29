@@ -444,12 +444,35 @@ return host.showLabelledRows(plan, run);
 This example permits cross-product groups and up to two simultaneous requests. Use those settings only for independent inputs whose purpose, confidentiality and provenance permit grouping. The defaults keep a group within one product and send one group at a time. For a raw client pass the same `token` to inspection and execution. OAuth sessions accept only person lists. A session may refresh between phases.
 
 - Supply the exact 2–12 reads to inspect in Accounts format. Review the exact arguments separately. A complete report allows a plan over a feasible subset. Use a separate reviewed list if you only intend to check a smaller selection.
-- Expect `per_tool` for one ticket per name. A `shared` limit requires a single check of at most six names. Each balance is capped at the number checked. Two reports of six could both describe the same six tickets.
+- Expect `per_tool` for one ticket per name. With `prepareTicketList` a `shared` limit requires a single check of at most six names. Use [the whole-plan helper](#check-a-whole-ticket-plan) for a shared list of seven to twelve. Each balance is capped at the number checked. Two reports of six could both describe the same six tickets.
 - A stopped report has no prepared guards. `checks` covers listing, schema or scope changes. `unmetered`, `insufficient`, `spent`, `shared_split` and `mode_changed` identify the ticket check that stopped the inspection. An invalid list, a cancelled request or an unconfirmed reply can throw. Stop on either kind of failure.
 - `reviewReadPlan` always carries `requireAllTickets: true` forward from the ticket report. Passing the flag explicitly also rejects an ordinary report. Use the planner for these reports. `selectPreparedReads` rejects them to prevent accidentally dropping the condition.
 - Each group has its **own** debit. Other sessions, even for the same OAuth client, can spend tickets while the host is waiting. A plan never reserves all tickets or makes delivery atomic. Reconcile every started group, including siblings in the last wave. Never fall back to a weaker call or replay a plan.
 
 For a single read or a group of two or three see [individual ticket checks](#check-read-tickets) and [whole-group issuance](#require-every-ticket-at-issuance).
+
+### Check a whole ticket plan
+
+For seven to twelve independent reads on one ticket-limited connection, inspect the whole list at once. Use this when a shared balance must cover more than six reads or the host needs a single observation across per-tool tickets. Verify that `admetos_search` offers `ticketReads` and `admetos_read_group` offers `requireAllTickets`. Check each product's current private service eligibility.
+
+```ts
+const checked = await session.prepareTicketPlan({ list, principal: "person", signal });
+if (!checked.complete) return host.stopForReview(checked.ticketIssue);
+const preview = session.reviewReadPlan({
+  report: checked, reads: approvedInputs, requireAllTickets: true,
+  limits: { maxParallelGroups: 2, maxInFlightReads: 6, maxMixedGroups: 4 },
+});
+if (!await host.approveExactPlan(preview)) return;
+const result = await session.runReadPlan({ plan: preview, signal: AbortSignal.timeout(30_000) });
+if (!result.complete) return host.reconcilePrivately(preview, result);
+return host.showLabelledRows(preview, result);
+```
+
+- This example permits mixed groups and concurrent requests. Require independent, compatible inputs with the same provenance. By default the planner keeps groups inside an app and sends one request at a time. An infeasible grouping throws. A plan must include every inspected name exactly once.
+- Supply an Accounts read list. `checked.plan` reports `ticketReads` in list order, `requests: 1`, `rateUnits: 2` and the number of cold product listings. `checked.readCheck` is 4. A successful host report matches every scope and principal and includes `ticketMode`. The comparison values stay with that SDK connection.
+- A stopped report has `ticketIssue` equal to `checks` for incomplete or changed details, `unmetered` for an unlimited grant or `unavailable` for a negative decision. None can be executed. On an exception or a stopped report, preserve the evidence and stop. No automatic retry or substitution.
+- `session.checkTicketPlan({ names, signal })` returns the [raw observation](../../docs/specs/mcp-gateway.md#one-ticket-decision) for custom hosts. Its `complete` describes schemas. Require both `complete` and `fits`, compare each entry against the approved list and keep conditions private. Use the SDK report above for `reviewReadPlan`.
+- With `createGatewayClient` pass `token` at inspection and execution. A literal governed run uses principal `"agent"`. An OAuth session uses `"person"` and can refresh. Approval, proof, input matching, group debit and actual record checks still take place independently. The SDK runs a given preview at most once. Even a positive decision can go stale. No reservation spans groups.
 
 ### Review one private change
 

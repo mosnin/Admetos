@@ -1,7 +1,7 @@
-import { openResolution } from "./mcp-resolution-wire.js";
+import { openResolution, openTicketResolution } from "./mcp-resolution-wire.js";
 import { openGroupGrants } from "./mcp-group-wire.js";
 export { encodeMcpGroupGrants } from "./mcp-group-wire.js";
-export { encodeMcpReadResolution, MAX_RESOLUTION_WIRE } from "./mcp-resolution-wire.js";
+export { encodeMcpReadResolution, encodeMcpTicketResolution, MAX_RESOLUTION_WIRE } from "./mcp-resolution-wire.js";
 import { productAdapter } from "./mcp-context.js";
 export { productAdapter };
 import { MCP_COMMAND_STATUS, MCP_PROTOCOL_VERSIONS, MCP_STATELESS_VERSION } from "@admetos/contracts";
@@ -120,6 +120,10 @@ export function parseJson(text: string): unknown {
 
 export function decodeMcpReadResolution(value: string) {
   return openResolution(value, parseJson);
+}
+
+export function decodeMcpTicketResolution(value: string) {
+  return openTicketResolution(value, parseJson);
 }
 
 export function decodeMcpGroupGrants(value: string) {

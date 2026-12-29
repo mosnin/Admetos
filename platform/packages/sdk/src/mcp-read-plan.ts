@@ -4,13 +4,13 @@ import {
   type McpReadSchedule, type McpSearchDetails, type TaintLabel,
 } from "@admetos/contracts";
 import { snapshotReadGroup, type GatewayReadGroup } from "./mcp-read-group.js";
-import { selectGroupReads, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
+import { selectGroupReads, type GatewayReadListReport, type GatewayTicketListReport, type GatewayTicketPlanReport } from "./mcp-read-list.js";
 import { dense, fields, json, own, freezeReview } from "./mcp-review-input.js";
 import type { GatewayRead } from "./mcp-reads.js";
 
 export interface GatewayReadReview {
-  /** Original complete prepareReadList or prepareTicketList on this connection. */
-  report: GatewayReadListReport | GatewayTicketListReport;
+  /** Original complete prepareReadList, prepareTicketList or prepareTicketPlan on this connection. */
+  report: GatewayReadListReport | GatewayTicketListReport | GatewayTicketPlanReport;
   /** Reject ordinary reports. A ticket report always enforces this condition. */
   requireAllTickets?: true;
   /** Independent, freely reorderable reads of one provenance and purpose. */
@@ -83,6 +83,9 @@ function arrange(input: GatewayReadReview) {
   const debit = ticketed ? { requireAllTickets: true as const } : {};
   const requiredGroup = ticketed && "requiredGroup" in report ? report.requiredGroup : undefined;
   if (requiredGroup !== undefined && reads.length !== requiredGroup) throw invalid();
+  // The one-bit decision applies to precisely this set. The scheduler
+  // rejects duplicate names and selectGroupReads rejects substitutions.
+  if ("readCheck" in report && reads.length !== report.reads.length) throw invalid();
   const ticket = ticketed && "ticketMode" in report
     ? { ticketMode: report.ticketMode, ...(requiredGroup && { requiredGroup }) } : {};
   const count = dense(reads);

@@ -571,7 +571,7 @@
       "name": "admetos_read"
     },
     {
-      "description": "Run two or three independent authorized reads after a complete readCheck 2. Copy each canonical name and condition in order. All conditions and policy decisions must pass before dispatch. Results can be private, untrusted or partial. Check complete and every outcome. Never retry automatically.",
+      "description": "Run two or three independent authorized reads after a complete readCheck 2 or fitting readCheck 3. Copy each canonical name and condition in order. All conditions and policy decisions must pass before dispatch. Results can be private, untrusted or partial. Check complete and every outcome. Never retry automatically.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -692,7 +692,7 @@
             "type": "string"
           },
           "includeReadBudget": {
-            "description": "With reads, request readCheck 3 with guards and ticket availability. Check fits before grouping. No record is opened or ticket reserved. Status cannot confirm delivery. Never retry from this alone.",
+            "description": "With reads, request readCheck 3 with guards and ticket availability. Stop unless fits is true. A requiredGroup needs every read together and a single debit. No record is opened or ticket reserved. Never retry from this alone.",
             "enum": [
               true
             ],

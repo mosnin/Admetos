@@ -255,8 +255,9 @@ Govern can set this rule for [one approved agent run](../../packages/sdk/README.
 
 For more than three independent reads, decide whether separate groups are acceptable. Each group spends its own tickets. A later failure cannot restore tickets from an earlier group. If every read must succeed together, stop.
 
-- With a shared limit, use a list of up to six names so the host can check them together. The same balance can appear on several pages. Never add those numbers.
-- With one ticket per tool, a trusted host can check up to twelve distinct names in two requests. Other sessions using the same client and consent can spend tickets before you send the plan.
+- With a shared limit, require one decision for the whole selection. The same balance can appear on several pages. Never add those numbers. The usual check covers up to six names. For seven to twelve names use [one ticket decision](mcp-gateway.md#one-ticket-decision) on a supported connection. Stop if it is unavailable.
+- With one ticket per tool, a trusted host can check up to twelve distinct names in two requests or use the same single decision for seven to twelve. Other sessions using the same client and consent can spend tickets before you send the plan.
+- In the offline console select **Check this list after setup → One ticket check for 7–12 reads**. Use the copied arguments with `admetos_search` on the correct connection. Require `readCheck` 4, `complete` and `fits` both true, the expected ticket type and an exact match for every entry. Keep all the names. Use `requireAllTickets` on each group. The builder never needs a token.
 - Review the arguments, grouping, product names and parallel calls before approving. Keep the original preview on the same host connection. Stop on a changed approval, lost result, or incomplete check. Check pending requests and issued tickets before deciding what to do next.
 
 [How a host preserves the requirement](mcp-gateway.md#check-tickets-across-a-plan)

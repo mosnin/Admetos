@@ -12,6 +12,23 @@ import candor from "../../apps/candor/admetos-app.json";
 import cards from "../../apps/cards/admetos.app.json";
 import drive from "../../apps/drive/admetos.app.json";
 
+export function planFixture() {
+  const file = "urn:admetos:drive:file:fil_" + "a".repeat(22);
+  // Static, inert inputs. These runs inspect schemas without opening any record.
+  const inputs = {
+    candor_access_requests_list: {}, candor_answers_search: { query: "example" }, candor_disclosures_list: {},
+    candor_evidence_list: {}, candor_review_list: {}, drive_list_files: {}, drive_search_files: { query: "fixture" },
+    candor_disclosure_log_verify: {}, drive_get_bulk_plan: { plan: "bpl_" + "a".repeat(22) },
+    drive_get_file: { file }, drive_list_activity: { file }, drive_read_file: { file },
+  };
+  const select = (count: number, principal: "person" | "agent") => formatMcpReadList({ principal,
+    rows: Object.keys(inputs).slice(0, count).map(name => ({
+      name, scopes: [name.startsWith("drive_") ? "drive:read" : "drive:app"],
+    })),
+  });
+  return { inputs, select };
+}
+
 export function waveList(actor: "fixed" | "agent") {
   const reads = (scope: Scope, ...names: string[]) => names.map(name => ({ name, scopes: [scope] }));
   return formatMcpReadList({ principal: actor === "agent" ? "agent" : "person", rows: [
@@ -23,7 +40,7 @@ export function waveList(actor: "fixed" | "agent") {
 }
 
 /** Shared disposable workspaces and identical grants for local comparisons. */
-export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants") {
+export async function readWorkload(bundles: string, cohorts: number, compare?: "resolution" | "waves" | "grants" | "plans") {
   const { fixture } = await import("../workerd/fixture.js");
   const env = await setup();
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
@@ -38,7 +55,7 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     }
     workspaces.push(workspace);
   }
-  const stack = await fixture(bundles, env, client, compare === "resolution" || compare === "grants" ? compare : undefined);
+  const stack = await fixture(bundles, env, client, compare === "waves" ? undefined : compare);
   async function actors(i: number) {
     const db = await stack.db("drive");
     const w = workspaces[i]!;
@@ -83,7 +100,23 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     const pool = three ? await stack.fixedRead(w.member.browser, w.slug, list, 3, readInputs) : undefined;
     return { url, proofs, key, oauth, agent, pool };
   }
-  return { stack, actors, budgetActors, async close() {
+  async function planActors(i: number) {
+    const w = workspaces[i]!;
+    const { inputs, select } = planFixture();
+    const list = select(12, "person");
+    const readInputs = JSON.stringify(inputs);
+    const key = await stack.fixedRead(w.member.browser, w.slug, list, undefined, readInputs, true);
+    const url = MCP_ORIGIN + "/" + w.slug;
+    const proofs = await createGatewayProofs({ issuer: ISSUER, url });
+    const oauth = (await oauthHost(stack, w.owner.browser, w.slug, proofs, list, readInputs)).current;
+    const agent = (await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: w.id,
+      agent: { id: "agt_plan_mcp12345_" + i, name: "Plan observer" }, readInputs, oncePerTool: true,
+      readList: select(12, "agent"), fetch: (address, init) => stack.send("accounts", String(address), init),
+    })).access_token;
+    return { url, proofs, key, oauth, agent, select };
+  }
+  return { stack, actors, budgetActors, planActors, async close() {
     try { await stack.dispose(); }
     finally { env.sqlite.close(); }
   } };

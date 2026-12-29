@@ -13,7 +13,7 @@ const makeNames = (n: number, apps = 1) => Array.from({ length: n }, (_, i) => "
 const guard = (i: number) => "sha256:" + i.toString(16).padStart(64, "0");
 type Behavior = "ok" | "throw" | "refuse" | "tickets" | "partial" | "repeat";
 async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroupRequest) => Promise<Behavior> = async () => "ok",
-  budget?: Extract<McpReadBudget["mode"], "shared" | "per_tool">) {
+  budget?: Extract<McpReadBudget["mode"], "shared" | "per_tool">, wide = false) {
   const names = makeNames(n, apps);
   const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read")].join("\n");
   const sends: McpReadGroupRequest[] = [];
@@ -28,11 +28,15 @@ async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroup
         result: { resultType: "complete", content: [], structuredContent, _meta, isError } });
       if (params.name === "admetos_search") {
         checks++;
-        const reads = params.arguments.reads.map((name: string) => ({
+        const reads = (wide ? params.arguments.ticketReads : params.arguments.reads).map((name: string) => ({
           name, state: "listed", effect: "read", ifReadMatches: guard(names.indexOf(name)),
           details: { areas: [], output: "untrusted", requiredScopes: ["drive:read"], principals: ["person"],
             returnsCredential: false, inputSchema: { type: "object", properties: { id: {} }, required: ["id"], additionalProperties: false } },
         }));
+        if (wide) {
+          expect(params.arguments).toEqual({ ticketReads: [...names].sort() });
+          return reply({ readCheck: 4, complete: true, fits: true, mode: budget, reads });
+        }
         if (budget) {
           expect(params.arguments).toEqual({ reads: params.arguments.reads, includeReadBudget: true });
           return reply({ readCheck: 3, complete: true, fits: true, reads,
@@ -63,7 +67,7 @@ async function fixture(n = 15, apps = 1, respond: (call: number, a: McpReadGroup
       } finally { busy--; open -= args.reads.length; }
     },
   });
-  const report = await (budget ? api.prepareTicketList : api.prepareReadList)({ ...auth(), principal: "person", list });
+  const report = await (wide ? api.prepareTicketPlan : budget ? api.prepareTicketList : api.prepareReadList)({ ...auth(), principal: "person", list });
   const reads = names.map((name, id) => ({ name, arguments: { id: { row: [id] } } })).reverse();
   return { api, sends, report, reads, names, counts: () => ({ busy, peak, open, max, checks }) };
 }
@@ -393,3 +397,73 @@ it.runIf(process.env.MCP_RUN_AUDIT === "1")("never adds saturated shared observa
   }
   console.log("MCP_PLAN_BUDGETS " + JSON.stringify({ cases, trials }));
 }, 180_000);
+
+it.each(["shared", "per_tool"] as const)("uses one exact review for %s ticket plans and retains no prepared fragments", async mode => {
+  const limits = { maxMixedGroups: 4, maxParallelGroups: 2, maxInFlightReads: 6 };
+  for (let size = 7; size <= 12; size++) {
+    const { api, report, reads, sends, counts } = await fixture(size, size, undefined, mode, true);
+    expect(report).toMatchObject({ readCheck: 4, complete: true, checkedGroups: 1, requireAllTickets: true, ticketMode: mode,
+      plan: { requests: 1, rateUnits: 2, productListings: size } });
+    expect(counts().checks).toBe(1);
+    expect(JSON.stringify(report)).not.toMatch(/sha256:|prepared|original|ifReadMatches/);
+    expect(() => api.reviewReadPlan({ report: { ...report }, reads, limits })).toThrow(TypeError);
+    expect(() => api.reviewReadPlan({ report, reads: reads.slice(1), limits })).toThrow(TypeError);
+    expect(() => api.reviewReadPlan({ report, reads: [...reads.slice(1), reads[1]!], limits })).toThrow(TypeError);
+    expect(() => api.reviewReadPlan({ report, reads: [...reads.slice(1), { name: "other_list" }], limits })).toThrow(TypeError);
+    const plan = api.reviewReadPlan({ report, reads, limits });
+    const run = await api.runReadPlan({ ...auth(), plan });
+    const calls = Math.ceil(size / 3);
+    expect(run).toMatchObject({ status: "complete", successes: size, requestsStarted: calls });
+    expect(sends.map(g => g.requireAllTickets)).toEqual(Array(calls).fill(true));
+    expect(sends.flatMap(g => g.reads).map(r => r.name).sort()).toEqual(reads.map(r => r.name).sort());
+    await expect(api.runReadPlan({ ...auth(), plan })).rejects.toThrow(TypeError);
+  }
+});
+
+it("stops a ticket plan on a deficient budget, stale scope, repeated guard or wrong wire version", async () => {
+  const names = makeNames(12, 3).sort();
+  const list = ["admetos.read-list/v1 person", ...names.map(name => name + " drive:read")].join("\n");
+  const reads = names.map((name, i) => ({
+    name, state: "listed", effect: "read", ifReadMatches: guard(i),
+    details: { areas: [], output: "untrusted", requiredScopes: ["drive:read"], principals: ["person"],
+      returnsCredential: false, inputSchema: { type: "object", properties: {}, additionalProperties: false } },
+  }));
+  const original = { readCheck: 4, complete: true, fits: true, mode: "shared", reads };
+  let reply: object = original, calls = 0;
+  const api = createGatewayClient({
+    url: "https://mcp.example.org/team", client: { name: "reader", version: "1" },
+    fetch: async (_, init) => {
+      calls++;
+      const { id, params } = JSON.parse(String(init!.body));
+      expect(params.arguments).toEqual({ ticketReads: names });
+      return Response.json({ jsonrpc:"2.0", id, result:{ resultType:"complete", content:[], structuredContent:reply } });
+    },
+  });
+  const check = () => api.prepareTicketPlan({ ...auth(), principal:"person", list });
+  for (const selected of [names.slice(0, 6), [...names, "notes_list"], [...names.slice(1), names[1]!]]) {
+    await expect(api.checkTicketPlan({ ...auth(), names:selected })).rejects.toThrow(TypeError);
+  }
+  await expect(api.prepareTicketPlan({ ...auth(), principal:"agent", list })).rejects.toThrow(TypeError);
+  expect(calls).toBe(0);
+  for (const [ticketIssue, patch] of [
+    ["unavailable", { fits:false }],
+    ["unmetered", { mode:"no_ticket_limit", fits:false }],
+    ["checks", { reads:[{ ...reads[0], details:{ ...reads[0]!.details, requiredScopes:["context:read"] } }, ...reads.slice(1)] }],
+    ["checks", { reads:[{ ...reads[0], details:{ ...reads[0]!.details, principals:["agent"] } }, ...reads.slice(1)] }],
+    ["checks", { complete:false, fits:false, reads:[{ name:names[0], state:"unavailable" }, ...reads.slice(1)] }],
+  ] as const) {
+    reply = { ...original, ...patch };
+    const report = await check();
+    expect(report).toMatchObject({ complete:false, ticketIssue, checkedGroups:1 });
+    expect(() => api.reviewReadPlan({ report, reads:names.map(name => ({ name })) })).toThrow(TypeError);
+  }
+  for (const patch of [
+    { readCheck:3 }, { readCheck:5 }, { available:12 }, { mode:"no_ticket_limit" }, { reads: reads.slice(1) },
+    { reads:reads.slice().reverse() }, { reads:[{ ...reads[0], ifReadMatches:guard(1) }, ...reads.slice(1)] },
+  ]) {
+    reply = { ...original, ...patch };
+    const before = calls;
+    await expect(check()).rejects.toThrow(/Unconfirmed read check/);
+    expect(calls).toBe(before + 1);
+  }
+});

@@ -51,6 +51,9 @@ check() {
   if [ "$expect" = "pass" ]; then
     if grep -q "Model checking completed. No error has been found." "$out"; then
       echo "ok    $module $(basename "$cfg")  ${states:-?} states, ${took}s"
+      if [ "${MCP_EVIDENCE:-}" = 1 ] && [ "$module" = McpTickets ] && [ "$cfg" = McpTickets.cfg ]; then
+        printf 'MCP_TICKET_MODEL {"states":%s}\n' "${states//,/}"
+      fi
       return 0
     fi
   else
@@ -115,6 +118,19 @@ reach McpAuthority McpAuthority.cfg NoWarmGrant
 reach McpAuthority McpAuthority.cfg NoColdGrant
 reach McpAuthority McpAuthority.cfg NoPendingRevocation
 reach McpAuthority McpAuthority.cfg NoExpiredRefusal
+
+check McpTickets McpTickets.cfg pass
+check McpTickets McpTickets_no_authority.cfg violate:Authorized
+check McpTickets McpTickets_no_bound.cfg violate:Bound
+check McpTickets McpTickets_no_fresh.cfg violate:Capacity
+check McpTickets McpTickets_no_whole.cfg violate:Whole
+check McpTickets McpTickets_no_once.cfg violate:SingleUse
+check McpTickets McpTickets_no_link.cfg violate:FinalLink
+reach McpTickets McpTickets.cfg NoRace
+reach McpTickets McpTickets.cfg NeverLost
+reach McpTickets McpTickets.cfg NeverUnpaid
+reach McpTickets McpTickets.cfg NeverPartial
+reach McpTickets McpTickets.cfg NeverRevoked
 
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass

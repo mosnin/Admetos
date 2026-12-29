@@ -2,11 +2,11 @@ import { decodeJwt, type JWTPayload } from "jose";
 import {
   ACCESS_TOKEN_TYPE, EXCHANGED_TOKEN_TTL_SECONDS, MCP_ACCESS_VERSION,
   MCP_READ_RESOLUTION_RESOURCE, MCP_READ_RESOLUTION_TYPE,
-  MCP_READ_RESOLUTION_REQUEST_BYTES, McpReadResolutionRequest,
+  MCP_READ_RESOLUTION_REQUEST_BYTES, McpResolutionRequest,
   TOKEN_EXCHANGE_GRANT, canonicalJson, mcpDigest, mcpListRequest, resolvedReadNames, type McpExchangePermit,
 } from "@admetos/contracts";
 import { TokenRequestError } from "@admetos/sdk/auth";
-import { decodeMcpReadResolution, MAX_RESOLUTION_WIRE, readJson, record } from "@admetos/sdk/mcp-wire";
+import { decodeMcpReadResolution, decodeMcpTicketResolution, MAX_RESOLUTION_WIRE, readJson, record } from "@admetos/sdk/mcp-wire";
 import { ONLY_READS } from "./catalog.js";
 import type { Accounts, CatalogApp, ProductToken } from "./gateway.js";
 
@@ -20,8 +20,9 @@ export function privateReadResolution(opts: {
   basic: () => string;
   service: (id: string) => string | undefined;
   verify: (issued: ProductToken, id: string, permit: McpExchangePermit, caller: JWTPayload, product: CatalogApp) => Promise<{ exp: number }>;
-}): NonNullable<Accounts["resolveReads"]> {
-  return async (callerToken, signal, workspace, targets, checkBudget) => {
+}): Required<Pick<Accounts, "resolveReads" | "resolveTicketPlan">> {
+  type Args = Parameters<NonNullable<Accounts["resolveReads"]>>;
+  async function resolve(callerToken: string, signal: AbortSignal, workspace: Args[2], targets: Args[3], mode?: true | "plan") {
     const routes = new Map<string, string>();
     for (const id of targets.keys()) {
       const url = opts.service(id);
@@ -29,10 +30,10 @@ export function privateReadResolution(opts: {
       routes.set(id, url);
     }
     signal.throwIfAborted();
-    const request = McpReadResolutionRequest.parse({
-      v: 1, accessVersion: MCP_ACCESS_VERSION, nonce: crypto.randomUUID(),
+    const request = McpResolutionRequest.parse({
+      v: mode === "plan" ? 2 : 1, accessVersion: MCP_ACCESS_VERSION, nonce: crypto.randomUUID(),
       org: { id: workspace.id, slug: workspace.slug },
-      ...(checkBudget && { checkBudget }),
+      ...(mode === true && { checkBudget: true }),
       targets: await Promise.all([...routes.keys()].sort().map(async app => ({
         app, reads: [...targets.get(app)!].sort(), destination: await mcpDigest(routes.get(app)!),
       }))),
@@ -62,8 +63,9 @@ export function privateReadResolution(opts: {
         typeof body.expires_in !== "number" || !Number.isSafeInteger(body.expires_in) ||
         body.expires_in < 1 || body.expires_in > EXCHANGED_TOKEN_TTL_SECONDS) throw invalid();
     try {
-      const envelope = decodeMcpReadResolution(body.access_token);
-      if (!!envelope.budget !== !!request.checkBudget || envelope.request !== digest || envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug) throw invalid();
+      const envelope = request.v === 2 ? decodeMcpTicketResolution(body.access_token) : decodeMcpReadResolution(body.access_token);
+      if (envelope.request !== digest || envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug ||
+          (envelope.v === 1 && !!envelope.budget !== (mode === true))) throw invalid();
       const caller = decodeJwt(callerToken);
       const expires = body.expires_in;
       const checked = await Promise.all(envelope.entries.map(async ({ product, scope, access_token }) => {
@@ -83,8 +85,8 @@ export function privateReadResolution(opts: {
       const grants = new Map(checked);
       return {
         apps: envelope.entries.map(entry => entry.product),
-        ...(envelope.budget && { budget: envelope.budget }),
-        async listing(app) {
+        ...(envelope.v === 2 ? { plan: envelope.plan } : { budget: envelope.budget }),
+        async listing(app: CatalogApp) {
           const row = grants.get(app.id);
           grants.delete(app.id);
           const names = app[ONLY_READS];
@@ -98,5 +100,14 @@ export function privateReadResolution(opts: {
         },
       };
     } catch { throw invalid(); }
+  }
+  return {
+    resolveReads: resolve,
+    async resolveTicketPlan(token, signal, workspace, targets) {
+      const row = await resolve(token, signal, workspace, targets, "plan");
+      if (!row) return;
+      if (!("plan" in row)) throw invalid();
+      return row;
+    },
   };
 }

@@ -2291,3 +2291,70 @@ Run `MCP_EVIDENCE=1 pnpm mcp:schema:test` to reproduce the [nine tests](../../in
 The CLI rebuilt all seven profiles and the complete kit with two private products and one built-in product. The [offline page](../../integrations/mcp/test/console.test.mjs) exercised a separate local set in Chromium at widths 390 and 1,440, in both color schemes. We checked the ZIP entries and file comparison, including a delayed read and an edit during verification. The page made no external requests.
 
 The private source rehearsal used thirteen candidate workflows for twelve independently maintained apps, with one alternate release. Signed discovery read each single-operation fixture. For each of the two combinations the CLI built and verified eight ZIPs. Every client contained seven common skills, eight built-in guides and twelve independent guides. The HTTP index still described fifteen remote resources. The two selections and ZIP collections differed. Test identities, mock grants and non-routable targets stayed in the temporary build. These results establish local packaging behavior. No external host, real product access, live issuer, publisher identity or human approval was verified.
+
+## One ticket decision
+
+[Protocol](../specs/mcp-gateway.md#one-ticket-decision) · [Reasoning](../adr/0226-mcp-ticket-snapshot.md) · [Host](../../packages/sdk/README.md#check-a-whole-ticket-plan)
+
+The public check has a single binary answer to whether the selected tickets fit. Test the information supplied to the gateway separately from whether a particular product releases a record.
+
+- `pnpm mcp:verify:ticket-plan` enumerates all selections of size 7 through 12 against every spent mask of twelve tickets for personal keys, consent tickets and governed runs. The test compares the implementation to the set rule. The 19,488,768 cases include 105,939 fits across those three ledgers. Shared balances range from zero to 10,000, with 59,949 fits in 630,063 cases. Every visibility width up to the selection width is exercised. A complete selection, a current ledger and a supported listing remain necessary.
+- `MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-ticket-plan.test.ts --silent=false` checks the request and result contracts. Of the 4,032 ordered compositions for these widths, 2,217 can use the cold combined path with at most six disjoint products. An independent two-bin enumeration compared every composition against the request decoder and listing planner. Wider or split products retain ordinary narrow listings.
+- `pnpm --filter @admetos/e2e exec vitest run test/mcp-ticket-groups.test.ts test/mcp-resolution.test.ts` checks current authority, separate and combined paths, grant binding, old responses, interrupted transfers, ineligible grants, one shared balance, exact argument approval and DPoP refresh. The set includes four credential types on seven real product reads, a race for a later ticket, and eight reads at one product split into 6 and 2 with no wider selection. No previous response may replace a new authority read. The SDK tests reject changed names, omitted slots, switch of principal, swapped connections, duplicate conditions and reuse of an issued preview.
+- The offline browser test selects nine reads across two products, copies a single `ticketReads` argument, then shrinks the set to six. The original value disappears and copying is disabled. The test covers 390 and 1,440 pixel views in both color schemes.
+
+### Issuer work for ticket plans
+
+`pnpm mcp:bench:ticket-plans:cost` uses [the complete issuer path](../../e2e/test/mcp-plan-cost.test.ts) with real local OAuth, private token exchange, signature checks, key redemption, SQLite preparation and the two test products. Compare the same approved exact inputs with either two version 3 checks or one version 4 check. The enabled path combines disjoint cold listings. The reusable case primes the metadata cache before each observation. Both paths require every name, an identical ticket mode and a complete matching report.
+
+| Credential | Listings | Version 3 issuer calls | Version 4 issuer calls | Version 3 SQL prepares | Version 4 SQL prepares |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Fixed personal key | 2 cold | 4 | 2 | 16 | 8 |
+| Fixed personal key | 0 on reuse | 4 | 2 | 10 | 5 |
+| OAuth with proof | 2 cold | 2 | 1 | 8 | 4 |
+| OAuth with proof | 0 on reuse | 2 | 1 | 2 | 1 |
+| Governed agent | 2 cold | 2 | 1 | 8 | 4 |
+| Governed agent | 0 on reuse | 2 | 1 | 2 | 1 |
+
+Each row held for both seven and twelve reads on Candor and Drive. The twelve paired observations totalled 32 versus 16 issuer calls, 92 versus 46 prepares and twelve product listings on either path. Combined request query strings, bodies and issuer response bodies measured 97,193 versus 67,609 bytes in one run. Counts exclude headers and transport framing. Token lengths can vary. SQL prepares are neither billable operation counts nor query-plan cost. These results describe static, disjoint private products with both opt-ins enabled. They do not apply to split products, live record links, dynamic providers or actual execution.
+
+The first prototype kept the two exchanges separate on every cold plan. It used three issuer calls and nine prepares for a cold OAuth or governed plan against two and eight on the baseline. The combined version avoids that regression for eligible sets. The direct directory path remains available when batching is disabled or impossible. Measure its cost on the target mix before rollout.
+
+### Overlapping debits and delivery
+
+`MCP_EVIDENCE=1 bash specs/tla/run.sh McpTickets` used the [bounded model](../../specs/tla/README.md#mcptickets). TLC found **977 distinct states**. The six negative controls each violated the intended invariant when its guard was removed. The five reachability checks each found a witness with all guards present. In particular a timeout can leave zero debits or a committed pair. Only the final product check can withhold a record after local withdrawal following redemption.
+
+A separate integer-mask enumerator in the private `/pro` replay traversed 2,262 transitions across the same 977 states. These comprised 381 named-ticket states, 381 shared-pool states and 215 states for one mandatory pair. For the shared pool with one missing result and an idle competitor, the receipt of issuer commitment distinguished the paid and unpaid cases. Permission status, link availability, the earlier observation and the missing payload together could not. Even proof of debit cannot establish delivery. These are results for the stated finite model. The storage and transport tests exercise the implementation separately.
+
+### Ticket inspection latency
+
+The [paired workload](../../e2e/test/mcp-plan-load.test.ts) sampled three independent local workerd starts on Node 24.22.3, each with eight fresh workspaces. One fixed personal key, one proof-bound OAuth connection and one governed agent in each workspace selected seven or twelve named reads over two private products. Both methods used the *same* per-tool connection within a pair. Version 3 sent two searches using `prepareTicketList`. Version 4 sent one using `prepareTicketPlan`. A cold run disabled metadata reuse. A reuse run allowed credential-partitioned metadata with a fresh directory and ticket inspection. Both enabled private listing resolution and grouped issuance. There was no execution, product policy request or ticket spend.
+
+Each workspace and condition had a warmup pair followed by six measured pairs. Calls within a pair were sequential, alternating which method ran first. Role and task order rotated. The test checks 2,016 search requests per process including warmup. The [numeric observations](mcp-plan-trials.json) contain 1,728 measured pairs or 3,456 host timings excluding setup and warmup. The host timer covers SDK preparation, transport, the Worker chain and local result verification. Every paired call returned a complete, matching set of schemas. The results do not cover shared pools, launch storms, other deployments or live product connections.
+
+The table uses **microseconds**. A win is a strictly shorter version 4 time out of 144 pairs. Positive groups are workspace-by-process medians above zero out of 24. Savings are the nearest-rank median of paired version 3 minus version 4 times. The two latency columns give p50 / p95 / p99 / maximum for each method separately. Averages across these conditions would assume an arbitrary user mix.
+
+| Credential | Metadata and size | Wins | Positive groups | Saved | Version 3 | Version 4 |
+| --- | --- | ---: | ---: | ---: | --- | --- |
+| Personal key | cold 7 | 136 | 24 | 44956 | 107294 / 217806 / 508629 / 622663 | 59377 / 120460 / 476465 / 487222 |
+| Personal key | cold 12 | 141 | 24 | 45570 | 114021 / 204621 / 520127 / 563728 | 65296 / 109807 / 125585 / 126600 |
+| Personal key | reuse 7 | 141 | 24 | 29902 | 67880 / 135220 / 224459 / 343591 | 37948 / 69043 / 122134 / 134036 |
+| Personal key | reuse 12 | 139 | 24 | 33101 | 74783 / 133319 / 201967 / 310832 | 35576 / 68639 / 129350 / 342891 |
+| OAuth | cold 7 | 137 | 24 | 34607 | 90027 / 151970 / 210516 / 252008 | 52073 / 108162 / 225078 / 358056 |
+| OAuth | cold 12 | 136 | 24 | 35536 | 88474 / 158065 / 208396 / 494041 | 54675 / 96889 / 144908 / 150342 |
+| OAuth | reuse 7 | 138 | 24 | 22532 | 49999 / 106892 / 195439 / 348656 | 26575 / 62848 / 116566 / 194828 |
+| OAuth | reuse 12 | 139 | 24 | 24093 | 54442 / 100455 / 226340 / 392025 | 28351 / 59069 / 86970 / 209142 |
+| Agent | cold 7 | 133 | 24 | 26804 | 69488 / 123914 / 200840 / 272829 | 41531 / 81137 / 244366 / 313072 |
+| Agent | cold 12 | 136 | 24 | 26541 | 74919 / 152291 / 350031 / 404840 | 44880 / 80736 / 123883 / 303252 |
+| Agent | reuse 7 | 139 | 24 | 15642 | 35758 / 68273 / 123533 / 127974 | 19806 / 39559 / 59274 / 64159 |
+| Agent | reuse 12 | 137 | 24 | 16582 | 37922 / 67547 / 135022 / 361084 | 19688 / 38255 / 65098 / 100914 |
+
+The plan method won 1,652 of 1,728 pairs, including 819 of 864 when run first and 833 of 864 when run second. All 288 workspace-by-process medians were positive. Product order and issuer load still matter. The plan method had higher pooled p99 for the seven-read cold OAuth and agent workloads and a higher maximum for those two and the twelve-read personal key with reuse.
+
+The private `/pro` replay independently reconstructed the order, elapsed values, percentiles and paired differences. Grouping by credential, task, process and first method gives 72 comparisons of 24 timings per method. Version 4 was faster for all 72 medians, 70 p95s and 62 maxima. The p95 reversals were both cold seven-read tasks with version 3 first. The agent case rose from 123,914 to 165,209 µs in process one. The personal key case rose from 156,384 to 476,465 µs in process three. With 24 observations the p95 is the second largest. This is a signal to remeasure, with no causal attribution.
+
+On this finite grid the worst p95 gap above the better method was 261,885 µs for version 3 and 320,081 µs for version 4. At the maximum it was 474,215 and 206,086 µs respectively. A rule requiring the same winner everywhere returned version 4 for review on medians and held on p95 and maximum. Removing each point at each of the three levels led to 216 holds for missing evidence. The twelve reported conditions are repeated local samples. They cannot establish a population tail bound or a deployment default.
+
+Run `pnpm mcp:bench:ticket-plans:report` to revalidate the saved observations and `pnpm mcp:bench:ticket-plans` for one new build and run. Preserve three distinct complete logs. `node apps/mcp/bench/ticket-plans.mjs first.log second.log third.log` reduces them to timings without copying bearer values, organization IDs, results or build output. The [import tests](../../integrations/mcp/test/references.test.mjs) reject missing measurements, partial suites, unexpected fields, duplicates and order changes.
+
+These three runs followed an exploratory run with concurrent local disk activity. That exploratory run was excluded before starting the three-run series. An earlier prototype and a trial with a failed companion test were also excluded. All three reported runs and their companion tests passed in succession. Use a separate release gate with deployment-specific limits, client mix, cold starts and concurrent traffic. See [the measurement decisions](../adr/0227-mcp-ticket-evidence.md).

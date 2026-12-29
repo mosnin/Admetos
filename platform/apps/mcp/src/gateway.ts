@@ -26,6 +26,8 @@ import {
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  MCP_TICKET_PLAN_MIN, MCP_TICKET_PLAN_LIMIT, MCP_TICKET_PLAN_VERSION,
+  McpTicketPlanDecision, McpTicketPlanNames, planMcpReadChecks,
   MCP_BUDGET_CHECK_VERSION, McpReadBudget, declaredMcpBudgetReads, projectMcpReadBudget, mcpReadBudgetFits,
   MCP_READ_CHECK_VERSION, MCP_PREPARED_READ_VERSION, MCP_READ_CHECK_LIMIT, McpReadNames, McpReadGuard, mcpReadTargets,
   MCP_RECEIPT_META, MCP_READ_GROUP_LIMIT, MCP_READ_GROUP_VERSION, MCP_READ_GROUP_SUMMARY_META, McpReadGroupRequest, mcpReadGroupDigest, mcpReadGroupLabel,
@@ -199,6 +201,7 @@ export type ProductToken = { access_token: string; scope: string; expires_in?: n
 type GroupGrant = { app: CatalogApp; permit: McpExchangePermit; signal: AbortSignal; issued: ProductToken };
 type DiscoveryIssuer = (app: CatalogApp) => Promise<ProductToken>;
 type DirectoryPage = { apps: CatalogApp[]; next?: string; listing?: DiscoveryIssuer; budget?: McpReadBudget };
+type PlanSnapshot = { apps: CatalogApp[]; plan: McpTicketPlanDecision; listing?: DiscoveryIssuer };
 
 /** From the verified gateway principal. Only the bearer selects an Accounts workspace. */
 export type CatalogWorkspace = Pick<OrgClaim, "id" | "slug">;
@@ -210,11 +213,16 @@ export interface Accounts {
   resolveReads?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     targets: ReadonlyMap<string, ReadonlySet<string>>, checkBudget?: true):
       Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer; budget?: McpReadBudget } | undefined>;
+  /** Resolve a fitting pair of disjoint private windows. Undefined before I/O only. */
+  resolveTicketPlan?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
+    targets: ReadonlyMap<string, ReadonlySet<string>>): Promise<(PlanSnapshot & { listing: DiscoveryIssuer }) | undefined>;
   /** Private, one exact ordered slot per call. Undefined before I/O only. */
   exchangeGroup?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     targets: readonly { app: CatalogApp; permit: McpExchangePermit }[], requireAllTickets?: true): Promise<(ProductToken | null)[] | undefined>;
   exchangeDiscovery?(callerToken: string, apps: CatalogApp[], signal: AbortSignal): Promise<Map<string, ProductToken>>;
   catalog(callerToken: string, signal: AbortSignal, only: string | undefined, workspace: CatalogWorkspace): Promise<CatalogApp[]>;
+  catalogTicketPlan?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
+    reads: readonly string[]): Promise<{ apps: CatalogApp[]; plan: McpTicketPlanDecision }>;
   catalogBudget?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     reads: readonly string[]): Promise<{ apps: CatalogApp[]; budget: McpReadBudget }>;
   catalogSet?(callerToken: string, signal: AbortSignal, ids: readonly string[], workspace: CatalogWorkspace): Promise<CatalogApp[]>;
@@ -541,8 +549,18 @@ export function createGateway(deps: GatewayDeps) {
     for (const id of targets.keys()) if (!deps.routes?.readService?.(id)) return false;
     return true;
   }
-  const availableTools = (tools: readonly Tool[]) => wholeGroup ? tools
-    : tools.map(t => t.name === groupTool.name ? ordinaryGroupTool : t);
+  const wideChecks = !!(wholeGroup && deps.accounts.catalogTicketPlan && deps.accounts.catalogSet &&
+    (!deps.limiter || deps.limiter.takeUnits));
+  const availableTools = (tools: readonly Tool[]) => tools.map(t => {
+    if (!wholeGroup && t.name === groupTool.name) return ordinaryGroupTool;
+    if (wideChecks && t.name === groupTool.name) return { ...t,
+      description: groupTool.description + " For fitting readCheck 4, keep the exact reviewed plan and set requireAllTickets in every group." };
+    if (!wideChecks && t.name === "admetos_search" && record(t.inputSchema) && record(t.inputSchema.properties)) {
+      const { ticketReads: _, ...properties } = t.inputSchema.properties;
+      return { ...t, inputSchema: { ...t.inputSchema, properties } };
+    }
+    return t;
+  });
   const coreTools = availableTools(CORE_TOOLS);
   const runTools = availableTools(RUN_TOOLS);
   const displayTools = view === "off" ? coreTools : coreTools.map(t => modelOnly(t, t.name === "admetos_search"));
@@ -747,24 +765,40 @@ export function createGateway(deps: GatewayDeps) {
     } catch (err) { catalogFailure(err); }
   }
 
+  function expectedBudgetMode(caller: Caller) {
+    const entry = readInstructions(caller);
+    return entry?.oncePerTool ? "per_tool" : entry && "key" in entry ? "shared" : "no_ticket_limit";
+  }
+
+  function catalogPartition(caller: Caller, token: string) {
+    const verified = perCredential ? redeemedKeys.get(caller) : undefined;
+    const identity = verified && credentialMetadata(verified);
+    return { identity, partition: identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()) };
+  }
+
+  async function allCold(ids: readonly string[], partition: Promise<string> | string, signal: AbortSignal) {
+    const digest = await partition;
+    signal.throwIfAborted();
+    return ids.every(id => deps.routes?.hasProvider?.(id) || !lists.mayReuse(listPartition(digest, id)));
+  }
+
   type ReadTargets = ReturnType<typeof mcpReadTargets>;
   async function directory(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
     view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>, resolve = false,
-    budgetNames?: readonly string[]): Promise<DirectoryPage> {
+    budgetNames?: readonly string[], snapshot?: PlanSnapshot): Promise<DirectoryPage> {
     if (typeof only === "string" && !Slug.safeParse(only).success) return { apps: [] };
     const read = async (signal: AbortSignal, partition: Promise<string> | string): Promise<DirectoryPage> => {
+      if (snapshot) {
+        if (typeof only !== "object" || view !== "read" || budgetNames || resolve || after) throw Error("Unexpected plan window");
+        return { apps: snapshot.apps.filter(app => only.has(app.id)), listing: snapshot.listing };
+      }
       if (typeof only === "object") {
         if (!deps.accounts.catalogSet) throw new Error("Unsupported directory selection");
         const ids = [...only.keys()].sort();
         // A budget always requires its own live authority decision.
         // Pre-issue selected listing tokens only when every target is
         // cold or must return to its provider for a fresh schema.
-        let cold = resolve;
-        if (budgetNames && trackPartitions && !cold) {
-          const digest = await partition;
-          signal.throwIfAborted();
-          cold = ids.every(id => deps.routes?.hasProvider?.(id) || !lists.mayReuse(listPartition(digest, id)));
-        }
+        const cold = resolve || (budgetNames && trackPartitions && await allCold(ids, partition, signal));
         const combined = cold && deps.enterprise && view === "read" && deps.routes?.readService
           ? await deps.accounts.resolveReads?.(token, signal, caller.org, only, budgetNames ? true : undefined) : undefined;
         if (budgetNames) {
@@ -774,8 +808,7 @@ export function createGateway(deps: GatewayDeps) {
             throw Error("Unexpected budget selection");
           }
           const budget = McpReadBudget.parse(raw);
-          const entry = readInstructions(caller);
-          const mode = entry?.oncePerTool ? "per_tool" : entry && "key" in entry ? "shared" : "no_ticket_limit";
+          const mode = expectedBudgetMode(caller);
           const declared = declaredMcpBudgetReads(combined ? [...budgetNames].sort() : budgetNames, apps);
           if (budget.mode !== mode || canonicalJson(projectMcpReadBudget(budget, declared)) !== canonicalJson(budget)) {
             throw Error("Unconfirmed ticket selection");
@@ -802,9 +835,7 @@ export function createGateway(deps: GatewayDeps) {
       const remaining = run ? run.end - Date.now() : t.accounts;
       if (run && (remaining <= 0 || run.deadline.aborted)) throw new Error("Discovery deadline");
       const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
-      const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
-      const identity = verified && credentialMetadata(verified);
-      const partition = view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID());
+      const { identity, partition } = view === "browse" ? { identity: undefined, partition: "" } : catalogPartition(caller, token);
       const [{ apps: entries, next, listing, budget }, digest] = await Promise.all([
         withDeadline(read(signal, partition), signal), partition,
       ]);
@@ -1003,12 +1034,12 @@ export function createGateway(deps: GatewayDeps) {
    * catalog position, including partial outages and out-of-order replies. */
   async function federated(caller: Caller, token: string, only?: string | ReadTargets, after?: string,
     view?: ReturnType<typeof nativePage> | PolicyEffect, run?: ReturnType<typeof discoveryRun>, confirm = false,
-    budgetNames?: readonly string[]) {
+    budgetNames?: readonly string[], snapshot?: PlanSnapshot) {
     const page = typeof view === "object" ? view : undefined;
     const effect = typeof view === "string" ? view : undefined;
     // Only pre-issue listing credentials when a fresh check is required.
     // A warm metadata lookup should never cause speculative signing.
-    const directoryPage = await directory(caller, token, only, after, effect, run, confirm || listCacheMs === 0, budgetNames);
+    const directoryPage = await directory(caller, token, only, after, effect, run, !snapshot && (confirm || listCacheMs === 0), budgetNames, snapshot);
     const anchor = page?.anchor;
     const apps = anchor ? directoryPage.apps.filter(a => a.id >= anchor) : directoryPage.apps;
     let next = directoryPage.next;
@@ -2576,6 +2607,21 @@ export function createGateway(deps: GatewayDeps) {
     return report({ ...header, status: "returned", complete, outcomes });
   }
 
+  async function readSlots(caller: Caller, names: readonly string[], tools: IndexedTool[], exact: CatalogApp[] | undefined, guarded: boolean) {
+    const byName = new Map(tools.map(t => [t.name, t]));
+    return Promise.all(names.map(async name => {
+      const tool = byName.get(name);
+      if (!tool || !isMcpRead(tool.declaration) || !tool.declaration?.access) return { name, state: "unavailable" };
+      const { details } = searchDetails(tool, true);
+      if (!details) return { name, state: "schema_omitted", effect: "read" };
+      const listed = { name, state: "listed", effect: "read", details };
+      if (!guarded) return listed;
+      const app = exact?.find(row => row.id === tool.app.id);
+      if (!app) return { name, state: "unavailable" };
+      return { ...listed, ifReadMatches: await readGuard(caller, app, tool.declaration, tool.tool) };
+    }));
+  }
+
   /** Resolve exact reads with one fresh issuer snapshot, one discovery
    * deadline and at most one wave. Never call or probe a record. The same
    * empty slot covers absence, denial, non-reads and discovery failure. */
@@ -2596,18 +2642,7 @@ export function createGateway(deps: GatewayDeps) {
     const targets = mcpReadTargets(input.data);
     const { tools, exact, budget } = await federated(caller, token, targets, undefined, "read", run,
       false, withBudget ? input.data : undefined);
-    const byName = new Map(tools.map(t => [t.name, t]));
-    const reads = await Promise.all(input.data.map(async name => {
-      const tool = byName.get(name);
-      if (!tool || !isMcpRead(tool.declaration) || !tool.declaration?.access) return { name, state: "unavailable" };
-      const { details } = searchDetails(tool, true);
-      if (!details) return { name, state: "schema_omitted", effect: "read" };
-      const listed = { name, state: "listed", effect: "read", details };
-      if (!guarded) return listed;
-      const app = exact?.find(row => row.id === tool.app.id);
-      if (!app) return { name, state: "unavailable" };
-      return { ...listed, ifReadMatches: await readGuard(caller, app, tool.declaration, tool.tool) };
-    }));
+    const reads = await readSlots(caller, input.data, tools, exact, guarded);
     const listed = reads.filter(row => row.state === "listed").length;
     setSpanAttributes({
       "admetos.search.matches": reads.filter(row => row.state !== "unavailable").length,
@@ -2625,7 +2660,75 @@ export function createGateway(deps: GatewayDeps) {
     return ok({ readCheck: guarded ? MCP_PREPARED_READ_VERSION : MCP_READ_CHECK_VERSION, complete: listed === reads.length, reads });
   }
 
+  /** One issuer snapshot, two six-name listing windows and one deadline.
+   * A missing or withdrawn name cannot reveal any positive budget bit. */
+  async function checkTicketPlan(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean) {
+    const inspect = deps.accounts.catalogTicketPlan;
+    if (!wideChecks || !inspect) return fail("This gateway does not support ticket plans.");
+    if (leaders || Object.keys(args).length !== 1 || !Array.isArray(args.ticketReads) ||
+        args.ticketReads.length > MCP_TICKET_PLAN_LIMIT) return fail("Use ticketReads alone.");
+    const input = McpTicketPlanNames.safeParse(args.ticketReads);
+    if (!input.success) return fail("Supply seven to twelve distinct canonical product read names.");
+    const names = input.data;
+    const targets = mcpReadTargets(names);
+    const run = discoveryRun(t.list);
+    const signal = t.accounts < t.list ? AbortSignal.timeout(t.accounts) : run.deadline;
+    const planWindows = planMcpReadChecks(names);
+    if (planWindows.groups.length !== 2) throw new CatalogFailure(503);
+    const windows = planWindows.groups.map(({ reads }) => ({ reads, targets: mcpReadTargets(reads) }));
+    const width = windows[0]!.targets.size + windows[1]!.targets.size;
+    const disjoint = width === targets.size && width <= FANOUT && canIssueTogether(targets);
+    // One authority read for either path. Resolve disjoint cold windows
+    // together only with reviewed services and private resolution enabled.
+    const obtain = async (): Promise<PlanSnapshot> => {
+      if (disjoint && deps.accounts.resolveTicketPlan && (listCacheMs === 0 || (trackPartitions &&
+          await allCold([...targets.keys()], catalogPartition(caller, token).partition, signal)))) {
+        const row = await deps.accounts.resolveTicketPlan(token, signal, caller.org, targets);
+        if (!row || typeof row.listing !== "function") throw Error("Missing private plan");
+        return row;
+      }
+      return inspect(token, signal, caller.org, names);
+    };
+    const snapshot = await withDeadline(obtain(), signal).catch(catalogFailure);
+    const { apps, plan } = snapshot;
+    const decision = McpTicketPlanDecision.safeParse(plan);
+    let last = "";
+    if (!decision.success || decision.data.mode !== expectedBudgetMode(caller) || !Array.isArray(apps) || apps.length > targets.size) {
+      throw new CatalogFailure(503);
+    }
+    for (const app of apps) {
+      if (!app || app.id <= last || !targets.has(app.id) || !currentMcpProduct(app)) throw new CatalogFailure(503);
+      last = app.id;
+    }
+    if (decision.data.fits && declaredMcpBudgetReads(names, apps).length !== names.length) throw new CatalogFailure(503);
+
+    const slots = new Map<string, Awaited<ReturnType<typeof readSlots>>[number]>();
+    async function listWindow(window: typeof windows[number]) {
+      if (run.deadline.aborted || Date.now() >= run.end) throw new CatalogFailure(503);
+      const { tools, exact } = await federated(caller, token, window.targets, undefined, "read", run, false, undefined, snapshot);
+      for (const row of await readSlots(caller, window.reads, tools, exact, true)) slots.set(row.name, row);
+    }
+    // Keep each listing selection within six names. Both windows share
+    // a byte budget and clock, even when they can run concurrently.
+    if (disjoint) {
+      const results = await Promise.allSettled(windows.map(listWindow));
+      for (const result of results) if (result.status === "rejected") throw result.reason;
+    } else {
+      for (const window of windows) await listWindow(window);
+    }
+    const reads = names.map(name => slots.get(name)!);
+    const listed = reads.filter(row => row.state === "listed").length;
+    setSpanAttributes({
+      "admetos.search.matches": reads.filter(row => row.state !== "unavailable").length,
+      "admetos.search.returned": listed,
+    });
+    const complete = reads.length === listed;
+    return ok({ readCheck: MCP_TICKET_PLAN_VERSION, complete, mode: decision.data.mode,
+      fits: complete && decision.data.fits && canIssueTogether(targets), reads });
+  }
+
   async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
+    if (args.ticketReads !== undefined) return checkTicketPlan(caller, token, args, leaders);
     if (args.reads !== undefined || args.includeReadGuards !== undefined || args.includeReadBudget !== undefined) return checkReads(caller, token, args, leaders);
     const query = args.query ?? "";
     if (typeof query !== "string" || query.length > 500 || new Set(words(query)).size > 32) return fail("Use a query of at most 500 characters and 32 distinct words.");
@@ -3167,11 +3270,11 @@ export function createGateway(deps: GatewayDeps) {
     setSpanAttributes({ "admetos.mcp.protocol": modern ? "stateless" : "legacy", "admetos.mcp.operation": operation });
     switch (msg.method) {
       case "server/discover":
-        return modern ? reply({ result: gatewayDiscovery(false, readInstructions(caller), wholeGroup) }) : missing();
+        return modern ? reply({ result: gatewayDiscovery(false, readInstructions(caller), wholeGroup, wideChecks) }) : missing();
       case "initialize": {
         const asked = params.protocolVersion;
         const protocolVersion = (PROTOCOL_VERSIONS as readonly unknown[]).includes(asked) ? asked : PROTOCOL_VERSIONS[0];
-        const instructions = gatewayInstructions(readInstructions(caller), wholeGroup);
+        const instructions = gatewayInstructions(readInstructions(caller), wholeGroup, wideChecks);
         return reply({ result: { protocolVersion, capabilities: { tools: { listChanged: false }, ...guideCapabilities }, serverInfo: SERVER_INFO, instructions } });
       }
       case "ping":
@@ -3433,6 +3536,10 @@ export const CORE_TOOLS = [
         query: { type: "string", maxLength: 500, description: "What you want to do, in up to 32 distinct words." },
         reads: { type: "array", items: { type: "string", maxLength: 192 }, minItems: 1, maxItems: MCP_READ_CHECK_LIMIT,
           uniqueItems: true, description: "Check exact <app>_<tool> reads in order without opening records. Use alone or with includeReadGuards or includeReadBudget. Only listed entries have schemas. For schema_omitted use admetos_describe. A listing never guarantees call access." },
+        ticketReads: {
+          type: "array", items: { type: "string", maxLength: 192 }, minItems: MCP_TICKET_PLAN_MIN, maxItems: MCP_TICKET_PLAN_LIMIT,
+          uniqueItems: true, description: "Use alone to check 7 to 12 distinct read names in one ticket decision. Require readCheck 4, complete and fits. Each group must use requireAllTickets. No reservation.",
+        },
         includeReadBudget: { type: "boolean", enum: [true], description: "With reads, request readCheck 3 with guards and ticket availability. Stop unless fits is true. A requiredGroup needs every read together and a single debit. No record is opened or ticket reserved. Never retry from this alone." },
         includeReadGuards: { type: "boolean", enum: [true], description: "With reads only, request readCheck 2. Each listed entry supplies a private ifReadMatches value for admetos_read. This does not authorize a call." },
         app: { type: "string", description: "Only this product's tools, by id (the part of a tool name before the first _)." },

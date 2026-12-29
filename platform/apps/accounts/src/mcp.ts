@@ -1,6 +1,6 @@
 import { SigningKeyChanged, signingKeyHint, type SigningKeyCheck } from "./mcp-public-key.js";
 import { delegatedSubject } from "./mcp-gateway-binding.js";
-import { encodeMcpGroupGrants, encodeMcpReadResolution, parseJson } from "@admetos/sdk/mcp-wire";
+import { encodeMcpGroupGrants, encodeMcpReadResolution, encodeMcpTicketResolution, parseJson } from "@admetos/sdk/mcp-wire";
 import { APIError } from "better-auth/api";
 import { generateRandomString } from "better-auth/crypto";
 import { resolveSigningKey, signJWT, type JwtOptions } from "better-auth/plugins";
@@ -35,8 +35,8 @@ import {
   MCP_READ_RESOLUTION_TYPE,
   MCP_READ_RESOLUTION_RESOURCE,
   MCP_READ_RESOLUTION_REQUEST_BYTES,
-  McpReadResolutionRequest, McpReadBudgetRequest, declaredMcpBudgetReads, mcpReadTargets,
-  resolutionBudgetRequest, projectMcpReadBudget, type McpReadBudget,
+  McpResolutionRequest, McpBudgetRequest, declaredMcpBudgetReads, mcpReadTargets,
+  resolutionBudgetRequest, projectMcpReadBudget, type McpReadBudget, type McpTicketPlanDecision,
   currentMcpProduct,
   resolvedReadNames,
   canonicalJson,
@@ -66,7 +66,7 @@ import type { AuditInput, AuditLog } from "./audit.js";
 import type { ClientPin } from "./mcp-registration.js";
 import { resolveLimits, resolveOAuthLimits, type LimitSnapshot } from "./mcp-boundaries.js";
 import type { Sql } from "./limits.js";
-import { readBudget, type KeyUsage, type ReadLedger } from "./mcp-read-budget.js";
+import { readBudget, ticketPlanDecision, type KeyUsage, type ReadLedger } from "./mcp-read-budget.js";
 import { agentReadReference, agentReadSpend } from "./mcp-agent-spend.js";
 import type { ReadSlotSpend } from "./mcp-read-slots.js";
 import { keyReadSpend, poolGuard, type PoolGuard } from "./mcp-key-spend.js";
@@ -123,7 +123,7 @@ async function verifyGatewayToken(token: string, jwks: JWTVerifyGetKey, issuer: 
   }
 }
 
-type Targets = readonly string[] | "graph" | { budget: McpReadBudgetRequest };
+type Targets = readonly string[] | "graph" | { budget: McpBudgetRequest };
 
 /** A refusal after current signature verification is auditable in the
  * claimed workspace. A provisional result must never reach that audit or
@@ -184,8 +184,9 @@ export async function resolveAuthority(
   // Copy the exact bounded target set before yielding. Never resolve a
   // different selection from the one named in the database statement.
   const budgetRequest = typeof targets === "object" && "budget" in targets
-    ? McpReadBudgetRequest.parse(targets.budget) : undefined;
+    ? McpBudgetRequest.parse(targets.budget) : undefined;
   if (budgetRequest && !delegatedSubject()) throw new Refused("invalid_grant", "expected private directory");
+  const observe = budgetRequest?.v === 2 ? "plan" : !!budgetRequest;
   const apps = budgetRequest ? [...mcpReadTargets(budgetRequest.reads).keys()].sort()
     : Array.isArray(targets) ? [...targets] as string[] : undefined;
   const resolve = async (actor: Subject, limits: LimitSnapshot,
@@ -247,6 +248,8 @@ export async function resolveAuthority(
       else if (actor.kind === "agent" && actor.reads?.oncePerTool) ledger = { kind: "agent", mask: agentMask };
       else if (limit !== undefined) ledger = { kind: "key", usage };
       const visible = declaredMcpBudgetReads(budgetRequest.reads, products.filter(currentMcpProduct));
+      if (budgetRequest.v === 2) return { subject, access, products,
+        plan: ticketPlanDecision(access, visible, budgetRequest.reads.length, ledger) };
       return { subject, access, products, budget: readBudget(access, visible, ledger) };
     }
     return { subject, access, products, spend, guard };
@@ -270,6 +273,7 @@ export async function resolveAuthority(
     const org = agent.data.org;
     const graph = targets === "graph" && scopes.includes(GATEWAY_GRAPH_SCOPE);
     const state = await agentState(rules, org.id, agent.data.agent.id, { apps, graph, signingKey,
+      ...(observe === "plan" && { ticketPlan: true }),
       ...(reads && { readClient: clientId }),
       ...(budgetRequest && reads?.oncePerTool && { usage: { ref: await agentReadReference(payload.iss, payload.jti), exp } }) });
     if (!state || state.identity.status !== AGENT_STATUS.active) {
@@ -310,7 +314,7 @@ export async function resolveAuthority(
   };
   if (clientId === MCP_ACCESS_KEY_CLIENT) {
     const keyId = typeof payload.key === "string" ? payload.key : "";
-    const live = accessKeys && keyId ? await accessKeys(keyId, userId, expected.id, apps, signingKey, !!budgetRequest) : "access keys are not accepted here";
+    const live = accessKeys && keyId ? await accessKeys(keyId, userId, expected.id, apps, signingKey, observe) : "access keys are not accepted here";
     if (typeof live === "string") throw new Refused("invalid_grant", live);
     checkMembership(live.org);
     return resolve({
@@ -324,7 +328,7 @@ export async function resolveAuthority(
   if (grant !== undefined && (typeof grant !== "string" || !mcpGrantKind(grant))) {
     throw new Refused("invalid_grant", "invalid MCP authorization");
   }
-  const state = await consentState(rules, expected.id, userId, clientId, apps, sid, grant, signingKey, !!budgetRequest);
+  const state = await consentState(rules, expected.id, userId, clientId, apps, sid, grant, signingKey, observe);
   const org = state && liveMembership(expected.id, state.identity);
   if (!state || !org) throw new Refused("invalid_grant", "no unique verified membership and client consent");
   checkMembership(org);
@@ -536,12 +540,12 @@ export function tokenExchangeGrant(
       if (body.resource !== MCP_READ_RESOLUTION_RESOURCE || "scope" in body || "audience" in body) {
         throw grantError("invalid_target", "read resolution requires its own target and no scope overrides");
       }
-      let selection: McpReadResolutionRequest;
+      let selection: McpResolutionRequest;
       try {
         const raw = body.admetos_mcp;
         if (typeof raw !== "string" || raw.length > MCP_READ_RESOLUTION_REQUEST_BYTES ||
             new TextEncoder().encode(raw).length > MCP_READ_RESOLUTION_REQUEST_BYTES) throw new Error();
-        selection = McpReadResolutionRequest.parse(parseJson(raw));
+        selection = McpResolutionRequest.parse(parseJson(raw));
         if (raw !== canonicalJson(selection)) throw new Error(); // reject ambiguous encodings and duplicate fields
       } catch {
         throw grantError("invalid_request", "invalid MCP read selection");
@@ -839,13 +843,14 @@ async function readGrantSet(
  * gets no entry. An infrastructure error aborts the entire response. */
 async function discoverySet(
   ctx: GrantContext, jwtOptions: JwtOptions, present: Presented,
-  token: string, input: McpDiscoveryRequest | McpReadResolutionRequest, audit: AuditLog,
+  token: string, input: McpDiscoveryRequest | McpResolutionRequest, audit: AuditLog,
 ) {
   const issuer = jwtOptions.jwt?.issuer ?? "";
   const selection = Array.isArray(input) ? undefined : input;
   const batch = Array.isArray(input) ? input : input.targets;
   const request = selection && resolutionBudgetRequest(selection);
   let observed: McpReadBudget | undefined;
+  let plan: McpTicketPlanDecision | undefined;
   let claims: JWTPayload | undefined;
   let subject: Subject;
   let access: McpAccess;
@@ -855,8 +860,10 @@ async function discoverySet(
     claims = proof.claims;
     if (proof.error) throw proof.error;
     const resolved = proof.value;
-    ({ subject, access, budget: observed } = resolved);
-    if (!!request !== !!observed) throw new Refused("invalid_grant", "unconfirmed budget selection");
+    ({ subject, access, budget: observed, plan } = resolved);
+    if ((request?.v === 1) !== !!observed || (request?.v === 2) !== !!plan) {
+      throw new Refused("invalid_grant", "unconfirmed budget selection");
+    }
     if (selection && (subject.org.id !== selection.org.id || subject.org.slug !== selection.org.slug)) {
       throw new Refused("invalid_grant", "the subject workspace differs");
     }
@@ -906,13 +913,20 @@ async function discoverySet(
       access_token: await appToken(ctx, jwtOptions, issue, app, reach, resolved ?? undefined),
     })));
     if (selection) {
-      wire = encodeMcpReadResolution({
-        v: 1, accessVersion: MCP_ACCESS_VERSION, request: await mcpDigest(selection),
+      const envelope = {
+        accessVersion: MCP_ACCESS_VERSION, request: await mcpDigest(selection),
         org: { id: subject.org.id, slug: subject.org.slug },
-        ...(request && observed && { budget: projectMcpReadBudget(observed,
-          declaredMcpBudgetReads(request.reads, allowed.map(item => item.entry))) }),
         entries: entries.map(({ scope, access_token }, i) => ({ product: allowed[i]!.entry, scope, access_token })),
-      });
+      };
+      const listed = request && declaredMcpBudgetReads(request.reads, allowed.map(item => item.entry));
+      if (selection.v === 2) {
+        if (!plan || !request || !listed) throw Error("Unconfirmed ticket plan");
+        wire = encodeMcpTicketResolution({ ...envelope, v: 2,
+          plan: { mode: plan.mode, fits: plan.fits && listed.length === request.reads.length } });
+      } else {
+        wire = encodeMcpReadResolution({ ...envelope, v: 1,
+          ...(listed && observed && { budget: projectMcpReadBudget(observed, listed) }) });
+      }
     } else {
       wire = base64url.encode(JSON.stringify(McpDiscoveryEnvelope.parse({ v: 1, entries })));
     }

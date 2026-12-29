@@ -13,7 +13,7 @@ export declare function start(input: {
   rehearsal?: string;
   recordWorkers?: boolean;
   ownerWorkers?: OwnerFixtures;
-  compare?: "keys" | "public" | "resolution" | "grants";
+  compare?: "keys" | "public" | "resolution" | "grants" | "plans";
   sqlite: Awaited<ReturnType<typeof setup>>["sqlite"];
   issuer: { BETTER_AUTH_SECRET: string };
   gateway: { MCP_CLIENT_ID: string; MCP_CLIENT_SECRET: string };

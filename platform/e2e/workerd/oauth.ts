@@ -107,7 +107,7 @@ export async function oauthHost(
   };
 }
 
-async function approveScopes(
+export async function approveScopes(
   stack: Pick<Awaited<ReturnType<typeof start>>, "send">, browser: Browser, url: URL, redirect: string,
   scopes: readonly string[], proofs: boolean, firstReads?: string, inputs?: string, issueTogether?: true,
 ) {

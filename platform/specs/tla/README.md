@@ -207,6 +207,27 @@ Run `bash specs/tla/run.sh McpAuthority`. The baseline has 4,800 states. The spl
 
 The cache model covers the two eligible Boolean values of one declaration shared by equal inputs. [Decoder tests](../../apps/accounts/test/mcp-declarations.test.ts) check the serialized values, including malformed and different inputs. The model assumes primary snapshot isolation and omits network transport, identity cryptography, product ACLs and external effects.
 
+## McpTickets
+
+[Model](McpTickets.tla) · [Host decision](../../docs/adr/0226-mcp-ticket-snapshot.md) · [Issuer](../../apps/accounts/src/mcp.ts) · [Tickets](../../apps/accounts/src/mcp-read-slots.ts)
+
+Run `bash specs/tla/run.sh McpTickets` with the same pinned TLC jar. Set `MCP_EVIDENCE=1` to emit the number of reachable states in the full safety run. The unmodified configuration must satisfy every invariant. Each `McpTickets_no_*.cfg` deliberately omits one guard and must produce its **specific** counterexample. A parsing error or an incomplete state is a failure of the test.
+
+Two request identities compete for one credential. The first needs slots 1 and 2. The second needs 2 and 3 for a named or shared credential. The shared pool has three tickets. The third case requires the entire pair 1 and 2 and attempts to spend just slot 2 as a competing single. This direct attempt checks issuer enforcement even if a client omits the gateway check. Selection and policy are reduced to observations. The primary conditional update, loss on either side of commitment, redemption and final product read have distinct transitions.
+
+| Invariant | Check in the implementation | Omitted guard |
+| --- | --- | --- |
+| `Authorized` | [Recheck membership and settings at debit](../../apps/accounts/src/mcp-key-spend.ts) | Authority may have changed since authorization. |
+| `Bound` | [Require the whole approval](../../apps/accounts/src/mcp-read-slots.ts) | A subset can debit a bound selection. |
+| `Capacity` | [Check remaining tickets at the write](../../apps/accounts/src/mcp-oauth-spend.ts) | Two previous positive observations can conflict. |
+| `Whole` | [All required names are unused](../../apps/accounts/src/mcp-agent-spend.ts) | A partial debit can leave a strict group unusable. |
+| `SingleUse` | [Redeem one product grant once](../../docs/specs/mcp-product-guide.md#single-use-reads) | Two deliveries can consume the same member. |
+| `FinalLink` | [Check the current record link](../../docs/specs/mcp-worker-starter.md) | A record can be released after its local relationship ends. |
+
+The five reachability checks require a contested refusal, a lost paid issuance, a lost request with no debit, a partial product release and an authority withdrawal. In particular a host can observe the same missing response with and without a committed debit. A fresh ticket decision never proves delivery.
+
+The model bounds the ledger to three positions, a single revocation and the loss of one link. Each committed member has a distinct redemption identity. The final authorized record query is the release point. A later network failure, time delays, cryptographic implementation, input validation, isolation between tenants, proof replay across gateways, and actual SQL transaction semantics require their separate tests. The model makes no progress or availability guarantee.
+
 ## Changing a model
 
 Keep each model faithful to the code it names. When a change to that code

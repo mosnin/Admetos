@@ -7,7 +7,10 @@ import { McpEffectiveInputs } from "./mcp-input-limits.js";
 import { Slug } from "./ids.js";
 import { MCP_STATELESS_VERSION, MCP_SCOPES, McpDestination, federatedToolName } from "./mcp.js";
 import { MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_BYTES, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
-import { canonicalMcpReadName, McpReadBudget, type McpReadBudgetRequest } from "./mcp-read-check.js";
+import {
+  canonicalMcpReadName, McpReadBudget, type McpReadBudgetRequest, McpTicketPlanDecision,
+  type McpTicketPlanRequest, type McpBudgetRequest, MCP_TICKET_PLAN_LIMIT, MCP_TICKET_PLAN_MIN,
+} from "./mcp-read-check.js";
 import { ToolName, ToolPolicyDeclaration, isMcpRead } from "./policy.js";
 import { Scope } from "./scopes.js";
 
@@ -31,12 +34,37 @@ export const McpReadResolutionRequest = z.strictObject({
 });
 export type McpReadResolutionRequest = z.infer<typeof McpReadResolutionRequest>;
 
+/** A disjoint pair of windows can share one authority read and one
+ * signing key lookup. Product counts form two bins of at most six
+ * reads. Bit k means some subset has sum k. No splitting one product's
+ * names across listings, no extra active products or larger permits. */
+export const McpTicketResolutionRequest = McpReadResolutionRequest.omit({ checkBudget: true }).extend({
+  v: z.literal(2),
+  targets: z.array(target).min(2).max(MCP_DISCOVERY_WIDTH).refine(rows => {
+    if (!ordered(rows.map(t => t.app))) return false;
+    const total = rows.reduce((n, t) => n + t.reads.length, 0);
+    if (total < MCP_TICKET_PLAN_MIN || total > MCP_TICKET_PLAN_LIMIT) return false;
+    let sums = 1;
+    for (const row of rows) sums |= sums << row.reads.length;
+    for (let n = total - MCP_DISCOVERY_WIDTH; n <= MCP_DISCOVERY_WIDTH; n++) {
+      if (sums & (1 << n)) return true;
+    }
+    return false;
+  }),
+});
+export type McpTicketResolutionRequest = z.infer<typeof McpTicketResolutionRequest>;
+export const McpResolutionRequest = z.discriminatedUnion("v", [McpReadResolutionRequest, McpTicketResolutionRequest]);
+export type McpResolutionRequest = z.infer<typeof McpResolutionRequest>;
+
 /** Combined checks have no separate list of requested names to trust.
  * Both peers derive one canonical order. Only the public response
  * converts it back to presentation order. */
-export function resolutionBudgetRequest(input: McpReadResolutionRequest): McpReadBudgetRequest | undefined {
-  if (!input.checkBudget) return;
-  return { v: 1, accessVersion: input.accessVersion, nonce: input.nonce, org: input.org,
+export function resolutionBudgetRequest(input: McpReadResolutionRequest): McpReadBudgetRequest | undefined;
+export function resolutionBudgetRequest(input: McpTicketResolutionRequest): McpTicketPlanRequest;
+export function resolutionBudgetRequest(input: McpResolutionRequest): McpBudgetRequest | undefined;
+export function resolutionBudgetRequest(input: McpResolutionRequest): McpBudgetRequest | undefined {
+  if (input.v === 1 && !input.checkBudget) return;
+  return { v: input.v, accessVersion: input.accessVersion, nonce: input.nonce, org: input.org,
     reads: input.targets.flatMap(t => t.reads.map(name => federatedToolName(t.app, name))).sort() };
 }
 
@@ -58,6 +86,10 @@ export const McpReadResolutionEnvelope = z.strictObject({
   })).max(MCP_DISCOVERY_WIDTH).refine(entries => ordered(entries.map(e => e.product.id))),
 });
 export type McpReadResolutionEnvelope = z.infer<typeof McpReadResolutionEnvelope>;
+export const McpTicketResolutionEnvelope = McpReadResolutionEnvelope.omit({ budget: true }).extend({
+  v: z.literal(2), plan: McpTicketPlanDecision,
+});
+export type McpTicketResolutionEnvelope = z.infer<typeof McpTicketResolutionEnvelope>;
 
 /** Missing or unapproved names stay out. Both peers independently
  * intersect the exact request with the complete current grant. */

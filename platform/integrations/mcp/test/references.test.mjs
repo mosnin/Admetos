@@ -148,6 +148,8 @@ const adrs = [
   "docs/adr/0223-mcp-issue-together.md",
   "docs/adr/0224-mcp-schema-packing.md",
   "docs/adr/0225-mcp-client-guides.md",
+  "docs/adr/0226-mcp-ticket-snapshot.md",
+  "docs/adr/0227-mcp-ticket-evidence.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -181,7 +183,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1514);
+  assert.ok(decisions.length >= 1550);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -468,5 +470,36 @@ test("replays all six record policies and rejects missing, reordered or duplicat
   assert.deepEqual(collectRecordRun(line + done), dataset.runs[0]);
   for (const invalid of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectRecordRun(invalid));
+  }
+});
+
+test("replays all twelve ticket plan workloads and rejects missing, reordered or duplicate Worker measurements", async () => {
+  const { report, collectPlanRun } = await import("../../../apps/mcp/bench/ticket-plans.mjs");
+  const raw = read("docs/testing/mcp-plan-trials.json");
+  const dataset = JSON.parse(raw);
+  const metrics = report(dataset);
+  assert.equal(metrics.length, 12);
+  assert(metrics.every(m => m.pairs === 144 && m.clusters === 24 && m.runs.length === 3));
+  assert.deepEqual(metrics.map(m => [m.faster, m.medianSavedUs, m.positiveMedian]), [
+    [136,44956,24], [141,45570,24], [141,29902,24], [139,33101,24],
+    [137,34607,24], [136,35536,24], [138,22532,24], [139,24093,24],
+    [133,26804,24], [136,26541,24], [139,15642,24], [137,16582,24],
+  ]);
+  for (const change of [
+    r => r.shift(), r => r[0] = r[1], r => r[1].samples++, r => r[0].observations.reverse(),
+    r => r[2].observations[13].cohort++, r => r[2].observations[5].kind = "owner",
+    r => r[1].observations[24].order = "earlier", r => r[0].observations[12].task = "unknown",
+    r => r[1].observations[60].combined = 0, r => r[1].observations[111].separate = 30_000_001,
+    r => r[0].observations[2].extra = "unexpected",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_PLAN_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectPlanRun(line + done), dataset.runs[0]);
+  for (const invalid of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
+    assert.throws(() => collectPlanRun(invalid));
   }
 });

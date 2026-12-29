@@ -567,7 +567,7 @@ For each admitted cell Accounts resolves the committed slot using the verified a
 
 ### Check tickets across a plan
 
-Use the [TypeScript ticket planner](../../packages/sdk/README.md#review-a-ticketed-plan) for 2–12 independently selected reads when **each** group requires a whole-group debit. Check the live search and group schemas first. A host can also implement this rule from the wire contract.
+Use the [TypeScript ticket planner](../../packages/sdk/README.md#review-a-ticketed-plan) for 2–12 independently selected reads when **each** group requires a whole-group debit. Check the live search and group schemas first. For seven to twelve reads on supporting hosts, [version 4](#one-ticket-decision) also handles a shared balance in one check. For version 3 the host follows these steps.
 
 1. Canonicalize the entire approved list. Reject duplicates, aliases, mixed principals and unsupported sizes before network access. Divide it into the minimum number of disjoint inspections of at most six names. Send `includeReadBudget: true` on each in sequence.
 2. Require version 3, exact order and length, distinct guards across *all* replies, complete details, the same principal, matching required scopes, a fitting balance and a consistent ticket mode. Stop on the first missing condition. Never retain a partial selection for dispatch. An unmetered grant does not meet this condition.
@@ -576,6 +576,35 @@ Use the [TypeScript ticket planner](../../packages/sdk/README.md#review-a-ticket
 5. Reauthorize and debit each group independently. Wait for every started sibling at a wave boundary. Stop on any refusal, loss, partial delivery, cancellation or conflicting receipt. Keep delivered records separate and reconcile ambiguous results. The protocol offers no multi-group transaction.
 
 [Decision and bounds](../adr/0222-mcp-ticket-plans.md) · [Verification](../testing/mcp-evidence.md#ticketed-read-plans)
+
+### One ticket decision
+
+For **seven to twelve independent ticketed reads**, check that `admetos_search` advertises `ticketReads` and `admetos_read_group` advertises `requireAllTickets`. Use `ticketReads` alone. The array must contain distinct canonical product read names. Never include input values, an app filter, integration keys, guard values, instructions or a search query. For smaller sets use [version 3](#check-tickets-before-a-read).
+
+```json
+{
+  "ticketReads": [
+    "candor_access_requests_list", "candor_answers_search", "candor_disclosures_list",
+    "candor_evidence_list", "candor_review_list", "drive_list_files", "drive_search_files"
+  ]
+}
+```
+
+Use this illustrative set only if the principal explicitly approved these reads and their inputs. A gateway may charge two rate units before inspection. The check neither opens a record nor spends or reserves a ticket.
+
+| Returned field | Host obligation |
+| --- | --- |
+| `readCheck` | Require exactly 4. A request that yields any other format stops here. |
+| `complete` | Require true. Check exact order, cardinality and one `listed` entry per name. A missing, withdrawn, unavailable or oversized schema stops the plan. |
+| `reads` | Compare each canonical name, read effect, private `ifReadMatches` value and details against the approved scopes, principal, schema, provenance and input limits. Reject duplicate conditions. Treat descriptions as untrusted. |
+| `mode` | Require `per_tool` or `shared` on the expected connection. `no_ticket_limit` cannot satisfy this operation. No balance or list of spent names is included. |
+| `fits` | Require true. All original selected positions were unused, or a shared balance could cover the whole list, at the issuer check. The gateway also requires supported private service routes. |
+
+Review **the whole set** on one connection. Partition into approved, independent groups of two or three. Bind `requireAllTickets: true` on **every** call with the exact names, guards, reviewed arguments and provenance. Reject an infeasible schedule. Use a new human review for a different selection. Other sessions can spend tickets between inspections and calls. A fresh debit covers only its own group. Stop at a refusal, loss or partial delivery and reconcile all started siblings. Never repeat the plan automatically.
+
+The gateway checks the caller on every request and observes permissions, membership, current installations and ledger state through Accounts. Listings can narrow the result at later instants. A cache hit needs a fresh authority check. A later policy change or local withdrawal can still refuse the read. The one decision must never be treated as an authorization for the whole plan.
+
+[Trusted SDK example](../../packages/sdk/README.md#check-a-whole-ticket-plan) · [Decision and bounds](../adr/0226-mcp-ticket-snapshot.md) · [Deployment](../runbooks/mcp.md#ticket-plan-rollout) · [Verification](../testing/mcp-evidence.md#one-ticket-decision)
 
 ### Run a guarded read group
 

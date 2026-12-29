@@ -1,6 +1,6 @@
 import {
   currentMcpApproval, McpApprovalMinimum, McpInputFields, McpSearchDetails, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_DETAIL_BYTES, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
-  McpReadCheck, McpPreparedReads, McpReadBudgetCheck, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
+  McpReadCheck, McpPreparedReads, McpReadBudgetCheck, McpTicketPlanCheck, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
@@ -11,7 +11,7 @@ import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
-import { inspectReadList, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
+import { inspectReadList, inspectTicketPlan, snapshotTicketNames, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport, type GatewayTicketPlanReport } from "./mcp-read-list.js";
 import type { GatewayApprovalInput, GatewayResumeInput } from "./mcp-approval.js";
 export type { GatewayApprovalInput, GatewayApprovalInspection, GatewayPendingChange, GatewayResumeInput, GatewayResumeResult } from "./mcp-approval.js";
 import { checkChangeTime, createChangeScope, type GatewayChangeInput, type GatewayChangeSubmission } from "./mcp-change.js";
@@ -19,7 +19,7 @@ export type { GatewayChangeInput, GatewayChangeSubmission, GatewayChangeReview, 
 export type { McpChangeDraft, McpChangeCheck } from "@admetos/contracts";
 import { createReadPlanScope, type GatewayReadRun } from "./mcp-read-plan.js";
 export type { GatewayReadReview, GatewayReadPlan, GatewayReadRun, GatewayReadRunReport } from "./mcp-read-plan.js";
-export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport } from "./mcp-read-list.js";
+export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport, type GatewayTicketListReport, type GatewayTicketPlanReport } from "./mcp-read-list.js";
 export {
   mcpReadPlanBudget, planMcpReadChecks, type McpReadPlan,
   scheduleMcpReadGroups, type McpReadSchedule, type McpReadWaveLimits,
@@ -33,7 +33,7 @@ export type { GatewayRead, GatewayReadBatch, GatewayPreparedBatch, GatewayReadOu
 /** Only a complete check that fits offers a separate prepared group.
  * The caller must still validate each input and decide whether to act. */
 export type GatewayReadBudget = McpReadBudgetCheck & { prepared?: McpPreparedReads };
-export type { McpReadCheck, McpPreparedReads, McpReadBudgetCheck, McpReadBudget, McpReadGroup, McpReadGroupOutcome } from "@admetos/contracts";
+export type { McpReadCheck, McpPreparedReads, McpReadBudgetCheck, McpTicketPlanCheck, McpReadBudget, McpReadGroup, McpReadGroupOutcome } from "@admetos/contracts";
 import { MAX_REQUEST_BYTES, MAX_RESPONSE_BYTES, portableSchema, readJson, record, statelessParams } from "./mcp-wire.js";
 
 /** A narrow, stateless Admetos gateway client. No token cache, retries,
@@ -195,12 +195,12 @@ export function createGatewayClient(options: GatewayClientOptions) {
   /** Check exact names without opening records. Treat every returned
    * schema as untrusted metadata. A listing never grants execution. */
   type Inspect = { token: string; signal: AbortSignal; names: readonly string[] };
-  async function inspectReads(input: Inspect, guarded: boolean | "budget") {
+  async function inspectReads(input: Inspect, guarded: boolean | "budget" | "plan") {
     const { token, signal, names } = input;
     signal.throwIfAborted();
-    const selected = snapshotReadNames(names);
+    const selected = guarded === "plan" ? snapshotTicketNames(names) : snapshotReadNames(names);
     const { result, status } = await exchange({
-      id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: {
+      id: 1, token, signal, method: "tools/call", params: { name: "admetos_search", arguments: guarded === "plan" ? { ticketReads: selected } : {
         reads: selected, ...(guarded === "budget" ? { includeReadBudget: true } : guarded ? { includeReadGuards: true } : {}),
       } },
     }, true);
@@ -208,7 +208,9 @@ export function createGatewayClient(options: GatewayClientOptions) {
     const data = result?.structuredContent;
     if (status !== 200 || !result || (result.isError !== undefined && result.isError !== false) ||
         !record(data) || !Array.isArray(data.reads) || data.reads.length !== selected.length) throw invalid();
-    const parsed = (guarded === "budget" ? McpReadBudgetCheck : guarded ? McpPreparedReads : McpReadCheck).safeParse(data);
+    const schema = guarded === "plan" ? McpTicketPlanCheck : guarded === "budget" ? McpReadBudgetCheck :
+      guarded ? McpPreparedReads : McpReadCheck;
+    const parsed = schema.safeParse(data);
     if (!parsed.success) throw invalid();
     for (const [i, row] of parsed.data.reads.entries()) {
       if (row.name !== selected[i]) throw invalid();
@@ -253,6 +255,17 @@ export function createGatewayClient(options: GatewayClientOptions) {
   async function prepareTicketList(input: GatewayReadList): Promise<GatewayTicketListReport> {
     const { token, signal, principal, list } = input;
     return plans.remember(await inspectReadList({ signal, principal, list }, names => inspectBudget({ token, signal, names }), true));
+  }
+
+  async function checkTicketPlan(input: Inspect): Promise<McpTicketPlanCheck> {
+    const result = await inspectReads(input, "plan");
+    if (result.readCheck !== 4) throw new Error("Unexpected ticket plan check");
+    return result;
+  }
+
+  async function prepareTicketPlan(input: GatewayReadList): Promise<GatewayTicketPlanReport> {
+    const { token, signal, principal, list } = input;
+    return plans.remember(await inspectTicketPlan({ signal, principal, list }, names => checkTicketPlan({ token, signal, names })));
   }
 
   async function checkWorkflow(input: GatewayWorkflow): Promise<GatewayWorkflowCheck> {
@@ -450,7 +463,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, prepareTicketList, checkWorkflow, prepareWorkflow,
+  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, prepareTicketList, checkTicketPlan, prepareTicketPlan, checkWorkflow, prepareWorkflow,
     readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard,
     inspectApproval, resumeChange, discardApproval: changes.discardApproval, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

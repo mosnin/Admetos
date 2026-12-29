@@ -1,7 +1,7 @@
 import {
   formatMcpReadList, mcpReadGroups, planMcpReadChecks, planMcpReadRuns,
   MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT,
-  MCP_FIXED_INPUT_TOOLS, parseMcpReadInputs,
+  MCP_FIXED_INPUT_TOOLS, parseMcpReadInputs, MCP_TICKET_PLAN_MIN, MCP_TICKET_PLAN_LIMIT,
 } from "../../../packages/contracts/src/index.ts";
 import { readCoverage } from "./coverage.mjs";
 import { download } from "./files.mjs";
@@ -114,15 +114,31 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   const args = byId("read-check-args");
   const next = byId("read-check-next");
   const labels = new Map(tools.map(t => [t.name, t.app]));
-  let requests = [];
+  const kind = byId("read-check-kind");
+  const planOption = byId("read-ticket-option");
+  let requests = [], checkNames = [], listings = 0;
   const count = (n, label) => n + " " + label + (n === 1 ? "" : "s");
   function showGroup() {
+    const whole = kind.value === "plan";
     const group = requests[picker.selectedIndex];
-    args.value = checkArguments("read-check-kind", "read-check-mode", group?.reads);
-    fill("read-check-apps", group ? [...new Set(group.reads.map(name => labels.get(name)))].join(" · ") : "");
-    next.disabled = !group || picker.selectedIndex === requests.length - 1;
+    const selected = whole ? planOption.disabled ? undefined : checkNames : group?.reads;
+    if (whole) {
+      args.value = selected ? JSON.stringify({ ticketReads: selected }) : "";
+      fill("read-check-mode", selected
+        ? "Use only with limited tickets and ticketReads support. Require readCheck 4 with complete and fits both true. Keep all names. Set requireAllTickets for each group of two or three. Nothing is reserved. Stop on any failure or incomplete group."
+        : "A single ticket check needs 7 to 12 reads. Review your selection before continuing.");
+    } else {
+      args.value = checkArguments("read-check-kind", "read-check-mode", selected);
+    }
+    const summary = whole ? "1 request · 2 rate units" : count(requests.length, "request");
+    fill("read-check-summary", selected ? summary + " · " + count(listings, "app listing") +
+      " with all reads available and an empty cache." : "");
+    fill("read-check-apps", selected ? [...new Set(selected.map(name => labels.get(name)))].join(" · ") : "");
+    byId("read-check-picker").hidden = next.hidden = whole || requests.length < 2;
+    byId("read-check-select").disabled = !args.value;
+    next.disabled = whole || !group || picker.selectedIndex === requests.length - 1;
   }
-  byId("read-check-kind").addEventListener("change", showGroup);
+  kind.addEventListener("change", showGroup);
   picker.addEventListener("change", showGroup);
   next.addEventListener("click", () => {
     if (next.disabled) return;
@@ -136,14 +152,15 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
     args.scrollTop = 0;
   });
   function renderChecks(rows) {
-    const plan = rows.length ? planMcpReadChecks(rows.map(row => row.name)) : undefined;
+    checkNames = rows.map(row => row.name);
+    const plan = checkNames.length ? planMcpReadChecks(checkNames) : undefined;
     requests = plan?.groups ?? [];
+    listings = plan?.productListings ?? 0;
+    if (!checkNames.length) kind.value = "guards";
+    planOption.disabled = checkNames.length < MCP_TICKET_PLAN_MIN || checkNames.length > MCP_TICKET_PLAN_LIMIT;
     byId("read-checks").open = false;
-    fill("read-check-summary", plan ? count(requests.length, "request") + " · " +
-      count(plan.productListings, "app listing") + " with all reads available and an empty cache." : "");
     picker.replaceChildren(...requests.map((group, i) =>
       new Option((i + 1) + " of " + requests.length + " · " + count(group.reads.length, "read"), String(i))));
-    byId("read-check-picker").hidden = next.hidden = requests.length < 2;
     showGroup();
   }
 

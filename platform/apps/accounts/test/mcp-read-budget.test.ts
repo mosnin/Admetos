@@ -4,7 +4,7 @@ import {
   McpBoundary, McpOAuthTicketApproval, bindMcpAgentReads, formatMcpReadList, mcpAccess, mcpAgentReadIndex,
   mcpBinding, mcpFixedReadInputs, mcpReadBudgetFits, projectMcpReadBudget, type McpProduct,
 } from "@admetos/contracts";
-import { readBudget, type ReadLedger } from "../src/mcp-read-budget.js";
+import { readBudget, ticketPlanDecision, type ReadLedger } from "../src/mcp-read-budget.js";
 
 const full = process.env.MCP_READ_BUDGET_GRID === "1";
 const n = MCP_FIXED_INPUT_TOOLS, cap = MCP_READ_CHECK_LIMIT;
@@ -130,3 +130,64 @@ it("never reports an unknown, malformed or unbound counter as fresh", async () =
   expect(() => readBudget(agent, ["notes_other"], { kind: "agent", mask: 0 })).toThrow();
   expect(() => readBudget(key, names, { kind: "key", usage: { mask: 0, used: 0 } })).toThrow();
 });
+
+it("checks a complete selection against one ledger and returns only its decision", async () => {
+  const grid = process.env.MCP_PLAN_TICKET_GRID === "1";
+  const { names, key, oauth, agent } = await ledgers();
+  const authorities = [key, oauth, agent];
+  const sets = [];
+  for (let set = 0; set < 1 << n; set++) {
+    const width = bits(set);
+    if (width <= cap || (!grid && set % 91 !== 0 && set !== 4095)) continue;
+    sets.push({ set, width, visible: names.filter((_, i) => set & (1 << i)).reverse() });
+  }
+  const counts = Array.from({ length: n - cap }, () => Array.from({ length: n + 1 }, () => [0, 0]));
+  let comparisons = 0;
+  for (let mask = 0; mask < 1 << n; mask++) {
+    if (!grid && mask % 257 && mask !== 4095 && mask !== 1 && mask !== 2048) continue;
+    const used = names.map((_, i) => i).filter(i => mask & (1 << i));
+    const samples: ReadLedger[] = [
+      { kind: "key", usage: { mask, used: used.length } },
+      { kind: "oauth", slots: JSON.stringify(used.slice().reverse()) },
+      { kind: "agent", mask },
+    ];
+    for (const { visible, width, set } of sets) {
+      const open = !(mask & set);
+      const row = counts[width - cap - 1]![used.length]!;
+      row[+open] = row[+open]! + 1;
+      for (const [i, a] of authorities.entries()) {
+        const decision = ticketPlanDecision(a, visible, width, samples[i]);
+        if (decision.mode !== "per_tool" || decision.fits !== open || Object.keys(decision).length !== 2) {
+          throw Error("Unexpected plan decision");
+        }
+        comparisons++;
+      }
+    }
+  }
+  const shared = { ...key, perToolKey: undefined, readGrantLimit: MCP_READ_GRANT_MAX };
+  const pooled = [];
+  for (let width = cap + 1; width <= n; width++) {
+    let count = 0, accepted = 0;
+    for (let remaining = 0; remaining <= MCP_READ_GRANT_MAX; remaining++) {
+      if (!grid && remaining > n + 1 && remaining !== MCP_READ_GRANT_MAX) continue;
+      const usage = { mask: null, used: MCP_READ_GRANT_MAX - remaining };
+      for (let listed = 0; listed <= width; listed++) {
+        const decision = ticketPlanDecision(shared, names.slice(0, listed), width, { kind:"key", usage });
+        if (decision.mode !== "shared" || decision.fits !== (listed === width && remaining >= width) ||
+            Object.keys(decision).length !== 2) throw Error("Shared selection leaked a count or misreported availability");
+        count++;
+        accepted += Number(decision.fits);
+      }
+    }
+    pooled.push([width, count, accepted]);
+  }
+  const fresh: ReadLedger = { kind:"key", usage:{ mask:0, used:0 } };
+  expect(ticketPlanDecision(key, names.slice(1), 12, fresh)).toEqual({ mode:"per_tool", fits:false });
+  expect(ticketPlanDecision({ ...shared, readGrantLimit:undefined }, names, 12)).toEqual({ mode:"no_ticket_limit", fits:false });
+  for (const width of [6, 7, 11.5, 13, NaN]) expect(() => ticketPlanDecision(key, names, width, fresh)).toThrow();
+  expect(() => ticketPlanDecision(key, names, 12)).toThrow();
+  expect(() => ticketPlanDecision(key, names, 12, {kind:"key", usage:{ mask:3, used:1 }})).toThrow();
+  expect(() => ticketPlanDecision(key, [...names.slice(1), names[1]!], 12, fresh)).toThrow();
+  expect(comparisons).toBeGreaterThan(0);
+  if (grid) console.log("MCP_TICKET_GRID " + JSON.stringify({ counts, comparisons, pooled }));
+}, 360_000);

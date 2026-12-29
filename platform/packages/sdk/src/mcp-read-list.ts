@@ -1,5 +1,6 @@
 import { freezeReview } from "./mcp-review-input.js";
 import {
+  MCP_TICKET_PLAN_VERSION, MCP_TICKET_PLAN_LIMIT, McpTicketPlanNames, type McpTicketPlanCheck,
   MCP_FIXED_INPUT_TOOLS, MCP_PREPARED_READ_VERSION, type McpReadBudgetCheck, parseMcpReadList, planMcpReadChecks,
   type McpPreparedReads, type McpReadPlan, type McpReadPrincipal,
 } from "@admetos/contracts";
@@ -46,11 +47,23 @@ export type GatewayTicketListReport = Observations & {
     })
 );
 
+/** A single decision for one exact plan. No independently reusable
+ * prepared fragments or public count. The local index holds the guards. */
+export type GatewayTicketPlanReport = Observations & {
+  readCheck: 4;
+  plan: { ticketReads: string[]; requests: 1; rateUnits: 2; productListings: number };
+  requireAllTickets: true;
+} & (
+  | { complete: true; ticketMode: "per_tool" | "shared"; ticketIssue?: never }
+  | { complete: false; ticketMode?: never; ticketIssue: "checks" | "unmetered" | "unavailable" }
+);
+
 type Report = GatewayReadListReport | GatewayTicketListReport;
+type Reviewed = Report | GatewayTicketPlanReport;
 type Input = Omit<GatewayReadList, "token">;
 
 type Listed = Extract<McpPreparedReads["reads"][number], { state: "listed" }>;
-const indexes = new WeakMap<Report, Map<string, Listed>>();
+const indexes = new WeakMap<Reviewed, Map<string, Listed>>();
 
 /** Locally select 1–6 independent reads from one complete prepareReadList
  * result. Preserve caller order across check boundaries. The returned
@@ -61,7 +74,7 @@ export function selectPreparedReads(report: GatewayReadListReport, names: readon
 }
 
 // Internal to the planner. Only that path preserves the debit condition.
-export function selectGroupReads(report: Report, names: readonly string[]): McpPreparedReads {
+export function selectGroupReads(report: Reviewed, names: readonly string[]): McpPreparedReads {
   const index = indexes.get(report);
   if (!index) throw new TypeError("Use the original complete read-list report from this SDK instance");
   const reads = snapshotReadNames(names).map(name => {
@@ -70,6 +83,49 @@ export function selectGroupReads(report: Report, names: readonly string[]): McpP
     return row;
   });
   return { readCheck: MCP_PREPARED_READ_VERSION, complete: true, reads: structuredClone(reads) };
+}
+
+export function snapshotTicketNames(input: readonly string[]) {
+  const names = Array.isArray(input) && input.length <= MCP_TICKET_PLAN_LIMIT && McpTicketPlanNames.safeParse(input);
+  if (!names || !names.success) throw new TypeError("Use seven to twelve distinct product read names");
+  return names.data;
+}
+
+function sameAccess(row: Listed, principal: McpReadPrincipal, scopes: readonly string[]) {
+  const required = row.details.requiredScopes;
+  return !!row.details.principals?.includes(principal) && !!required && required.length === scopes.length &&
+    [...required].sort().every((s, i) => s === scopes[i]);
+}
+
+export async function inspectTicketPlan({ list, principal, signal }: Input,
+  inspect: (names: string[]) => Promise<McpTicketPlanCheck>): Promise<GatewayTicketPlanReport> {
+  signal.throwIfAborted();
+  const parsed = parseMcpReadList(list);
+  if (!parsed || principal !== parsed.principal) throw new TypeError("Invalid read list for this caller");
+  const ticketReads = snapshotTicketNames(parsed.rows.map(row => row.name));
+  const { productListings } = planMcpReadChecks(ticketReads);
+  const result = await inspect(ticketReads);
+  signal.throwIfAborted();
+  const index = new Map<string, Listed>();
+  const reads = result.reads.map((row, i): Observation => {
+    const { name, scopes } = parsed.rows[i]!;
+    if (name !== row.name) throw new Error("Unexpected read order");
+    if (row.state !== "listed") return { name, group: 0, state: row.state };
+    if (!sameAccess(row, principal, scopes)) return { name, group: 0, state: "changed" };
+    index.set(name, row);
+    return { name, group: 0, state: "matches" };
+  });
+  const base = { reads, checkedGroups: 1, readCheck: MCP_TICKET_PLAN_VERSION, requireAllTickets: true,
+    plan: { ticketReads, requests: 1, rateUnits: 2, productListings } } as const;
+  const { mode } = result;
+  if (index.size !== ticketReads.length || !result.complete || !result.fits || mode === "no_ticket_limit") {
+    const ticketIssue = index.size !== ticketReads.length || !result.complete ? "checks" :
+      mode === "no_ticket_limit" ? "unmetered" : "unavailable";
+    return freezeReview<GatewayTicketPlanReport>({ ...base, complete: false, ticketIssue });
+  }
+  const report = freezeReview<GatewayTicketPlanReport>({ ...base, complete: true, ticketMode: mode });
+  indexes.set(report, index);
+  return report;
 }
 
 /** Strictly parse the entire proposal before the first await, including
@@ -121,9 +177,7 @@ export async function inspectReadList({ list, principal, signal }: Input,
       if (seen.has(row.ifReadMatches)) throw new Error("Repeated conditional read value");
       seen.add(row.ifReadMatches);
       const scopes = expected.get(row.name)!;
-      const required = row.details.requiredScopes;
-      if (!row.details.principals?.includes(principal) || !required || required.length !== scopes.length ||
-          ![...required].sort().every((s, i) => s === scopes[i])) {
+      if (!sameAccess(row, principal, scopes)) {
         slot.state = "changed";
         matches = false;
       } else {

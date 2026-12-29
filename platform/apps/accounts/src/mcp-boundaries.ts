@@ -185,9 +185,9 @@ export type LimitSnapshot = {
  * must return at most two rows and include live teams for a member. */
 export async function readPrincipalState<T extends object>(
   db: Sql, query: RawBuilder<T>, org: string, connection: Connection, apps?: readonly string[], signingKey?: SigningKeyCheck,
-  mintAgentReads?: true,
+  wide?: true | "ticket-plan",
 ): Promise<{ identity: T; limits: LimitSnapshot } | undefined> {
-  const products = productSlots(org, apps, connection.kind === "agent" && mintAgentReads);
+  const products = productSlots(org, apps, wide === "ticket-plan" || (connection.kind === "agent" && wide === true));
   const targets: BoundaryTarget[] = [{ kind: "workspace" }, connection];
   if (connection.kind !== "agent") targets.push({ kind: "person", userId: connection.userId });
   const teams = connection.kind === "agent" ? sql`` : sql`

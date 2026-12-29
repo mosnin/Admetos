@@ -1,6 +1,6 @@
 import { base64url } from "jose";
 import {
-  MCP_DISCOVERY_WIDTH, MCP_READ_RESOLUTION_BYTES, McpReadResolutionEnvelope, type ToolPolicyDeclaration,
+  MCP_DISCOVERY_WIDTH, MCP_READ_RESOLUTION_BYTES, McpReadResolutionEnvelope, McpTicketResolutionEnvelope, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 
 const size = (s: string) => new TextEncoder().encode(s).length;
@@ -28,7 +28,14 @@ function pack(tools: ToolPolicyDeclaration[]) {
  * and avoid a second base64 expansion. The separator cannot occur in
  * either component. */
 export function encodeMcpReadResolution(value: unknown): string {
-  const envelope = McpReadResolutionEnvelope.parse(value);
+  return encode(McpReadResolutionEnvelope.parse(value));
+}
+
+export function encodeMcpTicketResolution(value: unknown): string {
+  return encode(McpTicketResolutionEnvelope.parse(value));
+}
+
+function encode(envelope: McpReadResolutionEnvelope | McpTicketResolutionEnvelope) {
   if (size(JSON.stringify(envelope)) > MCP_READ_RESOLUTION_BYTES) throw invalid();
   const tokens: string[] = [];
   const entries = envelope.entries.map(({ product, scope, access_token }) => {
@@ -39,7 +46,15 @@ export function encodeMcpReadResolution(value: unknown): string {
   return [base64url.encode(JSON.stringify({ ...envelope, entries })), ...tokens].join("~");
 }
 
-export function openResolution(value: string, parse: (s: string) => unknown): McpReadResolutionEnvelope {
+export function openResolution(value: string, parse: (s: string) => unknown) {
+  return McpReadResolutionEnvelope.parse(unpack(value, parse));
+}
+
+export function openTicketResolution(value: string, parse: (s: string) => unknown) {
+  return McpTicketResolutionEnvelope.parse(unpack(value, parse));
+}
+
+function unpack(value: string, parse: (s: string) => unknown) {
   if (value.length > MAX_RESOLUTION_WIRE) throw invalid();
   const [header, ...tokens] = value.split("~", MCP_DISCOVERY_WIDTH + 2);
   if (!header || !/^[A-Za-z0-9_-]+$/.test(header) || tokens.length > MCP_DISCOVERY_WIDTH || !tokens.every(jwt)) throw invalid();
@@ -79,5 +94,5 @@ export function openResolution(value: string, parse: (s: string) => unknown): Mc
     });
     return { ...entry, product: { ...product, tools }, access_token: tokens[i] };
   });
-  return McpReadResolutionEnvelope.parse({ ...body, entries });
+  return { ...body, entries };
 }
