@@ -9,6 +9,7 @@ import {
   agentAccess,
   sharingControls,
   inspectUpload,
+  retryUploadCheck,
   quarantine,
   indexStatus,
   preflight,
@@ -281,6 +282,8 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return handleInbox(d, p, context, request);
     case "quarantine":
       return quarantine(d, p);
+    case "retryUploadCheck":
+      return retryUploadCheck(d, p, request);
     case "inspectUpload":
       return inspectUpload(d, p, request.id, request.action);
     case "index":

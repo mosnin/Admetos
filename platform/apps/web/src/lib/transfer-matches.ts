@@ -15,6 +15,7 @@ export function matchTransfers(items: FilesTransfer[], files: ArrayLike<File>) {
   const targets = new Map<string, FilesTransfer[]>();
   const sources = new Map<string, File[]>();
   for (const t of items) {
+    if (t.inspection) continue;
     const k = key(t.name, t.bytes);
     const prior = targets.get(k) ?? [];
     prior.push(t);
@@ -36,6 +37,7 @@ export function matchTransfers(items: FilesTransfer[], files: ArrayLike<File>) {
   }
   const rows: RecoveryMatch[] = [];
   for (const transfer of items) {
+    if (transfer.inspection) continue;
     const k = key(transfer.name, transfer.bytes);
     const matches = sources.get(k);
     const skip =

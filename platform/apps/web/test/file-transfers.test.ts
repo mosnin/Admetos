@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeClient } from "../src/client/fake";
+import { ClientError } from "../src/client/port";
 import { destinations, TransferQueue } from "../src/components/file-transfers";
 import { checkSources, droppedFiles, sourceFiles } from "../src/lib/file-drop";
 
@@ -16,6 +17,25 @@ const files = (...names: string[]) => sourceFiles(names.map((name) => new File([
 const root = { folder: null, space: "private" as const };
 
 describe("the shell's Files transfers", () => {
+  it("leaves a sealed reservation to Storage instead of retrying, resending parts or discarding it on dismiss",async()=>{
+    const client=fakeClient("new");
+    const finish=vi.spyOn(client,"driveFinishUpload").mockRejectedValue(new ClientError("inspection_held"));
+    const abort=vi.spyOn(client,"driveAbortUpload");
+    const part=vi.spyOn(client,"driveSendPart");
+    const queue=new TransferQueue(client,actor);
+    const [id]=queue.add(files("Inspection.txt"),root);
+    await vi.waitFor(()=>expect(queue.snapshot().rows[0]).toMatchObject({inspection:true,retry:false,state:"failed",sent:5}));
+    expect(queue.hasUnfinished()).toBe(false);
+    queue.retryAll();
+    queue.retry(id!);
+    queue.cancelAll();
+    expect(queue.snapshot().rows).toHaveLength(1);
+    queue.remove(id!);
+    queue.dispose();
+    expect(abort).not.toHaveBeenCalled();
+    expect(finish).toHaveBeenCalledOnce();
+    expect(part).toHaveBeenCalledOnce();
+  });
   it("makes one private folder per path in one batch and keeps the original actor", async () => {
     const c = fakeClient("new");
     const newFolder = vi.spyOn(c, "driveNewFolder");

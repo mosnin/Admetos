@@ -811,6 +811,9 @@ export interface FilesTransfer {
   revision: number;
   received: number[];
   receivedBytes: number;
+  /** All parts are sealed. Retry the inspection with a fresh destination
+   * receipt instead of resending content. A missing retry time is final. */
+  inspection?: { attempts: number; retryAt?: string };
   partBytes: number;
   expiresAt: string;
   busy: boolean;

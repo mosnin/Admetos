@@ -220,12 +220,15 @@ The existing service defaults apply. They are defined in `packages/contracts/src
 | Personal / team quota ceiling | 10 GiB / 100 GiB |
 | Included storage | 1 GiB per workspace |
 | Existing price above the included amount | USD 0.02 per GiB-month, based on daily peak usage |
-| File / part size | 5 GiB / 8 MiB |
+| Storage protocol ceiling / part size | 5 GiB / 8 MiB |
+| Production file limit with the bundled scanner | 512 MiB or a lower operator limit |
 | Folder upload batch | 2,000 files at once, nested within the service's depth of 32 including the root |
 | Browser concurrency | Two files, up to three parts per file |
 | Open transfer | 24 hours from initiation |
 | Trash retention | 30 days |
 | Ordinary version history | 50 recent versions per file. Edit-link revisions are pruned separately. |
+
+The **Storage** panel and the upload menu show the current per-file limit. In production the maximum is the smaller of the scanner limit and the storage protocol ceiling. A 5 GiB local storage test does not validate a 5 GiB managed scan.
 
 An open transfer reserves its entire size. Uploads continue while you visit other Admetos panels.
 
@@ -233,6 +236,10 @@ An open transfer reserves its entire size. Uploads continue while you visit othe
 - On longer transfers the tray estimates speed and time left from recent progress. Retry, pause and connection changes can reset the estimate. Finishing, safety checks and saving may take longer.
 - Choose **Pause all** to stop starting new work. Parts already in flight can finish. If all parts arrived while pausing, use **Resume** to finish saving. **Resume all** continues paused items. **Retry failed** retries eligible failures.
 - **Cancel all** shows how many uploads it will stop. It leaves completed files and uploads added after you opened the review alone. Choose **Keep uploads** or press Escape to go back.
+
+If the safety service is interrupted after receiving a new file, the upload tray can show **Review safety check**. Choose that link or go to **Storage → Unfinished uploads**. Files keeps all received bytes private against the same reservation. The file stays out of search, previews and shared folders. Review the destination and audience, then choose **Retry safety check → Check and save**. You can also check several eligible files together. Each one must pass a full scan. There’s no need to send the original again.
+
+Only the original uploader can retry. After an interruption, the next retry starts at 15 seconds and backs off on later attempts. Files allows up to five retries within the original upload window. You can discard a waiting upload to release the space immediately. A blocked upload is removed. If the original sharing changed, discard and choose the file again. Replacements keep the previous version and require a fresh upload after an inspection failure. Public requests have their own review queue.
 
 To recover a queued upload after losing the tab, use **Storage → Unfinished uploads → Choose original**. To recover several uploads, use **Review originals** or **Find in folder** in the same section. Files considers the latest 20 open reservations. It matches names and sizes on the device. Unrelated files and local folder paths stay on the device. Choose an ambiguous match individually. If no part arrived before the interruption, confirm the original yourself. Files that never received a reservation normally need a new upload.
 

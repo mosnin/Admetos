@@ -98,6 +98,7 @@ const STATUS: Record<DriveError["code"], 400 | 402 | 403 | 404 | 409 | 413 | 429
   preserved:409,
   upload_closed: 409,
   blocked: 451,
+  inspection_held: 503,
   unavailable: 503,
   idempotency_conflict: 409,
   rate_limited: 429,

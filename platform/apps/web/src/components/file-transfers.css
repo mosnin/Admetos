@@ -90,3 +90,8 @@
 @media (max-height: 510px) {
   .files-transfers { max-height: min(78dvh, 340px); overflow: auto; }
 }
+.files-transfers li a {
+  color: hsl(var(--foreground));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

@@ -180,7 +180,7 @@ async function inspect(d: Drive, p: Person, a: Input<"reviewFolderTransfer" | "r
       continue;
     }
     const t = pending.find((item) => item.id === s.ref);
-    if (t?.review && t.destination && !t.busy) files.push({ slot: s.slot, state: "reserved", transfer: t });
+    if (t?.review && t.destination && !t.busy && !t.inspection) files.push({ slot: s.slot, state: "reserved", transfer: t });
     else
       files.push({
         slot: s.slot,

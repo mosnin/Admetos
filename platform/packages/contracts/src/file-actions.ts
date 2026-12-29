@@ -165,6 +165,12 @@ export const FilesCommand = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("label"), id: label, ids: selection, value: title.nullable() }),
   z.strictObject({ op: z.literal("quarantine") }),
   z.strictObject({
+    op: z.literal("retryUploadCheck"),
+    id: z.string().regex(/^upl_[a-zA-Z0-9]{16,40}$/),
+    revision: z.number().int().nonnegative(),
+    review: z.string().min(32).max(256),
+  }),
+  z.strictObject({
     op: z.literal("inspectUpload"),
     id: z.string().regex(/^(fil|upl)_[a-zA-Z0-9]{16,40}$/),
     action: z.enum(["retry", "discard"]),
@@ -249,6 +255,7 @@ export interface FilesReplies extends RelocationReplies, TreeTransferReplies, Co
   limited: {id:string};
   sharing: {manager:boolean;canShare:boolean;locked:boolean;inherited:boolean;limited:boolean;audience?:import("./files-delivery.js").DeliveryAction[];};
   quarantine: { engine: "managed" | "basic" | "required"; items: HeldSubmission[] };
+  retryUploadCheck: { id: string; version: string };
   inspectUpload: null;
   storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;
     rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean;

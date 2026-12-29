@@ -294,6 +294,7 @@ export const ERROR_COPY: Record<ClientError["code"], string> = {
   invalid: "That was not accepted. Check the name and try again.",
   full: "The account or destination has reached its storage limit. Free space or check the budget in Storage.",
   blocked: "This file was blocked by the safety scan.",
+  inspection_held: "All parts arrived. Retry the safety check in Storage to finish saving.",
   too_large: "This file exceeds the upload limit.",
   unpaid: "Your workspace needs credit to store more.",
   offline: "You are offline. This will load when you are back.",

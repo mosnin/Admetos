@@ -1,5 +1,6 @@
 import { takeFiles, takeFolders } from "./delete-queue.js";
 import { currentActor } from "./current.js";
+import { throttle } from "./inbox.js";
 import { continueSections, firstTextBytes, indexSections, searchableBytes } from "./text-sections.js";
 import { beginProduct, publishProduct } from "./products.js";
 import { agentPageAccess,pageAccess,type PageAccess } from "./page-access.js";
@@ -141,7 +142,7 @@ type Actor = { type: "user" | "agent" | "app" | "link" | "system"; id: string };
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "preserved" | "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
+    readonly code: "preserved" | "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "inspection_held" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
     message: string,
   ) {
     super(message);
@@ -238,6 +239,9 @@ interface FolderRow {
   remember_by?: string | null;
 }
 interface UploadRow {
+  web_resume: number;
+  start_key: string | null;
+  completing_at: number | null;
   account_copy:string|null;
   sync_review:string|null;
   drop_review:string|null;
@@ -937,6 +941,7 @@ async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8Array): 
 /** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
 export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
+  if (waitingForCheck(u)) throw heldCheck();
   return { ...(await statusOf(d, u)), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
 }
 
@@ -946,7 +951,9 @@ async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts
 }
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
-  await abort(d, await uploadFor(d, id, token));
+  const u=await uploadFor(d,id,token);
+  if (waitingForCheck(u)) await abort(d,u,"completing",u.parts_revision);
+  else await abort(d,u);
 }
 
 // These server-side jobs never return an upload token, R2 key or part
@@ -997,7 +1004,8 @@ export async function advanceCopy(d:Drive,p:Extract<Principal,{kind:"person"}>,j
 async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open", revision?: number): Promise<void> {
   // Gate every statement on the same state in one transaction. A competing
   // cancellation or a retried request can give back this reservation only once.
-  const where = "id=? AND status=? AND token_hash=?" + (revision !== undefined ? " AND parts_revision=?" : "");
+  const where = "id=? AND status=? AND token_hash=?" + (revision !== undefined ? " AND parts_revision=?" : "") +
+    (from === "completing" && revision !== undefined ? " AND scan_wait=1" : "");
   const match = [u.id, from, u.token_hash, ...(revision !== undefined ? [revision] : [])];
   const expected = "EXISTS (SELECT 1 FROM upload WHERE " + where + ")";
   const remove = u.parts === 1 || from === "completing";
@@ -1036,11 +1044,26 @@ async function releaseMultipart(d: Drive, u: UploadRow) {
 
 // ---- recovery for signed-in browser transfers ------------------------------------
 
-const pendingWeb = "web_resume=1 AND by_type='user' AND by_id=? AND org_id=? AND status='open' AND expires_at>? AND replace_file_id IS NULL";
+// Only new resumable uploads from the signed-in queue can wait on the
+// uploader. Replacement, integration and link flows keep their own rules.
+const heldWeb = "web_resume=1 AND by_type='user' AND start_key IS NOT NULL AND replace_file_id IS NULL AND status='completing' AND scan_wait=1";
+const openWeb = "web_resume=1 AND by_type='user' AND replace_file_id IS NULL AND status='open'";
+const pendingOwner = "by_id=?1 AND org_id=?2 AND expires_at>?3";
+function waitingForCheck(u: UploadRow) {
+  return u.status === "completing" && u.scan_wait === 1 && u.web_resume === 1 && u.by_type === "user" && !!u.start_key && !u.replace_file_id;
+}
+function heldCheck() {
+  return new DriveError("inspection_held", "All parts received. Review the safety check in Storage.");
+}
+function nextCheck(u: UploadRow) {
+  if (u.scan_attempts < 1 || u.scan_attempts >= 6 || u.completing_at === null) return;
+  const next = u.completing_at + 15_000 * 2 ** (u.scan_attempts - 1);
+  return next < u.expires_at ? next : undefined;
+}
 
 async function recoverable(d: Drive, p: Principal, id: string, revision: number) {
   if (p.kind !== "person" || p.guest || p.consent || !canWrite(p)) throw new DriveError("forbidden", "A signed-in person is required");
-  const u = await d.db.prepare(`SELECT * FROM upload WHERE ${pendingWeb} AND id=?`).bind(p.userId, p.orgId, d.now(), id).first<UploadRow>();
+  const u = await d.db.prepare(`SELECT * FROM upload WHERE ${pendingOwner} AND id=?4 AND ((${openWeb}) OR (${heldWeb}))`).bind(p.userId, p.orgId, d.now(), id).first<UploadRow>();
   if (!u) throw new DriveError("not_found", "No unfinished upload");
   if (revision !== u.parts_revision) throw new DriveError("conflict", "This upload has changed");
   return u;
@@ -1072,7 +1095,10 @@ async function transferDestination(d: Drive, p: Principal, u: UploadRow) {
 
 export async function pendingTransfers(d: Drive, p: Principal): Promise<FilesTransfers> {
   if (p.kind !== "person" || p.guest || p.consent || !canWrite(p)) throw new DriveError("forbidden", "A signed-in person is required");
-  const rows = await d.db.prepare(`SELECT * FROM upload WHERE ${pendingWeb} ORDER BY created_at DESC,id LIMIT 21`)
+  // Keep both branches on scoped indexes instead of scanning the global expiry queue.
+  const rows = await d.db.prepare(`SELECT * FROM upload INDEXED BY upload_pending_person WHERE ${pendingOwner} AND ${openWeb}
+    UNION ALL SELECT * FROM upload INDEXED BY held_uploads WHERE ${pendingOwner} AND ${heldWeb}
+    ORDER BY created_at DESC,id LIMIT 21`)
     .bind(p.userId, p.orgId, d.now()).all<UploadRow>();
   const selected = rows.results.slice(0, 20);
   if (!selected.length) return { items: [], more: false };
@@ -1084,7 +1110,9 @@ export async function pendingTransfers(d: Drive, p: Principal): Promise<FilesTra
     const own = parts.results.filter(row => row.upload_id === u.id);
     const received = own.filter(r => !r.writing);
     const target = await transferDestination(d, p, u);
+    const retry = nextCheck(u);
     items.push({
+      ...(waitingForCheck(u) && { inspection: { attempts: u.scan_attempts, ...(retry && { retryAt: iso(retry) }) } }),
       id: u.id, name: u.name, bytes: u.bytes, revision: u.parts_revision, expiresAt: iso(u.expires_at), partBytes: DRIVE_PART_BYTES,
       received: received.map(row => row.n), receivedBytes: received.reduce((n, row) => n + row.bytes, 0),
       busy: own.some(row => row.writing && (row.claimed_at ?? 0) > d.now() - STRANDED_MS),
@@ -1101,6 +1129,7 @@ export async function pendingTransfers(d: Drive, p: Principal): Promise<FilesTra
  * inside the compare-and-set so an older tab cannot send or cancel it. */
 export async function resumeTransfer(d: Drive, p: Principal, input: ResumeTransfer): Promise<DriveUploadTicket> {
   const u = await recoverable(d, p, input.id, input.revision);
+  if (waitingForCheck(u)) throw heldCheck();
   const target = await transferDestination(d, p, u);
   if (!target || p.kind !== "person") throw new DriveError("forbidden", "The destination is unavailable");
   if (typeof input.review !== "string" || !constantTimeEqual(target.review.proof, input.review))
@@ -1120,7 +1149,35 @@ export async function resumeTransfer(d: Drive, p: Principal, input: ResumeTransf
 
 export async function discardTransfer(d: Drive, p: Principal, id: string, revision: number) {
   const u = await recoverable(d, p, id, revision);
-  await abort(d, u, "open", revision);
+  await abort(d, u, waitingForCheck(u) ? "completing" : "open", revision);
+}
+
+/** Only the uploader can release a sealed object, after reviewing its
+ * destination again. No part can change and there is no second R2 completion. */
+export async function retryUploadCheck(d: Drive, p: Principal, input: Pick<ResumeTransfer, "id" | "revision" | "review">) {
+  const u = await recoverable(d, p, input.id, input.revision);
+  if (p.kind !== "person" || !waitingForCheck(u) || !u.requires_engine)
+    throw new DriveError("conflict", "This upload is not waiting for a safety check");
+  const retry = nextCheck(u);
+  if (!retry || retry > d.now()) throw new DriveError("rate_limited", "Check the retry time in Storage");
+  if (!d.scanner?.managed) throw heldCheck();
+  const target = await transferDestination(d, p, u);
+  if (!target || !constantTimeEqual(target.review.proof, input.review)) throw new DriveError("conflict", "Review the destination again");
+  await throttle(d, p, "upload.retryCheck", 60);
+  const claimed = await d.db.prepare(`UPDATE upload SET scan_wait=2, completing_at=?, by_role=?, drop_review=?,
+      parts_revision=parts_revision+1, token_hash=?
+    WHERE id=? AND org_id=? AND by_id=? AND parts_revision=? AND expires_at>? AND ${heldWeb} RETURNING *`)
+    .bind(d.now(), p.role, target.stamp, await sha256Hex(randomText(40)), u.id, p.orgId, p.userId, u.parts_revision, d.now())
+    .first<UploadRow>();
+  if (!claimed) throw new DriveError("conflict", "The upload changed during review");
+  const { results } = await d.db.prepare(`SELECT n,etag,bytes,sha256 FROM upload_part
+    WHERE upload_id=? AND writing IS NULL ORDER BY n`).bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
+  if (results.length !== u.parts || results.reduce((n, part) => n + part.bytes, 0) !== u.bytes || !(await mayFinish(d, claimed))) {
+    await abort(d, claimed, "completing");
+    throw new DriveError("conflict", "The upload or destination is no longer available");
+  }
+  const file = await finish(d, claimed, results, "reject");
+  return { id: file.id, version: file.versionId };
 }
 
 // The search budget is independent of bounded agent and memory reads.
@@ -1145,6 +1202,7 @@ export async function textOf(d: Drive, key: string, mediaType: string, bytes: nu
 /** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
 export async function completeUpload(d: Drive, id: string, token: string, blocked: "reject" | "retain" = "retain"): Promise<DriveFile> {
   const u = await uploadFor(d, id, token);
+  if (waitingForCheck(u)) throw heldCheck();
   if (u.status === "completed") {
     const current = await fileRow(d, u.file_id);
     if (!current) throw new DriveError("not_found", "The completed upload no longer exists");
@@ -1214,7 +1272,7 @@ export async function quarantine(d:Drive,p:Principal) {
     const held=kind==="held";
     const rows=await d.db.prepare(`SELECT id,name,bytes,${held?"completing_at":"updated_at"} AS stamp,
         ${held?"scan_attempts":"1"} AS attempts,space_kind,space_ref,folder_id,org_id
-      FROM ${held?"upload":"file"} WHERE org_id=? AND ${held?"status='completing' AND scan_wait=1":"scan='blocked' AND trashed_at IS NULL"}
+      FROM ${held?"upload":"file"} WHERE org_id=? AND ${held?"status='completing' AND scan_wait=1 AND by_type='link'":"scan='blocked' AND trashed_at IS NULL"}
         AND ((space_kind='private' AND space_ref=?) OR (space_kind<>'private' AND ?)) ORDER BY stamp DESC LIMIT 50`)
       .bind(p.orgId,p.userId,p.role==="member"?0:1).all<FileRow & {stamp:number;attempts:number}>();
     for(const row of rows.results){
@@ -1281,12 +1339,14 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
     verdict=await (d.scanner??builtinScanner).scan({head,mediaType,bytes:u.bytes,text,...(external || d.scanner ? {open}:{})});
     if(verdict!=="blocked" && verdict!=="clean")throw new Error("Unknown verdict");
   } catch {
-    if(external && !u.replace_file_id && !u.product_review && !u.account_copy){
+    const web = required && !external && u.web_resume === 1 && !!u.start_key && u.by_type === "user" && !u.replace_file_id;
+    if(web || (external && !u.replace_file_id && !u.product_review && !u.account_copy)){
       await d.db.batch([
-        d.db.prepare(`UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?
-          WHERE id=? AND status='completing'`).bind(required?1:0,d.now(),u.id),
+        d.db.prepare(`UPDATE upload SET scan_wait=1, scan_attempts=scan_attempts+1, requires_engine=?,completing_at=?,parts_revision=parts_revision+?
+          WHERE id=? AND status='completing'`).bind(required?1:0,d.now(),web?1:0,u.id),
         auditStmt(d,u.org_id,{type:"system",id:DRIVE_APP},"upload.held",u.folder_id??u.file_id,{attempt:u.scan_attempts+1}),
       ]);
+      if (web) throw new PendingScan("inspection_held", "Review the safety check in Storage");
       throw new PendingScan("unavailable","The submission is awaiting inspection");
     }
     await abort(d,u,"completing");
@@ -4887,7 +4947,10 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     await abort(d, u);
     out.aborted++;
   }
-  const { results: stuck } = await d.db.prepare("SELECT * FROM upload WHERE status = 'completing' AND completing_at <= ? LIMIT 20").bind(now - STRANDED_MS).all<UploadRow>();
+  // A held personal upload needs a deliberate retry. Do not publish it
+  // automatically or let it starve interrupted completions in this batch.
+  const { results: stuck } = await d.db.prepare(`SELECT * FROM upload WHERE status='completing'
+    AND completing_at<=? AND NOT (${heldWeb} AND expires_at>?) LIMIT 20`).bind(now - STRANDED_MS, now).all<UploadRow>();
   for (const u of stuck) {
     if (!(await claimStranded(d, u))) continue;
     const { results: parts } = await d.db.prepare("SELECT n, etag, sha256 FROM upload_part WHERE upload_id = ? ORDER BY n").bind(u.id).all<{ n: number; etag: string; sha256: string }>();

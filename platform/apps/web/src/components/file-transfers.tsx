@@ -1,6 +1,7 @@
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import { Link } from "react-router";
 import { type AdmetosClient, ClientError, type FilesActor } from "../client/port";
 import { Button, ERROR_COPY } from "./ui";
 import { useClient } from "../lib/data";
@@ -24,6 +25,7 @@ type Progress = {
   error?: string;
   expiresAt?: string;
   retry?: boolean;
+  inspection?: true;
   /** Only the completed reference is retained. Resolve it again before attaching. */
   saved?: { id: string; version: string };
 };
@@ -262,7 +264,13 @@ export class TransferQueue {
                 : e instanceof ClientError
                   ? ERROR_COPY[e.code]
                   : "Upload failed. Try again.";
-          if (e instanceof PrivateIdentityError || (e instanceof ClientError && e.code === "blocked")) {
+          if (e instanceof ClientError && e.code === "inspection_held") {
+            // Storage owns the sealed reservation now. Clear the local File
+            // and never cancel it by dismissing the tray or closing the tab.
+            row.retry = false;
+            row.inspection = true;
+            this.jobs.delete(row.key);
+          } else if (e instanceof PrivateIdentityError || (e instanceof ClientError && e.code === "blocked")) {
             row.retry = false;
           } else if (e instanceof ClientError && ["not_found", "conflict"].includes(e.code)) {
             if (job.handle || job.recovered || (job.reviewed && e.code === "conflict")) {
@@ -354,6 +362,14 @@ export class TransferQueue {
   clear(keys?: ReadonlySet<string>) {
     for (const row of this.rows.values()) if (row.state === "done" && (!keys || keys.has(row.key))) this.rows.delete(row.key);
     this.publish();
+  }
+  clearChecks() {
+    let changed = false;
+    for (const row of this.rows.values()) if (row.inspection) {
+      this.rows.delete(row.key);
+      changed = true;
+    }
+    if (changed) this.publish();
   }
   cancelAll(keys: readonly string[] = [...this.jobs.keys()]) {
     const pending = keys.filter((key) => this.jobs.has(key));
@@ -518,7 +534,7 @@ function BatchActions({ queue, items }: { queue: TransferQueue; items: Progress[
       cancel.current?.focus();
     }
   }, [confirm]);
-  const active = items.filter((row) => row.state !== "done");
+  const active = items.filter((row) => row.state !== "done" && !row.inspection);
   const pending = confirm && active.filter((row) => confirm.has(row.key));
   const hold = active.some((row) => ["queued", "waiting", "sending"].includes(row.state));
   const resume = active.some((row) => row.state === "paused");
@@ -582,7 +598,8 @@ function Uploads({ queue }: { queue: TransferQueue }) {
   const u = useSyncExternalStore(queue.subscribe, queue.snapshot, queue.snapshot);
   const [count, setCount] = useState(8);
   const done = u.rows.filter((r) => r.state === "done").length;
-  const failed = u.rows.filter((r) => r.state === "failed").length;
+  const failed = u.rows.filter((r) => r.state === "failed" && !r.inspection).length;
+  const held = u.rows.filter((r) => r.inspection).length;
   if (!u.rows.length && !u.warning) return null;
   const folders = u.rows.some((row) => row.folder);
   const order = { failed: 0, sending: 1, pausing: 1, paused: 2, waiting: 3, queued: 4, done: 5 };
@@ -602,10 +619,13 @@ function Uploads({ queue }: { queue: TransferQueue }) {
         <div className="files-transfer-heading">
           <button type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
             <span role="status">
-              {done === u.rows.length
+              {held === u.rows.length
+                ? held === 1 ? "Safety check needed" : held + " safety checks needed"
+                : done === u.rows.length
                 ? done + (folders ? (done === 1 ? " item added" : " items added") : done === 1 ? " file uploaded" : " files uploaded")
                 : done + " of " + u.rows.length + " uploaded"}
               {failed > 0 ? " · " + failed + " failed" : ""}
+              {held > 0 && held < u.rows.length ? " · " + held + " awaiting a check" : ""}
               {waiting > 0 ? " · Offline" : ""}
             </span>
             <span aria-hidden>{u.open ? "−" : "+"}</span>
@@ -629,7 +649,12 @@ function Uploads({ queue }: { queue: TransferQueue }) {
                 {row.state === "waiting" ? (
                   <small>Resumes when online</small>
                 ) : row.state === "failed" ? (
-                  <span role="alert">{row.error}</span>
+                  row.inspection ? (
+                    <small>
+                      All parts arrived.{" "}
+                      <Link to="/files?view=storage">Review safety check</Link>
+                    </small>
+                  ) : <span role="alert">{row.error}</span>
                 ) : (
                   <small>
                     {row.folder

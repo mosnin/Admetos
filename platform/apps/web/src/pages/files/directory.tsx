@@ -320,7 +320,7 @@ export function Directory(props: Props) {
           workspace={viewer?.workspace.name ?? "Your workspace"}
           available={props.uploads.available}
           tick={tick}
-          reload={usage.reload}
+          reload={() => { usage.reload(); props.commands.refresh(); }}
           resume={props.uploads.resume}
           review={view === "storage" ? undefined : () => go({ view: "storage" })}
         />

@@ -27,6 +27,7 @@ const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Res
 const STATUS: Record<string, [number, string]> = {
   not_found: [404, "not_found"],
   blocked: [404, "not_found"],
+  inspection_held: [503, "inspection_held"],
   invalid: [400, "invalid"],
   forbidden: [403, "forbidden"],
   quota_exceeded: [413, "full"],
@@ -357,6 +358,11 @@ export async function driveApi(
     if (!parsed.success) return json({error:"invalid"},400);
     const action=parsed.data;
     if(action.op==="saveDraft")return json({error:"invalid"},400);
+    if (action.op === "retryUploadCheck") {
+      const result = await drive.command(c, action);
+      if (!result.ok && result.code === "blocked") return json({error:"blocked"},451);
+      return answer(result, v => v);
+    }
     if(action.op==="linkedItems"||action.op==="openLinked"||action.op==="pinLinked"||action.op==="previewLinked"){
       if(!drive.referenceIndex||!fileCard)return json({error:"unavailable"},503);
       const ids=await drive.referenceIndex(c,action);
