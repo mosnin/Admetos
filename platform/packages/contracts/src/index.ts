@@ -12,6 +12,7 @@ export * from "./mcp-list-selection.js";
 export * from "./mcp-graph.js";
 export * from "./mcp-comparison.js";
 export * from "./mcp-directory.js";
+export * from "./mcp-inventory.js";
 export * from "./mcp-read-list.js";
 export * from "./mcp-read-inputs.js";
 export * from "./mcp-oauth-tickets.js";

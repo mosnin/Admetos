@@ -3,9 +3,12 @@ import {
   McpReadCheck, McpPreparedReads, McpReadBudgetCheck, McpTicketPlanCheck, MCP_READ_GROUP_SUMMARY_META, MCP_SCOPES,
   McpOperationReport, MCP_IDEMPOTENCY_KEY, resolveMcpName, federatedToolName,
   ACCEPT_CREDENTIAL_META, CLIENT_TOOL_NAME, MCP_SEARCH_WINDOWS_META, MCP_STATELESS_VERSION, RECEIPT_ID_HEADER,
+  MCP_TOOL_INVENTORY_META, MCP_INVENTORY_REPLY_BYTES,
   PolicyEffect, ReceiptId, Slug, ToolName, mcpMount, nativeMcpName, splitFederatedToolName,
 } from "@admetos/contracts";
 import { approvedGuide, guideUri, type GatewayGuide } from "./mcp-guide.js";
+import { collectInventory, type GatewayInventory } from "./mcp-inventory.js";
+export { GatewayInventoryError, type GatewayInventory, type GatewayInventoryResult, type GatewayInventoryTool } from "./mcp-inventory.js";
 export type { GatewayGuide } from "./mcp-guide.js";
 import type { GatewayProofs } from "./mcp-proof.js";
 export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from "./mcp-proof.js";
@@ -122,7 +125,8 @@ export function createGatewayClient(options: GatewayClientOptions) {
   const plans = createReadPlanScope();
   if (proofs && proofs.url !== url) throw new TypeError("Proof signer belongs to another gateway");
 
-  async function exchange({ token, signal, id, method, params = {} }: Rpc, readOnly = false): Promise<GatewayReply> {
+  async function exchange({ token, signal, id, method, params = {} }: Rpc, readOnly = false,
+    chargeInventory?: (n: number) => void): Promise<GatewayReply> {
     signal.throwIfAborted();
     if (!Number.isSafeInteger(id) || !token || /\s/.test(token)) throw new TypeError("Invalid gateway request");
     const headers = new Headers({
@@ -130,6 +134,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
       "mcp-protocol-version": MCP_STATELESS_VERSION, "mcp-method": method,
     });
     const wire = statelessParams(params, client);
+    const inventory = method === "tools/call" && Object.hasOwn(wire._meta, MCP_TOOL_INVENTORY_META);
     const reviewed = method === "tools/call" && (params.name === "admetos_change" ||
       (params.name === "admetos_approval" && record(params.arguments) && (params.arguments.mode === "inspect" || params.arguments.mode === "resume")) ||
       (params.name === "admetos_describe" && record(params.arguments) && Object.hasOwn(params.arguments, "previewChange")));
@@ -137,7 +142,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
       if (typeof params.name !== "string" || !CLIENT_TOOL_NAME.test(params.name)) throw new TypeError("Invalid gateway tool name");
       headers.set("mcp-name", params.name);
       // Only the host can opt in. Never take an opt-in from model arguments.
-      Object.assign(wire._meta, { [ACCEPT_CREDENTIAL_META]: !readOnly && !reviewed && credentials });
+      Object.assign(wire._meta, { [ACCEPT_CREDENTIAL_META]: !readOnly && !reviewed && !inventory && credentials });
     } else if (method === "prompts/get") {
       if (typeof params.name !== "string" || !/^admetos-[a-z-]{1,80}$/.test(params.name)) throw new TypeError("Invalid Admetos prompt name");
       headers.set("mcp-name", params.name);
@@ -169,9 +174,12 @@ export function createGatewayClient(options: GatewayClientOptions) {
     const invalid = () => new Error("Unconfirmed gateway reply");
     // One guide is at most 16 KiB. Allow for JSON escaping and a
     // stateless envelope without accepting a product-sized document.
-    const limit = method === "resources/read" ? 128 * 1024 : readOnly ? MCP_READ_REPLY_BYTES : MAX_RESPONSE_BYTES;
-    const reply = await readJson(response, limit, signal);
+    const limit = method === "resources/read" ? 128 * 1024 : readOnly ? MCP_READ_REPLY_BYTES
+      : inventory ? MCP_INVENTORY_REPLY_BYTES : MAX_RESPONSE_BYTES;
+    const reply = await readJson(response, limit, signal, chargeInventory);
     if (!record(reply) || reply.jsonrpc !== "2.0" || reply.id !== id) throw invalid();
+    if (inventory && (response.headers.has(RECEIPT_ID_HEADER) ||
+        Object.keys(reply).some(key => !["jsonrpc", "id", "result", "error"].includes(key)))) throw invalid();
     if (reply.error !== undefined) {
       const e = reply.error;
       if (reply.result !== undefined || !record(e) || typeof e.code !== "number" || typeof e.message !== "string") throw invalid();
@@ -184,6 +192,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   const request = (input: Rpc) => exchange(input);
+  const inventory = (input: GatewayInventory) => collectInventory(input, (rpc, charge) => exchange(rpc, false, charge));
   const changes = createChangeScope(url, ({ signal, token }, params) => exchange({
     method: "tools/call", id: 1, token: token!, signal, params,
   }));
@@ -463,7 +472,7 @@ export function createGatewayClient(options: GatewayClientOptions) {
     return selected.check(result, signal);
   }
 
-  return { request, pages, search, checkReads, checkReadBudget, prepareReads, prepareReadList, prepareTicketList, checkTicketPlan, prepareTicketPlan, checkWorkflow, prepareWorkflow,
+  return { request, pages, search, inventory, checkReads, checkReadBudget, prepareReads, prepareReadList, prepareTicketList, checkTicketPlan, prepareTicketPlan, checkWorkflow, prepareWorkflow,
     readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard,
     inspectApproval, resumeChange, discardApproval: changes.discardApproval, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

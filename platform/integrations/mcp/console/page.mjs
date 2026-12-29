@@ -362,6 +362,7 @@ const areas = new Map([
   ["0236", "Product-scoped metadata reuse"],
   ["0237", "Signed catalog capacity"],
   ["0238", "Catalog page processing"],
+  ["0239", "Live product inventory"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

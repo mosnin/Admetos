@@ -27,6 +27,8 @@ import {
   mcpScopesMatch,
   MCP_TOOL_SCOPES_META,
   MCP_SEARCH_WINDOWS_META, MCP_SEARCH_DETAIL_LIMIT, MCP_SEARCH_RANK_WINDOWS, mergeMcpLeaders,
+  MCP_TOOL_INVENTORY_META, McpInventoryRequest, inventoryPosition, inventorySummary,
+  isMcpInventoryPage, type McpInventoryPage, type McpInventoryEntry,
   MCP_TICKET_PLAN_MIN, MCP_TICKET_PLAN_LIMIT, MCP_TICKET_PLAN_VERSION,
   McpTicketPlanDecision, McpTicketPlanNames, planMcpReadChecks,
   MCP_BUDGET_CHECK_VERSION, McpReadBudget, declaredMcpBudgetReads, projectMcpReadBudget, mcpReadBudgetFits,
@@ -533,10 +535,10 @@ function discoveryWave(accounts: Accounts, token: string, signal: AbortSignal): 
 
 // Local accounting only. The ranked path shares a single wall-clock
 // budget across the directory, extra rate checks and all product waves.
-function discoveryRun(ms: number) {
+function discoveryRun(ms: number, mode?: "inventory") {
   const counts: ListingCounts = { hits: 0, joined: 0, loads: 0, busy: 0 };
   return {
-    end: Date.now() + ms, deadline: AbortSignal.timeout(ms), counts, clearHint: undefined as (() => void) | undefined,
+    end: Date.now() + ms, deadline: AbortSignal.timeout(ms), counts, mode, clearHint: undefined as (() => void) | undefined,
     windows: 0, waves: 0, apps: 0, tools: 0, unavailable: 0,
   };
 }
@@ -871,7 +873,11 @@ export function createGateway(deps: GatewayDeps) {
       const remaining = run ? run.end - Date.now() : t.accounts;
       if (run && (remaining <= 0 || run.deadline.aborted)) throw new Error("Discovery deadline");
       const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
-      const { identity, partition } = view === "browse" ? { identity: undefined, partition: "" } : catalogPartition(caller, token);
+      // Inventory never consults, joins or updates an earlier listing.
+      // Skip the credential and grant digests used only by that cache.
+      const independent = run?.mode === "inventory";
+      const { identity, partition } = view === "browse" ? { identity: undefined, partition: "" }
+        : independent ? { identity: undefined, partition: crypto.randomUUID() } : catalogPartition(caller, token);
       const [{ apps: entries, next, listing, budget }, digest] = await Promise.all([
         withDeadline(read(signal, partition), signal), partition,
       ]);
@@ -945,7 +951,7 @@ export function createGateway(deps: GatewayDeps) {
         // A scoped policy isolates retained descriptions by the full
         // grant even under exact JWT partitioning. A live product never
         // joins, stores or looks up a retained listing.
-        const fresh = metadata.requiresFresh(app.id);
+        const fresh = independent || metadata.requiresFresh(app.id);
         const key = fresh ? "live:" + digest + ":" + app.id
           : identity || metadata.scoped ? await credentialListingKey(digest, app)
           : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview,
@@ -975,6 +981,7 @@ export function createGateway(deps: GatewayDeps) {
    * allowlist to every result, including hits and concurrent waiters. */
   async function appTools(token: string, app: CatalogApp, options: {
     signal?: AbortSignal; wave?: DiscoveryIssuer; counts?: ListingCounts; confirm?: boolean; changeName?: string;
+    independent?: boolean;
   } = {}): Promise<Tool[]> {
     const { signal = AbortSignal.timeout(t.list), wave, counts, confirm = false } = options;
     signal.throwIfAborted();
@@ -987,7 +994,7 @@ export function createGateway(deps: GatewayDeps) {
     // Keep the same byte, request and deadline limits as ordinary discovery.
     // In a scoped deployment even concurrent calls on an omitted
     // product get separate observations of product-side visibility.
-    const live = metadata.requiresFresh(app.id) || app.tools?.some(tool => tool.readTicket !== undefined);
+    const live = options.independent || metadata.requiresFresh(app.id) || app.tools?.some(tool => tool.readTicket !== undefined);
     const key = live ? "live:" + crypto.randomUUID()
       : changeName ? JSON.stringify(["change", listingKey(app), changeName])
       : confirm ? "confirm:" + listingKey(app) : listingKey(app);
@@ -1119,7 +1126,7 @@ export function createGateway(deps: GatewayDeps) {
         (deps.enterprise && batch.length > 1 ? discoveryWave(deps.accounts, token, signal) : undefined);
       const rows = await parallelMap(batch, FANOUT, async (app) => {
         try {
-          const listing = await appTools(token, app, { signal, wave, counts, confirm });
+          const listing = await appTools(token, app, { signal, wave, counts, confirm, independent: run?.mode === "inventory" });
           if (typeof only !== "object") return listing;
           const requested = only.get(app.id)!;
           return listing.filter(tool => requested.has(tool.name));
@@ -2780,6 +2787,42 @@ export function createGateway(deps: GatewayDeps) {
       fits: complete && decision.data.fits && canIssueTogether(targets), reads });
   }
 
+  /** Host-only enumeration of the same authorized product tools as
+   * search. A page has one discovery deadline, independent product
+   * observations and no retained metadata, scores or partial results. */
+  async function inventory(caller: Caller, token: string, args: Record<string, unknown>): Promise<ToolResult> {
+    const request = McpInventoryRequest.safeParse(args);
+    const invalid = () => fail("Use a fresh inventory request with at most an effect and the matching cursor.");
+    if (!request.success) return invalid();
+    const { effect, cursor } = request.data;
+    const start = inventoryPosition(cursor);
+    const scope = await tokenDigest(canonicalJson(["admetos.inventory/v1", deps.issuer, origin,
+      principalForChange(caller), effect ?? null]));
+    if (start && start.scope !== scope) return invalid();
+    const { tools, next, unavailable } = await federated(caller, token, undefined, start?.after,
+      effect, discoveryRun(t.list, "inventory"));
+    const incomplete = () => fail("Inventory incomplete. A current product listing could not be confirmed.");
+    if (unavailable.length) return incomplete();
+    const entries: McpInventoryEntry[] = [];
+    for (const item of tools) {
+      const declared = item.declaration;
+      if (!declared || declared.name !== item.tool.name) return incomplete();
+      let last = entries.at(-1);
+      if (last?.[0] !== item.app.id) {
+        last = [item.app.id, []];
+        entries.push(last);
+      }
+      last[1].push([declared.name, declared.effect]);
+    }
+    for (const [, names] of entries) names.sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    const page: McpInventoryPage = {
+      version: 1, effect: effect ?? null, cursor: cursor ?? null, next: next ? "ti1." + scope + "." + next : null,
+      count: tools.length, entries,
+    };
+    if (!isMcpInventoryPage(page)) return incomplete();
+    return { ...ok(inventorySummary(page)), _meta: { [MCP_TOOL_INVENTORY_META]: page } };
+  }
+
   async function search(caller: Caller, token: string, args: Record<string, unknown>, leaders: boolean, id: unknown): Promise<CoreResult> {
     if (args.ticketReads !== undefined) return checkTicketPlan(caller, token, args, leaders);
     if (args.reads !== undefined || args.includeReadGuards !== undefined || args.includeReadBudget !== undefined) return checkReads(caller, token, args, leaders);
@@ -3265,6 +3308,7 @@ export function createGateway(deps: GatewayDeps) {
     }
     switch (name) {
       case "admetos_search":
+        if (meta[MCP_TOOL_INVENTORY_META] === 1) return inventory(caller, token, args);
         return search(caller, token, args, meta[MCP_SEARCH_WINDOWS_META] === 1, id);
       case "admetos_describe":
         return args.previewChange === undefined ? describe(caller, token, args) : previewChange(caller, token, args, meta);
@@ -3316,6 +3360,20 @@ export function createGateway(deps: GatewayDeps) {
     const missing = () => reply({ error: { code: -32601, message: "Method not found" } }, modern ? 404 : 200);
     if (modern && (msg.method === "initialize" || msg.method === "ping")) return missing();
     const params = msg.params && typeof msg.params === "object" ? (msg.params as Record<string, unknown>) : {};
+    // An explicit request for enumeration can never fall through to a
+    // native action, another method or an ordinary search on this server.
+    const meta = record(params._meta) ? params._meta : {};
+    if (Object.hasOwn(params, MCP_TOOL_INVENTORY_META) ||
+        (record(params.arguments) && Object.hasOwn(params.arguments, MCP_TOOL_INVENTORY_META)) ||
+        (Object.hasOwn(meta, MCP_TOOL_INVENTORY_META) && (
+          !modern || !deps.enterprise || !deps.routes?.checkDefinition || !deps.accounts.catalogPage ||
+          msg.method !== "tools/call" || params.name !== "admetos_search" || meta[MCP_TOOL_INVENTORY_META] !== 1 ||
+          Object.keys(params).some(key => !["name", "arguments", "_meta"].includes(key)) ||
+          (meta[ACCEPT_CREDENTIAL_META] !== undefined && meta[ACCEPT_CREDENTIAL_META] !== false) ||
+          Object.keys(meta).some(key => !INVENTORY_REQUEST_KEYS.has(key))
+        ))) {
+      return reply({ error: { code: -32602, message: "Invalid or unsupported inventory request." } }, modern ? 400 : 200);
+    }
     // Do not place arbitrary method names, product tool names or arguments
     // in the trace. The reviewed core names form a closed vocabulary.
     const operation = msg.method === "tools/list" ? (mode === "all" ? "list_all" : "list_core")
@@ -3570,6 +3628,8 @@ export function createGateway(deps: GatewayDeps) {
 }
 
 type Mode = "core" | "all";
+const INVENTORY_REQUEST_KEYS = new Set([MCP_TOOL_INVENTORY_META, ACCEPT_CREDENTIAL_META,
+  "io.modelcontextprotocol/protocolVersion", "io.modelcontextprotocol/clientCapabilities", "io.modelcontextprotocol/clientInfo"]);
 type CallOutcome = { result?: unknown; error?: { code: number; message: string; data?: unknown } };
 
 /** The label `marked` put in an app error's `data._meta`, if any. */

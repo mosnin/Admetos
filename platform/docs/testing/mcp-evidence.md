@@ -2623,3 +2623,34 @@ pnpm --silent mcp:bench:pages:report pages-1.log pages-2.log pages-3.log > local
 ```
 
 The no-argument command reports [the recorded observations](mcp-page-trials.json), in integer microseconds. The collector requires all four rows in order, successful test totals, three distinct runs, exact work counters and complete alternating pairs. Rerun on the target storage and workload before choosing performance budgets.
+
+## Host inventory
+
+29 December 2026. Use `pnpm mcp:verify:host-inventory` for the signed role, cursor, permission, revocation and proof-bound ticket cases. The local role fixture enables every Connections toolkit with synthetic accounts. Its 125 declared product tools are tested against all roles with comparable people scopes. The effect columns are independent requests. The last column gives host response bytes for one unfiltered request and for the sum of the four effect projections.
+
+| Caller | All | Read | Write | Destructive | External | All / four (B) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Member | 110 | 51 | 33 | 10 | 16 | 4,097 / 5,601 |
+| Administrator | 121 | 54 | 37 | 10 | 20 | 4,424 / 5,940 |
+| Owner | 121 | 54 | 37 | 10 | 20 | 4,424 / 5,940 |
+| Agent | 113 | 51 | 37 | 10 | 15 | 4,157 / 5,704 |
+
+A separate replay joined each expectation to the [reviewed inventory](../../integrations/mcp/inventory.json), checking 2,500 membership decisions. Across all 31 nonempty subsets of the five requests for each role, the one unfiltered response had minimum body size for complete coverage of that role. A narrower task should select only its required effect.
+
+- Warm the ordinary native menu and verify that only the live provider reopens on repeat. The inventory then opens all seven eligible services independently, including in three simultaneous walks. Withdrawing and restoring a link updates the result. A provider 429 or 503 withholds the entire result. The next independent walk can recover.
+- Reject unexpected controls and requests to combine inventory with actions before consulting the directory. Reject a cursor used by a different subject or with a changed effect. In the 25-product extension fixture, disabling the agent after page one removed the eight results on its continuation, with no new product traffic.
+- Preserve the single selected read and unspent ticket for both an agent and a guarded person with proof-bound OAuth, including a rotation. Deny non-read requests for those profiles. Confirm a closed OAuth session makes no new requests.
+- The SDK and contracts tests include filtered, sparse and malformed replies, empty continuations, cancellation, inconsistent summaries, repeated positions, actual transferred whitespace and the 12,000-item worst spelling case. The client withholds partial observations. These tests exercise local adapters and credentials.
+
+Use `pnpm mcp:verify:capacity` for `MCP_HOST_INVENTORY` alongside the [signed shapes](#signed-catalog-capacity). Here a single synthetic provider is active. All 49 eligible base tools plus every generated name, including all dots, must match on both issuer encodings. The host receives the same size in each pair. Counts in the two middle columns are for the added products. The body sizes include the base products.
+
+| Shape | Product tools | Host windows | Added listings | Added ACL checks | Host response bytes | Issuer JSON / compact bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Skew | 801 | 1 | 16 | 768 | 19,263 | 115,783 / 31,280 |
+| Page | 1,609 | 2 | 24 | 1,560 | 38,621 | 214,570 / 48,819 |
+| Sparse | 305 | 3 | 64 | 256 | 9,811 | 63,865 / 35,006 |
+| Dense | 10,049 | 6 | 100 | 10,320 | 235,057 | 1,227,346 / 200,343 |
+
+The dense inventory visited the entire visible tool set. The native menu sample in the earlier test stopped at two pages. Host bytes include the stateless JSON-RPC envelopes. Issuer bytes cover the directory response bodies only. Neither count includes delegated tokens, downstream product listings or network framing. The sizes do not establish throughput or a hosted availability target. See [0239](../adr/0239-mcp-host-inventory.md) for the tradeoffs.
+
+The compiled Worker test also compares full inventories from the two gateway replicas for the same access key. A separate proof-bound read inventory includes Drive and excludes every other effect. Run `pnpm mcp:workerd` for these checks.

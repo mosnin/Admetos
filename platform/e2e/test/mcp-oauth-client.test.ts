@@ -903,3 +903,27 @@ describe("distributed OAuth stdio host", () => {
     }
   }, 45_000);
 });
+
+it("walks only approved inventory on a guarded OAuth session across rotation and stops on close", async () => {
+  const w = await world(true, true, true);
+  try {
+    const selected = "admetos.read-list/v1 person\ndrive_list_files drive:read\n";
+    const session = await w.login({ requireTickets: true, authorize: w.readConsent(selected, JSON.stringify({ drive_list_files: {} })) });
+    const before = w.paths.length;
+    await expect(session.inventory({ signal: signal(), maxWindows: 0 })).rejects.toThrow(TypeError);
+    expect(w.paths).toHaveLength(before);
+    const expected = [{ app: "drive", name: "drive_list_files", effect: "read" }];
+    expect((await session.inventory({ signal: signal() })).tools).toEqual(expected);
+    await session.refresh(signal());
+    expect((await session.inventory({ signal: signal(), effect: "read" })).tools).toEqual(expected);
+    await expect(session.inventory({ signal: signal(), effect: "external" })).rejects.toMatchObject({ code: "unavailable" });
+    expect(w.calls).toEqual(["tools/list", "tools/list"]);
+    expect(await session.checkReadBudget({ signal: signal(), names: ["drive_list_files"] }))
+      .toMatchObject({ complete: true, fits: true, budget: { mode: "per_tool", spent: [] } });
+    await session.disconnect(signal());
+    const stopped = w.paths.length;
+    await expect(session.inventory({ signal: signal() })).rejects.toMatchObject({ stage: "closed" });
+    expect(w.paths).toHaveLength(stopped);
+    expect(w.rejected.size).toBe(0);
+  } finally { w.env.sqlite.close(); }
+}, 30_000);

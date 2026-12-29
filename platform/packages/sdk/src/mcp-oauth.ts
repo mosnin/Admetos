@@ -7,6 +7,7 @@ import {
 import { issuerKeys } from "./jwks.js";
 import { createChangeScope } from "./mcp-change.js";
 import { createGatewayClient } from "./mcp-client.js";
+import { inventoryFilter } from "./mcp-inventory.js";
 import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
 import { inspectReadList, inspectTicketPlan, snapshotTicketNames } from "./mcp-read-list.js";
@@ -418,6 +419,10 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     },
     fetch: transport,
     async request(input: Input<"request">) { return api.request(await bind(input)); },
+    async inventory(input: Input<"inventory">) {
+      const options = inventoryFilter(input);
+      return api.inventory(await bind({ ...options, signal: AbortSignal.any([options.signal, lifetime.signal]) }));
+    },
     async search(input: Input<"search">) { return api.search(await bind(input)); },
     async checkReads(input: Input<"checkReads">) {
       return api.checkReads(await bind({ signal: input.signal, names: snapshotReadNames(input.names) }));

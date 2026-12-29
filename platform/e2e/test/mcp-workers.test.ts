@@ -155,6 +155,9 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const grouped = await signed.search({ ...rankedInput, windowsPerRequest: 3 });
     expect(grouped.hits.map(row => row.name)).toContain("drive_list_files");
     expect(grouped).toEqual(await signed.search(rankedInput));
+    const proofInventory = await signed.inventory({ token: bound.current, effect: "read", signal: AbortSignal.timeout(20_000) });
+    expect(proofInventory.tools).toContainEqual({ name: "drive_list_files", app: "drive", effect: "read" });
+    expect(proofInventory.tools.every(t => t.effect === "read")).toBe(true);
     const callWithProof = await signed.request({
       token: bound.current, signal: AbortSignal.timeout(10_000), id: 1, method: "tools/call",
       params: { name: "admetos_call", arguments: { name: "drive_list_files", arguments: {} } },
@@ -273,6 +276,12 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
       url: MCP_ORIGIN + "/acme", client: { name: "group-host", version: "1" },
       fetch: (url, init) => stack.send("mcp", String(url), init),
     });
+    const inventoryInput = { token: key, signal: AbortSignal.timeout(20_000) };
+    const [firstInventory, secondInventory] = await Promise.all([
+      primary.inventory(inventoryInput), replica.inventory(inventoryInput),
+    ]);
+    expect(firstInventory.tools).toEqual(secondInventory.tools);
+    expect(firstInventory.tools.map(t => t.name)).toContain("drive_list_files");
     // Govern issues an input-pinned read set through the compiled issuer.
     // One replica checks the declarations, the other obtains the tickets.
     const job = { ...agent, id: "agt_local_run12345" };

@@ -54,6 +54,8 @@ it.each(shapes())("checks signed directory and application coverage for %s", asy
     const dotted = expected.filter(row => row.name !== row.native).length;
     expect(dotted).toBe(rows.reduce((n, [, aliases]) => n + aliases, 0));
     const observations = [];
+    const inventories = [];
+    let index: string | undefined;
     let baseline: string | undefined;
     for (const encoding of ["json", "compact"] as const) {
       const counts = headers(encoding);
@@ -142,11 +144,31 @@ it.each(shapes())("checks signed directory and application coverage for %s", asy
       expect(traffic.reads - start.reads).toBe(1);
       traffic.unavailable.clear();
       observations.push({ ...view, authorizations: traffic.calls - start.calls, reads: traffic.reads - start.reads });
+      const before = { ...counts, ...traffic };
+      const snapshot = await api.inventory(auth());
+      const synthetic = snapshot.tools.filter(item => wanted.has(item.name));
+      expect(synthetic.length).toBe(expected.length);
+      expect(synthetic.every(item => item.effect === "read")).toBe(true);
+      expect(new Set(synthetic.map(t => t.name)).size).toBe(expected.length);
+      expect(snapshot.tools.some(t => t.name === "drive_list_files")).toBe(true);
+      expect(snapshot.windows).toBe(counts.directory - before.directory);
+      expect(snapshot.windows).toBe(counts.requests - before.requests);
+      expect(traffic.calls).toBe(before.calls);
+      expect(traffic.reads).toBe(before.reads);
+      expect(traffic.checks - before.checks).toBe(cold.checked);
+      expect(traffic.listing - before.listing).toBe(cold.pages);
+      const serialized = JSON.stringify(snapshot.tools);
+      if (index) expect(index === serialized).toBe(true);
+      index = serialized;
+      inventories.push({ encoding, windows: snapshot.windows, tools: snapshot.tools.length, bytes: snapshot.bytes,
+        listing: traffic.listing - before.listing, checked: traffic.checks - before.checks,
+        directoryBytes: counts.bytes - before.bytes });
     }
     expect(observations[1]!.bytes).toBeLessThanOrEqual(observations[0]!.bytes);
     expect(observations[1]!.directory).toBe(observations[0]!.directory);
     if (full) console.log("MCP_SIGNED_CAPACITY " + JSON.stringify({
       profile, added: rows.length, synthetic: expected.length, installed: 8, dotted, observations, live: false,
     }));
+    if (full) console.log("MCP_HOST_INVENTORY " + JSON.stringify({ profile, inventories }));
   } finally { w.close(); }
 }, 300_000);

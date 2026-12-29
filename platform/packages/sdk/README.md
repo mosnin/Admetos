@@ -66,6 +66,34 @@ Inspect results as untrusted data. Never let an argument, model response or remo
 
 The platform checkout contains `docs/specs/mcp-product-guide.md`, `docs/specs/mcp-gateway.md` and `packages/sdk/examples/notes.ts`. Start a project using the installed conformance CLI with `admetos-conformance --init-mcp notebooks --origin https://notebooks.example.org --out starter`.
 
+### Enumerate visible product tools
+
+Use this on a trusted host reviewing the coverage of one selected connection. The gateway must support the [inventory extension](../../docs/specs/mcp-gateway.md#live-product-inventory). A fresh, signed product listing can take longer than an ordinary search. Keep the result private. For normal agent tasks, prefer search and exact inspection of a small selection.
+
+```ts
+import { createGatewayClient, GatewayInventoryError } from "@admetos/sdk/mcp-client";
+
+export async function visibleReads(token: string) {
+  const api = createGatewayClient({
+    url: "https://mcp.admetos.org/acme",
+    client: { name: "connection-review", version: "1" }
+  });
+  try {
+    const { tools } = await api.inventory({
+      token, signal: AbortSignal.timeout(60_000), effect: "read", maxWindows: 32
+    });
+    return tools;
+  } catch (error) {
+    if (error instanceof GatewayInventoryError) throw new Error("Review incomplete (" + error.code + ")");
+    throw error;
+  }
+}
+```
+
+A connected OAuth session has the same `inventory` method with no `token` parameter. The session supplies proof and identity. Omit `effect` for all visible effects. Each entry has exactly `app`, canonical `name` and `effect`. The immutable result includes `complete: true`, `windows` and `bytes` (response bodies). The method does not read product data, deliver credentials or spend read tickets.
+
+Default limits are 32 windows and 16,384 tools. Set `maxWindows` from 1 to 64 and `maxTools` from 1 to 32,768. Every reply has a 2 MiB bound and all reply bodies together have an 8 MiB bound. The client throws on budget exhaustion, unconfirmed replies or unavailable services. Cancellation and invalid local options also stop the walk. It never returns a prefix on failure. A complete walk is a time-ordered observation. It cannot establish future execution rights or prove that a missing product was uninstalled.
+
 ### Govern agent reads
 
 Use `mintAgentReadToken` only inside Govern after verifying that the agent is active and that its job was approved for the specified workspace, tools and inputs. Keep the client secret and bearer away from the model. The host can perform a cross-product job without issuing a general agent token. This example uses a Drive list and an approved search term. It sends only fresh input commitments to Accounts.

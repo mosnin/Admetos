@@ -836,6 +836,36 @@ To compare results across calls, start at the beginning, check every response, r
 
 Each visited window consumes one `call` allowance. A quota refusal, failed workspace check or failed directory read withholds earlier hits from that request. A product outage produces explicit partial results. [The ordering proof and resource limits](../adr/0149-mcp-ranked-windows.md) cover both server and host grouping. Never combine this mode with the version 1 metadata extension or reuse a cursor from ordinary search.
 
+### Live product inventory
+
+A trusted host can ask which reviewed product tools its current connection can discover, including names that cannot be represented natively. Use the enterprise stateless gateway at the workspace address or its `/all` variant. This optional extension is independent of the model tooling surface. Core wrappers and graph operations remain separately documented.
+
+Send a standard authenticated stateless `tools/call` with `MCP-Name: admetos_search` and the ordinary protocol version, capabilities and client metadata. Add `"com.admetos/tool-inventory": 1` in `params._meta`. The only other supported extension in that object is `"com.admetos/accept-credential": false`. The tool arguments are a strict object with optional `effect` and `cursor`. Omit both for the initial full page. Omit only the cursor to start with one of `read`, `write`, `destructive` or `external`. Keep the same effect, credential context and server throughout. Do not combine with query terms, search window metadata, message provenance, schemas, exact selections, review or action controls.
+
+A successful response includes the following frame in `result._meta["com.admetos/tool-inventory"]`. This example is one terminal read page.
+
+```json
+{
+  "version": 1,
+  "effect": "read",
+  "cursor": null,
+  "next": null,
+  "count": 2,
+  "entries": [["drive", [["list_files", "read"], ["search_files", "read"]]]]
+}
+```
+
+The matching `structuredContent` is `{"inventory":1,"effect":"read","count":2,"more":false}`. The one text block contains that summary encoded with `JSON.stringify` in the shown field order. An unfiltered request receives `effect: null`. There are no human-readable product titles, schemas, arguments, scope lists, native aliases, receipts or credentials in the frame.
+
+1. Reject errors, missing negotiation, unrelated fields, mismatched summaries, a different filter or an incorrect cursor echo. Each window must contain at most 24 products, each with 1–500 declarations. Validate the local tool spelling and effect. Count every entry. Empty windows can have a continuation.
+2. Product IDs are distinct slugs other than `admetos` in strictly ascending ASCII order. Local names are strictly ascending within each product using the same ordering. Join a product ID, one underscore and a local name to obtain the canonical identifier. Avoid sorting by the joined name when checking order.
+3. Treat `next` as opaque at the call site. Pass it back unchanged as `arguments.cursor` until it is null. For independent implementers the v1 validator checks `ti1.<64 lowercase hex>.<product id>`. The context marker stays fixed. The start ID is exclusive, the next ID inclusive and strictly later, including on empty pages. Positions can cover products with no matches. A cursor binds a normal walk to a filter and caller context for consistency. It is visible and confers no authority.
+4. Discard the entire observation on an error, service outage, unsupported endpoint, malformed reply, timeout or exhausted budget. Do not retry or silently substitute a native menu, manifest or search result. A successful complete traversal covers the available listings at observation time. Membership, local product policy and provider links can change between pages. Repeat from the start after a known change.
+
+The gateway applies current directory and product checks, including deployment suspension and service definition verification. Each window has its own charge, discovery deadline and memory budget. Explicit inventory never reuses a static response or shares an in-flight listing with another request. The server sends private no-store responses. Earlier gateways may ignore the extension. [SDK checks](../../packages/sdk/README.md#enumerate-visible-product-tools) reject such replies. Use a trusted host and protect both identifiers and metadata from logs, shared caches and unsolicited model context.
+
+This extension supplies visibility evidence only. Inspect exact schemas and restrictions and recheck guards, budgets and authorization before acting. A tool might require an approval, a fixed ticket, a particular role or resource, or a supported host. See [the decisions](../adr/0239-mcp-host-inventory.md) and [recorded checks](../testing/mcp-evidence.md#host-inventory).
+
 ### Ranked search across windows
 
 `admetos_search` keeps its ordinary `nextCursor`. Use that cursor to see every matching result in a window before proceeding. A host seeking the best `k` across a large directory may instead opt into a separate continuation in MCP metadata. Set `params._meta["com.admetos/search-windows"]` to the number `1` on a search with a query. Start without a cursor. The first slice of every window returns the following fields in `result._meta["com.admetos/search-windows"]`.
