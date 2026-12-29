@@ -35,8 +35,9 @@ export function* lines(text: string) {
 }
 /** Ranking selects verbatim spans, with high coverage for a question.
  * A partial hit on one common term is not evidence for a multi-term query. */
-export function bestPassages(pieces: Iterable<Passage>, question: string, highlights: boolean) {
+export function bestPassages(pieces: Iterable<Passage>, question: string, highlights: boolean, topic?: string) {
   const terms = [...new Set(words(question))].slice(0, 25);
+  const prior = !highlights && topic ? [...new Set(words(topic))].slice(0, 25) : [];
   const candidates: { passage: Passage; tokens: string[]; order: number; score: number }[] = [];
   const counts = new Map<string, number>();
   let order = 0;
@@ -45,8 +46,12 @@ export function bestPassages(pieces: Iterable<Passage>, question: string, highli
     if (!tokens.length) continue;
     const matches = terms.filter((t) => tokens.includes(t)).length;
     if (!highlights && (!matches || matches < Math.ceil(terms.length * 0.66))) continue;
+    // A requested topic narrows matches. A question about a second
+    // subject must not silently return evidence for only the first.
+    const common = prior.filter((t) => tokens.includes(t)).length;
+    if (prior.length && !common) continue;
     if (highlights) for (const t of tokens) counts.set(t, (counts.get(t) ?? 0) + 1);
-    candidates.push({ passage, tokens, order: order++, score: matches * 10 + Math.min(1, tokens.length / 6) });
+    candidates.push({ passage, tokens, order: order++, score: matches * 10 + Math.min(8, common) + Math.min(1, tokens.length / 6) });
   }
   if (highlights)
     for (const part of candidates) {

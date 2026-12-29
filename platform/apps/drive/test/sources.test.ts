@@ -144,3 +144,54 @@ describe("private sources", () => {
     expect(bestPassages(passages, "", true).map((p) => p.line)).toEqual([1, 3, 4]);
   });
 });
+
+describe("selection follow-ups", () => {
+  it("narrows a new question by topic in the same excerpt for both short and long files", async () => {
+    const { d, owner, reader, input, ref } = await setup();
+    const lines = ["The workshop budget is $3,100.", "Launch budget is $2,950.", "Launch date is 14 April.", "Budget is confidential."];
+    const refs = [ref];
+    for (const size of [0, 205000]) {
+      const file = await writeFile(d, owner, {
+        ...input,
+        name: "Survey-" + size + ".txt",
+        bytes: text(" ".repeat(size) + "\n" + lines.join("\r\n")),
+      });
+      await share(d, owner, file.id, { role: "viewer", grantee: { kind: "person", userId: BOB } });
+      refs.push({ id: file.id, version: file.versionId });
+    }
+    const question = {
+      op: "evidence" as const,
+      files: refs,
+      mode: "question" as const,
+      question: "What about budget?",
+      topic: "When is the launch?",
+    };
+    const result = (await command(d, reader, question)) as SourceReplies["evidence"];
+    expect(result.sources.map((f) => f.passages.map((p) => p.quote))).toEqual([[], [lines[1]], [lines[1]]]);
+    const noMatch = (await command(d, reader, { ...question, question: "What about personnel?" })) as SourceReplies["evidence"];
+    expect(noMatch.sources.every((row) => !row.passages.length)).toBe(true);
+    await expect(command(d, reader, { ...question, mode: "highlights" })).rejects.toThrow();
+    await expect(command(d, reader, { ...question, topic: "a".repeat(321) })).rejects.toThrow();
+    await expect(command(d, reader, { ...question, actor: { person: ADA, workspace: reader.orgId } })).rejects.toThrow();
+  });
+  it("rechecks only selected revisions for this actor without another byte read or a second media operation", async () => {
+    const { d, reader, owner, ref, grant, replace } = await setup();
+    const actor = { person: BOB, workspace: reader.orgId };
+    const query = { op: "sourceAccess" as const, files: [ref], actor };
+    const get = d.blobs.get.bind(d.blobs);
+    let reads = 0;
+    d.blobs.get = async (...args) => {
+      reads++;
+      return get(...args);
+    };
+    await expect(command(d, reader, query)).resolves.toEqual({ allowed: [ref.id] });
+    await expect(command(d, reader, { ...query, actor: { person: ADA, workspace: reader.orgId } })).rejects.toThrow();
+    await expect(command(d, reader, { ...query, actor: { ...actor, workspace: "org_another" } })).rejects.toThrow();
+    await expect(command(d, reader, { ...query, files: [ref, ref] })).rejects.toThrow();
+    await unshare(d, owner, grant.shareId);
+    await expect(command(d, reader, query)).resolves.toEqual({ allowed: [] });
+    expect(reads).toBe(0);
+    await replace();
+    await expect(command(d, owner, { ...query, actor: { ...actor, person: ADA } })).resolves.toEqual({ allowed: [] });
+  });
+});

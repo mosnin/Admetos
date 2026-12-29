@@ -183,6 +183,61 @@ async function signOut(owner, second, studio, bytes, content) {
   await old.close();
   console.log("Sign out cleared the cookie and server record without ending the independent session.");
 }
+async function filesInChat(owner, member, file, label, content, room, grant) {
+  const messages = [];
+  const observe = (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname.startsWith("/api/chat")) messages.push(r.method());
+  };
+  owner.on("request", observe);
+  await btn(owner, "Actions for " + label).click();
+  await owner.getByRole("menuitem", { name: "Ask about this file" }).click();
+  await owner.getByLabel("Question for Files").fill("When do the prints arrive?");
+  await btn(owner, "Open in Chat").click();
+  await owner.waitForURL(WEB + "/chat");
+  const panel = owner.getByRole("dialog", { name: "Ask Files in Chat" });
+  await btn(panel, "Ask Files").click();
+  const quote = panel.locator(".files-evidence blockquote").filter({ hasText: content });
+  await quote.waitFor();
+  const link = new URL(await quote.locator("a").getAttribute("href"), WEB);
+  assert.equal(link.searchParams.get("version"), file.versionId);
+  assert.equal(link.searchParams.get("item"), file.urn);
+  await capture(owner, "ask");
+  await btn(panel, "Ask a follow-up").click();
+  await panel.getByLabel("Question for Files").fill("Monday");
+  await btn(panel, "Ask Files").click();
+  await quote.waitFor();
+  await btn(panel, "Done").click();
+  console.log("The signed-in Files question and follow-up opened directly in Chat with the exact saved source.");
+  await btn(owner, "File activity").click();
+  const card = owner.locator(".files-comment-alerts ul>li").filter({ hasText: label }).first();
+  await card.locator(".files-activity-head").click();
+  await owner.getByLabel(/Reply on this file/).fill("Confirmed on Monday.");
+  await btn(owner, "Post reply").click();
+  await owner.getByText("Reply posted to the file.").waitFor();
+  assert.equal((await data(member, room)).threads[0].comments.length, 2);
+  await capture(owner, "comment");
+  await data(owner, "drive/shares/" + grant.id + "/revoke", { body: {} });
+  assert.equal((await api(member, room)).status, 404);
+  console.log("Mention, reply and access removal passed with actual local Accounts and Collab.");
+  const action = (p, body) => data(p, "drive/actions", { body });
+  await action(member, { op: "askAccess", id: file.id, role: "commenter", note: "Please confirm the delivery." });
+  await btn(owner.locator(".files-chat-requests"), "Check again").click();
+  const request = owner.locator(".files-chat-requests li").filter({ hasText: label });
+  await request.getByLabel("Approve role").selectOption("commenter");
+  await capture(owner, "request");
+  await btn(request, "Approve").click();
+  await request.waitFor({ state: "detached" });
+  assert.equal((await action(owner, { op: "inbox" })).requests.length, 0);
+  assert.equal((await data(member, "drive/files/" + file.id)).external.role, "commenter");
+  const [invitation] = await action(owner, { op: "invitations", id: file.id });
+  assert(invitation);
+  await action(owner, { op: "inviteDecision", action: "revoke", id: invitation.id });
+  assert.equal((await api(member, room)).status, 404);
+  owner.off("request", observe);
+  assert.deepEqual(messages, []);
+  console.log("A signed-in Files access decision in Chat reached the correct account. No agent message was sent.");
+}
+
 async function verify(state, local) {
   const { owner: actor, member: person, studio, archive } = state.people;
   const owner = await signIn(local, state, actor);
@@ -224,12 +279,13 @@ async function verify(state, local) {
   assert.equal(await data(member, bytes, { raw: true }), content);
   await capture(member, "shared");
   const room = "collab/v1/rooms/" + fileRoomId(file.id) + "/threads";
-  const thread = await data(member, room, {
-    body: { body: "Confirm the arrival date", anchor: fileAnchor(file.versionId, { paragraph: 1 }) },
+  await data(member, room, {
+    body: {
+      body: "@[" + actor.name + "](" + actor.id + ") Confirm the arrival date",
+      anchor: fileAnchor(file.versionId, { paragraph: 1 }),
+    },
   });
-  await data(owner, "collab/v1/threads/" + thread.id + "/comments", { body: { body: "Confirmed on Monday." } });
-  assert.equal((await data(member, room)).threads[0].comments.length, 2);
-  await data(owner, "drive/shares/" + grant.id + "/revoke", { body: {} });
+  await filesInChat(owner, member, file, label, content, room, grant);
   assert.equal((await api(member, bytes, { raw: true })).status, 404);
   assert.equal((await api(member, room)).status, 404);
   console.log("Second login, explicit sharing, discussion and immediate revocation passed.");
@@ -309,7 +365,7 @@ try {
     if (process.env.FILES_TEST_DEBUG)
       for (const [index, c] of local.browser.contexts().entries()) {
         const page = c.pages()[0];
-        if (page && new URL(page.url()).origin === WEB && new URL(page.url()).pathname === "/files")
+        if (page && new URL(page.url()).origin === WEB && ["/files", "/chat"].includes(new URL(page.url()).pathname))
           await capture(page, "failure-" + index).catch(() => {});
       }
     throw error;

@@ -91,6 +91,7 @@ export async function readPlain(
   amount: number,
   question: string,
   highlights: boolean,
+  topic?: string,
 ): Promise<TextResult | undefined> {
   if (!amount || amount > searchableBytes) return;
   const source = await store.get(v.object_key, { offset: 0, length: amount });
@@ -147,7 +148,7 @@ export async function readPlain(
     if (!readable && region.trim()) readable = true;
     const match = terms.length ? normal(body) : "";
     if (highlights || terms.some((t) => match.includes(t))) {
-      const local = bestPassages(pieces(body, line, terms, budget), question, highlights);
+      const local = bestPassages(pieces(body, line, terms, budget), question, highlights, topic);
       for (const candidate of local) {
         const { column, ...part } = candidate as Citation;
         const offset = start + encode.encode(body.slice(0, column)).length;
@@ -160,7 +161,7 @@ export async function readPlain(
     from = to;
     if (budget.skipped) break;
   }
-  const passages = bestPassages(candidates, question, highlights);
+  const passages = bestPassages(candidates, question, highlights, topic);
   return {
     kind: readable ? "text" : "unreadable",
     passages,

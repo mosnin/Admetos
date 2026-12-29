@@ -94,6 +94,11 @@ export async function handleSources(d: Drive, p: Person, a: SourceCommand): Prom
         ...(results.length > 30 ? { next: offset + 30 } : {}),
       };
     }
+    case "sourceAccess": {
+      const active = await currentActor(d, p);
+      if (active?.kind !== "person") return { allowed: [] };
+      return { allowed: (await authorizedFiles(d, active, a)).map((f) => f.id) };
+    }
     case "evidence":
       return evidence(d, p, a);
   }
@@ -106,17 +111,9 @@ function* cues(rows: { language: string; revision: number; start: number; end: n
     yield* split(row.body, { timeMs: row.start, endMs: row.end, language: row.language, trackRevision: row.revision });
 }
 type Evidence = Extract<SourceCommand, { op: "evidence" }>;
-async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies["evidence"]> {
-  if (a.mode === "question" && !a.question) throw new DriveError("invalid", "Enter a question");
-  const visual = a.visual;
-  if (
-    visual &&
-    (visual.person !== p.userId ||
-      visual.workspace !== p.orgId ||
-      !a.files.some((f) => f.id === visual.id && f.version === visual.version) ||
-      !visualAvailable(d, p, !!visual.objects))
-  )
-    throw new DriveError("invalid", "Review the image or video before checking the selected media");
+async function authorizedFiles(d: Drive, p: Person, a: Extract<SourceCommand, { op: "evidence" | "sourceAccess" }>) {
+  if (a.actor && (p.orgId !== a.actor.workspace || p.userId !== a.actor.person))
+    throw new DriveError("forbidden", "Reopen Files for this account");
   const all = a.files.map((x) => x.id);
   if (new Set(all).size !== all.length) throw new DriveError("invalid", "Select each file only once");
   const start = await visiblePage(d, p, all);
@@ -128,7 +125,23 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     selected.map((x) => x.id),
     ["copy", "download"],
   );
-  const authorized = selected.filter((x) => !hidden.has(x.id));
+  return selected.filter((x) => !hidden.has(x.id));
+}
+async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies["evidence"]> {
+  if (a.topic && (a.mode !== "question" || a.visual))
+    throw new DriveError("invalid", "A topic applies only to a question about existing text");
+  if (a.mode === "question" && !a.question) throw new DriveError("invalid", "Enter a question");
+  const visual = a.visual;
+  if (
+    visual &&
+    (visual.person !== p.userId ||
+      visual.workspace !== p.orgId ||
+      !a.files.some((f) => f.id === visual.id && f.version === visual.version) ||
+      !visualAvailable(d, p, !!visual.objects))
+  )
+    throw new DriveError("invalid", "Review the image or video before checking the selected media");
+  const authorized = await authorizedFiles(d, p, a);
+  const all = a.files;
   if (!authorized.length) return { sources: [], excluded: all.length, characters: 0 };
   const { results } = await d.db
     .prepare(
@@ -153,7 +166,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
     const v = results.find((r) => r.file_id === id && r.id === version);
     if (!v) continue;
     if (isText(v.media_type) && v.bytes > maxRead) {
-      const reading = await readPlain(d.blobs, v, budgets.get(v.id)!, a.question, a.mode === "highlights");
+      const reading = await readPlain(d.blobs, v, budgets.get(v.id)!, a.question, a.mode === "highlights", a.topic);
       if (reading) readings.set(id, reading);
       continue;
     }
@@ -167,7 +180,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
       kind = plain ? "text" : "extracted";
       characters = data.text.length;
       partial = data.truncated || (!plain && characters >= PREVIEW_TEXT_CHARS);
-      passages = bestPassages(lines(data.text), a.question, a.mode === "highlights");
+      passages = bestPassages(lines(data.text), a.question, a.mode === "highlights", a.topic);
       if (!plain && passages.length && (v.media_type === "application/pdf" || v.media_type === "application/zip")) {
         const parts = data.text.split("\n");
         const terms = new Set(words(a.question));
@@ -202,7 +215,7 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
       }
       if (used) {
         kind = "captions";
-        passages = bestPassages(cues(subtitles.slice(0, used)), a.question, a.mode === "highlights");
+        passages = bestPassages(cues(subtitles.slice(0, used)), a.question, a.mode === "highlights", a.topic);
       }
     }
     let detail: CitedFile["visual"];

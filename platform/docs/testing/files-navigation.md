@@ -29,9 +29,9 @@ directory to collect screenshots. These can contain fixture names.
   results. An independent viewer tests a change from copy restrictions
   to download restrictions, then the withdrawal of the grant.
 - `accessibility.mjs` runs axe-core in Chromium with WCAG A and AA rules
-  through 2.2. Each of the four settings covers 12 Files surfaces. These
+  through 2.2. Each of the four settings covers 14 Files surfaces. These
   include the folder, three menus, inspector, side preview, selection, grid, full preview,
-  sharing, suggestions and storage. The settings include light, dark,
+  find in file, source comparison, sharing, suggestions and storage. The settings include light, dark,
   a 320-pixel viewport, forced colors and reduced motion. A clean scan
   cannot establish WCAG conformance. The rest of the shell, third-party
   renderers and user content have independent accessibility requirements.

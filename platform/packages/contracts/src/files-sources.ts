@@ -4,17 +4,22 @@ const file = z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/);
 const version = z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/);
 const offset = z.number().int().min(0).max(1000000).optional();
 const subject = z.string().min(1).max(150);
+const selected = z
+  .array(z.strictObject({ id: file, version }))
+  .min(1)
+  .max(10);
+const actor = z.strictObject({ person: subject, workspace: subject });
 export const SourceActions = [
+  z.strictObject({ op: z.literal("sourceAccess"), files: selected, actor }),
   z.strictObject({ op: z.literal("visualInfo") }),
   z.strictObject({ op: z.literal("seen"), id: file, version }),
   z.strictObject({ op: z.literal("sourceCheck"), collection: z.string().regex(/^col_[a-zA-Z0-9]{16,40}$/), offset }),
   z.strictObject({ op: z.literal("catchUp"), offset }),
   z.strictObject({
     op: z.literal("evidence"),
-    files: z
-      .array(z.strictObject({ id: file, version }))
-      .min(1)
-      .max(10),
+    files: selected,
+    actor: actor.optional(),
+    topic: z.string().trim().min(1).max(320).optional(),
     mode: z.enum(["question", "highlights"]),
     question: z.string().trim().max(320),
     visual: z
@@ -67,6 +72,7 @@ export interface CatchUpItem {
   seenVersion?: string;
 }
 export interface SourceReplies {
+  sourceAccess: { allowed: string[] };
   visualInfo: {
     available: boolean;
     objects?: true;

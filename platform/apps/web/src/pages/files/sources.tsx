@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CompareSources } from "./compare-sources";
 import { CompareVisit } from "./compare-visit";
 import { useNavigate } from "react-router";
 import type { FilesReplies, SourcePassage, CitedFile } from "@admetos/contracts";
@@ -14,41 +15,84 @@ import { ChooseFromFiles } from "./embedded";
 import { SymbolIcon } from "./symbol";
 import "./sources.css";
 
-type Answer = FilesReplies["evidence"];
-type Request = { items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem; objects?: true };
-export type InquiryInput = { items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
+type Answer = FilesReplies["evidence"] & { changed?: true };
+type Request = { topic?: string; items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem; objects?: true };
+export type InquiryInput = { topic?: string; items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
 
 function useIdentity() {
   const { viewer } = useShell();
-  return { workspace: viewer?.workspace.id ?? "", actor: [viewer?.person.id, viewer?.workspace.id].join("/") };
+  return {
+    person: viewer?.person.id ?? "",
+    workspace: viewer?.workspace.id ?? "",
+    actor: [viewer?.person.id, viewer?.workspace.id].join("/"),
+  };
 }
 function useEvidence() {
   const client = useClient(),
-    { actor } = useIdentity();
+    { actor, person, workspace } = useIdentity();
   const [reading, wait] = useState(false),
     [error, fail] = useState("");
   const [answer, set] = useState<Answer>();
   const seq = useRef(0);
-  const reset = () => {
+  const reset = useCallback(() => {
     seq.current++;
     wait(false);
     fail("");
     set(undefined);
-  };
+  }, []);
   useEffect(() => {
+    reset();
     // A background tab must never reveal a previously authorized answer on return.
     const hide = () => {
       if (document.hidden) reset();
     };
     document.addEventListener("visibilitychange", hide);
     window.addEventListener("pagehide", reset);
+    window.addEventListener("offline", reset);
     return () => {
       seq.current++;
       document.removeEventListener("visibilitychange", hide);
       window.removeEventListener("pagehide", reset);
+      window.removeEventListener("offline", reset);
     };
-  }, [actor]);
-  async function run({ items, question, highlights, visual, objects }: Request) {
+  }, [actor, reset]);
+  // A check on focus, before comparison and periodically while visible
+  // reads only revision permissions. Never replay a consented media scan.
+  const validate = useCallback(async () => {
+    if (!answer?.sources.length || document.hidden) return false;
+    const request = seq.current;
+    try {
+      const { allowed } = await client.files({
+        op: "sourceAccess",
+        actor: { person, workspace },
+        files: answer.sources.map(({ id, version }) => ({ id, version })),
+      });
+      if (seq.current !== request || document.hidden) return false;
+      if (answer.sources.every((s) => allowed.includes(s.id))) return true;
+      seq.current++;
+      const sources = answer.sources.filter((s) => allowed.includes(s.id));
+      set({ sources, characters: 0, changed: true, excluded: answer.excluded + answer.sources.length - sources.length });
+    } catch {
+      if (seq.current === request) {
+        reset();
+        fail("Couldn’t confirm access. Check your connection and ask again.");
+      }
+    }
+    return false;
+  }, [answer, client, person, workspace, reset]);
+  useEffect(() => {
+    if (!answer?.sources.length) return;
+    const check = () => {
+      if (!document.hidden) void validate();
+    };
+    const timer = window.setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+    };
+  }, [validate, answer]);
+  async function run({ items, question, highlights, visual, objects, topic }: Request) {
     const current = ++seq.current;
     wait(true);
     fail("");
@@ -56,8 +100,11 @@ function useEvidence() {
     try {
       const viewer = await client.viewer();
       if ([viewer.person.id, viewer.workspace.id].join("/") !== actor) throw new Error();
+      if (seq.current !== current || document.hidden) return;
       const result = await client.files({
         op: "evidence",
+        actor: { person, workspace },
+        ...(topic ? { topic } : {}),
         files: items.map((item) => ({ id: item.id, version: item.versionId! })),
         ...(visual?.versionId
           ? {
@@ -74,7 +121,10 @@ function useEvidence() {
         mode: highlights ? "highlights" : "question",
         question,
       });
-      if (current === seq.current && !document.hidden) set(result);
+      if (current === seq.current && !document.hidden) {
+        set(result);
+        return result;
+      }
     } catch (error) {
       if (current === seq.current)
         fail(
@@ -88,7 +138,7 @@ function useEvidence() {
       if (current === seq.current) wait(false);
     }
   }
-  return { run, reading, error, answer, reset };
+  return { run, reading, error, answer, reset, validate };
 }
 
 function citation(workspace: string, source: CitedFile, p: SourcePassage) {
@@ -160,7 +210,31 @@ function coverage(source: CitedFile) {
   if (!a) return "";
   return " · " + displayBytes(a.read) + " read" + (a.total > a.read ? " · " + displayBytes(a.total - a.read) + " remaining" : "");
 }
-function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean }) {
+function Evidence({
+  answer,
+  highlights,
+  validate,
+  follow,
+}: {
+  answer: Answer;
+  highlights: boolean;
+  validate: () => Promise<boolean>;
+  follow?: (id?: string) => void;
+}) {
+  const [compare, compareWith] = useState(false),
+    [checking, wait] = useState(false);
+  const toggle = async () => {
+    if (compare) {
+      compareWith(false);
+      return;
+    }
+    wait(true);
+    try {
+      if (await validate()) compareWith(true);
+    } finally {
+      wait(false);
+    }
+  };
   const { workspace } = useIdentity();
   const result = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -169,12 +243,15 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
     const inquiry = node.closest(".files-inquiry");
     const view = inquiry && getComputedStyle(inquiry).overflowY === "auto" ? inquiry : node.closest("dialog")!;
     const dialog = view.getBoundingClientRect();
-    const quote = node.querySelector("blockquote") ?? node;
-    if (quote.getBoundingClientRect().bottom > dialog.bottom - 12) view.scrollTop += node.getBoundingClientRect().top - dialog.top;
-  }, [answer]);
+    const quote = node.querySelector("blockquote, .files-source-row:not(.headings)") ?? node;
+    if (compare || quote.getBoundingClientRect().bottom > dialog.bottom - 12)
+      view.scrollTop += node.getBoundingClientRect().top - dialog.top;
+  }, [answer, compare]);
   const cited = answer.sources.filter((s) => s.passages.length);
   const empty = answer.sources.filter((s) => !s.passages.length);
   const objects = answer.sources.some((s) => s.visual?.objects);
+  const comparable = answer.sources.length > 1 && cited.length > 0 && !objects;
+  const table = comparable && compare;
   return (
     <div ref={result} className="files-evidence" aria-live="polite">
       <div className="files-evidence-heading">
@@ -195,8 +272,27 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
         {cited.length} of {answer.sources.length} sources cited
         {objects
           ? " · Check the highlighted regions in the original."
-          : " · " + answer.characters.toLocaleString() + " characters checked · Exact excerpts"}
+          : answer.changed
+            ? " · Access rechecked"
+            : " · " + answer.characters.toLocaleString() + " characters checked · Exact excerpts"}
       </p>
+      {(comparable || (follow && answer.sources.length > 0)) && (
+        <div className="files-question-tools">
+          {comparable && (
+            <div>
+              <Button size="sm" aria-pressed={table} loading={checking} onClick={() => void toggle()}>
+                <SymbolIcon name={table ? "list" : "sheet"} size={16} />
+                {table ? "Show passages" : "Compare sources"}
+              </Button>
+            </div>
+          )}
+          {follow && answer.sources.length > 0 && (
+            <Button size="sm" onClick={() => follow()}>
+              Ask a follow-up
+            </Button>
+          )}
+        </div>
+      )}
       {!!answer.excluded && <p role="status">{answer.excluded} changed or unavailable. Choose again to read the latest version.</p>}
       {answer.sources.map(
         (s) =>
@@ -216,43 +312,47 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
             </p>
           ),
       )}
-      {cited.map((s) => (
-        <section key={s.id}>
-          <b>
-            {s.name} · v{s.number}
-          </b>
-          <small>
-            {s.visual?.objects && !s.visual.unavailable
-              ? "Object matches and available excerpts"
-              : s.visual && !s.visual.unavailable
-                ? s.kind === "captions"
-                  ? "Captions and recognized text"
-                  : "Recognized text"
-                : s.kind === "captions"
-                  ? "Captions only"
-                  : s.kind === "extracted"
-                    ? "Extracted text"
-                    : "Text"}
-            {coverage(s)}
-            {s.partial ? " · Partial coverage" : ""}
-          </small>
-          {s.passages.map((p, i) => (
-            <blockquote key={i}>
-              <span dir="auto">{p.quote}</span>
-              {p.detection && <small>Detector score {p.detection.score}/100</small>}
-              <a
-                target="_blank"
-                rel="noopener noreferrer"
-                href={citation(workspace, s, p)}
-                aria-label={"Open " + s.name + " v" + s.number + " · " + position(p)}
-              >
-                {position(p)} · Open v{s.number} <SymbolIcon size={13} name="external" />
-              </a>
-            </blockquote>
-          ))}
-        </section>
-      ))}
-      {!!empty.length && (
+      {table ? (
+        <CompareSources sources={[...cited, ...empty]} link={(s, p) => citation(workspace, s, p)} focus={follow} />
+      ) : (
+        cited.map((s) => (
+          <section key={s.id}>
+            <b>
+              {s.name} · v{s.number}
+            </b>
+            <small>
+              {s.visual?.objects && !s.visual.unavailable
+                ? "Object matches and available excerpts"
+                : s.visual && !s.visual.unavailable
+                  ? s.kind === "captions"
+                    ? "Captions and recognized text"
+                    : "Recognized text"
+                  : s.kind === "captions"
+                    ? "Captions only"
+                    : s.kind === "extracted"
+                      ? "Extracted text"
+                      : "Text"}
+              {coverage(s)}
+              {s.partial ? " · Partial coverage" : ""}
+            </small>
+            {s.passages.map((p, i) => (
+              <blockquote key={i}>
+                <span dir="auto">{p.quote}</span>
+                {p.detection && <small>Detector score {p.detection.score}/100</small>}
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={citation(workspace, s, p)}
+                  aria-label={"Open " + s.name + " v" + s.number + " · " + position(p)}
+                >
+                  {position(p)} · Open v{s.number} <SymbolIcon size={13} name="external" />
+                </a>
+              </blockquote>
+            ))}
+          </section>
+        ))
+      )}
+      {!table && !!empty.length && (
         <details>
           <summary>Other sources ({empty.length})</summary>
           {empty.map((s) => (
@@ -285,7 +385,14 @@ function Evidence({ answer, highlights }: { answer: Answer; highlights: boolean 
 
 // One same-tab handoff. No question, source text, filename or grant goes into
 // history, the query string or persistent storage. Chat loads each reference.
-type Handoff = { actor: string; refs: { id: string; version: string }[]; question: string; highlights: boolean; expiry: number };
+type Handoff = {
+  topic?: string;
+  actor: string;
+  refs: { id: string; version: string }[];
+  question: string;
+  highlights: boolean;
+  expiry: number;
+};
 let handoff: Handoff | undefined;
 export function AskFiles() {
   const { actor } = useIdentity();
@@ -307,7 +414,7 @@ export function AskFiles() {
       handoff = undefined;
       const items = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
       warn(items.length < input.refs.length);
-      set({ items, question: input.question, highlights: input.highlights });
+      set({ items, question: input.question, highlights: input.highlights, ...(input.topic ? { topic: input.topic } : {}) });
     });
     return () => {
       live = false;
@@ -350,17 +457,57 @@ export function Inquiry({
     [choosing, choose] = useState(false);
   const [question, type] = useState(initial.question ?? ""),
     [highlights, skim] = useState(!!initial.highlights);
-  const { run, reading, error, answer, reset } = useEvidence();
+  const { run, reading, error, answer, reset, validate } = useEvidence();
   const visible = answer ? items.filter((i) => answer.sources.some((r) => r.id === i.id)) : items;
+  const field = useRef<HTMLInputElement>(null);
+  const [topic, about] = useState(initial.topic ?? ""),
+    [keep, include] = useState(!!initial.topic);
+  const [history, remember] = useState<{ question: string; topic: string }[]>([]);
+  const clearTrail = useCallback(() => {
+    about("");
+    include(false);
+    remember([]);
+  }, []);
   useEffect(() => {
-    if (answer?.excluded) select(visible);
+    const hide = () => {
+      if (document.hidden) clearTrail();
+    };
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("pagehide", clearTrail);
+    return () => {
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("pagehide", clearTrail);
+    };
+  }, [actor, clearTrail]);
+  useEffect(() => {
+    if (answer?.excluded) {
+      select(visible);
+      clearTrail();
+    }
   }, [answer]);
+  function nextQuestion(text: string, context: string, id?: string) {
+    reset();
+    consent("");
+    skim(false);
+    if (id) {
+      select(visible.filter((item) => item.id === id));
+      remember([]);
+    }
+    type(text);
+    about(context);
+    include(!!context);
+    requestAnimationFrame(() => {
+      field.current?.focus();
+      field.current?.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+  }
   function openChat() {
     const pending = (handoff = {
       actor,
       refs: visible.map((item) => ({ id: item.id, version: item.versionId! })),
       question,
       highlights,
+      ...(!highlights && topic && keep ? { topic } : {}),
       expiry: Date.now() + 60000,
     });
     setTimeout(() => {
@@ -415,14 +562,24 @@ export function Inquiry({
   }, [hasMedia, actor, client, checks]);
   const exhausted = budget?.remaining === 0;
   const scan = !exhausted && (objects ? canDetect : available) ? media.find((item) => item.versionId === selection) : undefined;
+  const applied = keep && topic && !highlights && !scan ? topic : "";
   const request = () => {
     const pending = run({
       items: visible,
       question,
       highlights,
+      ...(applied ? { topic: applied } : {}),
       ...(scan ? { visual: scan, ...(objects ? { objects: true as const } : {}) } : {}),
     });
     if (scan) void pending.then(() => refresh((n) => n + 1));
+    else if (!highlights)
+      void pending.then((answer) => {
+        if (!answer?.sources.length || answer.excluded) return;
+        const q = question.trim();
+        remember((current) =>
+          [{ question: q, topic: applied }, ...current.filter((r) => r.question !== q || r.topic !== applied)].slice(0, 5),
+        );
+      });
     consent("");
   };
   const disabled = reading || !visible.length || (!highlights && !question.trim());
@@ -463,6 +620,7 @@ export function Inquiry({
               onClick={() => {
                 reset();
                 consent("");
+                clearTrail();
                 select(visible.filter((row) => row.id !== i.id));
               }}
               aria-label={"Remove source " + i.name}
@@ -489,6 +647,9 @@ export function Inquiry({
         </div>
         {!highlights && (
           <Input
+            ref={field}
+            autoComplete="off"
+            spellCheck={false}
             maxLength={320}
             aria-label="Question for Files"
             placeholder="What is the launch date?"
@@ -504,6 +665,57 @@ export function Inquiry({
               }
             }}
           />
+        )}
+        {!highlights && topic && (
+          <label className="files-inquiry-topic">
+            <input
+              type="checkbox"
+              checked={keep && !scan}
+              disabled={reading || !!scan}
+              aria-label="Keep previous topic"
+              onChange={(e) => {
+                reset();
+                include(e.target.checked);
+              }}
+            />
+            <span>
+              {scan ? (
+                "A new media check uses the current question only."
+              ) : (
+                <>
+                  Require a keyword from “<bdi>{topic}</bdi>” in the same passage.
+                </>
+              )}
+            </span>
+          </label>
+        )}
+        {!highlights && history.length > 0 && (
+          <details className="files-inquiry-history">
+            <summary>Recent questions ({history.length})</summary>
+            <p>Only in this panel. Choose a question to edit it and check the sources again.</p>
+            {history.map((r, i) => (
+              <button
+                type="button"
+                key={i}
+                disabled={reading}
+                onClick={(e) => {
+                  const details = e.currentTarget.closest("details");
+                  if (details) details.open = false;
+                  nextQuestion(r.question, r.topic);
+                }}
+              >
+                <bdi>{r.question}</bdi>
+                {r.topic && (
+                  <small>
+                    Topic · <bdi>{r.topic}</bdi>
+                  </small>
+                )}
+              </button>
+            ))}
+            <Button size="sm" onClick={() => remember([])}>
+              Clear recent questions
+            </Button>
+          </details>
         )}
         <p>
           Checks up to 8 MiB per text file and 16 MiB of plain text in total. Other files use extracted text or up to 1,000 captions. Only
@@ -563,7 +775,22 @@ export function Inquiry({
         )}
         {reading && <p role="status">Checking access and reading your sources…</p>}
         {error && <p role="alert">{error}</p>}
-        {answer && <Evidence answer={answer} highlights={highlights} />}
+        {answer && (
+          <Evidence
+            answer={answer}
+            highlights={highlights}
+            validate={validate}
+            follow={(id) =>
+              nextQuestion(
+                "",
+                highlights || !answer.sources.some((s) => s.passages.length) || answer.sources.some((s) => s.visual)
+                  ? ""
+                  : applied || question.trim(),
+                id,
+              )
+            }
+          />
+        )}
       </div>
       {choosing && (
         <ChooseFromFiles
@@ -573,6 +800,7 @@ export function Inquiry({
           onChoose={(picked) => {
             reset();
             consent("");
+            clearTrail();
             select(picked.map((p) => p.item));
             choose(false);
           }}
@@ -583,7 +811,7 @@ export function Inquiry({
 }
 
 export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; question: string; ask: (a: InquiryInput) => void }) {
-  const { run, reading, error, answer, reset } = useEvidence();
+  const { run, reading, error, answer, reset, validate } = useEvidence();
   const candidates = items.filter((d) => d.app === "drive" && d.versionId);
   const chosen = candidates.slice(0, 10);
   if (!chosen.length) return null;
@@ -607,7 +835,7 @@ export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; qu
         </div>
       </div>
       {error && <p role="alert">{error}</p>}
-      {answer && <Evidence answer={answer} highlights={false} />}
+      {answer && <Evidence answer={answer} highlights={false} validate={validate} />}
     </section>
   );
 }

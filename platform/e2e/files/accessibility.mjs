@@ -13,7 +13,7 @@ const root = await owner.post("/folders", { name: "Studio library " + tag, space
 const target = { space: "private", folder: root.id };
 await owner.post("/folders", { name: "Campaign assets", space: "private", parent: root.id });
 const title = "Project brief.md";
-await upload(title, Buffer.from("# Project brief\n\nDeliver the second proof for review.\n\n- Captions\n- Access notes\n"), {
+await upload(title, Buffer.from("# Project brief\n\nDeliver the second proof for review on June 18.\n\n- Captions\n- Access notes\n"), {
   ...target,
   mediaType: "text/markdown",
 });
@@ -81,19 +81,36 @@ async function scenario(theme, width, forcedColors = "none") {
   await act("View details").click();
   await btn("Close details").waitFor();
   await verify(page, key + "-inspector", ".files-inspector");
-  await page.locator(".files-inspector").getByRole("button",{name:"Preview",exact:true}).click();
-  await page.locator(".files-side-reader").getByText("Project brief",{exact:true}).waitFor();
+  await page.locator(".files-inspector").getByRole("button", { name: "Preview", exact: true }).click();
+  await page.locator(".files-side-reader").getByText("Project brief", { exact: true }).waitFor();
   await verify(page, key + "-side-preview", ".files-inspector");
   await btn("Close details").click();
   await page.getByLabel("Select " + title, { exact: true }).check();
   await verify(page, key + "-selection");
-  await btn("Clear selection").click();
+  await page.getByLabel("Select Budget.csv", { exact: true }).check();
+  await btn("Organize").click();
+  await act("Ask about selection").click();
+  await btn("Highlights").click();
+  await btn("Get highlights").click();
+  await btn("Compare sources").click();
+  await page.locator(".files-source-rows").waitFor();
+  await verify(page, key + "-compare", "dialog[open]");
+  await btn("Done").click();
+  if (await btn("Clear selection").isVisible()) await btn("Clear selection").click();
   await btn("Grid").click();
   await page.locator(".files-browser[data-layout=grid]").waitFor();
   await verify(page, key + "-grid");
   await btn(title).click();
   await btn("Close preview").waitFor();
   await verify(page, key + "-reader", ".files-window[open]");
+  await btn("Find in file").click();
+  const field = page.getByLabel("Find text in file");
+  await field.fill("second proof");
+  await field.press("Enter");
+  await page.locator(".files-text mark").filter({ hasText: "second proof" }).waitFor();
+  await verify(page, key + "-find", ".files-window[open]");
+  await esc();
+  await btn("Find in file").waitFor();
   await esc();
   await page.locator(".files-window[open]").waitFor({ state: "detached" });
   await btn("List").click();

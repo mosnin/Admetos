@@ -28,7 +28,13 @@ For an existing library, see [import a Drive export](files-import.md), [copy bet
 
 ### Work with a selection
 
-Use **Ask about this file**, select multiple sources or review the sources above search results. The panel reads up to ten exact revisions. It shows excerpts, a coverage limit for partial reads and links to the saved version. Unavailable or changed files are left out. Choose **Highlights** to skim the same sources. Opening the question in Chat requires a connected Chat surface. [Linked-product setup](files-products.md) explains references, copies, explicit actions and responses.
+Use **Ask about this file**, select **Organize** and **Ask about selection** for several files, or review sources above search results. The panel checks up to ten exact saved versions and shows passages and their locations. Partial reads have a coverage notice. Files that changed, lost access or no longer allow copying or downloading are left out.
+
+Choose **Highlights** to skim the selection. **Compare sources** lines up passages by file, groups identical excerpts and links dates, currency amounts and percentages to the originals. Figures keep their original spelling and units. Recognition can miss a format, so review the text before making decisions.
+
+Use **Ask a follow-up** to keep a topic in the same passage or clear **Keep previous topic** to search the entire selection. **Ask about this** narrows a comparison to a single file. The panel remembers up to five recent questions in memory. Changing sources or hiding the page clears this history. Switching away also dismisses the answer. Access is checked before each comparison and refreshed while the answer is visible.
+
+**Open in Chat** brings the question and version references into the Files panel in the same Admetos tab. Review and run it there. This panel retrieves matching text and captions. It sends no message to an agent. [Linked-product setup](files-products.md) explains references, copies, explicit actions and responses.
 
 Use **Organize these files** to review suggested destinations and exclusions. Review the audience again before sharing. A reviewer can correct a suggested label. A suggestion alone never publishes a classification or moves a file.
 

@@ -208,6 +208,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "register":
     case "closeExposure":
     case "exposure":return handleAdmin(d,p,request);
+    case "sourceAccess":
     case "sourceCheck":
     case "seen":
     case "visualInfo":
