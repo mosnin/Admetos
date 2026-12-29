@@ -84,6 +84,10 @@ describe("first page and video covers", () => {
     const bytes = text("%PDF-1.5\n%%EOF"),
       owner = person(ADA);
     d.ocr = { extract: vi.fn(async () => "Coastal survey") };
+    const { recognitionSettings }=await import("../src/recognition.js");
+    const admin=person(ADA,"owner");
+    if(admin.kind!=="person")throw new Error();
+    await recognitionSettings(d,admin,{automatic:true,revision:0});
     const item = await writeFile(d, owner, { name: "Scan.pdf", bytes });
     await sweep(d);
     const key = (raw.prepare("SELECT object_key FROM preview").get() as { object_key: string }).object_key;

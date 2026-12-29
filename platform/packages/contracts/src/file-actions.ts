@@ -141,6 +141,8 @@ export const FilesCommand = z.discriminatedUnion("op", [
   }),
   z.strictObject({op:z.literal("storageHistory"),before:z.string().date().optional()}),
   z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
+  z.strictObject({op:z.literal("recognition"),set:z.strictObject({automatic:z.boolean(),revision:z.number().int().nonnegative()}).optional()}),
+  z.strictObject({op:z.literal("recognize"),id:item,version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),confirm:z.literal(true)}),
   z.strictObject({
     op: z.literal("preflight"),
     reviewReplacement:z.literal(true).optional(),
@@ -211,7 +213,10 @@ export interface FilesReplies extends TeamMoveReplies, TrashReplies, DropReplies
   storageHistory:{personal:boolean;today:string;peak:number;micros:number;reservedDrafts:number;
     rows:{day:string;peak:number;state:"charged"|"refused"|"free"|"pending";micros:number;estimated:boolean;
       receipt?:string;refusal?:"insufficient_funds"|"over_per_action_cap"|"budget_exceeded";attempts?:number}[];next?:string};
-  index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean; goal?:number; interrupted?:boolean };
+  index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean; goal?:number; interrupted?:boolean;
+    recognizedPages?:number; canRecognize?:boolean; recognitionFailed?:boolean };
+  recognize: FilesReplies["index"];
+  recognition:{available:boolean;automatic:boolean;revision:number};
   preflight: FileCollision[];
   access: FileAccess;
   recentPeople: {users:string[]};

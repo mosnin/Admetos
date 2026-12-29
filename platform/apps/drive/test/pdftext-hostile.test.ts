@@ -135,3 +135,27 @@ describe("the PDF reader against hostile shapes", () => {
     expect(peak - before).toBeLessThan(50 * 1024 * 1024);
   });
 });
+
+describe("PDF page content wrapped in ASCII", () => {
+  const page = (filter: string, data: string) =>
+    pdf([...onePage("<< /Font << /F1 4 0 R >> >>"), helvetica, { dict: "/Filter " + filter, data: bytesOf(data), raw: true }]);
+  const plain = String.raw`6<#'\7PQ#?1*BP.+=L$+Bl@g!+ED%4DfTqK+B3(u78s`;
+  const packed = String.raw`Garg^;:'MC<%p.,#Y@tAn1Vr.cUh+b8hJ+;.a_3$a\m'e!<Ade$0V`;
+  const hex = "4254202f463120313220546620284f72696f6c65207265706f72742920546a204554";
+  it("keeps native text across single and compound filters, whitespace, zero groups and trailing partial groups", async () => {
+    for (const [filter, body] of [
+      ["/ASCII85Decode", "z\n" + plain + "~>"],
+      ["[/A85 /Fl]", packed + "~>"],
+      ["[/ASCII85Decode /FlateDecode]", packed.slice(0, 10) + "\r\n " + packed.slice(10) + "~>"],
+      ["/ASCIIHexDecode", hex + ">"],
+      ["/AHx", hex.toUpperCase() + " 2>"],
+    ] as const) expect(await pdfText(page(filter, body), 100)).toBe("Oriole report");
+  });
+  it("rejects corrupt filters, unfinished groups, overflow and compacted streams exceeding the budget", async () => {
+    for (const body of [plain, "!" + "z" + plain + "~>", "uuuuu" + plain + "~>", "!" + "~>", "z".repeat(MAX_STREAM_BYTES / 4) + plain + "~>"]) {
+      expect(await pdfText(page("/A85", body), 100)).toBeNull();
+    }
+    expect(await pdfText(page("/AHx", hex + "X>"), 100)).toBeNull();
+    expect(await pdfText(page("[/A85 /Unknown]", plain + "~>"), 100)).toBeNull();
+  });
+});

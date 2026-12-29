@@ -43,7 +43,10 @@ try {
   await click("Close preview");
   const doc = data["Field report.docx"];
   const path = "/files/" + doc.id + "/content?v=" + doc.versionId;
-  assert.deepEqual(Buffer.from(await (await owner.request(path + "&download=1")).arrayBuffer()), await readFile(join(src, "Field report.docx")));
+  assert.deepEqual(
+    Buffer.from(await (await owner.request(path + "&download=1")).arrayBuffer()),
+    await readFile(join(src, "Field report.docx")),
+  );
   await as("member").request(path + "&rendition=paper", undefined, 404);
   await click("Harbor.pptx");
   await pdf(1);
@@ -87,6 +90,14 @@ try {
   await page.waitForFunction(() => document.querySelector(".files-stage video")?.videoHeight === 720);
   assert((await video.evaluate((v) => v.currentTime)) > 3);
   await click("Close preview");
+  const receipt = data["Station receipt.png"];
+  const status = await owner.post("/actions", { op: "index", id: receipt.id });
+  if (status.canRecognize) await owner.post("/actions", { op: "recognize", id: receipt.id, version: receipt.versionId, confirm: true });
+  for (let i = 0; i < 90; i++) {
+    const info = await owner.post("/actions", { op: "index", id: receipt.id });
+    if (info.status !== "pending") break;
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }
   const found = await owner.get("?view=search&q=HELIOTROPE");
   assert(found.items.some((r) => r.id === data["Station receipt.png"].id));
   assert.deepEqual(errors, []);

@@ -71,6 +71,7 @@ import { builtinScanner, type Scanner } from "./scan.js";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { officePackage,type OcrEngine } from "./office-text.js";
 import { officeParts } from "./office-parts.js";
+import { supportedScan } from "./recognition.js";
 import { pageMap, backfillLocations, emptyMap, type MappedText } from "./search-locations.js";
 import { pdfText } from "./pdftext.js";
 import { posterExtension, PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, type Thumbnailer } from "./preview.js";
@@ -1353,16 +1354,18 @@ const PREVIEW_RETRY_MS = 10 * 60_000;
  * text of a PDF. Made after the answer is sent, never in the upload's way; anything too big has none.
  */
 async function queuePreview(d: Drive, versionId: string, immediate=true): Promise<void> {
-  const v = await d.db.prepare("SELECT v.org_id,v.object_key,v.media_type,v.bytes,f.name,f.id FROM file_version v JOIN file f ON f.id=v.file_id WHERE v.id=? AND v.scan='clean' AND f.scan='clean'").bind(versionId).first<{org_id:string;object_key:string;media_type:string;bytes:number;name:string;id:string}>();
+  const v = await d.db.prepare("SELECT v.org_id,v.object_key,v.media_type,v.bytes,v.created_at,f.name,f.id FROM file_version v JOIN file f ON f.id=v.file_id WHERE v.id=? AND v.scan='clean' AND f.scan='clean'").bind(versionId).first<{org_id:string;object_key:string;media_type:string;bytes:number;created_at:number;name:string;id:string}>();
   if (!v || v.bytes === 0 || v.bytes > PREVIEW_MAX_BYTES) return;
   const cover=!!d.renderer?.poster && !!posterExtension(v.media_type,v.name);
   if (v.media_type !== "application/pdf" && !(v.media_type==="application/zip" && officePackage(v.name)) && !(isImage(v.media_type) && (d.thumbnailer || d.ocr)) && !cover) return;
   const r = await d.db
-    .prepare(`INSERT INTO preview (object_key, org_id, media_type, bytes, state, created_at, cover_checked)
-              VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6) ON CONFLICT(object_key) DO UPDATE SET
+    .prepare(`INSERT INTO preview (object_key, org_id, media_type, bytes, state, created_at, cover_checked,recognition)
+              VALUES (?1, ?2, ?3, ?4, 'pending', ?5, ?6,
+               CASE WHEN ?7 AND EXISTS(SELECT 1 FROM files_recognition WHERE org_id=?2 AND automatic=1 AND changed_at<=?8) THEN 'automatic' END)
+              ON CONFLICT(object_key) DO UPDATE SET
               state='pending', attempts=0, claimed_at=NULL, created_at=?5, cover_checked=1
               WHERE ?6=1 AND preview.cover_checked=0 AND preview.thumbnail=0 AND preview.state<>'pending'`)
-    .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now(), cover ? 1 : 0)
+    .bind(v.object_key, v.org_id, v.media_type, v.bytes, d.now(), cover ? 1 : 0, +(!!d.ocr && supportedScan(v.media_type,v.bytes)),v.created_at)
     .run();
   if (cover) await d.db.prepare("UPDATE file SET cover_checked=1 WHERE version_id=? AND id=? AND cover_checked=0").bind(versionId,v.id).run();
   if (immediate && r.meta.changes) d.defer?.(makePreviews(d, v.object_key));
@@ -1426,6 +1429,10 @@ export async function makePreviews(d: Drive, objectKey?: string): Promise<number
 }
 
 interface PreviewRow {
+  created_at:number;
+  recognition:"manual"|"automatic"|"done"|"empty"|null;
+  recognized_pages:number;
+  needs_recognition:number|null;
   places_ready:number;
   thumbnail:number;
   text_bytes:number|null;
@@ -1438,16 +1445,20 @@ interface PreviewRow {
 
 async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   const o = await d.blobs.get(p.object_key);
-  const bytes = o && o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
+  if (!o || o.size !== p.bytes) throw new Error("Original unavailable");
+  const bytes = o.size <= PREVIEW_MAX_BYTES ? new Uint8Array(await new Response(o.body).arrayBuffer()) : null;
   let thumb: Uint8Array | null = null;
   let text: Uint8Array | null = null;
   const mapped=p.media_type==="application/pdf"||p.media_type==="application/zip";
   let places:MappedText|undefined;
-  if (p.text_bytes && (!mapped||p.places_ready)) {
+  const pages:string[]=[];
+  let state=p.recognition, recognized=p.recognized_pages,needs=p.needs_recognition;
+  const requested=state==="manual"||state==="automatic";
+  if (p.text_bytes && (!mapped||p.places_ready) && !requested) {
     // Extraction finished earlier. Keep those bytes and retry indexing below.
   } else if (bytes && p.media_type === "application/pdf") {
-    const pages:string[]=[];
     const t = await pdfText(bytes, PREVIEW_TEXT_CHARS,undefined,pages);
+    needs=+(!t||pages.slice(0,8).some(value=>!value.trim()));
     if(t){
       places=pageMap(pages,PREVIEW_TEXT_CHARS);
       if(pages.length>=500||t.length>=PREVIEW_TEXT_CHARS)places.clipped=true;
@@ -1456,18 +1467,55 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   } else if(bytes && p.media_type==="application/zip") {
     places=(await officeParts(bytes,PREVIEW_TEXT_CHARS))??emptyMap();
     text=places.text ? new TextEncoder().encode(places.text):null;
-  } else if (bytes && d.thumbnailer && isImage(p.media_type)) {
-    thumb = await d.thumbnailer.thumbnail(bytes);
+  } else if (bytes && isImage(p.media_type)) {
+    needs=+supportedScan(p.media_type,bytes.length);
+    if (d.thumbnailer&&!p.thumbnail) {
+      try { thumb = await d.thumbnailer.thumbnail(bytes); }
+      catch (err) {
+        // A failing cover service cannot block a separate recognition request.
+        if (!requested) throw err;
+      }
+    }
     if (thumb && (thumb.length === 0 || thumb.length > THUMBNAIL_MAX_BYTES)) thumb = null;
   }
-  if ((!p.text_bytes||mapped&&!p.places_ready) && !text && bytes && d.ocr && (p.media_type==="application/pdf" || isImage(p.media_type))) {
-    const t=await d.ocr.extract(bytes,p.media_type);
-    if(t?.trim()&&p.media_type==="application/pdf"){
-      const pages=t.split("\f",9);
-      places=pageMap(pages,PREVIEW_TEXT_CHARS);
-      if(pages.length>=8||t.length>=PREVIEW_TEXT_CHARS)places.clipped=true;
-      text=new TextEncoder().encode(places.text);
-    } else text=t ? new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS)):null;
+  if(requested){
+    // A setting enabled during a cover backfill or after a previous opt-out
+    // cannot authorize earlier uploads. Ignore abandoned/trashed revisions.
+    const allowed=await d.db.prepare(`SELECT 1 FROM file_version v JOIN file f ON f.version_id=v.id
+       WHERE v.object_key=?1 AND f.org_id=?2 AND f.trashed_at IS NULL AND v.scan='clean' AND f.scan='clean'
+       AND (?3 OR EXISTS (SELECT 1 FROM files_recognition r WHERE r.org_id=f.org_id AND r.automatic=1
+         AND r.changed_at<=v.created_at AND r.changed_at<=?4)) LIMIT 1`)
+      .bind(p.object_key,p.org_id,+(state==="manual"),p.created_at).first();
+    state=null;
+    if(allowed&&needs&&bytes&&d.ocr&&supportedScan(p.media_type,p.bytes)){
+      let t:string|null=null;
+      try { t=await d.ocr.extract(bytes,p.media_type); }
+      catch {
+        // After the bounded retries publish any native text and cover.
+        // Editors can choose to retry the recognition independently.
+        if(p.attempts+1<PREVIEW_ATTEMPTS)throw new Error("Text recognition unavailable");
+      }
+      if(t?.trim()&&p.media_type==="application/pdf"){
+        const scans=t.split("\f",9);
+        // Keep embedded text intact. A failed extraction without any
+        // readable page cannot contribute speculative native content.
+        const merged=text?pages.slice():[];
+        for(const [i,scan] of scans.slice(0,8).entries()){
+          if(merged[i]?.trim()||!scan.trim())continue;
+          while(merged.length<=i)merged.push("");
+          merged[i]=scan;
+          recognized++;
+        }
+        places=pageMap(merged,PREVIEW_TEXT_CHARS);
+        if(scans.length>8||pages.slice(8).some(value=>!value.trim())||t.length>=PREVIEW_TEXT_CHARS||pages.length>=500)places.clipped=true;
+        text=places.text?new TextEncoder().encode(places.text):null;
+      }else if(t?.trim()){
+        text=new TextEncoder().encode(t.slice(0,PREVIEW_TEXT_CHARS));
+        recognized=1;
+      }
+      state=recognized?"done":"empty";
+      if(recognized)needs=0;
+    }
   }
   if(mapped&&!p.places_ready&&!places)places=emptyMap();
   if (!thumb && !p.thumbnail && bytes && d.renderer?.poster) {
@@ -1493,8 +1541,8 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
   // finishing, so a failure there leaves the preview to be tried again, and only success marks it done.
   const [made] = await d.db.batch([
     d.db.prepare(`UPDATE preview SET thumbnail = MAX(thumbnail,?), text_bytes = COALESCE(?,text_bytes),
-      places_ready=max(places_ready,?) WHERE object_key = ? AND state = 'pending'`)
-      .bind(thumb ? 1 : 0, text ? text.length : null, places?1:0, p.object_key),
+      places_ready=max(places_ready,?),recognition=?,recognized_pages=?,needs_recognition=? WHERE object_key = ? AND state = 'pending'`)
+      .bind(thumb ? 1 : 0, text ? text.length : null, places?1:0,state,recognized,needs,p.object_key),
     ...(places?[d.db.prepare(`INSERT OR REPLACE INTO files_text_map(object_key,sections,cells,clipped)
       SELECT ?,?,?,? WHERE changes()=1`)
       .bind(p.object_key,JSON.stringify(places.sections),JSON.stringify(places.cells),Number(places.clipped))]:[])
@@ -1515,7 +1563,7 @@ async function makePreview(d: Drive, p: PreviewRow): Promise<void> {
 }
 
 export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
-  const {file}=await fileFor(d,p,id,retry?CONTRIBUTE:VIEWER);
+  const {file,level}=await fileFor(d,p,id,retry?CONTRIBUTE:VIEWER);
   if (file.scan!=="clean" || file.trashed_at!==null)throw new DriveError("not_found","Unavailable");
   if(retry){
     await d.db.prepare(`UPDATE preview SET state='pending',attempts=0,claimed_at=NULL,created_at=?
@@ -1524,11 +1572,12 @@ export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
     await indexSaved(d,file.id,file.version_id,"manual");
   }
   const row=await d.db.prepare(`SELECT v.inspection,f.indexed_bytes AS bytes, f.indexed_version=f.version_id AS fresh,p.state,p.text_bytes,
-      f.index_failures,s.through,s.goal,s.attempts,s.next_at,m.clipped
+      f.index_failures,s.through,s.goal,s.attempts,s.next_at,m.clipped,p.needs_recognition,p.recognition,p.recognized_pages
     FROM file f JOIN file_version v ON v.id=f.version_id LEFT JOIN preview p ON p.object_key=v.object_key
     LEFT JOIN files_text_map m ON m.object_key=v.object_key
     LEFT JOIN files_search_tail s ON s.file_id=f.id AND s.version_id=f.version_id WHERE f.id=? AND f.version_id=?`)
     .bind(id,file.version_id).first<{inspection:string;bytes:number|null;fresh:number;state:string|null;text_bytes:number|null;
+      needs_recognition:number|null;recognition:string|null;recognized_pages:number|null;
       clipped:number|null;index_failures:number;through:number|null;goal:number|null;attempts:number;next_at:number}>();
   const plain=isText(file.media_type);
   const max=plain?searchableBytes:SEARCH_TEXT_BYTES;
@@ -1538,7 +1587,12 @@ export async function indexStatus(d:Drive,p:Principal,id:string,retry=false) {
   const interrupted=stalled || (extending&&row.attempts>=3&&row.next_at<=d.now());
   const truncated=(plain?file.bytes:row?.text_bytes??0)>max || (row?.clipped ?? ((row?.text_bytes??0)>=PREVIEW_TEXT_CHARS));
   const status=stalled ? "name" : !row?.fresh || row.state==="pending" || (extending&&!interrupted) ? "pending" : !bytes ? "name" : truncated||interrupted?"partial":"text";
-  return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr,...(row?.goal?{goal:row.goal,interrupted}:stalled?{interrupted}:{})} as const;
+  const canRecognize=!!(d.ocr && row && status!=="pending" && !row.recognized_pages && row.needs_recognition!==0 &&
+    p.kind==="person" && !p.guest && !p.consent && p.orgId===file.org_id && canWrite(p) && level>=CONTRIBUTE && supportedScan(file.media_type,file.bytes));
+  return {inspection:row?.inspection??"basic",status,bytes,max,ocr:!!d.ocr,
+    ...(row?.recognized_pages?{recognizedPages:row.recognized_pages}:{}),...(canRecognize?{canRecognize:true}:{}),
+    ...(row?.recognition==="empty" || (row?.state==="none" && row.recognition)?{recognitionFailed:true}:{}),
+    ...(row?.goal?{goal:row.goal,interrupted}:stalled?{interrupted}:{})} as const;
 }
 
 /** A file's thumbnail, under exactly the check its bytes are under: someone who cannot read the file is told there is no such file. */

@@ -3,6 +3,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 import { positionQuery, sourceKeys } from "./files/citation";
+import { RecognitionSettings } from "./files/inspection";
 import type { DriveAt } from "../client/port";
 import type { DriveItem, DriveSpaceChoice } from "../client/types";
 import { PageHead, type MenuItem } from "../components/data";
@@ -164,6 +165,7 @@ function Files() {
   const [gallery, setGallery] = useState<DriveItem[]>([]);
   const [linked, manageLinks] = useState(false);
   const [connected, manageApps] = useState(false);
+  const [recognition,configureRecognition]=useState(false);
   const [activity, setActivity] = useState(false);
   const [endLinks, setEndLinks] = useState(false);
   const [structured,editStructured]=useState<DriveItem>();
@@ -256,6 +258,7 @@ function Files() {
     ...(org.manager
       ? [
           {label:"Data protection",onSelect:()=>org.show("dataRules")},
+          ...(usage.data?.ocr?[{label:"Text recognition",onSelect:()=>configureRecognition(true)}]:[]),
           ...(!org.personal?[{label:"Preservation",onSelect:()=>org.show("preservation")}]:[]),
           { label: "Sharing policy", onSelect: () => org.show("policy") },
           ...(!org.personal?[{label:"Member and team departures",onSelect:()=>org.show("exits")}]:[]),
@@ -376,6 +379,7 @@ function Files() {
           )}
         </div>
         {connected && <ConnectedApps close={() => manageApps(false)} />}
+        {recognition&&<RecognitionSettings close={()=>configureRecognition(false)}/>}
         {org.panel==="dataRules"&&<DataRules close={()=>org.show(undefined)} refresh={refresh}/>}
         {org.teamMove&&<Suspense fallback={<p role="status">Opening team transfer…</p>}><TeamMove key={org.teamMove.id} item={org.teamMove}/></Suspense>}
         {org.handoff&&<OfferHandoff key={org.handoff} id={org.handoff} close={()=>org.offer(undefined)}/>}

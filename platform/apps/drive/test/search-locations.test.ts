@@ -48,7 +48,10 @@ const docx = () =>
 async function indexed(name: string, bytes: Uint8Array, ocr?: string) {
   const w = world(),
     d = w.drive;
-  if (ocr) d.ocr = { extract: async () => ocr };
+  if (ocr) {
+    d.ocr = { extract: async () => ocr };
+    await command(d,person(ADA,"owner"),{op:"recognition",set:{automatic:true,revision:0}});
+  }
   const f = await writeFile(d, ada, { name, bytes, space });
   expect(await makePreviews(d)).toBe(1);
   const find = async (query: string, p = ada) => {

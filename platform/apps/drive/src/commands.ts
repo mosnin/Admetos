@@ -1,4 +1,5 @@
 import { groupStars } from "./selection.js";
+import {recognitionSettings,requestRecognition} from "./recognition.js";
 import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contracts";
 import {
   limitedFolder,
@@ -244,6 +245,10 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return inspectUpload(d, p, request.id, request.action);
     case "index":
       return indexStatus(d, p, request.id, request.retry);
+    case "recognition":
+      return recognitionSettings(d,p,request.set);
+    case "recognize":
+      return requestRecognition(d,p,request.id,request.version);
     case "preflight":
       return preflight(d, p, request);
     case "fileTasks":

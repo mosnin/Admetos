@@ -273,7 +273,9 @@ def recognize(directory, source, content_type):
         require(content_type in ("image/png", "image/jpeg", "image/tiff", "image/webp", "image/bmp"))
         images = [source]
     require(images)
-    pages = [run(directory, ["tesseract", str(image), "stdout", "-l", "eng"], 8).decode("utf-8", "replace")
+    # Page segmentation with orientation detection handles sheets scanned
+    # sideways or upside down, without changing the stored user document.
+    pages = [run(directory, ["tesseract", str(image), "stdout", "-l", "eng", "--psm", "1"], 8).decode("utf-8", "replace")
              for image in images[:8]]
     out = directory / "text.txt"
     out.write_text(("\f".join(text.strip() for text in pages)[:256 * 1024] or " "), encoding="utf-8")
@@ -296,7 +298,7 @@ def searchable(directory, source):
     require(len(images) == pages)
     manifest = directory / "pages.txt"
     manifest.write_text("".join(str(image) + "\n" for image in images), encoding="utf-8")
-    run(directory, ["tesseract", str(manifest), "recognized", "-l", "eng", "--dpi", "200", "pdf"], 53)
+    run(directory, ["tesseract", str(manifest), "recognized", "-l", "eng", "--psm", "1", "--dpi", "200", "pdf"], 53)
     out = directory / "recognized.pdf"
     require(out.stat().st_size < 12 * MIB)
     info = run(directory, ["pdfinfo", str(out)], 5)

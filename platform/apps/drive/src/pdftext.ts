@@ -345,6 +345,59 @@ async function inflate(data: Uint8Array, budget: { left: number }, stats: PdfSta
   return out;
 }
 
+/**
+ * PDF generators often wrap compressed content in ASCII85 or hex. Decode
+ * the outer layer under the same document budget. In particular a single
+ * 'z' in ASCII85 represents four zero bytes. Invalid or incomplete data is
+ * discarded, so a broken wrapper cannot produce plausible page text.
+ */
+function unwrapAscii(data: Uint8Array, hex: boolean, budget: { left: number }, stats: PdfStats): Uint8Array | null {
+  if (!data.length || !spend(stats, data.length)) return null;
+  const cap = Math.min(MAX_STREAM_BYTES, budget.left, data.length * (hex ? 1 : 4));
+  if (cap <= 0) return null;
+  const out = new Uint8Array(cap);
+  let n = 0, count = 0, value = 0;
+  const push = (length: number) => {
+    if (value > 0xffffffff || n + length > cap) return false;
+    for (let j = 0; j < length; j++) out[n++] = value >>> (24 - 8 * j);
+    count = value = 0;
+    return true;
+  };
+  for (let i = 0; i < data.length; i++) {
+    const c = data[i]!;
+    if (WS.has(c)) continue;
+    if (hex ? c === 62 : c === 126 && data[i + 1] === 62) {
+      if (count) {
+        if (hex) {
+          if (n >= cap) return null;
+          out[n++] = value << 4;
+        } else {
+          if (count === 1) return null;
+          for (let j = count; j < 5; j++) value = value * 85 + 84;
+          if (!push(count - 1)) return null;
+        }
+      }
+      budget.left -= n;
+      stats.inflated += n;
+      return n ? out.subarray(0, n) : null;
+    }
+    if (hex) {
+      const x = HEX(c);
+      if (x < 0 || n >= cap) return null;
+      if (count) out[n++] = (value << 4) | x;
+      else value = x;
+      count = 1 - count;
+    } else if (c === 122) {
+      if (count || !push(4)) return null;
+    } else {
+      if (c < 33 || c > 117) return null;
+      value = value * 85 + c - 33;
+      if (++count === 5 && !push(4)) return null;
+    }
+  }
+  return null;
+}
+
 /** WinAnsi's printable characters in 0x80 to 0x9f, where it differs from Latin-1. */
 const WIN_ANSI: Record<number, string> = { 0x85: "…", 0x91: "‘", 0x92: "’", 0x93: "“", 0x94: "”", 0x95: "•", 0x96: "-", 0x97: "-", 0x80: "€", 0x99: "™" };
 
@@ -544,10 +597,22 @@ async function extract(bytes: Uint8Array, maxChars: number, stats: PdfStats, pag
   async function decoded(o: { value: Val; stream?: Uint8Array }): Promise<Uint8Array | null> {
     if (!o.stream || !(o.value instanceof Map)) return null;
     const f = get(o.value.get("Filter"));
-    const filters = (Array.isArray(f) ? f : f === undefined ? [] : [f]).map((x) => get(x));
-    if (filters.length === 0) return o.stream;
-    if (filters.length === 1 && filters[0] instanceof Name && (filters[0].n === "FlateDecode" || filters[0].n === "Fl")) return inflate(o.stream, budget, stats);
-    return null;
+    const filters = Array.isArray(f) ? f : f === undefined ? [] : [f];
+    if (filters.length > 2) return null;
+    let stream = o.stream;
+    for (const [i, filter] of filters.entries()) {
+      const name = get(filter);
+      if (!(name instanceof Name)) return null;
+      if (name.n === "FlateDecode" || name.n === "Fl") {
+        return i === filters.length - 1 ? inflate(stream, budget, stats) : null;
+      }
+      const hex = name.n === "ASCIIHexDecode" || name.n === "AHx";
+      if (i || (!hex && name.n !== "ASCII85Decode" && name.n !== "A85")) return null;
+      const raw = unwrapAscii(stream, hex, budget, stats);
+      if (!raw) return null;
+      stream = raw;
+    }
+    return stream;
   }
 
   /** Objects packed into object streams (PDF 1.5): read once, and only when an object is not found directly. */

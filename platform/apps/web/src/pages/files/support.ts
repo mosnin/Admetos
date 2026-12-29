@@ -79,14 +79,14 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "PDF",
       "PDF",
       "Pages, outline and find · 48 MiB",
-      "Embedded text" + (ocr ? " or scanned text" : "") + " up to 20 MiB",
+      "Embedded text up to 20 MiB" + (ocr ? " · Recognize scans from Details (first 8 pages)" : ""),
       "Fill supported forms and comment",
     ),
     image: legend(
       "Images",
       "PNG, JPEG, WEBP, GIF, AVIF, BMP, HEIC, TIFF",
       "Zoom and rotate · browser codec required",
-      ocr ? "Recognized text in supported images up to 20 MiB" : names,
+      ocr ? "Recognize text from Details in supported images up to 20 MiB" : names,
       "Region comments",
     ),
     audio: legend(

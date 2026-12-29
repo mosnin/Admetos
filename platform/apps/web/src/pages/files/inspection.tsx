@@ -11,6 +11,7 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
   const r = useResource("files:index:" + item.id + ":" + item.versionId, (c) => c.files({ op: "index", id: item.id }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [review, open] = useState(false);
   const info = r.data;
   useEffect(() => {
     if (info?.status !== "pending") return;
@@ -39,7 +40,7 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
     <>
       <Row>
         <dt>Search</dt>
-        <dd>
+        <dd aria-live="polite" aria-atomic="true">
           {info.status === "pending"
             ? info.goal
               ? "Indexing… " + displayBytes(info.bytes) + " of " + displayBytes(info.goal)
@@ -53,12 +54,74 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
                   displayBytes(info.bytes) +
                   (info.interrupted ? " · Indexing paused" : info.bytes >= info.max ? " · Search limit reached" : "")
                 : "Searchable text · " + displayBytes(info.bytes)}
-          {(info.status === "name" || info.interrupted) && item.mediaType !== "application/x-age" && !item.readOnly && (
-            <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
-              {info.interrupted ? "Resume indexing" : "Refresh index"}
+          {info.recognizedPages ? (
+            <span className="block">
+              {item.mediaType === "application/pdf"
+                ? "Recognized text on " + info.recognizedPages + (info.recognizedPages === 1 ? " page" : " pages")
+                : "Recognized image text"}
+            </span>
+          ) : info.recognitionFailed ? (
+            <span className="block">No text recognized</span>
+          ) : null}
+          {info.canRecognize && item.versionId && !item.readOnly && (
+            <button
+              disabled={busy}
+              className="files-link block"
+              type="button"
+              onClick={() => {
+                setError("");
+                open(true);
+              }}
+            >
+              Recognize text
             </button>
           )}
-          {error && <span role="alert">{error}</span>}
+          {((!info.canRecognize && info.status === "name") || info.interrupted) &&
+            item.mediaType !== "application/x-age" &&
+            !item.readOnly && (
+              <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
+                {info.interrupted ? "Resume indexing" : "Refresh index"}
+              </button>
+            )}
+          {error && !review && <span role="alert">{error}</span>}
+          {review && item.versionId && (
+            <Modal open title="Make text searchable?" onClose={() => !busy && open(false)}>
+              <div className="files-form-stack" style={{ textAlign: "left" }}>
+                <p>
+                  Read <strong dir="auto">{item.name}</strong> with the private text recognition service.
+                  {item.mediaType === "application/pdf" ? " Files checks the first eight pages and keeps any embedded text." : ""}
+                </p>
+                <p>
+                  People who can open the file or an identical copy in this workspace can search the recognized words. The original stays
+                  unchanged. Recognition works best with clear English text.
+                </p>
+                {error && <p role="alert">{error}</p>}
+                <div className="files-form-footer">
+                  <Button disabled={busy} onClick={() => open(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    loading={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      setError("");
+                      try {
+                        r.set(await client.files({ op: "recognize", id: item.id, version: item.versionId!, confirm: true }));
+                        open(false);
+                      } catch {
+                        setError("Couldn’t start recognition. Reopen the file and check your access.");
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Start recognition
+                  </Button>
+                </div>
+              </div>
+            </Modal>
+          )}
         </dd>
       </Row>
       <Row>
@@ -73,6 +136,64 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
         </dd>
       </Row>
     </>
+  );
+}
+
+export function RecognitionSettings({ close }: { close: () => void }) {
+  const client = useClient();
+  const settings = useResource("files:recognition", (c) => c.files({ op: "recognition" }), "fresh");
+  const [chosen, choose] = useState<boolean>();
+  const [busy, wait] = useState(false);
+  const [error, report] = useState("");
+  const current = settings.data;
+  const automatic = chosen ?? current?.automatic ?? false;
+  const save = async () => {
+    if (!current) return;
+    wait(true);
+    try {
+      settings.set(await client.files({ op: "recognition", set: { automatic, revision: current.revision } }));
+      close();
+    } catch {
+      choose(undefined);
+      settings.reload();
+      report("Couldn’t save. Check the latest setting and your workspace role.");
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <Modal open title="Text recognition" onClose={() => !busy && close()}>
+      <div className="files-form-stack">
+        {settings.error ? (
+          <p role="alert">Couldn’t load the workspace setting.</p>
+        ) : !current ? (
+          <p role="status">Checking settings…</p>
+        ) : (
+          <>
+            <p>Find words inside images and scanned PDFs. Editors can request recognition from a file’s Details panel.</p>
+            <label>
+              <input type="checkbox" disabled={!current.available || busy} checked={automatic} onChange={(e) => choose(e.target.checked)} />
+              Automatically recognize new uploads in this workspace
+            </label>
+            <p>
+              The private service reads supported images and up to eight PDF pages. Each file can be up to 20 MiB. Recognition works best
+              with clear English text.
+            </p>
+            <p>Search follows file access. Changing this setting leaves existing searchable text and original files intact.</p>
+            {!current.available && <p role="alert">The recognition service is unavailable.</p>}
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="files-form-footer">
+          <Button onClick={close} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" onClick={save} disabled={!current?.available || automatic === current.automatic} loading={busy}>
+            Save setting
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
