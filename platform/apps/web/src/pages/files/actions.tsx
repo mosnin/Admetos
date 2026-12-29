@@ -651,6 +651,7 @@ export function MoveSheet({
 }
 
 const Attendees=lazy(()=>import("./attendees"));
+const SharePeople = lazy(() => import("./share-people"));
 type ShareTo = "team" | "person" | "agent" | "workspace" | "link" | "request";
 const DAYS = ["1", "7", "30", "90"] as const;
 /** A file request ends within 30 days. */
@@ -740,6 +741,7 @@ export function ShareSheet({
   const visitPolicy=useResource("files:policy",c=>c.files({op:"policy"}));
   const [external,outside]=useState(false);
   const [meeting,attend]=useState(false);
+  const [many,selectMany]=useState(false);
   const [notify,setNotify]=useState(false),[message,setMessage]=useState(""),expiry=useExpiry();
   const rules=useResource("files:sharing:"+item.id,c=>c.files({op:"sharing",id:item.id}));
   const limited=!!item.limited || rules.data?.limited;
@@ -886,6 +888,15 @@ export function ShareSheet({
         {!external&&!pauseGrants&&item.app==="drive"&&(!solo||!pauseInvites)&&<div>
           <button type="button" className="files-link" disabled={!rules.data?.canShare||!!rules.error} onClick={()=>attend(true)}>Share with meeting attendees</button>
         </div>}
+        {many&&members.data&&<Suspense fallback={<p role="status">Opening people…</p>}>
+          <SharePeople item={item} directory={members.data}
+            initial={{who:to==="person"?who:"",role,expires:expiry.value,notify,message}}
+            refresh={()=>{members.reload();detail.reload();rules.reload();onChange();}}
+            close={shared=>{
+              selectMany(false);
+              if(shared){setWho("");setFind("");setMessage("");setNotify(false);expiry.reset();}
+            }}/>
+        </Suspense>}
         {meeting&&<Suspense fallback={<p>Opening meeting review…</p>}><Attendees item={item} shares={shares}
            canInvite={!!rules.data?.manager} internalOnly={!!limited||pauseInvites} close={()=>attend(false)}
            refresh={()=>{detail.reload();onChange();}}/></Suspense>}
@@ -905,8 +916,14 @@ export function ShareSheet({
         />
         {prevented&&<p className="files-notice">File or workspace restrictions prevent sharing this way. Choose a different audience or contact the manager.</p>}
         {finding ? (
-          <PersonPicker directory={members.data} find={find} setFind={setFind} who={who} pick={setWho}
-            omit={shares.flatMap(s=>s.kind==="person"&&s.ref?[s.ref]:[])}/>
+          <>
+            <PersonPicker directory={members.data} find={find} setFind={setFind} who={who} pick={setWho}
+              omit={shares.flatMap(s=>s.kind==="person"&&s.ref?[s.ref]:[])}/>
+            {item.app==="drive"&&!recipient&&!solo&&rules.data?.canShare&&!rules.error&&!pauseGrants&&people&&people.length>2&&
+              <div><button type="button" className="files-link" disabled={!!expiry.error} onClick={()=>selectMany(true)}>
+                {picked?"Add another person":"Share with several people"}
+              </button></div>}
+          </>
         ) : to === "person" || to === "agent" || to==="team" ? (
           choices && choices.length ? (
             <FilterMenu

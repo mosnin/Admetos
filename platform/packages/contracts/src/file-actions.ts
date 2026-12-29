@@ -25,6 +25,7 @@ import {CapacityActions,type CapacityReplies} from "./files-capacity.js";
 import {CoeditActions,type CoeditReplies} from "./files-coedit.js";
 import {TreeTransferActions,type TreeTransferReplies} from "./files-tree-transfer.js";
 import {RelocationActions,type RelocationReplies} from "./files-relocation.js";
+import {SharePeopleActions,type SharePeopleReplies} from "./files-share-people.js";
 import {LiveActions,type LiveReplies} from "./files-live.js";
 import {HandoffActions,type HandoffReplies} from "./files-handoff.js";
 import {AdminActions,type AdminReplies} from "./files-admin.js";
@@ -127,6 +128,7 @@ export const FilesCommand = z.discriminatedUnion("op", [
   ...CoeditActions,
   ...TreeTransferActions,
   ...RelocationActions,
+  ...SharePeopleActions,
   ...LiveActions,
   ...HandoffActions,
   ...AdminActions,
@@ -233,7 +235,7 @@ export interface FileCollision {
   matches: number;
 }
 export type HeldSubmission = { id: string; name: string; bytes: number; state: "blocked" | "waiting"; attempts: number; at: string };
-export interface FilesReplies extends RelocationReplies, TreeTransferReplies, CoeditReplies, CapacityReplies, ReceiptReplies, TeamMoveReplies, TrashReplies, DropReplies, HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
+export interface FilesReplies extends SharePeopleReplies, RelocationReplies, TreeTransferReplies, CoeditReplies, CapacityReplies, ReceiptReplies, TeamMoveReplies, TrashReplies, DropReplies, HoldReplies, AccountCopyReplies, FolderSyncReplies, DeviceReplies, PlayReplies, ProjectReplies, ViewerToolReplies, LinkedReplies, PropertyReplies, ProductReplies, ImportReplies, BudgetReplies, LibraryRoleReplies, AssistReplies, RecordReplies, DigestReplies, FileWorkReplies, DeliveryReplies, LiveReplies, HandoffReplies, AdminReplies, SourceReplies, ArchiveReplies, RecoveryReplies, ChangeReplies, ApprovalReplies, InboxReplies, DraftReplies, ReaderReplies {
   agentAccess: { role:DriveRole|"none"; versionId:string; canShare:boolean; canPin:boolean; canCopy:boolean };
   profile: FilesProfile;
   setStars:{updated:number;skipped:number};

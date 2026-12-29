@@ -93,6 +93,8 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 `e2e/files/version-review.mjs` opens Storage with an owner and a member. It filters private revisions, distinguishes shared from unique bytes, opens the chosen version, keeps a milestone and deletes a different revision after confirmation. It verifies the current version, surviving copy, keyboard focus, revocation, narrow layouts and axe results in Chromium. The corresponding Worker tests cover an expired grant, literal search, limited folders and a page boundary between equal-sized revisions.
 
+The member sharing check in `e2e/files/share-people.mjs` uses three local accounts. It covers keyboard selection, address lists, different roles, review expiry, changes during review, a 320-pixel layout, separate inboxes, revocation and accessibility. `apps/drive/test/share-people.test.ts` also interrupts the transaction between recipients and changes permissions, membership or the item before its final write. A rejected group update must leave no new grants, messages, audit events or outgoing events.
+
 ## Focused and regression tests
 
 ```sh

@@ -22,6 +22,15 @@ Guest links accept codes for up to seven days or until the invitation expires or
 
 In **Inbox**, review unexpected invitations before opening. Moving one to spam interrupts access. Restore it to review, delete it, or report and block the sender. Spam expires after 30 days or at an earlier invitation expiry.
 
+## Share with several members
+
+1. Choose **Person → Share with several people**. If you’ve already picked someone, choose **Add another person**. The option appears in a workspace with at least two other members.
+2. Find each colleague by name or paste up to eight workspace email addresses. Use commas, semicolons or line breaks. If an address has no unique active match, the whole paste is skipped. Duplicates count once.
+3. Set one role for everyone or a different role for each person. Choose an optional end time. Enable **Notify new recipients in their Files inbox** to include an optional message.
+4. Choose **Review access**. Check the item name, the current and proposed rights, and who will get a new grant. Folder permissions cover current and future contents subject to limited access. **Share** adds the reviewed grants together. Confirm within ten minutes or before the end time, whichever comes first.
+
+Existing direct grants keep their role and expiry. Use **Change** on a grant to edit it. Files also skips people with sufficient inherited rights and anyone whose library role prevents the requested change. Only new grants trigger an inbox notice. If directory, item or permission changes invalidate the review, check the updated details and review again.
+
 ## Share with meeting attendees
 
 1. Choose **Share → Share with meeting attendees**. Use **Linked calendar**, **Choose .ics** on your device or **From Files**. The invitation picker supports one UTF-8 calendar file up to 1 MiB.

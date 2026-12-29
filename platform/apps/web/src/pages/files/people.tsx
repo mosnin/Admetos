@@ -34,6 +34,7 @@ export function PersonPicker({
   who,
   pick,
   omit,
+  addMore = false,
 }: {
   directory?: { members: Member[]; teams: Team[] };
   find: string;
@@ -41,6 +42,7 @@ export function PersonPicker({
   who: string;
   pick: (userId: string) => void;
   omit: string[];
+  addMore?: boolean;
 }) {
   const { viewer } = useShell(),
     id = useId(),
@@ -55,7 +57,8 @@ export function PersonPicker({
   const choose = (m?: Member) => {
     focus(-1);
     pick(m?.id ?? "");
-    setFind(m?.name || m?.email || "");
+    setFind(addMore ? "" : m?.name || m?.email || "");
+    if (addMore) input.current?.focus();
     dismiss(false);
   };
   useEffect(() => {
