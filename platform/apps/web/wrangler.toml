@@ -1,5 +1,5 @@
 name = "admetos-web"
-main = "worker/index.ts"
+main = "worker/entry.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
