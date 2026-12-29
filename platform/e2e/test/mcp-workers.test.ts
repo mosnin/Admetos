@@ -312,6 +312,28 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     expect((await call("drive_create_folder", { name: "Unavailable" }, "workerd-intent-2")).isError).toBe(true);
     expect(await folders()).toBe(1);
     stack.setPolicyAvailable(true);
+    // Two hosts observe the same unused operation key before either
+    // dispatches. The private previews differ, the durable intent is one.
+    const action = { name: "drive_create_folder", arguments: { name: "Reviewed folder" }, idempotencyKey: "workerd-intent-3" };
+    const auth = () => ({ token: key, signal: AbortSignal.timeout(15_000) });
+    const hosts = [primary, replica];
+    const reviews = await Promise.all(hosts.map(host => host.reviewChange({ change: action, ...auth() })));
+    expect(new Set(reviews.map(r => r.check.intentId)).size).toBe(2);
+    expect(await folders()).toBe(1);
+    const changeResults = await Promise.all(hosts.map((host, i) => host.submitChange({ review: reviews[i]!, ...auth() })));
+    expect(changeResults.filter(d => d.status === "returned")).toEqual([
+      expect.objectContaining({ receipt: expect.any(String), result: expect.objectContaining({
+        structuredContent: expect.objectContaining({ name: "Reviewed folder", items: 0 }),
+      }) }),
+    ]);
+    expect(changeResults.filter(d => d.status === "unconfirmed")).toHaveLength(1);
+    for (const [i, host] of hosts.entries()) {
+      await expect(host.submitChange({ review: reviews[i]!, ...auth() })).rejects.toThrow(TypeError);
+      expect(await host.inspectOperation({ ...auth(), name: action.name, idempotencyKey: action.idempotencyKey }))
+        .toMatchObject({ assessment: "acknowledged", state: "complete", productState: "complete", retrySafe: false });
+    }
+    expect(await folders()).toBe(2);
+    expect(await db.prepare("select count(*) as n from admetos_mcp_commands where completed_at is not null").first("n")).toBe(2);
     const saved = await stack.submit(acme.owner.browser, "/mcp-permissions",
       new URLSearchParams({ org: "acme", target: "me", revision: "0", preset: "off" }));
     const digest = /name="digest" value="(sha256:[a-f0-9]{64})"/.exec(saved)?.[1];
@@ -354,7 +376,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const audit = await meters.prepare("select * from gateway_decisions where org_id = ? and decision = 'unavailable'")
       .bind(acme.id).all();
     expect(audit.results).toMatchObject([{ app: "drive", tool: "create_folder", principal_kind: "person" }]);
-    expect(JSON.stringify(audit.results)).not.toMatch(/Unavailable|workerd-intent-|Local fixture|amk_/);
+    expect(JSON.stringify(audit.results)).not.toMatch(/Unavailable|workerd-intent-|Local fixture|Reviewed folder|amk_/);
     expect(stack.unexpected).toEqual([]);
     // A dedicated synthetic bucket, shared between both actual bindings.
     const quota = await Promise.all([false, true].map(async second =>
@@ -474,7 +496,7 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     const order = await verifyMcpCommandOrder({ open: () => d1McpCommands(db) });
     expect(order.ok).toBe(true);
     console.log("MCP_D1_ORDER", JSON.stringify(order));
-    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, decisions: stack.policy.requests.length }));
+    console.log("MCP_WORKERS", JSON.stringify({ products: products.length, teams: teams.length, oauthTools: narrow.length, boundRead: true, oauthSelectedReads: chosen.length, fixedReadGrants: usage, sharedQuota: rush.length, oneProof: true, personTools: names.length, agentTools: delegated.length, contenders: burst.length, reviewedAttempts: reviews.length, reviewedReceipts: changeResults.filter(d => d.status === "returned").length, decisions: stack.policy.requests.length }));
   } finally {
     await stack.dispose();
     env.sqlite.close();

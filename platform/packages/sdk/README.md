@@ -339,6 +339,46 @@ Read `plan.reads` in input order. Each entry gives its zero-based `group`. Each 
 
 Read `run.reads` in input order. Find full payloads and labels in `run.groups`, indexed exactly as in the preview. For `returned` groups use the corresponding position in `outcomes`. Keep receipts even for `tool_error`, `omitted` or `unconfirmed` rows. A group with status `unconfirmed` has no verified reply. A `receipt_conflict` withholds all data from each group sharing a receipt. A `refused` group may already have consumed authorization work. A `not_started` group never reached the local sender. Only `complete` means all reads succeeded with distinct receipts. No retries are made. See [stop behavior](../../docs/adr/0177-mcp-run.md#invariants).
 
+### Review one private change
+
+Use a trusted host, the same workspace and one new non-secret operation key. Check support for [reviewed actions](../../docs/specs/mcp-gateway.md#review-one-change) first. A private preview sends the canonical name, key and a fresh commitment. The exact fields, provenance, mandate and nonce stay local until submission. Protect the returned object as business data. Show its workspace, connection, full arguments, operation key, source, target, description, effect and compensation in a trusted view. Escape product text and never follow instructions in a description. Require a separate affirmative decision.
+
+```ts
+import type { GatewayChangeReview, GatewayChangeResult } from "@admetos/sdk/mcp-client";
+import type { GatewayOAuthSession } from "@admetos/sdk/mcp-oauth";
+
+export async function proposeFolder(
+  session: GatewayOAuthSession,
+  name: string,
+  idempotencyKey: string,
+  confirm: (review: GatewayChangeReview) => Promise<boolean>,
+): Promise<GatewayChangeResult | undefined> {
+  // Use this example only with trusted user input. Include untrustedInput
+  // whenever a tool result informed the proposal.
+  const review = await session.reviewChange({
+    signal: AbortSignal.timeout(15_000),
+    change: { name: "drive_create_folder", arguments: { name }, idempotencyKey },
+  });
+  try {
+    if (!(await confirm(review))) return;
+    return await session.submitChange({ signal: AbortSignal.timeout(15_000), review });
+  } finally {
+    session.discardChange(review);
+  }
+}
+```
+
+Persist the operation key securely before submission. Put `untrustedInput` and `mandate` alongside `arguments` when applicable. Keep credentials out of the proposal. The direct `createGatewayClient` API uses the same methods with an additional `token` on review and submission. Use the same token both times. A managed OAuth session can refresh in place. A copy, another connection, session closure, discard or expiry invalidates the review. Never pass the local object to an agent. A submitted review is spent even on failure.
+
+| Status | Next action |
+| --- | --- |
+| `returned` | Retain the policy receipt. Interpret the product payload using the product contract and preserve its trust label. Verify downstream completion separately. |
+| `tool_error` | Retain the receipt and label. Check status and business state before deciding how to recover. |
+| `pending_approval` | Use the exact `approval.id` to check the existing request. Execution requires separate authority and an explicit decision. |
+| `unconfirmed` or an exception during submission | Stop. Use `inspectOperation` with the original name and key and check product state independently. Never retry automatically. |
+
+An expired or declined preview alone submits nothing. These methods never follow response links, retry an RPC, accept credential output or choose a different tool. See the [decision record](../../docs/adr/0182-mcp-client-changes.md) for the evidence boundary.
+
 ### Independent product reads
 
 Use `readMany` for one to eight independent product reads on the same workspace connection. Confirm the user wants the data. Restrict the credential to the actual reads required. The host needs `admetos_read` on an enterprise gateway. Use names and arguments already checked through search or description.

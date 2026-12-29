@@ -12,6 +12,9 @@ export { createGatewayProofs, generateGatewayProofKey, type GatewayProofs } from
 import { verifyWorkflow, type GatewayWorkflow, type GatewayWorkflowCheck } from "./mcp-workflows.js";
 export type { GatewayWorkflow, GatewayWorkflowCheck } from "./mcp-workflows.js";
 import { inspectReadList, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
+import { checkChangeTime, createChangeScope, type GatewayChangeInput, type GatewayChangeSubmission } from "./mcp-change.js";
+export type { GatewayChangeInput, GatewayChangeSubmission, GatewayChangeReview, GatewayChangeResult } from "./mcp-change.js";
+export type { McpChangeDraft, McpChangeCheck } from "@admetos/contracts";
 import { createReadPlanScope, type GatewayReadRun } from "./mcp-read-plan.js";
 export type { GatewayReadReview, GatewayReadPlan, GatewayReadRun, GatewayReadRunReport } from "./mcp-read-plan.js";
 export { selectPreparedReads, type GatewayReadList, type GatewayReadListReport } from "./mcp-read-list.js";
@@ -119,11 +122,13 @@ export function createGatewayClient(options: GatewayClientOptions) {
       "mcp-protocol-version": MCP_STATELESS_VERSION, "mcp-method": method,
     });
     const wire = statelessParams(params, client);
+    const reviewed = method === "tools/call" && (params.name === "admetos_change" ||
+      (params.name === "admetos_describe" && record(params.arguments) && Object.hasOwn(params.arguments, "previewChange")));
     if (method === "tools/call") {
       if (typeof params.name !== "string" || !CLIENT_TOOL_NAME.test(params.name)) throw new TypeError("Invalid gateway tool name");
       headers.set("mcp-name", params.name);
       // Only the host can opt in. Never take an opt-in from model arguments.
-      Object.assign(wire._meta, { [ACCEPT_CREDENTIAL_META]: !readOnly && credentials });
+      Object.assign(wire._meta, { [ACCEPT_CREDENTIAL_META]: !readOnly && !reviewed && credentials });
     } else if (method === "prompts/get") {
       if (typeof params.name !== "string" || !/^admetos-[a-z-]{1,80}$/.test(params.name)) throw new TypeError("Invalid Admetos prompt name");
       headers.set("mcp-name", params.name);
@@ -140,6 +145,8 @@ export function createGatewayClient(options: GatewayClientOptions) {
       headers.set("dpop", await proofs.resourceProof(token));
       signal.throwIfAborted();
     }
+    if (method === "tools/call" && params.name === "admetos_change" && record(params.arguments) &&
+        typeof params.arguments.ifChangeMatches === "string") checkChangeTime(params.arguments.ifChangeMatches);
     const response = await send(url, { method: "POST", headers, body, signal, redirect: "manual" });
     const { status } = response;
     if (!response.ok) {
@@ -159,10 +166,16 @@ export function createGatewayClient(options: GatewayClientOptions) {
     }
     if (!record(reply.result) || reply.result.resultType !== "complete") throw invalid();
     const receipt = ReceiptId.safeParse(response.headers.get(RECEIPT_ID_HEADER));
+    if (reviewed && !receipt.success && response.headers.has(RECEIPT_ID_HEADER)) throw invalid();
     return { status, result: reply.result, ...(receipt.success ? { receipt: receipt.data } : {}) };
   }
 
   const request = (input: Rpc) => exchange(input);
+  const changes = createChangeScope(url, ({ signal, token }, params) => exchange({
+    method: "tools/call", id: 1, token: token!, signal, params,
+  }));
+  const reviewChange = (input: GatewayChangeInput) => changes.review(input);
+  const submitChange = (input: GatewayChangeSubmission) => changes.submit(input);
 
   /** Check exact names without opening records. Treat every returned
    * schema as untrusted metadata. A listing never grants execution. */
@@ -398,5 +411,5 @@ export function createGatewayClient(options: GatewayClientOptions) {
   }
 
   return { request, pages, search, checkReads, prepareReads, prepareReadList, checkWorkflow, prepareWorkflow,
-    readMany, readPrepared, readGroup, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
+    readMany, readPrepared, readGroup, reviewChange, submitChange, discardChange: changes.discard, reviewReadPlan: plans.reviewReadPlan, runReadPlan, inspectOperation, readGuide };
 }

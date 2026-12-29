@@ -4,7 +4,8 @@ import {
   type McpReadSchedule, type McpSearchDetails, type TaintLabel,
 } from "@admetos/contracts";
 import { snapshotReadGroup, type GatewayReadGroup } from "./mcp-read-group.js";
-import { freezeReadResult, selectPreparedReads, type GatewayReadListReport } from "./mcp-read-list.js";
+import { selectPreparedReads, type GatewayReadListReport } from "./mcp-read-list.js";
+import { dense, fields, json, own, freezeReview } from "./mcp-review-input.js";
 import type { GatewayRead } from "./mcp-reads.js";
 
 export interface GatewayReadReview {
@@ -66,63 +67,6 @@ function invalid() {
   return new TypeError("Use this connection's complete review, plain JSON reads and feasible limits");
 }
 
-function own(input: object, key: PropertyKey): unknown {
-  const d = Object.getOwnPropertyDescriptor(input, key);
-  if (!d?.enumerable || !("value" in d)) throw invalid();
-  return d.value;
-}
-
-function fields<T extends object>(input: T, keys: (keyof T)[]): T {
-  if (!input || typeof input !== "object" || Array.isArray(input) ||
-      (Object.getPrototypeOf(input) !== Object.prototype && Object.getPrototypeOf(input) !== null)) throw invalid();
-  const copy = Object.create(null);
-  for (const k of Reflect.ownKeys(input)) {
-    if (!keys.includes(k as keyof T)) throw invalid();
-    copy[k] = own(input, k);
-  }
-  return copy;
-}
-
-function dense(input: unknown[]): number {
-  const n = Object.getOwnPropertyDescriptor(input, "length")?.value;
-  if (Object.getPrototypeOf(input) !== Array.prototype || !Number.isSafeInteger(n) ||
-      Reflect.ownKeys(input).length !== n + 1) throw invalid();
-  return n;
-}
-
-// Snapshot data properties only. Charge a lower bound on JSON bytes
-// before descending, including repeated subtrees. The shared wire schema
-// applies the final encoded limit. No getters, toJSON, lossy numbers or holes.
-function json<T>(value: T): T {
-  let left = MCP_READ_GROUP_ARGUMENT_BYTES;
-  function charge(cost: number) {
-    if ((left -= cost) < 0) throw invalid();
-  }
-  function copy(v: unknown, depth: number): unknown {
-    charge(1);
-    if (v === null || typeof v === "boolean") return v;
-    if (typeof v === "number" && Number.isFinite(v) && !Object.is(v, -0)) return v;
-    if (typeof v === "string") { charge(v.length); return v; }
-    if (typeof v !== "object" || depth >= 48) throw invalid();
-    if (Array.isArray(v)) {
-      const length = dense(v);
-      if (length > left) throw invalid();
-      return Array.from({ length }, (_, i) => copy(own(v, i), depth + 1));
-    }
-    if (Object.getPrototypeOf(v) !== Object.prototype && Object.getPrototypeOf(v) !== null) throw invalid();
-    const out = Object.create(null);
-    const keys = Reflect.ownKeys(v);
-    if (keys.length > left) throw invalid();
-    for (const key of keys) {
-      if (typeof key !== "string") throw invalid();
-      charge(key.length + 3);
-      out[key] = copy(own(v, key), depth + 1);
-    }
-    return out;
-  }
-  return copy(value, 0) as T;
-}
-
 function arrange(input: GatewayReadReview) {
   const { report, reads, requests, limits = {}, priority = "requests", untrustedInput } = input;
   if (!Array.isArray(reads) || reads.length < 2 || reads.length > MCP_READ_LIST_LIMIT ||
@@ -131,9 +75,9 @@ function arrange(input: GatewayReadReview) {
   const items = Array.from({ length: count }, (_, i) => {
     const { name, arguments: args = {} } = fields(own(reads, i) as GatewayRead, ["name", "arguments"]);
     if (typeof name !== "string") throw invalid();
-    return { name, arguments: json(args) };
+    return { name, arguments: json(args, MCP_READ_GROUP_ARGUMENT_BYTES) };
   });
-  const label = untrustedInput === undefined ? {} : { untrustedInput: json(untrustedInput) };
+  const label = untrustedInput === undefined ? {} : { untrustedInput: json(untrustedInput, MCP_READ_GROUP_ARGUMENT_BYTES) };
   const plans = planMcpReadRuns(items.map(r => r.name), limits)
     .filter(p => requests === undefined || p.requests === requests);
   if (priority === "waves") plans.sort((a, b) => a.waveCount - b.waveCount);
@@ -159,7 +103,7 @@ function arrange(input: GatewayReadReview) {
     }
     return snapshot;
   });
-  return { preview: freezeReadResult(preview), dispatch };
+  return { preview: freezeReview(preview), dispatch };
 }
 
 async function execute(plan: GatewayReadPlan, dispatch: Dispatch[], signal: AbortSignal,
@@ -206,7 +150,7 @@ async function execute(plan: GatewayReadPlan, dispatch: Dispatch[], signal: Abor
   });
   const successes = reads.filter(r => r.state === "success").length;
   const complete = successes === reads.length;
-  return freezeReadResult<GatewayReadRunReport>({
+  return freezeReview<GatewayReadRunReport>({
     status: complete ? "complete" : signal.aborted ? "cancelled" : "stopped", complete,
     wavesStarted, requestsStarted, readsStarted, successes, groups, reads,
   });

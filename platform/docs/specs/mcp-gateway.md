@@ -448,6 +448,8 @@ The comparison value is `c1.` followed by the 13-digit deadline in Unix millisec
 
 The reply follows the existing action format. For an accepted envelope, `result._meta["com.admetos/change-response"]` carries the canonical digest of `["admetos.change-response/v1", request]` using the full validated `admetos_change` arguments. Match this value to the submitted request on the authenticated transport. A matching value also accompanies refusals after envelope validation. Never infer success or authorization from it. Keep receipts and trust labels. After refusal, interruption, conflicting observations, a missing or expired review, or any uncertainty, stop and inspect the original operation and business state. Never remove the guard or choose a new key to clear a refusal. A fresh review is possible for an intent known never to have been submitted. A review cannot guarantee unchanged record contents, an unchanged provider implementation, user approval, eventual completion or undo.
 
+**Trusted host.** Prefer the [private SDK workflow](../../packages/sdk/README.md#review-one-private-change) for a host that can keep a local object during human review. It sends a fresh commitment, holds back the exact fields, and consumes the review once. A managed OAuth session can refresh between stages. The user can dismiss a proposal without sending it. Follow [the outcome rules](../adr/0182-mcp-client-changes.md) before interpreting any product result.
+
 ### Check an uncertain write
 
 A read-only check needs the original key. Use the same workspace, tool and principal. The default checks only the gateway registry. Request the additional observation explicitly in the arguments of `admetos_describe`.

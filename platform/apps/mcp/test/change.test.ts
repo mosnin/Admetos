@@ -5,6 +5,7 @@ import {
   RECEIPT_ID_HEADER, UNTRUSTED_INPUT_META, canonicalJson, mcpCallDigest, mcpChangeCommitment, mcpChangeIntent,
   mcpDefinitionDigest, mcpDigest, nativeMcpName, type McpExchangePermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
+import { createGatewayClient } from "@admetos/sdk/mcp-client";
 import { CORE_TOOLS, createGateway, type Caller, type CatalogApp } from "../src/gateway.js";
 import { DEFAULT_GATEWAY_LIMITS } from "../src/limits.js";
 import { memoryGatewayLimiter } from "../src/rate-counter.js";
@@ -107,7 +108,7 @@ async function fixture(options: {
     return McpChangeCheck.parse(reply.structuredContent);
   };
   const prepare = async () => ({ ...base, ...payload, ifChangeMatches: (await preview()).ifChangeMatches });
-  return { rpc, prepare, preview, operations, waitpoints, approvals, tool, declared, app, live, calls, logs, requests, policy, permits };
+  return { gateway, rpc, prepare, preview, operations, waitpoints, approvals, tool, declared, app, live, calls, logs, requests, policy, permits };
 }
 
 it("inspects one complete action without policy, logging its inputs or reserving the command, then binds the private delivery", async () => {
@@ -411,3 +412,22 @@ if (process.env.MCP_CHANGE_AUDIT === "1") it("exercises every assignment of sixt
   expect(w.calls).toHaveLength(1);
   console.log("MCP_CHANGE_ADMISSION " + JSON.stringify({ cases: cursor, tally, digest: await mcpDigest(decisions) }));
 }, 180_000);
+
+it("gives a typed host the exact held handle and receipt, including injected product keys", async () => {
+  for (const surface of ["", "/all"]) {
+    const w = await fixture({ native: true, approval: true });
+    w.live.now = Date.now();
+    const client = createGatewayClient({
+      url: origin + "/team" + surface, client: { name: "review", version: "1" }, acceptCredentials: true,
+      fetch: async (url, init) => w.gateway.fetch(new Request(url, init)),
+    });
+    const source = { signal: AbortSignal.timeout(8000), token: "test-subject" };
+    const review = await client.reviewChange({ ...source, change: { ...base, ...payload } });
+    expect(review.check.suppliesProductKey).toBe(true);
+    const result = await client.submitChange({ ...source, review });
+    expect(result).toMatchObject({ status: "pending_approval", approval: { id: w.approvals.opened[0]?.handle },
+      receipt: "pdr_memory_1" });
+    expect(result).not.toHaveProperty("approval.url");
+    expect(w.calls).toHaveLength(0);
+  }
+});

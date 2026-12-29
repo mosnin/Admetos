@@ -1,3 +1,4 @@
+import { freezeReview } from "./mcp-review-input.js";
 import {
   MCP_PREPARED_READ_VERSION, parseMcpReadList, planMcpReadChecks,
   type McpPreparedReads, type McpReadPlan, type McpReadPrincipal,
@@ -33,20 +34,6 @@ export type GatewayReadListReport = {
 
 type Listed = Extract<McpPreparedReads["reads"][number], { state: "listed" }>;
 const indexes = new WeakMap<GatewayReadListReport, Map<string, Listed>>();
-
-// Only bounded JSON from the SDK's checked responses and local plan.
-// Keep the observed schema and comparison value together for review.
-export function freezeReadResult<T>(report: T): T {
-  const stack: unknown[] = [report];
-  while (stack.length) {
-    const value = stack.pop();
-    if (value !== null && typeof value === "object") {
-      Object.freeze(value);
-      for (const child of Object.values(value)) stack.push(child);
-    }
-  }
-  return report;
-}
 
 /** Locally select 1–6 independent reads from one complete prepareReadList
  * result. Preserve caller order across check boundaries. The returned
@@ -108,7 +95,7 @@ export async function inspectReadList({ list, principal, signal }: Omit<GatewayR
     if (!matches || !checked.complete) return { complete: false, plan, reads, checkedGroups: prepared.length + 1 };
     prepared.push(checked);
   }
-  const report = freezeReadResult({ complete: true as const, plan, reads, checkedGroups: prepared.length, prepared });
+  const report = freezeReview({ complete: true as const, plan, reads, checkedGroups: prepared.length, prepared });
   indexes.set(report, index);
   return report;
 }

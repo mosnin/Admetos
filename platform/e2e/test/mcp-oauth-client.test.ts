@@ -23,6 +23,7 @@ import { gatewayRequest } from "@admetos/accounts/src/mcp-gateway-binding.js";
 import { httpAccounts } from "@admetos/mcp/src/accounts.js";
 import { createGateway, gatewayTokenVerifier } from "@admetos/mcp/src/gateway.js";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
+import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import { http as drive, world as driveDb } from "../../apps/drive/test/harness.js";
@@ -57,7 +58,7 @@ async function world(installDrive = false) {
   const store = new Set<string>();
   const gateway = createGateway({
     origin: MCP_ORIGIN, issuer: ISSUER, enterprise: true, verify: gatewayTokenVerifier({ issuer: ISSUER, jwks }),
-    ...(routes ? { routes, policy: memoryPolicy() } : {}),
+    ...(routes ? { routes, policy: memoryPolicy(), operations: memoryOperations() } : {}),
     proofs: { reserve({ key }) { if (store.has(key)) return false; store.add(key); return true; } },
     accounts: httpAccounts({
       issuer: ISSUER, clientId: service.clientId, clientSecret: service.clientSecret!,
@@ -131,6 +132,53 @@ describe("a proof-bound Admetos OAuth client", () => {
     await session.disconnect(signal());
     w.env.sqlite.close();
   });
+
+  it("keeps a reviewed change private through OAuth refresh and refuses a second session before delivery", async () => {
+    const w = await world(true);
+    const scopes = ["drive:read", "drive:write", "offline_access"] as const;
+    const change = { name: "drive_create_folder", idempotencyKey: "confirmed-project", arguments: { name: "Next project" } };
+    let inspect: ((body: Record<string, unknown>) => Promise<void>) | undefined;
+    const frames: string[] = [];
+    const session = await w.login({ scopes, fetch: async (input, init) => {
+      const req = new Request(input, init);
+      if (req.headers.get("mcp-method") === "tools/call") {
+        const body = await req.clone().text();
+        frames.push(body);
+        if (req.headers.get("mcp-name") === "admetos_change") await inspect?.(JSON.parse(body).params);
+      }
+      return w.network(input, init);
+    } });
+    const other = await w.login({ clientId: session.clientId, scopes });
+    const pending = session.reviewChange({ change, signal: signal() });
+    change.arguments.name = "Different";
+    const review = await pending;
+    expect(review.change.arguments).toEqual({ name: "Next project" });
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).not.toMatch(/Next project|Different|privateNonce/);
+    const after = await session.reviewChange({ change, signal: signal() });
+    const before = w.paths.length;
+    await expect(other.submitChange({ review, signal: signal() })).rejects.toThrow(TypeError);
+    await expect(session.submitChange({ review: structuredClone(review), signal: signal() })).rejects.toThrow(TypeError);
+    await expect(session.submitChange({ review, signal: signal(), ...{ token: "injected" } })).rejects.toThrow(TypeError);
+    expect(w.paths).toHaveLength(before);
+    await session.refresh(signal());
+    let cross: unknown;
+    inspect = async params => { cross = await other.request({ method: "tools/call", id: 22, signal: signal(), params }); };
+    const result = session.submitChange({ review, signal: signal() });
+    await expect(session.submitChange({ review, signal: signal() })).rejects.toThrow(TypeError);
+    expect(await result).toMatchObject({ status: "returned", receipt: expect.stringMatching(/^pdr_/),
+      result: { structuredContent: { name: "Next project" } } });
+    expect(cross).toMatchObject({ result: { isError: true } });
+    expect(w.calls).toEqual(["tools/list", "tools/list", "tools/list", "tools/list", "tools/call"]);
+    expect(frames).toHaveLength(3);
+    expect(frames[2]).toContain("Next project");
+    await session.disconnect(signal());
+    const closed = w.paths.length;
+    await expect(session.submitChange({ review: after, signal: signal() })).rejects.toThrow();
+    expect(w.paths).toHaveLength(closed);
+    await other.disconnect(signal());
+    w.env.sqlite.close();
+  }, 30000);
 
   it("binds each private read plan to one OAuth session across rotation and enforces local cancellation", async () => {
     const w = await world(true);
@@ -344,7 +392,7 @@ describe("a proof-bound Admetos OAuth client", () => {
       await modern.connect(new Http(new URL(session.url), transport));
       expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
       const skills = new SkillsClient(modern);
-      expect((await skills.list()).skills).toHaveLength(6);
+      expect((await skills.list()).skills).toHaveLength(7);
       expect((await modern.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       expect(w.store.size).toBeGreaterThanOrEqual(6);
     } finally {
@@ -648,7 +696,7 @@ describe("distributed OAuth stdio host", () => {
       try {
         await modern.connect(new Process(cmd));
         expect(modern.getNegotiatedProtocolVersion()).toBe("2026-07-28");
-        expect((await new SkillsClient(modern).list()).skills).toHaveLength(6);
+        expect((await new SkillsClient(modern).list()).skills).toHaveLength(7);
         expect((await modern.listTools()).tools).toHaveLength(MCP_CORE_TOOL_NAMES.length);
       } finally { await modern.close(); }
       allow = false;

@@ -5,6 +5,7 @@ import {
   MCP_DPOP_ALGORITHMS, Slug, mcpGatewayAudience, mcpGrantKind, mcpMount, type Scope,
 } from "@admetos/contracts";
 import { issuerKeys } from "./jwks.js";
+import { createChangeScope } from "./mcp-change.js";
 import { createGatewayClient } from "./mcp-client.js";
 import { snapshotReadGroup } from "./mcp-read-group.js";
 import { snapshotReadNames, snapshotReads } from "./mcp-reads.js";
@@ -350,6 +351,11 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     return { ...copy, token: access };
   }
 
+  const changes = createChangeScope(o.url, async ({ signal }, params) => {
+    const request = await bind({ signal, method: "tools/call" as const, id: 1, params });
+    return api.request(request);
+  }, lifetime.signal);
+
   /** A transport for trusted MCP hosts. Accept only bounded JSON-RPC
    * POSTs at the configured resource. Never forward a caller's credentials,
    * cookies or arbitrary headers. */
@@ -432,6 +438,9 @@ function session(o: Settings, clientId: string, manager: ReturnType<typeof issue
     async readMany(input: Input<"readMany">) { return api.readMany(await bind(snapshotReads(input, false))); },
     async readPrepared(input: Input<"readPrepared">) { return api.readPrepared(await bind(snapshotReads(input, true))); },
     async readGroup(input: Input<"readGroup">) { return api.readGroup(await bind(snapshotReadGroup(input))); },
+    discardChange: changes.discard,
+    reviewChange(input: Input<"reviewChange">) { return changes.review(input); },
+    submitChange(input: Input<"submitChange">) { return changes.submit(input); },
     reviewReadPlan: plans.reviewReadPlan,
     runReadPlan(input: Input<"runReadPlan">) {
       return plans.run(input, async args => api.readGroup(await bind(args)), lifetime.signal);
