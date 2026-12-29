@@ -1,3 +1,6 @@
+import { hasCredentialPrefix } from "../../../packages/contracts/src/credential-prefixes.ts";
+import { ticketStatus } from "../src/view-tickets.ts";
+
 // The sandbox projects a single search page. It has no MCP tools, local
 // storage or network access. Product strings only enter text nodes.
 (() => {
@@ -57,7 +60,7 @@
   function row(entry, apps, check) {
     if (!record(entry)) return;
     const id = apps ? entry.id : entry.app;
-    if (!slug(id)) return;
+    if (!slug(id) || hasCredentialPrefix(id)) return;
     const li = node("li");
     const label = node("div", null, apps ? "app" : "name");
     if (apps) {
@@ -68,6 +71,7 @@
     }
     const { name, effect } = entry;
     if (typeof name !== "string" || name.length > 256 || !name.startsWith(id + "_") ||
+        hasCredentialPrefix(name) || hasCredentialPrefix(name.slice(id.length + 1)) ||
         !/^[A-Za-z0-9_.-]+$/.test(name) || !effects.has(effect)) return;
     const short = name.slice(id.length + 1).replace(/[._-]+/g, " ").trim();
     const title = clean(entry.title, 100) || short.charAt(0).toUpperCase() + short.slice(1) || name;
@@ -110,18 +114,40 @@
       search: [name, title, description, req.inputs, clean(entry.nativeName)].join(" ").toLowerCase() };
   }
 
+  // Render fixed copy only, separate from the schema badges on each row.
+  function showTicket(code) {
+    const [title, text, normal] = {
+      covered: [rows.length === 1 ? "Ticket available at check time" : "Tickets covered all " + rows.length + " reads", "Availability can change. No tickets were reserved.", true],
+      together: ["Tickets covered the group", "Keep these reads together. No tickets were reserved.", true],
+      unmetered: ["No ticket limit", "This connection still checks access on every read.", true],
+      missing: ["Check incomplete", "Some read schemas could not be confirmed. Stop before reading."],
+      short: ["Not enough tickets", "The shared limit could not cover every read. Stop here."],
+      spent: ["A ticket was already used", "Check the earlier request before trying again."],
+      partialGroup: ["Group incomplete", "Check every required read together."],
+      noRoute: ["Group unavailable", "This connection cannot run the required group. Keep it together."],
+      needsLimit: ["Ticket limit required", "Check the connection before planning these reads."],
+      cannotCover: ["Plan unavailable", "The ticket check did not cover every read. Stop here."],
+    }[code];
+    notice.className = normal ? "ticket" : "ticket stopped";
+    notice.replaceChildren(node("strong", title), node("span", text));
+    notice.hidden = false;
+  }
+
   // Project a bounded set of schema checks. Do not display input values,
   // product prose or arbitrary status messages in an availability report.
   function readRows(data) {
-    const conditional = data.readCheck === 2;
-    if ((!conditional && data.readCheck !== 1) || !Array.isArray(data.reads) || !data.reads.length || data.reads.length > 6 ||
-        data.tools !== undefined || data.apps !== undefined || data.nextCursor !== undefined) return;
-    const found = [], seen = new Set(), guards = new Set();
+    const ticket = data.readCheck === 3 || data.readCheck === 4;
+    const conditional = ticket || data.readCheck === 2;
+    if ((!conditional && data.readCheck !== 1) || !Array.isArray(data.reads) ||
+        data.reads.length < 1 || data.reads.length > (data.readCheck === 4 ? 12 : 6) ||
+        (!ticket && Object.keys(data).length !== 3)) return;
+    const found = [], seen = new Set(), guards = new Set(), listed = [];
     let complete = true;
     for (const value of data.reads) {
       if (!record(value) || typeof value.name !== "string" || value.name.length > 192 || seen.has(value.name) ||
           value.requiresChangeReview !== undefined || value.requiresApproval !== undefined || value.restrictedInputs !== undefined) return;
       const { state, name, details } = value;
+      if (Object.keys(value).length !== (state === "listed" ? (conditional ? 5 : 4) : state === "unavailable" ? 2 : 3)) return;
       if (conditional && state === "listed") {
         const key = value.ifReadMatches;
         if (typeof key !== "string" || key.length !== 71 || !/^sha256:[0-9a-f]{64}$/.test(key) || guards.has(key)) return;
@@ -137,13 +163,14 @@
             details.requiresIdempotencyKey !== undefined || !Array.isArray(details.areas) || details.areas.includes("secrets") ||
             !record(details.inputSchema) || details.inputSchema.type !== "object" || !fields(details.requiredScopes) ||
             !fields(details.principals)) return;
+        listed.push(name);
         label = "Listed";
-        entry.description = conditional
+        entry.description = ticket ? "Schema found. Recheck access and inputs before reading." : conditional
           ? "A fresh comparison is available for this read. Check permission before use."
           : "Read schema returned. Check permissions again before use.";
-        entry.details = { requiredScopes: details.requiredScopes };
+        if (!ticket) entry.details = { requiredScopes: details.requiredScopes };
         const { properties, required } = details.inputSchema;
-        if (record(properties)) {
+        if (!ticket && record(properties)) {
           if (required !== undefined && (!Array.isArray(required) || required.length > 2048)) return;
           const needs = new Set(required);
           entry.arguments = Object.keys(properties).slice(0, 30).map(k => needs.has(k) ? k : k + "?");
@@ -160,7 +187,9 @@
       found.push(item);
       if (state !== "listed") complete = false;
     }
-    if (data.complete === complete) return found;
+    if (data.complete !== complete) return;
+    const code = ticket ? ticketStatus(data, listed, found.length) : undefined;
+    if (!ticket || code) return { found, code };
   }
 
   let rows = [], apps = false, offset = 0;
@@ -210,6 +239,7 @@
     count.textContent = "";
     heading.textContent = "Admetos directory";
     status(note, "");
+    notice.className = "";
     status(notice, "");
     status(message, reason);
   }
@@ -219,8 +249,9 @@
     const data = result.structuredContent;
     const checking = data.readCheck !== undefined || data.reads !== undefined;
     apps = Array.isArray(data.apps);
-    const found = checking ? readRows(data) : [];
-    if (!found) return;
+    const page = checking ? readRows(data) : { found: [] };
+    if (!page) return;
+    const { found, code } = page;
     if (!checking) {
       if (apps === Array.isArray(data.tools)) return;
       const entries = apps ? data.apps : data.tools;
@@ -232,14 +263,19 @@
       }
     }
     rows = found;
-    heading.textContent = checking ? "Read checks" : apps ? "Available apps" : "Matching tools";
+    heading.textContent = code ? "Ticket check" : checking ? "Read checks" : apps ? "Available apps" : "Matching tools";
     list.className = apps ? "apps" : "tools";
     list.replaceChildren(...rows.map(r => r.li));
     effect.hidden = apps || checking;
     controls.hidden = rows.length < 2;
     if (checking) {
-      if (!data.complete) status(notice, "Some read schemas could not be confirmed.");
-      status(note, "No records opened. Open a row for details. Inputs marked “?” are optional.");
+      if (code) {
+        showTicket(code);
+        status(note, "No records opened or tickets spent. Each read needs a fresh permission check.");
+      } else {
+        if (!data.complete) status(notice, "Some read schemas could not be confirmed.");
+        status(note, "No records opened. Open a row for details. Inputs marked “?” are optional.");
+      }
       apply();
       return;
     }
@@ -335,7 +371,7 @@
   const timeout = window.setTimeout(() => close("Use the text results in the conversation."), 15_000);
   window.addEventListener("message", receive);
   send({ id: 1, method: "ui/initialize", params: {
-    appInfo: { name: "Admetos directory", version: "1.0.0" },
+    appInfo: { name: "Admetos directory", version: "1.1.0" },
     appCapabilities: { availableDisplayModes: ["inline"] }, protocolVersion: version,
   } });
 })();

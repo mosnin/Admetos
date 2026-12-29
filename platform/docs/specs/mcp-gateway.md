@@ -104,7 +104,11 @@ In a host that renders [MCP Apps](https://modelcontextprotocol.io/extensions/app
 
 Use **Needs preview**, **Needs approval** or **Limited inputs** to see matching connection requirements on this page. Expand a row to inspect the minimum people, its admin subset and explicit fields. The summary omits the optional `?` suffix on a restricted field. The schema still describes the product’s own requirements. A missing hint never establishes that policy permits a change. The view discards an inconsistent page and never offers execution. See [D989–D994](../adr/0194-mcp-review-view.md).
 
-For [exact read checks](#check-exact-product-reads), the same sandbox shows a row for each requested name in order, its schema status and, when listed, the required scopes and up to 30 argument names. No input values or product prose are needed. A partial check remains visible as incomplete.
+For [exact read checks](#check-exact-product-reads) with `readCheck` version 1 or 2, the same sandbox shows a row for each requested name in order, its schema status and, when listed, the required scopes and up to 30 argument names. No input values or product prose are needed. A partial check remains visible as incomplete.
+
+For [ticket checks](../adr/0228-mcp-ticket-view.md) with `readCheck` version 3 or 4, read the **Ticket check** summary for the whole selection. **Listed** describes the schema alone. Filtering or paging leaves the decision for the original set intact. This display omits schema properties, scopes, ticket counts, individual debits and comparison values. It shows only the requested names and schema status in each row. A check spends and reserves nothing. Recheck permission and review the exact inputs before any use.
+
+An incomplete check needs all schemas to be confirmed. A required group must stay together. Stop on an unavailable group or plan, a missing limit for a wide check, or a ticket shortage. If a ticket was used, reconcile the previous operation before considering a new request. A plan failure alone cannot identify the cause. The original structured result remains visible to the host.
 
 `MCP_SEARCH_VIEW` controls the gateway's display policy.
 

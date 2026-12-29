@@ -4,7 +4,7 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import {
   getToolUiResourceUri, McpUiResourceMetaSchema, McpUiToolMetaSchema, RESOURCE_MIME_TYPE,
 } from "@modelcontextprotocol/ext-apps/app-bridge";
-import { MCP_CORE_TOOL_NAMES, MCP_STATELESS_VERSION, AppManifest } from "@admetos/contracts";
+import { MCP_CORE_TOOL_NAMES, MCP_STATELESS_VERSION, AppManifest, McpPreparedReads, McpReadBudgetCheck, McpTicketPlanCheck } from "@admetos/contracts";
 import { statelessParams } from "@admetos/sdk/mcp-wire";
 import { createGateway, type CatalogApp } from "@admetos/mcp/src/gateway.js";
 import type { SearchView } from "@admetos/mcp/src/search-view.js";
@@ -320,6 +320,93 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
     expect(await frame.locator("body").innerText()).not.toContain("sha256:");
     expect(await frame.locator("body").innerHTML()).not.toMatch(/sha256:[0-9a-f]{64}/);
     await fits();
+
+    // Reuse the checked product response as the shape of every listed
+    // read. No value from the schema or budget belongs in a ticket row.
+    const first = McpPreparedReads.parse(prepared.structuredContent).reads[0]!;
+    if (first.state !== "listed") throw Error("Expected one complete schema");
+    const named = [
+      "drive_list_files", "drive_read_file", "notes_search", "candor_summary", "cards_list", "notes_list",
+      "research_projects", "messaging_channels", "cards_comments", "notes_preview", "billing_status", "collab_status",
+    ].map((name, i) => ({
+      ...first, name, ifReadMatches: "sha256:" + i.toString(16).padStart(64, "0"),
+      details: { ...first.details, inputSchema: { type: "object", properties: { confidential_input: { default: "private.example" } } } },
+    }));
+    const namedPair = named.slice(0, 2);
+    const pair = { readCheck: 3, complete: true, fits: false, reads: namedPair };
+    const whole = { readCheck: 4, mode: "shared", complete: true, fits: true, reads: named };
+    const plan = { ...whole, reads: named.slice(0, 7) };
+    const perTool = { mode: "per_tool", spent: [] };
+    const taken = namedPair.map(row => row.name);
+    const group = { ...perTool, requiredGroup: 2 };
+    const ticket = async (data: object, title?: string) => {
+      const valid = McpReadBudgetCheck.safeParse(data).success || McpTicketPlanCheck.safeParse(data).success;
+      expect(valid).toBe(!!title);
+      await send("input", {});
+      await frame.getByText("Waiting for search results.").waitFor();
+      await send("result", { content: [], structuredContent: data });
+      if (title) {
+        await frame.getByRole("heading", { name: "Ticket check" }).waitFor();
+        await frame.getByText(title, { exact: true }).waitFor();
+        expect(await frame.getByRole("combobox").count()).toBe(0);
+        expect(await tools.count()).toBeGreaterThan(0);
+      } else {
+        await frame.getByText("No directory results to show.", { exact: false }).waitFor();
+        expect(await list.locator("li").count()).toBe(0);
+        expect(await frame.locator("#notice").innerHTML()).toBe("");
+      }
+      expect(await frame.locator("main").innerHTML()).not.toMatch(/sha256:|private\.example|confidential_input|drive:read|per_tool|available":/);
+      await fits();
+    };
+    const capture = async (title: string) => {
+      const path = process.env.MCP_APP_SCREENSHOTS;
+      if (path) await frame.locator("main").screenshot({ path: path + "/" + title + ".png" });
+    };
+    await ticket(whole, "Tickets covered all 12 reads");
+    await capture("tickets-light");
+    await frame.getByRole("button", { name: "Next" }).click();
+    await frame.getByText("5–8 of 12").waitFor();
+    await search.fill("notes_");
+    expect(await tools.count()).toBe(3);
+    await tools.first().click();
+    await list.locator("details[open]").getByText("Schema found.", { exact: false }).waitFor();
+    await frame.getByText("Tickets covered all 12 reads").waitFor();
+    await fits();
+    await tab.setViewportSize({ width: 240, height: 840 });
+    await ticket({ ...plan, mode: "no_ticket_limit", fits: false }, "Ticket limit required");
+    await ticket({ ...plan, complete: false, fits: false, reads: [
+      ...plan.reads.slice(1), { name: "notes_private", state: "unavailable" },
+    ] }, "Check incomplete");
+    await tab.setViewportSize({ width: 390, height: 840 });
+    await send("theme", "dark");
+    await ticket({ ...plan, mode: "per_tool", fits: false }, "Plan unavailable");
+    await ticket({ ...plan, fits: false }, "Plan unavailable");
+    await capture("tickets-dark");
+    await ticket({ ...pair, budget: { mode: "shared", available: 1 } }, "Not enough tickets");
+    await ticket({ ...pair, budget: { ...group, spent: taken } }, "A ticket was already used");
+    await ticket({ ...pair, budget: { ...perTool, requiredGroup: "incomplete" } }, "Group incomplete");
+    await ticket({ ...pair, budget: group, groupUnavailable: true }, "Group unavailable");
+    await ticket({ ...pair, budget: group, fits: true }, "Tickets covered the group");
+    await ticket({ ...pair, budget: { mode: "no_ticket_limit" }, fits: true }, "No ticket limit");
+    await send("theme", "light");
+    await tab.setViewportSize({ width: 320, height: 840 });
+    for (const invalid of [
+      pair, { ...pair, budget: { ...group, spent: taken.slice().reverse() } },
+      { ...pair, budget: { ...group, spent: [taken[1], taken[1]] } },
+      { ...pair, budget: { ...group, spent: ["notes_private"] } },
+      { ...pair, budget: group, fits: true, groupUnavailable: true },
+      { ...pair, budget: { mode: "shared", available: 3 } },
+      { ...pair, budget: group, reads: [...namedPair, named[2]], fits: true },
+      { ...plan, reads: namedPair }, { ...plan, mode: "no_ticket_limit" }, { ...plan, budget: group },
+      { ...plan, reads: named.map(r => ({ ...r, ifReadMatches: named[0]!.ifReadMatches })) },
+      { ...plan, reads: [...named.slice(1), { name: "notes_private", state: "unavailable" }] },
+      { ...plan, reads: [...named.slice(1), { ...named[0], name: "notes_amk_private" }] },
+      { ...plan, reads: [...named.slice(1), { ...named[0], note: "private.example" }] },
+    ]) await ticket(invalid);
+    await send("result", checks);
+    await frame.getByText("Some read schemas could not be confirmed.").waitFor();
+    expect(await frame.locator("#notice").getAttribute("class")).toBe("");
+
     await send("result", { content: [], structuredContent: { ...(checks.structuredContent as Record<string, unknown>), readCheck: 2 } });
     await frame.getByText("No directory results to show.", { exact: false }).waitFor();
     await send("result", { content: [], structuredContent: {
@@ -395,7 +482,7 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("runs the exact search view in a
       if (r.method === "ui/notifications/size-changed") expect(Object.keys(r.params!).sort()).toEqual(["height", "width"]);
       if (!r.method) expect(r.result).toEqual({});
     }
-    expect(JSON.stringify(reports)).not.toMatch(/drive|notes|Hidden|Local input|not in results|list_files|candor|recipientDomain|private\.example/);
+    expect(JSON.stringify(reports)).not.toMatch(/drive|notes|Hidden|Local input|not in results|list_files|candor|recipientDomain|confidential_input|sha256:|tickets|private\.example/);
     expect(errors).toEqual([]);
     expect(outside).toEqual([]);
     expect(context.serviceWorkers()).toHaveLength(0);
