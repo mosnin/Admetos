@@ -741,6 +741,7 @@ export function Browser(props: Props) {
       aria-label="File browser"
       onPointerDown={startBox}
       data-layout={layout}
+      data-tools={trash ? "trash" : picking ? "pick" : "all"}
       style={columnStyle(columns)}
       onKeyDown={(e) => {
         if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;

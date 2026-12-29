@@ -661,6 +661,26 @@ describe("file requests (ADR 0053 decision 18)", () => {
     expect(page.headers.get("cache-control")).toBe("no-store");
   });
 
+  it("marks only a matching signed-in actor as You across files and folders", () => {
+    const viewer = { id: "usr_1", name: "Ada" };
+    const listing = {
+      folder: null,
+      folders: [folder({ createdBy: { type: "user", id: viewer.id } })],
+      files: [
+        file(),
+        file({ id: "fil_zzzzzzzzzzzzzzzz", createdBy: { type: "user", id: "usr_2" } }),
+        file({ id: "fil_yyyyyyyyyyyyyyyy", createdBy: { type: "agent", id: viewer.id } }),
+      ],
+    };
+    const authors = toDriveItems(listing, viewer, { people: new Map([["usr_2", viewer.name]]) }).map((i) => i.by);
+    expect(authors).toEqual([
+      { kind: "user", name: "Ada", self: true },
+      { kind: "user", name: "Ada", self: true },
+      { kind: "user", name: "Ada" },
+      { kind: "agent", name: null },
+    ]);
+  });
+
   it("names a file a request brought in, and a request among a folder's grants", () => {
     const item = toDriveItems({ folder: null, folders: [], files: [file({ createdBy: { type: "link", id: SHARE } })] }, { id: "usr_1", name: "Ada" });
     expect(item[0]!.by).toEqual({ kind: "link", name: null });

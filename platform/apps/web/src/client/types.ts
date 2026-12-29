@@ -254,7 +254,7 @@ export interface DriveItem {
   /** A short, plain-text sample for the grid, only for clean files. */
   sample?: string;
   /** Names come from the active workspace directory. A file request never identifies its sender. */
-  by: { kind: "user" | "agent" | "app" | "link"; name: string | null };
+  by: { kind: "user" | "agent" | "app" | "link"; name: string | null; self?: true };
   /** Set only in the trash view: when it went to the trash. */
   trashedAt?: string;
   /** Set when Files has a thumbnail of the current revision. */

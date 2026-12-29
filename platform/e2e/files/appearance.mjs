@@ -135,6 +135,29 @@ try {
   assert(await panel.locator(".files-row-format svg").evaluateAll((nodes) => nodes.every((el) => el.getBoundingClientRect().width >= 18)));
   assert.deepEqual(await values(), [records[1], records[3], records[0], records[2], records[4]]);
   await screen("list");
+  // At laptop widths metadata still has to be readable with the pointer
+  // over the file. A floating toolbar used to cover dates and file sizes.
+  for (const width of [1510, 1260, 1050, 964]) {
+    await page.setViewportSize({ width, height: 900 });
+    const item = entries.nth(2);
+    await item.hover();
+    const geometry = await item.evaluate((row) => {
+      const actions = row.querySelector(".files-entry-actions").getBoundingClientRect();
+      const fields = Array.from(row.querySelectorAll(":scope > [data-field]"), (e) => e.getBoundingClientRect()).filter((r) => r.width);
+      const tools = Array.from(row.querySelectorAll(".files-entry-actions button"), (e) => e.getBoundingClientRect()).filter((r) => r.width);
+      return {
+        visible: tools.length,
+        hover: matchMedia("(hover: hover)").matches,
+        noOverlap: fields.every((r) => tools.every((t) => t.left >= r.right - 1)) && tools.every((t) => t.left >= actions.left - 1),
+        context: row.querySelector(".files-person bdi")?.textContent,
+      };
+    });
+    assert(geometry.noOverlap, JSON.stringify({ width, geometry }));
+    if (geometry.hover) assert(geometry.visible >= 4, JSON.stringify({ width, geometry }));
+    assert.equal(geometry.context, "You");
+    if (width === 1050) await screen("list-laptop");
+  }
+  await page.setViewportSize({ width: 1510, height: 990 });
   await mode();
   await dialog.getByLabel("Compact", { exact: true }).check();
   await select("First").selectOption("size");

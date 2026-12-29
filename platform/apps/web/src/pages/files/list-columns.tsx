@@ -72,7 +72,7 @@ export function ItemColumns({
     if (c === "context") {
       return (
         <div key={c} data-field={c} data-order={i + 1} className="files-person">
-          {ctx.locations ? <Place d={d} inRow /> : ctx.products ? appName(d.app) : <Author d={d} />}
+          {ctx.locations ? <Place d={d} inRow /> : ctx.products ? appName(d.app) : <Author d={d} compact />}
         </div>
       );
     }

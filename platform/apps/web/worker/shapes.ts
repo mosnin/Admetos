@@ -122,8 +122,21 @@ export function driveKind(mediaType: string): DriveItem["kind"] {
 
 const appOfSpace = (space: DriveFile["space"]) => (space.kind === "app" ? space.appId : "drive");
 
+// The account ID is deliberately absent from the browser shape. Mark the
+// signed-in author here so a matching display name never implies identity.
+function driveAuthor(
+  actor: DriveFile["createdBy"] | undefined,
+  viewer: { id: string; name: string } | undefined,
+  people: PeopleNames,
+): DriveItem["by"] {
+  if (!actor) return { kind: "user", name: null };
+  if (actor.type !== "user") return { kind: actor.type, name: actor.type === "app" ? actor.id : null };
+  if (viewer && actor.id === viewer.id) return { kind: "user", name: viewer.name, self: true };
+  return { kind: "user", name: people?.get(actor.id) ?? null };
+}
+
 export function toDriveFolderItem(f: DriveFolder, trash = false, viewer?: { id: string; name: string }, people: PeopleNames = null): DriveItem {
-  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", ...(f.limited?{limited:f.limited}:{}),sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.updatedAt ?? f.createdAt, by: { kind: f.createdBy?.type ?? "user", name: f.createdBy?.type === "user" ? (f.createdBy.id === viewer?.id ? viewer.name : people?.get(f.createdBy.id) ?? null) : null }, ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId, viewer?.id) };
+  return { id: f.id, urn: f.urn as DriveItem["urn"], name: f.name, kind: "folder", ...(f.limited?{limited:f.limited}:{}),sizeBytes: null, app: appOfSpace(f.space), updatedAt: f.updatedAt ?? f.createdAt, by: driveAuthor(f.createdBy, viewer, people), ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}), ...where(f.space, f.parentId, viewer?.id) };
 }
 
 export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string }, trash = false, people: PeopleNames = null): DriveItem {
@@ -137,7 +150,7 @@ export function toDriveFileItem(f: DriveFile, viewer: { id: string; name: string
     sizeBytes: f.bytes,
     app: appOfSpace(f.space),
     updatedAt: f.updatedAt,
-    by: { kind: f.createdBy.type, name: f.createdBy.type === "user" ? (f.createdBy.id === viewer.id ? viewer.name : people?.get(f.createdBy.id) ?? null) : f.createdBy.type === "app" ? f.createdBy.id : null },
+    by: driveAuthor(f.createdBy, viewer, people),
     ...(trash && f.trashedAt ? { trashedAt: f.trashedAt } : {}),
     ...(f.thumbnail ? { thumbnail: true as const } : {}),
     ...where(f.space, f.folderId, viewer.id),

@@ -1133,7 +1133,8 @@ export function ShareSheet({
   );
 }
 
-export function Author({ d }: { d: DriveItem }) {
+export function Author({ d, compact = false }: { d: DriveItem; compact?: boolean }) {
+  const label = authorOf(d);
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       {d.by.kind === "user" ? (
@@ -1155,7 +1156,9 @@ export function Author({ d }: { d: DriveItem }) {
       ) : (
         <BrandLogo brand={d.app} size={20} />
       )}
-      <span className={`truncate ${d.by.name ? "" : "text-muted-foreground"}`}>{authorOf(d)}</span>
+      <bdi title={label} className={`truncate ${d.by.name ? "" : "text-muted-foreground"}`}>
+        {compact && d.by.self && d.by.kind === "user" ? "You" : label}
+      </bdi>
     </span>
   );
 }

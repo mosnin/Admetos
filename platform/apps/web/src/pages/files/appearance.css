@@ -198,9 +198,10 @@
 /* Header and items share one track list, including while editing. Keep
    the location action available below the name when its column collapses. */
 .files-browser[data-layout="list"] :is(.files-columns, .files-entry) {
-  grid-template-columns: 34px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) var(--files-field-3,) 74px;
+  grid-template-columns: 34px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) var(--files-field-3,) var(--files-actions, 74px);
 }
 .files-browser[data-layout="list"] [data-field] {
+  padding-inline-end: 7px;
   min-width: 0;
   max-width: 100%;
   white-space: nowrap;
@@ -261,7 +262,7 @@
 }
 @container files (max-width:850px) {
   .files-browser[data-layout="list"] :is(.files-columns, .files-entry) {
-    grid-template-columns: 32px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) 71px;
+    grid-template-columns: 32px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) var(--files-actions, 71px);
   }
   .files-browser[data-layout="list"] :is(.files-columns, .files-entry) > [data-order="3"] {
     display: none;
@@ -326,5 +327,30 @@
   .files-mode .files-sort {
     max-width: 95px;
     padding-inline: 3px;
+  }
+}
+
+/* Keep quick actions inside a dedicated track. Showing the buttons must
+   never obscure a date, size or location or move the text under the pointer. */
+@media (hover: hover) {
+  @container files (width > 650px) {
+    .files-browser[data-layout="list"] {
+      --files-action-size: clamp(28px, 3.3cqw, 32px);
+      --files-actions: calc(5 * var(--files-action-size) + 14px);
+    }
+    .files-browser[data-layout="list"][data-tools="pick"] {
+      --files-actions: calc(3 * var(--files-action-size) + 14px);
+    }
+    .files-browser[data-layout="list"][data-tools="trash"] {
+      --files-actions: 42px;
+    }
+    .files-browser[data-layout="list"] .files-entry-actions .files-glyph {
+      width: var(--files-action-size);
+    }
+    .files-browser[data-layout="list"] .files-quick {
+      position: static;
+      transform: none;
+      background: transparent;
+    }
   }
 }
