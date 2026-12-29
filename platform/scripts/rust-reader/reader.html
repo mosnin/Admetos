@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-@@SCRIPT_HASH@@'; style-src 'sha256-@@STYLE_HASH@@'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; object-src 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Admetos for Rust · Backend guide @@REV@@</title>
+<style>@@STYLE@@</style>
+</head>
+<body>
+<a class="skip" href="#handbook">Skip to chapter</a>
+<header class="top">
+ <button id="open-menu" aria-expanded="false" aria-controls="chapters" type="button">Menu</button>
+ <a href="#welcome" class="brand"><img src="data:image/png;base64,@@LOGO@@" width="32" height="32" alt=""><strong>Admetos</strong><span>Rust</span></a>
+ <button type="button" id="search" aria-haspopup="dialog"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 18 18"><circle cx="7" cy="7" r="5.5"/><path d="M11 11l5 5"/></svg> Search<span class="hint"> the handbook</span> <kbd>/</kbd></button>
+ <a class="catalog-link" href="#api">API</a><button id="print" type="button">Print<span class="hint"> guide</span></button>
+</header>
+<nav aria-label="Chapters" id="chapters">
+ <div class="edition"><span>Backend guide</span><b>@@REV@@</b></div>
+ @@SIDEBAR@@
+ <div class="rail-end"><strong>Team preview</strong><code>@@RELEASE@@</code><a href="#files/licenses/Inter-LICENSE.txt">Font license</a></div>
+</nav>
+<main id="handbook" tabindex="-1">
+<noscript>The full guide follows. Use a script-enabled local browser to search the API and view source files.</noscript>
+@@PAGES@@
+</main>
+<dialog id="finder" aria-labelledby="find-label">
+ <div class="find-control"><label id="find-label" for="query">Search the handbook</label><button id="end-search" type="button">Close</button></div>
+ <input id="query" type="search" spellcheck="false" autocomplete="off" placeholder="Try Verifier, grant or Cargo.lock" maxlength="160">
+ <p role="status" id="found"></p>
+ <ul id="hits"></ul>
+</dialog>
+<p class="sr" id="changes" role="status"></p>
+<script id="catalog" type="application/json">@@DATA@@</script>
+<script>@@SCRIPT@@</script>
+</body>
+</html>

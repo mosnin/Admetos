@@ -4,6 +4,8 @@
 
 From this directory with pnpm 10.28.0, recent Node 22 or 24 and Python 3.11+ with `venv`, run `pnpm install --frozen-lockfile`, `pnpm sdk:check` and `pnpm sdk:kit ../../admetos-kit`. Choose an unused output path outside the workspace. The 0.10.0-rc.1 preview builds local packages without a registry login. [Create a project](docs/sdk/v1/project.md) from the kit without installing either sample. Try the [Python agent](docs/sdk/v1/python.md) from its offline wheel or use the generated TypeScript app.
 
+For a Rust backend, try the [native SDK and Job Desk starter](rust/README.md), then [build your first read](docs/sdk/rust/first-read-1.26.md). [Decision 0081](docs/adr/0081-native-application-sdk.md) defines the internal preview and compatibility limits.
+
 ## Workspace
 
 The shared layer under independent products: one account, one event backbone, one realtime port, one manifest, one conformance suite. The marketing site lives at the repository root; this directory is its own pnpm workspace.
@@ -12,6 +14,7 @@ The shared layer under independent products: one account, one event backbone, on
 |---|---|
 | `packages/contracts` | Zod schemas and types every service and app shares: token claims, scopes, event envelope, realtime channels, app manifest |
 | `packages/sdk` | `@admetos/sdk`: OIDC relying-party helpers, event creation and publishing, webhook signing, realtime port with Ably and memory adapters, manifest checks, event safety helpers (`@admetos/sdk/safety`, ADR 0024) |
+| `rust/` | Native geometry and backend SDK, standalone read service and SQLite host example |
 | `packages/conformance` | Mock issuer and the offline suite an app passes before listing |
 | `packages/mcp-check` | The MCP server check every product runs, on MCPJam (`docs/testing/mcp.md`) |
 | `packages/residents` | The runtime for always-on agents (residents, ADR 0054): lifecycle, wakes, budgets, the effect ledger and the floor behind ports, with memory and Durable Object adapters; an optional cheap triage route beside the work route, and skills a resident proposes after finished work and a person accepts (ADR 0077) |
