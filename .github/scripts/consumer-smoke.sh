@@ -116,18 +116,30 @@ node --input-type=module - "$guide/evidence/fleet-node22.json" "$work/fleet.json
   "$guide/evidence/history-light22.json" "$work/history.json" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { SDK_VERSION } from "@admetos/sdk/app";
+// Keep the recorded release intact. Check both version labels against their
+// own artifacts, then compare all portable results across releases.
+const current = JSON.parse(readFileSync("./node_modules/@admetos/sdk/package.json", "utf8"));
+assert.equal(current.version, SDK_VERSION);
+function compare(load, saved, installed) {
+  const { sdk: before, ...reference } = load(saved);
+  const { sdk: after, ...actual } = load(installed);
+  assert.equal(before, "0.9.0");
+  assert.equal(after, current.version);
+  assert.deepEqual(reference, actual);
+}
 const fleet = file => JSON.parse(readFileSync(file, "utf8"), (key, value) =>
   ["node", "elapsedMs", "processMaxRssKiB"].includes(key) ? undefined : value);
-assert.deepEqual(fleet(process.argv[2]), fleet(process.argv[3]));
+compare(fleet, process.argv[2], process.argv[3]);
 const history = file => JSON.parse(readFileSync(file, "utf8"), (key, value) =>
   ["node", "ms"].includes(key) ? undefined : value);
-assert.deepEqual(history(process.argv[4]), history(process.argv[5]));
+compare(history, process.argv[4], process.argv[5]);
 JS
 # Compile the examples readers copy from the guide using only the packed declarations.
 node --input-type=module - "$guide" <<'JS'
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 4], ["geometry", 5], ["directory", 3], ["history", 2], ["demand", 3], ["gate-pair", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6], ["webhooks", 1]]) {
+for (const [name, count] of [["quickstart", 7], ["adoption", 1], ["web", 3], ["metrics", 3], ["mcp", 1], ["discovery", 3], ["shared", 6], ["portability", 3], ["approvals", 5], ["geometry", 5], ["directory", 3], ["history", 2], ["demand", 3], ["gate-pair", 2], ["fleet", 3], ["operations", 2], ["owners", 3], ["contraction", 3], ["ranges", 6], ["webhooks", 1]]) {
   const doc = readFileSync(process.argv[2] + "/" + name + ".md", "utf8");
   const examples = [...doc.matchAll(/^```ts\n([\s\S]*?)^```$/gm)];
   assert(examples.length >= count, "Missing examples in " + name);
