@@ -85,8 +85,13 @@ export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large
   const [failed, setFailed] = useState(false);
   useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
   const Icon = icons[kind as keyof typeof icons];
+  // A full page reduced to the size of a row can be entirely white.
+  // Reserve those covers for cards. Skip the thumbnail request as well.
+  if (!large && (kind === "document" || kind === "sheet" || kind === "slides"))
+    return <GridFormat kind={kind} label={label} reader={reader} compact />;
   const image =
-    !iconsOnly && !d.trashedAt && !failed && (d.thumbnail || (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
+    !iconsOnly && !d.trashedAt && !failed && ((d.thumbnail && (large || kind === "image" || kind === "video")) ||
+      (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
   if (image){
     const picture = (
       <img
@@ -170,10 +175,17 @@ export function Options({
 }
 
 type Choice = { value: string; label: string };
-export function Filter({ label, value, onChange, options }: { label: string; value: string; onChange: (v: string) => void; options: Choice[] }) {
+export function Filter({ label, value, onChange, options, heading }: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: Choice[];
+  heading?: boolean;
+}) {
+  const text = options.find((o) => o.value === value)?.label ?? label;
   return (
-    <label className="files-select" data-active={!!value}>
-      <span>{options.find((o) => o.value === value)?.label ?? label}</span>
+    <label className={heading ? "files-space-trigger" : "files-select"} data-active={!!value} title={heading ? "Change space · " + text : undefined}>
+      {heading ? <SymbolIcon name="down" size={18} /> : <span>{text}</span>}
       <select aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
         {options.map((o) => (
           <option value={o.value} key={o.value}>

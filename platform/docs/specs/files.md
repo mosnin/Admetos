@@ -39,6 +39,7 @@ Check the product name and address above the file list. Select an item to previe
 
 ### Find, select and organize
 
+- In a workspace, select the library title to switch locations. List rows use distinct icons for documents, worksheets and presentations. Grid shows page previews when available.
 - Press `/` to search names and indexed content. Choose **Search in folder** to include its descendants. Combine filter chips or enter `forecast type:sheet by:me after:2026-01-01 is:starred`. Put a literal operator such as `type:pdf` in double quotes. Search visible discussions, assignments, workspace labels and who shared an item. A hidden parent stays hidden.
 - Open **View options** next to **List** and **Grid**. Choose compact, comfortable or spacious spacing. In lists, keep just the name or add up to three columns in any order. Choosing a column already shown swaps the two positions. The leftmost columns have priority as the window narrows. Search results and Trash keep a link to the item's location even with that column hidden.
 - Turn off **Show folders first** to sort folders and files together. Search relevance and the default timeline order in Recent still take priority. Turn off **Show content previews** to replace thumbnails and excerpts in the browser with icons. You can still open previews. This preference changes what you see and does not disable indexing. Apply to save for this workspace or cancel to leave your view unchanged.

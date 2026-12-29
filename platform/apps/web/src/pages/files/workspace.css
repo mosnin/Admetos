@@ -383,3 +383,42 @@
 .files-draft-usage {display:flex;flex-wrap:wrap;align-items:center;gap:6px 18px;justify-content:space-between}
 .files-draft-usage > meter {width:100%;height:12px}
 .files-draft-usage > small {color:hsl(var(--muted-foreground));font-size:12px}
+
+/* The library title is also the space selector. Home and Trash have
+   their own headings and keep the selected space beside the title. */
+.files-title[data-space-heading=true] {
+  position: relative;
+  gap: 6px;
+  border-radius: 10px;
+  min-height: 36px;
+}
+.files-space-trigger {
+  display: inline-grid;
+  flex: none;
+  height: 28px;
+  width: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--file-shade);
+  color: var(--file-muted);
+}
+.files-space-trigger select {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.files-title[data-space-heading=true]:is(:hover,:focus-within) .files-space-trigger {
+  background: var(--files-sel);
+  color: var(--file-brand);
+}
+.files-title[data-space-heading=true]:focus-within {
+  outline: 2px solid hsl(var(--accent));
+  outline-offset: 3px;
+}
+@media(forced-colors:active) {
+  .files-space-trigger {border: 1px solid ButtonText}
+  .files-title[data-space-heading=true]:focus-within {outline-color:Highlight}
+}

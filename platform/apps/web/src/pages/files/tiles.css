@@ -61,3 +61,24 @@
   .files-mini-table > :is(i,span) {border-color:CanvasText}
   .files-grid-format svg {display:none}
 }
+
+/* Compact document indicators share the grid's file marks. */
+.files-row-format {
+  display: inline-grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+}
+.files-row-format svg {
+  width: 19px;
+  height: 23px;
+  color: #4071ce;
+}
+.files-row-format[data-kind=sheet] svg {color:#138453}
+.files-row-format[data-kind=slides] svg {color:#c56800}
+.files-row-format > span {display:none}
+@media(forced-colors:active) {
+  .files-row-format svg {display:none}
+  .files-row-format > span {display:block;font-size:10px;max-width:100%;overflow:hidden}
+}

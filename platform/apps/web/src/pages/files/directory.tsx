@@ -146,6 +146,7 @@ export function Directory(props: Props) {
   const sources = resource.data?.items.filter(d => d.versionId && d.app === "drive").slice(0,10) ?? [];
   const highlights = () => props.commands.ask({items: sources, highlights: true, group: true});
   const here = {space:home, folder:at.folder ?? null};
+  const switchAtRoot = !outside && !personal && !at.folder && view === "home";
   const title =
     folder?.name ??
     collection?.name ??
@@ -190,7 +191,7 @@ export function Directory(props: Props) {
               ))}
             </nav>
           )}
-          <div className="files-title" data-current-folder={folderItem?.id}>
+          <div className="files-title" data-current-folder={folderItem?.id} data-space-heading={switchAtRoot && !overview}>
             <h2 title={title} dir="auto">{title}</h2>
             {folderItem && (
               <Options
@@ -217,8 +218,9 @@ export function Directory(props: Props) {
                 <SymbolIcon name="down" size={16} />
               </Options>
             )}
-            {!outside && !personal && !at.folder && view === "home" && (
+            {switchAtRoot && (
               <Filter
+                heading={!overview}
                 label="Space"
                 value={home}
                 options={spaces.map((s) => (s.value === "workspace" ? { ...s, label: workspace + " workspace" } : s))}

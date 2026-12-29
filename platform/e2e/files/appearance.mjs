@@ -104,9 +104,35 @@ try {
   const { appearance, ...remaining } = before;
   await owner.post("/actions", { op: "profile", settings: { ...remaining, rail: true, density: "comfortable" } });
   if (engine === "chromium") await page.addInitScript({ path: createRequire(import.meta.url).resolve("axe-core/axe.min.js") });
+  // A single visible name doubles as the space switcher at a library root.
+  await page.goto(origin + "/files?space=workspace");
+  const library = page.locator(".files-title[data-space-heading=true]");
+  const changeSpace = library.getByRole("combobox", { name: "Space", exact: true });
+  await library.getByRole("heading", { name: "Studio workspace", exact: true }).waitFor();
+  assert.equal(await library.locator(".files-select").count(), 0);
+  const coversHeading = () =>
+    library.locator("h2").evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      return hit === node.parentElement.querySelector("select");
+    });
+  await changeSpace.focus();
+  assert(await coversHeading());
+  await screen("workspace", library);
+  await page.setViewportSize({ width: 320, height: 688 });
+  await changeSpace.selectOption("private");
+  await library.getByRole("heading", { name: "Only me", exact: true }).waitFor();
+  assert.equal(await changeSpace.inputValue(), "private");
+  assert(await coversHeading());
+  await screen("private-phone", library);
+  await changeSpace.selectOption("workspace");
+  await library.getByRole("heading", { name: "Studio workspace", exact: true }).waitFor();
+  await page.setViewportSize({ width: 1510, height: 990 });
   await page.goto(url);
   await entries.nth(4).waitFor();
   assert.deepEqual(await heads(), ["context", "date", "size"]);
+  assert.equal(await panel.locator(".files-row-format").count(), 3);
+  assert(await panel.locator(".files-row-format svg").evaluateAll((nodes) => nodes.every((el) => el.getBoundingClientRect().width >= 18)));
   assert.deepEqual(await values(), [records[1], records[3], records[0], records[2], records[4]]);
   await screen("list");
   await mode();

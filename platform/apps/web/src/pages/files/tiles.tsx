@@ -99,9 +99,9 @@ export const TextSample = memo(function TextSample({ text, kind, label, reader }
 });
 
 // This stays legible even when photos or document covers fill the tile.
-export function GridFormat({ kind, label }: Format) {
+export function GridFormat({ kind, label, compact }: Format & { compact?: boolean }) {
   return (
-    <span className="files-grid-format" aria-hidden="true" data-kind={kind}>
+    <span className={compact ? "files-row-format" : "files-grid-format"} aria-hidden="true" data-kind={kind}>
       <svg viewBox="0 0 16 19" width="14" height="17" fill="none">
         <path d="M2 0H10L16 6V17Q16 19 14 19H2Q0 19 0 17V2Q0 0 2 0Z" fill="currentColor" />
         <path d="M10 0V5Q10 6 11 6H16Z" fill="white" fillOpacity=".4" />
