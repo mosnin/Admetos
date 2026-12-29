@@ -2224,15 +2224,20 @@ On 29 December the independent finite model agreed on all 8,188 per-tool masks a
 
 The [list](../../packages/sdk/test/mcp-read-list.test.ts) and [planner](../../packages/sdk/test/mcp-read-plan.test.ts) tests cover malformed budgets, repeated guards, authority changes, copies, sibling completion and refusals. [Issuer trials](../../e2e/test/mcp-ticket-groups.test.ts) spend one competing ticket before dispatch with a shared key, per-tool key, delegated agent and OAuth consent. Each refusal preserves the other ticket. [OAuth tests](../../e2e/test/mcp-oauth-client.test.ts) distinguish separate registrations, two sessions on the same consent, rotation and local ownership of a preview.
 
-In `pnpm mcp:target:rehearse:records --store "$(pnpm store path)"`, [the local D1 trial](../../e2e/test/mcp-target-records.ts) uses a separate key for each plan. `MCP_TICKET_PLAN` counts requests from the plan's host. The competing credential holder uses the same key and a different client. Its own check and call are excluded from the host count and its debit is included in the database total.
+In `pnpm mcp:target:rehearse:records --store "$(pnpm store path)"`, [the local D1 trial](../../e2e/test/mcp-target-records.ts) uses a separate key for each plan. `MCP_TICKET_PLAN` covers version 3 and `MCP_PLAN_SNAPSHOT` covers version 4. Both count requests from the plan's host. The competing credential holder uses the same key and a different client. Its own check and call are excluded from the host count and its debit is included in the database total.
 
-| Twelve installed record services | Inspections | Group requests | Results delivered to plan | Tickets spent |
-| --- | ---: | ---: | ---: | ---: |
-| All eligible | 2 | 4 | 12 | 12 |
-| A competitor takes one slot in the second group | 2 | 2 | 3 | 4 |
-| Last service suspended | 2 | 0 | 0 | 0 |
+| Twelve installed record services | Protocol | Inspections | Group requests | Plan results | Tickets spent |
+| --- | --- | ---: | ---: | ---: | ---: |
+| All eligible | 3 | 2 | 4 | 12 | 12 |
+| All eligible | 4 | 1 | 4 | 12 | 12 |
+| Competitor takes a slot in group two | 3 | 2 | 2 | 3 | 4 |
+| Competitor takes a slot in group two | 4 | 1 | 2 | 3 | 4 |
+| Last service suspended | 3 | 2 | 0 | 0 | 0 |
+| Last service suspended | 4 | 1 | 0 | 0 | 0 |
 
-The full plan used six host requests. Inspecting the complete list and then checking the budget separately before each of four groups uses ten. This saves four host calls at the current wire widths. The latter path also exercises withdrawal at redemption, so this comparison concerns request count only. The run does not estimate a wall-clock speedup or production throughput.
+For the eligible case the three request counts were ten, six and five. The first path inspected both windows and checked the budget again before each group. It also tested a withdrawal at redemption. The other two used [guarded ticket plans](../adr/0226-mcp-ticket-snapshot.md) with one live authorization decision for each group and no automatic retry. With competing use, both plans delivered the first triple and stopped at the second group. Neither spent the two remaining tickets of that refused group. The first path differs in outcome, so the comparison covers request counts only.
+
+Independent enumeration in the private replay counted 462 partitions of twelve named reads into two six-name inspections, 15,400 partitions into four triples and three pairings of four groups into two waves. A five-request plan meets the [host request bound](../adr/0226-mcp-ticket-snapshot.md#bounds-and-assumptions). Product listing exchanges, local checks and product invocations remain separate. No external service or live record was used.
 
 ## Required ticket groups
 
