@@ -1,0 +1,56 @@
+.files-verify {
+  display: grid;
+  gap: 15px;
+  font-size: 14px;
+  min-width: 0;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.files-verify p {
+  color: hsl(var(--muted-foreground));
+  font-size: 13px;
+  margin-top: 3px;
+}
+.files-verify strong {
+  font-weight: 550;
+}
+.files-verify section,
+.files-checksum {
+  border-top: 1px solid hsl(var(--border));
+  padding-top: 12px;
+}
+.files-verify button {
+  margin-top: 10px;
+}
+.files-verify code {
+  display: block;
+  margin-top: 7px;
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: hsl(var(--muted));
+  font:
+    12px/1.6 ui-monospace,
+    monospace;
+  user-select: all;
+}
+.files-verify [data-outcome] {
+  padding: 9px 12px;
+  border-radius: 9px;
+  background: hsl(var(--muted));
+}
+.files-verify [data-outcome="match"] {
+  border-left: 3px solid hsl(var(--primary));
+}
+.files-verify [role="alert"] {
+  color: hsl(var(--destructive));
+}
+.files-verify progress {
+  width: 100%;
+  height: 6px;
+  accent-color: hsl(var(--primary));
+}
+.files-checksum span {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+}

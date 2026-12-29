@@ -242,6 +242,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/pdf-markup.mjs");
   await run(process.execPath, "e2e/files/zip-browsing.mjs");
   await run(process.execPath, "e2e/files/costs.mjs");
+  await run(process.execPath, "e2e/files/integrity.mjs");
   await run(process.execPath, "e2e/files/capacity.mjs");
   await run(process.execPath, "e2e/files/links.mjs");
   await run(process.execPath, "e2e/files/upload-links.mjs");

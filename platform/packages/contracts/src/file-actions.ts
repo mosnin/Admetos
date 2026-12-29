@@ -158,6 +158,12 @@ export const FilesCommand = z.discriminatedUnion("op", [
   }),
   z.strictObject({op:z.literal("storageHistory"),before:z.string().date().optional()}),
   z.strictObject({ op: z.literal("index"), id: item, retry: z.boolean().optional() }),
+  z.strictObject({
+    op: z.literal("verifyBytes"),
+    id: z.string().regex(/^fil_[a-zA-Z0-9]{16,40}$/),
+    version: z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),
+    actor: z.strictObject({person:z.string().min(1).max(128),workspace:z.string().min(1).max(128)}),
+  }),
   z.strictObject({op:z.literal("recognition"),set:z.strictObject({automatic:z.boolean(),revision:z.number().int().nonnegative()}).optional()}),
   z.strictObject({op:z.literal("recognizedText"),id:item,version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/)}),
   z.strictObject({op:z.literal("recognize"),id:item,version:z.string().regex(/^ver_[a-zA-Z0-9]{16,40}$/),confirm:z.literal(true)}),
@@ -237,6 +243,15 @@ export interface FilesReplies extends CoeditReplies, CapacityReplies, ReceiptRep
   index: { inspection: string; status: "name" | "pending" | "text" | "partial"; bytes: number; max: number; ocr: boolean; goal?:number; interrupted?:boolean;
     recognizedPages?:number; canRecognize?:boolean; recognitionFailed?:boolean };
   recognizedText: {number:number;text:string}[];
+  verifyBytes: {
+    version: string;
+    number: number;
+    current: boolean;
+    bytes: number;
+    /** For multipart uploads this is SHA-256 of the ordered binary part digests. */
+    storage: string;
+    partBytes: number;
+  };
   recognize: FilesReplies["index"];
   recognition:{available:boolean;automatic:boolean;revision:number};
   preflight: FileCollision[];

@@ -57,6 +57,7 @@ import { rendition } from "./renditions.js";
 import { storageHistory } from "./storage-history.js";
 import {handleSpeech} from "./speech.js";
 import { handleReader } from "./reader.js";
+import { verifyBytes } from "./verify-bytes.js";
 import { organize } from "./organize.js";
 
 export async function command(d: Drive, p: Principal, input: FilesCommand, context: FilesContext = {}): Promise<FilesReply> {
@@ -269,6 +270,8 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
       return inspectUpload(d, p, request.id, request.action);
     case "index":
       return indexStatus(d, p, request.id, request.retry);
+    case "verifyBytes":
+      return verifyBytes(d, p, request);
     case "recognition":
       return recognitionSettings(d,p,request.set);
     case "recognizedText":

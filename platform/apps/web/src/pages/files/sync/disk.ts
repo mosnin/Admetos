@@ -1,7 +1,6 @@
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import { fileDigests } from "../import-reader";
-import { MiB } from "../formats";
+import { Digest } from "../storage-digest";
+export { Digest } from "../storage-digest";
 import { canonical, excluded, folders, leaf, limit, looksBinary, pathError, type Node } from "./plan";
 type Picker = { showDirectoryPicker?: (o: { mode: "readwrite" | "read" }) => Promise<FileSystemDirectoryHandle> };
 type Dir = FileSystemDirectoryHandle & { values: () => AsyncIterable<FileSystemFileHandle | FileSystemDirectoryHandle> };
@@ -9,43 +8,6 @@ export const supported = () => window.isSecureContext && typeof (window as Picke
 export function pickFolder(readOnly: boolean) {
   return (window as Picker).showDirectoryPicker!({ mode: readOnly ? "read" : "readwrite" });
 }
-const part = 8 * MiB;
-// Follow the storage service's multipart digest without ever collecting
-// a whole file or depending on the browser's stream chunk boundaries.
-export class Digest {
-  private current = sha256.create();
-  private parts = sha256.create();
-  private sent = 0;
-  private n = 0;
-  constructor(private bytes: number) {}
-  push(bytes: Uint8Array) {
-    this.sent += bytes.length;
-    if (this.sent > this.bytes) throw Error("Unexpected file size.");
-    let offset = 0;
-    while (offset < bytes.length) {
-      const take = Math.min(part - this.n, bytes.length - offset);
-      this.current.update(bytes.subarray(offset, offset + take));
-      this.n += take;
-      offset += take;
-      if (this.n === part && this.bytes > part) {
-        this.parts.update(this.current.digest());
-        this.current = sha256.create();
-        this.n = 0;
-      }
-    }
-  }
-  finish() {
-    if (this.sent !== this.bytes) throw Error("The transfer ended early.");
-    if (this.bytes <= part) return bytesToHex(this.current.digest());
-    if (this.n) this.parts.update(this.current.digest());
-    return bytesToHex(this.parts.digest());
-  }
-  clear() {
-    this.current.destroy();
-    this.parts.destroy();
-  }
-}
-
 export const recovery = "Admetos recovery";
 export const isExcluded = (name: string, rules: string[]) => canonical(name) === canonical(recovery) || excluded(name, rules);
 export async function scanDisk(dir: FileSystemDirectoryHandle, rules: string[], signal: AbortSignal, tell: (s: string) => void) {

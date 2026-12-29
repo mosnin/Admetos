@@ -7,6 +7,7 @@ import { stamp } from "../../lib/format";
 import { activityLine, Author } from "./actions";
 import { displayBytes, format } from "./formats";
 import { IndexDetails } from "./inspection";
+import { FileIntegrity } from "./verify-file";
 import { SideReader } from "./side-reader";
 import { Tile } from "./browser";
 import { Place, useOrganizer } from "./organization";
@@ -84,12 +85,17 @@ function Information({
   const resource = useResource(
     "files:inspect:" + d.id,
     async (c) => {
-      const [meta, access, history] = await Promise.all([
+      const [meta, access, history, flags] = await Promise.all([
         c.files({ op: "metadata", id: d.id }),
         c.files({ op: "access", id: d.id }),
         c.driveActivity(d.id),
+        d.app === "drive" && d.versionId && !d.trashedAt
+          ? c.files({ op: "deliveryFlags", ids: [d.id] }).catch(() => undefined)
+          : undefined,
       ]);
-      return { meta, access, history: history.items };
+      // A successful delivery lookup is sparse. Only affected files have entries.
+      const canVerify = !!flags && !flags[d.id]?.denied.some((a) => ["offline", "download", "copy"].includes(a));
+      return { meta, access, history: history.items, canVerify };
     },
     "fresh",
   );
@@ -169,6 +175,7 @@ function Information({
               </div>
             )}
             {d.kind !== "folder" && !d.trashedAt && !!d.versionId && <IndexDetails rows item={d} />}
+            {data.canVerify && <FileIntegrity rows item={d} />}
           </dl>
           <section>
             <h4>Your access</h4>

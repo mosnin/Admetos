@@ -1,0 +1,261 @@
+import { Fragment, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import type { FilesReplies } from "@admetos/contracts";
+import type { FilesActor } from "../../client/port";
+import type { DriveItem } from "../../client/types";
+import { Button, Modal } from "../../components/ui";
+import { useClient } from "../../lib/data";
+import { useShell } from "../../shell";
+import { displayBytes } from "./formats";
+import "./verify-file.css";
+
+type Info = FilesReplies["verifyBytes"];
+type Target = Pick<DriveItem, "name" | "id" | "mediaType"> & { versionId: string };
+type Outcome = { kind: "match" | "different" | "damaged"; message: string; hash?: string };
+type Operation = "local" | "stored";
+
+export function FileIntegrity({ item, rows }: { item: DriveItem; rows?: boolean }) {
+  const { viewer } = useShell();
+  const [host, open] = useState<Element | null>(null);
+  const Row = rows ? "div" : Fragment;
+  if (!viewer || !item.versionId || item.app !== "drive" || item.kind === "folder" || item.trashedAt) return null;
+  const actor = { person: viewer.person.id, workspace: viewer.workspace.id };
+  return (
+    <Row>
+      <dt>Integrity</dt>
+      <dd>
+        <button type="button" className="files-link" onClick={(e) => open(e.currentTarget.closest(".files-panel") ?? document.body)}>
+          Verify file
+        </button>
+        {host &&
+          createPortal(
+            <Verification
+              key={[actor.workspace, actor.person, item.id, item.versionId].join("/")}
+              actor={actor}
+              target={{ ...item, versionId: item.versionId }}
+              close={() => open(null)}
+            />,
+            host,
+          )}
+      </dd>
+    </Row>
+  );
+}
+
+function Verification({ target, actor, close }: { target: Target; actor: FilesActor; close: () => void }) {
+  const client = useClient();
+  const picker = useRef<HTMLInputElement>(null);
+  const active = useRef<AbortController | null>(null);
+  const [info, update] = useState<Info>();
+  const [busy, setBusy] = useState<Operation>();
+  const [read, progress] = useState(0);
+  const [error, fail] = useState("");
+  const [outcome, publish] = useState<Outcome>();
+  const [clipboard, notify] = useState("");
+  const unavailable = "This version is unavailable or your permissions have changed. Reopen Files and check your access.";
+  const check = (signal: AbortSignal) => client.files({ op: "verifyBytes", id: target.id, version: target.versionId, actor }, signal);
+  function reset() {
+    active.current?.abort();
+    active.current = null;
+    progress(0);
+    publish(undefined);
+    setBusy(undefined);
+    notify("");
+    fail("");
+  }
+  useEffect(() => {
+    function reload(event?: Event) {
+      reset();
+      update(undefined);
+      if (document.hidden || event?.type === "pagehide") return;
+      const request = (active.current = new AbortController());
+      void check(request.signal)
+        .then((meta) => {
+          if (request.signal.aborted) return;
+          if (meta.version !== target.versionId) throw Error();
+          update(meta);
+        })
+        .catch(() => {
+          if (!request.signal.aborted) fail(unavailable);
+        });
+    }
+    reload();
+    document.addEventListener("visibilitychange", reload);
+    window.addEventListener("pagehide", reload);
+    window.addEventListener("pageshow", reload);
+    return () => {
+      active.current?.abort();
+      document.removeEventListener("visibilitychange", reload);
+      window.removeEventListener("pagehide", reload);
+      window.removeEventListener("pageshow", reload);
+    };
+  }, [client, target.id, target.versionId, actor.workspace, actor.person]);
+
+  async function run(file?: File) {
+    if (!info || busy || document.hidden) return;
+    reset();
+    const request = (active.current = new AbortController());
+    const { signal } = request;
+    const local = !!file;
+    setBusy(local ? "local" : "stored");
+    let stage: "access" | "bytes" = "access";
+    try {
+      const { partBytes, streamDigests } = await import("./storage-digest");
+      signal.throwIfAborted();
+      const before = await check(signal);
+      signal.throwIfAborted();
+      const valid = (v: Info) =>
+        v.version === target.versionId && v.partBytes === partBytes && v.bytes === info.bytes && v.storage === info.storage;
+      if (!valid(before)) throw Error();
+      update(before);
+      if (file && file.size !== before.bytes) {
+        publish({
+          kind: "different",
+          message:
+            "Different file sizes. The selected copy has " +
+            file.size.toLocaleString() +
+            " bytes and v" +
+            info.number +
+            " has " +
+            info.bytes.toLocaleString() +
+            ".",
+        });
+        return;
+      }
+      stage = "bytes";
+      const stream = file ? file.stream() : await client.driveStream(target.id, target.versionId, actor, signal);
+      const digest = await streamDigests(stream, before.bytes, signal, (n) => {
+        if (!signal.aborted) progress(n);
+      });
+      signal.throwIfAborted();
+      stage = "access";
+      const latest = await check(signal);
+      signal.throwIfAborted();
+      if (!valid(latest)) throw Error();
+      update(latest);
+      if (digest.storage === latest.storage) {
+        publish({
+          kind: "match",
+          hash: digest.source,
+          message: local ? "Your copy matches v" + latest.number + "." : "Stored bytes match the upload record for v" + latest.number + ".",
+        });
+      } else if (local) {
+        publish({ kind: "different", message: "Your copy differs from v" + latest.number + ". Choose another file or check the version." });
+      } else {
+        publish({
+          kind: "damaged",
+          message: "The bytes received differ from the upload record. Keep your original and check again before using this version.",
+        });
+      }
+    } catch {
+      if (signal.aborted) return;
+      if (stage === "access") {
+        update(undefined);
+        fail(unavailable);
+      } else {
+        fail(
+          local
+            ? "Couldn’t finish reading your copy. Select the file again."
+            : "Couldn’t verify the entire version. Check access and your connection, then retry.",
+        );
+      }
+    } finally {
+      if (!signal.aborted) setBusy(undefined);
+    }
+  }
+  const hash = outcome?.hash ?? (info && info.bytes <= info.partBytes && outcome?.kind !== "damaged" ? info.storage : undefined);
+  const checked = !!outcome?.hash;
+  return (
+    <Modal
+      open
+      title="Verify file"
+      onClose={close}
+      footer={busy ? <Button onClick={reset}>Cancel check</Button> : <Button onClick={close}>Done</Button>}
+    >
+      <div className="files-verify">
+        <div>
+          <strong dir="auto">{target.name}</strong>
+          {info && (
+            <p>
+              Version {info.number} · {info.current ? "Current" : "Earlier version"} · {displayBytes(info.bytes)}
+            </p>
+          )}
+          {target.mediaType === "application/x-age" && <p>Checks the encrypted file. Your key stays private.</p>}
+        </div>
+        {info ? (
+          <>
+            <section>
+              <strong>Compare a local copy</strong>
+              <p>Select a file from this device. Its name and contents stay here.</p>
+              <input
+                ref={picker}
+                type="file"
+                hidden
+                aria-label="Local copy"
+                onChange={(e) => {
+                  const file = e.currentTarget.files?.item(0);
+                  e.currentTarget.value = "";
+                  if (file) void run(file);
+                }}
+              />
+              <Button size="sm" disabled={!!busy} onClick={() => picker.current?.click()}>
+                Choose local copy
+              </Button>
+            </section>
+            <section>
+              <strong>Check the stored version</strong>
+              <p>Read {displayBytes(info.bytes)} from storage and compare it with the upload record. No copy is saved.</p>
+              <Button size="sm" disabled={!!busy} onClick={() => void run()}>
+                Verify stored bytes
+              </Button>
+            </section>
+            {busy && (
+              <div role="status">
+                <p>
+                  {busy === "local" ? "Reading local copy" : "Reading stored version"} · {displayBytes(read)} of {displayBytes(info.bytes)}
+                </p>
+                <progress aria-label="Verification progress" value={read} max={Math.max(1, info.bytes)} />
+              </div>
+            )}
+            {outcome && (
+              <div data-outcome={outcome.kind} role={outcome.kind === "match" ? "status" : "alert"}>
+                {outcome.message}
+              </div>
+            )}
+            {hash && !busy ? (
+              <div className="files-checksum">
+                <strong>{checked ? "Verified SHA-256" : "Saved SHA-256"}</strong>
+                <code dir="ltr">
+                  {hash.slice(0, 32)}
+                  <wbr />
+                  {hash.slice(32)}
+                </code>
+                <Button
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(hash);
+                      notify("Checksum copied.");
+                    } catch {
+                      notify("Select and copy the checksum above.");
+                    }
+                  }}
+                >
+                  Copy SHA-256
+                </Button>
+                {clipboard && <span role="status">{clipboard}</span>}
+              </div>
+            ) : (
+              !busy &&
+              !hash &&
+              !outcome && <p>Files stored a checksum for the upload parts. Run either check to calculate the whole-file SHA-256.</p>
+            )}
+          </>
+        ) : (
+          !error && <p role="status">Checking your access…</p>
+        )}
+        {error && <div role="alert">{error}</div>}
+      </div>
+    </Modal>
+  );
+}

@@ -20,6 +20,7 @@ import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
 import { AskForAccess, GuestNotes } from "./inbox";
 import { IndexDetails } from "./inspection";
+import { FileIntegrity } from "./verify-file";
 import { useOfflinePanel } from "./offline";
 import { AccessLine } from "./access";
 import { FilesWindow } from "./window";
@@ -482,6 +483,7 @@ function Versions({
               <dd>{stamp(current ? file.item.updatedAt : v!.at)}</dd>
               {details&&!file.external&&item.app==="drive"&&item.versionId&&<ProductOrigin id={item.id} version={item.versionId}/>}
               {!file.external && current && details && <IndexDetails item={item} />}
+              {canSeal && <FileIntegrity item={item} />}
               <dt>Access</dt>
               <dd>
                 {file.external ? (

@@ -1,6 +1,5 @@
 import { BlobReader, ZipReader } from "@zip.js/zip.js/index-native.js";
-import { sha256 } from "@noble/hashes/sha2.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
+import { streamDigests } from "./storage-digest";
 import { MiB, isValidName } from "./formats";
 
 export type InputEntry = { path: string; folder: boolean; bytes: number; issue?: string; open?: (signal: AbortSignal) => Promise<File> };
@@ -54,27 +53,10 @@ export function importType(name: string) {
   const ext = name.toLowerCase().split(".").pop() ?? "";
   return Object.hasOwn(mime, ext) ? mime[ext]! : "application/octet-stream";
 }
-// The API stores a direct digest through one 8 MiB part. Larger objects
-// use SHA-256 over ordered binary part digests. Provider checksums continue
-// to use the whole byte stream. Read it only once and keep one part in RAM.
+// Reuse the same whole-file and multipart verification used in Files details.
 export async function fileDigests(blob: Blob, signal: AbortSignal) {
-  const hash = sha256.create(),
-    parts = sha256.create();
-  const size = 8 * MiB;
-  try {
-    for (let i = 0; i < blob.size; i += size) {
-      signal.throwIfAborted();
-      const buffer = new Uint8Array(await blob.slice(i, i + size).arrayBuffer());
-      hash.update(buffer);
-      if (blob.size > size) parts.update(sha256(buffer));
-    }
-    signal.throwIfAborted();
-    const source = bytesToHex(hash.digest());
-    return { source, storage: blob.size > size ? bytesToHex(parts.digest()) : source };
-  } finally {
-    hash.destroy();
-    parts.destroy();
-  }
+  signal.throwIfAborted();
+  return streamDigests(blob.stream(),blob.size,signal);
 }
 
 export async function fingerprint(blob: Blob, signal: AbortSignal) {
