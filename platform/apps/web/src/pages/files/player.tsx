@@ -128,6 +128,7 @@ export default function Player({
   src,
   video,
   personal,
+  allowCopy,
   editable,
   refresh,
 }: {
@@ -136,6 +137,7 @@ export default function Player({
   src: string;
   video: boolean;
   personal: boolean;
+  allowCopy: boolean;
   editable: boolean;
 }) {
   const client = useClient(),
@@ -462,6 +464,7 @@ export default function Player({
         </div>
         {personal && show && tracks && (
           <Transcript
+            exportSource={allowCopy && version ? { id, version } : undefined}
             recording={editable && version ? { id, version } : undefined}
             tracks={tracks}
             choice={track}

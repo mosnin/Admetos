@@ -48,6 +48,25 @@ try {
     await readFile(join(src, "Field report.docx")),
   );
   await as("member").request(path + "&rendition=paper", undefined, 404);
+  await owner.post("/items/" + doc.id + "/shares", { to: { kind: "person", id: "usr_lena" }, role: "viewer" });
+  const viewer = await browser.newPage({ extraHTTPHeaders: { "x-fixture-person": "member" }, reducedMotion: "reduce" });
+  const exported = [];
+  viewer.on("pageerror", (e) => errors.push(e.message));
+  viewer.on("download", (d) => exported.push(d));
+  const openLayout = async () => {
+    await viewer.goto(origin + "/files?item=" + encodeURIComponent(doc.urn));
+    await viewer.locator('.pdf-surface[data-loaded=true] canvas[aria-label="Page 1"]').waitFor();
+  };
+  await openLayout();
+  const exportButton = viewer.getByRole("button", { name: "Export PDF", exact: true });
+  await exportButton.waitFor();
+  await owner.post("/actions", { op: "delivery", id: doc.id, set: { actions: ["copy"], scope: "readers", revision: 0 } });
+  await exportButton.click();
+  await viewer.getByRole("dialog", { name: "Export unavailable" }).waitFor();
+  await openLayout();
+  assert.equal(await exportButton.count(), 0);
+  assert.equal(exported.length, 0);
+  await viewer.close();
   await click("Harbor.pptx");
   await pdf(1);
   await click("Present");
@@ -151,7 +170,7 @@ try {
   assert(found.items.some((r) => r.id === data["Station receipt.png"].id));
   assert.deepEqual(errors, []);
   console.log(
-    "Private DOCX and PPTX page layout, slideshow, original fidelity, Excel layout, formulas and chart, receipt OCR, 480p switching, network failure, playback speed, scene seeking and access passed",
+    "Private DOCX and PPTX page layout, restricted exports, slideshow, original fidelity, Excel layout, formulas and chart, receipt OCR, 480p switching, network failure, playback speed, scene seeking and access passed",
   );
 } catch (err) {
   console.error((await page.locator("body").innerText()).slice(-800), errors);

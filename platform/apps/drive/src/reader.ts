@@ -1,7 +1,8 @@
 import type { FilesCommand, CaptionTrack, ReaderPosition } from "@admetos/contracts";
 import { actorOf, auditStmt, visibleItem, DriveError, type Drive, type Principal } from "./drive.js";
+import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
-type Action = Extract<FilesCommand, { op: "captions" | "position" | "updateTrack" }>;
+type Action = Extract<FilesCommand, { op: "captions" | "position" | "updateTrack" | "exportPreview" }>;
 const missing = () => new DriveError("not_found", "Version unavailable");
 
 export async function handleReader(d: Drive, p: Extract<Principal, { kind: "person" }>, a: Action) {
@@ -39,7 +40,32 @@ export async function handleReader(d: Drive, p: Extract<Principal, { kind: "pers
       .run();
     return a.position;
   }
+  // An open tab may hold a rendered PDF or WebVTT from before a change
+  // to the grant, delivery policy, session or saved captions.
+  if (a.op === "exportPreview") {
+    await enforce(d, p, p.orgId, a.id, ["download", "copy"]);
+    const target = a.target;
+    if (target.kind === "layout") {
+      if (
+        !d.renderer ||
+        !(await d.db
+          .prepare("SELECT 1 FROM files_rendition WHERE org_id=? AND version_id=? AND format='paper' AND expires_at>? AND bytes>0")
+          .bind(p.orgId, a.version, d.now())
+          .first())
+      )
+        throw missing();
+    } else if (
+      !media ||
+      !(await d.db
+        .prepare("SELECT 1 FROM files_track WHERE org_id=? AND file_id=? AND version_id=? AND language=? AND revision=? AND stamp=?")
+        .bind(p.orgId, a.id, a.version, target.language, target.revision, target.stamp)
+        .first())
+    )
+      throw new DriveError("conflict", "Reopen the latest captions to export them");
+    return { ok: true as const };
+  }
   if (!media) throw new DriveError("invalid", "Choose a video or audio file");
+  await enforce(d, p, p.orgId, a.id, ["download"]);
   if (a.op === "captions") {
     const rows = await d.db
       .prepare("SELECT language,label,revision,cues,stamp FROM files_track WHERE org_id=? AND file_id=? AND version_id=? ORDER BY language")

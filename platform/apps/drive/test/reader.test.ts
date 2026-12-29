@@ -46,6 +46,27 @@ describe("captions and personal reading state", () => {
     expect(await command(d, owner, view)).toHaveLength(1);
     await expect(command(d, owner, { ...update, revision: 1 })).rejects.toMatchObject({ code: "forbidden" });
   });
+  it("checks access, export restrictions and the exact saved caption edit before WebVTT export", async () => {
+    const { d, owner, other, ref, update, view, grant } = await setup();
+    const link = await grant();
+    const { stamp } = (await command(d, owner, update)) as { stamp: string };
+    const target = { kind: "captions" as const, language: "en", revision: 1, stamp };
+    const check = { op: "exportPreview" as const, ...ref, target };
+    expect(await command(d, other, check)).toEqual({ ok: true });
+    await expect(command(d, other, { ...check, target: { ...target, language: "fr" } })).rejects.toMatchObject({ code: "conflict" });
+    await command(d, owner, { ...update, stamp, revision: 1, track: null });
+    const second = (await command(d, owner, update)) as { stamp: string };
+    const latest = { ...check, target: { ...target, stamp: second.stamp } };
+    await expect(command(d, other, check)).rejects.toMatchObject({ code: "conflict" });
+    await command(d, owner, { op: "delivery", id: ref.id, set: { actions: ["copy"], scope: "readers", revision: 0 } });
+    expect(await command(d, other, view)).toHaveLength(1);
+    await expect(command(d, other, latest)).rejects.toMatchObject({ code: "forbidden" });
+    await command(d, owner, { op: "delivery", id: ref.id, set: { actions: ["download"], scope: "readers", revision: 1 } });
+    await expect(command(d, other, view)).rejects.toMatchObject({ code: "forbidden" });
+    expect(await command(d, owner, latest)).toEqual({ ok: true });
+    await unshare(d, owner, link);
+    await expect(command(d, other, latest)).rejects.toMatchObject({ code: "not_found" });
+  });
   it("rejects stale edits, wrong versions, out-of-order cues and deletes search terms", async () => {
     const { d, owner, update, search, view, track, ref } = await setup();
     await expect(command(d, owner, { ...update, track: { ...track, cues: track.cues.slice().reverse() } })).rejects.toThrow();

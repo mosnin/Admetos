@@ -73,6 +73,14 @@ export const ReaderActions = [
     consent: z.literal(true),
   }),
   z.strictObject({ op: z.literal("rendition"), ...ref, format: z.enum(["paper", "mobile"]), prepare: z.boolean().optional() }),
+  z.strictObject({
+    op: z.literal("exportPreview"),
+    ...ref,
+    target: z.discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("layout") }),
+      z.strictObject({ kind: z.literal("captions"), language: code, revision: revision.positive(), stamp: captionStamp }),
+    ]),
+  }),
   z.strictObject({ op: z.literal("position"), ...ref, position: target.nullable().optional() }),
   z.strictObject({ op: z.literal("captions"), ...ref }),
   z.strictObject({
@@ -98,6 +106,7 @@ export interface ReaderReplies {
   speechInfo: { languages: SpeechLanguage[] };
   transcribe: SubtitleCue[];
   rendition: { state: "available" | "working" | "ready" | "unavailable"; bytes?: number };
+  exportPreview: { ok: true };
   position: ReaderPosition | null;
   captions: CaptionTrack[];
   updateTrack: CaptionTrack | null;

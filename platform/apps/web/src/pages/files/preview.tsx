@@ -12,6 +12,7 @@ import type { Draft } from "./draft";
 import { displayBytes, extension, format, limits, MiB, pdfViewLimit, protectedOffice } from "./formats";
 import type { OfficeDocument } from "./office";
 import type { readDelimited } from "./table";
+import { ExportPreview } from "./export-preview";
 import { useRendition } from "./rendition";
 import { PageText, useRecognizedPages } from "./recognized";
 import { Zoom } from "./zoom";
@@ -420,6 +421,7 @@ function PreviewBody({ item, workspace, local, onEdit, allowCopy = true, onFill,
       <Player
         item={item}
         refresh={refresh}
+        allowCopy={allowCopy}
         personal={personal}
         src={src}
         editable={!!onEdit && item.app === "drive"}
@@ -580,19 +582,17 @@ function OfficePreview(props: Props) {
         >
           {state === "failed" ? "Retry layout" : "Page layout"}
         </Button>
-        {source?.bytes && pages && (
-          <Button
-            size="sm"
-            onClick={() => {
+        {source?.bytes && pages && item.versionId && props.allowCopy !== false && (
+          <ExportPreview
+            request={{ op: "exportPreview", id: item.id, version: item.versionId, target: { kind: "layout" } }}
+            save={() => {
               const a = document.createElement("a");
               a.href = URL.createObjectURL(new Blob([source.bytes!], { type: "application/pdf" }));
               a.download = item.name.replace(/\.[^.]*$/, "") + ".pdf";
               a.click();
               setTimeout(() => URL.revokeObjectURL(a.href), 30000);
             }}
-          >
-            Export PDF
-          </Button>
+          />
         )}
       </div>
       {!pages || state === "failed" ? (

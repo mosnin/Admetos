@@ -1,6 +1,7 @@
 import type { FilesCommand, ReaderReplies, Rendition } from "@admetos/contracts";
 import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
 import { THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover } from "./preview.js";
+import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
@@ -78,6 +79,7 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
   const item = await visibleItem(d, p, a.id);
   if (!item?.file) throw denied();
   if (!d.renderer) return unavailable();
+  await enforce(d, p, p.orgId, a.id, ["download"]);
   const v = await d.db
     .prepare("SELECT bytes,object_key,media_type FROM file_version WHERE id=? AND file_id=? AND org_id=? AND scan='clean'")
     .bind(a.version, a.id, p.orgId)
@@ -125,6 +127,7 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
     if (converted.length < 12 || converted.length > maxOutput || !(paper ? header.startsWith("%PDF-") : header.slice(4, 8) === "ftyp"))
       throw new Error("Unexpected file type");
     if (!(await visibleItem(d, p, a.id))?.file) throw denied();
+    await enforce(d, p, p.orgId, a.id, ["download"]);
     await d.blobs.put(key, converted, mime(a.format));
     stored = true;
     const published = await d.db

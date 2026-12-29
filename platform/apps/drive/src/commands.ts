@@ -247,6 +247,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "rendition": return rendition(d,p,request);
     case "speechInfo":
     case "transcribe": return handleSpeech(d,p,request);
+    case "exportPreview":
     case "captions":
     case "updateTrack":
     case "position":

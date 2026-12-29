@@ -6,6 +6,7 @@ import { Button, Input } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import { duration } from "./comment-position";
 import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
+import { ExportPreview } from "./export-preview";
 import { SymbolIcon } from "./symbol";
 
 export type Publish = (
@@ -238,6 +239,7 @@ function Speech({
   );
 }
 interface TranscriptProps {
+  exportSource?: Recording;
   recording?: Recording;
   tracks: CaptionTrack[];
   choice?: CaptionTrack;
@@ -247,7 +249,7 @@ interface TranscriptProps {
   seek: (ms: number) => void;
   close: () => void;
 }
-export function Transcript({ tracks, choice, select, ms, seek, close, publish, recording }: TranscriptProps) {
+export function Transcript({ tracks, choice, select, ms, seek, close, publish, recording, exportSource }: TranscriptProps) {
   const [draft, setDraft] = useState<CaptionTrack>();
   const speech = useResource(
     "files:speech:" + JSON.stringify(recording),
@@ -364,9 +366,17 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
                     <input type="checkbox" checked={follow} onChange={(e) => keep(e.target.checked)} /> Follow playback
                   </label>
                 )}
-                <Button size="sm" variant="ghost" onClick={() => download(selected)}>
-                  Export VTT
-                </Button>
+                {exportSource && selected.stamp && (
+                  <ExportPreview
+                    key={selected.language + ":" + selected.stamp}
+                    request={{
+                      op: "exportPreview",
+                      ...exportSource,
+                      target: { kind: "captions", language: selected.language, revision: selected.revision, stamp: selected.stamp },
+                    }}
+                    save={() => download(selected)}
+                  />
+                )}
               </div>
             </div>
           ) : (

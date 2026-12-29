@@ -49,6 +49,36 @@ describe("temporary reader renditions", () => {
     expect(new Uint8Array(await original.arrayBuffer())).toEqual(input.bytes);
     expect(usageRow()?.used_bytes).toBe(input.bytes.length);
   });
+  it("requires a current permission for layout export and suppresses processing when downloads are restricted", async () => {
+    const { d, owner, member, grant, view, file, prepare, make, clock } = await setup();
+    await grant();
+    const check = { op: "exportPreview" as const, id: file.id, version: file.versionId, target: { kind: "layout" as const } };
+    await expect(command(d, member, check)).rejects.toMatchObject({ code: "not_found" });
+    await command(d, owner, { op: "delivery", id: file.id, set: { actions: ["download"], scope: "readers", revision: 0 } });
+    await expect(command(d, member, prepare)).rejects.toMatchObject({ code: "forbidden" });
+    expect(make).not.toHaveBeenCalled();
+    await command(d, owner, { op: "delivery", id: file.id, set: { actions: ["copy"], scope: "readers", revision: 1 } });
+    await command(d, member, prepare);
+    expect((await streamContent(d, member, file.id, view)).status).toBe(200);
+    await expect(command(d, member, check)).rejects.toMatchObject({ code: "forbidden" });
+    expect(await command(d, owner, check)).toEqual({ ok: true });
+    await command(d, owner, { op: "delivery", id: file.id, set: { actions: [], scope: "readers", revision: 2 } });
+    expect(await command(d, member, check)).toEqual({ ok: true });
+    clock.t += 6 * 3600000 + 1;
+    await expect(command(d, member, check)).rejects.toMatchObject({ code: "not_found" });
+  });
+  it("discards a layout when a new restriction takes effect during processing", async () => {
+    const { d, owner, member, prepare, ask, grant, file } = await setup();
+    await grant();
+    d.renderer = {
+      convert: async () => {
+        await command(d, owner, { op: "delivery", id: file.id, set: { actions: ["download"], scope: "readers", revision: 0 } });
+        return rendered;
+      },
+    };
+    await expect(command(d, member, prepare)).rejects.toMatchObject({ code: "forbidden" });
+    expect(await command(d, owner, ask)).toEqual({ state: "available" });
+  });
   it("expires its derivative without removing the original", async () => {
     const { d, owner, clock, raw, prepare, ask, file, view } = await setup();
     await command(d, owner, prepare);

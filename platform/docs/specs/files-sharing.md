@@ -16,6 +16,8 @@ Open **Share** on a file or folder. Before granting anything, check the account 
 
 **Viewer**, **Commenter** and **Editor** have different rights. Workspace policy, limited folders, explicit delivery restrictions, freezes and retention can narrow available actions. **Access sources** shows where permissions come from. Remove the grant at its source. Removing one grant can leave other access intact. A downloaded file or a copy held elsewhere stays with the recipient.
 
+Under **Download, copy and print**, choose the affected roles and restrict actions independently. Restricting **Make copies** also disables offline copies, exporting a page layout as PDF and exporting captions as WebVTT. Readers who can download originals can still open them in other software. Restrict **Download originals** to limit the preview to an available text excerpt or thumbnail. Files checks the exact revision and current policy again when exporting a layout or caption track, including from an older tab. Reopen the file if its prepared layout expires or someone changes the captions.
+
 Guest links accept codes for up to seven days or until the invitation expires or is accepted. Codes last ten minutes and allow five attempts. A visit lasts up to 30 minutes, tied to the file version. The owner can turn off codes separately or revoke the invitation. Enabling this feature requires a private mail service, a secret, HTTPS and a workspace policy allowing it. The sender still has to send the guest link. Never send a verification code to the sender.
 
 In **Inbox**, review unexpected invitations before opening. Moving one to spam interrupts access. Restore it to review, delete it, or report and block the sender. Spam expires after 30 days or at an earlier invitation expiry.
