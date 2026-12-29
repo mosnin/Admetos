@@ -135,6 +135,7 @@ const adrs = [
   "docs/adr/0210-mcp-pool-authority.md",
   "docs/adr/0211-mcp-workspace-rehearsal.md",
   "docs/adr/0212-mcp-worker-starter.md",
+  "docs/adr/0213-mcp-record-lookup.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -168,7 +169,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1306);
+  assert.ok(decisions.length >= 1322);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -426,5 +427,34 @@ test("requires three distinct complete private budget workloads", async () => {
   assert.deepEqual(collectBudgetRun(line + done), dataset.runs[0]);
   for (const bad of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
     assert.throws(() => collectBudgetRun(bad));
+  }
+});
+
+test("replays all six record policies and rejects missing, reordered or duplicate Worker measurements", async () => {
+  const { report, collectRecordRun } = await import("../../../apps/mcp/bench/read-records.mjs");
+  const raw = read("docs/testing/mcp-record-trials.json");
+  const dataset = JSON.parse(raw);
+  const metrics = report(dataset);
+  assert.equal(metrics.length, 6);
+  assert(metrics.every(m => m.pairs === 144 && m.clusters === 18 && m.runs.length === 3));
+  assert.deepEqual(metrics.map(m => [m.faster, m.medianSavedUs, m.positiveMedian]), [
+    [85,1119,11], [113,2195,16], [105,2225,14], [86,1463,9], [101,1274,14], [91,1735,9],
+  ]);
+  for (const change of [
+    r => r.shift(), r => r[0] = r[1], r => r[1].samples++, r => r[0].observations.reverse(),
+    r => r[2].observations[13].cohort++, r => r[2].observations[5].kind = "owner",
+    r => r[1].observations[24].order = "earlier", r => r[0].observations[12].task = "unknown",
+    r => r[1].observations[60].combined = 0, r => r[1].observations[111].separate = 30_000_001,
+    r => r[0].observations[2].extra = "unexpected",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_RECORD_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectRecordRun(line + done), dataset.runs[0]);
+  for (const invalid of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
+    assert.throws(() => collectRecordRun(invalid));
   }
 });

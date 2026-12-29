@@ -10,7 +10,7 @@ import { statelessParams } from "../src/mcp-wire.js";
 import { bindMcpReadCatalog, createMcpProduct, defineMcpCatalog } from "../src/mcp.js";
 import {
   createMcpReadAdapter, defineMcpLocalRead,
-  type McpLocalContext, type McpLocalGrant, type McpLocalKey, type McpLocalRead, type McpReadSource,
+  type McpLocalContext, type McpLocalGrant, type McpLocalKey, type McpLocalRead, type McpLocalReadTarget, type McpReadSource,
 } from "../src/mcp-local.js";
 
 const pair = await generateKeyPair("ES256");
@@ -55,13 +55,13 @@ const spec = {
   name: names[0]!, description: "Read local notes.", input: z.strictObject({ id: z.string().min(1), page: z.number().int().default(1) }),
   output: z.strictObject({ title: z.string() }),
 };
-function fixture() {
+function fixture(target = false) {
   const state = {
     grant: row(seed) as McpLocalGrant | null,
     amend: {} as Record<string, unknown>,
     peer: false, empty: false, leak: false, fail: false, allow: true as unknown, pause: Promise.resolve(),
   };
-  const lookup = vi.fn(async (key: McpLocalKey, signal: AbortSignal) => {
+  const lookup = vi.fn(async (key: McpLocalKey, signal: AbortSignal, _target?: McpLocalReadTarget) => {
     signal.throwIfAborted();
     if (state.fail) throw Error("private lookup failure");
     return state.peer && key.orgId === peer ? row(key, "b") : state.grant;
@@ -85,7 +85,7 @@ function fixture() {
     },
   }));
   const adapter = createMcpReadAdapter({ appId, url, reads });
-  const options = { manifest, issuer, jwks, version: "1", lookup };
+  const options = { manifest, issuer, jwks, version: "1", lookup, ...(target && { includeReadTarget: true as const }) };
   const server = adapter.open(options);
   const { catalog } = server;
   async function sign({ name, org = orgId, role = owner, data = args, scope = "context:read",
@@ -143,6 +143,66 @@ describe("product-local reads", () => {
     expect(Object.isFrozen(ctx)).toBe(true);
     expect(f.checks[0]?.ctx).toBe(ctx);
     expect(f.checks[0]?.input).toBe(input);
+  });
+
+  it("only offers the parsed target of a verified call to an opted-in local lookup", async () => {
+    const ordinary = fixture();
+    await ordinary.read();
+    expect(ordinary.lookup.mock.calls[0]).toHaveLength(2);
+    const f = fixture(true);
+    expect(await f.list()).toEqual([...names].sort());
+    expect(f.lookup.mock.calls[0]).toHaveLength(2);
+    expect(await f.read({ data: { id: args.id, extra: true } })).toMatchObject({ isError: true });
+    expect(f.lookup).toHaveBeenCalledTimes(1);
+    expect(await f.read()).toMatchObject({ structuredContent: { title: "a:" + args.id + ":1" } });
+    const [key, signal, target] = f.lookup.mock.calls[1]!;
+    expect(key).toEqual(seed);
+    expect(Object.isFrozen(target)).toBe(true);
+    expect(Object.isFrozen(target!.arguments)).toBe(true);
+    expect(target).toEqual({ tool: names[0], arguments: { ...args, page: 1 } });
+    expect(f.calls[0]!.input).toBe(target!.arguments);
+    expect(f.checks[0]!.input).toBe(target!.arguments);
+    expect(f.checks[0]!.ctx.signal).toBe(signal);
+    f.state.grant = null;
+    expect(await f.read()).toMatchObject({ isError: true });
+    expect(f.lookup).toHaveBeenCalledTimes(3);
+    expect(f.calls).toHaveLength(1);
+    expect(f.checks).toHaveLength(1);
+  });
+
+  it("withholds a result if a product wrapper loses or switches the local read identity", async () => {
+    const f = fixture(true);
+    const { catalog, loadAuthorization } = f.adapter.connect(f.options);
+    const request = await f.sign({ name: names[0] });
+    for (const readTool of [undefined, "unregistered", names[1]]) {
+      const forwarded = createMcpProduct({
+        catalog, issuer, jwks, version: "1", includeReadContext: true,
+        loadAuthorization: (p, input) => loadAuthorization(p, { ...input, readTool }),
+      });
+      expect(await (await forwarded.fetch(request())).json()).toMatchObject({ result: { isError: true } });
+    }
+    expect(f.calls).toEqual([]);
+    expect(f.checks).toEqual([]);
+  });
+
+  it("keeps each read target subject to the local role, membership and source checks", async () => {
+    const f = fixture(true);
+    f.state.grant = { ...row(seed), actorId: "actor-other" };
+    expect(await f.read()).toMatchObject({ isError: true });
+    f.state.grant = row(seed);
+    expect(await f.read({ version: null })).toMatchObject({ isError: true });
+    expect(await f.read({ data: { id: "hidden" } })).toMatchObject({ isError: true });
+    expect(f.calls).toHaveLength(1);
+    expect(f.checks).toHaveLength(2);
+    f.state.peer = true;
+    const data = [{ id: "one" }, { id: "two" }];
+    const result = await Promise.all(data.map((d, i) => f.read({ data: d, ...(i && { org: peer }) })));
+    expect(result.map(r => r.structuredContent?.title)).toEqual(["a:one:1", "b:two:1"]);
+    for (const call of f.calls.slice(1)) {
+      const matches = f.lookup.mock.calls.filter(([, , hint]) => hint?.arguments === call.input);
+      expect(matches).toHaveLength(1);
+      expect(call.ctx.signal).toBe(matches[0]![1]);
+    }
   });
 
   it("takes the lesser role and intersects the signed selection, local permissions and reviewed declaration", async () => {

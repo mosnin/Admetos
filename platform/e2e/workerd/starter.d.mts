@@ -1,8 +1,9 @@
 import type { McpCatalog } from "@admetos/sdk/mcp";
 import type { JSONWebKeySet } from "jose";
 
-export declare function startWorkerExample(root: string, issuer: string, publicKeys: JSONWebKeySet): Promise<{
+export declare function startWorkerExample(root: string, issuer: string, publicKeys: JSONWebKeySet, comparison?: true): Promise<{
   db: D1Database;
+  reference?: D1Database;
   catalog: Omit<McpCatalog, "tools"> & { tools: readonly Pick<McpCatalog["tools"][number], "wire">[] };
   keyRequests: number[];
   rejected(): number;

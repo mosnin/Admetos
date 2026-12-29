@@ -85,6 +85,16 @@ Return `null` on missing or ambiguous access. A positive `McpLocalGrant` must co
 - Agents use `role: "agent"` with no person membership field. Resolve active agent status, delegation and local tool restrictions independently.
 - The tool list is an exact set with 1–500 names. No aliases, unknown tools, duplicates or wildcards. Intersect with the current pilot before returning it. A malformed row or unfamiliar tool closes the entire grant. A lookup error stops the request.
 
+## Join a record check to a lookup
+
+When product grants and record permissions share one authority, the owner may explicitly set `includeReadTarget: true` on `adapter.open` or `adapter.connect`. This gives `lookup(key, signal, target)` a third argument only for a validated read. The frozen `target` has the local `tool` and `arguments`, including parsed defaults. The same argument object is passed to `authorize` and `query`. Ordinary lookups and listings receive exactly the original two arguments.
+
+Treat this option as an increase in the data available to the lookup code. Keep it disabled for generic identity services, external directory calls and callbacks that log their parameters. The signed key remains the only source of remote identity. Never use an argument to select an organization, actor, role or database. Each query still has to verify that the chosen record belongs to that caller.
+
+The [Worker example](../../packages/conformance/templates/worker-read/product.mjs) uses one indexed query to match the identity, active link, tool permission and record grant. It selects the record ID and ACL flag without reading the title. A private weak map ties the one-time check to the validated object, request signal, actor, grant, revision and workspace. It consumes the check even on a role denial. The SDK evaluates the returned grant, membership, requested tool and effective role as usual. Never let a missing record check fall back to broad visibility.
+
+This optimization cannot authorize delivery. After the ticket insert the [record query](../../packages/conformance/templates/local-read/records.mjs) checks current access again and reads the projected title in the same snapshot. The example's test includes a sealed grant that loses access between those steps. See [ADR 0213](../adr/0213-mcp-record-lookup.md).
+
 ## Read inside the product
 
 1. The request loader resolves the current link. A page advertises only approved, selected and authorized reads. Object-level authorization still runs at invocation.

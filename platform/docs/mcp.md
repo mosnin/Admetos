@@ -249,6 +249,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1255–D1268](adr/0210-mcp-pool-authority.md) | What happens if membership, permissions or a product changes just before a pooled debit? | [Deployment guidance](runbooks/mcp.md#pooled-key-authority) and [late-change tests](testing/mcp-evidence.md#pooled-key-authority-tests) |
 | [D1269–D1288](adr/0211-mcp-workspace-rehearsal.md) | Can an added service share a workspace with installed products without inheriting their authority? | [Rehearsal](testing/mcp-workspace.md) and [checks](testing/mcp-evidence.md#mixed-workspace) |
 | [D1289–D1306](adr/0212-mcp-worker-starter.md) | How can a team test a private record read with D1, signed requests and no deployment? | [Worker starter](specs/mcp-worker-starter.md) and [local results](testing/mcp-evidence.md#private-worker-starter) |
+| [D1307–D1322](adr/0213-mcp-record-lookup.md) | Which record check can share the identity lookup and which must wait until delivery? | [SDK contract](specs/mcp-local.md#join-a-record-check-to-a-lookup) and [trials](testing/mcp-evidence.md#record-lookup) |
 
 ## Limits that affect a rollout
 

@@ -271,6 +271,8 @@ export interface McpRequestOptions extends Omit<McpProductOptions, "authorize" |
     readonly service?: Readonly<{ issuer: string; appId: string; url: string }>;
     /** For a read call only. The same parsed, immutable object used at execution. */
     readonly validated?: Readonly<Json>;
+    /** Reviewed local tool paired with the validated read arguments. */
+    readonly readTool?: string;
   }): Promise<Decision | null>;
 }
 /** A fetch handler for the URL in the catalog. Authentication uses the
@@ -367,7 +369,8 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
       live();
       if (authorize) return await authorize(principal, action) === true;
       decision ??= Promise.resolve().then(() => load!(principal, service
-        ? { purpose: action.purpose, signal, service, validated } : { purpose: action.purpose, signal }));
+        ? { purpose: action.purpose, signal, service, validated, ...(validated && { readTool: action.tool.name }) }
+        : { purpose: action.purpose, signal }));
       const check = await decision;
       live();
       return check !== null && await check(action) === true;

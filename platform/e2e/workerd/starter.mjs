@@ -2,13 +2,13 @@
 // from the test issuer can cross this network boundary.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { convertV4MiniflareOptions, Miniflare, Request, Response, Log, LogLevel } from "miniflare";
 import { unstable_readConfig as config, unstable_splitSqlQuery as split } from "wrangler";
 
-export async function startWorkerExample(root, issuer, publicKeys) {
+export async function startWorkerExample(root, issuer, publicKeys, comparison = false) {
   const core = fileURLToPath(new URL("../../packages/conformance/", import.meta.url));
   const source = join(root, "service");
   const review = join(root, "review");
@@ -40,13 +40,37 @@ export async function startWorkerExample(root, issuer, publicKeys) {
   assert.equal(cfg.vars.ISSUER, issuer);
   const files = readdirSync(bundle).filter(file => /\.m?js$/.test(file));
   assert.equal(files.length, 1);
-  const keyRequests = [0, 0, 0];
+  const control = join(root, "control");
+  let controlPath;
+  if (comparison) {
+    // Only this disposable control uses the earlier two-step lookup.
+    // Keep the generated Worker, policy query and redemption code intact.
+    const entry = readFileSync(join(source, "worker.mjs"), "utf8");
+    assert.equal(entry.split('"./product.mjs"').length, 2);
+    const add = (name, contents) => writeFileSync(join(source, name), contents, { flag: "wx", mode: 0o600 });
+    add("control.mjs", entry.replace('"./product.mjs"', '"./reference.mjs"'));
+    add("reference.mjs", `import { d1McpReadRedemptions } from "@admetos/sdk/mcp";
+import { recordStore, openRecord } from "./records.mjs";
+export function service({ db, issuer, jwks }) {
+  const store = recordStore(sql => (...args) =>
+    db.withSession("first-primary").prepare(sql).bind(...args).first());
+  return openRecord(store, { issuer, jwks, redemptions: d1McpReadRedemptions(db) });
+}`);
+    execFileSync(process.execPath, [path, "deploy", "control.mjs", "--dry-run", "--env", "", "--outdir", control],
+      { cwd: source, timeout: 60000, env });
+    const builds = readdirSync(control).filter(file => /\.m?js$/.test(file));
+    assert.equal(builds.length, 1);
+    controlPath = join(control, builds[0]);
+    assert(!readFileSync(controlPath).equals(readFileSync(join(bundle, files[0]))));
+  }
   let rejected = 0;
-  const names = ["primary", "replica", "replacement"];
+  const names = comparison ? ["combined", "separate"] : ["primary", "replica", "replacement"];
+  const keyRequests = names.map(() => 0);
   const workers = names.map((name, i) => ({
-    name, modules: true, modulesRoot: bundle, scriptPath: join(bundle, files[0]),
+    name, modules: true, modulesRoot: comparison && i ? control : bundle,
+    scriptPath: comparison && i ? controlPath : join(bundle, files[0]),
     compatibilityDate: cfg.compatibility_date, compatibilityFlags: cfg.compatibility_flags,
-    bindings: cfg.vars, d1Databases: { DB: "starter-primary" },
+    bindings: cfg.vars, d1Databases: { DB: comparison ? "experiment-" + name : "starter-primary" },
     outboundService: async request => {
       if (request.url !== issuer + "/.well-known/jwks.json" || request.method !== "GET" ||
           request.headers.has("authorization") || request.headers.has("cookie")) {
@@ -62,15 +86,17 @@ export async function startWorkerExample(root, issuer, publicKeys) {
   }));
   try {
     const db = await mf.getD1Database("DB", names[0]);
+    const reference = comparison ? await mf.getD1Database("DB", names[1]) : undefined;
     const dir = join(source, cfg.d1_databases[0].migrations_dir);
     const migrations = readdirSync(dir).filter(file => file.endsWith(".sql")).sort();
     assert.equal(migrations.length, 2);
     for (const name of migrations) {
       const sql = split(readFileSync(join(dir, name), "utf8")).filter(v => v.trim());
       await db.batch(sql.map(v => db.prepare(v)));
+      if (reference) await reference.batch(sql.map(v => reference.prepare(v)));
     }
     return {
-      db, catalog, keyRequests, rejected: () => rejected, close: () => mf.dispose(),
+      db, reference, catalog, keyRequests, rejected: () => rejected, close: () => mf.dispose(),
       async send(instance, req) {
         const actor = await mf.getWorker(names[instance]);
         const request = new Request(req.url, { method: req.method, headers: [...req.headers], body: await req.arrayBuffer() });

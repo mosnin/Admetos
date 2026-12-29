@@ -2108,3 +2108,22 @@ A private repeat with the reviewed source portions for twelve independent servic
 | Restored under new authority | 1 | 1 | 1 |
 
 The still-unspent part of the key could no longer list the read after a membership mismatch. Revocation ended the connection. The third isolate rejected both tested spent tickets, including the one withheld after withdrawal. Each isolate fetched the local public signing keys once. No unexpected outbound destination was observed. These results cover a local emulator, synthetic access records and a fixed example. They give no production latency or recovery guarantee.
+
+## Record lookup
+
+29 December 2026. `pnpm mcp:verify:local` ran [the generated project tests](../../packages/conformance/templates/worker-read/checks.mjs) against disposable SQLite databases. Separate and combined lookups agreed across 32,768 identity, role, grant and record configurations. The two workspaces returned distinct titles for the same ID. For ten admitted cases the record checks required 30 separate primary reads versus 20 with the join. A real ticketed call adds one ticket write with either approach. In 1,024 combinations of handoff conditions only the original request with every required field and the matching unconsumed check was accepted. The private independent model reproduced both sets.
+
+For a latency comparison use three complete logs from `pnpm mcp:bench:records` on an otherwise idle host. Run `node apps/mcp/bench/read-records.mjs run1.log run2.log run3.log` to collect a new report. Keep raw logs private. `pnpm mcp:bench:records:report` replays the [numeric observations](mcp-record-trials.json). The [reader](../../apps/mcp/bench/read-records.mjs) validates every row, order, duration and run before aggregating.
+
+The [timed test](../../e2e/test/mcp-record-load.test.ts) compiles the D1 Worker and a test-only separate lookup, applies the same migrations to isolated databases and uses the same local signed request for each pair. Each process exercises six workspaces, two roles and three record policies. The execution order rotates. After two warmups per case it records eight pairs per case. Each service must return the same product result and spend 180 tickets including warmups. Timing includes the local service call and response body transfer. Signing, assertion work, gateway and browser time are outside the interval.
+
+| Caller and record | Outcome | Combined faster / 144 | Positive workspace medians / 18 | Median paired saving in µs | Separate p50 / p95 in µs | Joined p50 / p95 in µs |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Member, visible | Returned | 85 | 11 | 1,119 | 18,270 / 39,576 | 15,876 / 36,994 |
+| Member, hidden | Denied | 113 | 16 | 2,195 | 11,264 / 22,667 | 9,060 / 22,160 |
+| Member, admin only | Denied | 105 | 14 | 2,225 | 12,050 / 29,679 | 9,730 / 23,886 |
+| Admin, visible | Returned | 86 | 9 | 1,463 | 17,199 / 42,707 | 16,635 / 31,307 |
+| Admin, hidden | Denied | 101 | 14 | 1,274 | 11,395 / 30,805 | 9,967 / 24,325 |
+| Admin, admin only | Returned | 91 | 9 | 1,735 | 16,735 / 49,859 | 15,445 / 39,252 |
+
+The join was faster in 581 of 864 pairs, 285 when first and 296 when second. There were 73 positive workspace medians out of 108. Five of 18 individual process and workload comparisons had a higher joined p95. The joined p99 rose in four of six pooled scenarios. An independent `/pro` review separated process and order into 36 cells. The joined lookup led at p50 in 35 and at p95 in 25. Neither approach won every cell. Removing any cell held the corresponding review in all 108 checks across three quantiles. These trials support a local example with fewer primary requests. Measure on the real product and its own traffic mix before adopting the [SDK option](../specs/mcp-local.md#join-a-record-check-to-a-lookup).

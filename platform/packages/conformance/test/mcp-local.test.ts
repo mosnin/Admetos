@@ -79,7 +79,14 @@ it.skipIf(!sqlite && !audit).each(["SQLite", "Worker"])("runs the generated %s p
       expect(summary.checks).toBe(32768);
       expect(new Set(summary.observed).size).toBe(16);
       if (audit) console.log("MCP_LOCAL_MATRIX " + JSON.stringify(summary));
-    } else expect(checks).toMatch(/signed discovery returns only the reviewed read/);
+    } else {
+      expect(checks).toMatch(/signed discovery returns only the reviewed read/);
+      const records = [...checks.matchAll(/MCP_JOINED_GRANTS (\{[^\n]+\})/g)];
+      expect(records).toHaveLength(1);
+      const proof = JSON.parse(records[0]![1]!);
+      expect(proof).toMatchObject({ cases: 32768, profiles: { single: 20, repeated: 30 }, handoffs: 1024, observed: [0] });
+      if (audit) console.log("MCP_JOINED_GRANTS " + JSON.stringify(proof));
+    }
     const review = join(parent, "review");
     run(join(dir, "export.mjs"), review);
     expect(await cli(["--mcp", join(review, "admetos.app.json"), "--listing", join(review, "tools-list.json")])).toBe(0);

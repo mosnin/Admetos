@@ -83,9 +83,10 @@ export function definitions() {
 
 // For signed isolation checks in a disposable database.
 export function subject(store) {
-  return adapterFor(store).connect({ manifest, lookup: store.lookup });
+  return adapterFor(store).connect({ manifest, lookup: store.lookup, includeReadTarget: store.includeReadTarget });
 }
 
 export function openRecord(store, { issuer, jwks, redemptions }) {
-  return adapterFor(store).open({ manifest, lookup: store.lookup, issuer, jwks, version: "1.0.0", redemptions });
+  return adapterFor(store).open({ manifest, lookup: store.lookup, includeReadTarget: store.includeReadTarget,
+    issuer, jwks, version: "1.0.0", redemptions });
 }

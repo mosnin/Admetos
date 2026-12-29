@@ -117,9 +117,19 @@ function reduced(p: McpPrincipal, row: McpLocalGrant) {
   if (role) return { kind: row.kind, role: rank[role] < rank[row.role] ? role : row.role };
 }
 
+/** Optional hint for joining an exact object ACL to the grant lookup.
+ * This is sensitive input, never an authorization or an audit field.
+ * The local tool and parsed argument object are the ones passed to the
+ * separate authorize and query methods. Never available on listings. */
+export type McpLocalReadTarget = Readonly<{
+  tool: string;
+  arguments: Readonly<Record<string, unknown>>;
+}>;
+
 export interface McpReadAdapterOptions {
   manifest: unknown;
-  lookup(key: McpLocalKey, signal: AbortSignal): Promise<McpLocalGrant | null>;
+  readonly includeReadTarget?: true;
+  lookup(key: McpLocalKey, signal: AbortSignal, target?: McpLocalReadTarget): Promise<McpLocalGrant | null>;
 }
 
 /** Build a fixed single-product adapter. Preview bindings can render
@@ -141,7 +151,9 @@ export function createMcpReadAdapter(options: { appId: string; url: string; read
     implementations.map(t => [t.name, t.compile(map)]),
   ));
 
-  function connect({ manifest, lookup }: McpReadAdapterOptions): Pick<McpRequestOptions, "catalog" | "loadAuthorization"> & { readonly includeReadContext: true } {
+  function connect(options: McpReadAdapterOptions): Pick<McpRequestOptions, "catalog" | "loadAuthorization"> & { readonly includeReadContext: true } {
+    const { manifest, lookup } = options;
+    const include = Object.hasOwn(options, "includeReadTarget") && options.includeReadTarget === true;
     const pending: Pending = new WeakMap();
     const catalog = bindMcpReadCatalog(manifest, bind(pending));
     if (catalog.appId !== appId || catalog.mcp.url !== url || typeof lookup !== "function") {
@@ -149,7 +161,7 @@ export function createMcpReadAdapter(options: { appId: string; url: string; read
     }
     const declared = new Set(catalog.tools.map(t => t.declaration));
     const loadAuthorization: McpRequestOptions["loadAuthorization"] =
-      async (principal, { purpose, signal, service, validated }) => {
+      async (principal, { purpose, signal, service, validated, readTool }) => {
         if (!service || service.appId !== appId || service.url !== url ||
             (purpose !== "list" && purpose !== "call") || (purpose === "call" && !validated)) return null;
         const key = lookupKey.safeParse({
@@ -157,7 +169,14 @@ export function createMcpReadAdapter(options: { appId: string; url: string; read
           subject: principal.id, clientId: principal.clientId,
         }).data;
         if (!key) return null;
-        const row = active.safeParse(await lookup(Object.freeze(key), signal)).data;
+        let target: McpLocalReadTarget | undefined;
+        if (include && purpose === "call") {
+          if (!validated || !Object.isFrozen(validated) || !readTool || !names.has(readTool)) return null;
+          target = Object.freeze({ tool: readTool, arguments: validated });
+        }
+        const fixed = Object.freeze(key);
+        const match = target ? await lookup(fixed, signal, target) : await lookup(fixed, signal);
+        const row = active.safeParse(match).data;
         signal.throwIfAborted();
         if (!row || row.issuer !== key.issuer || row.appId !== key.appId || row.orgId !== key.orgId ||
             row.clientId !== key.clientId || row.kind !== key.kind || row.subject !== key.subject) return null;
@@ -172,7 +191,7 @@ export function createMcpReadAdapter(options: { appId: string; url: string; read
             // The verifier constructs a fresh frozen principal object per
             // request. A second request, even with the same signed claims,
             // cannot select this entry. Consume before entering product code.
-            if (!validated || pending.has(principal)) return false;
+            if (!validated || pending.has(principal) || (target && target.tool !== tool)) return false;
             const context = Object.freeze({
               ...identity, tool, workspaceId: row.workspaceId, actorId: row.actorId,
               grantId: row.grantId, revision: row.revision, signal,

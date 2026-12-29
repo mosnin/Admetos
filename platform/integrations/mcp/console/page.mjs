@@ -310,6 +310,7 @@ const areas = new Map([
   ["0210", "Recheck pooled key access at debit"],
   ["0211", "Mixed workspace rehearsal"],
   ["0212", "Private read Worker"],
+  ["0213", "Record lookup and delivery"],
 ]);
 const decisionPageSize = 24;
 let decisionText;
