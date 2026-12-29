@@ -919,3 +919,56 @@ describe("bounded Files selections",()=>{
     expect(calls.at(-1)).toMatchObject({method:"command",args:[CALLER,{op:"connect",action:"edit",id:FILE},{app:{id:"notes",origin:target.origin}}]});
  });
 });
+
+describe("Files clipboard between tabs", () => {
+  const path = "/api/drive/selection";
+  const input = { op: "clipboard", cut: true, items: [{ id: FILE, modified: Date.parse(at), version: VER }] };
+  it("returns no source metadata until a second live read, with no file text in the handoff", async () => {
+    let authorized = true;
+    const { DRIVE, calls } = setup({
+      list: () => (authorized ? ok({ folder: null, folders: [], files: [file({ excerpt: "private sample text" })] }) : no("forbidden")),
+    });
+    const { call } = await harness(DRIVE);
+    const create = await call("POST", path, input);
+    expect(create.status).toBe(200);
+    expect(create.body).toMatchObject({ items: [], clipboard: { count: 1, cut: true } });
+    expect(create.headers.get("cache-control")).toContain("no-store");
+    for (const value of [FILE, "Plan.md", "private sample text", VER]) expect(JSON.stringify(create.body)).not.toContain(value);
+    const { ticket } = create.body!.clipboard as { ticket: string };
+    const result = await call("POST", path, { op: "paste", ticket });
+    expect(result.status).toBe(200);
+    expect(result.body).toMatchObject({ items: [{ id: FILE, name: "Plan.md" }], clipboard: { count: 1, cut: true, ticket } });
+    expect(JSON.stringify(result.body)).not.toContain("private sample text");
+    expect(calls.filter((c) => c.method === "list")).toHaveLength(2);
+    authorized = false;
+    expect((await call("POST", path, { op: "paste", ticket })).status).toBe(403);
+  });
+  it("requires the same session, workspace, user, expiry and unmodified transfer data", async () => {
+    const { DRIVE, calls } = setup();
+    const { call } = await harness(DRIVE);
+    const result = await call("POST", path, input);
+    const { ticket } = result.body!.clipboard as { ticket: string };
+    const body = { op: "paste", ticket };
+    expect((await call("POST", path + "?space=private", body)).status).toBe(400);
+    expect((await call("POST", path, { ...body, extra: true })).status).toBe(409);
+    expect((await call("POST", path, { ...body, ticket: ticket + ".extra" })).status).toBe(409);
+    expect((await call("POST", path, { ...input, name: "unnecessary" })).status).toBe(400);
+    for (const r of [
+      { ...record, sid: "second" },
+      { ...record, sub: "usr_2" },
+      { ...record, org: { ...record.org!, id: "org_2" } },
+    ]) {
+      const other = await harness(DRIVE, r);
+      expect((await other.call("POST", path, body)).status).toBe(409);
+    }
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 601000);
+      const later = await harness(DRIVE);
+      expect((await later.call("POST", path, body)).status).toBe(409);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(calls.filter((c) => c.method === "list")).toHaveLength(1);
+  });
+});

@@ -518,6 +518,17 @@ const SelectionPage = z.number().int().min(0).max(999);
  * A client can narrow a snapshot but cannot append an arbitrary target. */
 export const FilesSelectionInput = z.discriminatedUnion("op", [
   z.strictObject({ op:z.literal("start") }),
+  // A clipboard review is a separate read-only page. It cannot add an
+  // entry to a saved selection or confirm any operation on its own.
+  z.strictObject({
+    op: z.literal("clipboard"),
+    cut: z.boolean(),
+    items: z.array(z.strictObject({
+      id: z.union([DriveFileId, DriveFolderId]),
+      version: DriveVersionId.nullable(),
+      modified: z.number().int().nonnegative(),
+    })).min(1).max(100),
+  }),
   z.strictObject({ op:z.literal("discard"), id:SelectionId }),
   z.strictObject({ op:z.literal("page"), id:SelectionId, page:SelectionPage }),
   z.strictObject({

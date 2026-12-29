@@ -148,7 +148,7 @@ function Files() {
     setTick((n) => n + 1);
     usage.reload();
   };
-  const commands = useCommands(refresh);
+  const commands = useCommands(refresh, !!picker.choose);
   const org = useOrganization((destination) => go(destination), commands, tick);
   const bare = ![...params.keys()].some((k) => k !== "scenario");
   const effective = new URLSearchParams(params);

@@ -302,6 +302,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/desktop.mjs");
   await run(process.execPath, "e2e/files/desktop-ui.mjs");
   await run(process.execPath, "e2e/files/filing.mjs");
+  await run(process.execPath, "e2e/files/tab-clipboard.mjs");
   await run(process.execPath, "e2e/files/appearance.mjs");
   await run(process.execPath, "e2e/files/home.mjs");
   await run(process.execPath, "e2e/files/version-review.mjs");

@@ -5,6 +5,7 @@
 import { DRIVE_REQUEST, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
+import { clipboardView, readClipboard } from "./files-clipboard";
 import { parseSearch } from "../src/lib/files-search";
 import { driveCallerOf, type PeopleNames, folderLocation, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
@@ -124,9 +125,15 @@ export async function driveApi(
   if (req.method === "GET" || selecting) {
     if (seg.length === 0 || selecting) {
       let selection:FilesSelectionInput|undefined;
+      let pasted: Awaited<ReturnType<typeof readClipboard>> = null;
       if (selecting) {
         if (Number(req.headers.get("content-length")??"0")>256000) return json({error:"too_large"},413);
-        const action=FilesSelectionInput.safeParse(await req.json().catch(()=>null));
+        const raw = await req.json().catch(() => null);
+        if (raw && typeof raw === "object" && "op" in raw && raw.op === "paste") {
+          pasted = await readClipboard(raw, sessionKey, c.filesSession);
+          if (!pasted) return json({ error: "conflict" }, 409);
+        }
+        const action = FilesSelectionInput.safeParse(pasted?.refs ?? raw);
         if(!action.success || url.searchParams.has("cursor") || url.searchParams.has("highlights")) return json({error:"invalid"},400);
         selection=action.data;
         if(selection.op!=="start" && url.searchParams.size!==0) return json({error:"invalid"},400);
@@ -157,6 +164,12 @@ export async function driveApi(
       const r = view
         ? await drive.library(c, { ...browse, view: view as FilesView, ...(view==="collection" ? {collection:collection!}:{}),...(highlights==="folders" || highlights==="files"?{highlights}:{}), ...(trash ? { trashed: true } : {}), ...search,...(taskCandidates?{taskCandidates}:{}), cursor: url.searchParams.get("cursor") ?? undefined })
         : await drive.list(c, { ...browse, space: spaceOf(url.searchParams.get("space"), c), folderId: folder || null, ...(trash ? { trashed: true } : {}), ...(url.searchParams.has("cursor") ? { cursor: url.searchParams.get("cursor")! } : {}) });
+      if (selection?.op === "clipboard") {
+        if (!r.ok) return answer(r, () => null);
+        if (!c.filesSession) return json({ error: "forbidden" }, 403);
+        const view = await clipboardView(r.value, selection, c.filesSession, sessionKey, viewer, pasted);
+        return view ? json(view) : json({ error: "conflict" }, 409);
+      }
       const names = r.ok && [...(r.value.folder ? [r.value.folder] : []), ...r.value.folders, ...r.value.files].some(f => f.createdBy?.type === "user" && f.createdBy.id !== viewer.id)
         ? await people() : null;
       return answer(r, (l): DriveFolderView => {

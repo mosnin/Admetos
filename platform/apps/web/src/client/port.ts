@@ -60,7 +60,7 @@ export type ContentOptions = { offline?:boolean;rendition?:import("@admetos/cont
 export type ReadOptions = ContentOptions & { actor?: FilesActor; limit: number; signal?: AbortSignal; range?: { offset:number; length:number; total:number } };
 
 export interface DriveAt {
-  selection?:import("@admetos/contracts").FilesSelectionInput;
+  selection?:import("@admetos/contracts").FilesSelectionInput | { op: "paste"; ticket: string };
   collection?:string;
   highlights?:"folders"|"files";
   browse?: FilesBrowse;

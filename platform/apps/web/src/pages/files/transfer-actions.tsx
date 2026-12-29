@@ -3,7 +3,8 @@ import { personalAudience, workspaceAudience } from "../../lib/files-destination
 import { ClientError } from "../../client/port";
 import { audienceCount, Changes, NewFileAudience } from "./save-audience";
 import { allowed } from "./team-rights";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ClipboardItems } from "./tab-clipboard";
 import type { DriveItem, DrivePlace, DriveCopyPlan } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
@@ -14,10 +15,9 @@ import { SymbolIcon } from "./symbol";
 import { useOrganizer } from "./organization";
 
 type Role = "viewer" | "commenter" | "editor";
-export type ClipboardItems = { items: DriveItem[]; cut: boolean };
 export type Delivery =
   | { kind: "share"; items: DriveItem[]; member?: string; role?: Role }
-  | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string };
+  | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string; source?: ClipboardItems };
 type CopyReview = DropReplies["reviewDrop"];
 type Review = { item: DriveItem; reason?: string; note?: string; plan?: DriveCopyPlan; move?: MoveReview };
 type Outcome = { ok: boolean; text: string };
@@ -38,8 +38,7 @@ export function canUseFileKeys(e: KeyboardEvent) {
     !window.getSelection()?.toString()
   );
 }
-/** The clipboard is in memory in one signed-in Files scope. It never stores
- * bearer URLs and cannot carry metadata across sign-out or workspace changes. */
+/** A second tab sees a count and action until paste rechecks every reference. */
 export function ClipboardBar({
   commands,
   here,
@@ -52,9 +51,32 @@ export function ClipboardBar({
   writable: boolean;
 }) {
   const clip = commands.clip;
-  const paste = (shortcut = false) => {
-    if (!clip || !writable || commands.busy) return;
-    commands.setDelivery({ kind: shortcut ? "shortcut" : clip.cut ? "move" : "copy", items: clip.items, to: here, name: label });
+  const [checking, check] = useState(false);
+  const [issue, report] = useState("");
+  const attempt = useRef(0);
+  useLayoutEffect(() => {
+    check(false);
+    report("");
+    return () => { attempt.current++; };
+  }, [clip, here.space, here.folder, label, writable, commands.busy]);
+  const paste = async (shortcut = false) => {
+    if (!clip || !writable || commands.busy || checking) return;
+    const id = ++attempt.current;
+    check(true);
+    report("");
+    try {
+      const items = await commands.readClip(clip);
+      if (attempt.current !== id || !items || !commands.currentClip(clip)) return;
+      if (document.querySelector("dialog[open]")) return;
+      commands.setDelivery({ kind: shortcut ? "shortcut" : clip.cut ? "move" : "copy", items, to: here, name: label, source: clip });
+    } catch (error) {
+      if (attempt.current === id && commands.currentClip(clip))
+        report(error instanceof ClientError && (error.code === "conflict" || error.code === "forbidden" || error.code === "not_found")
+          ? "This selection changed, expired or is no longer available. Copy or cut again in the original tab."
+          : "Couldn’t check the selection. Reconnect and try again.");
+    } finally {
+      if (attempt.current === id) check(false);
+    }
   };
   useEffect(() => {
     if (!clip) return;
@@ -67,7 +89,7 @@ export function ClipboardBar({
       if (!canUseFileKeys(e) || !writable) return;
       if (e.key.toLowerCase() === "v") {
         e.preventDefault();
-        paste(e.shiftKey);
+        void paste(e.shiftKey);
       }
     };
     window.addEventListener("keydown", key);
@@ -76,15 +98,22 @@ export function ClipboardBar({
   if (!clip) return null;
   return (
     <div className="files-clipboard" role="region" aria-label="Clipboard">
-      <span>
-        {clip.items.length === 1 ? clip.items[0]?.name : clip.items.length + " items"} · {clip.cut ? "Cut" : "Copied"}
+      <span className="files-clipboard-label" role="status">
+        <span>
+          {clip.remote ? audienceCount(clip.remote.count, "item") : clip.items.length === 1 ? <bdi>{clip.items[0]?.name}</bdi> : clip.items.length + " items"} · {clip.cut ? "Cut" : "Copied"}{clip.remote ? " in another tab" : ""}
+        </span>
+        <small>
+          {clip.remote ? "Review access before pasting" : commands.availableUntil
+            ? "Other tabs until " + new Date(commands.availableUntil).toLocaleTimeString(undefined,{ hour:"numeric",minute:"2-digit" })
+            : clip.items.length > 100 ? "This tab only · 100 items across tabs" : "This tab only"}
+        </small>
       </span>
       {writable ? (
         <>
-          <Button size="sm" variant="primary" onClick={() => paste()}>
-            Paste here
+          <Button size="sm" variant="primary" disabled={checking || commands.busy} onClick={() => void paste()}>
+            {checking ? "Checking access…" : "Paste here"}
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => paste(true)}>
+          <Button size="sm" variant="ghost" disabled={checking || commands.busy} onClick={() => void paste(true)}>
             Paste as shortcut
           </Button>
         </>
@@ -94,6 +123,7 @@ export function ClipboardBar({
       <button className="files-glyph" type="button" aria-label="Clear clipboard" onClick={() => commands.setClip(undefined)}>
         <SymbolIcon name="close" size={16} />
       </button>
+      {issue && <p className="files-clipboard-error" role="alert">{issue}</p>}
     </div>
   );
 }
@@ -268,11 +298,12 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
         );
       }
     }
-    if (request.kind === "move" && commands.clip?.items === items) {
+    if (request.kind === "move" && request.source && outcomes.some((row) => row.ok)) {
       const left = items.filter((_, i) => !outcomes[i]?.ok);
-      commands.setClip(left.length ? { items: left, cut: true } : undefined);
+      commands.setClip(left.length ? { items: left, cut: true } : undefined, request.source);
     }
     const completed = outcomes.filter((r) => r.ok).length;
+    if (completed && request.kind !== "share" && request.source) commands.changedClip();
     if (completed && to?.folder && (request.kind === "move" || request.kind === "copy")) commands.rememberDestination(to.folder);
     commands.refresh();
     if (completed)

@@ -26,6 +26,14 @@ Open a writable folder and press **Ctrl+V** or **⌘+V** outside a text field. C
 
 If you copied or cut an item inside Files, the Files clipboard takes priority until you clear it. Press **Escape** outside a field or choose **Clear clipboard** to paste from the device again.
 
+### Copy or move across Files tabs
+
+Use **Open in new tab** on a destination folder or open a second Files tab in the same workspace. Select files or folders in the first tab, then press **Ctrl+C** to copy or **Ctrl+X** to cut (use **⌘** on a Mac). In the other tab, choose **Paste here** or press **Ctrl+V**. Review the destination and any changes to inherited access before confirming. **Paste as shortcut** links to the existing items and preserves their access rules.
+
+Other tabs in the same sign-in can pick up a selection of up to 100 items for ten minutes. They see a count until you paste. Files rechecks every item before showing its name. If a file changed or access was removed, make a new selection. Clearing the clipboard in one tab also clears it in the other connected tabs. A completed move refreshes the original listing.
+
+This uses temporary, sealed references between open Files tabs. The browser does not put file contents or access links on the system clipboard. Larger selections, disconnected tabs and browsers without cross-tab communication retain in-panel paste. To take a file to another account, use **Copy to another account** and review the recipient instead.
+
 ### Use a file in another Admetos panel
 
 Open **Choose from Files** in a discussion, document or supported composer. Browse, search, remove a selection or choose **Upload from device**. You can also drop individual files into this picker or paste them outside a text field. Review any pasted names and choose **Continue** to check their availability and the cost. Use the main Files panel for folders.

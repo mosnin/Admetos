@@ -283,8 +283,11 @@ export interface DriveCopyPlan {
 }
 export type DriveSpaceChoice = "workspace" | "private" | `team:${string}`;
 
+export type FileClipboardOffer = { ticket: string; count: number; cut: boolean; expires: number };
 /** One folder listing: what is in it, and the folders above it for the breadcrumbs, outermost first. */
 export interface DriveFolderView {
+  /** Opaque references only, scoped to the current sign-in. */
+  clipboard?: FileClipboardOffer;
   selection?:import("@admetos/contracts").FilesSelection;
   suggestion?:string;
   total?: number;

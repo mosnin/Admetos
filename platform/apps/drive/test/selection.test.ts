@@ -154,3 +154,53 @@ describe("all matching results", () => {
     expect(FilesSelectionInput.safeParse({ op: "page", id: "sel_" + "0".repeat(32), page: 1000 }).success).toBe(false);
   });
 });
+
+describe("Files clipboard review", () => {
+  const ref = (r: { id: string; versionId?: string; createdAt: string; updatedAt?: string }) => ({
+    id: r.id,
+    version: r.versionId ?? null,
+    modified: Date.parse(r.updatedAt ?? r.createdAt),
+  });
+  it("rechecks the exact mixed order without granting access, storing a row or disclosing hidden parents", async () => {
+    const w = world();
+    const d = w.drive;
+    const folder = await createFolder(d, ada, { space: mine, name: "Hidden", parentId: null });
+    const f = await writeFile(d, ada, { name: "Shared.txt", folderId: folder.id, bytes: text("work") });
+    const other = await createFolder(d, ada, { name: "Reference", parentId: null });
+    const grant = await share(d, ada, f.id, { grantee: { kind: "person", userId: BOB }, role: "commenter" });
+    const clip = { op: "clipboard" as const, cut: false, items: [ref(f), ref(other)] };
+    const got = await select(w, clip, bob);
+    expect(got.order).toEqual([f.id, other.id]);
+    expect(got.locations?.[f.id]).toBeNull();
+    expect(got.commentOnly).toEqual([f.id]);
+    expect(got.selection).toBeUndefined();
+    expect((await select(w, clip)).locations?.[f.id]).toEqual({ id: folder.id, name: "Hidden" });
+    expect(w.raw.prepare("SELECT count(*) AS n FROM files_selection").get()).toEqual({ n: 0 });
+    await expect(directory(d, person(ADA), { space, selection: clip })).rejects.toMatchObject({ code: "not_found" });
+    await expect(select(w, clip, { ...ada, orgId: OTHER_ORG })).rejects.toMatchObject({ code: "conflict" });
+    await unshare(d, ada, grant.shareId);
+    await expect(select(w, clip, bob)).rejects.toMatchObject({ code: "conflict" });
+  });
+  it("limits the clipboard to one page, with no duplicate or extra metadata", async () => {
+    const w = world();
+    const entry = ref(await one(w));
+    const base = { op: "clipboard" as const, cut: true, items: [entry] };
+    expect(FilesSelectionInput.parse(base)).toEqual(base);
+    for (const items of [[{ ...entry, name: "notes" }], [], Array(101).fill(entry)]) {
+      expect(FilesSelectionInput.safeParse({ ...base, items }).success).toBe(false);
+    }
+    for (const items of [[entry, entry], [{ ...entry, version: null }], [{ ...entry, modified: entry.modified - 1 }]]) {
+      await expect(select(w, { ...base, items })).rejects.toMatchObject({ code: "conflict" });
+    }
+  });
+  it("stops if a file was renamed, trashed or replaced before another tab tried to paste", async () => {
+    const w = world();
+    const rows = await Promise.all(["rename", "trash", "version"].map((name) => one(w, name + ".md")));
+    const reviewed = rows.map((f) => ({ op: "clipboard" as const, cut: false, items: [ref(f)] }));
+    w.clock.t += 1000;
+    await renameFile(w.drive, ada, rows[0]!.id, "later.md");
+    await trash(w.drive, ada, rows[1]!.id);
+    await writeFile(w.drive, ada, { replaceFileId: rows[2]!.id, name: rows[2]!.name, bytes: text("second") });
+    for (const selection of reviewed) await expect(select(w, selection)).rejects.toMatchObject({ code: "conflict" });
+  });
+});

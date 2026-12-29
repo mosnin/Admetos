@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useOrganizer } from "./organization";
-import { ReviewDelivery, type Delivery, type ClipboardItems } from "./transfer-actions";
+import { ReviewDelivery, type Delivery } from "./transfer-actions";
+import { useFilesClipboard } from "./tab-clipboard";
 import type { DriveItem, DrivePlace } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
@@ -20,7 +21,7 @@ type Status = { text: string; undo?: Undo };
 type Move = { items: DriveItem[]; copy: boolean; shortcut?: boolean; here: DrivePlace };
 type Purge = { items: DriveItem[]; lastCopy?: boolean };
 
-export function useCommands(refresh: () => void) {
+export function useCommands(refresh: () => void, picker = false) {
   const client = useClient();
   const { viewer } = useShell();
   const [editing, setEditing] = useState<string | null>(null);
@@ -29,7 +30,7 @@ export function useCommands(refresh: () => void) {
     session.current++;
     setEditing(id);
   };
-  const [clip, setClip] = useState<ClipboardItems>();
+  const clipboard = useFilesClipboard(picker ? undefined : viewer?.filesContext, client, refresh);
   const [downloadRequest, showDownload] = useState<DownloadRequest>();
   const [planned,planActions]=useState<DriveItem[]>();
   const [inquiry, ask] = useState<InquiryInput>();
@@ -153,7 +154,7 @@ export function useCommands(refresh: () => void) {
         break;
       case "cut":
       case "clipboard":
-        setClip({ items, cut: action === "cut" });
+        clipboard.setClip({ items, cut: action === "cut" });
         setStatus({ text: (action === "cut" ? "Cut " : "Copied ") + items.length + " · Choose a destination to paste" });
         break;
       case "shortcut":
@@ -251,8 +252,7 @@ export function useCommands(refresh: () => void) {
     planned, planActions,
     inquiry,
     ask,
-    clip,
-    setClip,
+    ...clipboard,
     delivery,
     setDelivery,
     editing,

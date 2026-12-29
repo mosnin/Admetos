@@ -156,6 +156,12 @@ async function confirm(d: Drive, a: Scope, r: Receipt, input: Extract<FilesSelec
  * applying an action. Unselected items are never consulted. */
 export async function selectionPage(d: Drive, p: Person, request: Exclude<FilesSelectionInput, { op: "start" }>): Promise<DriveListing> {
   const a = actor(p);
+  if (request.op === "clipboard") {
+    const refs = request.items;
+    if (!refs.length || refs.length > 100 || new Set(refs.map((r) => r.id)).size !== refs.length) throw conflict();
+    const rows = refs.map(({ id, modified, version }) => [id, modified, undefined, version] as CheckedEntry);
+    return checkPage(d, p, rows);
+  }
   const receipt = await load(d, a, request.id);
   if (request.op === "discard") {
     await d.db
@@ -169,7 +175,6 @@ export async function selectionPage(d: Drive, p: Person, request: Exclude<FilesS
   const write = request.op === "star" || request.op === "unstar";
   if (write && (receipt.confirmed === null || receipt.trash)) throw conflict();
   const selection = summary(receipt);
-  const result: DriveListing = { ...empty(), selection, order: [], readOnly: [], commentOnly: [], locations: {} };
   const row = await d.db
     .prepare("SELECT entries FROM files_selection_page WHERE selection_id=? AND page=?")
     .bind(receipt.id, request.page)
@@ -177,23 +182,39 @@ export async function selectionPage(d: Drive, p: Person, request: Exclude<FilesS
   if (!row) throw unavailable();
   const exclude = new Set<string>(JSON.parse(receipt.exclusions));
   const entries = (JSON.parse(row.entries) as Entry[]).filter(([id]) => !exclude.has(id));
+  return checkPage(d, p, entries, selection, write ? request.op === "star" : undefined);
+}
+
+type CheckedEntry = [id: string, modified: number, parent: string | null | undefined, version: string | null];
+/** Clipboard references come from a different tab. They never include a
+ * parent, name or permission. Derive even the visible location from the
+ * current listing and fail the whole page on a mismatch. */
+async function checkPage(
+  d: Drive,
+  p: Person,
+  entries: CheckedEntry[],
+  selection?: FilesSelection,
+  starred?: boolean,
+): Promise<DriveListing> {
+  const result: DriveListing = { ...empty(), ...(selection ? { selection } : {}), order: [], readOnly: [], commentOnly: [], locations: {} };
   const ids = entries.map(([id]) => id);
   const levels = new Map<string, number>();
-  const visible = await visiblePage(d, p, ids, selection.trash, levels);
-  const parents = new Set<string>();
+  const visible = await visiblePage(d, p, ids, !!selection?.trash, levels);
+  const parents = new Map<string, string>();
   for (const [id, modified, parent, version] of entries) {
     const item = visible.get(id);
     const node = item?.file ?? item?.folder;
     if (!item || !node) throw conflict();
-    const current = selection.trash ? node.trashedAt : (node.updatedAt ?? node.createdAt);
+    const actual = item.file ? item.file.folderId : item.folder!.parentId;
+    const current = selection?.trash ? node.trashedAt : (node.updatedAt ?? node.createdAt);
     if (
       !current ||
       Date.parse(current) !== modified ||
       (item.file?.versionId ?? null) !== version ||
-      (item.file ? item.file.folderId : item.folder!.parentId) !== parent
+      (parent !== undefined && actual !== parent)
     )
       throw conflict();
-    if (parent) parents.add(parent);
+    if (actual) parents.set(id, actual);
     if (item.file) result.files.push(item.file);
     if (item.folder) result.folders.push(item.folder);
     result.order!.push(id);
@@ -203,13 +224,12 @@ export async function selectionPage(d: Drive, p: Person, request: Exclude<FilesS
     if (role) (result.libraryRoles ??= {})[id] = role;
     if (item.file && roleFor(level) === "commenter") result.commentOnly!.push(id);
   }
-  if (write) {
-    await assign(d, p, ids, request.op === "star", receipt.id);
+  if (selection && starred !== undefined) {
+    await assign(d, p, ids, starred, selection.id);
     return { ...empty(), selection, total: ids.length };
   }
-  const ancestors = await visiblePage(d, p, [...parents]);
-  for (const [id, , parent] of entries) {
-    if (!parent) continue;
+  const ancestors = await visiblePage(d, p, [...new Set(parents.values())]);
+  for (const [id, parent] of parents) {
     const folder = ancestors.get(parent)?.folder;
     result.locations![id] = folder ? { id: parent, name: folder.name } : null;
   }
