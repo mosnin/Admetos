@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
-import { localBytes } from "./mcp-files.js";
+import { distinctJson, localBytes } from "./mcp-files.js";
+import { compareMcpSources, MCP_SOURCE_BYTES } from "./mcp-sources.js";
 import { compose } from "./mcp-services-cli.js";
 import { ownerPackage } from "./mcp-owner-cli.js";
 import { createMcpEvidencePlan, verifyMcpEvidence } from "./mcp-evidence.js";
@@ -40,6 +41,7 @@ export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --check-mcp-receipt <file> --expect <audit-digest> --read-list <file> --target agent --agent-rule <inherit|selected|fixed|once>
        admetos-conformance --check-mcp-agent <agent-receipt> --expect <audit-digest> --workspace <workspace-receipt> --expect-workspace <audit-digest> --rule <general|selected|fixed|once|off> [--read-list <file>]
        admetos-conformance --compare-mcp-receipts <earlier> --from <audit-digest> --later <file> --to <audit-digest> [--no-expansion]
+       admetos-conformance --compare-mcp-sources <file> --from <source-id> --later <file> --to <source-id> [--out <new-file>] [--check]
        admetos-conformance --plan-mcp <file>
        admetos-conformance --prepare-mcp <file> --plan <file> --listing <file> --out <new-file>
        admetos-conformance --pilot-mcp <file> --plan <file> --only <name[,name...]> [--read-ticket <single-use|fixed-single-use>] --listing <file> --out <new-file>
@@ -85,6 +87,10 @@ reproduce the exact bytes and compare an independent review id.
 --init-mcp-worker writes a private, ticketed person read with D1 and local tests.
 --init-mcp-store writes command and single-use read stores for an existing product.
 Review the schema and permissions. No deployment or connection is made.
+
+--compare-mcp-sources checks two manifest revisions against worksheet pins.
+Print counts and flags. --out saves a private change list. --check requires
+identical source ids. No prior permission is copied into a new plan.
 
 --plan-mcp prints a source-bound JSON worksheet. Review each null access
 entry. --prepare-mcp checks those choices and a complete candidate listing,
@@ -139,7 +145,7 @@ export async function loadManifest(target: string, doFetch: typeof fetch = fetch
 }
 
 async function localJson(file: string, limit = 4 * 1024 * 1024) {
-  return parseJson(new TextDecoder("utf-8", { fatal: true }).decode(await localBytes(file, limit)));
+  return distinctJson(await localBytes(file, limit));
 }
 
 async function evidenceFile(file: string, limit: number) {
@@ -368,6 +374,35 @@ async function review(args: string[], io: CliIo) {
   }
 }
 
+async function sources(args: string[], io: CliIo) {
+  const report = args[8] === "--out";
+  const check = args[report ? 10 : 8] === "--check";
+  if (args.length !== (report ? 10 : 8) + Number(check) ||
+      args[2] !== "--from" || args[4] !== "--later" || args[6] !== "--to" ||
+      [1, 3, 5, 7, ...(report ? [9] : [])].some(i => !args[i] || args[i]!.startsWith("-"))) {
+    io.err(USAGE);
+    return 2;
+  }
+  try {
+    const result = await compareMcpSources(
+      { bytes: await localBytes(args[1]!, MCP_SOURCE_BYTES, true), expected: args[3]! },
+      { bytes: await localBytes(args[5]!, MCP_SOURCE_BYTES, true), expected: args[7]! },
+    );
+    if (!result.ok) {
+      io.out(JSON.stringify(result));
+      return 1;
+    }
+    if (report) await writeFile(args[9]!, JSON.stringify(result.report, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    const { summary } = result.report;
+    const ok = !check || summary.identical;
+    io.out(JSON.stringify({ ok, verified: true, identicalRequired: check, ...summary }, null, 2));
+    return ok ? 0 : 1;
+  } catch {
+    io.err("Use two regular, unlinked local manifests up to 4 MiB each and a new file for an optional private report.");
+    return 2;
+  }
+}
+
 async function adoption(args: string[], io: CliIo) {
   const pilot = args[0] === "--pilot-mcp";
   const prepare = pilot || args[0] === "--prepare-mcp";
@@ -454,6 +489,7 @@ async function stage(args: string[], io: CliIo) {
 
 /** The CLI without the process: returns the exit code. */
 export async function runCli(args: string[], io: CliIo): Promise<number> {
+  if (args[0] === "--compare-mcp-sources") return sources(args, io);
   if (args[0] === "--plan-mcp-evidence" || args[0] === "--check-mcp-evidence") return evidence(args, io);
   if (args.includes("-h") || args.includes("--help")) {
     io.out(USAGE);

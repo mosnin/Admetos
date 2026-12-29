@@ -57,6 +57,8 @@ To limit the person branch, add `"personRoles":["admin","owner"]` inside `access
 
 For a visual review use **App onboarding** in the [offline toolkit](../../integrations/mcp/README.md#build-an-offline-toolkit). Open the manifest or a saved worksheet, match the source and review each unanswered tool against its handler. You can save a partial worksheet and later continue it in either interface. A detached draft keeps prior answers locked until the source matches. Only declarations missing in the original are editable. The [schema](../../schemas/mcp-plan.schema.json) describes the fields. The [validator](../../packages/contracts/src/mcp-adoption.ts) checks relationships between them. See [0091](../adr/0091-mcp-worksheets.md) for guarantees and local file handling.
 
+If the revision changes, [compare the two complete sources](../../packages/conformance/README.md#compare-source-revisions-before-adoption) with independent worksheet pins. Check changes to app and agent scopes even when the tool names are unchanged. Start a fresh worksheet on any source change. Repeat the handler and listing checks on the actual build even if the manifests match.
+
 Implement bound permit verification, live ACL checks, closed schemas, the target protocol and durable mutation handling before exporting the candidate listing. The worksheet does not generate these controls. Supply a complete, deduplicated listing from controlled identities. Run the following steps with a fresh output path.
 
 ```sh

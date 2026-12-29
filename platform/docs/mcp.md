@@ -288,6 +288,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1725–D1736](adr/0238-mcp-page-work.md) | Can Accounts stop decoding registrations once the page is settled? | [Page rules](specs/mcp-gateway.md#processing-a-directory-block) and [measured tradeoffs](testing/mcp-evidence.md#catalog-page-processing) |
 | [D1737–D1756](adr/0239-mcp-host-inventory.md) | How can a host enumerate the complete visible tool set beyond its menu limit? | [Host protocol](specs/mcp-gateway.md#live-product-inventory), [SDK](../packages/sdk/README.md#enumerate-visible-product-tools) and [verification](testing/mcp-evidence.md#host-inventory) |
 | [D1757–D1772](adr/0240-mcp-inventory-review.md) | Which tools appeared, disappeared or changed effect after an access edit? | [Desktop check](../integrations/mcp/stdio/README.md#compare-visible-tools), [OAuth SDK](../packages/sdk/README.md#compare-oauth-inventories) and [evidence](testing/mcp-evidence.md#inventory-comparisons) |
+| [D1773–D1784](adr/0241-mcp-source-review.md) | What changed during a product migration? | [Compare pinned manifests](../packages/conformance/README.md#compare-source-revisions-before-adoption) |
 
 ## Limits that affect a rollout
 

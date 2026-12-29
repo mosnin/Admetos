@@ -56,6 +56,21 @@ For a subsequent review add `--previous review-1/admetos.app.json` to the check 
 
 The report checks declarations, scopes, principals, destination, protocol and portability. It compares the authority-bearing fields used at registration. Also compare schemas, product logic and data access. A static pass cannot establish current user rights, actual routing, correct provider behavior or installation approval. The platform checkout includes `docs/specs/mcp-product-guide.md`, its release checklist and the approval procedure.
 
+### Compare source revisions before adoption
+
+When the source changes during review, obtain the `source` field of each independently reviewed worksheet. The worksheet id uses canonical JSON. Verify the actual repository commit, artifact bytes and deployed service separately. Use two complete local manifests of the same product. Both can predate per-tool scope declarations.
+
+```sh
+admetos-conformance --compare-mcp-sources before.json --from "$EARLIER_SOURCE" \
+  --later after.json --to "$LATER_SOURCE" --out private-changes.json
+```
+
+- Standard output gives counts and change flags only. `authChanged` includes callback settings, scopes and authentication extensions. `registrationChanged` covers every top-level field outside `auth` and `mcp`. `retainedOrderChanged` considers only names present on both sides.
+- Omit `--out` for counts alone. The optional new file contains the two pins, product id, scope additions and removals for the app and agents separately, and local names with effect transitions and changed field categories. Keep it private. It excludes source text, destination values, extension names, schemas, user data and approval decisions.
+- Add `--check` last to require identical canonical sources. Exit 0 passes the requested check. Exit 1 rejects an invalid pair or a verified difference under `--check`. A valid difference still produces the requested report. Exit 2 indicates command or file errors. Use regular local files without links, each up to 4 MiB. The CLI rejects duplicate object keys, including escaped equivalents.
+- In TypeScript call `compareMcpSources({ bytes, expected }, { bytes, expected })`. On success see `report.summary.identical`. The expected values are worksheet source ids, each starting with `sha256:`. Object key order and whitespace do not matter. Array order does.
+- Make a new worksheet for a changed source. No tool gains authority through a comparison. Compare actual listings and application behavior separately. For a released product use [the upgrade procedure](#upgrade-a-reviewed-release).
+
 ### Generate and verify an optional product skill
 
 Write a trusted `workflow.md` in the [product guide format](../../docs/specs/mcp-product-guide.md#prepare-a-candidate). Use the exact portable name `admetos-app-<id>`. Pass the same manifest and complete listing to both commands. Give the second operator a separately recorded review ID.
