@@ -39,7 +39,16 @@ try {
   for (const file of files) await page.getByLabel("Select " + file.name, { exact: true }).check();
   await click("Organize");
   await menu("Restore by time");
-  await page.getByLabel("Restore as of").fill(time);
+  // datetime-local normalizes e.g. .970 to .97, and can omit :00.
+  // Playwright's fill expects the browser's own serialized form.
+  const field = page.getByLabel("Restore as of");
+  const canonical = await field.evaluate((element, iso) => {
+    const input = element.cloneNode();
+    input.value = iso;
+    return input.value;
+  }, time);
+  await field.fill(canonical);
+  assert.equal(await field.evaluate((input) => input.valueAsNumber), Date.parse(time + "Z"));
   await click("Preview restore");
   await page.getByText("Locked or checked out", { exact: true }).waitFor();
   await btn("Restore 2 files").waitFor();
