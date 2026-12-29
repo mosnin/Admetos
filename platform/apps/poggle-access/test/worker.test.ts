@@ -891,7 +891,7 @@ it.skipIf(!project)(
       expect((await review('workspace')).body.data.actor.role).toBe('member')
       await confirmTeamEvidence(command, review, pinned, selected.project, key.kid)
       const recheckFleet = process.env.POGGLE_FLEET_E2E
-        ? await confirmFleet(command, pinned, script)
+        ? await confirmFleet(command, review, pinned, script, key.kid)
         : undefined
       if (process.env.POGGLE_FLEET_E2E) {
         // A direct host is a different explicitly issued grant. It must
@@ -1013,7 +1013,10 @@ it.skipIf(!project)(
       )
       expect((await read()).isError).toBe(true)
       await expect(sdk.focus()).rejects.toHaveProperty('code')
-      if (recheckFleet) await expect(recheckFleet()).rejects.toHaveProperty('code')
+      if (recheckFleet) {
+        await expect(recheckFleet.check()).rejects.toHaveProperty('code')
+        await expect(recheckFleet.recheck()).rejects.toHaveProperty('code')
+      }
       expect((await activation()).counts.agent).toBe(0)
       const eventRun = await verifyEventRoundTrip(command, bus.sent)
       const sourceHost = new AdmetosSources({
@@ -1452,10 +1455,15 @@ async function confirmTeamEvidence(
 // Send a signed-in team's exported profile through the actual CLI bundle,
 // gateway policy, project grant and both Workers. Verify independently of
 // the review counts that a preview never reserves either job.
-async function confirmFleet(command: WebCommand, pinned: any, script: string) {
-  const { fleetProfileDigest, runCommand, approvedFleetOptions, runFleet } = await import(
-    /* @vite-ignore */ script
-  )
+async function confirmFleet(
+  command: WebCommand,
+  review: WebCommand,
+  pinned: any,
+  script: string,
+  pin: string,
+) {
+  const { fleetProfileDigest, runCommand, approvedFleetOptions, runFleet, deliveryPlan, verifyDeliveries } =
+    await import(/* @vite-ignore */ script)
   const { org, team, project } = pinned
   const slug = 'mixedreview'
   const ok = async (op: string, input: object) => {
@@ -1543,7 +1551,59 @@ async function confirmFleet(command: WebCommand, pinned: any, script: string) {
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
-  return check
+  // Review against a different signed-in principal. The delegated runner
+  // reads only signed facts and never has authority to approve its own work.
+  const targets = []
+  for (const { id } of tasks) {
+    const { version, proof } = await ok('brief', { id })
+    const result = await review('work.review', {
+      task: id,
+      run: proof,
+      expected: version,
+      decision: 'accept',
+      reason: 'Checked the output against the published standard.',
+    })
+    expect(result.status, 'independent acceptance').toBe(200)
+    targets.push({ task: id, run: proof, version: result.body.data.version })
+  }
+  const plan = {
+    format: 'poggle.delivery-plan/1',
+    org,
+    project,
+    review: 'all',
+    reproduce: 'project',
+    targets,
+    readLimit: 3,
+  }
+  const { fingerprint: planPin } = await deliveryPlan(plan)
+  await expect(pinned.checkDeliveries(plan, { planPin, parallel: 2 })).rejects.toHaveProperty(
+    'code',
+    'invalid_input',
+  )
+  const { file, report } = await pinned.checkDeliveries(plan, { planPin })
+  expect(report).toMatchObject({ status: 'checked', checked: 2, independent: 2, pages: 3 })
+  expect(file.pages.every((page: { payload: string }) => typeof page.payload === 'string')).toBe(true)
+  expect(typeof file.closing.payload).toBe('string')
+  expect(JSON.stringify(file)).not.toMatch(/Private team|classify|reconcile|Ready for inspection/)
+  expect(await verifyDeliveries(file, plan, { org, project, pin, planPin })).toMatchObject({
+    status: 'historical',
+    evidence: report.evidence,
+  })
+  const recheck = () => pinned.recheckDeliveries(file, plan, { planPin })
+  expect(await recheck()).toMatchObject({ status: 'checked', evidence: report.evidence })
+  const stronger = { ...plan, reproduce: 'selected' }
+  const { fingerprint: deliveryPin } = await deliveryPlan(stronger)
+  const summary = await runCommand(pinned, ['check-deliveries', '--summary'], [JSON.stringify(stronger)], {
+    deliveryPin,
+  })
+  expect(summary).toEqual({
+    status: 'hold',
+    selected: 2,
+    checked: 2,
+    missingReproductions: 2,
+    expires: expect.any(Number),
+  })
+  return { check, recheck }
 }
 
 // The API report and a subsequent human decision remain distinguishable
