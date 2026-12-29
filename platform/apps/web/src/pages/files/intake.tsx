@@ -20,7 +20,7 @@ export { type Review, estimate, inspect, resolveIntake };
 
 type Intent = Group & {
   reviewedTree?: boolean;
-  reviewDestination?: "drop" | "picker";
+  reviewDestination?: "drop" | "picker" | "paste";
   resolve: (groups: Group[]) => void;
   reject: (e: Error) => void;
 };
@@ -74,7 +74,10 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
           // unless there are additional grants or an inherited audience.
           const labelled = head.reviewDestination === "picker" && result.audience !== "shared" && !result.access.length;
           const tree = head.sources.some((s) => s.path.length > 0 && (!head.reviewedTree || s.path.length > result.levels));
-          if (!tree && (labelled || (!folder && (result.audience === "self" || result.audience === "account")))) {
+          // A pasted item always gets a local review before even its name
+          // can leave the tab. Recheck a chosen private destination once.
+          const confirmPaste = head.reviewDestination === "paste" && !head.reviewedTree;
+          if (!tree && !confirmPaste && (labelled || (!folder && (result.audience === "self" || result.audience === "account")))) {
             chooseArea(head, { ...head.target, drop: result.approval });
           } else setArea(result);
         },
@@ -116,7 +119,12 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   }, [head, client]);
   const enqueue = (group: Omit<Intent, "resolve" | "reject">) =>
     new Promise<Group[]>((resolve, reject) => set((q) => [...q, { ...group, resolve, reject }]));
-  const add = (sources: SourceEntry[], target: UploadTarget, reviewDestination: "picker" | "drop" = "picker", reviewedTree = false) => {
+  const add = (
+    sources: SourceEntry[],
+    target: UploadTarget,
+    reviewDestination: "picker" | "drop" | "paste" = "picker",
+    reviewedTree = false,
+  ) => {
     if (!sources.length) return;
     try {
       checkSources(sources, true);
@@ -140,6 +148,7 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
   if (head && area !== undefined) {
     dialog = (
       <DropReview
+        pasted={head.reviewDestination === "paste"}
         target={head.target}
         sources={head.sources}
         result={area}

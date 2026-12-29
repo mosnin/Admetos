@@ -28,6 +28,7 @@ import { useBrowse, type BrowseControls } from "./browse";
 import { usePages } from "./paging";
 import { AskForAccess } from "./inbox";
 import { ClipboardBar } from "./transfer-actions";
+import { useDevicePaste } from "./paste-files";
 import { Quarantine } from "./inspection";
 import { useOrganizer } from "./organization";
 import {LinkedItems,LinkRecord} from "./linked";
@@ -572,6 +573,11 @@ function Contents(
       },
     );
   const canDrop = view === "home" && data.writable !== false && (!usage.data?.writesHeld || usage.data.bytes+(usage.data.reservedBytes??0)<(usage.data.freeBytes??0));
+  useDevicePaste(
+    canDrop && !props.choose && !props.chooseFolder && !commands.busy && !commands.clip && !editing,
+    (sources) => uploads.add(sources, here, "paste"),
+    commands.setError,
+  );
   const [dragging, setDragging] = useState(false);
   const drop = (transfer: DataTransfer, destination?: DriveItem) => {
     const place = destination ? { folder: destination.id, space: destination.space ?? home } : here;

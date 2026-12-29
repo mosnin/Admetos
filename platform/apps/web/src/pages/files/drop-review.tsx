@@ -10,12 +10,14 @@ import type { SourceEntry } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
 import { useOrganizer } from "./organization";
 import { SymbolIcon } from "./symbol";
+import { usePastedSelection } from "./paste-files";
 
 import { NewFileAudience, audienceCount as count } from "./save-audience";
 type Review = DropReplies["reviewDrop"];
 export function DropReview({
   target,
-  sources,
+  sources: entries,
+  pasted = false,
   storage,
   result,
   onClose,
@@ -23,12 +25,14 @@ export function DropReview({
 }: {
   target: UploadTarget;
   sources: SourceEntry[];
+  pasted?: boolean;
   storage?: DriveUsageView;
   result: Review | null;
   onClose: () => void;
   onChoose: (target: UploadTarget, sources: SourceEntry[]) => void;
 }) {
   const { workspace, personal, spaceName } = useOrganizer();
+  const { sources, controls, invalid } = usePastedSelection(entries, pasted);
   const [here, choose] = useState(!!result);
   const privateName = rootName(personal);
   const files = sources.filter((s) => s.file).length;
@@ -52,7 +56,7 @@ export function DropReview({
   const items = Array.from(new Set(sources.map((s) => s.path[0] ?? s.file!.name)));
   const label = result?.name ?? spaceName(target.space);
   const confirm = () => {
-    if (!selected?.length) return;
+    if (invalid || !selected?.length) return;
     const recovery = recover && recoverRoot ? { recoverRoot } : {};
     if (here && result) onChoose({ ...target, ...recovery, drop: result.approval }, selected);
     else onChoose({ space: personalRoot(personal), folder: null, ...recovery }, selected);
@@ -60,32 +64,34 @@ export function DropReview({
   return (
     <Modal
       open
-      title="Review upload"
+      title={pasted ? (entries.length === 1 ? "Upload pasted file" : "Upload pasted files") : "Review upload"}
       onClose={onClose}
       footer={
         <>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!selected?.length} onClick={confirm}>
+          <Button variant="primary" disabled={invalid || !selected?.length} onClick={confirm}>
             {here && !privateRoot ? "Upload here" : personal ? "Upload to My files" : "Upload privately"}
           </Button>
         </>
       }
     >
       <div className="files-drop-review">
-        <div className="files-drop-sources">
-          <SymbolIcon name="upload" size={20} />
-          <div>
-            <strong dir="auto">
-              {items.slice(0, 2).join(", ")}
-              {items.length > 2 ? " +" + (items.length - 2) : ""}
-            </strong>
-            <small>
-              {[files && count(files, "file"), plan.folders > 0 && count(plan.folders, "folder"), displayBytes(total)]
-                .filter(Boolean)
-                .join(" · ")}
-            </small>
+        {controls ?? (
+          <div className="files-drop-sources">
+            <SymbolIcon name="upload" size={20} />
+            <div>
+              <strong dir="auto">
+                {items.slice(0, 2).join(", ")}
+                {items.length > 2 ? " +" + (items.length - 2) : ""}
+              </strong>
+              <small>
+                {[files && count(files, "file"), plan.folders > 0 && count(plan.folders, "folder"), displayBytes(total)]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </div>
           </div>
-        </div>
+        )}
         {recoverRoot && (
           <label className="files-tree-option">
             <input type="checkbox" checked={recover} onChange={(e) => remember(e.target.checked)} aria-label="Allow folder recovery" />

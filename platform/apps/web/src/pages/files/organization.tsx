@@ -260,7 +260,7 @@ const shortcuts = [
   ["Alt + P", "Preview beside the file list"],
   ["Ctrl / ⌘ + A", "Select items or review all pages"],
   ["Ctrl / ⌘ + C / X", "Copy or cut files"],
-  ["Ctrl / ⌘ + V", "Paste into this folder"],
+  ["Ctrl / ⌘ + V", "Paste into this folder or review files and screenshots from your device"],
   ["Ctrl / ⌘ + Shift + V", "Paste as a personal shortcut"],
   ["F2", "Rename"],
   ["Shift + F10", "Open the actions menu"],

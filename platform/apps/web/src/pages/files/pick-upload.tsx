@@ -10,6 +10,8 @@ import { currentUploads, type PickerAccount, type FileFilter, privatePlan, readP
 import { dollars } from "./pricing";
 import { audienceCount } from "./save-audience";
 import { SymbolIcon } from "./symbol";
+import { useDevicePaste, usePastedSelection } from "./paste-files";
+import type { SourceFile } from "../../lib/file-drop";
 
 type Props = {
   slots: number;
@@ -17,7 +19,7 @@ type Props = {
   onUse: (items: DriveItem[], skipped: number) => void;
 };
 type Session = Props & { queue: TransferQueue; actor: PickerAccount; workspace: string };
-type Step = { files: File[] } | { keys: string[] };
+type Step = { pasted: SourceFile[] } | { files: File[] } | { keys: string[] };
 type Plan = Awaited<ReturnType<typeof privatePlan>>;
 
 export function PickUpload(props: Props) {
@@ -43,6 +45,19 @@ function PickerSession(props: Session) {
     fail("");
     show({ files });
   };
+  useDevicePaste(
+    !step && slots > 0,
+    (pasted) => {
+      if (pasted.length > 50) {
+        fail("Paste 50 or fewer files to review at once.");
+        return;
+      }
+      fail("");
+      show({ pasted });
+    },
+    fail,
+    input,
+  );
   useEffect(() => {
     // A modal can be a child of a droppable folder. Intercept OS drops
     // before they reach the folder, even over the header or a second modal.
@@ -96,7 +111,7 @@ function PickerSession(props: Session) {
             e.target.value = "";
           }}
         />
-        <Button size="sm" disabled={!slots} onClick={() => input.current?.click()}>
+        <Button size="sm" title="Choose files or paste a screenshot here" disabled={!slots} onClick={() => input.current?.click()}>
           <SymbolIcon name="upload" />
           Upload from device
         </Button>
@@ -115,7 +130,9 @@ function PickerSession(props: Session) {
       </div>
       {error && <p role="alert">{error}</p>}
       {step &&
-        ("files" in step ? (
+        ("pasted" in step ? (
+          <ConfirmPaste {...props} entries={step.pasted} proceed={stage} close={close} />
+        ) : "files" in step ? (
           <ReviewUpload {...props} files={step.files} change={show} close={close} />
         ) : (
           <Progress
@@ -129,6 +146,49 @@ function PickerSession(props: Session) {
           />
         ))}
     </>
+  );
+}
+
+// Keep pasted names on the device until the user chooses to check
+// availability and storage. A second confirmation starts the transfer.
+function ConfirmPaste({
+  entries,
+  slots,
+  accept,
+  actor,
+  workspace,
+  proceed,
+  close,
+}: Session & {
+  entries: SourceFile[];
+  proceed: (files: File[]) => void;
+  close: () => void;
+}) {
+  const { sources, controls, invalid } = usePastedSelection(entries, true);
+  const files = sources.map((s) => s.file!);
+  const error = invalid || !files.length ? "" : selectionError(files, slots, accept);
+  return (
+    <Modal
+      open
+      onClose={close}
+      title="Review pasted files"
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button variant="primary" disabled={invalid || !files.length || !!error} onClick={() => proceed(files)}>
+            Continue
+          </Button>
+        </>
+      }
+    >
+      <div className="embed-browser embed-upload">
+        {controls}
+        <p>
+          Continue to check names and storage in <bdi>{workspace}</bdi>. You’ll confirm the upload to {rootName(actor.personal)} next.
+        </p>
+        {error && <p role="alert">{error}</p>}
+      </div>
+    </Modal>
   );
 }
 

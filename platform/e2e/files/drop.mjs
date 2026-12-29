@@ -171,7 +171,7 @@ try {
   const rejected = page.waitForResponse((r) => r.url().endsWith("/uploads") && r.request().method() === "POST");
   await choose(dialog, "Upload here");
   assert.equal((await rejected).status(), 409);
-  await page.getByText(/Drop it again to review/).waitFor();
+  await page.getByText(/Choose, drop or paste it again to review/).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     engine,

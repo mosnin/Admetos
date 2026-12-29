@@ -18,9 +18,15 @@ Hide a suggestion until you reopen it or it changes. You can also hide the entir
 
 For an existing library, see [import a Drive export](files-import.md), [copy between accounts](files-transfers.md), [sync a computer folder](files-sync.md) and [plan a large library](../testing/files-scale.md).
 
+### Paste a screenshot or files from your computer
+
+Open a writable folder and press **Ctrl+V** or **⌘+V** outside a text field. Check the preview and file name for a single image or select the files to include in a batch. Confirm the audience before upload. Choose **Only me** in a workspace to save at your private root. The name, duplicate and storage checks follow your choice. Text, rich text and links on your clipboard stay out of the upload. Use **New → Upload folder** for a directory or **Upload** if the browser cannot supply files for paste.
+
+If you copied or cut an item inside Files, the Files clipboard takes priority until you clear it. Press **Escape** outside a field or choose **Clear clipboard** to paste from the device again.
+
 ### Use a file in another Admetos panel
 
-Open **Choose from Files** in a discussion, document or supported composer. Browse, search, remove a selection or choose **Upload from device**. You can also drop individual files into this picker. Use the main Files panel for folders.
+Open **Choose from Files** in a discussion, document or supported composer. Browse, search, remove a selection or choose **Upload from device**. You can also drop individual files into this picker or paste them outside a text field. Review any pasted names and choose **Continue** to check their availability and the cost. Use the main Files panel for folders.
 
 1. Review the names, destination and storage estimate. A workspace upload goes to **Only me**. On a personal account it goes to **My files**. An existing file with the same name stays unchanged. The proposed name appears in the review.
 2. Upload, pause, resume or continue in the background. The transfer tray follows you around the shell. Closing the picker does not delete an upload.

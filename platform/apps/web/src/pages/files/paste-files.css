@@ -1,0 +1,94 @@
+.files-pasted {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+}
+.files-pasted img {
+  width: 100%;
+  height: auto;
+  max-height: min(24dvh, 220px);
+  object-fit: contain;
+  background: hsl(var(--muted));
+  border-radius: 12px;
+}
+.files-pasted > .files-pasted-name {
+  display: grid;
+  margin-top: 0;
+  padding: 0;
+  border: 0;
+  gap: 2px;
+  font-weight: 500;
+}
+.files-pasted > label input {
+  font-weight: 400;
+  min-width: 0;
+  width: 100%;
+}
+.files-pasted-count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+.files-pasted-list {
+  max-height: min(31dvh, 320px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 3px;
+  border-block: 1px solid hsl(var(--border));
+}
+.files-pasted .files-pasted-list label {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  border: 0;
+  padding: 10px 6px;
+  margin: 0;
+  border-radius: 8px;
+}
+.files-pasted-list label:hover {
+  background: hsl(var(--muted));
+}
+.files-pasted-list bdi {
+  flex: 1;
+}
+.files-pasted-list input {
+  margin: 0;
+}
+
+.files-pasted-list small {
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  white-space: nowrap;
+}
+dialog.t-modal[open] > div:has(> .files-drop-review) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(90vh, 90dvh);
+}
+dialog.t-modal[open] > div > .files-drop-review {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+  padding: 3px 5px;
+  margin: -3px -5px;
+  scroll-padding: 8px;
+}
+@media (max-width: 550px), (max-height: 655px) {
+  dialog.t-modal[open] > div:has(> .files-drop-review) {
+    padding: 16px;
+  }
+  dialog.t-modal[open] > div:has(> .files-drop-review) > div:first-child {
+    margin-bottom: 12px;
+  }
+  dialog.t-modal[open] > div > .files-drop-review + div {
+    margin-top: 14px;
+  }
+  .files-pasted-list {
+    max-height: min(24dvh, 190px);
+  }
+}

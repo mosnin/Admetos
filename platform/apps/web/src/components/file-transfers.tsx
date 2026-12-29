@@ -260,7 +260,7 @@ export class TransferQueue {
             e instanceof PrivateIdentityError
               ? "This looks like a private age key. Keep it outside Files."
               : job.reviewed && e instanceof ClientError && e.code === "conflict"
-                ? "The file, sharing or destination changed. Drop it again to review."
+                ? "The file, sharing or destination changed. Choose, drop or paste it again to review."
                 : e instanceof ClientError
                   ? ERROR_COPY[e.code]
                   : "Upload failed. Try again.";
