@@ -11,6 +11,7 @@ import inventory from "../../integrations/mcp/inventory.json";
 import { fixture } from "../workerd/fixture.js";
 import { apps } from "../workerd/stack.mjs";
 import { exerciseRecordWorkers, installRecordWorkers } from "./mcp-target-records.js";
+import { exerciseOwnerServices } from "./mcp-target-owners.js";
 
 const root = process.env.MCP_TARGET_REHEARSAL;
 const issuer = "https://accounts.admetos.invalid";
@@ -38,9 +39,16 @@ for (const paused of [false, true]) {
     }
     const records = process.env.MCP_TARGET_RECORDS === "1";
     if (records) await installRecordWorkers(env, acme, registration);
-    const stack = await fixture(join(root!, "bundles"), env, client, undefined, path, records);
+    const owners = process.env.MCP_TARGET_OWNERS === "1";
+    if (owners) {
+      await register(env, registration("notebooks"));
+      await install("notebooks");
+      await installRecordWorkers(env, acme, registration, ["projects"]);
+    }
+    const stack = await fixture(join(root!, "bundles"), env, client, undefined, path, records, owners);
     try {
       if (records) await exerciseRecordWorkers(stack, acme, env, gateway, paused);
+      if (owners) await exerciseOwnerServices(stack, acme, env, gateway, paused);
       const key = await stack.issue(acme.owner.browser, "acme", MCP_SCOPES);
       const agent = { id: "agt_rendered12345", name: "Scout" };
       const machine = (await mintAgentToken({

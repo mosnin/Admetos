@@ -2176,3 +2176,16 @@ The release preflight checks declared D1 identities on active independent servic
 An offline build of the first target measured 13 local modules. Its CycloneDX inventory had two independent service entries, exactly one of which appeared as a dependency of the gateway. The inventory contained no owner endpoint URLs or private fixture payload. Six component tests, 11 release preflight tests, six record target tests and 16 base target tests also passed.
 
 Negative cases included a different publisher class, changed review, module or inventory bytes, duplicate keys, omitted files, extra files, directories reached through links, hard links, a named pipe, oversized inputs, shared database identities, another service's version, redirected bindings, unapproved public exposure and missing evidence. Comparison detected a changed artifact and movement of an independent ledger. These tests cover offline intake and control decisions. They cannot establish authorization in a deployed backend.
+
+## Independent Worker runtime
+
+The [measured two-product rehearsal](../runbooks/mcp-owner-targets.md#local-runtime-check) ran locally on 29 December 2026. Both registrations, the joint release decision and each private binding were reconstructed. Thirteen locally built platform modules covered the 11 platform Workers exercised and the separate Web and Edge entries. Two additional repository-owned applications were built separately, measured as services and exercised through their approved private bindings. Withdrawing an active independent product owner's signed decision removed coverage.
+
+The synthetic applications served two distinct paths, `/api/mcp` and `/api/mcp/mcp`. One first-party registration and one installation reviewed through the workspace form supplied three reads using `ref` and `label`. A neighboring organization shared the reference and local grant name. Its result never reached the caller. The first attempt revealed a bug in the fixture. Requiring arguments on a signed tool listing hid every operation. The fixture now selects only authorized operations for listings and enforces the exact record grant for calls. The corrected run and a fresh measured build agreed.
+
+| Configuration | Group with wrong input | Delivered and receipted | Per-product redemption counts | Used mask | Reuse |
+| --- | --- | ---: | --- | ---: | --- |
+| All enabled | Refused before debit | 3 | 2 and 1 | 7 | HTTP 401, key exhausted |
+| Drive and Projects paused | Refused before debit | 2 | 2 and 0 | 3 | Refused, key still valid |
+
+The client alternated gateway replicas across seven requests per case. The independent /pro replay matched all discovery counts, debit masks, product ledgers, denials and request totals. In the exercised states, matching inputs and availability of **every requested ticket** were jointly sufficient to distinguish group admission. A valid key alone could not predict the result. This finite check says nothing about the truth of real operator evidence or the behavior of unrelated data stores.

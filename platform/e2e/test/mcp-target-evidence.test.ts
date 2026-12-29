@@ -44,7 +44,7 @@ it.skipIf(!fixture)("requires the measured Workers and every active owner, and s
   expect(await verifyMcpEvidence(plan, { planId, ...initial })).toMatchObject({
     state: "current", observations: names.length - 1, approved: false, verifiedLive: false, deployed: false,
   });
-  const member = full.recordServices ? "lab-l" : "drive";
+  const member = full.recordServices ? "lab-l" : full.ownerServices ? "projects" : "drive";
   const withdrawn = await sealMcpEvidence(plan, {
     planId, previous: initial, observations: [await sign("owner-" + member, initial.head)],
   }, keeper);

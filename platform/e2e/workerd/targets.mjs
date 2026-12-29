@@ -10,15 +10,17 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig as config } from "wrangler";
-import { apps, recordApps } from "./stack.mjs";
+import { apps, ownerApps, recordApps } from "./stack.mjs";
 import { workerMaterials } from "./components.mjs";
 
 const args = process.argv.slice(2);
 const records = args[0] === "--records";
-if (records) args.shift();
+const owners = args[0] === "--owners";
+if (records || owners) args.shift();
 const store = args[0] === "--store" ? args[1] : undefined;
-assert(!args.length || (args.length === 2 && store), "Use [--records] [--store <local v10 cache>]");
+assert(!args.length || (args.length === 2 && store), "Use [--records|--owners] [--store <local v10 cache>]");
 const additional = records ? recordApps : [];
+const independent = owners ? ownerApps : [];
 const runtime = [...apps, ...additional];
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const compiler = join(root, "integrations/mcp/target/compile.py");
@@ -45,14 +47,42 @@ function run(cmd, args, cwd, env = {}, output = false, timeout = 180_000) {
 }
 const compile = (...args) => JSON.parse(run("python3", ["-I", "-B", "-S", compiler, ...args], root));
 
-const reviewed = records ? JSON.parse(run("python3", ["-I", "-B", "-S",
-  join(root, "integrations/mcp/test/target_records.py")], root)) : undefined;
+function syntheticOwners() {
+  // Build only the repository fixture, before an owner snapshot even
+  // exists. No file under owner-input is ever supplied to a JS runtime.
+  const script = join(root, "integrations/mcp/test/owner_runtime.py");
+  const load = value => JSON.parse(run("python3", ["-I", "-B", "-S", script, value], root));
+  const manifests = load("--registrations");
+  for (const app of ownerApps) {
+    const cwd = join(temp, "owner-build", app);
+    mkdirSync(cwd, { recursive: true });
+    const modules = join(cwd, "node_modules");
+    mkdirSync(join(modules, "@admetos"), { recursive: true });
+    symlinkSync(join(root, "packages/sdk"), join(modules, "@admetos/sdk"), "dir");
+    symlinkSync(join(root, "packages/sdk/node_modules/zod"), join(modules, "zod"), "dir");
+    copyFileSync(join(root, "e2e/workerd/owner/worker.mjs"), join(cwd, "index.mjs"));
+    writeFileSync(join(cwd, "manifest.json"), JSON.stringify(manifests[app]), { flag: "wx" });
+    writeFileSync(join(cwd, "wrangler.toml"), [
+      'name = "admetos-rehearsal-mcp-' + app + '"', 'main = "index.mjs"', 'compatibility_date = "2026-12-01"',
+      'compatibility_flags = ["nodejs_compat","fetch_redirect_error"]', "workers_dev = false",
+      "preview_urls = false", "routes = []",
+    ].join("\n"), { flag: "wx" });
+    const folder = join(temp, "owner-code", app);
+    run(process.execPath, [wrangler, "deploy", "--dry-run", "--env", "", "--outdir", folder], cwd);
+    assert.deepEqual(readdirSync(folder).filter(file => /\.m?js$/.test(file)), ["index.js"]);
+  }
+  return load(temp);
+}
+let reviewed;
 
 function overlay(paused) {
-  const record = records ? structuredClone(reviewed) : compile("--template");
+  const record = reviewed ? structuredClone(reviewed) : compile("--template");
   if (records) {
     assert.deepEqual(record.recordServices.workers.map(w => w.app), recordApps);
     for (const worker of record.recordServices.workers) worker.enabled = !paused || worker.app !== recordApps.at(-1);
+  } else if (owners) {
+    assert.deepEqual(record.ownerServices.workers.map(w => w.app), ownerApps);
+    for (const worker of record.ownerServices.workers) worker.enabled = !paused || worker.app !== "projects";
   } else {
     record.origins.mcp += "/tools/mcp";
     record.links.billingClients = ["connections", "drive"];
@@ -64,20 +94,28 @@ function overlay(paused) {
   const dir = join(temp, name);
   writeFileSync(path, JSON.stringify(record), { flag: "wx", mode: 0o600 });
   const args = ["--input", path];
+  if (owners) args.push("--owner-input", join(temp, "owner-input"));
   const plan = compile(...args, "--plan");
   assert.equal(plan.tier, "rehearsal");
   assert.equal(plan.approved, false);
-  const extra = additional.length - Number(records && paused);
+  const extra = additional.length + independent.length - Number((records || owners) && paused);
   assert.equal(plan.activeProducts, (paused ? 7 : 8) + extra);
-  assert.equal(plan.activeTools, (paused ? 104 : 125) + extra);
+  assert.equal(plan.activeTools, (paused ? 104 : 125) + extra + Number(owners));
   if (records) assert.equal(plan.suspendedRecords, Number(paused));
+  if (owners) assert.equal(plan.suspendedOwners, Number(paused));
   args.push("--expect", plan.id);
   compile(...args, "--render", dir);
   const reproduced = compile(...args, "--check", dir);
   assert.equal(reproduced.reproduced, true);
   const receipt = JSON.parse(readFileSync(join(dir, "target-review.json")));
   const names = [...runtime, "web", "edge"].sort();
-  assert.deepEqual(readdirSync(join(dir, "apps")).sort(), names);
+  assert.deepEqual(readdirSync(join(dir, "apps")).sort(), [...names, ...independent].sort());
+  for (const app of independent) {
+    const folder = join(dir, "apps", app);
+    assert.deepEqual(readdirSync(folder).sort(), ["admetos.app.json", "owner-binding.json"]);
+    const material = JSON.parse(readFileSync(join(folder, "owner-binding.json")));
+    assert.equal(material.files["worker.mjs"].id, hash(readFileSync(join(temp, "owner-code", app, "index.js"))));
+  }
   // Exercise the actual bundled version of Wrangler's parser, including
   // services outside the eleven Workers started in the local harness.
   for (const app of names) {
@@ -101,6 +139,9 @@ function overlay(paused) {
       assert.equal(cfg.vars.PUBLIC_ORIGIN, record.origins.mcp);
       if (records) for (const { app, enabled } of record.recordServices.workers) {
         assert.equal(cfg.services.some(s => s.service === record.namespace + "-" + app), enabled);
+      }
+      if (owners) for (const { app, enabled } of record.ownerServices.workers) {
+        assert.equal(cfg.services.some(s => s.service === record.namespace + "-mcp-" + app), enabled);
       }
       assert.equal(cfg.services.some(s => s.binding === "MCP_PRODUCT_DRIVE"), !paused);
     }
@@ -126,12 +167,15 @@ function copyWorktree(dir) {
 }
 
 try {
+  if (owners) reviewed = syntheticOwners();
+  if (records) reviewed = JSON.parse(run("python3", ["-I", "-B", "-S",
+    join(root, "integrations/mcp/test/target_records.py")], root));
   const active = overlay(false), suspended = overlay(true);
   const diff = JSON.parse(run("python3", ["-I", "-B", "-S", join(dirname(compiler), "compare.py"),
     "--mode", "rollout", "--before", active.dir, "--before-id", active.id,
     "--after", suspended.dir, "--after-id", suspended.id], root));
   assert(diff.ok && diff.manualReviewRequired && !diff.approved && diff.sameAccount && diff.sameSource);
-  assert.equal(diff.removedOrPaused, records ? 2 : 1);
+  assert.equal(diff.removedOrPaused, records || owners ? 2 : 1);
   assert.equal(diff.newlyEnabled, 0);
   assert.equal(diff.changed.workerBindings, 1);
   assert.equal(diff.changed.productAuthority, 0);
@@ -144,13 +188,19 @@ try {
     measured = JSON.parse(run("python3", ["-I", "-B", "-S", join(root, "integrations/mcp/test/target_bundle.py"),
       temp, store, active.id], root, {}, false, 960_000));
     assert.equal(measured.targetId, active.id);
-    assert.equal(measured.products.length, 8 + additional.length);
+    assert.equal(measured.products.length, 8 + additional.length + independent.length);
     assert.equal(measured.tier, "rehearsal");
     writeFileSync(join(temp, "subject.json"), JSON.stringify(measured), { flag: "wx", mode: 0o600 });
   } else mkdirSync(bundles);
   copyWorktree(active.dir);
   copyWorktree(suspended.dir);
   const output = {};
+  for (const app of independent) {
+    const folder = join(bundles, app);
+    mkdirSync(folder);
+    copyFileSync(join(temp, "owner-code", app, "index.js"), join(folder, "index.js"));
+    output[app] = hash(readFileSync(join(folder, "index.js")));
+  }
   for (const app of runtime) {
     const cwd = join(active.dir, "apps", app);
     const folder = join(bundles, app);
@@ -173,13 +223,15 @@ try {
   verifyInventory();
   run(process.execPath, [vitest, "run", "test/mcp-target-workers.test.ts",
     ...(measured ? ["test/mcp-target-evidence.test.ts"] : []), "--reporter=verbose", "--silent=false"], join(root, "e2e"),
-    { MCP_TARGET_REHEARSAL: temp, ...(records ? { MCP_TARGET_RECORDS: "1" } : {}), ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
+    { MCP_TARGET_REHEARSAL: temp, ...(records ? { MCP_TARGET_RECORDS: "1" } : {}),
+      ...(owners ? { MCP_TARGET_OWNERS: "1" } : {}), ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
   verifyInventory();
   for (const { dir, outputs } of [active, suspended]) {
     for (const [path, expected] of Object.entries(outputs)) assert.equal(hash(readFileSync(join(dir, path))), expected);
   }
   console.log("MCP_TARGETS", JSON.stringify({
-    configurations: 13 + additional.length, workers: runtime.length, full: active.id, paused: suspended.id,
+    configurations: 13 + additional.length, workers: runtime.length + independent.length,
+    ...(owners ? { independent: independent.length } : {}), full: active.id, paused: suspended.id,
     bundles: hash(JSON.stringify(output)), measured: measured?.buildId, approved: false, deployed: false,
   }));
 } finally {

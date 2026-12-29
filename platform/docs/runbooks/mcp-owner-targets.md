@@ -125,6 +125,19 @@ Verify the inventory digest with a separate rebuild using `--expect-sbom`. The p
 
 Standalone `mcp:preflight` needs `--owner-pin APP=ARTIFACT_ID` for every independent service and `--suspend APP` for every suspended service, including built-ins. The compiler supplies those selections internally. The comparison uses the [same commands as a managed target](mcp-targets.md). Its database overlap includes declared owner storage. `changed.ownerArtifacts` counts new, removed or changed descriptors. Any moved destination, account, identity or store needs a migration review.
 
+## Local runtime check
+
+Start from a private disposable checkout. Use the supported Node and package manager versions with the frozen dependencies already installed. The measured variant requires the populated pnpm v10 store.
+
+```sh
+pnpm mcp:target:owners:test
+pnpm mcp:target:rehearse:owners --store "$(pnpm store path)"
+```
+
+The first command tests offline intake and comparison with inert inputs. The second builds only repository-owned synthetic applications before generating their review snapshots. A shorter run without `--store` skips isolated platform measurement and signed evidence. Both runtime modes use local workerd, temporary D1 databases, a synthetic issuer, no provider credentials and a closed network fixture. They accept no submitted owner files.
+
+Check for separate results with both independent services enabled and with Drive and Projects suspended. Confirm the mismatched input, receipt count, per-product redemptions and key exhaustion. Reproduce the [runtime trial](../testing/mcp-evidence.md#independent-worker-runtime) before changing the profile. Run a separate authorized check in the intended environment. Never feed an untrusted module to a release runner.
+
 ## Stop and recover
 
 To suspend a service, remove access in Accounts where appropriate, disable the row, reproduce a fresh target and confirm that the gateway route and binding are absent. Stop other callers independently. Retain both the deployment history and ledger. Before re-enabling, verify current identity, all new artifact bytes, caller and storage permissions, recovery evidence and owner approval. A change to the provider version or any one of the five files requires a new artifact ID, target review and build.

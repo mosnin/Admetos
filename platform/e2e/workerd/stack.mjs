@@ -13,6 +13,7 @@ export const apps = ["mcp", "accounts", "events", "billing", "candor", "cards",
   "collab", "connections", "drive", "messaging", "research"];
 
 export const recordApps = Object.freeze(Array.from({ length: 12 }, (_, i) => "lab-" + String.fromCharCode(97 + i)));
+export const ownerApps = Object.freeze(["notebooks", "projects"]);
 
 const dir = name => fileURLToPath(new URL("../../apps/" + name + "/", import.meta.url));
 const pairs = (rows, make) => Object.fromEntries((rows ?? []).map(make));
@@ -47,12 +48,13 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers }) {
+export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers, ownerWorkers }) {
   // The optional tree is generated for an isolated target. Treat even
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
   const site = name => "https://" + name + suffix;
-  const worker = name => (rehearsal ? "admetos-rehearsal-" : "admetos-") + name;
+  const worker = name => (rehearsal ? "admetos-rehearsal-" : "admetos-") +
+    (ownerWorkers && ownerApps.includes(name) ? "mcp-" : "") + name;
   const jwks = site("accounts") + "/.well-known/jwks.json";
   const govern = rehearsal ? site("policy") : "https://govern.sh";
   assert(!rehearsal || !compare);
@@ -121,6 +123,7 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
     drive: { DRIVE_URL_SECRET: randomBytes(32).toString("base64url") },
   };
   assert(!recordWorkers || rehearsal);
+  assert(!ownerWorkers || (rehearsal && !recordWorkers));
   const workers = [...apps, ...(recordWorkers ? recordApps : [])].map(app => {
     const root = rehearsal ? resolve(rehearsal, "apps", app) : dir(app);
     const cfg = readConfig({ config: resolve(root, "wrangler.toml") });
@@ -144,6 +147,18 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
         app === "connections" ? connections.name : relay.name,
     };
   });
+  if (ownerWorkers) for (const app of ownerApps) {
+    // Fixed local harness settings. An owner's bindings, routes and
+    // egress configuration must never be evaluated in the platform CI.
+    databases.set(app, { name: "DB", directory: fileURLToPath(new URL("./owner/", import.meta.url)) });
+    const bundle = resolve(bundles, app);
+    workers.push({
+      name: worker(app), routes: [], compatibilityDate: "2026-12-01",
+      compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
+      modules: true, modulesRoot: bundle, scriptPath: resolve(bundle, "index.js"),
+      d1Databases: { DB: "isolated-" + app }, outboundService: relay.name,
+    });
+  }
   // A separate Worker runs the same bundle with independent process-local
   // state. Use the first Worker's DO namespaces, just like two isolates
   // handling one operation. Each has its own client and metadata caches.

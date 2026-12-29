@@ -125,6 +125,7 @@
     "mcp:target:owners:test": "python3 -I -B -S integrations/mcp/test/target_owners_test.py",
     "mcp:target:test": "python3 -I -B -S integrations/mcp/test/target_test.py",
     "mcp:target:rehearse:records": "node e2e/workerd/targets.mjs --records",
+    "mcp:target:rehearse:owners": "node e2e/workerd/targets.mjs --owners",
     "mcp:target:rehearse": "node e2e/workerd/targets.mjs",
     "mcp:target": "python3 -I -B -S integrations/mcp/target/compile.py",
     "mcp:preflight": "python3 -B integrations/mcp/preflight.py",

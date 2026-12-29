@@ -314,6 +314,7 @@ const areas = new Map([
   ["0214", "Compose private services"],
   ["0215", "Private record targets"],
   ["0216", "Independent services"],
+  ["0217", "Independent Worker trial"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

@@ -30,8 +30,14 @@ def main() -> None:
             row["enabled"] = True
         fixture["recordServices"]["review"] = values["recordServices"]["review"]
         inputs.validate(values, inputs.products())
+    snapshot = None
+    if "ownerServices" in values:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        from owner_runtime import expected
+        fixture = expected(root, values)
+        snapshot = root / "owner-input"
     inputs.require(values == fixture, "synthetic rehearsal values")
-    record, files, _ = review.candidate(source)
+    record, files, _ = review.candidate(source, snapshot)
     inputs.require(record["id"] == sys.argv[3] and record["tier"] == "rehearsal", "synthetic review")
     review.verify(root / "full", files)
     data = build.measure(record, files, store, root)

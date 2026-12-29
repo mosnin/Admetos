@@ -8,9 +8,10 @@ import { recordApps } from "../workerd/stack.mjs";
 type Workspace = Awaited<ReturnType<typeof org>>;
 type Stack = Awaited<ReturnType<typeof fixture>>;
 
-export async function installRecordWorkers(env: Env, acme: Workspace, registration: (app: string) => unknown) {
+export async function installRecordWorkers(env: Env, acme: Workspace, registration: (app: string) => unknown,
+  independent: readonly string[] = recordApps) {
   const { browser } = acme.owner;
-  for (const app of recordApps) {
+  for (const app of independent) {
     await register(env, registration(app));
     // Use the actual org installation form including its authority review.
     const page = await browser.fetch("/install?app=" + app);
