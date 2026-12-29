@@ -831,6 +831,68 @@ it.skipIf(!project)(
         })
       expect((await review('workspace')).body.data.actor.role).toBe('member')
       await confirmTeamEvidence(command, review, pinned, selected.project, key.kid)
+      if (process.env.POGGLE_SOURCE_E2E) {
+        const { sourcePlanDigest, runCommand } = await import(/* @vite-ignore */ script)
+        const plan = {
+          type: 'poggle.sources.v1',
+          org: team.id,
+          team: team.slug,
+          project: selected.project,
+          checks: products.checks.filter((c: { key: string }) => c.key === 'scalar'),
+        }
+        const route = {
+          sourcePin: await sourcePlanDigest(plan),
+          gatewayToken: String(ticket.json.access_token),
+          fetch: (url: string, opts: RequestInit) => mounted(new Request(url, opts)),
+        }
+        const lines = [JSON.stringify(plan)]
+        const limited = {
+          ...route,
+          maxReads: 0,
+          fetch: () => {
+            throw new Error('unexpected transport')
+          },
+        }
+        const local = await runCommand(pinned, ['inspect-sources', '--local'], lines, limited)
+        expect(local).toMatchObject({
+          scope: 'local',
+          digest: route.sourcePin,
+          definitionCalls: 2,
+          maxReads: 1,
+          withinBudget: false,
+        })
+        const held = await runCommand(pinned, ['compare-sources', '--checked'], lines, limited)
+        expect(held).toEqual({
+          checked: false,
+          matched: false,
+          reason: 'read_budget',
+          budget: 0,
+          maxReads: 1,
+        })
+        const inspect = await runCommand(
+          pinned,
+          ['inspect-sources', '--summary'],
+          [JSON.stringify(plan)],
+          route,
+        )
+        expect(inspect).toMatchObject({ supported: true, checks: 1, maxReads: 1, blocked: 0 })
+        expect(products.called).toEqual([])
+        const summary = await runCommand(
+          pinned,
+          ['compare-sources', '--checked'],
+          [JSON.stringify(plan)],
+          route,
+        )
+        expect(summary).toMatchObject({
+          matched: true,
+          checked: true,
+          match: 1,
+          checks: 1,
+          digest: route.sourcePin,
+        })
+        expect(JSON.stringify([inspect, summary])).not.toContain(products.privateText)
+        expect(products.called.splice(0)).toEqual(['scalar.get_entity'])
+      }
       await api.post(
         '/api/v1/grants',
         { action: 'revoke', id: bind.body.data.grant.id },
@@ -859,6 +921,10 @@ it.skipIf(!project)(
         ],
       })
       const labels = products.checks.map((c: { key: string }) => c.key)
+      const preview = await sourceHost.inspect([...labels, 'published'])
+      expect(preview).toMatchObject({ supported: true, blocked: 0, maxReads: labels.length + 1 })
+      expect(products.called).toEqual([])
+      expect(sourceHost.remaining).toBe(labels.length + 1)
       const responses = await sourceHost.check([...labels, 'published'])
       expect(
         responses.map((r: { key: string; status: string; reason?: string }) => [
