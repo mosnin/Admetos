@@ -287,7 +287,7 @@ async function results(d: Drive, p: Principal, at: FilesQuery, scope?: Scope): P
   const restrictions = [query ? "score>0" : "", after].filter(Boolean);
   const preferences = !!at.filters?.starred || !!browse?.filters?.starred || at.view === "recent" || at.view === "starred";
   const key = sort === "default" && query ? "score" : column[sort];
-  const group = scope || sort !== "default" ? "n.bytes IS NOT NULL" : "0";
+  const group = !browse?.mixed && (scope || sort !== "default") ? "n.bytes IS NOT NULL" : "0";
   const count = browse ? `(SELECT count(*) FROM ranked ${query ? "WHERE score>0" : ""})` : "0";
   const limited = at.highlights ? (at.highlights === "folders" ? 4 : 6) : PAGE + 1;
   const rankedSql = `${cte},

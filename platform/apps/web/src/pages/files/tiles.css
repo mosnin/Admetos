@@ -14,14 +14,14 @@
 .files-grid-format[data-kind=zip] svg {color:#8b6751}
 .files-grid-format[data-kind=other] svg {color:#6d7384}
 .files-browser[data-layout=grid] .files-sample b {display:none}
-.files-browser[data-layout=grid] .files-entry:not([data-kind=folder]) {grid-template-columns:34px minmax(0,1fr) 68px}
+.files-browser[data-layout=grid] .files-entries:not(.files-folders) .files-entry {grid-template-columns:34px minmax(0,1fr) 68px}
 .files-browser[data-layout=grid] .files-entry[data-editing=true] {grid-template-rows:auto}
 .files-browser[data-layout=grid] .files-entry .files-emblem {isolation:isolate}
 @media(hover:hover) {
   .files-entry:has(.files-quick):is(:hover,:focus-within) .files-grid-format {visibility:hidden}
 }
 @container files (max-width:480px){
-  .files-browser[data-layout=grid] .files-entry:not([data-kind=folder]) {grid-template-columns:27px minmax(0,1fr) 60px}
+  .files-browser[data-layout=grid] .files-entries:not(.files-folders) .files-entry {grid-template-columns:27px minmax(0,1fr) 60px}
   .files-grid-format {font-size:10px; gap:3px}
 }
 @container files (max-width:380px){.files-grid-format svg{display:none}}

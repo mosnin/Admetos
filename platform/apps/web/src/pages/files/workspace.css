@@ -159,9 +159,6 @@
 @container files (max-width:790px){
  .files-frame .files-inspector {position:fixed;right:8px;top:10px;bottom:10px;width:min(360px,calc(100vw - 16px));max-height:none;z-index:20;box-shadow:0 12px 40px rgb(0 0 0 / .18);border:var(--file-hair);border-radius:15px}
 }
-@container files (max-width:850px){
- .files-browser[data-layout=list] .files-entry>.files-person:has(.files-place){display:block;grid-column:2;grid-row:2;padding-bottom:4px;margin-top:-6px}
-}
 @container files (max-width:735px){
  .files-continue-row,.files-continue-head{grid-template-columns:minmax(0,1fr) minmax(0,.7fr) 96px;gap:8px}
  .files-continue-head span:nth-child(2),.files-reason{display:none}
@@ -191,7 +188,6 @@
  .files-frame .files-quick{display:none}
  .files-frame .files-audience{gap:7px 10px;font-size:11px}
  .files-frame .files-audience>span{padding:4px 7px}
- .files-frame .files-browser[data-layout=grid] .files-entries:not(.files-folders){grid-template-columns:repeat(auto-fill,minmax(min(146px,100%),1fr));gap:10px}
  .files-frame .files-browser[data-layout=grid] .files-entry {border-radius:13px}
 }
 @media (hover:none) {

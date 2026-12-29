@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { FilesCommand, FilesReplies } from "@admetos/contracts";
+import { FilesSettings, type FilesCommand, type FilesReplies } from "@admetos/contracts";
 import { command } from "../src/commands.js";
 import { createFolder, share, unshare, writeFile, renameFile, trash, listFolder, type Drive, type Principal } from "../src/drive.js";
 import { library, preference } from "../src/library.js";
@@ -56,6 +56,23 @@ describe("organization across spaces", () => {
     await B({ op: "unlink", id: link.id });
     expect(await shortcuts()).toEqual([]);
     expect((await listFolder(d, a, { folderId: folder.id })).files).toHaveLength(1);
+  });
+  it("scopes custom columns, order and content preview preferences to the viewer and workspace", async () => {
+    const { d, A, B } = await setup();
+    const before = (await A({ op: "profile" })).settings;
+    const appearance = { columns: ["opened", "type", "rights"], iconsOnly: true, mixed: true };
+    const settings = FilesSettings.parse({ ...before, appearance });
+    await A({ op: "profile", settings });
+    expect((await A({ op: "profile" })).settings).toEqual(settings);
+    expect((await B({ op: "profile" })).settings).toEqual(before);
+    expect((await use(d, { ...a, orgId: OTHER_ORG })({ op: "profile" })).settings).toEqual(before);
+    for (const columns of [["type", "type"], ["space", "size", "opened", "date"], ["hidden"], [""]]) {
+      expect(FilesSettings.safeParse({ ...before, appearance: { ...appearance, columns } }).success).toBe(false);
+    }
+    await A({ op: "profile", settings: { ...settings, appearance: { ...settings.appearance!, columns: [] } } });
+    expect((await A({ op: "profile" })).settings.appearance?.columns).toEqual([]);
+    await A({ op: "profile", settings: before });
+    expect((await A({ op: "profile" })).settings).toEqual(before);
   });
   it("keeps Home, dismissal and open history independent and respects changed access on every read", async () => {
     const { d, file, clock, grant, A, B } = await setup();

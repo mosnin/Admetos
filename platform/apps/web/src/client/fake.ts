@@ -848,7 +848,7 @@ function fakeDrive(scenario: Scenario, wait: <T>(value: () => T) => Promise<T>) 
           && (!f?.product || d.app===f.product)
           && (!f?.by || (d.by.kind==="user" ? d.by.name===ME.name?"me":"others" : d.by.kind)===f.by)
           && (!f?.creator || d.by.name===MEMBERS.find(m=>m.id===f.creator)?.name));
-        return {...result,items:sortItems(items,browse.sort,browse.ascending), total:items.length};
+        return {...result,items:sortItems(items,browse.sort,browse.ascending,browse.mixed), total:items.length};
       }),
     driveSearch: (q: string) =>
       wait(() => {

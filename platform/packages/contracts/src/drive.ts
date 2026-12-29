@@ -491,12 +491,15 @@ export interface FilesFilters {
   modifiedDays?: number;
 }
 export interface FilesBrowse {
+  /** Interleave files and folders in the same keyset order. */
+  mixed?: boolean;
   sort: FilesDisplay["sort"];
   ascending: boolean;
   filters?: FilesFilters;
 }
 /** Strict allowlist for compact controls passed by the session Worker. */
 export const FilesBrowseInput = z.strictObject({
+  mixed: z.boolean().optional(),
   sort: z.enum(["name","type","size","updated","default"]),
   ascending: z.boolean(),
   filters: z.strictObject({

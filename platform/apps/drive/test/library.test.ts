@@ -327,6 +327,16 @@ describe("whole-directory controls", () => {
     expect(rest.cursor).toBeUndefined();
     expect(value(await service.list(ada, { ...at, browse: { sort: "type", ascending: true, filters: { type: "other" } } })).total).toBe(0);
     expect(await service.list(bob, { ...at, cursor: "[1,null,0,0]" })).toMatchObject({ ok: false, code: "invalid" });
+    const last = await createFolder(drive, user, { name: "099a", parentId: folderId });
+    const next = await createFolder(drive, user, { name: "099b", parentId: folderId });
+    const mixed = { space, folderId, browse: { ...browse, ascending: true, mixed: true } };
+    const start = value(await service.list(ada, mixed));
+    const end = value(await service.list(ada, { ...mixed, cursor: start.cursor }));
+    expect(start.order!.at(-1)).toBe(last.id);
+    expect(end.order![0]).toBe(next.id);
+    expect(new Set([...start.order!, ...end.order!]).size).toBe(start.total);
+    const grouped = value(await service.list(ada, { ...mixed, browse: { ...mixed.browse, mixed: false } }));
+    expect(grouped.order!.slice(0, 2)).toEqual([last.id, next.id]);
   });
   it("applies the same grant checks to folder-scoped full text, exclusions, and snippets", async () => {
     const { service, drive } = world();

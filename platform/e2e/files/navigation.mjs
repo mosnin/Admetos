@@ -46,7 +46,14 @@ async function oneStop() {
   assert.equal(count, 1);
 }
 let mobile;
+const display = await owner.get("/display");
+const { settings } = await owner.post("/actions", { op: "profile" });
+const { appearance, ...defaults } = settings;
 try {
+  // The expected focus destinations below use folders first and A–Z.
+  // Preserve this fixture user's saved choices across repeat runs.
+  await owner.post("/display", { layout: "list", sort: "name", ascending: true });
+  if (appearance) await owner.post("/actions", { op: "profile", settings: defaults });
   console.log(engine, browser.version());
   await page.goto(url);
   await button(names[0]).waitFor();
@@ -205,4 +212,6 @@ try {
   throw e;
 } finally {
   await browser.close();
+  if (appearance) await owner.post("/actions", { op: "profile", settings });
+  await owner.post("/display", display);
 }

@@ -234,7 +234,7 @@ function highlights(at: DriveAt, tick: number) {
   return { at, key: "files:home:" + at.highlights + ":" + tick };
 }
 export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]) => void }) {
-  const { visit, rootName, dismiss, inspect, commands, tick, save } = useOrganizer();
+  const { visit, rootName, dismiss, inspect, commands, tick, save,settings } = useOrganizer();
   const client = useClient();
   const recentFolders = highlights({ view: "recent", highlights: "folders" }, tick);
   const recentFiles = highlights({ view: "recent", highlights: "files" }, tick);
@@ -311,7 +311,7 @@ export function Suggestions({ open }: { open: (item: DriveItem, all: DriveItem[]
                 return (
                   <div className="files-continue-row" key={d.id}>
                     <div className="files-resume">
-                      <Tile d={d} />
+                      <Tile d={d} iconsOnly={settings.appearance?.iconsOnly} />
                       <span>
                         <button data-resume={d.id} type="button" aria-label={"Continue with " + d.name} onClick={() => open(d, suggested)}>
                           <strong dir="auto">{d.name}</strong>

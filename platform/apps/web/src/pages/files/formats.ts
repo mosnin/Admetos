@@ -84,7 +84,7 @@ export const fileLink = (item: DriveItem) =>
   "/files?" + new URLSearchParams(item.kind === "folder" ? { folder: item.id } : { item: item.urn }).toString();
 
 export type SortKey = "name" | "updated" | "size" | "type" | "default";
-export function sortItems(items: DriveItem[], key: SortKey, ascending: boolean) {
+export function sortItems(items: DriveItem[], key: SortKey, ascending: boolean, mixed = false) {
   if (key === "default") return items;
   const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
   const compare = (a: DriveItem, b: DriveItem) =>
@@ -96,6 +96,6 @@ export function sortItems(items: DriveItem[], key: SortKey, ascending: boolean) 
           ? collator.compare(format(a).kind, format(b).kind)
           : (a.trashedAt ?? a.updatedAt).localeCompare(b.trashedAt ?? b.updatedAt);
   return [...items].sort(
-    (a, b) => Number(b.kind === "folder") - Number(a.kind === "folder") || (ascending ? 1 : -1) * compare(a, b) || collator.compare(a.name, b.name),
+    (a, b) => (!mixed && Number(b.kind === "folder") - Number(a.kind === "folder")) || (ascending ? 1 : -1) * compare(a, b) || collator.compare(a.name, b.name),
   );
 }

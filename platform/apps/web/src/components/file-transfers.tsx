@@ -1,3 +1,4 @@
+import { createViewChoices, FilesViewChoices } from "./file-preferences";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { type AdmetosClient, ClientError, type FilesActor } from "../client/port";
@@ -354,6 +355,7 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   const person = viewer?.person.id,
     workspace = viewer?.workspace.id;
   const [slot, mount] = useState<HTMLDivElement | null>(null);
+  const viewChoices = useMemo(createViewChoices, [client, person, workspace]);
   const queue = useMemo(() => (person && workspace ? new TransferQueue(client, { person, workspace }) : null), [client, person, workspace]);
   useEffect(() => {
     if (!queue) return;
@@ -378,7 +380,9 @@ export function FileTransferProvider({ children }: { children: ReactNode }) {
   }, [queue]);
   return (
     <TransferContext.Provider value={queue}>
-      <SlotContext.Provider value={mount}>{children}</SlotContext.Provider>
+      <FilesViewChoices.Provider value={viewChoices}>
+        <SlotContext.Provider value={mount}>{children}</SlotContext.Provider>
+      </FilesViewChoices.Provider>
       {queue && (slot ? createPortal(<Uploads queue={queue} />, slot) : <Uploads queue={queue} />)}
     </TransferContext.Provider>
   );

@@ -1,3 +1,5 @@
+import {defaultAppearance} from "./appearance";
+import {ColumnTitles,ItemColumns,columnStyle,type ColumnContext} from "./list-columns";
 import {GridFormat,TextSample} from "./tiles";
 import {textLocationLabel} from "./citation";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
@@ -22,7 +24,7 @@ import { Button } from "../../components/ui";
 import { folderColor, type DisplaySettings } from "./display";
 import { useClient } from "../../lib/data";
 import { appName, stamp } from "../../lib/format";
-import { Author, NameEdit, NEW_FOLDER, recentFirst } from "./actions";
+import { NameEdit, NEW_FOLDER, recentFirst } from "./actions";
 import { displayBytes, format, MiB, names, type SortKey } from "./formats";
 
 function MatchExcerpt({text,query}:{text:string;query?:string}){
@@ -75,14 +77,14 @@ function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
   );
 }
 
-export function Tile({ d, large = false }: { d: DriveItem; large?: boolean }) {
+export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large?: boolean;iconsOnly?:boolean }) {
   const client = useClient();
   const { kind, label, reader } = format(d);
   const [failed, setFailed] = useState(false);
   useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
   const Icon = icons[kind as keyof typeof icons];
   const image =
-    !d.trashedAt && !failed && (d.thumbnail || (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
+    !iconsOnly && !d.trashedAt && !failed && (d.thumbnail || (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
   if (image){
     const picture = (
       <img
@@ -102,7 +104,7 @@ export function Tile({ d, large = false }: { d: DriveItem; large?: boolean }) {
     if (large && kind==="video")return <span className="files-video-still" aria-hidden="true">{picture}<span className="files-play"/></span>;
     return picture;
   }
-  if (large && !d.trashedAt) {
+  if (large && !d.trashedAt && !iconsOnly) {
     if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
       return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;
     if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind)) return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
@@ -277,12 +279,15 @@ export function Browser(props: Props) {
   useEffect(()=>{
     if(previewing)document.querySelector(".files-entry[data-inspected=true]")?.scrollIntoView({block:"nearest"});
   },[inspected,previewing]);
+  const appearance=org.settings.appearance??defaultAppearance;
+  const {columns,mixed,iconsOnly}=appearance;
+  const ctx:ColumnContext={columns,locations,products:view==="apps",time:trash?"Trashed":view==="recent"&&sort==="default"&&!columns.includes("opened")?"Last opened":"Modified"};
   const shown = [...all];
-  if (layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
+  if (!mixed && layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
   const rows = draft ? [draft, ...shown] : shown;
   const folderRows = rows.filter((d) => d.kind === "folder");
   const fileRows = rows.filter((d) => d.kind !== "folder");
-  const grouped = view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
+  const grouped = !mixed && view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
   const loadedIds=new Set(shown.map(d=>d.id));
   const candidates=frozen?[...shown,...frozen.filter(d=>!loadedIds.has(d.id))]:shown;
   const chosen = candidates.filter((d) => selected.has(d.id));
@@ -473,11 +478,12 @@ export function Browser(props: Props) {
   };
   const row = (d: DriveItem) => {
     const isFolder = d.kind === "folder";
+    const card = layout === "grid" && (!isFolder || (!grouped && fileRows.length > 0));
     const marked = selected.has(d.id);
     const isDraft = d.id === NEW_FOLDER;
     const writing = editing === d.id;
     const canDrop = isFolder && !trash && !writing && !d.readOnly;
-    const date = d.trashedAt ?? (view === "recent" ? d.openedAt : undefined) ?? d.updatedAt;
+    const date = d.trashedAt ?? (ctx.time==="Last opened" ? d.openedAt : undefined) ?? d.updatedAt;
     const title = (d.starred ? "Unstar " : "Star ") + d.name;
     return (
       <li
@@ -580,7 +586,7 @@ export function Browser(props: Props) {
           <div className="files-name-wrap">
             <span hidden id={"row-hint-"+d.id}>{format(d).label} · {stamp(date)}{d.sizeBytes!=null?" · "+displayBytes(d.sizeBytes):""}{d.commentOnly?" · Can comment":d.readOnly?" · View only":""}. Space to {marked?"deselect":"select"}, Shift F10 for actions.</span>
             <span className="files-emblem">
-              <Tile key={d.versionId} d={d} large={layout === "grid" && !isFolder} />
+              <Tile key={d.versionId} d={d} large={card} iconsOnly={iconsOnly} />
             </span>
             <span className="files-filename">
                 <button
@@ -629,7 +635,7 @@ export function Browser(props: Props) {
                    {d.name}</button>
               {d.limited==="root"&&<small className="files-limited-label">Limited</small>}
               {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
-              {(d.match || d.snippet) && (
+              {!iconsOnly && (d.match || d.snippet) && (
                 <em className="files-match" data-located={!!d.textLocation} dir="auto" title={d.snippet}>
                   {d.match && <span className="files-reason">{d.textLocation?<bdi>{textLocationLabel(d.textLocation)}</bdi>:d.match}{d.snippet?" · ":""}</span>}
                   {d.snippet&&<MatchExcerpt text={d.snippet} query={props.at.query}/>}
@@ -639,6 +645,7 @@ export function Browser(props: Props) {
                 {layout==="grid"&&!isFolder ? stamp(date)+(d.sizeBytes==null?"":" · "+displayBytes(d.sizeBytes)) : format(d).label+" · "+stamp(date)}
                 {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}
               </small>
+              {locations && (layout==="grid" || !columns.includes("context")) && <span className="files-auxiliary-location"><Place d={d} inRow /></span>}
             </span>
             {!!restricted[d.id]?.denied.length&&<span className="files-exposure" title="Some actions are restricted"><SymbolIcon name="lock" size={14}/></span>}
             <Exposure rows={exposures[d.id]} id={d.id}/>
@@ -648,11 +655,7 @@ export function Browser(props: Props) {
         )}
         {!isDraft && (
           <>
-            <div className="files-person">{locations ? <Place d={d} inRow /> : view === "apps" ? appName(d.app) : <Author d={d} />}</div>
-            <span className="files-date" title={new Date(date).toLocaleString()}>
-              {stamp(date)}
-            </span>
-            <span className="files-bytes tabular">{d.sizeBytes === null ? "—" : displayBytes(d.sizeBytes)}</span>
+            {layout==="list" && <ItemColumns d={d} ctx={ctx} date={date} rootName={org.rootName}/>}
             <div className="files-entry-actions">
               {!trash && (
                 <div className="files-quick">
@@ -697,6 +700,7 @@ export function Browser(props: Props) {
       ref={root} tabIndex={-1}
       aria-label="File browser"
       data-layout={layout}
+      style={columnStyle(columns)}
       onKeyDown={(e) => {
         if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;
         const target = (e.target as Element).closest(".files-entry");
@@ -921,12 +925,15 @@ export function Browser(props: Props) {
               >
                 {sort === "default" ? (view==="search"?"Relevance":"Sort") : sortLabels[sort] + arrow(sort)}
               </Options>
+              <button className="files-glyph files-view-button" type="button" title="View options" aria-label="View options" aria-haspopup="dialog" onClick={()=>org.show("appearance")}>
+                <SymbolIcon name="columns" size={17}/>
+              </button>
               <div className="files-toggle" role="group" aria-label="Layout">
-                <button aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
+                <button aria-label="List" aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
                   <SymbolIcon name="list" size={16} />
                   List
                 </button>
-                <button aria-pressed={layout === "grid"} onClick={() => display.change({ layout: "grid" })}>
+                <button aria-label="Grid" aria-pressed={layout === "grid"} onClick={() => display.change({ layout: "grid" })}>
                   <SymbolIcon name="grid" size={16} />
                   Grid
                 </button>
@@ -965,14 +972,7 @@ export function Browser(props: Props) {
                 {everyone ? "Clear selection" : "Select all"}
               </button>
             )}
-            <span className="files-person">{locations ? "Location" : view === "apps" ? "Product" : "Added by"}</span>
-            <button className="files-date" onClick={() => order("updated")}>
-              {trash ? "Trashed" : view === "recent" && sort === "default" ? "Last opened" : "Modified"}
-              {arrow("updated")}
-            </button>
-            <button className="files-bytes" onClick={() => order("size")}>
-              File size{arrow("size")}
-            </button>
+            {layout==="list" && <ColumnTitles ctx={ctx} arrow={arrow} order={order}/>}
           </div>
           {grouped ? (
             <>
@@ -986,7 +986,7 @@ export function Browser(props: Props) {
               </ul>
             </>
           ) : (
-            <ul className="files-entries">{rows.map(row)}</ul>
+            <ul className={layout === "grid" && !fileRows.length ? "files-entries files-folders" : "files-entries"}>{rows.map(row)}</ul>
           )}
           <div className="files-count">
             <span>

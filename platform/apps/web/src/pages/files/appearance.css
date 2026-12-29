@@ -1,0 +1,330 @@
+.files-panel dialog:has(.files-appearance) > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  max-height: min(89vh, 89dvh);
+}
+.files-appearance > * {
+  flex: none;
+}
+.files-appearance {
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: -5px;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 21px;
+  font-size: 14px;
+  line-height: 1.45;
+  min-width: 0;
+  container: file-appearance / inline-size;
+}
+.files-options-scope {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+}
+.files-options-scope span {
+  overflow-wrap: anywhere;
+  color: var(--file-muted);
+  font-size: 13px;
+}
+.files-appearance fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.files-appearance legend {
+  font-weight: 560;
+  margin-bottom: 9px;
+}
+.files-spacing {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.files-spacing label {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  padding: 9px 2px;
+  position: relative;
+  cursor: pointer;
+  font-size: 13px;
+  border: var(--file-hair);
+  border-radius: 12px;
+}
+.files-spacing label:has(:checked) {
+  color: var(--file-brand);
+  border-color: var(--file-brand);
+  background: var(--file-tint);
+}
+.files-spacing input {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.files-spacing label:has(:focus-visible) {
+  outline: 2px solid var(--file-brand);
+  outline-offset: 2px;
+}
+.files-spacing label span {
+  width: 56%;
+  max-width: 54px;
+  height: 33px;
+  display: grid;
+  align-content: center;
+  gap: 6px;
+}
+.files-spacing [data-spacing="compact"] span {
+  gap: 3px;
+}
+.files-spacing [data-spacing="spacious"] span {
+  gap: 10px;
+}
+.files-spacing i {
+  display: block;
+  height: 2px;
+  background: linear-gradient(90deg, currentColor 13%, transparent 13% 22%, currentColor 22%);
+  opacity: 0.72;
+}
+.files-column-choices {
+  display: grid;
+  gap: 8px;
+}
+.files-column-choices label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(60px, 23%) minmax(0, 1fr);
+  font-size: 13px;
+}
+.files-column-choices select {
+  padding: 7px 10px;
+  border-radius: 9px;
+  background: var(--file-paper);
+  border: var(--file-hair);
+  min-width: 0;
+  font-size: 14px;
+}
+.files-appearance p,
+.files-view-switches small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--file-muted);
+}
+.files-view-switches {
+  display: grid;
+  gap: 14px;
+}
+.files-view-switches small {
+  margin-top: 1px;
+}
+.files-view-switches label {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  cursor: pointer;
+}
+.files-view-switches input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--file-brand);
+  margin-top: 3px;
+}
+@container file-appearance (max-width:332px) {
+  .files-spacing {
+    grid-template-columns: 1fr;
+  }
+  .files-spacing label {
+    grid-template-columns: 65px auto;
+    padding: 4px;
+    justify-items: start;
+    gap: 10px;
+  }
+  .files-spacing label span {
+    width: 45px;
+    justify-self: center;
+  }
+}
+@media (max-width: 540px), (max-height: 640px) {
+  .files-panel dialog:has(.files-appearance) > div {
+    padding: 16px;
+  }
+  .files-panel dialog:has(.files-appearance) h2 {
+    font-size: 16px;
+  }
+  .files-panel dialog:has(.files-appearance) button {
+    font-size: 13px;
+    padding-inline: 9px;
+  }
+  .files-panel dialog:has(.files-appearance) > div > div:first-child {
+    margin-bottom: 12px;
+  }
+  .files-panel dialog:has(.files-appearance) > div > div:last-child {
+    margin-top: 12px;
+  }
+  .files-appearance {
+    gap: 12px;
+    font-size: 13px;
+  }
+  .files-appearance legend {
+    margin-bottom: 5px;
+  }
+  .files-spacing label span {
+    height: 26px;
+  }
+  .files-view-switches {
+    gap: 9px;
+  }
+}
+@media (forced-colors: active) {
+  .files-spacing label:has(:checked) {
+    outline: 2px solid Highlight;
+    outline-offset: -4px;
+  }
+  .files-spacing label:has(:focus-visible) {
+    outline: 3px dotted CanvasText;
+    outline-offset: 1px;
+  }
+}
+
+/* Header and items share one track list, including while editing. Keep
+   the location action available below the name when its column collapses. */
+.files-browser[data-layout="list"] :is(.files-columns, .files-entry) {
+  grid-template-columns: 34px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) var(--files-field-3,) 74px;
+}
+.files-browser[data-layout="list"] [data-field] {
+  min-width: 0;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+  color: var(--file-muted);
+}
+.files-browser[data-layout="list"] [data-field="context"] {
+  display: flex;
+}
+.files-browser[data-layout="list"] .files-entry[data-editing="true"] .files-renaming {
+  grid-column: 2 / -2;
+}
+.files-browser[data-layout="list"] .files-entry[data-editing="true"] > [data-field] {
+  display: none;
+}
+.files-browser .files-auxiliary-location {
+  position: relative;
+  z-index: 1;
+  display: block;
+  min-width: 0;
+  font-size: 12px;
+}
+.files-browser .files-auxiliary-location .files-place {
+  display: flex;
+  min-width: 0;
+}
+.files-browser[data-layout="list"] .files-name-wrap:has(.files-auxiliary-location) {
+  padding-block: 4px;
+}
+.files-browser[data-layout="grid"] .files-folders .files-entry:has(.files-auxiliary-location) {
+  grid-template-rows: minmax(52px, auto);
+}
+.files-browser .files-view-button {
+  color: var(--file-muted);
+}
+.files-frame .files-browser[data-layout="grid"] .files-entries:not(.files-folders) {
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--files-grid-w, 198px), 100%), 1fr));
+  gap: var(--files-grid-gap, 14px);
+}
+.files-panel[data-density="compact"] .files-browser {
+  --files-grid-w: 166px;
+  --files-grid-gap: 10px;
+}
+.files-panel[data-density="spacious"] .files-browser {
+  --files-grid-w: 250px;
+  --files-grid-gap: 18px;
+}
+.files-panel[data-density="compact"] .files-browser[data-layout="grid"] .files-folders {
+  gap: 9px;
+}
+.files-panel[data-density="compact"] .files-browser[data-layout="grid"] .files-folders .files-entry {
+  grid-template-rows: minmax(40px, auto);
+}
+.files-panel[data-density="spacious"] .files-browser[data-layout="grid"] .files-folders .files-entry {
+  grid-template-rows: minmax(62px, auto);
+}
+@container files (max-width:850px) {
+  .files-browser[data-layout="list"] :is(.files-columns, .files-entry) {
+    grid-template-columns: 32px minmax(0, 1fr) var(--files-field-1,) var(--files-field-2,) 71px;
+  }
+  .files-browser[data-layout="list"] :is(.files-columns, .files-entry) > [data-order="3"] {
+    display: none;
+  }
+  .files-frame .files-browser[data-layout="list"] .files-entry:not([data-editing="true"]) > [data-order="3"]:has(.files-place) {
+    display: block;
+    grid-column: 2;
+    grid-row: 2;
+    padding-bottom: 4px;
+    margin-top: -6px;
+  }
+}
+@container files (max-width:650px) {
+  .files-browser[data-layout="list"] :is(.files-columns, .files-entry) {
+    grid-template-columns: 26px minmax(0, 1fr) 68px;
+  }
+  .files-browser[data-layout="list"] :is(.files-columns, .files-entry) > [data-field] {
+    display: none;
+  }
+  .files-browser[data-layout="list"] .files-entry:not([data-editing="true"]) > .files-person:has(.files-place) {
+    display: block;
+    grid-column: 2;
+    grid-row: 2;
+    padding-bottom: 4px;
+    margin-top: -6px;
+  }
+  .files-panel[data-density="compact"] .files-browser[data-layout="list"] :is(.files-entry, .files-name-wrap) {
+    min-height: 48px;
+  }
+}
+@container files (max-width:570px) {
+  .files-frame .files-browser[data-layout="grid"] .files-entries:not(.files-folders) {
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--files-grid-sm, 146px), 100%), 1fr));
+    gap: 10px;
+  }
+  .files-panel[data-density="compact"] .files-browser {
+    --files-grid-sm: 130px;
+  }
+  .files-panel[data-density="spacious"] .files-browser {
+    --files-grid-sm: 195px;
+  }
+}
+@container files (max-width:390px) {
+  .files-browser .files-mode .files-toggle button {
+    font-size: 0;
+    gap: 0;
+    padding: 0 12px;
+    min-height: 34px;
+  }
+  .files-mode .files-sort {
+    max-width: 110px;
+    padding-inline: 5px;
+  }
+  .files-mode .files-sort::after {
+    margin-left: 2px;
+  }
+}
+@container files (max-width:325px) {
+  .files-browser .files-mode .files-toggle button {
+    padding: 0 8px;
+  }
+  .files-mode .files-sort {
+    max-width: 95px;
+    padding-inline: 3px;
+  }
+}

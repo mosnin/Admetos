@@ -4,11 +4,13 @@ import type { DriveItem, DriveSpaceChoice } from "../../client/types";
 import {useRecordsPage} from "./record-queue";
 import {useTaskList} from "./work-items";
 import { useClient, useResource } from "../../lib/data";
+import { useViewChoices } from "../../components/file-preferences";
 import { WorkspaceChooser } from "./workspaces";
 import { useShell } from "../../shell";
 import { Button, Modal } from "../../components/ui";
 import type { Destination } from "../drive";
 import Devices from "./devices";
+import { AppearanceDialog } from "./appearance";
 import { TeamRoles } from "./library-roles";
 import { ClassificationReview } from "./assist";
 import type { Commands } from "./commands";
@@ -25,7 +27,7 @@ const defaultProfile: FilesProfile = {
   collections: [],
   labels: [],
 };
-type Panel = "labelWatch" | "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel = "appearance" | "labelWatch" | "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
 type Selection = { action: "collect" | "label"; items: DriveItem[] };
 export function useOrganization(go: (to: Destination) => void, commands: Commands, tick: number) {
   const client = useClient(),
@@ -37,7 +39,8 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     personal ? Promise.resolve({ members: [], teams: [] }) : c.members(),
   );
   const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
-  const source = useResource("files:profile", (c) => c.files({ op: "profile" }));
+  const { settings: preferences } = useViewChoices();
+  const source = useResource("files:profile", (c) => preferences.load(() => c.files({ op: "profile" })));
   const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }),"fresh");
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
   const [teamMove,transfer]=useState<DriveItem>();
@@ -98,19 +101,14 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   };
   const [drawer, openDrawer] = useState(false);
   const [group, editGroup] = useState<{ id: string; name: string }>();
-  const last = useRef(Promise.resolve());
   const [optimistic, setOptimistic] = useState<FilesSettings>();
-  const settings = optimistic ?? profile.settings;
+  const settings = optimistic ?? source.data?.settings ?? preferences.current ?? defaultProfile.settings;
   const save = (change: Partial<FilesSettings>) => {
     const next = { ...settings, ...change };
     setOptimistic(next);
-    last.current = last.current.then(async () => {
-      try {
-        source.set(await client.files({ op: "profile", settings: next }));
-      } catch (err) {
-        commands.setError(failed(err, "Saving preferences"));
-        setOptimistic((s) => (s === next ? undefined : s));
-      }
+    void preferences.save(() => client.files({ op: "profile", settings: next })).then(source.set, (err: unknown) => {
+      commands.setError(failed(err, "Saving preferences"));
+      setOptimistic((s) => (s === next ? undefined : s));
     });
   };
   const visit = (to: Destination) => {
@@ -187,6 +185,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     workspaceId: viewer?.workspace.id,
     spaces,
     profile,
+    settingsLoaded: source.status !== "loading",
     ready: source.status !== "loading" && policy.status !== "loading",
     settings,
     save,
@@ -273,6 +272,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
   };
   return (
     <>
+      {panel === "appearance" && <AppearanceDialog settings={settings} save={save} workspace={workspace} close={close}/>}
       {panel === "workspaces" && <WorkspaceChooser close={close}/>}
       {panel === "keys" && (
         <Modal open title="Keyboard shortcuts" onClose={close}>
@@ -314,6 +314,7 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 <option value="spacious">Spacious</option>
               </select>
             </label>
+            <button className="files-link" type="button" onClick={()=>show("appearance")}>View options</button>
             <label>
               <input type="checkbox" checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} /> Show suggestions
               on Home

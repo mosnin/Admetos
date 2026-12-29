@@ -38,6 +38,7 @@ async function seedFor(scenario: Scenario): Promise<Map<string, unknown>> {
     ["connections", await c.connections()],
     ["drive", await c.drive()],
     ["files:profile", await c.files({op:"profile"})],
+    ["files:display", await c.driveDisplay()],
     ["files:policy", await c.files({op:"policy"})],
     ["files:inbox", await c.files({op:"inbox"})],
     ["drive:trash", await c.drive({ trash: true })],

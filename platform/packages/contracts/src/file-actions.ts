@@ -54,7 +54,16 @@ const label = z.string().regex(/^lbl_[a-zA-Z0-9]{16,40}$/);
 const ref = z.string().regex(/^ref_[a-zA-Z0-9]{16,40}$/);
 const root = z.string().regex(/^(workspace|private|team:tem_[a-zA-Z0-9]{1,64}|fld_[a-zA-Z0-9]{16,40})$/);
 const selection = z.array(item).min(1).max(100);
+export const FilesColumn = z.enum(["context", "date", "size", "type", "opened", "rights", "space"]);
+export type FilesColumn = z.infer<typeof FilesColumn>;
+export const FilesAppearance = z.strictObject({
+  columns: z.array(FilesColumn).max(3).refine(list => new Set(list).size === list.length),
+  mixed: z.boolean(),
+  iconsOnly: z.boolean(),
+});
+export type FilesAppearance = z.infer<typeof FilesAppearance>;
 export const FilesSettings = z.strictObject({
+  appearance: FilesAppearance.optional(),
   start: z.enum(["overview", "workspace", "private", "recent", "starred", "shared"]),
   density: z.enum(["comfortable", "compact", "spacious"]),
   rail: z.boolean(),

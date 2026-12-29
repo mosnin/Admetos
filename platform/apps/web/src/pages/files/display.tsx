@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
+import { useViewChoices } from "../../components/file-preferences";
 import type { FilesDisplay, FolderColor } from "@admetos/contracts";
 import { Folder } from "../../components/icons";
 import { Modal } from "../../components/ui";
@@ -11,19 +12,15 @@ const defaults: FilesDisplay = { layout: "list", sort: "name", ascending: true }
  * a slow connection. Switching accounts remounts the entire Files scope. */
 export function useDisplay(onError: (message: string) => void) {
   const client = useClient();
-  const saved = useResource("files:display", (c) => c.driveDisplay());
+  const { layout } = useViewChoices();
+  const saved = useResource("files:display", (c) => layout.load(() => c.driveDisplay()));
   const [local, setLocal] = useState<FilesDisplay>();
-  const pending = useRef(Promise.resolve());
-  const current = local ?? saved.data ?? defaults;
+  const current = local ?? saved.data ?? layout.current ?? defaults;
   const change = (update: Partial<FilesDisplay>) => {
     const next = { ...current, ...update };
     setLocal(next);
-    pending.current = pending.current.then(async () => {
-      try {
-        await client.driveDisplay(next);
-      } catch {
-        onError("Your layout changed here, but couldn’t be saved to your account.");
-      }
+    void layout.save(() => client.driveDisplay(next)).then(saved.set, () => {
+      onError("Your layout changed here, but couldn’t be saved to your account.");
     });
   };
   // Mount the writable folder with its actual sort. Switching from the

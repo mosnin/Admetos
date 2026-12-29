@@ -340,7 +340,7 @@ function Files() {
             {(org.profile.labelWatch||org.panel==="labelWatch")&&<LabelChecks key={org.profile.labelWatch?.id??"off"} openFile={openIncoming} notice={!!overview&&!picker.choose}/>}
             {inInbox ? (
               <Inbox open={openIncoming} storage={usage.data} />
-            ) : (!bare || org.ready) && (view !== "home" || display.ready) ? (
+            ) : (!bare || org.ready) && org.settingsLoaded && (view !== "home" || display.ready) ? (
               <Directory
                 search={search}
                 overview={overview}

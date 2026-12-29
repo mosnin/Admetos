@@ -9,7 +9,13 @@ import type { DisplaySettings } from "./display";
 type Chips = { label: string; value: string; kind: string; author: string; product: string; days: string };
 const blank: Chips = { label: "", value: "", kind: "", author: "", product: "", days: "" };
 
-export function useBrowse(view: View, display: DisplaySettings, members: Member[], search?: { value: string; apply: (v: string) => void }) {
+export function useBrowse(
+  view: View,
+  display: DisplaySettings,
+  members: Member[],
+  search?: { value: string; apply: (v: string) => void },
+  mixed = false,
+) {
   const [localChips, set] = useState(blank);
   const { query, filters: f = {} } = parseSearch(search?.value ?? "", true);
   const chips: Chips = search
@@ -53,7 +59,7 @@ export function useBrowse(view: View, display: DisplaySettings, members: Member[
     product: product || undefined,
     modifiedSince,
   };
-  const browse: FilesBrowse = { sort, ascending, ...(!search && filtered ? { filters } : {}) };
+  const browse: FilesBrowse = { sort, ascending, ...(mixed ? { mixed } : {}), ...(!search && filtered ? { filters } : {}) };
   const order = (key: FilesBrowse["sort"]) => {
     const next = { sort: key, ascending: sort === key ? !ascending : key === "name" || key === "type" || key === "default" };
     if (view === "home") display.change(next);
@@ -78,7 +84,7 @@ export function useBrowse(view: View, display: DisplaySettings, members: Member[
     browse,
     order,
     authors,
-    defaults: !filtered && ascending && sort === (view === "home" ? "name" : "default"),
+    defaults: !mixed && !filtered && ascending && sort === (view === "home" ? "name" : "default"),
   };
 }
 export type BrowseControls = ReturnType<typeof useBrowse>;
