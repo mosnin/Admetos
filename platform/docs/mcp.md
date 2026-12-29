@@ -12,6 +12,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Let a team, person, client, key or agent use only selected tools | [Set permission limits in Accounts](specs/mcp-permissions.md) |
 | Cap a price, restrict a destination or allow exact choices | [Limit change inputs](specs/mcp-permissions.md#limit-change-inputs) and [require independent approvals](specs/mcp-permissions.md#independent-approvals) |
 | Test the policy and approval service | [Disposable owner profile](testing/mcp-policy-service.md) |
+| Check if a group of reads fits its remaining tickets | [User guide](specs/mcp-permissions.md#check-remaining-read-tickets) and [host API](../packages/sdk/README.md#check-read-tickets) |
 | Check which tools a saved connection can reach | [Check current access](specs/mcp-permissions.md#check-current-access) |
 | Stop new access without losing saved choices | [Pause or limit access](specs/mcp-permissions.md#pause-or-limit-access) |
 | End one OAuth authorization across devices | [Disconnect a client](specs/mcp-permissions.md#disconnect-an-oauth-client) |
@@ -240,6 +241,7 @@ The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who o
 | [D1161–D1180](adr/0205-mcp-personal-tickets.md) | Can an owner require separate tickets for personal OAuth clients and keys, including existing sessions? | [User steps](specs/mcp-permissions.md#require-one-ticket-per-personal-tool) and [checks](testing/mcp-evidence.md#personal-ticket-rules) |
 | [D1181–D1198](adr/0206-mcp-disconnect.md) | How can one member terminate an MCP authorization without changing any sibling grants? | [Disconnect](specs/mcp-permissions.md#disconnect-an-oauth-client) and [checks](testing/mcp-evidence.md#oauth-disconnection) |
 | [D1199–D1218](adr/0207-mcp-read-budget.md) | Can the current credential cover this exact group of reads without first spending a ticket? | [Host contract](specs/mcp-gateway.md#check-tickets-before-a-read) and [finite checks](testing/mcp-evidence.md#read-ticket-availability) |
+| [D1219–D1234](adr/0208-mcp-budget-resolution.md) | When can an exact ticket check and private schema discovery share one issuer request? | [Selection rules](specs/mcp-gateway.md#combine-a-cold-budget-check) and [paired local trials](testing/mcp-evidence.md#budget-discovery-cost) |
 
 ## Limits that affect a rollout
 

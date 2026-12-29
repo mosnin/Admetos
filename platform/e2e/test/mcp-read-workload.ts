@@ -1,6 +1,9 @@
 import { expect } from "vitest";
 import { MCP_AUDIENCE, formatMcpReadList, type Scope } from "@admetos/contracts";
-import { mintAgentToken } from "@admetos/sdk/auth";
+import { mintAgentReadToken, mintAgentToken } from "@admetos/sdk/auth";
+import { createGatewayProofs } from "@admetos/sdk/mcp-client";
+import { MCP_ORIGIN } from "@admetos/contracts";
+import { oauthHost } from "../workerd/oauth.js";
 import { ISSUER, manifest, org, register, setup } from "@admetos/accounts/test/helpers.js";
 import { installFirstPartyApp } from "@admetos/accounts/src/clients.js";
 import billing from "../../apps/billing/admetos.app.json";
@@ -61,7 +64,23 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
     const agent = (await mint(i)).access_token;
     return { marker, fixed, capped, agent, slug: w.slug };
   }
-  return { stack, actors, async close() {
+  async function budgetActors(i: number) {
+    const w = workspaces[i]!;
+    const rows = ["candor_evidence_list drive:app", "drive_list_files drive:read", ""].join("\n");
+    const list = "admetos.read-list/v1 person\n" + rows;
+    const readInputs = JSON.stringify({ candor_evidence_list: {}, drive_list_files: {} });
+    const key = await stack.fixedRead(w.member.browser, w.slug, list, undefined, readInputs, true);
+    const url = MCP_ORIGIN + "/" + w.slug;
+    const proofs = await createGatewayProofs({ issuer: ISSUER, url });
+    const oauth = (await oauthHost(stack, w.owner.browser, w.slug, proofs, list, readInputs)).current;
+    const agent = (await mintAgentReadToken({
+      issuer: ISSUER, clientId: govern.clientId, clientSecret: govern.clientSecret!, orgId: w.id,
+      agent: { id: "agt_budget_mcp12345_" + i, name: "Read observer" }, readInputs, oncePerTool: true,
+      readList: "admetos.read-list/v1 agent\n" + rows, fetch: (address, init) => stack.send("accounts", String(address), init),
+    })).access_token;
+    return { url, proofs, key, oauth, agent };
+  }
+  return { stack, actors, budgetActors, async close() {
     try { await stack.dispose(); }
     finally { env.sqlite.close(); }
   } };

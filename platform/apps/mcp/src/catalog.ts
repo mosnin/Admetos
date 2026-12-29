@@ -57,13 +57,22 @@ export interface ListingCounts {
  * same authorization context share a flight. No tool execution or decision
  * is deduplicated here. Rejections are removed even when a consumer leaves. */
 export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACHE_BYTES, maxActive = ACTIVE_LIST_BYTES) {
-  const recent = new Map<string, Listing & { expires: number }>();
+  const recent = new Map<string, Listing & { expires: number; partition?: string }>();
+  // Conservative scheduling index. Each reference belongs to one live
+  // listing or one in-flight load. Store no second copy of tool metadata.
+  // An eviction can keep a hint warm until the newest expiry. At worst
+  // that chooses separate discovery. A hint never supplies cached data.
+  const partitions = new Map<string, { references: number; loading: number; latest: number }>();
   const pending = new Map<string, Promise<Listing>>();
   let bytes = 0;
   let activeBytes = 0;
+  function release(partition: string) {
+    if (--partitions.get(partition)!.references === 0) partitions.delete(partition);
+  }
   function forget(key: string) {
     const old = recent.get(key);
     if (old) bytes -= old.bytes;
+    if (old?.partition) release(old.partition);
     recent.delete(key);
   }
   function lookup(key: string, counts?: ListingCounts) {
@@ -81,13 +90,18 @@ export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACH
   return {
     forget,
     lookup,
+    mayReuse(partition: string) {
+      const hint = partitions.get(partition);
+      return !!hint && (hint.loading > 0 || hint.latest > now());
+    },
     /** A scheduling hint only. Do not extend lifetime or return any data.
      * load still checks the deadline and current visibility independently. */
     fresh(key: string) {
       const listing = recent.get(key);
       return !!listing && listing.expires > now();
     },
-    async load(key: string, start: (charge: (bytes: number) => void) => Promise<Listing>, counts?: ListingCounts, retain = true) {
+    async load(key: string, start: (charge: (bytes: number) => void) => Promise<Listing>, counts?: ListingCounts, retain = true,
+      partition?: string) {
       const hit = retain && lookup(key, counts);
       if (hit) return hit;
       const inflight = pending.get(key);
@@ -112,6 +126,13 @@ export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACH
         activeBytes += n;
         if (counts) counts.received = (counts.received ?? 0) + n;
       };
+      const hint = partition && retain && ttl > 0
+        ? partitions.get(partition) ?? { references: 0, loading: 0, latest: 0 } : undefined;
+      if (hint && partition) {
+        hint.references++;
+        hint.loading++;
+        partitions.set(partition, hint);
+      }
       try {
         const flight = start(charge);
         pending.set(key, flight);
@@ -120,11 +141,20 @@ export function listingCache(now: () => number, ttl: number, maxBytes = MAX_CACH
           while (recent.size >= 1000 || (recent.size && bytes + listing.bytes > maxBytes)) {
             forget(recent.keys().next().value!);
           }
-          recent.set(key, { ...listing, expires: now() + ttl });
+          const expires = now() + ttl;
+          if (hint) {
+            hint.references++;
+            hint.latest = Math.max(hint.latest, expires);
+          }
+          recent.set(key, { ...listing, expires, partition: hint ? partition : undefined });
           bytes += listing.bytes;
         }
         return listing.tools;
       } finally {
+        if (hint && partition) {
+          hint.loading--;
+          release(partition);
+        }
         closed = true;
         activeBytes -= held;
         pending.delete(key);

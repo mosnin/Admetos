@@ -2021,3 +2021,24 @@ These are disposable local fixtures. Check [each issuer and the actual host](../
 - `pnpm mcp:workerd` exercises eight budget checks over local D1 with two compiled gateway replicas and eight product Workers. It includes a pooled key, competing callers on one per-tool key, a Govern run, rotated proof-bound tokens and HTTP 401 after owner disconnection. The [console tests](../../integrations/mcp/test/console.test.mjs) cover the offline argument choices.
 
 The finite result covers ticket projection. Another caller may spend a ticket after observation. Production issuance, end-user consent, provider state and regional consistency require the [rollout checks](../runbooks/mcp.md#read-budget-rollout).
+
+## Budget discovery cost
+
+Compare [combined and separate lookup](../specs/mcp-gateway.md#combine-a-cold-budget-check) on **the same budget question**. Measure work and time in separate passes. The gateway still returns every permitted definition in request order with current limits and guards.
+
+1. Run `pnpm mcp:bench:budgets:cost` for deterministic operation counts on instrumented bindings. Each of nine cold comparisons used one issuer request and four issuer statements in combined mode, down from two requests and five statements. Product listings stayed equal (1–6). The total private query, request body and response payload grew by 218 bytes for a single key or OAuth product and by 582 for one agent product. For multiple products it fell by 981–7,562 bytes. These counts exclude headers, transport and key redemption. With all static entries warm both paths needed just one budget request, one statement and zero listings. The two mixed warm cases with a dynamic Connections listing still needed two requests and five statements.
+2. Capture three complete `pnpm mcp:bench:budgets` runs to separate logs on a quiet host. Combine with `node apps/mcp/bench/read-budgets.mjs run1.log run2.log run3.log > /tmp/trials.json`. [Reader](../../apps/mcp/bench/read-budgets.mjs) checks two passing suites, unique samples, exact order, counts and elapsed times. `pnpm mcp:bench:budgets:report` replays the [paired observations](mcp-budget-trials.json) in this tree.
+3. The [timing harness](../../e2e/test/mcp-budget-load.test.ts) uses two local compiled gateway replicas and a shared disposable D1 per process. It rotates the personal key, proof-bound OAuth and agent run in six workspaces. Request Drive alone or Drive with Candor, each bound to one-use tickets. Disable metadata caching, alternate dispatch order, discard two rounds and measure eight rounds per workspace. Count from SDK invocation through validated result. Every process checks 720 SDK requests including warmup, 1,080 list grants, equal replies, no policy calls, no ticket debits and no recorded request errors. A pilot with 196 combined wins in 288 pairs was excluded before collecting the three release runs.
+
+29 December 2026, local Workers. Times below are integer microseconds using nearest ranks. Each row contains 144 pairs. “Saved” is the median of the individual separate minus combined differences. “Clusters” counts the 18 workspace and process combinations whose median saving was positive. Compare the distributions separately from the paired statistic.
+
+| Caller | Products | Combined faster | Saved | Clusters | Separate p50 / p95 / p99 / max | Combined p50 / p95 / p99 / max |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| Key | 1 | 104 | 5,314 | 16 | 48192 / 94245 / 129903 / 281636 | 40888 / 80009 / 105991 / 189446 |
+| Key | 2 | 105 | 6,975 | 16 | 60051 / 133329 / 222232 / 456261 | 52110 / 113630 / 162423 / 186378 |
+| OAuth | 1 | 95 | 6,184 | 12 | 47542 / 91373 / 136575 / 233536 | 40913 / 89522 / 110092 / 126791 |
+| OAuth | 2 | 95 | 8,009 | 14 | 56721 / 123069 / 412474 / 489943 | 51775 / 104641 / 198319 / 370622 |
+| Agent | 1 | 104 | 3,838 | 14 | 32763 / 82044 / 218323 / 282328 | 28918 / 55943 / 88562 / 131726 |
+| Agent | 2 | 107 | 5,360 | 18 | 42963 / 84121 / 342368 / 383426 | 37210 / 65048 / 95772 / 360031 |
+
+Combined won 610 of 864 pairs and 90 of 108 clusters. The six pooled p95 values fell. Single-process tails sometimes rose. A separate review using `/pro` reconstructed 36 cells (three callers × two widths × three processes × two dispatch orders), 24 pairs per cell. Combined had the lower p50 in 32 cells, p95 in 24 and maximum in 23. The largest excess over the faster choice for p95 was 77,768 µs for combined and 163,863 µs for separate. Neither choice met a zero excess requirement in every cell. Repeating the review with each cell omitted at each of the three statistics identified the missing cell in all 108 cases. The [opt-in rollout](../runbooks/mcp.md#optional-combined-budget-discovery) allows local verification of the cost tradeoff, including warm caches, concurrent load and network latency.

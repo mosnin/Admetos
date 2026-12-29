@@ -130,6 +130,7 @@ const adrs = [
   "docs/adr/0205-mcp-personal-tickets.md",
   "docs/adr/0206-mcp-disconnect.md",
   "docs/adr/0207-mcp-read-budget.md",
+  "docs/adr/0208-mcp-budget-resolution.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -163,7 +164,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1218);
+  assert.ok(decisions.length >= 1234);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -393,5 +394,33 @@ test("checks every matched wave trial including the full treatment order", async
   assert.deepEqual(collectWaveRun(line + done), sample);
   for (const broken of [line, done + line, line + "\n" + line + done, line + done.replace("2 passed", "1 failed")]) {
     assert.throws(() => collectWaveRun(broken));
+  }
+});
+
+test("requires three distinct complete private budget workloads", async () => {
+  const { report, collectBudgetRun } = await import("../../../apps/mcp/bench/read-budgets.mjs");
+  const raw = read("docs/testing/mcp-budget-trials.json");
+  const dataset = JSON.parse(raw);
+  const metrics = report(dataset);
+  assert.equal(metrics.length, 6);
+  assert(metrics.every(m => m.pairs === 144 && m.clusters === 18 && m.runs.length === 3));
+  assert.deepEqual(metrics.map(m => [m.faster, m.medianSavedUs, m.positiveMedian]), [[104,5314,16],[105,6975,16],[95,6184,12],[95,8009,14],[104,3838,14],[107,5360,18]]);
+  for (const change of [
+    r => r.pop(), r => r[0] = r[2], r => r[0].observations.shift(),
+    r => r[0].observations[0].cohort++, r => r[1].observations[0].kind = "agent",
+    r => r[1].observations[0].order = "invalid", r => r[1].observations[0].size = 0,
+    r => r[1].observations[36].combined = 0,
+    r => r[2].observations[45].separate = 0.1,
+    r => r[2].observations[133].extra = "unexpected",
+  ]) {
+    const broken = JSON.parse(raw);
+    change(broken.runs);
+    assert.throws(() => report(broken));
+  }
+  const line = "MCP_BUDGET_TRIALS " + JSON.stringify(dataset.runs[0]);
+  const done = "\n Test Files  2 passed (2)\n      Tests  2 passed (2)\n";
+  assert.deepEqual(collectBudgetRun(line + done), dataset.runs[0]);
+  for (const bad of [line, done + line, line + done + done, line + "\n" + line + done, line + done.replace("(2)", "(3)")]) {
+    assert.throws(() => collectBudgetRun(bad));
   }
 });

@@ -511,6 +511,24 @@ const report = await api.readGroup({ token, signal, reads, prepared: check.prepa
 
 The private issuer receives a [bounded request](../../packages/contracts/src/mcp-read-check.ts) over its gateway binding. It validates the current workspace and projects counters from the same authority read. A [second projection](../../apps/mcp/src/gateway.ts) after product discovery suppresses unlisted or oversized entries. No counter is stored in the gateway listing cache or product credentials. See [ADR 0207](../adr/0207-mcp-read-budget.md).
 
+### Combine a cold budget check
+
+[ADR 0208](../adr/0208-mcp-budget-resolution.md) keeps the public request and result identical. Default discovery uses a private directory lookup for the budget, followed when necessary by ordinary listing exchange. With `MCP_BATCH_DISCOVERY=private-reads` the trusted gateway can include `checkBudget: true` in a private resolution request. No authority is cached.
+
+| Situation | Work for version 3 |
+| --- | --- |
+| All requested products require fresh listings and every target has a reviewed private route | One private resolution including budget. One metadata request per eligible product. |
+| A static product may already have metadata | One live budget directory request. Only missing listings need fresh credentials. |
+| Provider-defined fields | Fetch a fresh owner listing even when the static part of the catalog is warm. |
+| Any requested product lacks a private service route | Choose the ordinary budget directory before sending any resolution. Apply all existing route restrictions. |
+| Combined reply is absent, malformed, late or refused | Stop. A second issuer path is prohibited. |
+
+On a cold request the gateway and issuer derive the same sorted canonical names from the selected local names. The digest includes the nonce, workspace, exact targets, destination digests and budget request. Accounts checks the actor and projects the budget from one fresh statement. Only current listing credentials survive the issuer's next projection. The gateway verifies the envelope, expected ticket mode and visible names before the first product lookup. It projects again after product responses and restores the original name order. A spent name can still be listed.
+
+Under a metadata cache, an auxiliary index counts active cacheable loads and retained listings per verified credential digest and app. Its size cannot exceed the number of active loads plus retained entries. A possible hit, even for another selection in the same partition, conservatively chooses the ordinary path. A concurrent fill can finish after scheduling. A hint never returns a schema, grants access or skips an issuer check. Retention still requires a matching full key, live policy and a supported static definition.
+
+Use [paired local evidence](../testing/mcp-evidence.md#budget-discovery-cost) to plan a [staging comparison](../runbooks/mcp.md#read-budget-rollout). Cold single-product checks can use more bytes even when issuer work falls.
+
 ### Run a guarded read group
 
 Use `admetos_read_group` for two or three small, independent product reads that the user has already authorized. Do not group steps that depend on another answer, have different input provenance, carry a file or may need a credential. A read can incur cost or send a query to a provider. Review each destination, query and cost before dispatch. The [SDK](../../packages/sdk/README.md#guarded-read-groups) exposes this operation as `readGroup`. Existing `readPrepared` calls still schedule separate requests.

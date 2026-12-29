@@ -191,6 +191,7 @@ export interface CatalogApp {
   inputLimits?: McpEffectiveInputs;
   [ONLY_READS]?: readonly string[];
   [CACHE_KEY]?: string;
+  [LIST_PARTITION]?: string;
 }
 
 /** Accounts, as the gateway uses it. Every call presents the caller's token to its issuer only. */
@@ -207,7 +208,8 @@ export interface Accounts {
   privateAgentReads?: true;
   /** Undefined only for an unsupported route before any I/O. */
   resolveReads?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
-    targets: ReadonlyMap<string, ReadonlySet<string>>): Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer } | undefined>;
+    targets: ReadonlyMap<string, ReadonlySet<string>>, checkBudget?: true):
+      Promise<{ apps: CatalogApp[]; listing: DiscoveryIssuer; budget?: McpReadBudget } | undefined>;
   /** Private, one exact ordered slot per call. Undefined before I/O only. */
   exchangeGroup?(callerToken: string, signal: AbortSignal, workspace: CatalogWorkspace,
     targets: readonly { app: CatalogApp; permit: McpExchangePermit }[]): Promise<(ProductToken | null)[] | undefined>;
@@ -492,6 +494,8 @@ export function gatewayTokenVerifier(opts: { issuer: string; jwks?: JWTVerifyGet
 
 /** Private to an individual authorized catalog read, never serialized. */
 const CACHE_KEY = Symbol("cacheKey");
+const LIST_PARTITION = Symbol("listingPartition");
+const listPartition = (digest: string, app: string) => digest + "/" + app;
 const FANOUT = MCP_DISCOVERY_WIDTH;
 
 /** Collect only misses that reach the exchange in this wave. App metadata
@@ -544,6 +548,8 @@ export function createGateway(deps: GatewayDeps) {
   const perCredential = deps.enterprise && deps.routes && deps.metadataCache === "credential";
   const listCacheMs = reuse ? Math.min(30_000, deps.listCacheMs ?? 30_000) : 0;
   const lists = listingCache(now, listCacheMs);
+  const trackPartitions = !!(listCacheMs > 0 && deps.enterprise && deps.routes?.readService &&
+    deps.accounts.resolveReads && deps.accounts.catalogBudget);
   const sessionCacheMs = reuse ? deps.sessionCacheMs ?? SESSION_CACHE_MS : 0;
   // `secret`: the downstream token the session speaks with, kept beside it so an answer that echoes it is scrubbed (ADR 0075).
   const sessions = new Map<string, { expires: number; session: DownstreamSession; scope: string; secret: string }>();
@@ -736,30 +742,37 @@ export function createGateway(deps: GatewayDeps) {
     view?: "browse" | PolicyEffect, run?: ReturnType<typeof discoveryRun>, resolve = false,
     budgetNames?: readonly string[]): Promise<DirectoryPage> {
     if (typeof only === "string" && !Slug.safeParse(only).success) return { apps: [] };
-    const read = async (signal: AbortSignal): Promise<DirectoryPage> => {
+    const read = async (signal: AbortSignal, partition: Promise<string> | string): Promise<DirectoryPage> => {
       if (typeof only === "object") {
         if (!deps.accounts.catalogSet) throw new Error("Unsupported directory selection");
         const ids = [...only.keys()].sort();
-        // A budget observation has its own private authority lookup. It
-        // cannot be cached, merged with another caller or inferred from
-        // a prior list credential. A cold listing can still batch normally.
+        // A budget always requires its own live authority decision.
+        // Pre-issue selected listing tokens only when every target is
+        // cold or must return to its provider for a fresh schema.
+        let cold = resolve;
+        if (budgetNames && trackPartitions && !cold) {
+          const digest = await partition;
+          signal.throwIfAborted();
+          cold = ids.every(id => deps.routes?.hasProvider?.(id) || !lists.mayReuse(listPartition(digest, id)));
+        }
+        const combined = cold && deps.enterprise && view === "read" && deps.routes?.readService
+          ? await deps.accounts.resolveReads?.(token, signal, caller.org, only, budgetNames ? true : undefined) : undefined;
         if (budgetNames) {
           if (!deps.enterprise || !deps.accounts.catalogBudget || view !== "read") throw Error("Missing budget support");
-          const { apps, budget: raw } = await deps.accounts.catalogBudget(token, signal, caller.org, budgetNames);
+          const { apps, budget: raw } = combined ?? await deps.accounts.catalogBudget(token, signal, caller.org, budgetNames);
           if (apps.length > ids.length || apps.some(app => !only.has(app.id) || !currentMcpProduct(app))) {
             throw Error("Unexpected budget selection");
           }
           const budget = McpReadBudget.parse(raw);
           const entry = readInstructions(caller);
           const mode = entry?.oncePerTool ? "per_tool" : entry && "key" in entry ? "shared" : "no_ticket_limit";
-          const declared = declaredMcpBudgetReads(budgetNames, apps);
+          const declared = declaredMcpBudgetReads(combined ? [...budgetNames].sort() : budgetNames, apps);
           if (budget.mode !== mode || canonicalJson(projectMcpReadBudget(budget, declared)) !== canonicalJson(budget)) {
             throw Error("Unconfirmed ticket selection");
           }
-          return { apps, budget };
+          return { apps, budget, listing: combined?.listing };
         }
-        const combined = resolve && deps.enterprise && view === "read" && deps.routes?.readService
-          ? await deps.accounts.resolveReads?.(token, signal, caller.org, only) : undefined;
+        if (combined?.budget) throw Error("Unexpected budget");
         const apps = combined ? combined.apps : await deps.accounts.catalogSet(token, signal, ids, caller.org);
         if (apps.length > ids.length || apps.some(app => !only.has(app.id))) throw new Error("Unexpected directory selection");
         return { apps, next: undefined, listing: combined?.listing };
@@ -781,9 +794,9 @@ export function createGateway(deps: GatewayDeps) {
       const signal = run && remaining <= t.accounts ? run.deadline : AbortSignal.timeout(t.accounts);
       const verified = view !== "browse" && perCredential ? redeemedKeys.get(caller) : undefined;
       const identity = verified && credentialMetadata(verified);
+      const partition = view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID());
       const [{ apps: entries, next, listing, budget }, digest] = await Promise.all([
-        withDeadline(read(signal), signal),
-        view === "browse" ? "" : identity ?? (reuse ? tokenDigest(token) : crypto.randomUUID()),
+        withDeadline(read(signal, partition), signal), partition,
       ]);
       if (run) {
         // The issuer decoder already validates production responses.
@@ -853,6 +866,7 @@ export function createGateway(deps: GatewayDeps) {
           : JSON.stringify([digest, app.id, app.mcp, app.protocolVersion, [...app.scopes].sort(), !!app.requireChangeReview,
             app.changeApproval, ...(app.inputLimits ? [await mcpDigest(app.inputLimits)] : [])]);
         apps.push({ ...app, ...(restricted ? { restricted: true as const } : {}),
+          ...(trackPartitions && { [LIST_PARTITION]: listPartition(digest, app.id) }),
           ...(selection ? { [ONLY_READS]: selection } : {}), [CACHE_KEY]: key });
       }
       return { apps, next, listing, budget };
@@ -900,7 +914,7 @@ export function createGateway(deps: GatewayDeps) {
         const fresh = await downstreamSession(token, app, signal, true, undefined, undefined, changeName);
         return loadListing(fresh.session, app, fresh, token, signal, charge, verify, changeName);
       }
-    })(), signal), counts, retain), signal);
+    })(), signal), counts, retain, app[LIST_PARTITION]), signal);
     if (!app.restricted) return tools;
     const visible = new Map(app.tools?.map(tool => [tool.name, tool]));
     return tools.filter(tool => {

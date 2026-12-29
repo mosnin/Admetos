@@ -9,8 +9,8 @@ const list = ["admetos.read-list/v1 person", ...names.map(n => n + " drive:read"
 const calls = [{ name: names[0]! }, { name: names[1]!, arguments: { query: "fixture" } }];
 const auth = (token: string) => ({ token, signal: AbortSignal.timeout(10_000) });
 type World = Awaited<ReturnType<typeof world>>;
-function client(w: World, send = w.accountsFetch) {
-  const gateway = w.fresh(true, "credential", send, true, undefined, true);
+function client(w: World, send = w.accountsFetch, combined = false) {
+  const gateway = w.fresh(true, "credential", send, combined, undefined, true);
   return createGatewayClient({ url: MCP_ORIGIN + "/acme", client: { name: "budget", version: "1" },
     fetch: async (input, init) => gateway.fetch(new Request(input, init)) });
 }
@@ -94,12 +94,12 @@ it("restricts budget discovery to the delegated private issuer, exact JSON and t
   } finally { w.sqlite.close(); }
 }, 30_000);
 
-it("hides previously spent names as soon as the owner's personal access changes", async () => {
+it.each([false, true])("hides previously spent names after a personal access change, combined %s", async combined => {
   const w = await world(false, true);
   try {
     const input = JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "fixture" } });
     const token = await issueFixedReads("acme", list, async (p, f) => (await w.submit(p, f)).text(), undefined, input, true);
-    const api = client(w);
+    const api = client(w, w.accountsFetch, combined);
     const show = () => api.checkReadBudget({ ...auth(token), names });
     expect((await show()).fits).toBe(true);
     const first = await api.checkReadBudget({ ...auth(token), names: names.slice(0, 1) });

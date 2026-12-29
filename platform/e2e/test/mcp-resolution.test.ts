@@ -4,7 +4,7 @@ import {
   MCP_ACCESS_KEY_GRANT, MCP_ORIGIN, MCP_READ_RESOLUTION_TYPE, McpReadResolutionRequest,
   type McpReadResolutionEnvelope, canonicalJson, mcpReadTargets,
 } from "@admetos/contracts";
-import { decodeMcpReadResolution } from "@admetos/sdk/mcp-wire";
+import { decodeMcpReadResolution, encodeMcpReadResolution } from "@admetos/sdk/mcp-wire";
 import { base64url, decodeJwt } from "jose";
 import { oauthHost } from "../workerd/oauth.js";
 import { ISSUER } from "@admetos/accounts/test/helpers.js";
@@ -202,6 +202,7 @@ it("requires the named binding, gateway authentication, exact target and caller 
     for (const change of [
       { org: { ...request.org, id: "different" } }, { org: { ...request.org, slug: "other" } },
       { v: 2 }, { accessVersion: 0 }, { nonce: "none" }, { surplus: 1 },
+      { checkBudget: false }, { checkBudget: 1 }, { checkBudget: {} },
       { targets: [...request.targets].reverse() }, { targets: [...request.targets, ...request.targets] },
       { targets: [{ ...request.targets[0], reads: ["list_cards", "list_cards"] }] },
       { targets: [{ ...request.targets[0], reads: ["z", "x"] }] },
@@ -236,6 +237,7 @@ it("checks every entry before the first listing and never retries a failed resol
       return response;
     });
     const changes: Record<string, (envelope: McpReadResolutionEnvelope) => void> = {
+      unexpectedBudget: e => { e.budget = { mode: "no_ticket_limit" }; },
       page: e => { e.request = unpack(previous!).request; },
       org: e => { e.org.id = "wrong"; },
       slug: e => { e.org.slug = "different"; },
@@ -358,4 +360,81 @@ if (process.env.MCP_RESOLUTION_COST === "1") it("counts issuer requests, SQLite 
     sql.mockRestore();
     w.sqlite.close();
   }
+}, 30_000);
+
+it("uses one authority read for cold ticket discovery, honors mixed caches and keeps dynamic listings fresh", async () => {
+  const w = await world(false, true);
+  try {
+    const sdk = client(w, true, w.accountsFetch, "credential");
+    const observe = async (names: string[], expected: number[], token = w.agent) => {
+      reset(w);
+      const shown = await sdk.checkReadBudget({ ...auth(token), names });
+      expect(shown.fits).toBe(true);
+      expect(shown.reads.map(r => r.name)).toEqual(names);
+      expect([w.counts.directory, w.counts.exchanges, w.counts.product]).toEqual(expected);
+      return shown;
+    };
+    const drive = [six[1]!], dynamic = [six[3]!];
+    const first = await observe(drive, [0, 1, 1]);
+    expect(await observe(drive, [1, 0, 0])).toEqual(first);
+    await observe([...drive, six[0]!], [1, 1, 1]);
+    await observe([six[0]!, ...drive], [1, 0, 0]);
+    await observe(dynamic, [0, 1, 1]);
+    await observe(dynamic, [0, 1, 1]);
+    await observe([...dynamic, ...drive], [1, 1, 1]);
+    const personal = await observe(drive, [0, 2, 1], w.key);
+    expect(personal.prepared).not.toEqual(first.prepared);
+    expect(await observe(drive, [1, 1, 0], w.key)).toEqual(personal);
+    expect(w.policy.requests).toHaveLength(0);
+  } finally { w.sqlite.close(); }
+}, 30_000);
+
+it("rejects missing, stale, misordered or unlisted ticket information before using any signed listing", async () => {
+  const w = await world(false, true);
+  try {
+    const names = ["drive_search_files", "drive_list_files"];
+    const token = await w.mintRead(
+      "admetos.read-list/v1 agent\ndrive_list_files drive:read\ndrive_search_files drive:read\n",
+      JSON.stringify({ drive_list_files: {}, drive_search_files: { query: "fixture" } }), 120, true);
+    const sdk = client(w);
+    const fresh = await sdk.checkReadBudget({ ...auth(token), names });
+    expect(fresh.fits).toBe(true);
+    const used = await sdk.readGroup({ ...auth(token), prepared: fresh.prepared!, reads: [
+      { name: names[0]!, arguments: { query: "fixture" } }, { name: names[1]! },
+    ] });
+    expect(used.complete).toBe(true);
+    const ok = await sdk.checkReadBudget({ ...auth(token), names });
+    expect(ok.budget).toEqual({ mode: "per_tool", spent: names });
+    expect(ok.prepared).toBeUndefined();
+    const changes: Record<string, (e: McpReadResolutionEnvelope) => void> = {
+      missing: e => { delete e.budget; },
+      stale: e => { e.request = "sha256:" + "0".repeat(64); },
+      order: e => { e.budget = { mode: "per_tool", spent: names }; },
+      unknown: e => { e.budget = { mode: "per_tool", spent: ["drive_unknown"] }; },
+      product: e => { e.entries = []; },
+      mode: e => { e.budget = { mode: "shared", available: 2 }; },
+      unlimited: e => { e.budget = { mode: "no_ticket_limit" }; },
+    };
+    reset(w);
+    for (const [label, mutate] of Object.entries(changes)) {
+      let attempts = 0, changed = 0;
+      const host = client(w, true, async (input, init) => {
+        attempts++;
+        const form = new URLSearchParams(String(init?.body));
+        expect(form.get("requested_token_type")).toBe(MCP_READ_RESOLUTION_TYPE);
+        expect(McpReadResolutionRequest.parse(JSON.parse(form.get("admetos_mcp")!)).checkBudget).toBe(true);
+        const response = await w.accountsFetch(input, init);
+        const body = await response.json() as ResponseBody;
+        const envelope = unpack(body);
+        expect(envelope.budget).toEqual({ mode: "per_tool", spent: [...names].sort() });
+        mutate(envelope);
+        const reply = Response.json({ ...body, access_token: encodeMcpReadResolution(envelope) });
+        changed++;
+        return reply;
+      });
+      await expect(host.checkReadBudget({ ...auth(token), names }), label).rejects.toThrow(/HTTP 503/);
+      expect({ attempts, changed }, label).toEqual({ attempts: 1, changed: 1 });
+    }
+    expect(w.counts).toEqual({ directory: 0, exchanges: Object.keys(changes).length, product: 0 });
+  } finally { w.sqlite.close(); }
 }, 30_000);

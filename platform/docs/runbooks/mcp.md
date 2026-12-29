@@ -602,3 +602,11 @@ Use [ADR 0186](../adr/0186-mcp-approval-checks.md) and the [private host example
 3. Spend one approved ticket through the first replica. Confirm the second reports the same spent name in either order and `fits: false`. Narrow access and verify the hidden name loses its status. Rotate a proof-bound token. A disconnected consent must fail a live check. An exhausted personal key can fail authentication immediately.
 4. Check the edge, issuer, metrics and traces for request bodies, argument digests, bearer material and per-user counters. Do not tag metrics with names, private guard values or balances. Require no-store replies and authoritative reads. Stop rollout on a stale observation after a committed debit, a wrong workspace, a mode mismatch or an issuer error.
 5. Roll back the gateway and host guidance first. Keep the debit checks, counters and approval migrations. A client that requires version 3 must stop until compatible support returns. Never reinterpret a failed check as an ordinary unlimited grant.
+
+### Optional combined budget discovery
+
+Deploy Accounts support for `checkBudget` in private resolution before enabling the updated gateway with `MCP_BATCH_DISCOVERY=private-reads`. Existing private-resolution sites should first verify the new issuer on every route or stage the gateway with `on`. Keep the transport private, with the same reviewed service routes and gateway client authentication. Never enable a fallback to public bearer transport.
+
+Run `pnpm mcp:bench:budgets:cost` and `pnpm mcp:bench:budgets` in a disposable environment. Compare separate and combined p50, p95, p99, peak bytes, issuer statements and errors for the site's actual distributions of selections and callers. Include a mixed case with cached static definitions and an uncached provider. Verify all listing events and zero action debits. Run the same check using overlapping clients, a hidden product and a recent disconnect. An invalid envelope must stop before a product call with no second request to Accounts.
+
+Return `MCP_BATCH_DISCOVERY` to `on` to stop combined checks and preserve the private budget directory. Keep the direct check and agent guidance only when the deployment supports them. [Local results](../testing/mcp-evidence.md#budget-discovery-cost) cannot predict a regional rollout.

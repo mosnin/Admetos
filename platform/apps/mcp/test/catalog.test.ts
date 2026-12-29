@@ -276,3 +276,55 @@ it("matches a live-reservation sum over interleaved starts, chunks, joins and ex
     expect(safe).toEqual({ count: 2, value: { ok: { name: "keep" } } });
   });
 });
+
+it("keeps scheduling hints only for active or retained listings within one partition", async () => {
+  let now = 2000;
+  const cache = listingCache(() => now, 100, 30);
+  const a = "one/drive", b = "other/drive", c = "one/candor";
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const read = (key: string, root: string, size = 10, reuse = true) => cache.load(key, async charge => {
+    charge(size);
+    if (key === "first") await pending;
+    if (key === "failed") throw Error("unavailable");
+    return { tools: [tool], bytes: size };
+  }, undefined, reuse, root);
+  const first = read("first", a);
+  const same = read("first", a);
+  expect(cache.mayReuse(a)).toBe(true);
+  expect(cache.mayReuse(b)).toBe(false);
+  expect(cache.mayReuse(c)).toBe(false);
+  release();
+  await Promise.all([first, same]);
+  await read("subset", a);
+  cache.forget("first");
+  expect(cache.mayReuse(a)).toBe(true);
+  await read("only", b, 25);
+  expect(cache.mayReuse(a)).toBe(false);
+  expect(cache.mayReuse(b)).toBe(true);
+  await read("provider", c, 10, false);
+  await read("oversized", a, 31);
+  await expect(read("failed", c)).rejects.toThrow("unavailable");
+  expect(cache.mayReuse(c) || cache.mayReuse(a)).toBe(false);
+  now += 100;
+  expect(cache.mayReuse(b)).toBe(false);
+  expect(cache.lookup("only")).toBeUndefined();
+  await read("renew", b);
+  expect(cache.mayReuse(b)).toBe(true);
+  cache.forget("renew");
+  expect(cache.mayReuse(b)).toBe(false);
+  const off = listingCache(() => now, 0);
+  await off.load("cold", async () => ({ tools: [], bytes: 0 }), undefined, true, b);
+  expect(off.mayReuse(b)).toBe(false);
+});
+
+it("removes the oldest scheduling hint at the entry bound, independent of byte pressure", async () => {
+  const cache = listingCache(() => 0, 1000);
+  for (let i = 0; i < 1001; i++) {
+    await cache.load("listed-" + i, async () => ({ tools: [], bytes: 0 }), undefined, true, "credential-" + i);
+  }
+  expect(cache.mayReuse("credential-0")).toBe(false);
+  expect(cache.mayReuse("credential-1")).toBe(true);
+  for (let i = 0; i < 1001; i++) cache.forget("listed-" + i);
+  expect(Array.from({ length: 1001 }, (_, i) => cache.mayReuse("credential-" + i)).some(Boolean)).toBe(false);
+});

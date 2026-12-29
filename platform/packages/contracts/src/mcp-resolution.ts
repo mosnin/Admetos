@@ -7,7 +7,7 @@ import { McpEffectiveInputs } from "./mcp-input-limits.js";
 import { Slug } from "./ids.js";
 import { MCP_STATELESS_VERSION, MCP_SCOPES, McpDestination, federatedToolName } from "./mcp.js";
 import { MCP_ACCESS_VERSION, MCP_CATALOG_PAGE_BYTES, MCP_DISCOVERY_WIDTH } from "./mcp-access.js";
-import { canonicalMcpReadName } from "./mcp-read-check.js";
+import { canonicalMcpReadName, McpReadBudget, type McpReadBudgetRequest } from "./mcp-read-check.js";
 import { ToolName, ToolPolicyDeclaration, isMcpRead } from "./policy.js";
 import { Scope } from "./scopes.js";
 
@@ -25,10 +25,20 @@ const target = z.strictObject({
 }).refine(t => t.reads.every(name => !!canonicalMcpReadName(federatedToolName(t.app, name))));
 export const McpReadResolutionRequest = z.strictObject({
   v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), nonce: z.uuidv4(), org: workspace,
+  checkBudget: z.literal(true).optional(),
   targets: z.array(target).min(1).max(MCP_DISCOVERY_WIDTH)
     .refine(rows => ordered(rows.map(t => t.app)) && rows.reduce((n, row) => n + row.reads.length, 0) <= MCP_DISCOVERY_WIDTH),
 });
 export type McpReadResolutionRequest = z.infer<typeof McpReadResolutionRequest>;
+
+/** Combined checks have no separate list of requested names to trust.
+ * Both peers derive one canonical order. Only the public response
+ * converts it back to presentation order. */
+export function resolutionBudgetRequest(input: McpReadResolutionRequest): McpReadBudgetRequest | undefined {
+  if (!input.checkBudget) return;
+  return { v: 1, accessVersion: input.accessVersion, nonce: input.nonce, org: input.org,
+    reads: input.targets.flatMap(t => t.reads.map(name => federatedToolName(t.app, name))).sort() };
+}
 
 const product = z.strictObject({
   id: app, name: z.string().min(1).max(60), mcp: McpDestination,
@@ -42,6 +52,7 @@ const product = z.strictObject({
 });
 export const McpReadResolutionEnvelope = z.strictObject({
   v: z.literal(1), accessVersion: z.literal(MCP_ACCESS_VERSION), request: hash, org: workspace,
+  budget: McpReadBudget.optional(),
   entries: z.array(z.strictObject({
     product, access_token: z.string().min(1).max(16384), scope: z.string().min(1).max(2048),
   })).max(MCP_DISCOVERY_WIDTH).refine(entries => ordered(entries.map(e => e.product.id))),

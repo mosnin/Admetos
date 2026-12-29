@@ -36,6 +36,7 @@ import {
   MCP_READ_RESOLUTION_RESOURCE,
   MCP_READ_RESOLUTION_REQUEST_BYTES,
   McpReadResolutionRequest, McpReadBudgetRequest, declaredMcpBudgetReads, mcpReadTargets,
+  resolutionBudgetRequest, projectMcpReadBudget, type McpReadBudget,
   currentMcpProduct,
   resolvedReadNames,
   canonicalJson,
@@ -830,16 +831,19 @@ async function discoverySet(
   const issuer = jwtOptions.jwt?.issuer ?? "";
   const selection = Array.isArray(input) ? undefined : input;
   const batch = Array.isArray(input) ? input : input.targets;
+  const request = selection && resolutionBudgetRequest(selection);
+  let observed: McpReadBudget | undefined;
   let claims: JWTPayload | undefined;
   let subject: Subject;
   let access: McpAccess;
   let products: CatalogEntry[];
   try {
-    const proof = await present(token, batch.map(r => r.app));
+    const proof = await present(token, request ? { budget: request } : batch.map(r => r.app));
     claims = proof.claims;
     if (proof.error) throw proof.error;
     const resolved = proof.value;
-    ({ subject, access } = resolved);
+    ({ subject, access, budget: observed } = resolved);
+    if (!!request !== !!observed) throw new Refused("invalid_grant", "unconfirmed budget selection");
     if (selection && (subject.org.id !== selection.org.id || subject.org.slug !== selection.org.slug)) {
       throw new Refused("invalid_grant", "the subject workspace differs");
     }
@@ -892,6 +896,8 @@ async function discoverySet(
       wire = encodeMcpReadResolution({
         v: 1, accessVersion: MCP_ACCESS_VERSION, request: await mcpDigest(selection),
         org: { id: subject.org.id, slug: subject.org.slug },
+        ...(request && observed && { budget: projectMcpReadBudget(observed,
+          declaredMcpBudgetReads(request.reads, allowed.map(item => item.entry))) }),
         entries: entries.map(({ scope, access_token }, i) => ({ product: allowed[i]!.entry, scope, access_token })),
       });
     } else {

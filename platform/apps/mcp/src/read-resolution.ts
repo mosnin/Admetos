@@ -21,7 +21,7 @@ export function privateReadResolution(opts: {
   service: (id: string) => string | undefined;
   verify: (issued: ProductToken, id: string, permit: McpExchangePermit, caller: JWTPayload, product: CatalogApp) => Promise<{ exp: number }>;
 }): NonNullable<Accounts["resolveReads"]> {
-  return async (callerToken, signal, workspace, targets) => {
+  return async (callerToken, signal, workspace, targets, checkBudget) => {
     const routes = new Map<string, string>();
     for (const id of targets.keys()) {
       const url = opts.service(id);
@@ -32,6 +32,7 @@ export function privateReadResolution(opts: {
     const request = McpReadResolutionRequest.parse({
       v: 1, accessVersion: MCP_ACCESS_VERSION, nonce: crypto.randomUUID(),
       org: { id: workspace.id, slug: workspace.slug },
+      ...(checkBudget && { checkBudget }),
       targets: await Promise.all([...routes.keys()].sort().map(async app => ({
         app, reads: [...targets.get(app)!].sort(), destination: await mcpDigest(routes.get(app)!),
       }))),
@@ -62,7 +63,7 @@ export function privateReadResolution(opts: {
         body.expires_in < 1 || body.expires_in > EXCHANGED_TOKEN_TTL_SECONDS) throw invalid();
     try {
       const envelope = decodeMcpReadResolution(body.access_token);
-      if (envelope.request !== digest || envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug) throw invalid();
+      if (!!envelope.budget !== !!request.checkBudget || envelope.request !== digest || envelope.org.id !== request.org.id || envelope.org.slug !== request.org.slug) throw invalid();
       const caller = decodeJwt(callerToken);
       const expires = body.expires_in;
       const checked = await Promise.all(envelope.entries.map(async ({ product, scope, access_token }) => {
@@ -82,6 +83,7 @@ export function privateReadResolution(opts: {
       const grants = new Map(checked);
       return {
         apps: envelope.entries.map(entry => entry.product),
+        ...(envelope.budget && { budget: envelope.budget }),
         async listing(app) {
           const row = grants.get(app.id);
           grants.delete(app.id);
