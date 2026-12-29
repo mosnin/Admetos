@@ -1,7 +1,7 @@
 import type { MoveAccess } from "@admetos/contracts";
 import type { Drive } from "./drive.js";
 
-export type MoveSeal = { from: string | null; to: string; value: string };
+export type MoveSeal = { from: string | null; to: string | null; value: string };
 
 /** Recompute in the SAME D1 statements as the outcome, audit, event, and move.
  * This also guards Undo. Ancestor reparenting, renames, changes to grantees,
@@ -35,13 +35,13 @@ export function reviewedWhen(seal: MoveSeal, now: number) {
   return { when: `(${snapshot})=?`, args: [seal.from, seal.to, now, now, seal.value] };
 }
 type Detail = [0 | 1, string, MoveAccess["kind"] | "folder" | "label", string, string | null, string | null, string | null];
-export async function reviewMove(d: Drive, from: string | null, to: string, now: number) {
+export async function reviewMove(d: Drive, from: string | null, to: string | null, now: number) {
   const value = (await d.db.prepare(snapshot).bind(from, to, now, now).first<{ stamp: string }>())?.stamp;
   if (!value || value.length > 48000) return;
   const rows = JSON.parse(value) as Detail[];
   if (rows.length > 512) return;
   const folderRows = rows.filter((r) => r[2] === "folder");
-  if (!folderRows.some((r) => r[1] === to) || (from && !folderRows.some((r) => r[1] === from))) return;
+  if ((to && !folderRows.some((r) => r[1] === to)) || (from && !folderRows.some((r) => r[1] === from))) return;
   const diff = (side: 0 | 1) => {
     const out: MoveAccess[] = [];
     for (const [position, , kind, role, grant] of rows) {
@@ -65,6 +65,7 @@ export async function reviewMove(d: Drive, from: string | null, to: string, now:
   };
   return {
     seal: { from, to, value },
+    destination: folderRows.find((r) => r[0] === 1 && r[1] === to)?.[3],
     ancestors: [...new Set(folderRows.map((r) => r[1]))],
     from: path(0, from),
     to: path(1, to),

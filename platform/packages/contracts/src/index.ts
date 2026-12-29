@@ -39,6 +39,7 @@ export * from "./files-sources.js";
 export * from "./files-admin.js";
 export * from "./files-handoff.js";
 export * from "./files-live.js";
+export * from "./files-relocation.js";
 export * from "./files-tree-transfer.js";
 export * from "./files-coedit.js";
 export * from "./files-capacity.js";
