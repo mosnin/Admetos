@@ -288,6 +288,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/filing.mjs");
   await run(process.execPath, "e2e/files/appearance.mjs");
   await run(process.execPath, "e2e/files/home.mjs");
+  await run(process.execPath, "e2e/files/version-review.mjs");
   if (env.FILES_TEST_LOAD === "1") await run(process.execPath, "e2e/files/load.mjs");
   if (env.FILES_TEST_SCREEN_READER === "1") await run(process.execPath, "e2e/files/screen-reader.mjs");
   env.FILES_HOST_BUILD = join(state, "files-host");

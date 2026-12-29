@@ -227,6 +227,7 @@ export async function command(d: Drive, p: Principal, input: FilesCommand, conte
     case "evidence":
     case "catchUp": return handleSources(d,p,request);
     case "retention":
+    case "reviewVersions":
     case "versionStorage":
     case "previewRecovery":
     case "runRecovery":

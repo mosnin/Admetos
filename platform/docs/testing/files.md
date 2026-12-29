@@ -79,6 +79,8 @@ The [private processor instructions](../runbooks/files-processors.md) cover the 
 
 `e2e/files/integrity.mjs` uses a two-part file and a new, small revision. It compares against Node’s independent whole-file SHA-256, checks for unexpected uploads, changes one byte in a response, cancels a read, revokes access between a real read and verification, and exercises version history on a phone. `apps/web/test/storage-digest.test.ts` checks the empty, exact-part and partial-part cases against Web Crypto.
 
+`e2e/files/version-review.mjs` opens Storage with an owner and a member. It filters private revisions, distinguishes shared from unique bytes, opens the chosen version, keeps a milestone and deletes a different revision after confirmation. It verifies the current version, surviving copy, keyboard focus, revocation, narrow layouts and axe results in Chromium. The corresponding Worker tests cover an expired grant, literal search, limited folders and a page boundary between equal-sized revisions.
+
 ## Focused and regression tests
 
 ```sh

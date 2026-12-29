@@ -34,7 +34,9 @@ Review the [data location inventory and optional EU storage setup](files-locatio
 
 For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_SCANNER_SERVICE` and `FILES_WEB_CLIENT_ID` in the deployment environment. Discovery reads Wrangler's D1 inventory and checks that the named R2 bucket exists. Alternatively, provide `FILES_D1_ID` and `ACCOUNTS_D1_ID` from the infrastructure inventory and omit `--discover`.
 
-### Updating existing Office search results
+### Updating storage and search
+
+Migration 0088 indexes clean versions by workspace, byte size and ID. Apply it before deploying the updated storage Worker and Web. Check **Storage → Review older versions** with two members. The manager should see aggregate totals and no names from another member’s private files unless access was granted. Test a copied revision and a unique revision before relying on a cleanup estimate.
 
 Migration 0087 adds private folder upload receipts. Apply it before deploying the storage Worker and Web changes. The storage Worker advertises recovery in the destination review. Reap expired records through the normal storage sweep and test deletion after member departure. Progress slots hold entry numbers and server references. Keep them out of logs and exports. Forgetting a receipt must leave existing files and quota reservations intact. A rollback needs a compatible storage Worker until existing recovery windows close.
 

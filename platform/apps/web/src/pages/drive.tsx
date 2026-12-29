@@ -186,9 +186,17 @@ function Files() {
   }, [key, overview]);
   const previousId = useRef(id);
   const fromSuggestion = useRef(false);
+  const fromHistory = useRef<string | undefined>(undefined);
   useEffect(() => {
     if (!id && previousId.current) {
-      focusRow(previousId.current, 5, fromSuggestion.current ? "resume" : undefined);
+      const target = fromHistory.current;
+      if (target) {
+        fromHistory.current = undefined;
+        requestAnimationFrame(() => {
+          const row = panel.current?.querySelector<HTMLElement>('[data-storage-version="' + CSS.escape(target) + '"]');
+          (row ?? panel.current?.querySelector<HTMLElement>("[data-review-toggle]"))?.focus();
+        });
+      } else focusRow(previousId.current, 5, fromSuggestion.current ? "resume" : undefined);
       fromSuggestion.current = false;
     }
     previousId.current = id;
@@ -246,12 +254,16 @@ function Files() {
     setParams(p, { replace });
     if (!d && view === "recent") refresh();
   };
-  const openIncoming = (id: string) => {
+  const openIncoming = (id: string, version?: string) => {
     setGallery([]);
     const p = new URLSearchParams(effective);
     p.set("item", "urn:admetos:drive:file:" + id);
     p.set("details", "1");
-    p.delete("version");
+    p.delete("thread");
+    for (const key of sourceKeys) p.delete(key);
+    fromHistory.current = version;
+    if (version) p.set("version", version);
+    else p.delete("version");
     setParams(p);
   };
   const others: MenuItem[] = [
@@ -358,6 +370,7 @@ function Files() {
                 display={display}
                 uploads={uploads}
                 review={review}
+                onVersion={openIncoming}
                 onOpen={(d, order, details, suggested) => {
                   fromSuggestion.current = !!suggested;
                   setGallery(order);

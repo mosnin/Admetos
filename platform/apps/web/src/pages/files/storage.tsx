@@ -4,6 +4,7 @@ import { ClientError } from "../../client/port";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
+import { VersionReview, type OpenVersion } from "./version-review";
 import { FormatsButton } from "./guide";
 import { Budgets } from "./budgets";
 import { CapacityLink } from "./storage-requests";
@@ -79,6 +80,7 @@ export function StorageSummary({
   usage,
   name,
   trash,
+  openVersion,
   reload,
   manager,
   tick,
@@ -88,8 +90,11 @@ export function StorageSummary({
   usage?: DriveUsageView;
   name: string;
   trash: () => void;
+  openVersion?: OpenVersion;
   reload: () => void;
 }) {
+  const [reviewing, show] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   if (!usage)
     return (
       <div className="files-notice">
@@ -102,35 +107,65 @@ export function StorageSummary({
   const reserved = usage.reservedBytes ?? 0;
   const available = Math.max(0, usage.quota - usage.bytes - reserved);
   return (
-    <section className="files-storage-summary" aria-label={"Storage for " + name}>
-      <div>
-        <h2>{name}</h2>
-        <p>
-          <strong>{displayBytes(usage.bytes)}</strong> used of {displayBytes(usage.quota)}
-        </p>
-        <Meter usage={usage} />
-        <p className="tabular">
-          {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads and drafts" : ""}
-        </p>
-        {manager ? <StorageControls usage={usage} name={name} reload={reload} tick={tick} /> : <CapacityLink usage={usage} reload={reload}/> }
-      </div>
-      <div>
-        {usage.maxFileBytes != null && <h3>Up to {displayBytes(usage.maxFileBytes)} per file</h3>}
-        {usage.freeBytes != null && usage.microsPerGiBMonth != null && (
+    <>
+      <section className="files-storage-summary" aria-label={"Storage for " + name}>
+        <div>
+          <h2>{name}</h2>
           <p>
-            {displayBytes(usage.freeBytes)} included. Additional storage is billed at ${(usage.microsPerGiBMonth / 1e6).toFixed(2)} per GiB per
-            month, based on daily peaks.
+            <strong>{displayBytes(usage.bytes)}</strong> used of {displayBytes(usage.quota)}
           </p>
-        )}
-        <p>Totals include retained versions and trash across this workspace. Files below are the current versions you can open.</p>
-        <button type="button" className="files-link" onClick={trash}>
-          Review trash
-        </button>
-        <span aria-hidden> · </span>
-        <FormatsButton usage={usage} />
-        <StorageLocation usage={usage} />
-      </div>
-    </section>
+          <Meter usage={usage} />
+          <p className="tabular">
+            {displayBytes(available)} available{reserved > 0 ? " · " + displayBytes(reserved) + " reserved for uploads and drafts" : ""}
+          </p>
+          {manager ? (
+            <StorageControls usage={usage} name={name} reload={reload} tick={tick} />
+          ) : (
+            <CapacityLink usage={usage} reload={reload} />
+          )}
+        </div>
+        <div>
+          {usage.maxFileBytes != null && <h3>Up to {displayBytes(usage.maxFileBytes)} per file</h3>}
+          {usage.freeBytes != null && usage.microsPerGiBMonth != null && (
+            <p>
+              {displayBytes(usage.freeBytes)} included. Additional storage is billed at ${(usage.microsPerGiBMonth / 1e6).toFixed(2)} per
+              GiB per month, based on daily peaks.
+            </p>
+          )}
+          <p>Totals include retained versions and trash across this workspace. Files below are the current versions you can open.</p>
+          <div className="files-storage-review">
+            {openVersion && (
+              <button
+                type="button"
+                className="files-link"
+                ref={trigger}
+                data-review-toggle=""
+                aria-expanded={reviewing}
+                aria-controls={reviewing ? "files-review-versions" : undefined}
+                onClick={() => show(!reviewing)}
+              >
+                Review older versions
+              </button>
+            )}
+            <button type="button" className="files-link" onClick={trash}>
+              Review trash
+            </button>
+            <FormatsButton usage={usage} />
+          </div>
+          <StorageLocation usage={usage} />
+        </div>
+      </section>
+      {openVersion && reviewing && (
+        <VersionReview
+          tick={tick}
+          open={openVersion}
+          close={() => {
+            show(false);
+            trigger.current?.focus();
+          }}
+        />
+      )}
+    </>
   );
 }
 
@@ -155,16 +190,20 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
       </Button>
     );
   if (!details) return null;
+  const categories = [
+    ["Current files", details.current],
+    ["Older versions", details.history],
+    ["Trash", details.trash],
+  ] as const;
   return (
     <>
+      {categories.some(([, n]) => n > 0) && (
+        <div aria-hidden className="files-storage-distribution">
+          {categories.map(([label, n]) => <span key={label} style={{ flexGrow: n }} />)}
+        </div>
+      )}
       <dl className="files-storage-categories">
-        {(
-          [
-            ["Current files", details.current],
-            ["Older versions", details.history],
-            ["Trash", details.trash],
-          ] as const
-        ).map(([label, n]) => (
+        {categories.map(([label, n]) => (
           <div key={label}>
             <dt>{label}</dt>
             <dd className="tabular">{displayBytes(n)}</dd>

@@ -18,6 +18,21 @@ export const RecoveryActions = [
   }),
   z.strictObject({ op: z.literal("versionStorage"), id, version }),
   z.strictObject({
+    op: z.literal("reviewVersions"),
+    name: z.string().trim().max(120).optional(),
+    filter: z.enum(["all", "kept", "ordinary"]),
+    before: z
+      .strictObject({
+        bytes: z
+          .number()
+          .int()
+          .nonnegative()
+          .max(5 * 1024 ** 3),
+        version,
+      })
+      .optional(),
+  }),
+  z.strictObject({
     op: z.literal("previewRecovery"),
     at: z.iso.datetime(),
     files: selection.optional(),
@@ -85,7 +100,24 @@ export interface VersionStorage {
   proposals: number;
   canChange: boolean;
 }
+export type VersionReview = {
+  items: {
+    id: string;
+    name: string;
+    version: string;
+    number: number;
+    current: number;
+    at: string;
+    bytes: number;
+    exclusive?: number;
+    kept: boolean;
+    undo?: string;
+    readOnly: boolean;
+  }[];
+  before?: { bytes: number; version: string };
+};
 export interface RecoveryReplies {
+  reviewVersions: VersionReview;
   retention: null;
   versionStorage: VersionStorage;
   previewRecovery: RecoveryPreview;

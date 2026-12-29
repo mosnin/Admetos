@@ -183,6 +183,14 @@ Select files and choose **Organize → Restore by time**. To check an entire spa
 
 Review each proposed version and any skipped files, then select which ones to restore. Each restore saves a new version. Names, locations, permissions and locked files stay as they are. **Recent operations** shows progress and offers undo while eligible. If someone changes a restored file again, undo skips it. Use **Trash** for deleted files.
 
+### Check what older versions use
+
+Go to **Storage → Review older versions**. Use a filename or part of one, filter by retention and browse 40 versions at a time. The largest revisions come first. The totals cover the workspace. The review lists only versions you can open outside Trash. Managers see the same access checks as everyone else.
+
+**File size** measures the selected version. **Unique storage** counts the bytes that no other version uses. For example, copying a file and then replacing its original can leave both the copy and the first revision pointing to the same bytes. Deleting that revision alone would free nothing. A dash means the estimate is unavailable.
+
+Select a row to open the exact revision. In **Details**, open **Actions for version** next to the highlighted number. With edit access, **Storage and retention** shows known references and whether you can keep the version. Review the estimate again before you confirm **Delete version**. Removing a version is permanent and can break links. The current version and other copies stay intact.
+
 ### Compare a local copy with a saved version
 
 Open **Details → Verify file** from the list or preview. For an earlier version, open that version first. Check the number before you start.

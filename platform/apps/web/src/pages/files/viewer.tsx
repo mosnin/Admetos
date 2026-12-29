@@ -338,6 +338,12 @@ function Versions({
     sizeBytes: v?.bytes ?? file.item.sizeBytes,
   };
   const current = v?.current !== false;
+  const versions = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (details && version && !current) {
+      versions.current?.querySelector('button[aria-pressed="true"]')?.scrollIntoView({ block: "nearest" });
+    }
+  }, [details, version, current]);
   const annotations = useReview(file, v?.id, setVersion, details, toggle, setError);
   const writable = !item.readOnly;
   const canOpen = !file.delivery?.denied.includes("download");
@@ -601,7 +607,7 @@ function Versions({
                   )}
                 </div>
               )}
-              <ul className="files-versions">
+              <ul className="files-versions" ref={versions}>
                 {file.versions.map((one) => (
                   <li key={one.id}>
                     <button

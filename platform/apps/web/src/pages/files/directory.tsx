@@ -64,6 +64,7 @@ interface Props {
   usage: Resource<DriveUsageView>;
   go: (to: Destination) => void;
   uploads: ReturnType<typeof useIntake>["uploads"];
+  onVersion: (id: string, version: string) => void;
   onOpen: (item: DriveItem, order: DriveItem[], details?: boolean, suggested?: boolean) => void;
   onCreate: (draft: Draft, place: DrivePlace) => void;
 }
@@ -296,6 +297,7 @@ export function Directory(props: Props) {
       )}
       {view === "storage" && (
         <StorageSummary
+          openVersion={props.choose || props.chooseFolder ? undefined : props.onVersion}
           manager={manager}
           tick={tick}
           name={viewer?.workspace.name ?? "Your account"}

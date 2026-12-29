@@ -10,7 +10,7 @@ import "./restore-history.css";
 type Version = DriveFileDetail["versions"][number];
 
 function useStorage(id: string, version: string) {
-  return useResource("files:version-storage:" + id + ":" + version, (c) => c.files({ op: "versionStorage", id, version }));
+  return useResource("files:version-storage:" + id + ":" + version, (c) => c.files({ op: "versionStorage", id, version }), "fresh");
 }
 function Facts({ data, version }: { data: VersionStorage; version: Version }) {
   const holds = [

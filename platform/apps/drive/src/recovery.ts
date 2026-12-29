@@ -10,6 +10,7 @@ import {
 } from "@admetos/contracts";
 import { accessReport, actorOf, auditStmt, canWrite, DriveError, restoreVersion, visibleItem, visiblePage, type Drive } from "./drive.js";
 import type { Person } from "./guest.js";
+import { reviewVersions } from "./version-review.js";
 const day = 86400000;
 const span = DRIVE_BULK_UNDO_DAYS * day;
 const iso = (n: number) => new Date(n).toISOString();
@@ -358,6 +359,8 @@ async function operations(d: Drive, p: Person, offset = 0): Promise<RecoveryRepl
 export async function handleRecovery(d: Drive, p: Person, a: RecoveryCommand): Promise<RecoveryReplies[keyof RecoveryReplies]> {
   if (p.guest) throw denied();
   switch (a.op) {
+    case "reviewVersions":
+      return reviewVersions(d, p, a);
     case "retention":
     case "versionStorage":
       return lifecycle(d, p, a);
