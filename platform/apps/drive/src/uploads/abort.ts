@@ -1,5 +1,6 @@
 import { DriveError, type Drive } from "../core/context.js";
 import { releaseObjects } from "../storage/release.js";
+import { multipartGone } from "../storage/objects.js";
 import type { UploadRow } from "./record.js";
 
 export async function abort(d: Drive, u: UploadRow, from: "open" | "completing" = "open", revision?: number): Promise<void> {
@@ -53,7 +54,7 @@ export async function releaseMultipart(d: Drive, u: UploadRow) {
   try {
     await d.blobs.abortMultipart(u.object_key, u.store_upload_id);
   } catch (err) {
-    if (!(err instanceof Error && /missing|no such|does not exist|NoSuchUpload/i.test(err.message))) return;
+    if (!multipartGone(err)) return;
   }
   await d.db.prepare("UPDATE upload SET store_upload_id=NULL WHERE id=? AND status='aborted'").bind(u.id).run();
 }

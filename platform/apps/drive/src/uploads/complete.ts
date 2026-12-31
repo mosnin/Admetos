@@ -25,6 +25,7 @@ import { abort } from "./abort.js";
 import { publishCopy } from "./copy-proof.js";
 import { sha256Bytes, unhex, uploadFor } from "./parts.js";
 import { heldCheck, PendingScan, waitingForCheck, type UploadRow } from "./record.js";
+import { sealBytes } from "./seal.js";
 
 /** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
 export async function completeUpload(
@@ -136,17 +137,7 @@ export async function finish(
   blocked: "reject" | "retain",
   via: "api" | "web" | "recovery" = "api",
 ): Promise<DriveFile> {
-  if (u.parts > 1 && !u.scan_wait)
-    await d.blobs
-      .completeMultipart(
-        u.object_key,
-        u.store_upload_id!,
-        parts.map((p) => ({ n: p.n, etag: p.etag })),
-      )
-      .catch((err: unknown) => {
-        // Completed already by an earlier attempt that lost its answer: the object is there.
-        if (!(err instanceof Error && /missing|no such/i.test(err.message))) throw err;
-      });
+  await sealBytes(d, u, parts);
   // One part: its own digest. Several: the digest of the part digests, the way an R2 multipart ETag is formed.
   const digests = parts.map((p) => p.sha256).join("");
   const sha256 = parts.length === 1 ? digests : await sha256Bytes(unhex(digests));

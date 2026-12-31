@@ -16,6 +16,9 @@ export type ReadSpan = { offset: number; length: number; playback?: boolean };
 
 export interface BlobStore {
   put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
+  /** Full object length without reading the body. Null means confirmed absence.
+   * Temporary errors must throw. Older adapters can supply get alone. */
+  size?(key: string): Promise<number | null>;
   /** The object, or the range `[offset, offset + length)` of it. Null when there is none. */
   get(key: string, range?: ReadSpan): Promise<BlobObject | null>;
   delete(keys: string[]): Promise<void>;

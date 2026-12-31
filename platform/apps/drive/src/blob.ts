@@ -47,6 +47,9 @@ export function r2BlobStore(bucket: R2Bucket): BlobStore {
     async put(key, bytes, contentType) {
       await bucket.put(key, bytes, { httpMetadata: { contentType } });
     },
+    async size(key) {
+      return (await bucket.head(key))?.size ?? null;
+    },
     async get(key, range) {
       if (range?.playback && range.length > 8 * 1024 ** 2) return playback(bucket, key, range);
       const o = await bucket.get(key, range ? { range: { offset: range.offset, length: range.length } } : undefined);
@@ -76,6 +79,10 @@ export function r2BlobStore(bucket: R2Bucket): BlobStore {
 export function memoryBlobStore(): BlobStore & { objects: Map<string, Uint8Array>; pending: Map<string, Map<number, Uint8Array>> } {
   const objects = new Map<string, Uint8Array>();
   const pending = new Map<string, Map<number, Uint8Array>>();
+  // R2 validates the exact part ETag on completion. Equal-length retries
+  // with different contents must also be distinguishable in local runs.
+  const tags = new WeakMap<Uint8Array, string>();
+  let nextTag = 0;
   let n = 0;
   const stream = (b: Uint8Array) =>
     new ReadableStream<Uint8Array>({
@@ -89,6 +96,9 @@ export function memoryBlobStore(): BlobStore & { objects: Map<string, Uint8Array
     pending,
     async put(key, bytes) {
       objects.set(key, bytes.slice());
+    },
+    async size(key) {
+      return objects.get(key)?.length ?? null;
     },
     async get(key, range) {
       const o = objects.get(key);
@@ -107,15 +117,18 @@ export function memoryBlobStore(): BlobStore & { objects: Map<string, Uint8Array
     async uploadPart(_key, uploadId, part, bytes) {
       const parts = pending.get(uploadId);
       if (!parts) throw new Error("no such multipart upload");
-      parts.set(part, bytes.slice());
-      return `etag-${part}-${bytes.length}`;
+      const stored = new Uint8Array(bytes);
+      const etag = `etag-${part}-${++nextTag}`;
+      tags.set(stored, etag);
+      parts.set(part, stored);
+      return etag;
     },
     async completeMultipart(key, uploadId, list) {
       const parts = pending.get(uploadId);
       if (!parts) throw new Error("no such multipart upload");
       const chunks = list.map((p) => {
         const b = parts.get(p.n);
-        if (!b || p.etag !== `etag-${p.n}-${b.length}`) throw new Error(`part ${p.n} missing or changed`);
+        if (!b || p.etag !== tags.get(b)) throw new Error(`InvalidPart: part ${p.n} missing or changed`);
         return b;
       });
       const out = new Uint8Array(chunks.reduce((s, c) => s + c.length, 0));
