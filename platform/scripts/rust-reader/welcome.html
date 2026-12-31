@@ -1,9 +1,9 @@
 <div class="intro">
- <p class="kicker">Application SDK <span>/</span> Architecture 1.26</p>
+ <p class="kicker">Application SDK <span>/</span> Architecture 1.27</p>
  <h1>Admetos for Rust</h1>
  <p class="lead">Build a service that people and enrolled agents can use through the same Admetos contract. Keep the product in charge of every read and write.</p>
- <p class="actions"><a href="#first-read" class="primary">Build your first read <span aria-hidden="true">→</span></a><a href="#api">Browse 161 Rust items</a></p>
- <p class="requirements">Internal preview 0.1.0-preview.1 <span>·</span> Rust 1.89+ <span>·</span> Edition 2024</p>
+ <p class="actions"><a href="#first-read" class="primary">Build your first read <span aria-hidden="true">→</span></a><a href="#api">Browse 165 Rust items</a></p>
+ <p class="requirements">Internal preview 0.1.0-preview.2 <span>·</span> Rust 1.89+ <span>·</span> Edition 2024</p>
 </div>
 <section class="trace">
  <h2 id="trace">Who can read the job?</h2>
@@ -24,7 +24,7 @@
   </ol>
   <div class="decision" role="status"><strong id="answer">Running · v14</strong><p id="explain">The owner recognizes this person. The read returns only the state, version and record URN.</p></div>
  </div>
- <p class="fine interactive">A walkthrough of the tested example. No request leaves the page. The first-read tutorial keeps agents disabled until the product has a separate enrollment decision.</p>
+ <p class="fine interactive">A walkthrough of the tested example. No request leaves the page. Queue Watch disables agents. Job Desk requires an independent enrollment.</p>
  <div class="paper">
   <p>Only the person and the enrolled agent read the record, both at version 14. The agent before enrollment and both identities after withdrawal receive no record. The example counts exactly two underlying reads.</p>
  </div>
@@ -32,11 +32,13 @@
 <h2 id="starting">Choose a starting point</h2>
 <div class="paper" id="contents">@@CONTENTS@@</div>
 <div class="paths interactive">
+ <a href="#reads"><b>Compare 336 read outcomes</b><span>Change the caller, deadline or demand. See which results reach the caller.</span></a>
+ <a href="#migration"><b>Upgrade a backend</b><span>Review binding, key retirement, failures and rollback.</span></a>
  <a href="#native"><b>Run locally</b><span>Start Job Desk and Field Notes with locked dependencies.</span></a>
  <a href="#starter"><b>Own the transaction</b><span>Connect a verified caller to a read through your store.</span></a>
  <a href="#placement"><b>Plan a split</b><span>Inspect where keys move and what a busy record still costs.</span></a>
  <a href="#languages"><b>Bridge an existing service</b><span>Check which functions stay with TypeScript, Python or the host.</span></a>
 </div>
 <h2 id="limits">Before serving users</h2>
-<p>Use synthetic data and an isolated worker. The SDK does not provision a live application, authorize a rollout or publish crates. Prove the issuer, installation history, item permissions, write boundary, recovery and capacity of the actual host. Start with a <a href="#operations">release review</a>.</p>
+<p>Use synthetic data and an isolated worker. The SDK does not provision a live application, authorize a rollout or publish crates. Prove the issuer, installation history, item permissions, write boundary, recovery and capacity of the actual host. Start with a <a href="#migration">release review</a>.</p>
 <p>The offline HTML edition includes a source browser with the checked native tree and selected companion documents. Open the matching source archive for builds. This handbook can be read offline.</p>

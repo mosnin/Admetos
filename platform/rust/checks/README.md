@@ -15,12 +15,25 @@ export CARGO_TARGET_DIR="$(mktemp -d)"
 cargo fetch --locked
 cargo fetch --locked --manifest-path starter/Cargo.toml
 export CARGO_NET_OFFLINE=true
-bash checks/run.sh
+bash ../scripts/sdk-rust/review.sh
 ```
 
-The two fetch commands are the only connected steps in this example. Substitute a verified prepopulated cache or approved mirror on an isolated worker. The check uses frozen resolution, compares both dependency inventories and the public API inventory, runs workspace tests and all targets, compiles documentation with warnings denied, runs Clippy with warnings denied, builds the independent starter, checks both examples and verifies Job Desk against an independent digest. It fails on the first failed command.
+The two fetch commands are the only connected steps in this example. Substitute a verified prepopulated cache or approved mirror on an isolated worker. The check uses frozen resolution, compares both dependency inventories and the public API inventory, runs workspace tests and all targets, compiles documentation with warnings denied, runs Clippy with warnings denied, builds the independent starter, runs the local examples and verifies Job Desk against an independent digest. It fails on the first failed command.
 
-For a cross-build, install the `thumbv7em-none-eabihf`, `wasm32-unknown-unknown` and `aarch64-unknown-linux-gnu` standard library components for the selected toolchain first. Run `bash checks/run.sh --targets`. Geometry builds without the standard library on the first two targets. The last build compiles the backend library. No target runner is implied.
+For a cross-build, install the `thumbv7em-none-eabihf`, `wasm32-unknown-unknown` and `aarch64-unknown-linux-gnu` standard library components for the selected toolchain first. Run `bash ../scripts/sdk-rust/review.sh --targets`. Geometry builds without the standard library on the first two targets. The last build compiles the backend library. No target runner is implied.
+
+The platform wrapper calls [the native runner](run.sh), compares the 59 language entry points and v1 vectors, checks the [published dependency table](../../docs/sdk/rust/architecture-1.27.md) and compiles the [tutorial](../../docs/sdk/rust/first-read-1.27.md) in a temporary directory. The tutorial check uses symbolic links and builds trusted Rust source. It never runs shell blocks from Markdown. The native runner alone works from a standalone Rust tree.
+
+To review a boundary change, inspect [the layer plan](../inventory/layers-1.27.json) and run these focused checks from the Rust workspace with `set -o pipefail`.
+
+```sh
+python3 -IBS checks/layers.py --self-test
+python3 -IBS checks/layers.py --guide ../docs/sdk/rust/architecture-1.27.md
+cargo run --quiet --frozen -p admetos-sdk --example assigned-read -- --observations |
+  python3 -IBS checks/observations.py
+```
+
+The layer check builds the real modules with only their allowed prerequisites. The controls require disallowed imports to fail. Review [the 336 decisions](../inventory/reads-1.27.jsonl) alongside [the independent expectations](observations.py) and [the application](../sdk/examples/assigned-read.rs). Treat a change in reads, refusals, finalization or discarded guards as a behavior change even when public signatures are identical.
 
 ## 2. Review the API and supply chain
 
@@ -32,9 +45,9 @@ python3 -IBS checks/inventory.py
 python3 -IBS checks/footprint.py
 ```
 
-To use both Cargo target settings automatically, run `python3 -IBS checks/api.py --built` after the documentation build. If the starter used a separate target, add `--starter starter/target/doc` to the first command. To inspect differences without modifying the approved file, pass a new path through `--candidate` and compare it to [the inventory](../inventory/api-1.26.json). Review removals, changed semantics, new authorities, rollback and downstream compatibility before updating any pin.
+To use both Cargo target settings automatically, run `python3 -IBS checks/api.py --built` after the documentation build. If the starter used a separate target, add `--starter starter/target/doc` to the first command. To inspect differences without modifying the approved file, pass a new path through `--candidate` and compare it to [the current inventory](../inventory/api-1.27.json). The checker also compares retained declarations with [the 1.26 inventory](../inventory/api-1.26.json). Review removals, changed semantics, new authorities, rollback and downstream compatibility before updating any pin.
 
-[The build profiles](../inventory/footprint-1.26.json) use Cargo's normal and build dependency trees for each reviewed package and target. The [comparison](footprint.py) joins features and edges by package. It checks for a single locked version per name. A host with other dependencies can enable extra features through unification. Repeat the check in that host. In particular, the SDK selects `base64` with `alloc` and `std`, omitting the optional `simd-unsafe` feature. This says nothing about unsafe code in the rest of the dependency graph. System libraries, optional development tools and deployment artifacts require independent review.
+[The build profiles](../inventory/footprint-1.27.json) use Cargo's normal and build dependency trees for each reviewed package and target. The [comparison](footprint.py) joins features and edges by package. It checks for a single locked version per name. A host with other dependencies can enable extra features through unification. Repeat the check in that host. In particular, the SDK selects `base64` with `alloc` and `std`, omitting the optional `simd-unsafe` feature. This says nothing about unsafe code in the rest of the dependency graph. System libraries, optional development tools and deployment artifacts require independent review.
 
 [The inventory program](inventory.py) recomputes both CycloneDX graphs from the full locked resolutions with development, optional and target-specific dependencies. [The offline version check](supply.py) uses independently obtained, verified local copies of the OSV crates.io ZIP and RustSec advisory database tarball.
 
@@ -62,6 +75,8 @@ python3 -IBS checks/kit.py "$KIT" "$PROFILE"
 ```
 
 The all-features build enables **test-only drivers**. Never package its binaries in a product. Run the comparison in a private working directory. The drivers use fresh namespaces without external networking. They do not need live secrets or production configuration.
+
+Run `node checks/registry.mjs` after building the matching platform packages to compare the [reserved application IDs](../sdk/src/status/reserved-apps.v1.json) used by the Rust compiler with the platform registry. The Job Desk tests reject each reserved ID and accept each valid distinct sibling. The installed-kit check repeats the registry comparison independently.
 
 The [kit suite](kit.py) checks the raw Field Notes export, the canonical Job Desk contract, the test issuer clock, signed callers, layout and range interchange, demand reductions, local service requests, publication and stopped writer inventories. It checks input hashes again before printing a single JSON summary. Progress goes to standard error. The default example directory is `$PROFILE/examples`. Use `--examples` only when comparing a separately preserved build.
 

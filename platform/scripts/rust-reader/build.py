@@ -6,6 +6,7 @@ from html import escape as esc
 import json
 from pathlib import Path
 import re
+import sys
 from urllib.parse import unquote, urlsplit
 
 from bs4 import BeautifulSoup
@@ -16,31 +17,40 @@ from pygments.lexers import get_lexer_by_name
 
 HERE = Path(__file__).resolve().parent
 DEFAULT = HERE.parents[1]
-RUST_DIGEST = "ebbb67f59893ec936a26ed93e808adf0a28206cc863ee53512df1068da9a708e"
-RELEASE = "0.1.0-preview.1"
-ARCHITECTURE = "1.26"
+sys.path.insert(0, str(HERE))
+from edition import ARCHITECTURE, RELEASE, RUST_DIGEST, fixed, native, require
+
 BOOK = [
     ("Start", [
         ("welcome", "Admetos for Rust", None),
+        ("first-read", "Build your first read", "docs/sdk/rust/first-read-1.27.md"),
         ("native", "Run the examples", "rust/README.md"),
-        ("first-read", "Build Queue Watch", "docs/sdk/rust/first-read-1.26.md"),
         ("starter", "Job Desk starter", "rust/starter/README.md"),
     ]),
     ("Design", [
-        ("architecture", "Request and recovery", "docs/sdk/rust/architecture-1.26.md"),
+        ("architecture", "One protected read", "docs/sdk/rust/architecture-1.27.md"),
+        ("reads", "Explore read outcomes", None),
         ("placement", "Placement explorer", None),
-        ("adopt", "Adoption evidence", "docs/sdk/rust/adoption-1.26.md"),
-        ("decision", "Decision 0081", "docs/adr/0081-native-application-sdk.md"),
+        ("capacity", "Capacity and contention", "docs/sdk/rust/capacity-1.27.md"),
+        ("decision", "Decision 0082", "docs/adr/0082-assigned-reads.md"),
     ]),
     ("Operate", [
-        ("operations", "Trust and rollout", "docs/sdk/rust/operations-1.26.md"),
-        ("offline", "Offline builds", "docs/sdk/rust/offline-1.26.md"),
+        ("migration", "Upgrade and roll back", "docs/sdk/rust/migration-1.27.md"),
+        ("operations", "Trust and recovery", "docs/sdk/rust/operations-1.26.md"),
+        ("offline", "Offline builds", "docs/sdk/rust/offline-1.27.md"),
+        ("evidence", "Compatibility results", "docs/sdk/rust/verification-1.27.md"),
         ("verify", "Repeat the checks", "rust/checks/README.md"),
     ]),
     ("Reference", [
         ("languages", "Language boundaries", "docs/sdk/rust/interfaces-1.26.md"),
         ("api", "Rust API", None),
         ("files", "Source files", None),
+        ("history", "Version history", "docs/sdk/rust/README.md"),
+    ]),
+    ("Architecture 1.26", [
+        ("baseline", "Request and recovery", "docs/sdk/rust/architecture-1.26.md"),
+        ("adopt", "Adoption evidence", "docs/sdk/rust/adoption-1.26.md"),
+        ("original", "Decision 0081", "docs/adr/0081-native-application-sdk.md"),
     ]),
 ]
 PAGES = [(key, title, path, group) for group, items in BOOK for key, title, path in items]
@@ -49,18 +59,14 @@ SUPPORT = [
     "docs/adr/0079-application-sdk.md", "docs/adr/0080-gateway-approval-continuity.md",
     "docs/sdk/v1/README.md", "docs/sdk/v1/api.json", "docs/sdk/v1/python-api.json",
     "scripts/sdk-rust/check_mirror.py", "scripts/sdk-rust/test_mirror.py", "scripts/sdk-rust/offline.toml",
-    "scripts/sdk-rust/compare_queue.mjs",
+    "scripts/sdk-rust/compare_queue.mjs", "scripts/sdk-rust/tutorial.py", "scripts/sdk-rust/review.sh",
+    "docs/sdk/rust/first-read-1.26.md", "docs/sdk/rust/offline-1.26.md", "docs/sdk/v1/interop.json",
 ]
 ASSETS = {
     "brand-mark-96.png": "816eb52a97fc4f29802ba0c2a5114d113b159db1ff2fff9be3356344f27f2cc1",
     "assets/fonts/inter-latin-opsz.woff2": "2c295d99e26dcf357d4d01bcf270fd6924b600c9a13dd8c363ef114f4c6976fa",
     "assets/fonts/Inter-LICENSE.txt": "3b0a5fca3d17942cde889069889dedbbbd075e9b599968c82a95f4d944e9b345",
 }
-
-
-def require(valid, message):
-    if not valid:
-        raise ValueError(message)
 
 
 def text(name):
@@ -75,22 +81,10 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def fixed(parent, relative):
-    item = parent / relative
-    require(item.is_relative_to(parent) and item.resolve(strict=True) == item and item.is_file(), "Bad source")
-    require(item.stat().st_size <= 4 * 1024**2, "Unexpected size")
-    return item.read_bytes()
-
-
 def inputs(platform, assets):
     resources = {key: fixed(assets, key) for key in ASSETS}
     require({k: digest(v) for k, v in resources.items()} == ASSETS, "Unexpected assets")
-    # Never traverse a developer workspace. Include only reviewed public paths.
-    names = text("native-files.txt").splitlines()
-    require(len(names) == 154 and names == sorted(set(names)), "Bad file count")
-    files = {"rust/" + k: fixed(platform, "rust/" + k) for k in names}
-    check = "".join(f"{digest(v)}  ./{k[5:]}\n" for k, v in files.items())
-    require(digest(check.encode()) == RUST_DIGEST, "Native file inventory changed")
+    files = native(platform)
     for k in sorted(set(PUBLISHED).union(SUPPORT).difference(files)):
         files[k] = fixed(platform, k)
     files["licenses/Inter-LICENSE.txt"] = resources["assets/fonts/Inter-LICENSE.txt"]
@@ -98,7 +92,9 @@ def inputs(platform, assets):
 
 
 def inventory(files):
-    catalog = json.loads(files["rust/inventory/api-1.26.json"])
+    baseline = json.loads(files["rust/inventory/api-1.26.json"])
+    catalog = json.loads(files["rust/inventory/api-1.27.json"])
+    require(baseline["release"] == "0.1.0-preview.1", "Review the previous inventory")
     require(catalog["release"] == RELEASE, "API release changed")
     owners = dict(admetos_geometry="geometry", admetos_job_desk="starter", admetos_sdk="sdk")
     items = []
@@ -128,8 +124,12 @@ def inventory(files):
                     found.append((key, len(head) + 1, "\n".join(lead)))
             require(len(found) == 1, "Review the source map for " + path)
             source, line, description = found[0]
-            items.append(dict(crate=crate, path=path, file=source, line=line, notes=description, **item))
-    require(len(items) == 161, "Unexpected item count")
+            old = baseline["crates"][crate]["items"].get(path)
+            change = "new" if old is None else "same" if old == item else "extended"
+            items.append(dict(crate=crate, path=path, file=source, line=line, notes=description,
+                              change=change, previous=old if change == "extended" else None, **item))
+    require(len(items) == 165 and sum(a["change"] == "new" for a in items) == 4
+            and sum(a["change"] == "extended" for a in items) == 5, "Review API changes")
     return sorted(items, key=lambda a: (a["crate"] != "admetos_sdk", a["crate"], a["path"]))
 
 
@@ -145,7 +145,8 @@ def slug(value):
 
 def chapter(files, key, path):
     parser = MarkdownIt("commonmark", {"html": False, "highlight": syntax}).enable("table")
-    soup = BeautifulSoup(parser.render(files[path]), "html.parser")
+    body = re.sub(r"^<!-- layers:(begin|end) -->\n", "", files[path], flags=re.M)
+    soup = BeautifulSoup(parser.render(body), "html.parser")
     require(len(soup.select("h1")) == 1, "Check heading in " + path)
     for link in soup.select("a[href]"):
         href = urlsplit(link["href"])
@@ -172,6 +173,11 @@ def chapter(files, key, path):
         heading["id"] = key + "--" + slug(heading.get_text())
         if heading.name == "h2":
             headings.append((heading["id"], heading.get_text()))
+    if key == "architecture":
+        flow = soup.find(id="architecture--system-context").find_next_sibling("ol")
+        require(flow and len(flow.find_all("li", recursive=False)) == 4
+                and len(flow.select("ul > li")) == 2, "Review the protected read flow")
+        flow["class"] = "request-map"
     for cell in soup.select("[style]"):
         require(cell.name in ("td", "th") and cell["style"] == "text-align:right", "Unexpected inline style")
         del cell["style"]
@@ -191,6 +197,31 @@ def navigation():
     return "".join(rows)
 
 
+def read_table(files):
+    rows = [json.loads(line) for line in files["rust/inventory/reads-1.27.jsonl"].splitlines()]
+    require(len(rows) == 336, "Review the status read example")
+    fields = ("actor", "transport", "condition", "load", "limit", "present")
+    require(len({tuple(row[name] for name in fields) for row in rows}) == len(rows),
+            "Duplicate status read")
+    for native, peer in zip(rows[::2], rows[1::2], strict=True):
+        require(native["transport"] == "rust" and dict(native, transport="mcp") == peer,
+                "Entry points disagree")
+    counts = {"returned": 20, "absent": 20, "refused": 160, "uncertain": 88, "capacity": 48}
+    html = ['<div class="table-wrap"><table><thead><tr>']
+    for field in ("Outcome", "Calls", "Opened", "Lookups", "Finished", "Discarded"):
+        html.append(f'<th scope="col">{field}</th>')
+    html.append("</tr></thead><tbody>")
+    for name, count in counts.items():
+        group = [row for row in rows if row["decision"] == name]
+        require(len(group) == count, "Review the decision count for " + name)
+        html.append(f'<tr><th scope="row">{name.capitalize()}</th><td class="amount">{count}</td>')
+        for key in ("opened", "loaded", "finished", "discarded"):
+            value = sum(row[key] for row in group)
+            html.append(f'<td class="amount">{value}</td>')
+        html.append("</tr>")
+    return "".join(html) + "</tbody></table></div>"
+
+
 def articles(files):
     sections = []
     for number, (key, title, path, group) in enumerate(PAGES):
@@ -198,6 +229,9 @@ def articles(files):
             markup, headings = chapter(files, key, path)
         else:
             markup, headings = text(key + ".html"), []
+        if key == "reads":
+            require(markup.count("@@DECISIONS@@") == 1, "Missing decision table")
+            markup = markup.replace("@@DECISIONS@@", read_table(files))
         if key == "welcome":
             markup = markup.replace("@@CONTENTS@@", navigation())
         side = ""
@@ -233,6 +267,8 @@ def prepare(platform, assets):
         require(href.startswith("#"), "Unexpected destination")
         if href.startswith("#files/"):
             require(href[7:] in files, "Missing file " + href)
+        elif href.startswith("#reads/"):
+            require(href[7:].isdecimal() and 1 <= int(href[7:]) <= 336, "Unknown case " + href)
         elif href.startswith("#api/"):
             require(href[5:] in {v["crate"] + "::" + v["path"] for v in data["api"]}, "Missing item " + href)
         else:
@@ -263,7 +299,7 @@ def main():
     data, entries, links = prepare(platform, assets)
     with args.output.open("xb") as stream:
         stream.write(data)
-    print(f"{len(PAGES)} chapters, {entries} sources, 161 items, {links} links")
+    print(f"{len(PAGES)} chapters, {entries} sources, 165 items, {links} links")
     print(digest(data), len(data))
 
 

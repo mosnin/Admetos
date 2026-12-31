@@ -4,7 +4,7 @@
 
 From this directory with pnpm 10.28.0, recent Node 22 or 24 and Python 3.11+ with `venv`, run `pnpm install --frozen-lockfile`, `pnpm sdk:check` and `pnpm sdk:kit ../../admetos-kit`. Choose an unused output path outside the workspace. The 0.10.0-rc.1 preview builds local packages without a registry login. [Create a project](docs/sdk/v1/project.md) from the kit without installing either sample. Try the [Python agent](docs/sdk/v1/python.md) from its offline wheel or use the generated TypeScript app.
 
-For a Rust backend, try the [native SDK and Job Desk starter](rust/README.md), then [build your first read](docs/sdk/rust/first-read-1.26.md). [Decision 0081](docs/adr/0081-native-application-sdk.md) defines the internal preview and compatibility limits.
+For a Rust backend, [run an assigned read](docs/sdk/rust/first-read-1.27.md) with a person and an enrolled agent. The [Rust guide](docs/sdk/rust/README.md) covers architecture, migration, capacity and verification. [Decision 0082](docs/adr/0082-assigned-reads.md) records why both entry points share a transaction.
 
 ## Workspace
 

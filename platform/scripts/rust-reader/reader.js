@@ -4,6 +4,7 @@
   const $ = id => document.getElementById(id);
   const select = (q, root = document) => [...root.querySelectorAll(q)];
   const articles = select("article");
+  const title = document.title;
   const files = Object.keys(data.files);
   const lookup = new Map(data.api.map(a => [a.crate + "::" + a.path, a]));
   const chapter = new Map(articles.map(page => [page.id, page]));
@@ -178,7 +179,23 @@
     const header = node("div", undefined, "copy-line");
     header.append(link("api/" + key, key), copy(key, "Copy path"));
     result.append(header);
+    if (item.change !== "same") {
+      result.append(node("p", item.change === "new" ? "New in preview 2" : "Extended in preview 2", "revision"));
+    }
     if (item.notes) result.append(node("p", item.notes, "doc-string"));
+    if (item.previous) {
+      const old = item.previous;
+      const changes = node("details");
+      changes.append(node("summary", "Compare with preview 1"));
+      if (old.signature !== item.signature) {
+        changes.append(node("p", "Previous declaration"), codeBlock(old.signature));
+      }
+      for (const group of ["associated", "implementations"]) {
+        const added = item[group].filter(value => !old[group].includes(value));
+        if (added.length) changes.append(node("p", "Added in preview 2"), codeBlock(added.join("\n\n")));
+      }
+      result.append(changes);
+    }
     result.append(codeBlock(item.signature));
     for (const [title, values] of [
       ["Associated declarations", item.associated], ["Implementations", item.implementations]]) {
@@ -191,6 +208,7 @@
     const picker = $("api-pick");
     picker.replaceChildren();
     for (const [name, item] of lookup) {
+      if ($("api-change").value && item.change !== $("api-change").value) continue;
       if ($("crate").value && item.crate !== $("crate").value) continue;
       if (match($("item-filter").value, [name, item.signature, ...item.associated].join(" "))) {
         option(picker, name, name);
@@ -207,6 +225,7 @@
   $("file-filter").oninput = () => listFiles();
   $("item-filter").oninput = () => listItems();
   $("crate").onchange = () => listItems();
+  $("api-change").onchange = () => listItems();
   const calls = [
     [4, "The owner recognizes this person. The read returns only the state, version and record URN."],
     [2, "The host has no matching agent enrollment. A signed identity alone cannot open the record."],
@@ -226,6 +245,75 @@
   }
   $("scenario").onchange = trace;
   trace();
+  // Display instrumented observations. Never predict a result in the browser.
+  const cases = data.files["rust/inventory/reads-1.27.jsonl"].trimEnd().split("\n").map(line => JSON.parse(line));
+  const dimensions = ["actor", "transport", "limit", "load", "condition", "present"];
+  const replies = {
+    returned: ["Running · version 14", "Ok(Some(status))", "200 · structuredContent"],
+    absent: ["Authorized absence", "Ok(None)", "200 · not_found"],
+    refused: ["Read refused", "Err(ReadError::Refused)", "200 · forbidden"],
+    uncertain: ["Outcome withheld", "Err(ReadError::Uncertain)", "503 · empty body"],
+    capacity: ["Record at capacity", "Err(ReadError::Capacity)", "200 · capacity_exhausted"],
+  };
+  function reason(row) {
+    if (row.decision === "capacity") {
+      return "Another read holds this job’s only slot. No owner transaction opened or examined access.";
+    }
+    if (!row.opened) {
+      return "This job was already full. The closing time check failed, so the caller receives no capacity decision either.";
+    }
+    if (row.condition === "late") {
+      return "The transaction finished, but the closing time check failed. The host must discard the answer.";
+    }
+    if (row.condition === "unenrolled") return "The owner could not confirm this caller’s independent enrollment.";
+    if (row.condition === "withdrawn") return "Access was withdrawn before the lookup. The record stays private.";
+    if (row.condition === "key_required") return "This job requires a private attempt key. Both example requests are unkeyed.";
+    if (row.condition === "withdraw_during") return "The owner checked again after the lookup and saw the withdrawal. Nothing leaves.";
+    if (row.condition === "finish_failed") return "The owner could not confirm finalization. The host cannot release the result.";
+    if (!row.present) return "The caller was authorized, the lookup found no job and finalization succeeded.";
+    return (row.load === "neighbor" && row.limit ? "The other job has its own slot. " : "") +
+      "Authority stayed current. Only the approved job URN, state and version may leave.";
+  }
+  function displayRead(number) {
+    if (number !== undefined) {
+      const selected = cases[number - 1] || cases[0];
+      for (const key of dimensions) $("case-" + key).value = String(selected[key]);
+    }
+    const matches = row => dimensions.every(key => String(row[key]) === $("case-" + key).value);
+    const index = cases.findIndex(matches);
+    const row = cases[index];
+    const other = cases.findIndex(r => r.transport !== row.transport &&
+      dimensions.every(k => k === "transport" || r[k] === row[k]));
+    const shown = row.decision === "returned" || row.decision === "absent";
+    const steps = [
+      [row.opened ? "Opened" : "Skipped", row.opened ? "pass" : "stop"],
+      [row.loaded ? (row.present ? "Found" : "Empty") : "Skipped", row.loaded ? "pass" : "off"],
+      [row.finished ? "Finished" : row.discarded ? "Discarded" : "Skipped",
+        row.finished ? "pass" : row.discarded ? "stop" : "off"],
+      [shown ? (row.present ? "Status" : "Absence") : "Withheld", shown ? "pass" : "stop"],
+    ];
+    select("#case-track li").forEach((li, i) => {
+      li.querySelector("span").textContent = steps[i][0];
+      li.className = steps[i][1];
+    });
+    const [title, rust, mcp] = replies[row.decision];
+    stat("case-title", title);
+    stat("case-detail", reason(row));
+    stat("rust-reply", rust);
+    stat("mcp-reply", mcp);
+    for (const transport of ["rust", "mcp"]) {
+      const active = row.transport === transport;
+      $("via-" + transport).classList.toggle("chosen", active);
+      $("via-" + transport).querySelector("dt").textContent =
+        (transport === "rust" ? "Rust result" : "MCP response") + (active ? " · selected" : "");
+    }
+    $("case-source").setAttribute("href", "#files/rust/inventory/reads-1.27.jsonl@" + (index+1));
+    stat("case-source", "Observation " + (index+1) + " of " + cases.length);
+    $("case-other").setAttribute("href", "#reads/" + (other+1));
+    stat("case-other", row.transport === "rust" ? "View the MCP call" : "View the Rust call");
+  }
+  for (const field of dimensions) $("case-" + field).onchange = () => displayRead();
+  $("case-reset").onclick = () => displayRead(1);
   const fixtures = path => JSON.parse(data.files["rust/geometry/tests/fixtures/" + path + ".json"]);
   const addresses = fixtures("geometry-v1");
   const peaks = fixtures("geometry-crosscheck").concentration;
@@ -321,6 +409,10 @@
     if (target?.closest("article")) key = target.closest("article").id;
     if (!chapter.has(key)) key = "welcome";
     const current = chapter.get(key);
+    if (key === "reads" && (!target || target === current)) {
+      const id = parts.join("/");
+      displayRead(/^[1-9][0-9]{0,2}$/.test(id) ? Number(id) : 1);
+    }
     if (key === "files") {
       const value = parts.join("/");
       const [file, n] = value.split("@");
@@ -330,6 +422,7 @@
     if (key === "api") {
       $("item-filter").value = "";
       $("crate").value = "";
+      $("api-change").value = "";
       const name = parts.join("/");
       listItems(lookup.has(name) ? name : "admetos_job_desk::Backend");
     }
@@ -346,7 +439,7 @@
     if (rect.bottom > limits.bottom || rect.top < limits.top) {
       $("chapters").scrollTop += rect.top - limits.top - limits.height / 2;
     }
-    document.title = current.dataset.title + " · Admetos for Rust";
+    document.title = key === "welcome" ? title : current.dataset.title + " · Admetos for Rust";
     if (focus) current.focus({preventScroll: true});
     if (target && target.closest("article") === current && target !== current) {
       target.scrollIntoView({block:"start"});
