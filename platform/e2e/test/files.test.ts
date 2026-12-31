@@ -28,6 +28,36 @@ vi.mock("cloudflare:workers", () => ({
 }));
 afterEach(() => vi.unstubAllGlobals());
 
+async function lostProductReceipt(accessToken: string, serve: (request: Request) => Promise<Response>) {
+  const steps: string[] = [];
+  const client = filesClient({
+    accessToken: async () => accessToken,
+    fetch: async (target, init) => {
+      const request = new Request(target, init);
+      const path = new URL(request.url).pathname.replace(/upl_[^/]+/, ":ticket");
+      steps.push(request.method + " " + path);
+      const response = await serve(request);
+      if (response.ok && path.endsWith("/complete") && steps.length === 3) {
+        await response.body?.cancel();
+        throw new TypeError("Lost response after publication");
+      }
+      return response;
+    },
+  });
+  const data = new Blob(["one saved copy"], { type: "text/plain" });
+  const saved = await client.upload({ name: "Saved by Papers.txt", data });
+  expect(steps).toEqual([
+    "POST /v1/uploads",
+    "PUT /v1/uploads/:ticket/parts/1",
+    "POST /v1/uploads/:ticket/complete",
+    "GET /v1/uploads/:ticket",
+    "POST /v1/uploads/:ticket/complete",
+  ]);
+  expect(saved.version).toBe(1);
+  expect(await (await client.read(saved.id)).text()).toEqual(await data.text());
+  return data.size;
+}
+
 /** Complement the loopback R2 tests with a real Accounts sign-in, app manifest,
  * OAuth code exchange, session vault and installation directory. Everything is
  * in process. Only mail and the persistence adapters are test doubles. */
@@ -205,6 +235,11 @@ it("opens Files as the signed-in Admetos person and verifies the destination aga
   const client = filesClient({
     accessToken: async () => issuedToken.access_token,
     fetch: (request, init) => Promise.resolve(productApi.request(new Request(request, init))),
+  });
+  const delta = await lostProductReceipt(issuedToken.access_token, (request) => Promise.resolve(productApi.request(request)));
+  expect(await store.service.usage({ orgId: studio.id, userId: studio.owner.id, role: "owner", personal: false })).toMatchObject({
+    bytes: 6 + delta,
+    reservedBytes: 0,
   });
   await candorDelivery({
     accounts,actor:{person:studio.owner.id,workspace:studio.id},home,owner,member,file,call,

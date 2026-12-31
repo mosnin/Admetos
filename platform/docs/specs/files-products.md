@@ -157,6 +157,14 @@ await client.upload({
 
 The backend needs its own current workspace machine credential. A selection ID alone provides no access. Keep the opened revision with the draft in a server-side session. For longer edits, check the action and product session again on save. Keep the original base version for `replace`. If Files returns 409, preserve the unsaved text and let the author review the newer version. A new selection lookup must never silently rebase old edits. Save-back rejects a changed base version and a replacement with a different detected type. Removal, expiry and changing the reviewed tool declaration stop access. Files records the action ID in the connection audit row. Traditional `opens` declarations remain supported for products that use their existing permissions.
 
+### When the response to a save is lost
+
+`client.upload` uses the app token only to start the upload. Each part and the final request use a separate ticket at the configured API origin. Progress counts acknowledged bytes. Wait for the returned file before marking the save complete.
+
+If a connection drops at completion, the SDK checks the same ticket once. A completed receipt must name a file, a version and the expected part count. Only then can the client request the metadata again. It checks the returned identity and byte count. A newer version or withdrawn permission can still prevent recovery.
+
+If the result remains uncertain, refresh the destination before creating a new file. For an edited original, compare its current version with the base version kept in your session. For an inspection hold, follow [the recovery guide](../design/files-uploads.md#transfer-states). Cancellation after completion started cannot undo a committed version.
+
 ## Review a copy in a connected product
 
 Set `"access": "copy"` on the `run` action when the product needs an independent attachment. Add `"managersOnly": true` to restrict delivery to workspace owners and admins. The declaration still needs `drive:app`. `apps/candor/admetos-app.json` includes a working **Prepare evidence** example. Register the revised manifest in Accounts before looking for the action in **Open with**.
