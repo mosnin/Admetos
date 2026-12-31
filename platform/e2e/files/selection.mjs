@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright-core";
+import { launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 const owner = as("owner"),
   member = as("member");
@@ -28,7 +28,7 @@ await owner.request("/selection", { id: selection.id, op: "confirm", count: 104,
 await owner.post("/selection", { op: "discard", id: selection.id });
 await owner.request("/selection", args, 404);
 await owner.post("/display", { layout: "list", sort: "name", ascending: true });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const browser = await launchPanelBrowser();
 const page = await browser.newPage({ viewport: { width: 1350, height: 900 }, reducedMotion: "reduce" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));

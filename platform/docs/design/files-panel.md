@@ -70,6 +70,12 @@ There are three separate responsibilities. Local membership lives in `browser/se
 
 Use [deferredView](../../apps/web/src/pages/files/deferred.tsx) for an optional view that needs the network. Call it at module scope and mount the returned component only when requested. Give a modal its close callback. The boundary caches code only, keeps the directory mounted while loading and handles failed imports locally. Errors while rendering a loaded component or fetching its data stay with that component.
 
+Some browsers remember rejected imports for the life of the document. Clearing a React promise alone can leave **Retry** stuck on the same error. The [production build hook](../../apps/web/files-view-imports.ts) handles this for Files imports from modules that directly use `deferredView`.
+
+1. Leave the first literal import in place. Vite knows which code and styles to preload.
+2. On rejection, record only an attempt counter keyed by Rollup's relative chunk path. Dismissal, opening another file or retrying does not reload the account shell.
+3. The next attempt uses that same build path with a numeric query. No filename, account identifier, error text or server response can supply a module URL. A successful URL remains cached. A permanently missing asset still needs the correct release to be available.
+
 Keep offline dependencies available before disconnecting. The [offline editor](../../apps/web/src/pages/files/offline-edit.tsx) prepares readers and editing modules while a file is being saved for offline use. When adding a format, test the saved item with script requests blocked.
 
 The [build check](../../e2e/files/bundle.ts) walks Vite's static imports, deduplicates files and subtracts JavaScript already required by `index.html`. It sums per-file gzip bytes at level 9. The 180 KiB budget covers the incremental Files route. CSS, images, optional modules, the shell and idle prefetches are outside that number. Check the import chain before increasing the budget. [Run the panel profile](../testing/files.md#panel-changes) to exercise a failed preview import and retry against the built application.

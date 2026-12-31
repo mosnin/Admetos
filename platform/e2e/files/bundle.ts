@@ -53,9 +53,14 @@ export async function checkBrowserBundle(dist: string) {
   const assets = join(dist, "assets");
   const chunks = (await readdir(assets)).filter((name) => name.endsWith(".js"));
   assert(chunks.some((name) => name.startsWith("calculate.worker-")));
+  const retryOwners = new Set<string>();
   for (const name of chunks) {
-    assert.doesNotMatch(await readFile(join(assets, name), "utf8"), /ZodError|ZodObject|ZodString|zod\/v4/, name);
+    const source = await readFile(join(assets, name), "utf8");
+    assert.doesNotMatch(source, /ZodError|ZodObject|ZodString|zod\/v4/, name);
+    if (source.includes("?files-retry=")) retryOwners.add("assets/" + name);
   }
+  assert.ok(retryOwners.has(entry(manifest, route).file), "The Files viewer needs a fresh module URL after a failed import");
+  for (const owner of retryOwners) assert.ok(files.has(owner), "View retries escaped the Files route into " + owner);
   console.log("Browser schema boundary passed for", chunks.length, "chunks.");
   return entry(manifest, dynamic(manifest, route, "viewer")).file;
 }

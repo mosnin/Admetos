@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
-import { chromium } from "playwright-core";
+import { launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 const require = createRequire(import.meta.url);
 const src = require.resolve("axe-core/axe.min.js");
@@ -20,7 +20,7 @@ await upload(title, Buffer.from("# Project brief\n\nDeliver the second proof for
 await upload("Budget.csv", Buffer.from("Month,Total\nApril,1200\nMay,840\nJune,2520\n"), { ...target, mediaType: "text/csv" });
 await upload("Example.ts", Buffer.from("export const title = 'Studio';"), { ...target, mediaType: "text/plain" });
 const address = origin + "/files?space=private&folder=" + root.id;
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const browser = await launchPanelBrowser();
 const issues = [],
   errors = [];
 let scanned = 0;

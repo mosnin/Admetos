@@ -3,14 +3,13 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
+import { browserPath, engine } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 import { restoreDrill } from "./restore.mjs";
 import { checkBrowserBundle } from "./bundle.ts";
@@ -22,15 +21,14 @@ const restoreOnly = process.env.FILES_TEST_RESTORE === "only";
 if ([panelOnly, transfersOnly, restoreOnly].filter(Boolean).length > 1) throw new Error("Choose one Files test profile.");
 const full = !panelOnly && !transfersOnly && !restoreOnly;
 const platform = fileURLToPath(new URL("../../", import.meta.url));
-const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
-  (p) => p && existsSync(p),
-);
-if (!chrome) throw new Error("Set CHROMIUM_PATH or run pnpm --filter @admetos/e2e exec playwright-core install chromium");
+const chrome = panelOnly ? undefined : browserPath("chromium");
+if (panelOnly) browserPath();
 const port = Number(new URL(origin).port);
 // Keep large R2 objects on a dedicated volume without moving Chromium's
 // temporary profile. Only delete the directory created by this invocation.
 const state = await mkdtemp(join(resolve(process.env.FILES_TEST_STATE_DIR || tmpdir()), "admetos-files-"));
-const env = { ...process.env, FILES_APP_BROWSER:"1", WRANGLER_SEND_METRICS: "false", CHROMIUM_PATH: chrome };
+const env = { ...process.env, FILES_APP_BROWSER: "1", WRANGLER_SEND_METRICS: "false" };
+if (chrome) env.CHROMIUM_PATH = chrome;
 const children = new Set();
 
 function start(command, args, quiet = false) {
@@ -172,6 +170,7 @@ try {
 // The focused profile exercises the same built Web bundle, local Workers,
 // D1 migrations and browser scenarios as the complete release run.
 async function panelScenarios() {
+  console.log("Files panel on", engine);
   await run(process.execPath, "e2e/files/panel-loading.mjs");
   await run(process.execPath, "e2e/files/selection.mjs");
   if (env.FILES_TEST_SELECTION === "large") await run(process.execPath, "e2e/files/selection-scale.mjs");

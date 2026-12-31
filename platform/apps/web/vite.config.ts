@@ -2,6 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { dialkit } from "dialkit/vite";
 import { type Plugin, defineConfig } from "vite";
+import { filesViewImports } from "./files-view-imports";
 
 // lib/tuning's development half is DialKit; a build gets the stand-in, which returns each config's defaults and
 // renders nothing, so no DialKit code or CSS ships (test/tuning-bundle.test.ts). Vitest uses the same swap.
@@ -19,7 +20,7 @@ export function tuningStandIn(): Plugin {
 export default defineConfig(({ command }) => ({
   // dialkit() is DialKit's dev-server helper (Save in the tuning panel writes a tuned value back to its config);
   // it applies to `vite` (serve) only and is absent from every build.
-  plugins: [react(), tailwindcss(), command === "build" ? tuningStandIn() : dialkit()],
+  plugins: [react(), tailwindcss(), filesViewImports(), command === "build" ? tuningStandIn() : dialkit()],
   server: { port: 5180, proxy: { "/api": "http://localhost:8788", "/auth": "http://localhost:8788" } },
   // React and the router, and the icon, number, motion and corner libraries, are their own chunks: they change least,
   // so a release that touches only the app leaves them cached. Screens are split in src/app.tsx.

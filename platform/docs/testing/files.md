@@ -41,6 +41,16 @@ The [Web production build test](../../apps/web/test/tuning-bundle.test.ts) check
 
 Keep port 8794 free. Run the focused and full browser profiles one at a time. The panel profile skips sign-in integration, recovery, transfers, readers and product workflows. Run the full suite before release.
 
+The focused profile defaults to Chromium. To exercise a different engine, install its Playwright binary and system libraries on the test host. Each command below needs only its selected browser. The full release and transfer profiles also require Chromium for native file handles and network controls.
+
+```sh
+pnpm --filter @admetos/e2e exec playwright-core install firefox webkit
+FILES_ENGINE=firefox pnpm --filter @admetos/e2e files:panel
+FILES_ENGINE=webkit pnpm --filter @admetos/e2e files:panel
+```
+
+See [Navigating Files](files-navigation.md#automated-checks) for what is measured and what to check on real devices.
+
 ## Gateway changes
 
 The [gateway guide](../design/files-gateway.md) maps requests to handlers. From `platform/` after building packages, run
@@ -106,7 +116,7 @@ The [publication model](../../specs/tla/README.md#files-publication) checks the 
 
 | Check | Coverage |
 | --- | --- |
-| [Bundle](../../e2e/files/bundle.ts) and [cold preview](../../e2e/files/panel-loading.mjs) | The shell and Files keep optional views lazy. Block the production viewer asset, dismiss, retry and verify the folder, selection and focus survive. |
+| [Bundle](../../e2e/files/bundle.ts) and [cold preview](../../e2e/files/panel-loading.mjs) | The shell and Files keep optional views lazy. Block the production viewer asset, dismiss, reopen and retry while still blocked. Restore the network and retry in the same document. Check the folder, selection, focus and reuse of the loaded module. |
 | `e2e/files/signed-session.mjs` | Actual Accounts email-code and password sign-in, Workspace switch, independent browser sessions, private uploads, scanner errors, D1/R2 digests, role changes, Collab, product grants, cold restart and sign-out on the local Worker stack. |
 | `e2e/files/local-review.mjs --built --check` | Two disposable .test accounts, normal uploads and usage, access before and after sharing, session boundaries and the editable DOCX, XLSX and PPTX samples. |
 | `e2e/files/session-editor.mjs` | Registered local editor, isolated TLS product session, cross-account refusal, revision conflicts, pinned reads, exact bytes for 13 formats, grant reuse, preview revocation and return to the same folder. |

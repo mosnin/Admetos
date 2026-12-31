@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium, firefox, webkit } from "playwright-core";
+import { engine, launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(await (await fetch(origin + "/api/test-only/ready")).text(), "files-loopback");
-const engine = process.env.FILES_ENGINE ?? "chromium";
 const owner = as("owner"),
   tag = randomUUID().slice(0, 6);
 const add = (label, parent) => owner.post("/folders", { name: label + " " + tag, space: "private", parent: parent?.id });
@@ -22,9 +21,7 @@ const put = (name) =>
 const a = await put("Raven"),
   b = await put("Oriole"),
   c = await put("Heron");
-const browser = await { chromium, firefox, webkit }[engine].launch(
-  engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {},
-);
+const browser = await launchPanelBrowser();
 const page = await browser.newPage({ viewport: { width: 1420, height: 970 }, reducedMotion: "reduce" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));

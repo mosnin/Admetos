@@ -1,7 +1,7 @@
 // Optional alongside the isolated integration test. Use real folder writes
 // so both authority and pagination run through the same Worker as the UI.
 import assert from "node:assert/strict";
-import { chromium } from "playwright-core";
+import { launchPanelBrowser } from "./panel-browser.mjs";
 import { randomUUID } from "node:crypto";
 import { as, origin } from "./local-client.mjs";
 const owner = as("owner");
@@ -26,7 +26,7 @@ for (let i = 0; i < count; i += 8) {
   if (i % 320 === 0) console.log("Created", i + 8);
 }
 console.log("Created", count, "in", Date.now() - start, "ms");
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const browser = await launchPanelBrowser();
 const page = await browser.newPage({ viewport: { width: 1280, height: 840 }, reducedMotion: "reduce" });
 page.setDefaultTimeout(45000);
 const errors = [];

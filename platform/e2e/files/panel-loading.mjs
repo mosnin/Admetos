@@ -2,7 +2,7 @@
 // must stay mounted through both a dismissal and an explicit retry.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium } from "playwright-core";
+import { launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 
 const viewer = process.env.FILES_TEST_VIEWER;
@@ -10,7 +10,7 @@ assert.ok(viewer?.startsWith("assets/"), "Run the Files panel or release profile
 const folder = await as("owner").post("/folders", { name: "Load test " + randomUUID().slice(0, 8), space: "private" });
 const name = "Cold preview.txt";
 await upload(name, Buffer.from("Open this file after reconnecting."), { mediaType: "text/plain", space: "private", folder: folder.id });
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" });
+const browser = await launchPanelBrowser();
 try {
   const page = await browser.newPage({ reducedMotion: "reduce" });
   page.setDefaultTimeout(15000);
@@ -18,7 +18,8 @@ try {
   page.on("pageerror", (error) => errors.push(error.name));
   let blocked = true;
   let attempts = 0;
-  await page.route(origin + "/" + viewer, (route) => {
+  const isViewer = (url) => url.origin === origin && url.pathname === "/" + viewer;
+  await page.route(isViewer, (route) => {
     attempts++;
     return blocked ? route.abort("failed") : route.continue();
   });
@@ -43,6 +44,11 @@ try {
 
   await button(name).click();
   await alert.waitFor();
+  const offline = attempts;
+  const [retry] = await Promise.all([page.waitForRequest((request) => isViewer(new URL(request.url()))), button("Retry").click()]);
+  assert.match(new URL(retry.url()).search, /^\?files-retry=\d+$/);
+  await alert.waitFor();
+  assert.ok(attempts > offline, "An offline retry makes a new request");
   const failed = attempts;
   blocked = false;
   await button("Retry").click();

@@ -6,13 +6,15 @@ create private fixture folders there. They should never use a real account.
 
 ## Automated checks
 
-The integrated run uses local Chromium. To test other browser engines with
-the same fixture, install the matching Playwright engines and system
-dependencies on a test machine. Run the same suite with
-`FILES_ENGINE=firefox` or `FILES_ENGINE=webkit`. That flag switches
-`navigation.mjs` and `side-reader.mjs`. Set `FILES_CAPTURE_DIR` to an existing temporary
-directory to collect screenshots. These can contain fixture names.
+The [panel profile](files.md#panel-changes) runs the same scenarios on
+Chromium, Firefox or WebKit. Select one engine per run with `FILES_ENGINE`.
+The full suite also exercises Chromium-only capabilities. Set
+`FILES_CAPTURE_DIR` to an existing temporary directory to collect
+screenshots. These can contain fixture names.
 
+- `panel-loading.mjs` interrupts the actual preview module. Check that a
+  failed retry leaves the directory available, then reconnect and open
+  the file without a page reload. Dismissal must return focus to the row.
 - `navigation.mjs` checks one tab stop in each layout, arrow navigation,
   name search, extending and reducing a selection, action and context
   menus, a nested destination, shortcuts, preview close and browser Back.
@@ -23,7 +25,7 @@ directory to collect screenshots. These can contain fixture names.
   touch, a bottom action sheet, focus and Back. It runs with touch events
   in narrow browser views. Device gestures, physical keyboards and screen
   reader touch exploration need separate checks.
-- `side-reader.mjs` opens a preview from Alt+P, the row menu and the
+- In the full suite, `side-reader.mjs` opens a preview from Alt+P, the row menu and the
   inspector. It checks list position, keyboard navigation, PDF and sheet
   controls, a pinned account link, a narrow screen and unchanged Recent
   results. An independent viewer tests a change from copy restrictions

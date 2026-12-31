@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium, firefox, webkit } from "playwright-core";
+import { engine, launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(await (await fetch(origin + "/api/test-only/ready")).text(), "files-loopback");
-const engine = process.env.FILES_ENGINE ?? "chromium";
 const owner = as("owner");
 const root = await owner.post("/folders", { name: "Collections " + randomUUID().slice(0, 6), space: "private" });
 const add = (i) => owner.post("/folders", { parent: root.id, space: "private", name: "Roll " + String(i + 1).padStart(2, "0") });
 for (let n = 0; n < 32; n += 4) await Promise.all(Array.from({ length: 4 }, (_, i) => add(n + i)));
 await upload("Outline.txt", Buffer.from("An outline."), { mediaType: "text/plain", space: "private", folder: root.id });
-const browser = await { chromium, firefox, webkit }[engine].launch(
-  engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {},
-);
+const browser = await launchPanelBrowser();
 const page = await browser.newPage({ viewport: { width: 1420, height: 920 }, reducedMotion: "reduce" });
 page.setDefaultTimeout(12000);
 const errors = [];

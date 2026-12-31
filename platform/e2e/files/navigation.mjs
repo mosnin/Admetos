@@ -1,12 +1,9 @@
 // Exercise the same signed-in routes and server with each browser engine.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chromium, firefox, webkit } from "playwright-core";
+import { engine, launchPanelBrowser } from "./panel-browser.mjs";
 import { as, origin, upload } from "./local-client.mjs";
 
-const engine = process.env.FILES_ENGINE ?? "chromium";
-const selected = { chromium, firefox, webkit }[engine];
-assert.ok(selected);
 const owner = as("owner"),
   tag = randomUUID().slice(0, 6);
 const root = await owner.post("/folders", { name: "Navigation " + tag, space: "private" });
@@ -21,7 +18,7 @@ const first = await upload(names[0], Buffer.from("A short brief for a navigation
 for (const name of names.slice(1))
   await upload(name, Buffer.from("Month,Total\nMarch,48\n"), { space: "private", folder: root.id, mediaType: "text/plain" });
 const url = origin + "/files?space=private&folder=" + root.id;
-const browser = await selected.launch(engine === "chromium" ? { executablePath: process.env.CHROMIUM_PATH || "/usr/bin/chromium" } : {});
+const browser = await launchPanelBrowser();
 const page = await browser.newPage({ viewport: { width: 1350, height: 900 }, reducedMotion: "reduce" });
 const errors = [];
 page.on("pageerror", (e) => errors.push(e.message));
