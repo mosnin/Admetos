@@ -132,7 +132,8 @@ export async function startRequestUpload(
 async function requestUploadFor(d: Drive, token: string, id: string, uploadToken: string): Promise<UploadRow> {
   const request = token.startsWith("dle_") ? (await liveEditLink(d, token)).share : (await liveRequest(d, token)).request;
   const u = await anyUpload(d, id, uploadToken);
-  if (u.by_type !== "link" || u.by_id !== request.id) throw new DriveError("not_found", "No such upload");
+  if (u.by_type !== "link" || u.by_id !== request.id || (u.status === "completed" && u.expires_at <= d.now()))
+    throw new DriveError("not_found", "No such upload");
   return u;
 }
 

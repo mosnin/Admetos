@@ -1,5 +1,4 @@
 import { DRIVE_MAX_VERSIONS, type DriveFile } from "@admetos/contracts";
-import { fileRow } from "../access/authority.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { fileView } from "../core/rows.js";
 import { pruneAfterCommit } from "../items/retention.js";
@@ -7,14 +6,15 @@ import { indexSaved } from "../storage/previews.js";
 import { releaseCommittedObjects } from "../storage/release.js";
 import { abort, abortClaim } from "./abort.js";
 import { claimOpen, manifest, type Part, type UploadClaim } from "./claims.js";
-import { mayFinish } from "./eligibility.js";
+import { completedReceipt, mayFinish } from "./eligibility.js";
 import { inspect } from "./inspection.js";
 import { uploadFor } from "./parts.js";
 import type { Origin } from "./proofs.js";
 import { publish, rejectBlocked } from "./publication.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
 
-/** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
+/** A retry can confirm this saved version. It cannot act as a read
+ * credential for the contents of any later version. */
 export async function completeUpload(
   d: Drive,
   id: string,
@@ -25,12 +25,10 @@ export async function completeUpload(
   const u = await uploadFor(d, id, token);
   if (waitingForCheck(u)) throw heldCheck();
   if (u.status === "completed") {
-    const current = await fileRow(d, u.file_id);
-    if (!current) throw new DriveError("not_found", "The completed upload no longer exists");
-    if ((d.filePrincipal || u.guest_invite || u.app_grant) && !(await mayFinish(d, u)))
-      throw new DriveError("not_found", "File unavailable");
-    if ((u.guest_invite || u.app_grant) && current.version_id !== u.version_id) throw new DriveError("not_found", "File unavailable");
-    return u.guest_invite || u.app_grant ? { ...fileView(current), folderId: null } : fileView(current);
+    const receipt = await completedReceipt(d, u);
+    if (receipt.state === "superseded") throw new DriveError("conflict", "The upload finished and the file changed");
+    const saved = fileView(receipt.file);
+    return u.guest_invite || u.app_grant ? { ...saved, folderId: null } : saved;
   }
   const saved = await finishOpen(d, u, blocked, via);
   return u.guest_invite || u.app_grant ? { ...saved, folderId: null } : saved;

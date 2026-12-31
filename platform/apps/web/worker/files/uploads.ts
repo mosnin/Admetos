@@ -65,7 +65,7 @@ export function uploads(
     if (!u) return json({ error: "not_found" }, 404);
     const r = await drive.uploadStatus(u.id, u.token);
     if (!r.ok) return answer(r, () => null);
-    // Finished, its answer lost on the way back: the page finishes it again (the same file) and resends nothing.
+    // The page can retry completion without resending bytes. A newer revision yields a conflict.
     if (r.value.status === "completed" && r.value.versionId)
       return json({ state: "completed", received: [], versionId: r.value.versionId } satisfies DriveUploadState);
     if (r.value.status === "open")

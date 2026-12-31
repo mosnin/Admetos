@@ -171,7 +171,7 @@ async function send<T>(t: Transfer<T>, file: Blob | SequentialUpload, opts: Uplo
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));
   const status = opts.handle ? await retried(() => t.status(handle), opts.signal, sleep) : null;
   if (status?.expiresAt) opts.onExpiry?.(status.expiresAt);
-  // Finished already, its answer lost on the way back: finishing again answers the same, nothing resent.
+  // A completed ticket needs no parts. Retry its receipt and surface a conflict if the file changed.
   if (status?.state === "completed") {
     opts.onSending?.(file.size, 0);
     opts.onProgress?.(file.size);

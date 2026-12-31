@@ -896,10 +896,11 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
    * `PUT /v1/uploads/:id/parts/:n`; a part sent again replaces it, which is how an upload resumes.
    */
   putPart(uploadId: string, token: string, n: number, bytes: Uint8Array): Promise<DriveResult<{ n: number; bytes: number }>>;
-  /** `status` is open, completing, completed or aborted; a completed upload names its file and version, and completing it again answers that file. */
+  /** A live, authorized completed ticket names the submitted file and version, even after a later save. */
   uploadStatus(uploadId: string, token: string): Promise<DriveResult<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }>>;
   /** One folder and, for an editor, its grants (the share sheet lists and ends them). */
   getFolder(caller: DriveCaller, folderId: string, purpose?: "picker"): Promise<DriveResult<DriveFolder & { pickerAllowed?:true; libraryRole?:import("./files-library-roles.js").FileLibraryRole; writable?:boolean;shares: DriveShare[] }>>;
+  /** Retry only for the submitted version. A superseded member upload returns conflict. */
   completeUpload(uploadId: string, token: string): Promise<DriveResult<DriveFile>>;
   abortUpload(uploadId: string, token: string): Promise<DriveResult<null>>;
   rename(caller: DriveCaller, fileId: string, name: string): Promise<DriveResult<null>>;

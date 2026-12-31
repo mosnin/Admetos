@@ -25,7 +25,7 @@ Every route below except the part, link and signed routes takes `Authorization: 
 | `POST /v1/uploads` `{name, bytes, folder?, space?, mediaType?, replace?, baseVersionId?}` | Reserve and open an upload. Answers `{uploadId, url, token, partBytes, parts, expiresAt}` (201). `replace` names a file to add a version to. |
 | `PUT /v1/uploads/:id/parts/:n` | Bearer `dut_…`. Exactly `partBytes` bytes, the last part the rest. Sending a part again replaces it. |
 | `GET /v1/uploads/:id` | Bearer `dut_…`. `{status, parts, received, expiresAt}`: what to resend. |
-| `POST /v1/uploads/:id/complete` | Bearer `dut_…`. The file. A repeat answers the same file. |
+| `POST /v1/uploads/:id/complete` | Bearer `dut_…`. The committed file. [Receipt retries](../design/files-uploads.md#replay-a-receipt) recheck expiry and access. A newer member revision yields `409`. |
 | `DELETE /v1/uploads/:id` | Bearer `dut_…`. Abort and release the reservation. |
 | `GET /v1/files/:id` | The file, its versions and (for editors) its shares. |
 | `GET /v1/files/:id/content?version=` | The requested version, or current bytes when omitted. `Range` is honoured. |
@@ -39,7 +39,7 @@ Every route below except the part, link and signed routes takes `Authorization: 
 | `GET /v1/activity?target=&cursor=` | Activity (ADR 0053 decision 23): `{items: [{id, at, action, actor, target, targetName}], cursor}`. No target: the workspace's, owners and admins only. |
 | `GET /v1/memory/files`, `GET /v1/memory/files/:id/text` | Stored only (ADR 0053 decision 26); see Events. |
 | `PUT /r/:token/uploads/:id/parts/:n`, `GET /r/:token/uploads/:id`, `DELETE /r/:token/uploads/:id` | Bearer `dut_…`, as for `/v1/uploads`; the status never names a file. |
-| `POST /r/:token/uploads/:id/complete` | Bearer `dut_…`. `{name, bytes, blocked}` and nothing else. A repeat answers the same. |
+| `POST /r/:token/uploads/:id/complete` | Bearer `dut_…`. `{name, bytes, blocked}`. A completed receipt requires a live link and an unexpired ticket. |
 
 Bytes are served `inline` with their type only for images other than SVG, PDF, audio, video, plain text, CSV, JSON and Markdown. Everything else is served `attachment` as `application/octet-stream`. Every response carries `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
 
@@ -102,7 +102,7 @@ Upload parts go through the binding as well (`putPart`, `uploadStatus`, `complet
 | `GET /api/drive/folders/:id` | A folder's grants, for an editor (`getFolder`): `{shares}` |
 | `POST /api/drive/folders` | `{name, parent, space?}` |
 | `POST /api/drive/uploads` | `{name, bytes, mediaType?, folder, space?, replace?}`: answers `{handle, parts, partBytes}`, the handle sealing the upload's id and credential to the person |
-| `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (finishing again answers the same file, so a page that lost the answer resends nothing); finish; give up |
+| `POST /api/drive/uploads/:handle/parts/:n`, `GET /api/drive/uploads/:handle`, `POST …/complete`, `POST …/abort` | The parts (raw bytes, 8 MiB at most); `{state: "open", received}` or, once finished, `{state: "completed", versionId}` (retry completion without resending parts, and refresh the file on `409`); finish; give up |
 | `POST /api/drive/items/:id/{rename,move,trash,restore,purge,shares}` | Rename, move, trash, restore and share files or folders. Single-item purge takes a file. Folder view links open in the Web reader. |
 | `POST /api/drive/files/:id/versions/:v/restore`, `POST /api/drive/shares/:id/revoke` | Restore a version; end a share |
 | `GET /api/requests/:dfvToken?folder=&cursor=` | A folder view link, with a path bounded by its shared root and a page of up to 100 live children |

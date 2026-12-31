@@ -4,6 +4,7 @@ import { objectKey } from "../storage/keys.js";
 import { releaseCommittedObjects } from "../storage/release.js";
 import { abort } from "./abort.js";
 import { partLength, STRANDED_MS } from "./claims.js";
+import { completedReceipt } from "./eligibility.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
 import { constantTimeEqual, hex, newId, sha256Bytes, sha256Hex } from "../util.js";
 
@@ -129,7 +130,8 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
   }
 }
 
-/** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
+/** For a still-authorized receipt, always identify the submitted version,
+ * including when a subsequent save has become current. */
 export async function uploadStatus(
   d: Drive,
   id: string,
@@ -137,10 +139,16 @@ export async function uploadStatus(
 ): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
   if (waitingForCheck(u)) throw heldCheck();
-  return { ...(await statusOf(d, u)), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
+  if (u.status !== "completed") return statusOf(d, u);
+  await completedReceipt(d, u);
+  // Publication removes the part manifest in the same transaction.
+  return { status: u.status, parts: u.parts, received: [], expiresAt: iso(u.expires_at), fileId: u.file_id, versionId: u.version_id };
 }
 
-export async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
+export async function statusOf(
+  d: Drive,
+  u: UploadRow,
+): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
   const { results } = await d.db
     .prepare("SELECT n FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n")
     .bind(u.id)

@@ -89,6 +89,16 @@ describe("file requests", () => {
     expect((w.raw.prepare("SELECT used_files, used_bytes FROM share WHERE id = ?").get(shareId) as Record<string, number>)).toEqual({ used_files: 1, used_bytes: 10 });
   });
 
+  it("expires a completed ticket while the file request still accepts new submissions", async () => {
+    const w = world();
+    const { token } = await requested(w, { expiresAt: new Date(w.clock.t + 7 * DAY).toISOString() });
+    const { ticket } = await send(w.drive, token, "First.txt", "first");
+    w.clock.t = Date.parse(ticket.expiresAt);
+    await expect(requestUploadStatus(w.drive, token, ticket.uploadId, ticket.token)).rejects.toMatchObject({ code: "not_found" });
+    await expect(completeRequestUpload(w.drive, token, ticket.uploadId, ticket.token)).rejects.toMatchObject({ code: "not_found" });
+    expect((await send(w.drive, token, "Second.txt", "second")).receipt).toEqual({ name: "Second.txt", bytes: 6, blocked: false });
+  });
+
   it("tells a holder nothing about the folder beyond its name, not even what they sent", async () => {
     const w = world();
     const { folder, token } = await requested(w);

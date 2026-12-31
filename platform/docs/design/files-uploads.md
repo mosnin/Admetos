@@ -82,6 +82,20 @@ The [publication batch](../../apps/drive/src/uploads/publication.ts) asserts the
 
 Saves beyond the history window, restores and unpins record a review in `files_hold_prune` in the same transaction. A hold release also queues the file. The scheduler rotates four files per sweep. A job retires only when neither author class has an eligible version. A committed deletion can return successfully while R2 or search cleanup remains queued.
 
+## Replay a receipt
+
+A retry is a read of a past decision. The [receipt check](../../apps/drive/src/uploads/eligibility.ts) verifies the ticket lifetime, uploader or scoped grant, original workspace, space, folder and current file access. It checks expiry again after awaiting authority. See the [receipt tests](../../apps/drive/test/completed-receipts.test.ts) and [public request tests](../../apps/drive/test/requests.test.ts).
+
+| Condition | Status lookup | Complete again |
+| --- | --- | --- |
+| Current version, valid access | Original file and version IDs | Same revision, no second charge or event |
+| Later save or restore, authorized member | Original IDs | `409`. Refresh the file before deciding whether to edit again. |
+| Different revision for a guest or selected app | `404` | `404` |
+| Moved to another folder or space, trashed, expired or access removed | `404` | `404` |
+| Temporary authority failure | `503` | Retry after recovery. The save stands. |
+
+A file request or edit link has its own [limited receipt](../../apps/drive/src/sharing/requests.ts). It never reveals the file or version IDs. Both the link and the upload ticket must still be live. The Web status response also omits the file ID.
+
 ## What to do after an interruption
 
 | Failure point | Durable evidence | Safe recovery |
@@ -91,7 +105,7 @@ Saves beyond the history window, restores and unpins record a review in `files_h
 | A part writer stopped | Unacknowledged claim | Retry the same part after its lease. Continue only from the acknowledged manifest. |
 | Completion timed out or the metadata probe failed | Completing ticket and part receipts | Leave a transient failure for recovery. Verify object length before inspection. Abort confirmed missing or inconsistent bytes. |
 | A scanner outlived its claim | New completion timestamp or revision | The stale verdict has no effect. Let the current owner finish. |
-| Publication committed before a reply arrived | Completed ticket, version and outbox | Check status and version before retrying. A later ordinary completion lookup can return current metadata. A scoped guest or product cannot read a different version through that ticket. |
+| Publication committed before a reply arrived | Completed ticket, version and outbox | Check the original version in [the receipt](#replay-a-receipt). Do not resubmit the file after a subsequent save. |
 | Pruning, indexing, R2 deletion or search cleanup failed | History request, index state or `file_cleanup` row | Retry the derived operation. Never resubmit the original save merely to trigger cleanup. |
 | An old deletion reply arrives late | A new generation on the same cleanup key | Acknowledge only the observed generation. Retain outstanding work and check [backlog counts](../runbooks/files-recovery.md#investigate-a-cleanup-backlog). |
 

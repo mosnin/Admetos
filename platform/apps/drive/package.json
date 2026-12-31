@@ -12,7 +12,7 @@
     "files:inventory": "node scripts/files-config.mjs --inventory",
     "typecheck": "tsc -p .",
     "test": "vitest run",
-    "test:boundaries": "vitest run test/architecture.test.ts test/documentation.test.ts test/access-boundaries.test.ts test/request-bodies.test.ts test/consistency.test.ts test/upload-integrity.test.ts test/completion-owner.test.ts test/reservation-recovery.test.ts test/retention-recovery.test.ts test/maintenance.test.ts test/migrations.test.ts --maxWorkers=2"
+    "test:boundaries": "vitest run test/architecture.test.ts test/documentation.test.ts test/access-boundaries.test.ts test/request-bodies.test.ts test/consistency.test.ts test/upload-integrity.test.ts test/completion-owner.test.ts test/completed-receipts.test.ts test/reservation-recovery.test.ts test/retention-recovery.test.ts test/maintenance.test.ts test/migrations.test.ts --maxWorkers=2"
   },
   "dependencies": {
     "@admetos/contracts": "workspace:*",

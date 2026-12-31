@@ -96,7 +96,11 @@ for (const options of [{ folder: sub.id }, { replace: b.id, baseVersionId: b.ver
 assert.equal((await owner.get("/files/" + b.id)).item.versionId, b.versionId);
 assert.equal((await owner.get("/usage")).bytes, beforeReject.bytes);
 assert.equal((await owner.get("/usage")).reservedBytes, beforeReject.reservedBytes);
-const second = await upload(b.name, text("Revision 2"), { replace: b.id, baseVersionId: b.versionId });
+const revision = text("Revision 2");
+const edit = await owner.post("/uploads", { name: b.name, bytes: revision.length, replace: b.id, baseVersionId: b.versionId });
+const editPath = "/uploads/" + edit.handle;
+await owner.part(edit.handle, 1, revision);
+const second = await owner.post(editPath + "/complete");
 assert.equal(second.id, b.id);
 assert.notEqual(second.versionId, b.versionId);
 await owner.request("/uploads", { name: b.name, bytes: 12, replace: b.id, baseVersionId: b.versionId }, 409);
@@ -104,6 +108,10 @@ const content = "/files/" + b.id + "/content";
 assert.equal(await (await owner.request(content + "?v=" + b.versionId)).text(), "# Review\nFind " + run);
 await owner.post("/files/" + b.id + "/versions/" + b.versionId + "/restore");
 assert.equal(await (await owner.request(content)).text(), "# Review\nFind " + run);
+// A retry after a restore reports the submitted ID without returning a
+// different revision as the result of this upload.
+assert.equal((await owner.get(editPath)).versionId, second.versionId);
+await owner.request(editPath + "/complete", {}, 409);
 assert.equal((await owner.get("/files/" + b.id)).version, 3);
 console.log("Inherited sharing, revocation, discovery, history and version guards passed");
 const zipped = await owner.request("/archive?file=" + a.id + "&file=" + b.id);
