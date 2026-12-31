@@ -43,6 +43,12 @@ async def dispatch(app, data):
         or messages[1]["type"] != "http.response.body"
     ):
         raise ValueError("Invalid ASGI response")
+    if data.get("wire") is True:
+        return {
+            "status": messages[0]["status"],
+            "body": messages[1]["body"].decode("utf-8"),
+            "headers": [[k.decode("ascii"), v.decode("latin-1")] for k, v in messages[0]["headers"]],
+        }
     if messages[0]["status"] == 401 and messages[1]["body"] == b"":
         return {"status": 401, "payload": None}
     return {"status": messages[0]["status"], "payload": json.loads(messages[1]["body"])}

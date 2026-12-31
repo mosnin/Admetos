@@ -132,3 +132,24 @@ describe("isolated pilot reads", () => {
     if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PILOT_ISOLATION " + JSON.stringify({ decisions }));
   }, 30_000);
 });
+
+it("keeps independent membership revisions on concurrent signed workspace probes", async () => {
+  const { fixture, issued, create } = local();
+  const changed = cases.map(c => c.principal === "person" ?
+    { ...c, membershipVersion: 12, otherMembershipVersion: 1001, connection: "access-key" as const } : c);
+  const result = await verifyMcpPilotIsolation({ ...fixture, cases: changed });
+  if (!result.ok) throw Error(result.reason);
+  expect(result.observations.slice(0, 3)).toMatchObject(actors.map(role => ({
+    role, connection: "access-key", membershipVersion: 12, otherMembershipVersion: 1001,
+  })));
+  for (const p of issued) {
+    expect(p.clientId).toBe(p.kind === "agent" ? "govern" : "admetos-access-key");
+    expect(p.org.membershipVersion).toBe(p.kind === "agent" ? undefined : p.org.id === TEST_ORG.id ? 12 : 1001);
+  }
+  create.mockClear();
+  for (const invalid of [{ ...changed[0]!, otherMembershipVersion: 0 }, { ...changed[3]!, otherMembershipVersion: 19 }]) {
+    expect(await verifyMcpPilotIsolation({ ...fixture, cases: [...changed, invalid] as McpPilotIsolationCase[] }))
+      .toMatchObject({ ok: false, reason: "cases" });
+  }
+  expect(create).not.toHaveBeenCalled();
+});

@@ -1,12 +1,12 @@
 import {
-  AppManifest, MCP_STATELESS_VERSION, MemberRole, Scope, ToolName,
+  AppManifest, MCP_ACCESS_KEY_CLIENT, MCP_STATELESS_VERSION, MemberRole, Scope, ToolName,
   admitsTool, canonicalJson, mcpDigest, mcpListCatalog, mcpPermit, type McpListSelection, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
 import { openSession, walkProductListing } from "@admetos/sdk/mcp-downstream";
 import { MAX_PRODUCT_TOOL_BYTES, readJson, record, statelessParams, utf8Chunks } from "@admetos/sdk/mcp-wire";
 import { z } from "zod";
-import { FixtureDeadline, withinFixture } from "./mcp-fixture.js";
+import { FixtureDeadline, personFields, withinFixture } from "./mcp-fixture.js";
 import { mockIssuer, TEST_ORG, type MockIssuer } from "./issuer.js";
 import { reviewedListingDigest, reviewMcpProduct } from "./mcp-review.js";
 
@@ -16,7 +16,7 @@ const shape = {
   expected: z.array(ToolName).max(500).refine(unique).optional(),
 };
 const probe = z.discriminatedUnion("principal", [
-  z.strictObject({ ...shape, principal: z.literal("person"), role: MemberRole }),
+  z.strictObject({ ...shape, principal: z.literal("person"), ...personFields }),
   z.strictObject({ ...shape, principal: z.literal("agent") }),
 ]);
 export type McpDiscoveryCase = z.infer<typeof probe>;
@@ -26,9 +26,10 @@ export interface McpDiscoveryFixture {
   /** Full deduplicated product-level tools/list, independent of the run. */
   listing: unknown;
   /** Return a trusted in-process product with isolated test data. The
-   * library supplies only the local issuer URL and its verification key.
+   * library supplies only the local issuer URL and its verification keys.
+   * publicJwks is a fresh copy for an isolated adapter in another runtime.
    * Do not use global fetch or a deployed service as this callback. */
-  create: (keys: Pick<MockIssuer, "issuer" | "jwks">, index: number, signal: AbortSignal) =>
+  create: (keys: Pick<MockIssuer, "issuer" | "jwks" | "publicJwks">, index: number, signal: AbortSignal) =>
     { fetch(request: Request): Response | Promise<Response> } |
     Promise<{ fetch(request: Request): Response | Promise<Response> }>;
   /** Replace the generated scope cases for a product with a dynamic ACL.
@@ -69,7 +70,9 @@ async function runCase(
   id: string, url: string, registered: ToolPolicyDeclaration[], tools: ToolPolicyDeclaration[], expected: ReadonlySet<string>,
   reviewed: ReadonlyMap<string, string>, signal: AbortSignal,
 ) {
-  const product = await fixture.create({ issuer: auth.issuer, jwks: auth.jwks }, index, signal);
+  const product = await fixture.create({
+    issuer: auth.issuer, jwks: auth.jwks, publicJwks: structuredClone(auth.publicJwks),
+  }, index, signal);
   signal.throwIfAborted();
   const permit = await mcpPermit({ id, mcp: url, protocolVersion: MCP_STATELESS_VERSION, tools, scopes: example.scopes });
   if (permit.purpose !== "list") throw Error();
@@ -78,7 +81,10 @@ async function runCase(
   const tokenFor = (selection?: McpListSelection) => {
     const grant = { audience: appAudience(id), listing: permit, selection, scope: example.scopes.join(" "), expiresIn: "60s" };
     return example.principal === "agent" ? auth.agentToken(grant)
-      : auth.accessToken({ ...grant, clientId: "local-conformance", org: { ...TEST_ORG, role: example.role } });
+      : auth.accessToken({
+        ...grant, clientId: example.connection === "access-key" ? MCP_ACCESS_KEY_CLIENT : "local-conformance",
+        org: { ...TEST_ORG, role: example.role, membershipVersion: example.membershipVersion },
+      });
   };
   // Start wider than production on purpose. This tests the product's
   // independent scope, principal, role and ACL enforcement in isolation.
@@ -205,6 +211,12 @@ export async function verifyMcpDiscovery(fixture: McpDiscoveryFixture) {
         const pages = await withinFixture(timeout, signal =>
           runCase(fixture, auth, i, example, review.app, mcp.url, mcp.tools, tools, expected, reviewed, signal));
         const { expected: _, ...grant } = example;
+        // An omitted option and an explicit undefined sign identical claims.
+        // Keep the observation encodable as canonical JSON in either case.
+        if (grant.principal === "person") {
+          if (grant.membershipVersion === undefined) delete grant.membershipVersion;
+          if (grant.connection === undefined) delete grant.connection;
+        }
         observations.push({ ...grant, pages, tools: expected.size, namesDigest: await mcpDigest([...expected].sort()) });
       } catch (err) {
         if (err instanceof FixtureDeadline) return failed("deadline", i);

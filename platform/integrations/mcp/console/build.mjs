@@ -8,6 +8,7 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
+import { decisionTopics } from "./decision-topics.mjs";
 import { products, renderClients, target } from "../render.mjs";
 import release from "../discovery.lock.json" with { type: "json" };
 
@@ -61,12 +62,12 @@ async function references() {
       decisions.push({ id: "D" + number, adr: filename.slice(0,4), question, choice: tags(choice), reason: tags(reason) });
     }
   }
-  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1905) throw Error("Review source inventory and decisions");
+  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1918) throw Error("Review source inventory and decisions");
   const evidence = await text(local(root + "testing/mcp-evidence.md"));
   const measurements = Array.from(evidence.split("### Installation count")[0].matchAll(/^\| ([^|]+) \| ([0-9 /]+) \| ([0-9,]+) \| ([0-9.]+) \| ([0-9.]+) \|$/gm),
     ([, name, requests, bytes, p50, p95]) => ({ name, requests, bytes, p50, p95 }));
   if (measurements.length < 9) throw Error("Review the measurements table");
-  return { tools, decisions, measurements };
+  return { tools, decisions, areas: decisionTopics(decisions), measurements };
 }
 
 export async function consoleData({ base, issuer } = {}) {

@@ -294,6 +294,38 @@ Omit `expected` to require every tool eligible for that principal and scope comb
 
 Each case runs against a single product instance. Start with a signed view of every name to exercise independent product restrictions. For two or more visible tools, conformance then walks two complementary selections of the visible names with the same identity and scopes. With at least one visible tool, it also requires a rejection for a missing selection and for a catalog mismatch. Each rejection must be an empty HTTP 401 or 403 or a JSON-RPC error `-32001` with a message, no extra fields and no result, sent as HTTP 400 or 200. A timeout, unrelated error or stale broader view fails the check. The per-case deadline covers the complete sequence.
 
+### Test a versioned membership
+
+Keep the same product-side lookup and checks in the test environment. Seed disposable links for the synthetic person `usr_test0001`, `TEST_ORG.id` and the issuer `https://accounts.example.invalid`. Choose a revision held by the local account. Use `connection: "access-key"` for `MCP_ACCESS_KEY_CLIENT` or `connection: "oauth"` for `local-conformance`. Neither value is a credential.
+
+For example, give a single person-only `get_record` service a test link on the key client at version 7. Check four views with identical scopes and role.
+
+```ts
+import { verifyMcpDiscovery, type McpDiscoveryCase } from "@admetos/conformance";
+
+const current = {
+  principal: "person" as const, role: "admin" as const,
+  scopes: ["context:read" as const], connection: "access-key" as const,
+  membershipVersion: 7,
+};
+const cases: McpDiscoveryCase[] = [
+  { ...current, expected: ["get_record"] },
+  { ...current, membershipVersion: 6, expected: [] },
+  { ...current, membershipVersion: undefined, expected: [] },
+  { ...current, connection: "oauth", expected: [] },
+];
+const check = await verifyMcpDiscovery({ manifest, listing, cases, create });
+if (!check.ok) throw Error("Review the signed listings");
+```
+
+The factory receives `{issuer, jwks, publicJwks}`, a case index and an abort signal. Use `jwks` directly in the Node adapter. A trusted, isolated adapter in another runtime can use the copied public keys in `publicJwks`. Pass the original request and return the exact response. Do not log the request, trust decoded client data, contact a live endpoint or reuse a real signing key. The eight-second case limit includes setup and every page.
+
+Reuse the cases in `prepareMcpClientGuide`. A change to these observations changes the discovery proof and file fingerprint. Recheck the file even if the skill text and listing stayed the same.
+
+For `verifyMcpPilotReads` and `verifyMcpPilotIsolation`, set the same person fields on the cases containing synthetic arguments and expected records. For example set `membershipVersion: 7, otherMembershipVersion: 3` when the neighboring membership is version 3. The second field is specific to isolation cases and defaults to the primary version. Agent cases reject all three fields. Discovery and ordinary person reads default to the OAuth fixture. A ticketed read defaults to a key. An explicit OAuth ticket always binds the exact input and one use. Weaker ticket probes still exercise the credential classes that can legitimately carry those grants.
+
+These options affect the local issuer only. The owner still has to prove workspace isolation, revocation and safe handling of changed memberships in their service.
+
 ### Compatibility contract
 
 | Boundary | Requirement |

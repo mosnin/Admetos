@@ -2821,3 +2821,11 @@ From `platform` run `pnpm mcp:verify:services` and `node --test integrations/mcp
 - Negative controls cover missing members, altered registration and listing, changed role counts, unexpected fields, wrong pins, noncanonical bytes, duplicate keys, destination changes and selected files that change after catalog creation. The CLI case rechecks exclusive private writes and diagnostics.
 
 A match links a reviewed client file to a reproduced catalog and checked listing. It cannot attest that a guide is safe, that a reviewer acted independently, that a private service was installed or that the intended user still has access.
+
+## Versioned discovery and pilot reads
+
+Run `pnpm --filter @admetos/conformance exec vitest run test/mcp-discovery.test.ts test/mcp-reads.test.ts test/mcp-isolation.test.ts` and the [generated PostgreSQL product](#generated-postgresql-product) lane. Include both local runtimes for the cross-language comparison.
+
+The controller checks a bounded person revision and the allowed connection choices before setup. Tests observe the signed identity, compare local guide proofs across membership changes, check mixed tenant revisions on the same handler and exercise both connections through ordinary and ticketed reads, object denials, replay and revocation. Separate checks reject person-only settings on agent cases.
+
+The generated example starts with a single link at revision 1 for the synthetic access-key client. Its signed discovery cases cover a match, revision 2, no revision and an OAuth client with the same role, scopes and subject. Only the first can see `get_record`. The ASGI comparison returns each status, header and body to the checker. It requires the same guide bytes and evidence as Node, exactly four identification queries and no ticket rows after both checks. All records, keys and memberships are disposable.

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { decisionTopics } from "../console/decision-topics.mjs";
 import { example as privateExample } from "./client-guide-fixture.mjs";
 import { collect as collectPrivate } from "../client-guides.mjs";
 import { registry } from "../guide-registry.mjs";
@@ -128,7 +129,12 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1905);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1918);
+  const records = [...new Set(data.decisions.map(d => d.adr))];
+  assert.deepEqual(data.areas.map(([id]) => id), records);
+  assert.ok(data.areas.every(([, label]) => label.trim().length > 0));
+  assert.throws(() => decisionTopics([...data.decisions, { adr: "9999" }]), /operator topics/);
+  assert.throws(() => decisionTopics(data.decisions.filter(d => d.adr !== records.at(-1))), /operator topics/);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));

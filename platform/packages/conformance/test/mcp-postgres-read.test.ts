@@ -15,6 +15,8 @@ import { appAudience } from "@admetos/sdk/auth";
 import type { McpCatalog } from "@admetos/sdk/mcp";
 import { statelessParams } from "@admetos/sdk/mcp-wire";
 import { TEST_ORG } from "../src/issuer.js";
+import { prepareMcpClientGuide } from "../src/mcp-client-guide.js";
+import type { McpDiscoveryFixture } from "../src/mcp-discovery.js";
 import { runCli } from "../src/run.js";
 import { pythonFixture } from "./python-fixture.js";
 import { withLocalPostgres } from "./mcp-postgres-cluster.js";
@@ -24,7 +26,7 @@ const python = process.env.MCP_PYTHON_POSTGRES;
 const host = fileURLToPath(new URL("../../../integrations/mcp/python/tests/postgres_product.py", import.meta.url));
 const core = fileURLToPath(new URL("../", import.meta.url));
 const origin = "https://notebooks.example.org";
-const issuer = "https://accounts.example.org";
+const issuer = "https://accounts.example.invalid";
 const subject = "usr_test0001";
 const app = "notebooks";
 const tool = "get_record";
@@ -252,6 +254,56 @@ it.skipIf(!bin)("rechecks a generated read on one primary before and after the d
     await owner.query("update admetos_read.links set role='admin'");
     const current = await reader.query("select * from admetos_read.project($1,'w','alice','get_record',4,'one_1')", [grant]);
     expect(current.rows[0].document).toEqual({ title: "Public title" });
+
+    // Exercise the same signed discovery checker used to release guides.
+    // Only the current account link on the selected client can see a tool.
+    const person = { principal: "person" as const, role: "admin" as const, scopes: ["context:read" as const] };
+    const member = { ...person, connection: "access-key" as const, membershipVersion: 1 };
+    const fixture: Omit<McpDiscoveryFixture, "create"> = {
+      ...product.definitions(),
+      cases: [
+        member, { ...member, membershipVersion: 2, expected: [] },
+        { ...person, connection: "access-key", expected: [] },
+        { ...member, connection: "oauth", expected: [] },
+      ],
+    };
+    const instructions = [
+      "---", "name: admetos-app-notebooks", "description: Look up a single approved notebook title.", "---", "",
+      "# Check the selected notebook", "", "Verify access and the approved ID. Report only its matching title.", "",
+    ].join("\n");
+    const guide = await prepareMcpClientGuide({
+      ...fixture, create: ({ jwks }) => product.service({ expected, reader, tickets, jwks }),
+    }, { instructions });
+    if (!guide.ok) throw Error("Node discovery failed at " + guide.phase);
+    expect(guide.record).toMatchObject({ tools: 1, pairs: 1, probes: 4, approved: false, callsChecked: false });
+    if (python) {
+      type ListReply = { status: number; body: string; headers: [string, string][]; steps: string[] };
+      const asgi = pythonFixture<ListReply>(python, host);
+      const paths: string[][] = [];
+      try {
+        const other = await prepareMcpClientGuide({
+          ...fixture, create: ({ publicJwks }) => ({
+            async fetch(req) {
+              const request = { body: await req.text(), url: req.url, headers: Object.fromEntries(req.headers) };
+              const response = await asgi.request({ socket: root, keys: publicJwks, expected, request, wire: true });
+              paths.push(response.steps);
+              return new Response(response.body, { status: response.status, headers: response.headers });
+            },
+          }),
+        }, { instructions });
+        if (!other.ok) throw Error("ASGI discovery failed at " + other.phase);
+        expect(other).toStrictEqual(guide);
+        expect(paths.flat()).toEqual(Array(4).fill("identify"));
+        if (process.env.MCP_EVIDENCE === "1") console.log("MCP_POSTGRES_GUIDES " + JSON.stringify({
+          node: guide.fileDigest, python: other.fileDigest, registration: guide.record.registeredBinding,
+          listing: guide.record.listingDigest, discovery: guide.record.discoveryDigest,
+          probes: guide.record.probes, steps: paths.flat(), approved: false,
+        }));
+      } finally {
+        await asgi.close();
+      }
+    }
+    expect((await owner.query("select count(*)::integer as n from admetos_mcp.read_redemptions")).rows[0].n).toBe(0);
 
     const { request, keys, jwks } = await signer();
     const config = { expected, reader, tickets, jwks };

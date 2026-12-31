@@ -145,12 +145,27 @@ describe("signed read-only pilot execution", () => {
     const { fixture, signals, create, authorizations } = local();
     expect(await verifyMcpPilotReads({ ...fixture, create: () => { throw Error("synthetic-failure"); } }))
       .toEqual({ ok: false, index: 0, reason: "fixture" });
-    const answer = await verifyMcpPilotReads({ ...fixture, timeoutMs: 250, create(i, s) {
-      return { ...create(i, s), revoke: () => new Promise<void>(resolve => s.addEventListener("abort", () => resolve())) };
-    } });
-    expect(answer).toEqual({ ok: false, reason: "deadline", index: 0 });
-    expect(signals[0]?.aborted).toBe(true);
-    expect(authorizations).toHaveLength(2);
+    // Keep signing, verification and the product real. Advance only the
+    // timeout clock once the handler has actually stalled at revocation.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let entered!: () => void;
+      const stalled = new Promise<void>(resolve => { entered = resolve; });
+      const pending = verifyMcpPilotReads({ ...fixture, timeoutMs: 250, create(i, s) {
+        return { ...create(i, s), revoke: () => new Promise<void>(resolve => {
+          s.addEventListener("abort", () => resolve(), { once: true });
+          entered();
+        }) };
+      } });
+      expect(await Promise.race([stalled.then(() => "revoking"), pending])).toBe("revoking");
+      expect(authorizations).toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(249);
+      expect(signals[0]?.aborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await pending).toEqual({ ok: false, reason: "deadline", index: 0 });
+      expect(signals[0]?.aborted).toBe(true);
+      expect(authorizations).toHaveLength(2);
+    } finally { vi.useRealTimers(); }
   });
 });
 
@@ -169,4 +184,36 @@ it.each(["single-use", "fixed-single-use"] as const)("verifies %s read tickets f
   // The replay reaches the ACL. No weaker grant reaches it.
   expect(authorizations).toHaveLength(8);
   expect(JSON.stringify(report)).not.toMatch(/synthetic|Bearer|arguments|tokenId|receipt/);
+});
+
+it.each([undefined, "single-use", "fixed-single-use"] as const)(
+  "retains the selected person connection and membership through %s reads, object denials and revocation", async ticket => {
+    for (const connection of ["oauth", "access-key"] as const) {
+      const { fixture, authorizations, execute } = local("normal", ticket);
+      const member = { ...person, connection, membershipVersion: 91 };
+      const report = await verifyMcpPilotReads({ ...fixture, cases: [member, agent] });
+      expect(report).toMatchObject({ ok: true, approved: false, executions: 2, observations: [
+        { principal: "person", connection, membershipVersion: 91 }, { principal: "agent" },
+      ] });
+      expect(execute).toHaveBeenCalledTimes(2);
+      const expected = connection === "oauth" ? "local-conformance" : "admetos-access-key";
+      for (const p of authorizations) {
+        expect(p.clientId).toBe(p.kind === "person" ? expected : "govern");
+        expect(p.org.membershipVersion).toBe(p.kind === "person" ? 91 : undefined);
+      }
+      expect(authorizations).toHaveLength(ticket ? 8 : 6);
+    }
+  },
+);
+
+it("refuses unknown identities, invalid membership revisions and person options on an agent before setup", async () => {
+  const { fixture, create } = local();
+  for (const bad of [
+    { ...person, membershipVersion: 0 }, { ...person, otherMembershipVersion: 1 }, { ...person, connection: "customer" },
+    { ...agent, membershipVersion: 9 }, { ...agent, connection: "oauth" },
+  ]) {
+    const cases = [person, agent, bad] as McpPilotReadCase[];
+    expect(await verifyMcpPilotReads({ ...fixture, cases })).toEqual({ ok: false, reason: "cases", index: 2 });
+  }
+  expect(create).not.toHaveBeenCalled();
 });

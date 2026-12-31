@@ -202,3 +202,62 @@ it("does not export a private guide on partial listings, invalid instructions or
     .toEqual({ ...invalid, phase: "discovery" });
   expect(await prepareMcpClientGuide({ ...fixture, cases: [] }, options)).toEqual({ ...invalid, phase: "discovery" });
 });
+
+it("signs only bounded test memberships on closed person connections and binds them into private guide evidence", async () => {
+  const { fixture, seen } = local(1);
+  const { create } = fixture;
+  const actor = { principal: "person", role: "owner", scopes: ["context:read"], membershipVersion: 17 } as const;
+  const oauth = { ...actor, scopes: [...actor.scopes], connection: "oauth" as const };
+  const cases = [
+    oauth,
+    { ...actor, scopes: [...actor.scopes], connection: "access-key", membershipVersion: 33 },
+    { principal: "agent", scopes: ["context:read"] },
+  ] satisfies NonNullable<McpDiscoveryFixture["cases"]>;
+  const checked = new Set<number>();
+  fixture.create = async (keys, index, signal) => {
+    expect(keys.publicJwks.keys.length).toBeGreaterThan(0);
+    for (const key of keys.publicJwks.keys) expect(key).not.toHaveProperty("d");
+    keys.publicJwks.keys.length = 0;
+    const product = await create(keys, index, signal);
+    return { async fetch(request) {
+      const token = decodeJwt(request.headers.get("authorization")!.slice(7));
+      expect(token.client_id).toBe(["local-conformance", "admetos-access-key", "govern"][index]);
+      const expected = cases[index]!;
+      expect((token.org as Record<string, unknown>).membershipVersion)
+        .toBe(expected.principal === "person" ? expected.membershipVersion : undefined);
+      checked.add(index);
+      return product.fetch(request);
+    } };
+  };
+  expect(await verifyMcpDiscovery({ ...fixture, cases })).toMatchObject({
+    ok: true, observations: cases.map(c => ({ ...c, tools: 1 })),
+  });
+  expect([...checked]).toEqual([0, 1, 2]);
+  const generate = (version: number) => prepareMcpClientGuide({
+    ...fixture, create, cases: [{ ...oauth, membershipVersion: version }, ...cases.slice(1)],
+  }, { instructions: workflow("Check each current assignment.") });
+  const a = await generate(17), b = await generate(18);
+  if (!a.ok || !b.ok) throw Error("Signed discovery failed");
+  expect(a.record.guide).toEqual(b.record.guide);
+  expect(a.record.discoveryDigest).not.toBe(b.record.discoveryDigest);
+  expect(a.fileDigest).not.toBe(b.fileDigest);
+  const optional = async (explicit: boolean) => prepareMcpClientGuide({
+    ...fixture, create, cases: [
+      { principal: "person", role: "owner", scopes: ["context:read"],
+        ...(explicit ? { connection: undefined, membershipVersion: undefined } : {}) },
+      ...cases.slice(1),
+    ],
+  }, { instructions: workflow("Check each current assignment.") });
+  const omitted = await optional(false);
+  expect(omitted.ok).toBe(true);
+  expect(await optional(true)).toStrictEqual(omitted);
+  seen.length = 0;
+  for (const bad of [
+    ...[0, -1, 0.5, null, 2 ** 53, "17"].map(membershipVersion => ({ ...cases[0], membershipVersion })),
+    { ...cases[0], connection: "customer-client" }, { ...cases[0], clientId: "external" },
+    { ...cases[2], membershipVersion: 1 }, { ...cases[2], connection: "access-key" },
+  ]) expect(await verifyMcpDiscovery({ ...fixture, cases: [...cases, bad] as typeof cases })).toMatchObject({
+    ok: false, reason: "cases",
+  });
+  expect(seen).toEqual([]);
+});

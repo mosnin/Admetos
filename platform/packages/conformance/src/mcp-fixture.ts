@@ -1,3 +1,14 @@
+import { MemberRole, MembershipVersion } from "@admetos/contracts";
+import { z } from "zod";
+
+// Closed local identities only. Never pass an operator token, arbitrary
+// client ID, issuer or claims supplied by a product under review.
+export const personFields = {
+  role: MemberRole,
+  membershipVersion: MembershipVersion.optional(),
+  connection: z.enum(["oauth", "access-key"]).optional(),
+};
+
 /** Wall-clock limit per isolated scenario, including its factory. A
  * callback can be uncooperative. Aborting stops our next step, so never
  * couple a local fixture to an external system or production credentials. */

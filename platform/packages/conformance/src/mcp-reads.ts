@@ -2,7 +2,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { z } from "zod";
 import {
   AGENT_ROLE, AppManifest, ETAG_META, MCP_CALL_TTL_SECONDS, MCP_STATELESS_VERSION,
-  MemberRole, ToolName, admitsTool, agentSubject, canonicalJson, isMcpPilotRead, mcpPermit,
+  MemberRole, MembershipVersion, ToolName, admitsTool, agentSubject, canonicalJson, isMcpPilotRead, mcpPermit,
   MCP_ACCESS_KEY_CLIENT, RECEIPT_ID_HEADER, mcpFixedReadProof, strongEtag, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { appAudience } from "@admetos/sdk/auth";
@@ -15,7 +15,7 @@ import {
   MAX_RESPONSE_BYTES, argumentNamesMatch, parseJson, record, statelessParams,
 } from "@admetos/sdk/mcp-wire";
 import { orgClaim, TEST_AGENT, TEST_ORG } from "./issuer.js";
-import { FixtureDeadline, withinFixture } from "./mcp-fixture.js";
+import { FixtureDeadline, personFields, withinFixture } from "./mcp-fixture.js";
 import { reviewMcpProduct, reviewedListingDigest } from "./mcp-review.js";
 
 const object = z.record(z.string(), z.json());
@@ -25,7 +25,7 @@ const fields = {
   deniedArguments: object.optional(),
 };
 const example = z.discriminatedUnion("principal", [
-  z.strictObject({ ...fields, principal: z.literal("person"), role: MemberRole }),
+  z.strictObject({ ...fields, principal: z.literal("person"), ...personFields }),
   z.strictObject({ ...fields, principal: z.literal("agent") }),
 ]);
 export type McpPilotReadCase = z.infer<typeof example>;
@@ -37,7 +37,7 @@ const other = z.discriminatedUnion("access", [
   z.strictObject({ access: z.literal("allow"), expected: object, etag: fields.etag }),
 ]);
 const isolated = z.discriminatedUnion("principal", [
-  example.options[0].extend({ other }),
+  example.options[0].extend({ other, otherMembershipVersion: MembershipVersion.optional() }),
   example.options[1].extend({ other }),
 ]);
 export type McpPilotIsolationCase = z.infer<typeof isolated>;
@@ -80,7 +80,7 @@ async function localIssuer() {
   const jwks = createLocalJWKSet({ keys: [{ ...await exportJWK(publicKey), kid: header.kid, alg: header.alg, use: "sig" }] });
   return {
     issuer, jwks,
-    async read(catalog: McpCatalog, tool: ToolPolicyDeclaration, test: McpPilotReadCase, args: object, peer: boolean, mode: TrialGrant) {
+    async read(catalog: McpCatalog, tool: ToolPolicyDeclaration, test: Trial, args: object, peer: boolean, mode: TrialGrant) {
       if (!isMcpPilotRead(tool) || !tool.access || !admitsTool(tool, tool.access.scopes, test.principal, test.principal === "person" ? test.role : undefined)) throw Error();
       const scopes = tool.access.scopes;
       const params = statelessParams({ name: tool.name, arguments: args });
@@ -94,10 +94,22 @@ async function localIssuer() {
       }, { params, receipt, fixedInput });
       const role = test.principal === "agent" ? AGENT_ROLE : test.role;
       const org = peer ? orgClaim(TEST_MCP_OTHER_ORG_ID, role) : { ...TEST_ORG, role };
+      if (test.principal === "person") {
+        const version = peer && hasPeer(test) && test.otherMembershipVersion !== undefined
+          ? test.otherMembershipVersion : test.membershipVersion;
+        if (version !== undefined) org.membershipVersion = version;
+      }
+      // OAuth tickets always carry both restrictions and the issuer marker.
+      // For weaker fixed-only and metered-only probes use a key, the
+      // credential class which can carry these individual restrictions.
+      const oauth = test.principal === "person" && test.connection === "oauth";
+      const key = test.principal === "person" &&
+        (test.connection === "access-key" || (!!tool.readTicket && (!oauth || mode === "fixed" || mode === "metered")));
       const identity = test.principal === "agent"
         ? { client_id: "govern", app: "govern", agent: TEST_AGENT, org,
           ...(fixed && { admetos_agent_input: limited ? "once" : true }) }
-        : { client_id: tool.readTicket ? MCP_ACCESS_KEY_CLIENT : "local-conformance", org };
+        : { client_id: key ? MCP_ACCESS_KEY_CLIENT : "local-conformance", org,
+          ...(oauth && mode === "both" && { admetos_oauth_ticket: true }) };
       const id = crypto.randomUUID().replaceAll("-", "");
       const token = await new SignJWT({ ...identity, scope: scopes.join(" "),
         admetos_mcp: limited ? { ...permit, singleUse: true } : permit })
@@ -165,7 +177,7 @@ async function run(subject: McpPilotSubject, manifest: AppManifest, digest: stri
   const declaration = mcp.tools.find(t => t.name === test.tool)!;
   const ticket = declaration.readTicket;
   const grant: TrialGrant = !ticket ? "ordinary" :
-    ticket === "single-use" && test.principal === "person" ? "metered" : "both";
+    ticket === "single-use" && test.principal === "person" && test.connection !== "oauth" ? "metered" : "both";
   const prepare = async (args: object, peer: boolean, value: { expected: object; etag?: string } | null, weak?: TrialGrant) => {
     signal.throwIfAborted();
     const { token, params, id, receipt } = await auth.read(checked, declaration, test, args, peer, weak ?? grant);
@@ -310,7 +322,12 @@ async function verify(fixture: McpPilotReadFixture, isolation: boolean) {
       if (ticket) denials += weakerRejected + 1;
       observations.push({ tool: test.tool, principal: test.principal,
         ...(ticket && { readTicket: ticket, weakerRejected, replayRejected: true as const }),
-        ...(test.principal === "person" ? { role: test.role } : {}),
+        ...(test.principal === "person" ? {
+          role: test.role,
+          ...(test.connection && { connection: test.connection }),
+          ...(test.membershipVersion !== undefined && { membershipVersion: test.membershipVersion }),
+          ...(hasPeer(test) && test.otherMembershipVersion !== undefined && { otherMembershipVersion: test.otherMembershipVersion }),
+        } : {}),
         ...(hasPeer(test) ? { otherAccess: test.other.access } : {}),
         objectDenial: !!test.deniedArguments, revoked: true as const });
     }
