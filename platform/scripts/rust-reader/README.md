@@ -40,7 +40,7 @@ Package installation needs approved package caches or access to the registries. 
 
 ## Updating the evidence
 
-The builder checks the 174-file native digest, logo and font bytes. It matches declarations against the API inventory and rejects missing chapter links. It escapes embedded JSON and hashes the inline script and stylesheet in the page policy. These checks detect drift relative to trusted inputs. They do not authenticate a download.
+The builder checks the 174-file native digest, logo and font bytes. It labels the handbook with the application SDK release and checks the four application documents as a set. Mixing references from the primary and launch archives stops the build. From `platform`, use `sha256sum docs/sdk/v1/{README.md,api.json,interop.json,python-api.json} | sha256sum` in Bash to reproduce the input digest for review. The source packer also checks the entire documents and schemas trees at the same release. It matches declarations against the API inventory and rejects missing chapter links. It escapes embedded JSON and hashes the inline script and stylesheet in the page policy. These checks detect drift relative to trusted inputs. They do not authenticate a download.
 
 Run `python3 -IBS scripts/rust-reader/edition.py` from `platform` to compare the reviewed file list with the tracked tree. To consider a change, inspect the full diff first. Use `--candidate` to print additions, removals and a proposed digest for tracked files. The tool writes nothing. Update [the list](native-files.txt) and [the edition](edition.py) only after checking the paths and the proposed release. Untracked files never enter the rendered source set by discovery.
 

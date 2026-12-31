@@ -262,7 +262,7 @@ dialog::backdrop{background:#101e3e60;backdrop-filter:blur(3px)}
 @page{
  size:A4;
  margin:19mm 17mm 19mm;
- @top-left{content:"Admetos    /    Rust SDK";font:610 8pt Inter,sans-serif;color:#525c70}
+ @top-left{content:"Admetos    /    Rust    /    @@REFERENCE@@";font:610 8pt Inter,sans-serif;color:#525c70}
  @top-right{content:"Internal preview    ·    0.1.0-preview.2";font:450 8pt Inter,sans-serif;color:#525c70}
  @bottom-left{content:"Backend guide    /    1.27";font:500 8pt Inter,sans-serif;color:#525c70}
  @bottom-right{content:counter(page) "     /     " counter(pages);font:500 8pt Inter,sans-serif;color:#525c70}
@@ -279,17 +279,18 @@ dialog::backdrop{background:#101e3e60;backdrop-filter:blur(3px)}
  #contents .nav-group a{display:flex;justify-content:space-between;padding:0;margin:.08rem 0;color:var(--accent);line-height:1.48}
  #contents .nav-group a[href="#welcome"]{display:none}
  #contents a span{font-variant-numeric:tabular-nums;color:var(--muted)}
- :is(#decision,#native,#placement,#original,#verify) h2{margin-top:1.08em;margin-bottom:.4rem}
- :is(#decision,#native,#placement,#original,#verify) p{margin:.65rem 0 .79rem}
- :is(#decision,#native,#placement,#original,#verify) li{margin:.26rem 0}
- :is(#decision,#native,#placement,#original,#verify) {font-size:10pt;line-height:1.43}
- :is(#decision,#native,#placement,#original,#verify) li>p{margin:.23rem 0}
+ :is(#decision,#native,#placement,#original,#verify,#first-read,#evidence) h2{margin-top:1.08em;margin-bottom:.4rem}
+ :is(#decision,#native,#placement,#original,#verify,#first-read,#evidence) p{margin:.65rem 0 .79rem}
+ :is(#decision,#native,#placement,#original,#verify,#first-read,#evidence) li{margin:.26rem 0}
+ :is(#decision,#native,#placement,#original,#verify,#first-read,#evidence) {font-size:10pt;line-height:1.43}
+ :is(#decision,#native,#placement,#original,#verify,#first-read,#evidence) li>p{margin:.23rem 0}
  #placement .lead{font-size:11pt}
  #placement .movement>div{padding:.6rem 1rem}
  #placement td,#placement th{padding:.28rem .5rem}
  #placement .fine{font-size:8.2pt}
  a:is([href^="#files/"],[href^="#api/"]){color:var(--ink)}
- :is(#native,#decision,#original,#verify) pre{font-size:8.8pt;line-height:1.42}
+ #evidence :is(td,th){padding:.32rem .5rem}
+ :is(#native,#decision,#original,#verify,#first-read) pre{font-size:8.8pt;line-height:1.42}
  main{margin:0;padding:0}
  article,article:not(:has(.within)){display:block;max-width:none;break-before:page}
  article:first-of-type{break-before:auto}
