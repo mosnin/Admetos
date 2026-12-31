@@ -21,6 +21,30 @@ const claims = await admetos.verifyAccessToken(bearer, ["org:read"]);
 Back-channel logout tokens are addressed to the OAuth client id instead, so
 pass `clientId` to verify them with `verifyLogoutToken`.
 
+## Reading a Files request
+
+The Web and Files Workers use `@admetos/sdk/body` when a service call needs a
+complete upload part or a small JSON value. Pass a trusted maximum in bytes.
+A declared length that exceeds it is rejected before reading. With or without
+a length, the reader stops at the first oversized chunk.
+
+```ts
+import { DRIVE_PART_BYTES } from "@admetos/contracts";
+import { readBodyBytes } from "@admetos/sdk/body";
+
+const part = await readBodyBytes(request, DRIVE_PART_BYTES);
+if (!part.ok) {
+  return Response.json({ error: part.error }, { status: part.error === "too_large" ? 413 : 400 });
+}
+await savePart(part.value);
+```
+
+`readBodyJson(request, limit)` checks the encoded size and UTF-8 before parsing.
+Validate its successful value against the route schema. Pass `{ allowEmpty: true }`
+as the third argument only where a zero-byte body means `null`. Both functions
+consume the body once and return `invalid` for an incomplete or malformed body.
+Keep file downloads and large objects streaming.
+
 ## Publishing an event
 
 The bus accepts only tokens for its own audience (`EVENTS_AUDIENCE`,

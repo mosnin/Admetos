@@ -25,6 +25,7 @@
     "./objects": "./src/objects.ts",
     "./trace": "./src/trace.ts",
     "./headers": "./src/headers.ts",
+    "./body": "./src/body.ts",
     "./ratelimit": "./src/ratelimit.ts",
     "./safety": "./src/safety.ts",
     "./spans": "./src/spans.ts",
@@ -85,6 +86,10 @@
       "./headers": {
         "types": "./dist/headers.d.ts",
         "default": "./dist/headers.js"
+      },
+      "./body": {
+        "types": "./dist/body.d.ts",
+        "default": "./dist/body.js"
       },
       "./ratelimit": {
         "types": "./dist/ratelimit.d.ts",
