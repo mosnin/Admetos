@@ -216,6 +216,14 @@ export function ConnectCenter({ workspace, client, entry, app, target = { base: 
           <p>{host.check}</p>
         </section>
         <Verify issuer={target.issuer} profile={profile} slug={slug}/>
+        {target.issuer === accountOrigin && target.base.replace(/\/$/, "") + "/" === gateway && <details className="connect-settings">
+          <summary><PackageOpen size={16}/>Offline setup and verification<ChevronDown size={14}/></summary>
+          <p>Build packages, compare a ZIP or review receipts on your own device. Open the downloaded file in a browser. It contains no account credentials.</p>
+          <a className="orbit-link" download="admetos-toolkit.html" referrerPolicy="no-referrer"
+            href={(workspace ? "https://admetos.org" : "") + "/connect/admetos-toolkit.html"}>
+            <ArrowDownToLine size={15}/>Download offline toolkit
+          </a>
+        </details>}
       </div>
 
     </div>

@@ -9,41 +9,43 @@
   <style>@@STYLES@@</style>
 </head>
 <body>
+  <a href="#main" class="orbit-skip">Skip to toolkit</a>
   <header>
     <div class="brand"><img id="logo" alt="" width="36" height="36"><span>Admetos<span>MCP toolkit</span></span></div>
     <nav aria-label="Toolkit">
-      <a class="rounded-control" href="#packages" aria-current="page"><span class="long">Client packages</span><span class="short">Build</span></a>
-      <a class="rounded-control" href="#tools"><span class="long">Product tools</span><span class="short">Tools</span></a>
-      <a class="rounded-control" href="#onboard"><span class="long">App onboarding</span><span class="short">Review</span></a>
-      <a class="rounded-control" href="#decisions"><span class="long">Decisions</span><span class="short">Design</span></a>
-      <a class="rounded-control" href="#rollout"><span class="long">Release checks</span><span class="short">Checks</span></a>
+      <a href="#packages" aria-current="page"><span class="long">Client packages</span><span class="short">Build</span></a>
+      <a href="#tools"><span class="long">Product tools</span><span class="short">Tools</span></a>
+      <a href="#onboard"><span class="long">App onboarding</span><span class="short">Review</span></a>
+      <a href="#decisions"><span class="long">Decisions</span><span class="short">Design</span></a>
+      <a href="#rollout"><span class="long">Release checks</span><span class="short">Checks</span></a>
     </nav>
-    <div class="rail-note"><strong>Offline file</strong>All work stays in this tab. No sign-in or network connection is needed.</div>
+    <span class="offline"><i aria-hidden="true"></i>Offline</span>
   </header>
-  <main>
+  <main id="main" tabindex="-1">
     <noscript>Open this trusted file in a browser with JavaScript enabled, or run pnpm mcp:clients in the platform checkout.</noscript>
-    <!-- Screen: An operator asks which client to install. Primary: download. Behind a disclosure: connection details. -->
     <section id="packages">
       <h1 tabindex="-1">Build a client package</h1>
-      <p class="lead">Connect one workspace to an AI client. Sign in from the client after installation.</p>
-      <div class="sheet rounded-surface">
+      <p class="lead">Choose a workspace and client. Files stay in this tab. Sign in from your client after installation.</p>
+      <div class="builder">
+      <div class="sheet">
+        <h2>Connection</h2>
         <div class="config">
           <label>Workspace slug
-            <input class="rounded-control" id="workspace" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"
+            <input id="workspace" type="text" autocapitalize="none" autocomplete="off" spellcheck="false"
               placeholder="acme" aria-describedby="slug-help" required>
           </label>
           <p class="meta" id="slug-help">Use the slug from your workspace address. Never enter a token or key.</p>
-          <label>Client<select class="rounded-control" id="client"></select></label>
+          <label>Client<select id="client"></select></label>
         </div>
         <fieldset>
           <legend>Tool list</legend>
-          <label class="radio rounded-control"><input type="radio" name="surface" value="core" checked>
+          <label class="radio"><input type="radio" name="surface" value="core" checked>
             <span><strong>Core</strong><span>Twelve tools for discovery, actions and workspace context.</span></span>
           </label>
-          <label class="radio rounded-control"><input type="radio" name="surface" value="all">
+          <label class="radio"><input type="radio" name="surface" value="all">
             <span><strong>Expanded</strong><span>Add each permitted product tool for clients that need a full list.</span></span>
           </label>
-          <label class="radio rounded-control"><input type="radio" name="surface" value="ticketed">
+          <label class="radio"><input type="radio" name="surface" value="ticketed">
             <span><strong>Personal tickets</strong><span>Four guarded read tools and one skill. Selecting this clears other guides.</span></span>
           </label>
         </fieldset>
@@ -59,24 +61,28 @@
           <p class="meta" id="private-hint">Add a guide set reviewed for this workspace and tool list. Get its fingerprint from your administrator through a separate trusted channel. Only share the ZIP with approved recipients.</p>
           <input type="file" id="private-input" accept=".json,application/json" aria-label="Local guide set" hidden>
           <div class="actions">
-            <button type="button" class="secondary rounded-control" id="private-pick">Choose guide set</button>
+            <button type="button" class="secondary" id="private-pick">Choose guide set</button>
             <span class="meta" id="private-file" role="status"></span>
           </div>
           <label>Guide set fingerprint
-            <textarea class="rounded-control" id="private-pin" rows="3" autocomplete="off" autocapitalize="none"
+            <textarea id="private-pin" rows="3" autocomplete="off" autocapitalize="none"
               spellcheck="false" placeholder="sha256:…" maxlength="128" aria-describedby="private-hint"></textarea>
           </label>
           <div class="actions">
-            <button type="button" class="secondary rounded-control" id="private-check" disabled>Check and include</button>
+            <button type="button" class="secondary" id="private-check" disabled>Check and include</button>
             <button type="button" class="plain-button" id="private-clear" disabled>Remove private guides</button>
           </div>
           <p class="meta" id="private-status" role="status">Files stay on this device. Instructions grant no permissions.</p>
         </details>
+      </div>
+      <aside class="package-summary">
+        <div class="package-card">
+        <h2>Package details</h2>
         <dl class="addresses">
           <div><dt>Server</dt><dd id="endpoint"></dd></div>
           <div><dt>Sign-in issuer</dt><dd id="issuer"></dd></div>
         </dl>
-        <button id="download" class="primary rounded-control" type="button">Download ZIP</button>
+        <button id="download" class="primary" type="button">Download ZIP</button>
         <p id="receipt" class="meta" role="status"></p>
       </div>
       <div class="plain">
@@ -87,7 +93,7 @@
           <p>Use an independently trusted toolkit from the same release. Choose the expected workspace, client, tool list and product guides above. Compare the server and sign-in issuer with Accounts.</p>
           <p>Compare the file with a fresh build on this device. Nothing is uploaded, extracted or installed. A match verifies the file contents for these settings. It cannot verify the publisher or a live service.</p>
           <input type="file" id="package-input" accept=".zip,application/zip" aria-label="Local package" hidden>
-          <button type="button" id="package-verify" class="secondary rounded-control" disabled>Choose ZIP to verify</button>
+          <button type="button" id="package-verify" class="secondary" disabled>Choose ZIP to verify</button>
           <p id="package-match" role="status"></p>
         </details>
         <details>
@@ -100,41 +106,42 @@
           </dl>
         </details>
       </div>
+      </aside>
+      </div>
     </section>
-    <!-- Screen: An owner asks which tools have which permissions. Primary: filter. Behind a disclosure: output and special handling. -->
     <section id="tools" hidden>
       <h1 tabindex="-1">Product tools</h1>
       <p class="lead">Review the built-in declarations. Live permissions and record access can narrow this list.</p>
-      <details id="read-builder" class="sheet rounded-surface">
+      <details id="read-builder" class="sheet">
         <summary>Prepare a read list</summary>
         <p>Choose individual reads for a new or existing connection. Accounts will check the names and required scopes before you can save anything.</p>
         <div class="read-controls">
-          <label>Who will use it<select class="rounded-control" id="read-person"><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
-          <label>Application<select class="rounded-control" id="read-app"></select></label>
+          <label>Who will use it<select id="read-person"><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
+          <label>Application<select id="read-app"></select></label>
         </div>
         <details id="comparison-plan">
           <summary>Compare across apps</summary>
-          <label>Task<select class="rounded-control" id="workflow-picker"></select></label>
+          <label>Task<select id="workflow-picker"></select></label>
           <h2 id="workflow-question"></h2>
           <p id="workflow-audiences"></p>
           <ol id="workflow-steps"></ol>
           <p id="workflow-compare"></p>
           <p id="workflow-caution" class="warning"></p>
           <div class="actions">
-            <button type="button" class="secondary rounded-control" id="workflow-use" aria-describedby="workflow-status">Use as read list</button>
+            <button type="button" class="secondary" id="workflow-use" aria-describedby="workflow-status">Use as read list</button>
             <span id="workflow-status" class="small" role="status"></span>
           </div>
           <details>
             <summary>Check live availability</summary>
             <p>Confirm the workspace and identity. If the gateway advertises <code>reads</code>, use these arguments with <code>admetos_search</code> to check current metadata. Stop if any step is missing or changed.</p>
-            <label>How to check<select class="rounded-control" id="workflow-kind" aria-describedby="workflow-mode">
+            <label>How to check<select id="workflow-kind" aria-describedby="workflow-mode">
               <option value="guards">Compare before reading</option>
               <option value="budget">Check tickets and compare</option>
               <option value="inspect">Inspect names only</option>
             </select></label>
-            <label>Arguments to copy<textarea id="workflow-check" class="rounded-control" rows="3" readonly spellcheck="false"></textarea></label>
+            <label>Arguments to copy<textarea id="workflow-check" rows="3" readonly spellcheck="false"></textarea></label>
             <div class="actions">
-              <button type="button" class="secondary rounded-control" id="workflow-select">Select arguments</button>
+              <button type="button" class="secondary" id="workflow-select">Select arguments</button>
             </div>
             <p id="workflow-mode" role="status" class="small"></p>
             <p>Keep inputs independent. Never copy data from one app into another query. Confirm recipients, cost and permission before opening records.</p>
@@ -154,19 +161,19 @@
             <ul tabindex="0" aria-labelledby="coverage-title" id="coverage-list"></ul>
           </details>
           <p>Use this exact tool selection in Accounts. Existing workspace, team and product rules still apply.</p>
-          <label>Read list to copy<textarea class="rounded-control" id="read-output" rows="5" readonly spellcheck="false"></textarea></label>
+          <label>Read list to copy<textarea id="read-output" rows="5" readonly spellcheck="false"></textarea></label>
           <div class="actions">
-            <button type="button" class="secondary rounded-control" id="read-select">Select text</button>
-            <button type="button" class="secondary rounded-control" id="read-save">Download text file</button>
+            <button type="button" class="secondary" id="read-select">Select text</button>
+            <button type="button" class="secondary" id="read-save">Download text file</button>
           </div>
           <p>In Accounts, open MCP permissions, select the connection and choose <strong>Use a read list</strong>. Paste the text and preview the result. Saving replaces the whole selection and turns graph access off. A list grants no access by itself.</p>
           <details id="read-arguments" hidden>
             <summary>Restrict a fixed key to exact arguments</summary>
             <p>For a person using up to 12 reads. Check the current tool schemas in your host. Replace every <code>null</code> below with the full argument object. Use <code>{}</code> only when you intend a call without arguments. Never enter credentials or confidential text.</p>
-            <label>Private argument JSON<textarea class="rounded-control" id="read-argument-json" rows="7" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
+            <label>Private argument JSON<textarea id="read-argument-json" rows="7" maxlength="8192" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
             <p class="meta" id="argument-feedback" role="status"></p>
             <div class="actions">
-              <button type="button" class="secondary rounded-control" id="argument-select" disabled>Compact and select JSON</button>
+              <button type="button" class="secondary" id="argument-select" disabled>Compact and select JSON</button>
               <button type="button" class="plain-button" id="argument-reset">Clear values</button>
             </div>
             <p>Keep a private copy. In Accounts, open <strong>Access keys → Choose fixed reads</strong>. Paste the read list and this JSON separately. Review both before creating the key. The read list download excludes arguments. Closing this section or changing the selection clears your values.</p>
@@ -175,18 +182,18 @@
             <summary>Check this list after setup</summary>
             <p id="read-check-summary"></p>
             <p>Confirm the workspace and caller. Use the arguments below with <code>admetos_search</code> in a client that supports conditional reads. This page stays offline.</p>
-            <label>How to check<select class="rounded-control" id="read-check-kind" aria-describedby="read-check-mode">
+            <label>How to check<select id="read-check-kind" aria-describedby="read-check-mode">
               <option value="guards">Compare before reading</option>
               <option value="budget">Check tickets and compare</option>
               <option value="plan" id="read-ticket-option" disabled>One ticket check for 7–12 reads</option>
             </select></label>
             <p id="read-check-mode" role="status" class="small"></p>
-            <label id="read-check-picker">Request group<select class="rounded-control" id="read-check-group"></select></label>
+            <label id="read-check-picker">Request group<select id="read-check-group"></select></label>
             <p class="small" id="read-check-apps" role="status"></p>
-            <label>Arguments to copy<textarea id="read-check-args" class="rounded-control" rows="4" readonly spellcheck="false"></textarea></label>
+            <label>Arguments to copy<textarea id="read-check-args" rows="4" readonly spellcheck="false"></textarea></label>
             <div class="actions">
-              <button type="button" class="secondary rounded-control" id="read-check-select">Select arguments</button>
-              <button type="button" class="secondary rounded-control" id="read-check-next">Next group</button>
+              <button type="button" class="secondary" id="read-check-select">Select arguments</button>
+              <button type="button" class="secondary" id="read-check-next">Next group</button>
             </div>
             <p>Require a complete check for every group. Compare the names, scopes and inputs. Stop at the first gap or change. Keep comparison values private. Review each actual read separately.</p>
           </details>
@@ -194,14 +201,14 @@
             <summary>Compare grouped reads</summary>
             <p>Compare small reads that share the same sources and can run in any order. A wave starts its requests together and waits for every reply. Each read still needs approval and a fresh access check.</p>
             <div class="read-controls wave-controls">
-              <label>Mixing apps<select class="rounded-control" id="read-group-cap"></select></label>
-              <label>Requests per wave<select class="rounded-control" id="read-wave-parallel">
+              <label>Mixing apps<select id="read-group-cap"></select></label>
+              <label>Requests per wave<select id="read-wave-parallel">
                 <option value="1">1 at a time</option>
                 <option value="2">Up to 2</option>
                 <option value="3">Up to 3</option>
               </select></label>
-              <label>Reads per wave<select class="rounded-control" id="read-wave-reads"></select></label>
-              <label id="read-group-picker">Plan<select class="rounded-control" id="read-group-plan"></select></label>
+              <label>Reads per wave<select id="read-wave-reads"></select></label>
+              <label id="read-group-picker">Plan<select id="read-group-plan"></select></label>
             </div>
             <p id="read-group-summary" role="status"></p>
             <div id="wave-comparison" hidden>
@@ -217,13 +224,13 @@
         </div>
         <p class="meta">Each caller has a separate list in this tab. A person’s role only filters these choices. Accounts checks the actual role. Only declared reads without a spending scope, secret or credential are eligible. Treat the names as internal information.</p>
       </details>
-      <details id="receipt-check" class="sheet rounded-surface receipt-panel">
+      <details id="receipt-check" class="sheet receipt-panel">
         <summary>Verify a saved receipt</summary>
         <p>Choose a private receipt from Accounts. For a combined agent rule include its workspace receipt as well. Copy each matching fingerprint separately from <strong>Audit log · MCP settings</strong>. A fixed key has just one revision.</p>
         <div class="pair">
           <div>
-            <label><span id="check-file-label">Saved receipt</span><input id="saved-receipt" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
-            <label>Check against<select id="check-kind" class="rounded-control" autocomplete="off">
+            <label><span id="check-file-label">Saved receipt</span><input id="saved-receipt" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Check against<select id="check-kind" autocomplete="off">
               <option value="audit">Audit fingerprint only</option>
               <option value="key">Fingerprint and exact fixed reads</option>
               <option value="once-key">Fixed reads · one ticket per tool</option>
@@ -237,11 +244,11 @@
             </select></label>
           </div>
           <div>
-            <label><span id="check-digest-label">Audit fingerprint</span><textarea id="saved-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
-            <label id="check-grants-field" hidden>Expected lifetime read grants<input id="check-grants" class="rounded-control" maxlength="5" placeholder="1 to 10000 or none" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+            <label><span id="check-digest-label">Audit fingerprint</span><textarea id="saved-digest" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label id="check-grants-field" hidden>Expected lifetime read grants<input id="check-grants" maxlength="5" placeholder="1 to 10000 or none" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
           </div>
         </div>
-        <label id="check-local-field" hidden>Expected rule on this agent<select id="check-local" class="rounded-control" autocomplete="off">
+        <label id="check-local-field" hidden>Expected rule on this agent<select id="check-local" autocomplete="off">
           <option value="">Check the list only</option>
           <option value="inherit">Follow workspace</option>
           <option value="selected">Selected reads</option>
@@ -251,8 +258,8 @@
         <div id="check-pair-fields" hidden>
           <div class="pair">
             <div>
-              <label>Workspace receipt<input id="check-workspace" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
-              <label>Expected combined rule<select id="check-rule" class="rounded-control" autocomplete="off">
+              <label>Workspace receipt<input id="check-workspace" type="file" accept=".json,application/json" autocomplete="off"></label>
+              <label>Expected combined rule<select id="check-rule" autocomplete="off">
                 <option value="">Choose a rule</option>
                 <option value="general">General agent access</option>
                 <option value="selected">Selected reads</option>
@@ -261,40 +268,40 @@
                 <option value="off">Block agents</option>
               </select></label>
             </div>
-            <label>Workspace audit fingerprint<textarea id="check-workspace-digest" class="rounded-control" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label>Workspace audit fingerprint<textarea id="check-workspace-digest" rows="2" maxlength="80" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           </div>
         </div>
         <div id="check-list-field" hidden>
-          <label><span id="check-list-label">Original read list</span><textarea id="check-read-list" class="rounded-control" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+          <label><span id="check-list-label">Original read list</span><textarea id="check-read-list" rows="4" maxlength="24576" placeholder="admetos.read-list/v1 …" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           <p id="check-list-help" class="meta"></p>
         </div>
         <div id="check-inputs-field" hidden>
-          <label><span id="check-inputs-label">Original arguments, if restricted</span><textarea id="check-inputs" class="rounded-control" rows="3" maxlength="8192" placeholder='{"drive_list_files":{"space":"workspace"}}' autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
+          <label><span id="check-inputs-label">Original arguments, if restricted</span><textarea id="check-inputs" rows="3" maxlength="8192" placeholder='{"drive_list_files":{"space":"workspace"}}' autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></textarea></label>
           <p class="meta">Paste the JSON you kept privately. Leave this blank when the host chooses arguments. Never enter a key or secret.</p>
         </div>
         <div class="actions">
-          <button type="button" id="check-saved" class="secondary rounded-control" disabled>Verify receipt</button>
+          <button type="button" id="check-saved" class="secondary" disabled>Verify receipt</button>
           <button type="button" id="clear-saved" class="plain-button">Clear receipt</button>
         </div>
         <p id="check-saved-status" role="status"></p>
         <div id="check-saved-details" hidden></div>
         <p class="meta">This checks a saved rule on your device. Confirm the workspace, connection and current access in Accounts. Closing this section clears the inputs.</p>
       </details>
-      <details id="receipts" class="sheet rounded-surface receipt-panel">
+      <details id="receipts" class="sheet receipt-panel">
         <summary>Compare two saved revisions</summary>
         <p>Use two private receipt files for the same setting. For each revision, copy the fingerprint separately from <strong>Audit log · MCP settings</strong> in Accounts. Ask a workspace admin for help if needed.</p>
         <div class="pair">
           <div>
-            <label>Earlier receipt<input id="receipt-before" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
-            <label>Earlier audit fingerprint<textarea id="digest-before" class="rounded-control" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label>Earlier receipt<input id="receipt-before" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Earlier audit fingerprint<textarea id="digest-before" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           </div>
           <div>
-            <label>Later receipt<input id="receipt-after" class="rounded-control" type="file" accept=".json,application/json" autocomplete="off"></label>
-            <label>Later audit fingerprint<textarea id="digest-after" class="rounded-control" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+            <label>Later receipt<input id="receipt-after" type="file" accept=".json,application/json" autocomplete="off"></label>
+            <label>Later audit fingerprint<textarea id="digest-after" rows="2" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
           </div>
         </div>
         <div class="actions">
-          <button type="button" id="compare-files" class="secondary rounded-control" disabled>Verify and compare</button>
+          <button type="button" id="compare-files" class="secondary" disabled>Verify and compare</button>
           <button type="button" id="clear-files" class="plain-button">Clear files</button>
         </div>
         <p id="comparison-status" role="status"></p>
@@ -302,52 +309,51 @@
         <p class="meta">These files stay on your device. Closing this section clears both selections. The result covers the saved limits on all pages. Other grants, time limits and app checks determine live access.</p>
       </details>
       <div class="filters">
-        <label>Find a tool or scope<input class="rounded-control" id="term" type="search" placeholder="drive:read" autocomplete="off"></label>
-        <label>Application<select class="rounded-control" id="app"><option value="">All apps</option></select></label>
-        <label>Effect<select class="rounded-control" id="effect"><option value="">All effects</option></select></label>
-        <label>Principal<select class="rounded-control" id="actor"><option value="">Everyone</option><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
+        <label>Find a tool or scope<input id="term" type="search" placeholder="drive:read" autocomplete="off"></label>
+        <label>Application<select id="app"><option value="">All apps</option></select></label>
+        <label>Effect<select id="effect"><option value="">All effects</option></select></label>
+        <label>Principal<select id="actor"><option value="">Everyone</option><option value="member">Member</option><option value="admin">Admin</option><option value="owner">Owner</option><option value="agent">Agent</option></select></label>
       </div>
       <div class="result-bar"><p role="status" id="matches"></p><button class="plain-button" id="clear" type="button">Clear filters</button></div>
-      <div class="list rounded-surface" id="inventory"></div>
+      <div class="list" id="inventory"></div>
     </section>
-    <!-- Screen: Product owners set minimum scopes and principals for one tool at a time. -->
     <section id="onboard" hidden>
       <h1 tabindex="-1">Review an application</h1>
       <p class="lead">Decide who can use each tool and which scopes it needs. These files stay on your device. A review grants no access.</p>
       <input id="review-file" type="file" accept=".json,application/json" hidden aria-label="Local review file">
       <p id="review-message" role="status" tabindex="-1"></p>
       <div id="workbench">
-        <div id="review-start" class="sheet rounded-surface">
+        <div id="review-start" class="sheet">
           <h2>Start or resume a worksheet</h2>
           <p>Open your product’s original Admetos manifest or a saved worksheet. Use a local UTF-8 JSON file up to 4 MiB. Keep credentials out of these files.</p>
           <div class="actions">
-            <button class="primary rounded-control" id="open-plan" type="button">Open JSON file</button>
-            <button class="secondary rounded-control" id="review-demo" type="button">Try an example</button>
+            <button class="primary" id="open-plan" type="button">Open JSON file</button>
+            <button class="secondary" id="review-demo" type="button">Try an example</button>
           </div>
         </div>
-        <details id="source-comparison" class="sheet rounded-surface receipt-panel">
+        <details id="source-comparison" class="sheet receipt-panel">
           <summary>Compare two product manifests</summary>
           <p>Choose two revisions of the same application. For each one, paste the <strong>source</strong> digest from its independently reviewed worksheet. Use local JSON files up to 4 MiB each.</p>
           <div id="source-fields" class="pair">
             <div>
-              <label>Earlier manifest<input type="file" class="rounded-control" id="earlier-manifest" accept=".json,application/json" autocomplete="off"></label>
-              <label>Earlier source digest<textarea rows="2" id="earlier-pin" class="rounded-control" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+              <label>Earlier manifest<input type="file" id="earlier-manifest" accept=".json,application/json" autocomplete="off"></label>
+              <label>Earlier source digest<textarea rows="2" id="earlier-pin" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
             </div>
             <div>
-              <label>Later manifest<input type="file" class="rounded-control" id="later-manifest" accept=".json,application/json" autocomplete="off"></label>
-              <label>Later source digest<textarea rows="2" id="later-pin" class="rounded-control" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
+              <label>Later manifest<input type="file" id="later-manifest" accept=".json,application/json" autocomplete="off"></label>
+              <label>Later source digest<textarea rows="2" id="later-pin" placeholder="sha256:…" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></label>
             </div>
           </div>
           <div class="actions">
-            <button type="button" id="source-run" class="secondary rounded-control">Compare manifests</button>
+            <button type="button" id="source-run" class="secondary">Compare manifests</button>
             <button type="button" id="source-clear" class="plain-button">Clear files</button>
           </div>
           <p id="source-status" tabindex="-1" role="status"></p>
           <div id="source-report" hidden>
-            <div id="source-counts" class="rounded-control"></div>
+            <div id="source-counts"></div>
             <dl id="source-summary"></dl>
             <div id="source-tools" hidden>
-              <label>Find a change by tool, effect or field<input type="search" id="source-filter" class="rounded-control" autocomplete="off" spellcheck="false"></label>
+              <label>Find a change by tool, effect or field<input type="search" id="source-filter" autocomplete="off" spellcheck="false"></label>
               <div class="result-bar">
                 <p class="meta" role="status" id="source-page"></p>
                 <button type="button" id="source-back" class="plain-button">Previous</button>
@@ -357,8 +363,8 @@
             </div>
             <p>Save the report privately. Check the actual build and listing separately. Starting a fresh worksheet opens the later manifest and copies no prior answers.</p>
             <div class="actions">
-              <button type="button" id="source-save" class="secondary rounded-control">Save private report</button>
-              <button type="button" id="source-start" class="primary rounded-control">Start fresh worksheet</button>
+              <button type="button" id="source-save" class="secondary">Save private report</button>
+              <button type="button" id="source-start" class="primary">Start fresh worksheet</button>
             </div>
           </div>
         </details>
@@ -366,7 +372,7 @@
           <div class="app-row">
             <div><h2 id="review-title"></h2><p class="meta" id="review-progress" role="status"></p></div>
             <div class="actions">
-              <button type="button" id="review-download" class="secondary rounded-control">Save worksheet</button>
+              <button type="button" id="review-download" class="secondary">Save worksheet</button>
               <button type="button" id="review-close" class="plain-button">Close</button>
             </div>
           </div>
@@ -382,13 +388,13 @@
             </dl>
           </details>
           <div class="review-split">
-            <div class="sheet rounded-surface" id="tool-picker">
-              <label>Find a tool<input class="rounded-control" id="review-filter" type="search" placeholder="Name or effect" autocomplete="off" spellcheck="false"></label>
+            <div class="sheet" id="tool-picker">
+              <label>Find a tool<input id="review-filter" type="search" placeholder="Name or effect" autocomplete="off" spellcheck="false"></label>
               <label class="pending-only"><input type="checkbox" id="review-pending"> Show unanswered only</label>
               <p id="review-count" class="meta" role="status"></p>
               <div id="review-index" role="group" aria-label="Matching tools"></div>
             </div>
-            <div class="sheet rounded-surface" id="tool-review">
+            <div class="sheet" id="tool-review">
               <p id="review-empty" hidden>No matches. Try a shorter name or include answered tools.</p>
               <div id="review-editor">
                 <h2 tabindex="-1" id="review-name"></h2>
@@ -408,17 +414,17 @@
                 <div id="review-controls">
                   <p id="review-advice" class="meta" role="status"></p>
                   <div class="actions">
-                    <button type="button" class="primary rounded-control" id="review-apply">Record and continue</button>
+                    <button type="button" class="primary" id="review-apply">Record and continue</button>
                     <button type="button" class="plain-button" id="review-undo">Clear answer</button>
                   </div>
                 </div>
               </div>
             </div>
           </div>
-          <div class="sheet rounded-surface" id="review-finish">
+          <div class="sheet" id="review-finish">
             <h2>Check the product listing</h2>
             <p id="review-next"></p>
-            <button type="button" class="secondary rounded-control" id="review-validate">Open combined listing</button>
+            <button type="button" class="secondary" id="review-validate">Open combined listing</button>
             <details id="review-pilot" hidden>
               <summary>Check a read-only pilot</summary>
               <p>For a first release, choose a smaller set of reviewed reads. Supply a separate listing with exactly those tools. The worksheet stays intact.</p>
@@ -426,7 +432,7 @@
                 <legend>Include in this pilot</legend>
                 <div id="pilot-options"></div>
                 <label>Read ticket requirement
-                  <select class="rounded-control" id="pilot-ticket" autocomplete="off" aria-describedby="pilot-ticket-help">
+                  <select id="pilot-ticket" autocomplete="off" aria-describedby="pilot-ticket-help">
                     <option value="fixed-single-use">Single use + exact arguments</option>
                     <option value="single-use">Single use</option>
                     <option value="none">No extra requirement</option>
@@ -435,15 +441,15 @@
                 <p id="pilot-ticket-help" class="meta"></p>
               </fieldset>
               <p id="pilot-count" role="status" class="meta"></p>
-              <button type="button" id="pilot-check" class="secondary rounded-control">Open pilot listing</button>
+              <button type="button" id="pilot-check" class="secondary">Open pilot listing</button>
             </details>
             <p id="review-result" tabindex="-1" role="status"></p>
             <ul id="review-errors" hidden></ul>
             <div id="review-exports" hidden>
               <p>Keep the candidate private. It retains the original app configuration. Test runtime permissions and request separate registration and approval before release.</p>
               <div class="actions">
-                <button type="button" class="primary rounded-control" id="review-candidate">Save candidate</button>
-                <button type="button" class="secondary rounded-control" id="review-report">Save report</button>
+                <button type="button" class="primary" id="review-candidate">Save candidate</button>
+                <button type="button" class="secondary" id="review-report">Save report</button>
               </div>
               <details id="review-guide" hidden>
                 <summary>Prepare a product skill</summary>
@@ -451,7 +457,7 @@
                 <div id="guide-controls">
                   <p>Start with a workflow you wrote for <code id="guide-name"></code>. This page adds the release reference using only the tools in this candidate. Keep credentials, private records and provider instructions out.</p>
                   <div class="actions">
-                    <button id="guide-open" type="button" class="secondary rounded-control">Open workflow</button>
+                    <button id="guide-open" type="button" class="secondary">Open workflow</button>
                     <button id="guide-template" type="button" class="plain-button">Save blank template</button>
                     <button id="guide-sample" type="button" class="plain-button" hidden>Try example workflow</button>
                   </div>
@@ -468,18 +474,18 @@
                       <pre id="guide-body" tabindex="0" aria-label="Skill file as plain text"></pre>
                     </details>
                     <div class="actions">
-                      <button type="button" class="secondary rounded-control" id="guide-save">Save SKILL.md</button>
-                      <button type="button" class="secondary rounded-control" id="guide-record">Save guide record</button>
+                      <button type="button" class="secondary" id="guide-save">Save SKILL.md</button>
+                      <button type="button" class="secondary" id="guide-record">Save guide record</button>
                     </div>
                     <p class="meta">These downloads do not change installed plugins or permissions. Release approval is a separate step.</p>
                     <details id="guide-compare">
                       <summary>Verify an existing copy</summary>
                       <p id="guide-check-help">Use a review ID from an independent release record. Then open the SKILL.md file you received to compare its exact bytes.</p>
                       <label>Expected review ID
-                        <input type="text" id="guide-expected" class="rounded-control" placeholder="sha256:…" aria-describedby="guide-check-help" spellcheck="false" autocapitalize="off" autocomplete="off">
+                        <input type="text" id="guide-expected" placeholder="sha256:…" aria-describedby="guide-check-help" spellcheck="false" autocapitalize="off" autocomplete="off">
                       </label>
                       <input id="guide-file" type="file" accept=".md,text/markdown" hidden aria-label="Candidate skill file">
-                      <button type="button" class="secondary rounded-control" id="guide-check" disabled>Check SKILL.md</button>
+                      <button type="button" class="secondary" id="guide-check" disabled>Check SKILL.md</button>
                       <p id="guide-verified" role="status" tabindex="-1"></p>
                     </details>
                   </div>
@@ -498,31 +504,29 @@
         </div>
       </div>
     </section>
-    <!-- Screen: A reviewer asks why a choice was made. Primary: find a decision. Behind a disclosure: consequences. -->
     <section id="decisions" hidden>
-      <h1 tabindex="-1">Engineering decisions</h1>
+      <h1 tabindex="-1">Decision map</h1>
       <p class="lead">Search the design history by topic or decision number. Later decisions can revise earlier choices.</p>
       <div class="filters decision">
-        <label>Find a decision<input class="rounded-control" type="search" id="query" placeholder="Approval or D21" autocomplete="off"></label>
-        <label>Area<select class="rounded-control" id="area"><option value="">All areas</option></select></label>
+        <label>Find a decision<input type="search" id="query" placeholder="Approval or D21" autocomplete="off"></label>
+        <label>Area<select id="area"><option value="">All areas</option></select></label>
       </div>
       <div class="result-bar"><p role="status" id="records"></p><button class="plain-button" type="button" id="clear-decisions">Clear filters</button></div>
       <div class="decision-pages" id="decision-pages" role="group" aria-label="Decision pages" hidden>
         <button type="button" class="plain-button" id="decision-prev" aria-controls="choices">Previous</button>
-        <select class="rounded-control" id="decision-page" aria-controls="choices" aria-label="Decision page"></select>
+        <select id="decision-page" aria-controls="choices" aria-label="Decision page"></select>
         <button type="button" class="plain-button" id="decision-next" aria-controls="choices">Next</button>
       </div>
-      <div class="list rounded-surface" id="choices"></div>
+      <div class="list" id="choices"></div>
       <div class="decision-foot" id="decision-foot" hidden>
         <button class="plain-button" type="button" id="decision-filter">Back to filters</button>
         <button class="plain-button" type="button" id="decision-more" aria-controls="choices">Next page</button>
       </div>
     </section>
-    <!-- Screen: A release engineer asks what still needs verification. Primary: review rollout gates. Behind a disclosure: measurements and notices. -->
     <section id="rollout" hidden>
       <h1 tabindex="-1">Release checks</h1>
       <p class="lead">Use the runbook in platform/docs/runbooks/mcp.md for live acceptance. These checkboxes reset when you reload the file.</p>
-      <div class="sheet rounded-surface">
+      <div class="sheet">
         <h2 role="status" id="progress">Operator checklist</h2>
         <div id="checks"></div>
       </div>
@@ -534,7 +538,7 @@
           <input id="health-input" type="file" accept=".ndjson,.jsonl,application/x-ndjson" hidden aria-label="Local gateway records">
           <input id="health-budget" type="file" accept=".json,application/json" hidden aria-label="Local release targets">
           <div class="actions">
-            <button type="button" id="health-open" class="secondary rounded-control">Open gateway log</button>
+            <button type="button" id="health-open" class="secondary">Open gateway log</button>
             <button type="button" id="health-plan" class="plain-button">Plan a sample</button>
             <button type="button" id="health-clear" class="plain-button" hidden>Clear report</button>
           </div>
@@ -545,11 +549,11 @@
             <p class="meta" id="health-model"></p>
             <p class="meta">Compare the fingerprint with the approved file before testing.</p>
             <p class="meta"><code id="health-id"></code></p>
-            <button type="button" class="secondary rounded-control" id="health-export">Save sample plan</button>
+            <button type="button" class="secondary" id="health-export">Save sample plan</button>
           </div>
           <p id="health-status" role="status" class="meta"></p>
           <div id="health-result" hidden>
-            <label>Operation<select class="rounded-control" id="health-group"></select></label>
+            <label>Operation<select id="health-group"></select></label>
             <dl id="health-metrics"></dl>
             <div id="health-events" hidden>
               <h3>Events across all requests</h3>
@@ -557,7 +561,7 @@
             </div>
             <p class="meta">The gateway measures time until it returns a response. A tool error can occur within a successful HTTP request. A partial page omits at least one unavailable product.</p>
             <div class="actions">
-              <button type="button" class="secondary rounded-control" id="health-targets">Check targets</button>
+              <button type="button" class="secondary" id="health-targets">Check targets</button>
               <button type="button" class="plain-button" id="health-save">Save report</button>
             </div>
             <p id="health-outcome" role="status"></p>

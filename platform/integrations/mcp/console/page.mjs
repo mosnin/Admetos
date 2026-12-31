@@ -4,7 +4,6 @@ import { startReceiptReview } from "./receipts.mjs";
 import { startReadBuilder } from "./read-list.mjs";
 import { startHealth } from "./health.mjs";
 import { startReview } from "./review.mjs";
-import { startSquircles } from "../../../apps/web/src/lib/squircles.ts";
 import { products, target } from "../render.mjs";
 import { artifact, clients } from "./archive.mjs";
 
@@ -35,6 +34,10 @@ const options = (id, records) => {
 };
 byId("logo").src = "data:image/png;base64," + data.assets["./assets/icon.png"];
 const links = [...document.querySelectorAll("nav a")];
+document.querySelector(".orbit-skip").addEventListener("click", event => {
+  event.preventDefault();
+  byId("main").focus();
+});
 // Avoid building hidden result lists on every launch. Keep each
 // section's current filters and open rows when switching tabs.
 const initialLists = new Map();
@@ -60,7 +63,7 @@ const slug = byId("workspace");
 const button = byId("download");
 const guideInputs = products.map(id => {
   const tools = data.tools.filter(t => t.name.startsWith(id + "_"));
-  const label = element("label", "", "radio rounded-control");
+  const label = element("label", "", "radio");
   const input = element("input");
   input.type = "checkbox";
   input.value = id;
@@ -321,4 +324,3 @@ refresh();
 navigate(false);
 startReview({ byId, element, fill });
 startHealth({ byId, element, fill });
-startSquircles();

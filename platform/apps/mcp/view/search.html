@@ -8,110 +8,110 @@
 <title>Admetos directory</title>
 <style>
 :root {
-  color-scheme: light dark;
-  --ink:#19191f; --muted:#575760; --line:#e4e4e9; --paper:#fff; --well:#f5f5f7;
-  --accent:#4e2ad7; --warn:#824500; --bad:#b4192c;
-  font:14px/20px system-ui,-apple-system,sans-serif;
+  color-scheme:light dark;
+  --ink:#000;--secondary:#66666c;--page:#fff;--line:#e4e4e6;--edge:#c7c7ca;--soft:#f3f4f6;
+  --accent:#4f39f6;--success:#05724d;--warning:#914108;--danger:#bc2723;
+  font:420 14px/1.48 -apple-system,BlinkMacSystemFont,"SF Pro Text",Inter,system-ui,sans-serif;
+  letter-spacing:-.012em;-webkit-font-smoothing:antialiased;text-size-adjust:100%
 }
-:root[data-theme=light] { color-scheme:light }
-:root[data-theme=dark] { color-scheme:dark }
-@supports (color:light-dark(white,black)) {
+:root[data-theme=dark]{color-scheme:dark}
+:root[data-theme=light]{color-scheme:light}
+@supports (color:light-dark(white,black)){
   :root {
-    --ink:light-dark(#19191f,#f5f5f8); --muted:light-dark(#575760,#b7b7c3);
-    --line:light-dark(#e4e4e9,#3a3a43); --paper:light-dark(#fff,#19191f); --well:light-dark(#f5f5f7,#25252d);
-    --accent:light-dark(#4e2ad7,#bfaeff); --warn:light-dark(#824500,#ffc079); --bad:light-dark(#b4192c,#ffa6aa);
+    --ink:light-dark(#000,#fff);--secondary:light-dark(#65656b,#bdbdc5);--page:light-dark(#fff,#1c1c1e);
+    --line:light-dark(#e4e4e6,#ffffff26);--edge:light-dark(#c7c7ca,#ffffff47);--soft:light-dark(#f3f4f6,#ffffff14);
+    --accent:light-dark(#4f39f6,#acafff);--danger:light-dark(#bc2723,#ffaba5);
+    --warning:light-dark(#914108,#ffcc83);--success:light-dark(#05724d,#7ce2bf)
   }
 }
-* { box-sizing:border-box }
-[hidden] { display:none !important }
-body,p,h1,ul,dl,dd { margin:0 }
-body { color:var(--ink); background:var(--paper); overflow-wrap:anywhere }
-main { padding:16px; container-type:inline-size }
-header,.controls,summary { display:flex; align-items:center; gap:12px }
-header { justify-content:space-between; flex-wrap:wrap; gap:4px }
-h1 { font-size:16px; line-height:24px; font-weight:650; letter-spacing:-.02em }
-#count,footer,.meta,code,dt,.effect { font-size:12px; line-height:16px; color:var(--muted) }
-#count { font-variant-numeric:tabular-nums }
-.controls { gap:8px; margin:12px 0 }
-label { min-width:0; flex:1; position:relative }
-svg { width:16px; height:16px; stroke:currentColor; fill:none; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round }
-label svg { position:absolute; inset:10px auto auto 12px; color:var(--muted); pointer-events:none }
-input,select,button { font:inherit; font-size:13px; color:inherit; background:var(--paper); border-radius:8px;
-  height:36px; min-width:0; border:1px solid var(--line); padding:0 8px }
-input { width:100%; padding-left:36px }
-input::placeholder { color:var(--muted); opacity:1 }
-button,select,summary { cursor:pointer }
-button { color:var(--accent); border-color:transparent; font-weight:550 }
-:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
-button:hover,summary:hover { background:var(--well) }
-ul { padding:0; list-style:none; border-block:1px solid var(--line) }
-nav { display:flex; gap:4px; align-items:center; margin-top:8px }
-#range { color:var(--muted); font-size:12px; line-height:16px; margin-right:auto; font-variant-numeric:tabular-nums }
-nav button { border-color:var(--line); padding:0 12px }
-nav button:disabled { color:var(--muted); background:var(--well); cursor:default }
-@container (max-width:264px) {
-  nav { flex-wrap:wrap }
-  #range { flex-basis:100% }
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,p,ul,dd,dl{margin:0}
+body{background:transparent;color:var(--ink);overflow-wrap:anywhere}
+main{padding:clamp(12px,3vw,24px);border:1px solid var(--line);border-radius:22px;background:var(--page)}
+main,li,summary,div,label,select,input,strong{min-width:0}
+header,nav,.controls,.app,summary,.effect,#count{display:flex;align-items:center}
+header{gap:11px;flex-wrap:wrap;margin-bottom:17px}
+.brand{position:relative;border-radius:31%;width:30px;aspect-ratio:1;background:
+  radial-gradient(circle at 50% 56%,#79faff 5%,transparent 56%),
+  radial-gradient(ellipse at top right,#ffcedb 12%,transparent 60%),
+  linear-gradient(130deg,#7063ff,#7feeff 66%,#9458ff);box-shadow:inset 0 0 0 1px #0001}
+.brand::after,.brand::before{content:"";position:absolute;inset:15%;border-radius:50%;border:1.5px solid #fff}
+.brand::before{inset:15% 34%}
+h1{font-size:clamp(18px,3vw,22px);font-weight:590;line-height:1.15;letter-spacing:-.045em}
+#count{margin-left:auto;font-size:12px;color:var(--secondary);font-variant-numeric:tabular-nums}
+.controls,nav{gap:8px;flex-wrap:wrap}
+.controls{margin:0 0 14px}
+label{position:relative;flex:1 1 180px}
+label svg{position:absolute;width:16px;height:16px;top:13px;left:13px;fill:none;stroke:var(--secondary);stroke-width:1.6;pointer-events:none}
+input,select,button{font:inherit;color:var(--ink);background:var(--page);border:1px solid var(--edge);border-radius:14px;
+ padding:8px 13px;min-height:42px;max-width:100%}
+input{display:block;width:100%;padding-left:37px;border-color:transparent;background:var(--soft)}
+input::placeholder{color:var(--secondary)}
+select{max-width:100%;cursor:pointer}
+button{cursor:pointer;font-weight:540;border-radius:999px;padding-inline:17px}
+button:hover:not(:disabled),summary:hover{background:var(--soft)}
+button:disabled{opacity:.46;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+summary:focus-visible{outline-offset:-2px}
+#list{list-style:none;padding:0;border:1px solid var(--line);border-radius:17px;overflow:hidden}
+li+li:not([hidden]){border-top:1px solid var(--line)}
+li:not([hidden]):first-of-type, li:not([hidden]):nth-child(1 of :not([hidden])){border-top:none}
+.app,summary{padding:14px 16px;gap:12px}
+.app{justify-content:space-between;flex-wrap:wrap}
+summary{list-style:none;cursor:pointer}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";height:7px;width:7px;border:solid var(--secondary);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);flex:0 0 auto;margin:0 3px 3px}
+details[open] summary::after{transform:rotate(225deg);margin-block:4px 0}
+.name{flex:1 1 auto;display:grid;gap:3px}
+strong{font-size:14px;font-weight:555;line-height:1.38;letter-spacing:-.019em}
+code{color:var(--secondary);font:430 12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;user-select:all}
+.effect{font-size:12px;font-weight:535;line-height:1.36;color:var(--accent);border-radius:99px;padding:4px 9px;
+ background:var(--soft);background:color-mix(in srgb,currentColor 10%,transparent);flex:0 0 auto;max-width:38%;text-align:center}
+.effect[data-effect=read]{color:var(--success)}
+.effect[data-effect=destructive],.ticket.stopped{color:var(--danger)}
+.effect:is([data-effect=external],[data-effect=unknown]),.limits{color:var(--warning)}
+.limits{font-size:12px;font-weight:505}
+dl{padding:3px 16px 16px;display:grid;gap:10px;font-size:13px}
+dl>div{display:grid;gap:8px;grid-template-columns:minmax(84px,24%) minmax(0,1fr)}
+dt{color:var(--secondary)}
+dd{white-space:pre-wrap;unicode-bidi:plaintext}
+nav{margin-top:14px}
+nav button{min-height:35px;font-size:13px;padding:7px 13px}
+#range{color:var(--secondary);font-size:13px;font-variant-numeric:tabular-nums;margin-right:auto}
+p{border-radius:14px;background:var(--soft);padding:14px 16px;font-size:13px;color:var(--secondary)}
+#notice{margin-bottom:13px;color:var(--warning);background:color-mix(in srgb,currentColor 8%,transparent)}
+#notice.ticket{display:grid;gap:4px}
+#notice.ticket:not(.stopped){color:var(--success)}
+#notice.ticket.stopped{color:var(--danger)}
+#notice span{color:var(--ink)}
+footer{font-size:12px;color:var(--secondary);margin-top:13px;line-height:1.52}
+@media (max-width:540px){
+  .controls label{flex-basis:100%}
+  input,select{font-size:16px;min-height:44px}
+  select{flex-grow:1}
+  .app,summary{padding:13px;gap:8px}
+  dl{padding:4px 13px 14px}
+  #count{font-size:11px}
 }
-ul:focus-visible { outline-offset:-2px }
-li+li { border-top:1px solid var(--line) }
-summary,.app { padding:12px; min-width:0 }
-summary:focus-visible { outline-offset:-2px }
-summary { list-style:none }
-summary::-webkit-details-marker { display:none }
-summary::after { content:""; flex:none; width:6px; height:6px; margin:0 0 2px; transform:rotate(45deg);
-  border-inline-end:1.5px solid var(--muted); border-bottom:1.5px solid var(--muted) }
-details[open] summary::after { transform:rotate(225deg) }
-.name { flex:1; min-width:0; display:grid; gap:4px }
-.limits { color:var(--warn); font-size:12px; line-height:16px; font-weight:550 }
-strong { font-weight:590 }
-code { font-family:ui-monospace,monospace; user-select:all; unicode-bidi:isolate; direction:ltr }
-.effect { color:var(--warn); font-weight:550; flex:none }
-[data-effect=read] { color:var(--muted) }
-[data-effect=destructive] { color:var(--bad) }
-details[open] { background:var(--well) }
-dl { display:grid; gap:8px; font-size:13px; padding:0 12px 16px }
-dl div { display:grid; grid-template-columns:100px minmax(0,1fr); gap:8px }
-dt { padding-top:2px }
-dd { min-width:0; white-space:pre-line; unicode-bidi:plaintext }
-#message { padding:16px 0; color:var(--muted) }
-#notice { color:var(--warn); padding-bottom:12px; font-size:13px }
-#notice.ticket {
-  display:grid; gap:2px; margin-block:12px; padding:10px 12px; color:var(--muted);
-  background:var(--well); border-radius:8px; line-height:18px
+@media (max-width:379px){
+  header{gap:8px}
+  #count{flex-basis:100%;margin-left:38px}
+  .effect{justify-self:start;max-width:100%}
+  summary{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  summary::after{grid-row:1 / span 2;grid-column:2}
+  dl>div{display:block}
+  .controls select{width:100%}
 }
-.ticket strong { color:var(--ink) }
-.ticket.stopped strong { color:var(--warn) }
-footer { margin-top:12px; line-height:18px }
-#list.apps .app { display:flex; align-items:baseline; gap:12px; justify-content:space-between }
-#list.apps code { text-align:right }
-#list.apps strong { font-size:14px }
-@container (max-width:340px) {
-  .controls { flex-wrap:wrap }
-  label { flex-basis:100% }
-  select { flex:1 }
-  dl div { grid-template-columns:minmax(0,1fr); gap:4px }
-  summary { gap:8px }
-}
-@container (max-width:236px) {
-  summary { flex-wrap:wrap }
-  .name { flex-basis:100% }
-  .effect { margin-right:auto }
-  #list.apps .app { flex-wrap:wrap; gap:4px }
-}
-@media (pointer:coarse) {
-  input,select,button { height:44px; font-size:16px }
-  label svg { top:14px }
-}
-@media (forced-colors:active) {
-  summary::after { border-color:ButtonText }
-  input,select,button { border-color:ButtonText }
+@media (forced-colors:active){
+  .effect,summary::after{border-color:ButtonText}
+  input,select,button{border-color:ButtonText}
 }
 </style>
 </head>
 <body>
 <main>
-  <header><h1 id="heading">Admetos directory</h1><span id="count" role="status"></span></header>
+  <header><span class="brand" aria-hidden="true"></span><h1 id="heading">Admetos directory</h1><span id="count" role="status"></span></header>
   <div class="controls" id="controls" hidden>
     <label>
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5"/><path d="m10 10 4 4"/></svg>

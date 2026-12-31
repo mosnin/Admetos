@@ -96,8 +96,8 @@ async function licenses() {
     ["lie", await text(jszip.resolve("lie/license.md"))],
     ["setImmediate", await text(jszip.resolve("setimmediate/LICENSE.txt"))],
     ["readable-stream", await text(jszip.resolve("readable-stream/LICENSE"))],
-    ["Zod", await text(local("../../../node_modules/zod/LICENSE"))],
-    ["figma-squircle", await text(local("../../../apps/web/node_modules/figma-squircle/LICENSE"))],
+    ["Zod", await text(resolve(require.resolve("zod/package.json"), "../LICENSE"))],
+    ["Apollo Design · Orbit, adapted for Admetos", await text(local("../../../apps/web/src/apollo/LICENSE"))],
   ];
   return notices.map(([name, body]) => name + "\n" + body.trim()).join("\n\n");
 }
@@ -107,10 +107,11 @@ export async function consoleHtml(options = {}) {
     consoleData(options), licenses(), text(require.resolve("jszip/dist/jszip.min.js")),
     build({ entryPoints: [fileURLToPath(local("page.mjs"))], platform: "browser", format: "iife", target: "es2022",
       plugins: [pinsOnly], bundle: true, write: false, legalComments: "inline", minify: true, charset: "utf8" }),
-    text(local("../../../apps/web/src/styles/squircle.css")), text(local("page.css")), text(local("index.html")),
+    text(local("../../../apps/accounts/public/assets/apollo.css")), text(local("page.css")), text(local("index.html")),
   ]);
   const script = zip + "\n" + bundled.outputFiles[0].text;
-  const style = theme + "\n" + sheet;
+  // Offline means no font fetch, even from the directory beside this file.
+  const style = theme.replace(/@font-face\s*\{[^}]*\}/gu, "") + "\n" + sheet;
   const fields = JSON.stringify({ ...data, notices }).replaceAll("<", "\\u003c");
   if (/<\/script/i.test(script) || /<\/style/i.test(style)) throw Error("Unexpected closing tag");
   const policy = "default-src 'none'; connect-src 'none'; img-src data:; script-src " + hash(script) +

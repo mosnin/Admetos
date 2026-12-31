@@ -105,7 +105,7 @@ export function startReview({ byId, fill, element }) {
     fill("review-attach", work.verified ? "Load saved answers" : "Match source");
     fill("review-validate", work.demo ? "Check example listing" : "Open combined listing");
     buttons = work.plan.tools.map((t, i) => {
-      const b = element("button", "", "rounded-control");
+      const b = element("button", "", "tool-option");
       b.type = "button";
       b.append(element("code", t.tool), element("span", "", "small"));
       b.addEventListener("click", () => {
@@ -155,7 +155,7 @@ export function startReview({ byId, fill, element }) {
   pending.addEventListener("change", findTool);
 
   function option(value, label, note, checked, disabled) {
-    const row = element("label", "", "radio rounded-control");
+    const row = element("label", "", "radio");
     const input = element("input");
     input.type = "checkbox";
     input.value = value;
