@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import type { OfflineFiles, OfflineItem, OfflineState } from "../../lib/offline-files";
 import { Button, Modal } from "../../components/ui";
-import type { Draft } from "./draft";
+import type { Draft, OfflineEditing } from "./draft";
 import { format, extension, offlineDownloadOnly } from "./formats";
 
 const fields = () => import("./structured-editor");
@@ -93,11 +93,7 @@ export async function prepareOffline(manager: OfflineFiles, item: OfflineItem["i
   }
 }
 
-export type OfflineEditing = {
-  manager: OfflineFiles;
-  revision: number;
-  queue: (bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) => Promise<void>;
-};
+export type { OfflineEditing } from "./draft";
 type Props = {
   manager: OfflineFiles;
   state: OfflineState;

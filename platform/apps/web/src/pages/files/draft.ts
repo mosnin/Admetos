@@ -1,3 +1,4 @@
+import type { OfflineFiles } from "../../lib/offline-files";
 import type { DriveItem } from "../../client/types";
 export type EditMode = "text" | "code" | "markdown" | "table";
 export type Draft = {
@@ -22,3 +23,10 @@ export const defaults: Record<EditMode, [string, string, string]> = {
   table: ["Spreadsheet", "Untitled.csv", "text/csv"],
 };
 export const newDraft = (mode: EditMode): Draft => ({ mode, name: defaults[mode][1], text: "" });
+
+/** Narrow editor contract. The offline host owns permissions and queueing. */
+export type OfflineEditing = {
+  manager: OfflineFiles;
+  revision: number;
+  queue: (bytes: ArrayBuffer | Uint8Array<ArrayBuffer>) => Promise<void>;
+};

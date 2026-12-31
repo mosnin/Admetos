@@ -9,7 +9,7 @@ import { Button, Input, Modal } from "../../components/ui";
 import { linkPath } from "./attachments";
 import { SaveToFiles } from "./embedded";
 import { displayBytes, extension, limits, isValidName } from "./formats";
-import { DocumentView, loading } from "./preview";
+import { DocumentView, loading } from "./document-view";
 import { incrementalCost, dollars } from "./pricing";
 import { openProtected, LocalProblem, unsupported } from "./local-office";
 import "./protected.css";

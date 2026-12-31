@@ -3,7 +3,7 @@ import type { FilesBrowse, FilesFilters } from "@admetos/contracts";
 import type { Member } from "../../client/types";
 import { parseSearch, searchText } from "../../lib/files-search";
 import { now } from "../../lib/format";
-import type { View } from "./browser";
+import type { View } from "./browser/model";
 import type { DisplaySettings } from "./display";
 
 type Chips = { label: string; value: string; kind: string; author: string; product: string; days: string };

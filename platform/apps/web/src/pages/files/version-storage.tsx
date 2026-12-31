@@ -5,7 +5,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import "./restore-history.css";
 type Version = DriveFileDetail["versions"][number];
 

@@ -1,29 +1,33 @@
 import type { DropReplies, MoveReview } from "@admetos/contracts";
-import { personalAudience, workspaceAudience } from "../../lib/files-destination";
+import type { DriveItem, DriveCopyPlan, DrivePlace } from "../../client/types";
+import type { Commands } from "./actions/use-commands";
+import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { ClientError } from "../../client/port";
-import { audienceCount, Changes, NewFileAudience } from "./save-audience";
-import { allowed } from "./team-rights";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ClipboardItems } from "./tab-clipboard";
-import type { DriveItem, DrivePlace, DriveCopyPlan } from "../../client/types";
+import { audienceCount, NewFileAudience, Changes } from "./save-audience";
 import { Button, Modal } from "../../components/ui";
+import { SymbolIcon } from "./symbol";
+import type { Delivery, Role } from "./actions/requests";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
-import { failed } from "./actions";
-import type { Commands } from "./commands";
-import { SymbolIcon } from "./symbol";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
+import { allowed } from "./team-rights";
+import { failed } from "./actions/feedback";
+import { personalAudience, workspaceAudience } from "../../lib/files-destination";
 
-type Role = "viewer" | "commenter" | "editor";
-export type Delivery =
-  | { kind: "share"; items: DriveItem[]; member?: string; role?: Role }
-  | { kind: "copy" | "move" | "shortcut"; items: DriveItem[]; to: DrivePlace; name: string; source?: ClipboardItems };
+export type { Delivery } from "./actions/requests";
+
 type CopyReview = DropReplies["reviewDrop"];
+
 type Review = { item: DriveItem; reason?: string; note?: string; plan?: DriveCopyPlan; move?: MoveReview };
+
 type Outcome = { ok: boolean; text: string };
+
 const roles = { none: "No access", viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
+
 const score = { none: 0, viewer: 1, commenter: 2, editor: 3 };
+
 const verbs = { share: "Share", copy: "Copy", move: "Move", shortcut: "Add shortcuts" };
+
 export function canUseFileKeys(e: KeyboardEvent) {
   const target = e.target;
   return (
@@ -38,6 +42,7 @@ export function canUseFileKeys(e: KeyboardEvent) {
     !window.getSelection()?.toString()
   );
 }
+
 /** A second tab sees a count and action until paste rechecks every reference. */
 export function ClipboardBar({
   commands,
@@ -127,6 +132,7 @@ export function ClipboardBar({
     </div>
   );
 }
+
 export function ReviewDelivery({ request, commands }: { request: Delivery; commands: Commands }) {
   const client = useClient(),
     { viewer } = useShell();

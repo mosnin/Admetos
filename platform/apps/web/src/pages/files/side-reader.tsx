@@ -4,7 +4,7 @@ import { Button } from "../../components/ui";
 import { useReaderSource } from "./reader-source";
 import { linkPath } from "./attachments";
 import { displayBytes, format } from "./formats";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { ProtectedPreview } from "./delivery";
 import { SymbolIcon } from "./symbol";
 

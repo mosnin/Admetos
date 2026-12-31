@@ -5,9 +5,9 @@ import type { DriveItem } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
-import { useOrganizer } from "./organization";
-import type { Commands } from "./commands";
-import { failed } from "./actions";
+import { useOrganizer } from "./organizer";
+import type { Commands } from "./actions/use-commands";
+import { failed } from "./actions/feedback";
 import { fileIntent } from "./action-intent";
 import "./assist.css";
 

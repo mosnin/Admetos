@@ -3,7 +3,7 @@ import type { TrashProgress, TrashReview } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
-import type { Commands } from "./commands";
+import type { Commands } from "./actions/use-commands";
 import { displayBytes } from "./formats";
 
 const counted = (n: number, noun: string, plural = noun + "s") => n.toLocaleString() + " " + (n === 1 ? noun : plural);

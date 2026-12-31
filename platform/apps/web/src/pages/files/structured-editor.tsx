@@ -16,7 +16,7 @@ type Props = {
   resume: (draft: import("./draft").Draft) => void;
 } & (
   | { offline?: undefined; personal: boolean; review: Review; saved: (item: DriveItem) => void }
-  | { offline: import("./offline-edit").OfflineEditing; personal?: never; review?: never; saved?: never }
+  | { offline: import("./draft").OfflineEditing; personal?: never; review?: never; saved?: never }
 );
 
 function Control({ field, value, edit, disabled }: { field: PartField; value: string; edit: (s: string) => void; disabled: boolean }) {

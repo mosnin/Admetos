@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
 import { useResource } from "../../lib/data";
 import { SymbolIcon } from "./symbol";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 
 type Choice = { item: DriveItem; via: "Starred" | "Recent" | "Match" };
 export function Destinations({

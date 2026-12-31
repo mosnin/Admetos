@@ -5,7 +5,7 @@ import type { DriveItem } from "../../client/types";
 import { BrandLogo } from "../../components/brand-logo";
 import { Button } from "../../components/ui";
 import { useClient } from "../../lib/data";
-import { Tile } from "./browser";
+import { Tile } from "./browser/tile";
 import { displayBytes, format } from "./formats";
 import { Preview } from "./preview";
 import { FilesWindow } from "./window";

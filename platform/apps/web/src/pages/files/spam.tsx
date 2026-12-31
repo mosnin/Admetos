@@ -3,7 +3,7 @@ import type { InboxReplies } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import { formatGrantTime } from "./access-time";
 import "./spam.css";
 

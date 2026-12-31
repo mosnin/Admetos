@@ -4,7 +4,7 @@ import type { DriveItem } from "../../client/types";
 import { Button, Input, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { SymbolIcon } from "./symbol";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 
 type Change = { row: FileShortcut; change: "remove" | "rename" };
 

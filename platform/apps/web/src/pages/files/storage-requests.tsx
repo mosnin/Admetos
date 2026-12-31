@@ -4,7 +4,7 @@ import { Button, Input, Modal } from "../../components/ui";
 import type { DriveUsageView } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { useClient, useResource } from "../../lib/data";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { GiB, dollars, projectedMicros } from "./pricing";
 import { displayBytes } from "./formats";
 import "./storage-requests.css";

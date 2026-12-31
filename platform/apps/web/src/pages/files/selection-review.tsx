@@ -5,7 +5,7 @@ import type { DriveItem } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { displayBytes, format } from "./formats";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 import { collectSelection, countOf, materializeLimit, readSelection, runSelection, selectionError, type LongAction } from "./selection";
 import "./selection.css";

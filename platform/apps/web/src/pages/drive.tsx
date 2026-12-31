@@ -1,111 +1,71 @@
 // Files lives in the signed-in Admetos shell. "drive" remains the established
 // service, manifest, scope and URN namespace for existing apps and links.
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
-import { positionQuery, sourceKeys } from "./files/citation";
-import { RecognitionSettings } from "./files/inspection";
-import type { DriveAt } from "../client/port";
-import type { DriveItem, DriveSpaceChoice } from "../client/types";
-import { PageHead, type MenuItem } from "../components/data";
-import { Button, Modal } from "../components/ui";
-import {LinkedItems,LinkRecord} from "./files/linked";
-import { ResourceScope, useResource } from "../lib/data";
+
+import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { useShell } from "../shell";
-import { ActivitySheet, driveKey, focusRow, EndEditLinksSheet, mayAllowEditLinks, ShareSheet, spaceFrom } from "./files/actions";
-import { Options, type View } from "./files/browser";
+import { useSearchParams, useLocation, useNavigate } from "react-router";
+import { useFilesTab, ClosedWorkspace, WorkspaceMismatch } from "./files/workspaces";
+import { PageHead, type MenuItem } from "../components/data";
+import { ResourceScope, useResource } from "../lib/data";
+import { PreviewSession } from "./files/guide";
+import { mayAllowEditLinks, ShareSheet, EndEditLinksSheet } from "./files/actions/share-sheet";
+import { useFilePicker, ConnectedApps } from "./files/picker";
+import { useCommands } from "./files/actions/use-commands";
+import { useOrganization, Organizer } from "./files/organizer";
+import { listingAt } from "./files/browser/route";
+import { useUploads } from "../components/file-transfers";
+import { useIntake } from "./files/intake";
+import { useDisplay } from "./files/display";
+import type { DriveItem, DriveSpaceChoice } from "../client/types";
+import type { Draft } from "./files/draft";
+import { useDrafts } from "./files/working-drafts";
+import { driveKey } from "./files/actions/locations";
+import { focusRow } from "./files/actions/naming";
+import type { Destination } from "./files/browser/model";
+import { sourceKeys, positionQuery } from "./files/citation";
+import { OfflineHost, OfflineBanner } from "./files/offline";
+import { SymbolIcon } from "./files/symbol";
+import { Options } from "./files/browser/filters";
+import { Navigation, NavigationToggle } from "./files/navigation";
 import { FileSearch } from "./files/search-box";
 import { QueryChips } from "./files/find";
-import { useDisplay } from "./files/display";
-import { useCommands, CommandDialogs } from "./files/commands";
-import type { Draft } from "./files/draft";
-import { Directory } from "./files/directory";
-import { ConnectedApps, useFilePicker } from "./files/picker";
-import {DataRules} from "./files/delivery";
-import {OfferHandoff,ExitBoard} from "./files/handoff";
-import {SecurityReview} from "./files/security";
 import { Inbox, SharingPolicy } from "./files/inbox";
-import { Navigation, NavigationToggle } from "./files/navigation";
-import { Organizer, useOrganization, OrganizationDialogs } from "./files/organization";
-import { Inspector } from "./files/inspector";
-import { ClosedWorkspace, WorkspaceMismatch, useFilesTab } from "./files/workspaces";
-import { SymbolIcon } from "./files/symbol";
-import { useIntake } from "./files/intake";
-import { useDrafts } from "./files/working-drafts";
 import { LabelChecks } from "./files/label-checks";
-import { useUploads } from "../components/file-transfers";
+import { Directory } from "./files/directory";
+import { Inspector } from "./files/inspector";
+import { RecognitionSettings } from "./files/inspection";
+import { DataRules } from "./files/delivery";
+import { OfferHandoff, ExitBoard } from "./files/handoff";
+import { SecurityReview } from "./files/security";
+import { OrganizationDialogs } from "./files/organization";
+import { CommandDialogs } from "./files/commands";
 import { Viewer } from "./files/viewer";
+import { Modal, Button } from "../components/ui";
+import { LinkedItems, LinkRecord } from "./files/linked";
+import { ActivitySheet } from "./files/actions/history";
+
 import "./files/files.css";
 import "./files/workspace.css";
 
-export {
-  activityLine,
-  activityParts,
-  driveKey,
-  fileSubject,
-  finishEdit,
-  freshFolderName,
-  matchPeople,
-  mayAllowEditLinks,
-  moveFrom,
-  recentFirst,
-  shareLabel,
-  spaceFrom,
-  spaceOptions,
-  validName,
-  withRecent,
-} from "./files/actions";
+export type { Destination } from "./files/browser/model";
+export { listingAt } from "./files/browser/route";
+export { activityLine, activityParts } from "./files/actions/history";
+export { driveKey, moveFrom, recentFirst, spaceFrom, spaceOptions, withRecent } from "./files/actions/locations";
+export { fileSubject } from "./files/actions/thread";
+export { finishEdit, freshFolderName, validName } from "./files/actions/naming";
+export { matchPeople, shareLabel } from "./files/actions/people";
+export { mayAllowEditLinks } from "./files/actions/share-sheet";
 
-import { OfflineHost, OfflineBanner } from "./files/offline";
-import { PreviewSession } from "./files/guide";
 const StructuredEditor=lazy(()=>import("./files/structured-editor"));
+
 const MarkupEditor=lazy(()=>import("./files/pdf-editor"));
+
 const Editor = lazy(() => import("./files/editor").then((m) => ({ default: m.Editor })));
-const tabs = [
-  ["home", "My files"],
-  ["recent", "Recent"],
-  ["starred", "Starred"],
-  ["shared", "Shared with me"],
-  ["apps", "Apps"],
-  ["trash", "Trash"],
-] as const;
+
 const reserved = ["scenario", "pick", "request", "origin", "app", "workspace", "rules", "multiple", "suggest","handoff"];
-export interface Destination {
-  inbox?: boolean;
-  overview?: boolean;
-  collection?: string;
-  view?: View;
-  folder?: string;
-  space?: DriveSpaceChoice;
-  appTrash?: boolean;
-  searchFolder?: boolean;
-}
-export function listingAt(params: URLSearchParams, personal: boolean): { at: DriveAt; view: View; space: DriveSpaceChoice } {
-  const raw = params.get("view");
-  const space = spaceFrom(params.get("space"), personal);
-  const query = params.get("q")?.trim().slice(0, 200);
-  const folder = params.get("folder") || undefined;
-  const view = query
-    ? "search"
-    : raw === "collection"
-      ? "collection"
-      : raw === "storage"
-        ? raw
-        : (tabs.find(([key]) => key === raw)?.[0] ?? "home");
-  const own = space === "workspace" ? {} : { space };
-  const at: DriveAt =
-    view === "trash"
-      ? params.get("space") === "apps"
-        ? { trash: true, view: "apps" }
-        : { trash: true, ...own }
-      : view === "home"
-        ? folder
-          ? { folder }
-          : own
-        : { view, ...(view === "collection" ? { collection: params.get("collection") ?? "" } : {}), ...(query ? { query } : {}) };
-  return { view, at, space };
-}
 
 const TeamMove = lazy(() => import("./files/team-move"));
+
 const ProductRequest = lazy(() => import("./files/products"));
 
 export function DrivePage() {

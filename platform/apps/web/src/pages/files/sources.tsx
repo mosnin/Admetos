@@ -1,24 +1,28 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CompareSources } from "./compare-sources";
-import { CompareVisit } from "./compare-visit";
-import { useNavigate } from "react-router";
 import type { FilesReplies, CitedFile } from "@admetos/contracts";
-import { Button, Input, Modal } from "../../components/ui";
-import { useClient } from "../../lib/data";
-import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { useShell } from "../../shell";
-import { locationLabel as position } from "./citation";
+import { useClient } from "../../lib/data";
+import { useState, useRef, useCallback, useEffect } from "react";
+import { citationRefs, excerptNote, citation } from "./excerpts";
+import { ClientError } from "../../client/port";
+import { Button, Modal, Input } from "../../components/ui";
 import { displayBytes } from "./formats";
-import { linkPath } from "./attachments";
-import { ChooseFromFiles, SaveToFiles } from "./embedded";
-import { citation, citationRefs, excerptNote } from "./excerpts";
 import { SymbolIcon } from "./symbol";
+import { SaveToFiles, ChooseFromFiles } from "./embedded";
+import { CompareSources } from "./compare-sources";
+import { locationLabel as position } from "./citation";
+import type { InquiryInput } from "./actions/requests";
+import { useNavigate } from "react-router";
+import { linkPath } from "./attachments";
+import { CompareVisit } from "./compare-visit";
+
 import "./sources.css";
 
+export type { InquiryInput } from "./actions/requests";
+
 type Answer = FilesReplies["evidence"] & { changed?: true };
+
 type Request = { topic?: string; items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem; objects?: true };
-export type InquiryInput = { topic?: string; items: DriveItem[]; question?: string; highlights?: boolean; group?: boolean };
 
 function useIdentity() {
   const { viewer } = useShell();
@@ -28,6 +32,7 @@ function useIdentity() {
     actor: [viewer?.person.id, viewer?.workspace.id].join("/"),
   };
 }
+
 function useEvidence() {
   const client = useClient(),
     { actor, person, workspace } = useIdentity();
@@ -202,11 +207,13 @@ function ReadAloud({ answer }: { answer: Answer }) {
     </Button>
   ) : null;
 }
+
 function coverage(source: CitedFile) {
   const a = source.coverage;
   if (!a) return "";
   return " · " + displayBytes(a.read) + " read" + (a.total > a.read ? " · " + displayBytes(a.total - a.read) + " remaining" : "");
 }
+
 function Evidence({
   answer,
   highlights,
@@ -415,7 +422,9 @@ type Handoff = {
   highlights: boolean;
   expiry: number;
 };
+
 let handoff: Handoff | undefined;
+
 export function AskFiles() {
   const { actor } = useIdentity();
   const [initial, set] = useState<InquiryInput>();
@@ -866,6 +875,7 @@ export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; qu
 }
 
 type Changes = FilesReplies["catchUp"];
+
 export function CatchUp({ tick }: { tick: number }) {
   const [page, set] = useState<Changes>(),
     [busy, wait] = useState(false),

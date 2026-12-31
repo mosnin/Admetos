@@ -3,7 +3,7 @@ import type { Who } from "../../client/collab";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
-import { mayAllowEditLinks, ShareSheet } from "./actions";
+import { mayAllowEditLinks, ShareSheet } from "./actions/share-sheet";
 import { ChooseFromFiles, FileCard } from "./embedded";
 import type { Attachment, FileLink } from "./attachments";
 import { commentLimit, DiscussionError, inspectComment, linkedBody, type CommentCheck } from "./comment-links";

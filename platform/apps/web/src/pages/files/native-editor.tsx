@@ -15,7 +15,7 @@ import { useWorkingDraft, DraftStatus } from "./working-drafts";
 
 export type EditorProps = {
   draft: Draft;
-  offline?: import("./offline-edit").OfflineEditing;
+  offline?: import("./draft").OfflineEditing;
   target: UploadTarget;
   review?: Review | undefined;
   onClose: () => void;
@@ -54,7 +54,7 @@ function OfflineFrame({
   renderFile,
   children,
 }: Props & {
-  offline: import("./offline-edit").OfflineEditing;
+  offline: import("./draft").OfflineEditing;
 }) {
   const [busy, hold] = useState(false);
   const [confirm, ask] = useState(false);

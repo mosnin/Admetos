@@ -7,7 +7,7 @@ import { stamp } from "../../lib/format";
 import { ClientError } from "../../client/port";
 import type { DriveFileDetail } from "../../client/types";
 import type { FileSuggestion } from "@admetos/contracts";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import {
   compare,
   compareLimit,

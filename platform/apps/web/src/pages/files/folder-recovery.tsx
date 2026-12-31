@@ -11,7 +11,7 @@ import { estimate } from "./intake-plan";
 import { incrementalCost, dollars } from "./pricing";
 import { transferProof } from "./transfer-proof";
 import { NewFileAudience, audienceCount as count } from "./save-audience";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 import "./folder-recovery.css";

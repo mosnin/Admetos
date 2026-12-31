@@ -3,8 +3,8 @@ import type { AssistReplies } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useOnline } from "../../lib/data";
 import { ClientError } from "../../client/port";
-import { useOrganizer } from "./organization";
-import { failed } from "./actions";
+import { useOrganizer } from "./organizer";
+import { failed } from "./actions/feedback";
 import { SymbolIcon } from "./symbol";
 import "./label-checks.css";
 

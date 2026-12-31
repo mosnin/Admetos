@@ -4,7 +4,7 @@ import { Button, Modal, Select, Input } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import type { DriveItem } from "../../client/types";
 import { useShell } from "../../shell";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import { linkPath } from "./attachments";
 import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";

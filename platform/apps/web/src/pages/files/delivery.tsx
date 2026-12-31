@@ -3,8 +3,8 @@ import type { DeliveryAction, DeliveryFlags, DeliveryRule } from "@admetos/contr
 import type { DriveItem } from "../../client/types";
 import { Button, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
-import { failed } from "./actions";
-import { useOrganizer } from "./organization";
+import { failed } from "./actions/feedback";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 import { visibleRead } from "./visible-read";
 import "./delivery.css";

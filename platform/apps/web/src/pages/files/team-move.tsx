@@ -5,7 +5,7 @@ import type { DriveItem } from "../../client/types";
 import { Button, Modal, inputCls } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { displayBytes } from "./formats";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 import "./team-move.css";
 

@@ -2,10 +2,10 @@ import type { CSSProperties } from "react";
 import type { FilesColumn } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { appName, stamp } from "../../lib/format";
-import { Author } from "./actions";
+import { Author } from "./actions/author";
 import { labels } from "./appearance";
 import { format, displayBytes, type SortKey } from "./formats";
-import { Place } from "./organization";
+import { Place } from "./place";
 
 const width: Record<FilesColumn, string> = {
   context: "minmax(104px,19%)",

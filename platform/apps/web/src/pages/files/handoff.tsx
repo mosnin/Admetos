@@ -5,9 +5,9 @@ import { useClient, useResource } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import { useShell } from "../../shell";
 import { linkPath } from "./attachments";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import { displayBytes } from "./formats";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 import "./handoff.css";
 

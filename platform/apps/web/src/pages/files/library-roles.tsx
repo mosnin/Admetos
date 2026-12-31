@@ -5,7 +5,7 @@ import type { Member } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import "./library-roles.css";
 
 const names = {

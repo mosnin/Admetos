@@ -4,7 +4,7 @@ import { Button, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { stamp } from "../../lib/format";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import { formatGrantTime } from "./access-time";
 import { linkPath } from "./attachments";
 import { displayBytes } from "./formats";

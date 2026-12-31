@@ -1,7 +1,7 @@
 import { lazy, Suspense, useState, useEffect } from "react";
 import { FileReview } from "../../../lib/file-review";
 import { Button } from "../../../components/ui";
-import { DocumentView, loading } from "../preview";
+import { DocumentView, loading } from "../document-view";
 import { readOffice, type OfficeDocument } from "../office";
 import { displayBytes, limits } from "../formats";
 

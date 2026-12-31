@@ -6,7 +6,7 @@ import { stamp } from "../../lib/format";
 import { useShell } from "../../shell";
 import { Button } from "../../components/ui";
 import { outcomes } from "./approval-queue";
-import { failed } from "./actions";
+import { failed } from "./actions/feedback";
 import { SymbolIcon } from "./symbol";
 
 const dateString = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);

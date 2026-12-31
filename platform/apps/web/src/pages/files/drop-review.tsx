@@ -8,7 +8,7 @@ import { Button, Modal } from "../../components/ui";
 import type { UploadTarget } from "../../lib/upload";
 import type { SourceEntry } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 import { usePastedSelection } from "./paste-files";
 

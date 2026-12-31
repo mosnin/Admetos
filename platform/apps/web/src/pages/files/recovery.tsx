@@ -8,7 +8,7 @@ import { displayBytes } from "./formats";
 import { transferProof } from "./transfer-proof";
 import { matchTransfers } from "../../lib/transfer-matches";
 import { RecoveryBatch, type OriginalReview } from "./recovery-batch";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { NewFileAudience } from "./save-audience";
 import { InspectionRetry, canCheck, checkStatus } from "./inspection-retry";
 

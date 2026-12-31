@@ -1,17 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
-import type { ArchivePlan } from "@admetos/contracts";
-import { Button, Modal } from "../../components/ui";
-import { ClientError } from "../../client/port";
+import { type DownloadRequest, partUrl } from "./actions/requests";
 import { useClient } from "../../lib/data";
-import { stamp } from "../../lib/format";
+import { useState, useEffect, useMemo } from "react";
+import { ClientError } from "../../client/port";
+import { Modal, Button } from "../../components/ui";
 import { displayBytes } from "./formats";
+import { stamp } from "../../lib/format";
+
 import "./download-parts.css";
 
+export { type DownloadRequest, partUrl } from "./actions/requests";
+
 type Size = 128 | 512 | 1024 | 2048;
-export type DownloadRequest = { ids: string[]; plan?: ArchivePlan };
-export function partUrl(plan: ArchivePlan, part: number) {
-  return "/api/drive/archive/" + encodeURIComponent(plan.id) + "/" + part;
-}
+
 export function ArchiveDownload({ request, close }: { request: DownloadRequest; close: () => void }) {
   const client = useClient();
   const [plan, show] = useState(request.plan);

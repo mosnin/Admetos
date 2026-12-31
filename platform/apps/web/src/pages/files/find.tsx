@@ -3,7 +3,7 @@ import type { FilesFilters } from "@admetos/contracts";
 import { Button, Modal, inputCls } from "../../components/ui";
 import { creators, locations, parseSearch, searchText, sharingPaths, taskLabels, types, validDay } from "../../lib/files-search";
 import { useResource } from "../../lib/data";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { useShell } from "../../shell";
 
 interface SearchProps {

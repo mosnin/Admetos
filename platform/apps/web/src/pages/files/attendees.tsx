@@ -4,7 +4,7 @@ import type { DriveItem, DriveShareView } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { Modal, inputCls, Button } from "../../components/ui";
-import { useOrganizer } from "./organization";
+import { useOrganizer } from "./organizer";
 import { AccessLine } from "./access";
 import { calendarLimit, invitationPicker, memberFor, readCalendar, type Meeting } from "./calendar";
 import { personCard } from "./people";

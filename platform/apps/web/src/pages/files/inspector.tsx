@@ -4,13 +4,15 @@ import { Button } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { stamp } from "../../lib/format";
-import { activityLine, Author } from "./actions";
+import { activityLine } from "./actions/history";
+import { Author } from "./actions/author";
 import { displayBytes, format } from "./formats";
 import { IndexDetails } from "./inspection";
 import { FileIntegrity } from "./verify-file";
 import { SideReader } from "./side-reader";
-import { Tile } from "./browser";
-import { Place, useOrganizer } from "./organization";
+import { Tile } from "./browser/tile";
+import { Place } from "./place";
+import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 
 const sources = {

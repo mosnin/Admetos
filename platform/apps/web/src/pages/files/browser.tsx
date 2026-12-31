@@ -1,200 +1,47 @@
-import {PickerSelection} from "./picker-selection";
-import {defaultAppearance} from "./appearance";
-import {ColumnTitles,ItemColumns,columnStyle,type ColumnContext} from "./list-columns";
-import {GridFormat,TextSample} from "./tiles";
-import {textLocationLabel} from "./citation";
-import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import {useRowFocus,useTouchSelection} from "./row-controls";
-import { useBoxSelection } from "./box-selection";
-import { movable } from "./file-drag";
-import {allowed,mayPurge} from "./team-rights";
-import {useRestrictions} from "./delivery";
-import {Exposure,useExposures} from "./security";
-import {useOfflinePanel} from "./offline";
-import { useOrganizer, Place, forGroups } from "./organization";
-import { canUseFileKeys } from "./transfer-actions";
-import { SymbolIcon } from "./symbol";
 import type { BrowseControls } from "./browse";
-import type { DriveAt, FilesView } from "../../client/port";
-import {SelectionReview} from "./selection-review";
+import type { DriveAt } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { Menu } from "../../components/data";
-import type { FileMenuItem as MenuItem } from "./menu-model";
-import {linkPath} from "./attachments";
-import {FileMenu} from "./file-menu";
-import { Book, Calculator, Camera, Cube, Folder, Music, Star } from "../../components/icons";
-import { Button } from "../../components/ui";
-import { folderColor, type DisplaySettings } from "./display";
+import type { View, Action } from "./browser/model";
+import type { DisplaySettings } from "./display";
+import { type ReactNode, useEffect, useState, useRef, useLayoutEffect, type MouseEvent } from "react";
+import { names, type SortKey, format, displayBytes } from "./formats";
 import { useClient } from "../../lib/data";
+import { useOrganizer, forGroups } from "./organizer";
+import { useOfflinePanel } from "./offline";
+import { useRestrictions } from "./delivery";
+import { useExposures, Exposure } from "./security";
+import { defaultAppearance } from "./appearance";
+import { type ColumnContext, ItemColumns, columnStyle, ColumnTitles } from "./list-columns";
+import { allowed, mayPurge } from "./team-rights";
+import { useTouchSelection, useRowFocus } from "./row-controls";
+import { useBoxSelection } from "./box-selection";
 import { appName, stamp } from "../../lib/format";
-import { NameEdit, NEW_FOLDER, recentFirst } from "./actions";
-import { displayBytes, format, MiB, names, type SortKey } from "./formats";
+import { recentFirst } from "./actions/locations";
+import type { FileMenuItem as MenuItem } from "./menu-model";
+import { linkPath } from "./attachments";
+import { NEW_FOLDER } from "./actions/naming";
+import { movable } from "./file-drag";
+import { GridFormat } from "./tiles";
+import { NameEdit } from "./actions/name-edit";
+import { Folder, Book, Star } from "../../components/icons";
+import { Tile } from "./browser/tile";
+import { textLocationLabel } from "./citation";
+import { Place } from "./place";
+import { SymbolIcon } from "./symbol";
+import { Options, Filter } from "./browser/filters";
+import { canUseFileKeys } from "./transfer-actions";
+import { SelectionReview } from "./selection-review";
+import { PickerSelection } from "./picker-selection";
+import { Button } from "../../components/ui";
+
+export type { Action, View } from "./browser/model";
+export { Tile } from "./browser/tile";
+export { Options, Filter } from "./browser/filters";
 
 function MatchExcerpt({text,query}:{text:string;query?:string}){
   const words=query?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0,8);
   if(!words?.length)return text;
   return text.split(/([\p{L}\p{N}]+)/gu).map((part,i)=>i%2&&words.some(w=>part.toLowerCase().startsWith(w))?<mark key={i}>{part}</mark>:part);
-}
-
-export type View = FilesView | "trash" | "home";
-export type Action =
-  | "within"
-  | "move"
-  | "trash"
-  | "restore"
-  | "purge"
-  | "cut"
-  | "clipboard"
-  | "ask"
-  | "plan"
-  | "shortcut"
-  | "copy"
-  | "rename"
-  | "link"
-  | "share"
-  | "star"
-  | "unstar"
-  | "forget"
-  | "download"
-  | "location"
-  | "color";
-const icons = { folder: Folder, document: Book, sheet: Calculator, slides: Book, image: Camera, zip: Cube, audio: Music };
-
-/** Fetch only visible thumbnails, never start playback in the grid. */
-function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
-  const ref = useRef<HTMLVideoElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const element = ref.current;
-    if (!element || !window.IntersectionObserver) return;
-    const observer = new IntersectionObserver((entries) => setNear(!!entries[0]?.isIntersecting), { rootMargin: "80px" });
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return (
-    <span className="files-video-still" aria-hidden="true">
-      <video tabIndex={-1} ref={ref} src={near ? src + "#t=0.04" : undefined} muted playsInline preload="metadata" onError={fallback} />
-      <span className="files-play" />
-    </span>
-  );
-}
-
-export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large?: boolean;iconsOnly?:boolean }) {
-  const client = useClient();
-  const { kind, label, reader } = format(d);
-  const [failed, setFailed] = useState(false);
-  useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
-  const Icon = icons[kind as keyof typeof icons];
-  // A full page reduced to the size of a row can be entirely white.
-  // Reserve those covers for cards. Skip the thumbnail request as well.
-  if (!large && (kind === "document" || kind === "sheet" || kind === "slides"))
-    return <GridFormat kind={kind} label={label} reader={reader} compact />;
-  const image =
-    !iconsOnly && !d.trashedAt && !failed && ((d.thumbnail && (large || kind === "image" || kind === "video")) ||
-      (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
-  if (image){
-    const picture = (
-      <img
-        className="files-thumb"
-        data-type={kind}
-        alt=""
-        decoding="async"
-        loading="lazy"
-        onLoad={({currentTarget: img})=>{
-          // Keep the whole frame for panoramas, tall scans and wide receipts.
-          const ratio=img.naturalWidth/img.naturalHeight;
-          img.toggleAttribute("data-fit",kind==="image"&&(ratio>=2 || ratio<0.85));
-        }}
-        onError={() => setFailed(true)}
-        src={
-          d.thumbnail
-            ? "/api/drive/files/" + encodeURIComponent(d.id) + "/thumbnail" + (d.versionId ? "?v=" + encodeURIComponent(d.versionId) : "")
-            : client.driveContentUrl(d.id, { version: d.versionId })
-        }
-      />
-    );
-    if (large && kind==="video")return <span className="files-video-still" aria-hidden="true">{picture}<span className="files-play"/></span>;
-    return picture;
-  }
-  if (large && !d.trashedAt && !iconsOnly) {
-    if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
-      return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;
-    if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind)) return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
-  }
-  return (
-    <span className="files-type" aria-hidden="true" data-kind={kind} data-large={large} style={{ color: folderColor(d) }}>
-      {kind === "video" ? (
-        <span className="files-play" />
-      ) : Icon ? (
-        <Icon variant={kind === "folder" ? "solid" : undefined} size={large ? 42 : kind === "folder" ? 25 : 19} />
-      ) : (
-        <b>{kind === "code" ? "</>" : kind === "pdf" ? "PDF" : label.slice(0, 3)}</b>
-      )}
-    </span>
-  );
-}
-
-export function Options({
-  children,
-  label,
-  items,
-  align,
-  beside,
-  buttonClass,
-}: {
-  children: ReactNode;
-  label: string;
-  items: MenuItem[];
-  align?: "start" | "end";
-  beside?: boolean;
-  buttonClass?: string;
-}) {
-  if(label!=="Sort files")return <FileMenu {...{children,label,items,align,beside,buttonClass}}/>;
-  return (
-    <Menu
-      label={label}
-      items={items}
-      align={align ?? "end"}
-      beside={beside}
-      trigger={({ open, toggle, ref }) => (
-        <button
-          type="button"
-          ref={ref}
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-label={label+" · "+items.find(i=>i.checked)?.label}
-          title={label}
-          className={buttonClass ?? "files-glyph files-more"}
-          onClick={toggle}
-        >
-          {children}
-        </button>
-      )}
-    />
-  );
-}
-
-type Choice = { value: string; label: string };
-export function Filter({ label, value, onChange, options, heading }: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  options: Choice[];
-  heading?: boolean;
-}) {
-  const text = options.find((o) => o.value === value)?.label ?? label;
-  return (
-    <label className={heading ? "files-space-trigger" : "files-select"} data-active={!!value} title={heading ? "Change space · " + text : undefined}>
-      {heading ? <SymbolIcon name="down" size={18} /> : <span>{text}</span>}
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
-        {options.map((o) => (
-          <option value={o.value} key={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
 }
 
 interface Props {
@@ -232,8 +79,11 @@ const timeFilters = [
   { value: "30", label: "Last 30 days" },
   { value: "365", label: "Last year" },
 ];
+
 const sortLabels = { name: "Name", type: "File type", updated: "Modified", size: "File size", default: "Default order" };
+
 const kindChoices = [{ value: "", label: "Type" }, ...Object.entries(names).map(([value, label]) => ({ value, label }))];
+
 const distinct = (items: DriveItem[], read: (item: DriveItem) => string) => [...new Set(items.map(read))].sort();
 
 /** Selection never crosses a location. A bulk action takes an explicit
