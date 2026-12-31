@@ -71,4 +71,13 @@ describe("Files dependency direction", () => {
     const adapters = new Set(["app", "service", "mcp", "index", "blob"]);
     expect(edges.filter(({ from, to }) => adapters.has(to) && !adapters.has(from))).toEqual([]);
   });
+
+  it("keeps the recipient rules independent of member authority", () => {
+    const rules = "access/rules";
+    const checks = new Set(["access/authority", "access/delivery"]);
+    expect(graph.has(rules)).toBe(true);
+    expect(edges.filter(({ from, to }) => to === rules && !checks.has(from))).toEqual([]);
+    expect(edges.filter(({ from, to }) => from === rules && !(to.startsWith("core/") || to === "access/roles"))).toEqual([]);
+    expect(edges.filter(({ from, to }) => to === "delivery" && from !== "commands")).toEqual([]);
+  });
 });

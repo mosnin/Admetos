@@ -1,5 +1,6 @@
 import { DRIVE_EVENT_TYPES, DRIVE_MAX_VERSIONS, driveUrn, type VersionAction } from "@admetos/contracts";
-import { enforce, fileFor } from "../access/authority.js";
+import { fileFor } from "../access/authority.js";
+import { enforce, forRecipient } from "../access/delivery.js";
 import { CONTRIBUTE, LIBRARIAN, REMOVE } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Principal } from "../core/identity.js";
@@ -90,7 +91,7 @@ export async function versionAction(d: Drive, p: Principal, id: string, version:
   const { file, level } = await fileFor(d, p, id, CONTRIBUTE);
   if (file.org_id !== p.orgId || file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "No such file");
   if (app && (!/^[a-z][a-z0-9-]{1,39}$/.test(app) || action !== "keep")) throw new DriveError("invalid", "Invalid recipient");
-  if (app) await enforce(d, p, file.org_id, id, ["apps"], true);
+  if (app) await enforce(d, forRecipient(p), file.org_id, id, ["apps"]);
   const record = await d.db
     .prepare("SELECT retained_at,retained_by,created_by_type FROM file_version WHERE org_id=? AND file_id=? AND id=? AND scan='clean'")
     .bind(file.org_id, id, version)

@@ -1,5 +1,6 @@
 import { DRIVE_EVENT_TYPES, DRIVE_MAX_DEPTH, DRIVE_MEMORY_APP, DRIVE_WRITE_SCOPE, driveUrn } from "@admetos/contracts";
-import { ancestors, enforce, fileRow, folderFor, folderNode, levelOn } from "../access/authority.js";
+import { ancestors, fileRow, folderFor, folderNode, levelOn } from "../access/authority.js";
+import { enforce, forRecipient } from "../access/delivery.js";
 import { mayLink } from "../access/policy.js";
 import { EDITOR } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
@@ -49,7 +50,7 @@ export async function rememberFolder(d: Drive, p: Principal, folderId: string, o
   if (p.kind !== "person") throw new DriveError("forbidden", "Only a person asks Stored to remember a folder");
   const { folder, level } = await folderFor(d, p, folderId, EDITOR);
   if (folder.trashed_at !== null) throw new DriveError("conflict", "That folder is in the trash");
-  if (on) await enforce(d, p, folder.org_id, folderId, ["apps"], true);
+  if (on) await enforce(d, forRecipient(p), folder.org_id, folderId, ["apps"]);
   if (!mayLink(p.kind, level, folder.space_kind) || folder.space_kind === "app")
     throw new DriveError("forbidden", "Only whoever may share this folder asks Stored to remember it");
   const actor = actorOf(p);

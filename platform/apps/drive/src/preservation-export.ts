@@ -7,7 +7,7 @@ import {
   type HoldExport,
   type HoldResults,
 } from "@admetos/contracts";
-import { enforceTree, restricted } from "./access/authority.js";
+import { enforceTree, restricted } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";
 import { auditStmt } from "./core/journal.js";

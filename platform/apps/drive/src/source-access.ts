@@ -1,5 +1,5 @@
 import { CitationRefs, DRIVE_WRITE_SCOPE, type SourceCommand } from "@admetos/contracts";
-import { restricted } from "./access/authority.js";
+import { restricted } from "./access/delivery.js";
 import { visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Person, Principal } from "./core/identity.js";

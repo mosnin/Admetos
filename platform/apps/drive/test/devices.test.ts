@@ -3,6 +3,7 @@ import type { DeviceCommand, DeviceScope, FileDevices } from "@admetos/contracts
 import { command } from "../src/commands.js";
 import { readContent, readLink, readSigned, share, signedUrl, streamContent, sweep, writeFile } from "../src/drive.js";
 import { permissions } from "../src/delivery.js";
+import { enforce, forRecipient, recipientPermissions } from "../src/access/delivery.js";
 import { deviceAccess } from "../src/devices.js";
 import type { Person } from "../src/guest.js";
 import { world, text, person, agent, appP, ORG, ADA, BOB, CAROL } from "./harness.js";
@@ -33,6 +34,26 @@ async function setup() {
   return { w, d, owner, p, file, other, policy, status, request, approve, authorize, forget };
 }
 describe("Workspace export sessions", () => {
+  it("keeps the issuer for auditing without carrying session approval to a recipient", async () => {
+    const { w, d, p, file, policy, authorize } = await setup();
+    await policy("approved", "approved");
+    await authorize();
+    const recipient = forRecipient(p);
+    expect(recipient).toEqual({ kind: "recipient", actor: { type: "user", id: BOB } });
+    const denials = () => w.raw.prepare("SELECT actor_type,actor_id FROM audit_log WHERE action='policy.denied' AND target=?").all(file.id);
+    await enforce(d, p, ORG, file.id, ["apps"]);
+    expect((await permissions(d, p, file.id)).approvedUntil).toBeDefined();
+    const flags = await recipientPermissions(d, ORG, file.id);
+    expect(await permissions(d, p, file.id, ORG, true)).toEqual(flags);
+    expect(flags.denied).toContain("apps");
+    expect(flags.approvedUntil).toBeUndefined();
+    expect(denials()).toEqual([]);
+    await expect(enforce(d, recipient, ORG, file.id, ["apps"])).rejects.toMatchObject({ code: "forbidden" });
+    expect(denials()).toEqual([{ actor_type: "user", actor_id: BOB }]);
+    await expect(enforce(d, forRecipient(null), ORG, file.id, ["apps"])).rejects.toMatchObject({ code: "forbidden" });
+    expect(denials()).toContainEqual({ actor_type: "link", actor_id: "anonymous" });
+  });
+
   it("checks a scoped private session, role, actor, revision and requester code", async () => {
     const { owner, p, other, policy, status, approve, request, w, d, forget } = await setup();
     expect(await status()).toMatchObject({ manager: false, exports: true, offline: true, policy: { revision: 0, transfers: false } });

@@ -1,6 +1,7 @@
 import type { AccountCopyCommand, AccountCopyReplies, CopyStatus, FilesContext } from "@admetos/contracts";
 import { z } from "zod";
-import { enforce, fileFor } from "./access/authority.js";
+import { fileFor } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { isLimited } from "./access/policy.js";
 import { MANAGER } from "./access/roles.js";
 import { DriveError, type Drive } from "./core/context.js";

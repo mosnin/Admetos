@@ -1,5 +1,6 @@
 import { DRIVE_SIGNED_URL_SECONDS, renditionFormat, type DriveReadOptions } from "@admetos/contracts";
-import { enforce, fileFor, fileRow } from "../access/authority.js";
+import { fileFor, fileRow } from "../access/authority.js";
+import { enforce, forRecipient } from "../access/delivery.js";
 import { isLimited } from "../access/policy.js";
 import { VIEWER } from "../access/roles.js";
 import { contentResponse, parseRange } from "../content.js";
@@ -121,7 +122,7 @@ export async function signedUrl(
   const { file } = await fileFor(d, p, id, VIEWER);
   servable(p, file);
   if (await isLimited(d, id)) throw new DriveError("forbidden", "Use the signed-in viewer for limited files");
-  await enforce(d, p, file.org_id, id, ["download", "external"], true);
+  await enforce(d, forRecipient(p), file.org_id, id, ["download", "external"]);
   const exp = Math.floor(d.now() / 1000) + DRIVE_SIGNED_URL_SECONDS;
   const disp = opts.download ? "a" : "i";
   const sig = await hmacSha256Hex(
@@ -147,6 +148,6 @@ export async function readSigned(
   );
   if (!constantTimeEqual(want, sig) || exp * 1000 < d.now()) throw new DriveError("not_found", "This link has expired");
   if (!file || file.scan === "blocked" || (await isLimited(d, fileId))) throw new DriveError("not_found", "No such file");
-  await enforce(d, null, file.org_id, file.id, ["download", "external"]);
+  await enforce(d, forRecipient(null), file.org_id, file.id, ["download", "external"]);
   return { ...(await contentOf(d, file, { versionId, range })), download: disp === "a" };
 }

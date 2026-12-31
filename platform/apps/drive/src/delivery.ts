@@ -1,15 +1,38 @@
 import type { DeliveryAction, DeliveryCommand, DeliveryPrefs, DeliveryReplies, DeliveryRule } from "@admetos/contracts";
-import { applicable, denied, enforce, permissions, summarize, unique } from "./access/authority.js";
+import { applicable, denied, summarize, unique } from "./access/delivery.js";
+import * as delivery from "./access/delivery.js";
 import { sharingControls } from "./access/review.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
-import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { actorOf, canRead, canWrite, type Person, type Principal } from "./core/identity.js";
 import { auditStmt, iso } from "./core/journal.js";
 import { withGuest } from "./guest.js";
 import { textOf } from "./storage/text.js";
 import { newId } from "./util.js";
 
-export { checkRelocation, enforce, enforceTree, permissions, restricted } from "./access/authority.js";
+export { checkRelocation } from "./access/delivery.js";
+
+// Keep the historical signatures for callers outside this module tree.
+// Inside Files, access/delivery requires an explicit audience.
+function audience(p: Principal | null, visitor: boolean) {
+  return !p || visitor ? delivery.forRecipient(p) : p;
+}
+
+export function permissions(d: Drive, p: Principal, id: string, org = p.orgId, visitor = false) {
+  return visitor ? delivery.recipientPermissions(d, org, id) : delivery.permissions(d, p, id, org);
+}
+
+export function restricted(d: Drive, p: Principal | null, org: string, ids: string[], actions: DeliveryAction[], visitor = false) {
+  return delivery.restricted(d, audience(p, visitor), org, ids, actions);
+}
+
+export function enforce(d: Drive, p: Principal | null, org: string, id: string, actions: DeliveryAction[], visitor = false) {
+  return delivery.enforce(d, audience(p, visitor), org, id, actions);
+}
+
+export function enforceTree(d: Drive, p: Principal, org: string, ids: string[], actions: DeliveryAction[], visitor = false) {
+  return delivery.enforceTree(d, audience(p, visitor), org, ids, actions);
+}
 
 function manager(p: Person) {
   if (p.guest || p.role === "member" || !canRead(p)) throw denied();
@@ -100,7 +123,7 @@ export async function handleDelivery(d: Drive, p: Person, a: DeliveryCommand): P
         return {};
       const levels = new Map<string, number>();
       const live = await visiblePage(d, p, a.ids, false, levels);
-      const hits = await applicable(d, p, p.orgId, [...live.keys()], false, levels);
+      const hits = await applicable(d, p, p.orgId, [...live.keys()], levels);
       return Object.fromEntries([...hits].map(([id, list]) => [id, summarize(list)]));
     }
     case "protectedView":

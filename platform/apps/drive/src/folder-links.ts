@@ -1,5 +1,5 @@
 import { DRIVE_MAX_DEPTH, type DriveReadOptions, type FolderLinkPage } from "@admetos/contracts";
-import { enforce, restricted } from "./access/authority.js";
+import { enforce, forRecipient, restricted } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { streamVersion } from "./items/content.js";
 import { liveFolderLink } from "./sharing/link-policy.js";
@@ -64,7 +64,7 @@ export async function browseLink(d: Drive, token: string, folder?: string, curso
   ]);
   if (!trail?.results.length || !children) throw gone();
   const rows = children.results as Row[];
-  const mask=await restricted(d,null,link.org,[id,...rows.map(r=>r.id)],["external","download"]);
+  const mask=await restricted(d,forRecipient(null),link.org,[id,...rows.map(r=>r.id)],["external","download"]);
   if(mask.has(id))throw gone();
   return {
     path: trail.results as FolderLinkPage["path"],
@@ -95,6 +95,6 @@ export async function linkedContent(d: Drive, token: string, id: string, opts: D
     .bind(...params(d, link, id), opts.versionId)
     .first<{ name: string; bytes: number; media_type: string; object_key: string }>();
   if (!v) throw gone();
-  await enforce(d,null,link.org,id,["external","download"]);
+  await enforce(d,forRecipient(null),link.org,id,["external","download"]);
   return streamVersion(d, v, v, opts);
 }

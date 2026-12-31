@@ -5,7 +5,7 @@ import {
   type SharePeopleReplies,
   type SharePersonResult,
 } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { requireShare } from "./access/policy.js";
 import { accessReport } from "./access/review.js";
 import { EDITOR } from "./access/roles.js";

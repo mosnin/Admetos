@@ -1,5 +1,5 @@
 import { DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, FileViewerTool, OpenFileAction, opensMediaType, viewerMediaType } from "@admetos/contracts";
-import { enforce, restricted } from "./authority.js";
+import { enforce, forRecipient, restricted } from "./delivery.js";
 import { sharingControls } from "./review.js";
 import { DriveError, type Drive } from "../core/context.js";
 import type { Person, Principal } from "../core/identity.js";
@@ -146,13 +146,13 @@ export async function resolveSelection(d: Drive, p: Principal, id: string, launc
       const created = row.space_kind === "workspace" && row.created_by_type === "user" && row.created_by === row.owner;
       if (rule.limited || !rule.canShare || (row.space_kind === "team" && owner.role === "member") || (!rule.manager && !created))
         throw missing();
-      await enforce(d, owner, row.org_id, row.file_id, ["share", "apps", "download"], true);
+      await enforce(d, forRecipient(owner), row.org_id, row.file_id, ["share", "apps", "download"]);
     } catch (error) {
       if (error instanceof DriveError && ["forbidden", "not_found", "blocked"].includes(error.code)) throw missing();
       throw error;
     }
   }
-  if ((await restricted(d, p, p.orgId, [row.file_id], ["apps", "download"], true)).size) throw missing();
+  if ((await restricted(d, forRecipient(p), p.orgId, [row.file_id], ["apps", "download"])).size) throw missing();
   const bound = await installation(d, p.orgId, p.appId, row.origin);
   if (bound.epoch !== row.installation) throw missing();
   if (launch && bound.actions?.run?.find((action) => action.id === launch.action)?.url !== launch.url) throw missing();

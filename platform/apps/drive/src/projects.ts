@@ -11,7 +11,8 @@ import {
   type ProjectSource,
 } from "@admetos/contracts";
 import { fileState } from "./access-state.js";
-import { enforce, fileFor, restricted } from "./access/authority.js";
+import { fileFor } from "./access/authority.js";
+import { enforce, restricted } from "./access/delivery.js";
 import { placeFor } from "./access/destinations.js";
 import { EDITOR, VIEWER } from "./access/roles.js";
 import { visiblePage } from "./access/visibility.js";

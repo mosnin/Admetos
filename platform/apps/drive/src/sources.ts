@@ -3,7 +3,7 @@ import { words, lines, split, bestPassages } from "./source-passages.js";
 import { textBudget, readPlain } from "./source-text.js";
 export { bestPassages } from "./source-passages.js";
 import type { CitedFile, SourceCommand, SourcePassage, SourceReplies } from "@admetos/contracts";
-import { restricted } from "./access/authority.js";
+import { restricted } from "./access/delivery.js";
 import { visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Person } from "./core/identity.js";

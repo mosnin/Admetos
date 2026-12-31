@@ -12,7 +12,7 @@ import {
   type ProductReplies,
   type DriveSpace,
 } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce, forRecipient } from "./access/delivery.js";
 import { placeFor } from "./access/destinations.js";
 import { requireShare } from "./access/policy.js";
 import { accessReport } from "./access/review.js";
@@ -90,7 +90,7 @@ async function destination(d: Drive, p: Person, a: Omit<FileCreationApproval, "e
     if (path.ancestors.some((id) => !visible.get(id)?.folder)) throw unavailable();
   }
   // An unlabelled global policy can also apply at a space root.
-  await enforce(d, p, p.orgId, input.folder ?? "root:" + target.kind + ":" + target.ref, ["apps"], true);
+  await enforce(d, forRecipient(p), p.orgId, input.folder ?? "root:" + target.kind + ":" + target.ref, ["apps"]);
   const audience =
     target.kind === "private"
       ? "Only you"
@@ -208,7 +208,7 @@ async function receipt(d: Drive, p: Person, a: Input<"productCreated">): Promise
     )
     .first();
   if (!ok) throw stale();
-  await enforce(d, p, p.orgId, current.id, ["apps"], true);
+  await enforce(d, forRecipient(p), p.orgId, current.id, ["apps"]);
   const { id, versionId, name, urn, bytes, mediaType } = current;
   return { workspace: p.orgId, id, versionId, name, urn, bytes, mediaType, tracking: "latest" };
 }
@@ -236,7 +236,7 @@ async function sharing(d: Drive, p: Person, a: Input<"productShare">, context: F
   if (!f || level < EDITOR || f.space.kind === "app") throw unavailable();
   await requireShare(d, p, a.id, level, "person");
   await enforce(d, p, p.orgId, a.id, ["share"]);
-  await enforce(d, p, p.orgId, a.id, ["apps"], true);
+  await enforce(d, forRecipient(p), p.orgId, a.id, ["apps"]);
   const path = f.folderId ? await reviewMove(d, null, f.folderId, d.now()) : undefined;
   if (f.folderId && !path) throw unavailable();
   const recipients: ProductReplies["productShare"]["recipients"] = [];

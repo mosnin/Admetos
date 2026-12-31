@@ -1,5 +1,5 @@
 import { DRIVE_FREE_BYTES, type FilesDraft, type FilesCommand, type DraftSummary, type UnavailableDraft } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { placeFor } from "./access/destinations.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";

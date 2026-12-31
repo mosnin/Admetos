@@ -1,5 +1,5 @@
 import type { LiveCommand, LiveReplies } from "@admetos/contracts";
-import { enforce, permissions } from "./access/authority.js";
+import { enforce, permissions } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";

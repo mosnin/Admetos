@@ -1,5 +1,6 @@
 import { DRIVE_READ_SCOPE, type DriveCaller, type FileAccess, type FileAccessSource } from "@admetos/contracts";
-import { fileFor, fileNode, folderFor, folderNode, levelOn, permissions } from "./authority.js";
+import { fileFor, fileNode, folderFor, folderNode, levelOn } from "./authority.js";
+import { recipientPermissions } from "./delivery.js";
 import { copyable, shareState } from "./policy.js";
 import { EDITOR, LIBRARIAN, libraryHint, MANAGER, NONE, ROLE_LEVEL, roleFor, VIEWER } from "./roles.js";
 import { visiblePage } from "./visibility.js";
@@ -26,7 +27,7 @@ export async function sharingControls(d: Drive, p: Principal, id: string, editor
     ]);
     rule = await shareState(d, id);
   }
-  const audience = (await permissions(d, p, id, p.orgId, true)).denied;
+  const audience = (await recipientPermissions(d, p.orgId, id)).denied;
   return {
     ...rule,
     manager,
@@ -54,7 +55,7 @@ export async function agentAccess(d: Drive, p: Principal, id: string, agentId: s
   const subject: Principal = { kind: "agent", orgId: p.orgId, agentId, scopes: [DRIVE_READ_SCOPE] };
   const role = roleFor(await levelOn(d, subject, fileNode(file)));
   const edit = canWrite(p) && level >= EDITOR;
-  const audience = (await permissions(d, p, id, p.orgId, true)).denied;
+  const audience = (await recipientPermissions(d, p.orgId, id)).denied;
   const connect = edit && !audience.includes("apps"),
     grant = connect && !audience.includes("share") && (!rule.locked || level >= MANAGER);
   return { role, versionId: file.version_id, canShare: grant, canPin: connect, canCopy: grant && !audience.includes("copy") };

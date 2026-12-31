@@ -1,5 +1,5 @@
 import type { FolderSyncCommand, FolderSyncReplies, FolderPair, FolderIncident, SyncFile } from "@admetos/contracts";
-import { enforce, restricted } from "./access/authority.js";
+import { enforce, restricted } from "./access/delivery.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";

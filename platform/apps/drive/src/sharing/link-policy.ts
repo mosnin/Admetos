@@ -1,5 +1,6 @@
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
-import { fileNode, fileRow, folderFor, folderNode, folderRow, levelOn, restricted } from "../access/authority.js";
+import { fileNode, fileRow, folderFor, folderNode, folderRow, levelOn } from "../access/authority.js";
+import { forRecipient, restricted } from "../access/delivery.js";
 import { mayLink, requireShare } from "../access/policy.js";
 import { EDITOR, MANAGER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
@@ -18,7 +19,7 @@ export async function uploadLinkScope(d: Drive, p: Principal, id: string) {
   if (folder.trashed_at !== null || folder.space_kind === "app" || !mayLink(p.kind, level, folder.space_kind))
     throw new DriveError("not_found", "Unavailable");
   await requireShare(d, p, id, level, "link");
-  const [settings, flags] = await Promise.all([sharingPolicy(d, p.orgId), restricted(d, null, p.orgId, [id], ["external"])]);
+  const [settings, flags] = await Promise.all([sharingPolicy(d, p.orgId), restricted(d, forRecipient(null), p.orgId, [id], ["external"])]);
   return { all: level >= MANAGER, paused: !settings.links || !!flags.size };
 }
 
@@ -89,7 +90,7 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
   if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
   const folder = await folderRow(d, request.target_id);
   if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
-  if ((await restricted(d, null, folder.org_id, [folder.id], request.role === "upload" ? ["external"] : ["external", "download"])).size)
+  if ((await restricted(d, forRecipient(null), folder.org_id, [folder.id], request.role === "upload" ? ["external"] : ["external", "download"])).size)
     return null;
   const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
   if (!org || org.deleting) return null;
@@ -126,7 +127,7 @@ async function editLinkStands(d: Drive, share: RequestRow): Promise<FileRow | nu
   if (share.target_kind !== "file" || share.expires_at <= d.now()) return null;
   const file = await fileRow(d, share.target_id);
   if (!file || file.trashed_at !== null || file.org_id !== share.org_id || file.space_kind === "app") return null;
-  if ((await restricted(d, null, file.org_id, [file.id], ["external", "download"])).size) return null;
+  if ((await restricted(d, forRecipient(null), file.org_id, [file.id], ["external", "download"])).size) return null;
   const org = await d.db
     .prepare("SELECT deleting, edit_links FROM org_usage WHERE org_id = ?")
     .bind(file.org_id)

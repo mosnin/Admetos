@@ -8,7 +8,7 @@ import {
   type TeamMoveReview,
 } from "@admetos/contracts";
 import { outboundTraceparent } from "@admetos/sdk/trace";
-import { checkRelocation, enforceTree } from "./access/authority.js";
+import { checkRelocation, enforceTree, forRecipient } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
 import { auditStmt } from "./core/journal.js";
@@ -112,7 +112,7 @@ async function inspect(d: Drive, p: Person, a: TeamMoveCommand) {
   // Evaluate rules again after taking the additional policy snapshot.
   // Its bytes are compared within the commit, before any grant ends.
   await checkRelocation(d, p.orgId, id, null);
-  await enforceTree(d, p, p.orgId, plan.ids, ["share"], true);
+  await enforceTree(d, forRecipient(p), p.orgId, plan.ids, ["share"]);
   const roles: TeamMoveReview["roles"] = {};
   if (p.role !== "member") for (const [, role] of roster) roles[role] = (roles[role] ?? 0) + 1;
   const expires = a.op === "teamMove" ? a.expires : d.now() + age;

@@ -7,7 +7,7 @@ import {
   type DesktopSetup,
 } from "@admetos/contracts";
 import type { RateLimiter } from "@admetos/sdk/ratelimit";
-import { enforce } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";

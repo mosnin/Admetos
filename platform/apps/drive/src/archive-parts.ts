@@ -1,5 +1,5 @@
 import { ArchivePart, type ArchivePlan, type ArchiveRecord } from "@admetos/contracts";
-import { enforceTree } from "./access/authority.js";
+import { enforceTree } from "./access/delivery.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";

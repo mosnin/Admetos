@@ -1,5 +1,5 @@
 import { OpenFileAction, type DriveReadOptions, type FileChanges, type FilesCommand, type FilesContext, type GrantedFile } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce, forRecipient } from "./access/delivery.js";
 import { sharingControls } from "./access/review.js";
 import { CONTRIBUTE } from "./access/roles.js";
 import { active, installation, matching, matchingArgs, missing, resolveSelection, validTool, type Grant, type Resolved } from "./access/selections.js";
@@ -71,7 +71,7 @@ export async function connect(
       !(await validTool(recipient.actions?.run, tool.id, tool.stamp, origin, f, a.action)))
   )
     throw missing();
-  await enforce(d, p, p.orgId, a.id, ["share", "apps", "download"], true);
+  await enforce(d, forRecipient(p), p.orgId, a.id, ["share", "apps", "download"]);
   if (f.orgId !== p.orgId || f.space.kind === "app" || f.trashedAt || f.scan !== "clean" || rule.limited) throw missing();
   if (
     (f.space.kind === "team" && p.role === "member") ||

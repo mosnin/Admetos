@@ -1,5 +1,6 @@
 import type { DriveFile } from "@admetos/contracts";
-import { enforce, fileFor, fileRow } from "../access/authority.js";
+import { fileFor, fileRow } from "../access/authority.js";
+import { enforce } from "../access/delivery.js";
 import { CONTRIBUTE, VIEWER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { canWrite, type Principal } from "../core/identity.js";

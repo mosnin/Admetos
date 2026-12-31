@@ -1,5 +1,6 @@
 import { DRIVE_REQUEST, DriveName, type DriveUploadTicket } from "@admetos/contracts";
-import { archivedSql, enforce, fileRow, folderFor } from "../access/authority.js";
+import { archivedSql, fileRow, folderFor } from "../access/authority.js";
+import { enforce, forRecipient } from "../access/delivery.js";
 import { mayLink, requireShare } from "../access/policy.js";
 import { EDITOR } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
@@ -209,6 +210,6 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
       .first()
   )
     throw new DriveError("not_found", "This link has expired");
-  await enforce(d, null, file.org_id, file.id, ["download", "external"]);
+  await enforce(d, forRecipient(null), file.org_id, file.id, ["download", "external"]);
   return contentOf(d, file, { range });
 }

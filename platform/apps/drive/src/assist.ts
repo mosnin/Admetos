@@ -1,5 +1,5 @@
 import type { AssistCommand, AssistReplies, DriveFile, LabelIdea, MoveIdea } from "@admetos/contracts";
-import { permissions, restricted } from "./access/authority.js";
+import { permissions, restricted } from "./access/delivery.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";

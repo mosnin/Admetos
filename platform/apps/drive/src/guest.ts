@@ -1,5 +1,5 @@
 import type { DriveRole, FilesPolicy } from "@admetos/contracts";
-import { restricted } from "./access/authority.js";
+import { forRecipient, restricted } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Person, Principal } from "./core/identity.js";
 
@@ -52,7 +52,7 @@ export async function guestFor(d: Drive, p: Person, item: string, invitation?: s
     .bind(item, p.userId, p.orgId, d.now(), invitation ?? null)
     .first<{ id: string; org_id: string; role: DriveRole; expires_at: number; sender_email: string }>();
   if (!row) return null;
-  if((await restricted(d,null,row.org_id,[item],["external"])).size)return null;
+  if((await restricted(d,forRecipient(null),row.org_id,[item],["external"])).size)return null;
   return {
     ...p,
     orgId: row.org_id,

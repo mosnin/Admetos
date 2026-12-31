@@ -1,5 +1,5 @@
 import type { ConsentPacket, DocumentRecord, FilesContext, RecordCommand, RecordReplies, DriveFile } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { accessReport } from "./access/review.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";

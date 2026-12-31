@@ -1,7 +1,7 @@
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { z } from "zod";
 import { currentActor } from "./current.js";
-import { restricted } from "./access/authority.js";
+import { forRecipient, restricted } from "./access/delivery.js";
 import { sharingControls } from "./access/review.js";
 import type { Drive } from "./core/context.js";
 import { auditStmt } from "./core/journal.js";
@@ -127,7 +127,7 @@ async function eligible(d: Drive, id: string, cond: { email: string } | { versio
   if (sender?.kind !== "person" || (row.space_kind === "team" && sender.role === "member")) return;
   const controls = await sharingControls(d, sender, row.target_id);
   if (!controls.manager || controls.limited) return;
-  if ((await restricted(d, null, row.org_id, [row.target_id], ["share", "external", "download", "copy", "print"], true)).size) return;
+  if ((await restricted(d, forRecipient(null), row.org_id, [row.target_id], ["share", "external", "download", "copy", "print"])).size) return;
   const key = await recipientKey(d.urlSecret, row.recipient_email);
   return { row, key };
 }

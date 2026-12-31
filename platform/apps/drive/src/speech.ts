@@ -1,6 +1,6 @@
 import { privateJson } from "./private-json.js";
 import { SpeechCues, speechLanguages, type FilesCommand } from "@admetos/contracts";
-import { restricted } from "./access/authority.js";
+import { restricted } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";

@@ -11,7 +11,7 @@ import {
   type ProductCommand,
   type ProductReplies,
 } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce, forRecipient } from "./access/delivery.js";
 import { placeFor } from "./access/destinations.js";
 import { resolveSelection } from "./access/selections.js";
 import { visiblePage } from "./access/visibility.js";
@@ -72,7 +72,7 @@ export async function templates(
     a.folder,
   );
   if (target.kind === "app" || (target.kind === "private" && target.ref !== p.userId)) throw missing();
-  await enforce(d, p, p.orgId, a.folder ?? "root:" + target.kind + ":" + target.ref, ["apps"], true);
+  await enforce(d, forRecipient(p), p.orgId, a.folder ?? "root:" + target.kind + ":" + target.ref, ["apps"]);
   const space = target.kind === "team" ? "team:" + target.ref : target.kind;
   const ticket = newId("tpl"),
     expires = d.now() + 7200000;
@@ -155,7 +155,7 @@ export async function materialPlan(
   if (!state || state.length > 48000) throw missing();
   const original = await visibleOriginal(d, p, row.file_id, material.version);
   if (!original) throw missing();
-  await enforce(d, p, p.orgId, original.id, ["copy", "apps", "share", "download"], true);
+  await enforce(d, forRecipient(p), p.orgId, original.id, ["copy", "apps", "share", "download"]);
   const file = (await visiblePage(d, p, [original.id])).get(original.id)?.file;
   if (!file || file.space.kind === "app") throw missing();
   const path = file.folderId ? await reviewMove(d, null, file.folderId, d.now()) : undefined;
@@ -271,7 +271,7 @@ export async function productOrigin(d: Drive, p: Person, a: Cmd<"productOrigin">
     const valid = FileProductActions.safeParse(bound?.actions);
     const creator = valid.success ? valid.data.create?.find((c) => c.id === r.creator) : undefined;
     if (bound?.epoch && creator?.start?.kind === "form" && (await stampOf(bound.epoch, creator, r.app, r.origin)) === r.stamp) {
-      await enforce(d, p, p.orgId, a.id, ["apps"], true);
+      await enforce(d, forRecipient(p), p.orgId, a.id, ["apps"]);
       result.responses = responseUrl(creator, r.response_id);
     }
   }

@@ -1,5 +1,5 @@
 import type { FilesContext, HandoffCommand, HandoffReplies, HandoffSummary, HandoffPreview } from "@admetos/contracts";
-import { checkRelocation, enforceTree } from "./access/authority.js";
+import { checkRelocation, enforceTree, forRecipient } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
@@ -89,11 +89,10 @@ export async function inspectPrivateTree(d: Drive, p: Person, id: string, accept
   await checkRelocation(d, p.orgId, id, null);
   await enforceTree(
     d,
-    p,
+    forRecipient(p),
     p.orgId,
     snap.nodes.map((n) => n[0]),
     ["share"],
-    true,
   );
   if (!snap.allowed) throw new DriveError("quota_exceeded", "This workspace cannot accept a handoff");
   if (snap.nodes.length > 500 || snap.grants.length > 1000 || result.body.length > 400000)

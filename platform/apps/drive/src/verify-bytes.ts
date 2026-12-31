@@ -1,5 +1,5 @@
 import { DRIVE_PART_BYTES, type FilesCommand, type FilesReplies } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Person } from "./core/identity.js";

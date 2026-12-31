@@ -1,5 +1,6 @@
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
-import { enforce, fileFor } from "../access/authority.js";
+import { fileFor } from "../access/authority.js";
+import { enforce } from "../access/delivery.js";
 import { MANAGER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Person } from "../core/identity.js";

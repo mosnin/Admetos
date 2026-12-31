@@ -9,7 +9,8 @@ import {
   type DriveRole,
   type DriveShareRole,
 } from "@admetos/contracts";
-import { enforce, fileFor, fileNode, folderFor, folderNode } from "../access/authority.js";
+import { fileFor, fileNode, folderFor, folderNode } from "../access/authority.js";
+import { enforce, forRecipient } from "../access/delivery.js";
 import { mayLink, requireShare } from "../access/policy.js";
 import { EDITOR, MANAGER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
@@ -53,7 +54,13 @@ export async function updateGrant(
   const target = grant.target_id;
   const access = target.startsWith("fld_") ? await folderFor(d, p, target, EDITOR) : await fileFor(d, p, target, EDITOR);
   await requireShare(d, p, target, access.level);
-  await enforce(d, p, p.orgId, target, grant.grantee_kind === "agent" ? ["share", "apps"] : ["share"], grant.grantee_kind === "agent");
+  await enforce(
+    d,
+    grant.grantee_kind === "agent" ? forRecipient(p) : p,
+    p.orgId,
+    target,
+    grant.grantee_kind === "agent" ? ["share", "apps"] : ["share"],
+  );
   const node = "folder" in access ? access.folder : access.file;
   if (node.trashed_at !== null || node.org_id !== p.orgId) throw new DriveError("conflict", "Restore this item first");
   const exp = expiresAt === null ? null : Date.parse(expiresAt);
@@ -84,9 +91,9 @@ export async function share(
   await requireShare(d, p, node.id, target.level, g.kind);
   await enforce(d, p, node.org_id, node.id, ["share"]);
   if (g.kind === "link" || (g.kind === "workspace" && g.orgId !== node.org_id))
-    await enforce(d, p, node.org_id, node.id, ["external", "download"], true);
+    await enforce(d, forRecipient(p), node.org_id, node.id, ["external", "download"]);
   if (g.kind === "agent") {
-    await enforce(d, p, node.org_id, node.id, ["apps"], true);
+    await enforce(d, forRecipient(p), node.org_id, node.id, ["apps"]);
     if (!(await currentActor(d, { kind: "agent", orgId: node.org_id, agentId: g.agentId, scopes: [DRIVE_READ_SCOPE] })))
       throw new DriveError("not_found", "Select an active agent in this workspace");
   }

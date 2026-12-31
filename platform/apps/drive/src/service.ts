@@ -15,7 +15,7 @@ import { readHeldArchive } from "./preservation-export.js";
 import { readPart } from "./archive-parts.js";
 import { browseLink, linkedContent } from "./folder-links.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
-import { enforce, permissions } from "./access/authority.js";
+import { enforce, forRecipient, permissions } from "./access/delivery.js";
 import { CONTRIBUTE, libraryHint } from "./access/roles.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Principal } from "./core/identity.js";
@@ -98,14 +98,14 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
       const external=p.kind==="person"?p.guest:undefined;
       if (purpose === "picker") {
         if (external || g.file.orgId !== p.orgId) throw new DriveError("forbidden","Choose an item in this workspace");
-        await enforce(d, p, g.file.orgId, id, ["apps"], true);
+        await enforce(d, forRecipient(p), g.file.orgId, id, ["apps"]);
       }
       return {...g.file,...(purpose === "picker" ? {pickerAllowed:true as const} : {}),...libraryHint(g.file.space.kind,g.level),delivery:await permissions(d,p,id,g.file.orgId),writable:g.level>=CONTRIBUTE,versions:g.versions,shares:g.shares,...(external?{external:{invitation:external.invitation,role:external.role,expiresAt:external.expiresAt,sender:external.sender}}:{})};
     })),
     getFolder: (c, id, purpose) => result(async () => {
       const p = person(c);
       const g = await getFolder(d, p, id);
-      if (purpose === "picker") await enforce(d, p, g.folder.orgId, id, ["apps"], true);
+      if (purpose === "picker") await enforce(d, forRecipient(p), g.folder.orgId, id, ["apps"]);
       return {
         ...g.folder, ...(purpose === "picker" ? { pickerAllowed: true as const } : {}),
         ...libraryHint(g.folder.space.kind, g.level), writable: g.level >= CONTRIBUTE, shares: g.shares,

@@ -1,5 +1,5 @@
 import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand, type ViewerToolReplies } from "@admetos/contracts";
-import { enforce } from "./access/authority.js";
+import { enforce, forRecipient } from "./access/delivery.js";
 import { sharingControls } from "./access/review.js";
 import { existingTool, toolStamp } from "./access/selections.js";
 import { connect } from "./connections.js";
@@ -40,7 +40,7 @@ export async function handleViewerTool(d: Drive, p: Person, a: ViewerToolCommand
   const copy = action.access === "copy";
   if ((a.op === "sendFileCopy" && !copy) || (a.op === "approveFileAction" && copy)) throw unavailable();
   const snapshot = copy ? await copyState(d, p, file) : undefined;
-  await enforce(d, p, p.orgId, file.id, copy ? ["copy", "apps", "download", "share"] : ["apps", "download", "share"], true);
+  await enforce(d, forRecipient(p), p.orgId, file.id, copy ? ["copy", "apps", "download", "share"] : ["apps", "download", "share"]);
   if (
     !controls.canShare ||
     (file.space.kind === "team" && p.role === "member") ||

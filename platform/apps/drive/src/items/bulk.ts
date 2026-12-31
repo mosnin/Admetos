@@ -1,5 +1,6 @@
 import { DRIVE_BULK_MAX_ITEMS, DRIVE_BULK_PLAN_SECONDS, DRIVE_BULK_UNDO_DAYS, DRIVE_EVENT_TYPES, driveUrn } from "@admetos/contracts";
-import { checkRelocation, fileFor, folderFor, folderRow } from "../access/authority.js";
+import { fileFor, folderFor, folderRow } from "../access/authority.js";
+import { checkRelocation } from "../access/delivery.js";
 import { sameBoundary } from "../access/policy.js";
 import { ARRANGE, KEEPER, REMOVE } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";

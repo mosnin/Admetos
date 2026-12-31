@@ -2,7 +2,7 @@ import type { DesktopRequest } from "@admetos/contracts";
 import { privateDeviceName, portableDeviceName, launcherName } from "@admetos/sdk/files";
 import { activeDesktop, checkRoot, missing, noteDesktop, type Mount } from "./desktop-store.js";
 import { contentType, desktopProperties, desktopTag, modified, type DesktopEntry } from "./desktop-properties.js";
-import { enforce, restricted } from "./access/authority.js";
+import { enforce, restricted } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import type { Person } from "./core/identity.js";
 import { streamContent } from "./items/content.js";

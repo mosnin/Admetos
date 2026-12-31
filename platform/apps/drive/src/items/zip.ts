@@ -1,5 +1,6 @@
 import { DRIVE_BULK_MAX_ITEMS, DRIVE_SIGNED_URL_SECONDS, DRIVE_ZIP } from "@admetos/contracts";
-import { enforce, enforceTree, fileFor, fileRow, folderFor, restricted } from "../access/authority.js";
+import { fileFor, fileRow, folderFor } from "../access/authority.js";
+import { enforce, enforceTree, forRecipient, restricted } from "../access/delivery.js";
 import { VIEWER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import type { Principal } from "../core/identity.js";
@@ -136,11 +137,10 @@ export async function zipUrl(
   const tree = await treeOf(d, folder, DRIVE_ZIP.maxFiles + 1000, "A download");
   await enforceTree(
     d,
-    p,
+    forRecipient(p),
     folder.org_id,
     [...tree.folders.map((f) => f.row.id), ...tree.files.map((f) => f.id)],
     ["download", "external"],
-    true,
   );
   if (tree.files.length > DRIVE_ZIP.maxFiles) throw new DriveError("too_large", `A download holds at most ${DRIVE_ZIP.maxFiles} files`);
   if (tree.files.reduce((n, f) => n + f.bytes, 0) > DRIVE_ZIP.maxBytes) throw new DriveError("too_large", "A download holds at most 2 GB");
@@ -189,7 +189,7 @@ export async function readZip(d: Drive, id: string, exp: number, sig: string): P
       const f = await fileRow(d, it.file);
       if (!f || f.trashed_at !== null || f.scan !== "clean" || f.version_id !== it.version || (f.delivery_epoch ?? undefined) !== it.epoch)
         return null;
-      if ((await restricted(d, null, f.org_id, [it.file], ["download", "external"])).size) return null;
+      if ((await restricted(d, forRecipient(null), f.org_id, [it.file], ["download", "external"])).size) return null;
       const v = await d.db
         .prepare("SELECT object_key, scan FROM file_version WHERE id = ? AND file_id = ?")
         .bind(it.version, it.file)

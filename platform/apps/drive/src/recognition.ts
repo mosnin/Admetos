@@ -1,4 +1,5 @@
-import { enforce, fileFor } from "./access/authority.js";
+import { fileFor } from "./access/authority.js";
+import { enforce } from "./access/delivery.js";
 import { CONTRIBUTE, VIEWER } from "./access/roles.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";

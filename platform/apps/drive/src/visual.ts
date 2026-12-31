@@ -1,7 +1,7 @@
 import { objectPassages, region } from "./object-passages.js";
 import type { SourcePassage } from "@admetos/contracts";
 import { z } from "zod";
-import { restricted } from "./access/authority.js";
+import { restricted } from "./access/delivery.js";
 import { visibleItem } from "./access/visibility.js";
 import type { Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";

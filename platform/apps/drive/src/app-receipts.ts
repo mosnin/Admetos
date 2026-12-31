@@ -1,5 +1,6 @@
 import { FileCopyRequest, FileViewerTool, type ViewerToolCommand, type ReceivedFileCopy } from "@admetos/contracts";
-import { enforce, fileFor } from "./access/authority.js";
+import { fileFor } from "./access/authority.js";
+import { enforce, forRecipient } from "./access/delivery.js";
 import { VIEWER } from "./access/roles.js";
 import { toolStamp } from "./access/selections.js";
 import { DriveError, type Drive } from "./core/context.js";
@@ -33,7 +34,7 @@ export async function sendAppCopy(d: Drive, p: Person, input: Action, action: Fi
     file.space_kind === "app"
   )
     throw stale();
-  await enforce(d, p, p.orgId, file.id, ["copy", "apps", "download", "share"], true);
+  await enforce(d, forRecipient(p), p.orgId, file.id, ["copy", "apps", "download", "share"]);
   const approval = await sha256Hex("files.copy.v1:" + proof),
     stamp = await toolStamp(action);
   const actor = actorOf(p),
@@ -129,7 +130,7 @@ export async function receivedAppCopy(d: Drive, p: Principal, request: unknown):
     new URL(spec.data.url).origin !== row.origin
   )
     throw missing();
-  await enforce(d, p, p.orgId, row.file_id, ["apps", "download"], true);
+  await enforce(d, forRecipient(p), p.orgId, row.file_id, ["apps", "download"]);
   if (!(await current())) throw missing();
   return { id: row.file_id, versionId: row.version_id };
 }

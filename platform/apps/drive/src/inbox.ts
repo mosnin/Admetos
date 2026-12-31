@@ -1,6 +1,6 @@
 import type { DriveRole, FilesContext, FilesInbox, FilesInvite, FilesPolicy, InboxCommand, InboxReplies, SharedTarget } from "@admetos/contracts";
 import { z } from "zod";
-import { enforce, restricted } from "./access/authority.js";
+import { enforce, forRecipient, restricted } from "./access/delivery.js";
 import { isLimited } from "./access/policy.js";
 import { accessReport } from "./access/review.js";
 import { visibleItem, visiblePage } from "./access/visibility.js";
@@ -192,7 +192,7 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
         .first())
     )
       throw new DriveError("forbidden", "This file needs a full inspection before you can enable guest access.");
-    await enforce(d, null, p.orgId, a.id, ["share", "external", "download", "copy", "print"], true);
+    await enforce(d, forRecipient(null), p.orgId, a.id, ["share", "external", "download", "copy", "print"]);
     visitor = { url: d.visitor.origin + "/visit/" + id, expiresAt: iso(Math.min(end, now + 7 * day)) };
   }
   const [, added] = await d.db.batch([
@@ -283,7 +283,7 @@ async function quarantine(d: Drive, p: Person, ctx: FilesContext, a: Invitation,
   if (restore) {
     if (a.spam_by !== p.userId || a.spam_at === null || a.spam_at + 30 * day <= now || a.state !== "pending") throw denied();
     await checkExternal(d, a.org_id, a.role);
-    await enforce(d, null, a.org_id, a.target_id, ["external"]);
+    await enforce(d, forRecipient(null), a.org_id, a.target_id, ["external"]);
   } else if (a.spam_by) throw denied();
   // Switching back to pending drops guest access to every descendant,
   // including reviews and unfinished guest writes. Retain any previous
@@ -387,7 +387,7 @@ async function decide(
   }
   if (a.state !== "pending" || a.spam_by || a.recipient_email !== address(context)) throw denied();
   await checkExternal(d, a.org_id, a.role);
-  await enforce(d, null, a.org_id, a.target_id, ["external"]);
+  await enforce(d, forRecipient(null), a.org_id, a.target_id, ["external"]);
   const [accepted] = await d.db.batch([
     d.db
       .prepare(
@@ -529,7 +529,7 @@ export async function inbox(d: Drive, p: Person, ctx: FilesContext): Promise<Fil
     const hidden=new Set<string>();
     for(const org of new Set(incoming.results.map(r=>r.org_id))){
        const ids=incoming.results.filter(r=>r.org_id===org).map(r=>r.target_id);
-       for(const id of await restricted(d,null,org,ids,["external"]))hidden.add(id);
+       for(const id of await restricted(d,forRecipient(null),org,ids,["external"]))hidden.add(id);
     }
     for (const node of names.results) if(!hidden.has(node.id))incomingTargets.set(node.id, toTarget(node));
   }
@@ -663,7 +663,7 @@ async function explore(d: Drive, p: Person, a: Extract<InboxCommand, { op: "invi
     )
     .bind(person.orgId, a.folder, a.cursor ?? "")
     .all<{ id: string; name: string }>();
-  const hidden=await restricted(d,null,person.orgId,found.results.map(r=>r.id),["external"]);
+  const hidden=await restricted(d,forRecipient(null),person.orgId,found.results.map(r=>r.id),["external"]);
   return {
     folder: folder.name,
     items: found.results.slice(0, 100).filter(r=>!hidden.has(r.id)).map(toTarget),

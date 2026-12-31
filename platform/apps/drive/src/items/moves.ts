@@ -1,5 +1,6 @@
 import { DRIVE_EVENT_TYPES, DriveName, driveUrn } from "@admetos/contracts";
-import { checkRelocation, fileFor, folderFor } from "../access/authority.js";
+import { fileFor, folderFor } from "../access/authority.js";
+import { checkRelocation } from "../access/delivery.js";
 import { placeFor } from "../access/destinations.js";
 import { sameBoundary } from "../access/policy.js";
 import { ARRANGE } from "../access/roles.js";

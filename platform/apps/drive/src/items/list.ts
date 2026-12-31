@@ -1,5 +1,6 @@
 import type { DriveFile, DriveFolder, DriveListing, DriveSpace } from "@admetos/contracts";
-import { ancestors, archivedSql, folderFor, folderNode, levelOn, restricted, type Node } from "../access/authority.js";
+import { ancestors, archivedSql, folderFor, folderNode, levelOn, type Node } from "../access/authority.js";
+import { forRecipient, restricted } from "../access/delivery.js";
 import { CONTRIBUTE, libraryRoleOf, VIEWER } from "../access/roles.js";
 import { visiblePage } from "../access/visibility.js";
 import { DriveError, type Drive } from "../core/context.js";
@@ -43,7 +44,7 @@ async function visibleToTool<T extends { files: DriveFile[]; folders: DriveFolde
 ): Promise<T> {
   if (p.kind === "person" && p.orgId === org) return children;
   const ids = [...children.files, ...children.folders].map((item) => item.id);
-  const hidden = await restricted(d, p, org, ids, p.kind === "person" ? ["external"] : ["apps"], true);
+  const hidden = await restricted(d, forRecipient(p), org, ids, p.kind === "person" ? ["external"] : ["apps"]);
   return {
     ...children,
     files: children.files.filter((row) => !hidden.has(row.id)),

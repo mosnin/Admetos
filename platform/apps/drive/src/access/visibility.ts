@@ -1,4 +1,4 @@
-import { effectiveLevel, fileNode, fileRow, folderNode, folderRow, levelOn, restricted } from "./authority.js";
+import { fileNode, fileRow, folderNode, folderRow, levelOn, pageLevels } from "./authority.js";
 import { CONTRIBUTE, VIEWER } from "./roles.js";
 import type { Drive } from "../core/context.js";
 import { canRead, canWrite, type Principal } from "../core/identity.js";
@@ -47,33 +47,28 @@ export async function visiblePage(d: Drive, p: Principal, ids: string[], trashed
   ]);
   const facts = new Map(((grants?.results ?? []) as unknown as PageAccess[]).map((row) => [row.id, row]));
   const rows = [...(files!.results as unknown as FileRow[]), ...(folders!.results as unknown as FolderRow[])];
-  const denied = new Set<string>();
-  if (p.kind !== "person") {
-    for (let start = 0; start < rows.length; start += 100) {
-      const chunk = rows.slice(start, start + 100).map((r) => r.id);
-      for (const id of await restricted(d, p, p.orgId, chunk, ["apps"], true)) denied.add(id);
-    }
-  }
-  for (let start = 0; start < rows.length; start += 5) {
-    await Promise.all(
-      rows.slice(start, start + 5).map(async (row) => {
-        if (denied.has(row.id)) return;
-        const access = facts.get(row.id);
-        // Recheck the Trash itself when reopening a search or an exact
-        // selection. A surviving file grant alone is insufficient after
-        // a library departure. Use the same snapshot as the content rows.
-        if (trashed && p.kind === "person") {
-          if (p.guest || (row.space_kind === "team" && (!access?.known || (p.role === "member" && !access.member)))) return;
-          if (row.space_kind === "app" && p.role === "member") return;
-          if (row.space_kind === "private" && row.space_ref !== p.userId && (p.role === "member" || !access?.departed)) return;
-        }
-        const level = await effectiveLevel(d, p, "folder_id" in row ? fileNode(row) : folderNode(row), undefined, undefined, access);
-        if (level < VIEWER) return;
-        levels?.set(row.id, level);
-        const writable = level >= CONTRIBUTE && canWrite(p);
-        visible.set(row.id, "folder_id" in row ? { file: fileView(row), writable } : { folder: folderView(row), writable });
-      }),
-    );
+  // A surviving grant alone is insufficient to reopen the library Trash
+  // after departure. Check membership from the same snapshot as the rows.
+  const candidates = rows.filter((row) => {
+    if (!trashed || p.kind !== "person") return true;
+    const access = facts.get(row.id);
+    if (p.guest || (row.space_kind === "team" && (!access?.known || (p.role === "member" && !access.member)))) return false;
+    if (row.space_kind === "app" && p.role === "member") return false;
+    if (row.space_kind === "private" && row.space_ref !== p.userId && (p.role === "member" || !access?.departed)) return false;
+    return true;
+  });
+  const page = await pageLevels(
+    d,
+    p,
+    candidates.map((row) => ("folder_id" in row ? fileNode(row) : folderNode(row))),
+    facts,
+  );
+  for (const row of candidates) {
+    const level = page.get(row.id);
+    if (level === undefined) continue;
+    levels?.set(row.id, level);
+    const writable = level >= CONTRIBUTE && canWrite(p);
+    visible.set(row.id, "folder_id" in row ? { file: fileView(row), writable } : { folder: folderView(row), writable });
   }
   return visible;
 }

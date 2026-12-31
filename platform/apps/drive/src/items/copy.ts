@@ -7,7 +7,8 @@ import {
   type DriveFile,
   type DriveSpace,
 } from "@admetos/contracts";
-import { ancestors, enforce, enforceTree, fileFor, fileRow, folderFor } from "../access/authority.js";
+import { ancestors, fileFor, fileRow, folderFor } from "../access/authority.js";
+import { enforce, enforceTree, forRecipient } from "../access/delivery.js";
 import { placeFor } from "../access/destinations.js";
 import { copyable, copyStays } from "../access/policy.js";
 import { VIEWER } from "../access/roles.js";
@@ -106,7 +107,7 @@ export async function attachFile(d: Drive, p: Principal, id: string, versionId: 
   if (p.kind !== "person" || !canWrite(p) || !/^[a-z][a-z0-9-]{1,39}$/.test(app)) throw new DriveError("forbidden", "Invalid recipient");
   const { file } = await fileFor(d, p, id, VIEWER);
   copyable(p, file, file.scan);
-  await enforce(d, p, file.org_id, id, ["copy", "apps"], true);
+  await enforce(d, forRecipient(p), file.org_id, id, ["copy", "apps"]);
   if (file.version_id !== versionId) throw new DriveError("conflict", "The selected version changed");
   return copyInto(d, p, file, { kind: "app", ref: app, folderId: null });
 }
