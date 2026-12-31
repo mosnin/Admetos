@@ -1,3 +1,4 @@
+import { sulphur, sulphurLinks } from "./sulphur.js";
 import { SCOPES } from "@admetos/contracts";
 import { productMark } from "../../../packages/site-kit/src/product-mark.js";
 import { orbit, orbitLinks } from "./orbit.js";
@@ -23,7 +24,7 @@ export const catalog = [
   ...registry.brands.filter(b => b.id !== "admetos"),
   ...(registry.brands.some(b => b.id === orbit.id) ? [] : [orbit]),
   { id:"poggle", name:"Poggle", tagline:"Verify agent runs and review the evidence behind them.", category:"Infrastructure", domain:"poggle.admetos.si" },
-  { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
+  ...(registry.brands.some(b => b.id === sulphur.id) ? [] : [sulphur]),
 ];
 
 export function productPath(id:string, slug:string) {
@@ -92,7 +93,8 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
     const scalar = id === "scalar" ? await scalarLinks(db,space,!!install) : undefined;
     const research = id === orbit.id ? await orbitLinks(db, space.id, !!install) : undefined;
     const context = id === "poggle" && hasPoggle ? base + "/poggle?org=" + org + "&view=context" : "";
-    const launch = research?.launch || scalar?.launch || (context ? primaryLink("Open build context",context) : "");
+    const design = id === sulphur.id ? await sulphurLinks(db, space.id, !!install?.scopes.includes("org:read")) : undefined;
+    const launch = design?.launch || research?.launch || scalar?.launch || (context ? primaryLink("Open build context",context) : "");
     const review = "/install?app=" + encodeURIComponent(id) + "&org=" + org + "&from=product";
     const website = product.domain ? "https://" + product.domain : "";
     const registered = !install && manager ? await findApp(db,id) : undefined;
@@ -115,7 +117,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
         : website ? primaryLink("Visit " + product.name,website)
         : install ? primaryLink(accessLabel,manage) : ""),
       bodyHtml:picker + panel({id:"access",label:"Workspace access",bodyHtml:rows(connection)}) +
-        (research?.panel ?? "") + (scalar?.details ?? "") +
+        (design?.panel ?? "") + (research?.panel ?? "") + (scalar?.details ?? "") +
         (scopeList ? panel({id:"permissions",label:"Granted permissions",bodyHtml:rows(scopeList)}) : "") +
         panel({id:"links",label:"Explore",bodyHtml:rows(links)}),
     }),options);

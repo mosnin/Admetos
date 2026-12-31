@@ -48,8 +48,8 @@ products += [
          tagline="Review the evidence behind an agent run.", description="Inspect what an agent did and what supports the result. The build context for a run is available only to accounts with access.",
          capabilities=["Agent runs", "Build context", "Verification evidence"]),
     dict(id="sulphur", slug="sulphur", name="Sulphur", category="Applications", url=None,
-         tagline="Explore interface designs together.", description="Compare design variations on a shared canvas and choose which interface to take forward.",
-         capabilities=["Interface design", "Shared canvas", "Visual comparisons"]),
+         tagline="Design with your team and its agents.", description="Gather references on a moodboard, try Apollo components and compare screens on a shared canvas. Assign a design task to a person or an agent and review the result in the same project.",
+         capabilities=["Design systems and reusable components", "Shared canvases and prototypes", "Project assignments and review"]),
 ]
 by_id = {p["id"]: p for p in products}
 categories = ("Workspaces", "Applications", "Infrastructure")

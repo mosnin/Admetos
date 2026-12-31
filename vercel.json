@@ -1,4 +1,5 @@
 {
+  "git": { "deploymentEnabled": { "codex/sulphur-workspace-launch": false } },
   "framework": null,
   "installCommand": "npm ci --ignore-scripts",
   "buildCommand": "npm run build",
