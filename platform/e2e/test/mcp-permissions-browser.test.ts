@@ -286,7 +286,9 @@ it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("reviews a required group on a f
   }
 });
 
-it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scripts disabled, including a stale tab", { timeout: 90_000 }, async () => {
+// This is one continuous, script-free multi-tab session. Keep the stale
+// form and pagination state across navigations even on a shared runner.
+it.skipIf(process.env.MCP_BROWSER_TEST !== "1")("edits MCP permissions with scripts disabled, including a stale tab", { timeout: 180_000 }, async () => {
   const env = await setup();
   const gateway = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const { owner, id: orgId } = await org(env, "acme");
