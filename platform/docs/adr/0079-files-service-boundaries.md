@@ -41,6 +41,6 @@ The compatibility module is an explicit list of exports for existing consumers. 
 
 ## Release and evolution
 
-Apply the additive [0090](../../apps/drive/migrations/0090_cleanup_retry.sql) and [0091](../../apps/drive/migrations/0091_multipart_cleanup.sql) migrations before this Worker. Keep a compatible scheduler through rollback. See the [release instructions](../runbooks/files.md#updating-storage-and-search) and [operational signals](../runbooks/files-recovery.md#investigate-a-cleanup-backlog).
+Apply [0090](../../apps/drive/migrations/0090_cleanup_retry.sql), [0091](../../apps/drive/migrations/0091_multipart_cleanup.sql) and [0092](../../apps/drive/migrations/0092_recovery_age.sql) in order before this Worker. Keep a compatible scheduler through rollback. See the [release instructions](../runbooks/files.md#updating-storage-and-search) and [operational signals](../runbooks/files-recovery.md#investigate-a-cleanup-backlog).
 
 Use the [service map](../design/files.md) to locate an operation, the [transfer protocol](../design/files-uploads.md) to reason about races, and the [focused tests](../testing/files.md#service-boundaries-and-recovery) to reproduce failures. Revisit the decision if D1 can no longer hold the consistency boundary or if queue lag exceeds the recovery window after tuning the scheduled work.

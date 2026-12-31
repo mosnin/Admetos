@@ -250,6 +250,43 @@ assert.equal(stalled.counts.multipart_retries, 1);
 assert.doesNotMatch(JSON.stringify(stalled), /private|secret/);
 db.exec("ROLLBACK TO pending");
 db.exec("RELEASE pending");
+// A paused scheduler leaves work that never had a retry clock. Keep this
+// distinct from a worker actively checking a file or awaiting a decision.
+db.exec("SAVEPOINT reservations");
+db.exec(`INSERT INTO upload(id,org_id,token_hash,space_kind,space_ref,name,bytes,parts,
+    file_id,version_id,object_key,status,completing_at,scan_wait,by_type,by_id,created_at,expires_at)
+  SELECT 'upl_'||column1,'org_private','secret-'||column1,'workspace','','private-name',0,1,
+    'fil_'||column1,'ver_'||column1,'o/private'||column1,'completing',
+    (unixepoch()-column2)*1000,column3,'user','usr_private',(unixepoch()-7200)*1000,(unixepoch()+3600)*1000
+  FROM (VALUES(1,60,0),(2,6500,1),(3,120,2))`);
+const waiting = await reconcile(query);
+assert.deepEqual(waiting.issues, []);
+assert.equal(waiting.counts.inspection_holds, 1);
+assert.equal(waiting.counts.stalled_completions, 0);
+db.exec(`UPDATE upload SET completing_at=(unixepoch()-1900)*1000 WHERE scan_wait<>1;
+  UPDATE upload SET expires_at=(unixepoch()-1900)*1000 WHERE scan_wait=1`);
+const stranded = await reconcile(query);
+assert.deepEqual(stranded.issues, ["expired_transfers", "stalled_completions"]);
+assert.equal(stranded.counts.expired_transfers, 1);
+assert.equal(stranded.counts.stalled_completions, 2);
+assert.doesNotMatch(JSON.stringify(stranded), /private|secret/);
+db.exec("ROLLBACK TO reservations");
+db.exec("RELEASE reservations");
+db.exec("SAVEPOINT unclaimed");
+db.exec(`INSERT INTO file_cleanup(kind,ref,org_id) VALUES('object','o/private','org_private');
+  INSERT INTO files_multipart_cleanup(ticket,object_key,handle,phase,retry_at)
+  VALUES('upl_private','o/private','secret','release',0)`);
+for (const table of ["file_cleanup", "files_multipart_cleanup"]) {
+  assert.equal(db.prepare(`SELECT count(*) n FROM ${table} WHERE queued_at>(unixepoch()-60)*1000`).get().n, 1);
+  db.exec(`UPDATE ${table} SET queued_at=(unixepoch()-1900)*1000`);
+}
+assert.deepEqual((await reconcile(query)).issues, ["stalled_cleanup", "stalled_multipart"]);
+// The age of a job does not override a valid backoff.
+db.exec(`UPDATE file_cleanup SET attempts=3,retry_at=(unixepoch()+60)*1000;
+  UPDATE files_multipart_cleanup SET attempts=4,retry_at=(unixepoch()+60)*1000`);
+assert.deepEqual((await reconcile(query)).issues, []);
+db.exec("ROLLBACK TO unclaimed");
+db.exec("RELEASE unclaimed");
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);
 assert.deepEqual(issues.issues, ["usage_mismatches", "reservation_mismatches"]);

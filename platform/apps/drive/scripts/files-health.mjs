@@ -33,7 +33,10 @@ const balance = `WITH
   (SELECT count(*) FROM storage_day WHERE day>=date('now') AND billed IS NOT NULL) premature_bills,
   (SELECT count(*) FROM storage_day WHERE (statement_version=1 AND billed='charged' AND (ledger_id IS NULL OR micros IS NULL OR micros<=0))
    OR (ledger_id IS NOT NULL AND billed IS NOT 'charged') OR (refusal IS NOT NULL AND billed IS NOT 'refused')) receipt_conflicts,
-  (SELECT count(*) FROM upload WHERE status='open' AND expires_at<(unixepoch()-1800)*1000) expired_transfers,
+  (SELECT count(*) FROM upload WHERE status IN ('open','completing') AND expires_at<(unixepoch()-1800)*1000) expired_transfers,
+  (SELECT count(*) FROM upload WHERE status='completing' AND scan_wait=1) inspection_holds,
+  (SELECT count(*) FROM upload WHERE status='completing' AND scan_wait<>1
+   AND (completing_at IS NULL OR completing_at<(unixepoch()-1800)*1000)) stalled_completions,
   (SELECT count(*) FROM files_draft WHERE expires_at<(unixepoch()-1800)*1000) expired_drafts,
   (SELECT count(*) FROM storage_day WHERE billed IS NULL AND day<date('now','-1 day')) delayed_charges,
   (SELECT count(*) FROM outbox WHERE sent_at IS NULL AND created_at<(unixepoch()-1800)*1000) delayed_events,
@@ -43,15 +46,16 @@ const balance = `WITH
   (SELECT count(*) FROM files_multipart_cleanup WHERE phase='release') multipart_queue,
   (SELECT count(*) FROM files_multipart_cleanup WHERE attempts>0) multipart_retries,
   (SELECT count(*) FROM file_cleanup
-   WHERE attempts>=5 OR (retry_at>0 AND retry_at<(unixepoch()-1800)*1000)) stalled_cleanup,
+   WHERE attempts>=5 OR coalesce(nullif(retry_at,0),queued_at)<(unixepoch()-1800)*1000) stalled_cleanup,
   (SELECT count(*) FROM files_multipart_cleanup
-   WHERE attempts>=5 OR (retry_at>0 AND retry_at<(unixepoch()-1800)*1000)) stalled_multipart`;
+   WHERE attempts>=5 OR coalesce(nullif(retry_at,0),queued_at)<(unixepoch()-1800)*1000) stalled_multipart`;
 // A queue snapshot can include a normal start, an active claim or work
 // waiting for its next backoff window. Only delayed or persistent work fails
 // the release check. Restrict output to the expected numeric aggregates.
 const activity = new Set([
   "accounts",
   "unique_objects",
+  "inspection_holds",
   "cleanup_queue",
   "cleanup_retries",
   "multipart_starts",
@@ -82,6 +86,7 @@ export async function reconcile(query) {
     "premature_bills",
     "receipt_conflicts",
     "expired_transfers",
+    "stalled_completions",
     "expired_drafts",
     "delayed_charges",
     "delayed_events",

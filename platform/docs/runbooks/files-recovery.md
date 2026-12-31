@@ -50,7 +50,12 @@ pnpm --filter @admetos/drive files:health --preview --reconcile
 | `cleanup_queue` and `cleanup_retries` | Pending original, preview and search deletions. The second number counts rows already claimed at least once, including work running now. |
 | `multipart_starts` | R2 handles waiting for a D1 reservation. Each gets five minutes before recovery may take it. A successful reservation removes its row immediately. |
 | `multipart_queue` and `multipart_retries` | Aborts owed to R2 and the subset with at least one scheduled attempt. Cancelling a ticket releases its quota in D1 even while an abort is pending. |
-| `stalled_cleanup` and `stalled_multipart` | Each counts jobs claimed at least five times or more than 30 minutes past a positive `retry_at`. Either finding makes the check fail. An untouched job with `retry_at=0` has no age. Track queue depth across runs as well. |
+| `stalled_cleanup` and `stalled_multipart` | Either count fails the check. A job has reached five attempts, waited over 30 minutes for a first attempt or passed its next retry time by over 30 minutes. A future retry time takes precedence over queue age. |
+| `inspection_holds` | Uploads waiting for inspection. Some require an explicit decision in Storage. A hold by itself is normal. |
+| `stalled_completions` | A first inspection or recheck has no claim time or a claim over 30 minutes old. Verify scanner latency and scheduler recovery. Do not resubmit the file. |
+| `expired_transfers` | Open or completing tickets more than 30 minutes past expiry, including expired holds. Inspect scheduler errors and the reservation ledger. These counts can overlap with other signals. |
+
+[Migration 0092](../../apps/drive/migrations/0092_recovery_age.sql) records the enqueue time in D1. For older rows the earliest known time is the migration itself. A new generation starts a new clock. An ignored duplicate keeps its original age. Allow for that first observation window when reviewing a rollout.
 
 1. Compare two snapshots across a five-minute cron tick. Check `scheduled Files task failed` for `name=cleanup` and its `failures` array. Each entry gives the step, count and first error category for that step. A single failure can represent a batch. Billing and event delivery have their own outcomes.
 2. For `objects` or `multipart`, verify R2 availability, account binding and locks. For `indexes` and `search`, check D1 and the optional semantic index. For `uploads` or `completions`, inspect the health of the scanner and metadata reads. An elevated `multipart_starts` count with stalled work can also indicate a missing cron.

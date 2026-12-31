@@ -137,6 +137,34 @@ describe("Files maintenance isolation", () => {
     expect(w.outbox()).toHaveLength(2);
   });
 
+  it("starts the age clock on upgrade without renewing a claim or losing its receipt", () => {
+    const w = world({ stopBefore: "0092" });
+    queue(w, "object", "o/claimed");
+    const db = w.raw;
+    db.exec(`UPDATE file_cleanup SET attempts=2,retry_at=123;
+      INSERT INTO files_multipart_cleanup(ticket,object_key,handle,phase,retry_at)
+        VALUES ('staged','o/staged','pending','starting',456)`);
+    const old = db.prepare("SELECT generation FROM file_cleanup").get();
+    const at = db.prepare("SELECT unixepoch()*1000 t").get()!.t as number;
+    migrate(db, ["0092_recovery_age.sql"]);
+    const job = db.prepare("SELECT generation,attempts,retry_at,queued_at FROM file_cleanup");
+    expect(job.get()).toEqual({ ...old, attempts: 2, retry_at: 123, queued_at: expect.any(Number) });
+    expect(job.get()!.queued_at).toBeGreaterThanOrEqual(at);
+    expect(db.prepare("SELECT ticket,phase,retry_at FROM files_multipart_cleanup WHERE queued_at>=?").get(at))
+      .toEqual({ ticket: "staged", phase: "starting", retry_at: 456 });
+    // A duplicate request must not hide old work. A replacement is a new
+    // deletion even when it addresses the same key.
+    db.exec("UPDATE file_cleanup SET queued_at=1");
+    db.prepare("INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id) VALUES ('object','o/claimed',?)").run(ORG);
+    expect(job.get()).toEqual({ ...old, attempts: 2, retry_at: 123, queued_at: 1 });
+    queue(w, "object", "o/claimed");
+    const replacement = job.get()!;
+    expect(replacement.generation).not.toBe(old!.generation);
+    expect(replacement.queued_at).toBeGreaterThanOrEqual(at);
+    expect(replacement).toMatchObject({ attempts: 0, retry_at: 0 });
+    expect(db.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+  });
+
   it("recovers pending jobs across an upgrade from migration 0089", async () => {
     const w = world({ stopBefore: "0090" });
     queue(w, "object", "o/legacy/old/v");

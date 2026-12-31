@@ -36,12 +36,13 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating storage and search
 
-**Before deploying the Files Worker**, apply the pending D1 migrations through at least `0091` in order. Use the [migration and release procedure](#migration-and-release) for the selected environment. Rehearse the upgrade over synthetic pending work first.
+**Before deploying the Files Worker**, apply the pending D1 migrations through at least `0092` in order. Use the [migration and release procedure](#migration-and-release) for the selected environment. Rehearse the upgrade over synthetic pending work first.
 
 | Migration | Operational change | Verification |
 | --- | --- | --- |
 | [0090](../../apps/drive/migrations/0090_cleanup_retry.sql) | Adds retry times, attempts and per-insert receipts to `file_cleanup`. Old jobs are immediately eligible. | Verify that a failed deletion stays queued while unrelated stages progress. A late acknowledgement must leave a replacement job intact. |
 | [0091](../../apps/drive/migrations/0091_multipart_cleanup.sql) | Stages new multipart handles and copies outstanding aborts to a recovery queue. Existing open tickets keep their handles. | Confirm a pre-upgrade transfer still completes. Cancel a second transfer. Check that quota returns once and the abort queue drains. |
+| [0092](../../apps/drive/migrations/0092_recovery_age.sql) | Timestamps outstanding cleanup jobs and all new entries. The backfill updates both pending queues. Review their size before applying. | Confirm existing generations, phases and retry times survive. Run `files:health --reconcile` at rollout and again after 30 minutes. |
 
 Keep the five-minute schedule active. Verify an enabled incomplete-upload abort rule covers all of `o/` and leaves at least 24 hours for recovery. Review [backlog counts](files-recovery.md#investigate-a-cleanup-backlog) during rollout. An older Worker can acknowledge pre-existing aborts, but cannot recover a new start abandoned before its reservation. Keep the new scheduler or a compatible repair build until the queues drain. Retain the additive schema on rollback.
 
