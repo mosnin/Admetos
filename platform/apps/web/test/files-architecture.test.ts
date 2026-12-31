@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { assertAcyclic, moduleGraph } from "../../../e2e/files/module-graph.js";
+import { assertAcyclic, filesGraph } from "../../../e2e/files/module-graph.js";
 
 // The panel is part of Web. It can depend on the shell, client and design
 // system. No child may reach back through the route to get its own types.
-const graph = moduleGraph(new URL("../src/pages/", import.meta.url), {
-  include: (name) => name === "drive" || name.startsWith("files/"),
-  allowOutside: true,
-});
+const graph = filesGraph("panel");
 const callers = (target: string) => [...graph].filter(([, deps]) => deps.has(target)).map(([source]) => source);
 
-const gateway = moduleGraph(new URL("../worker/", import.meta.url), { include: () => true, allowOutside: true });
+const gateway = filesGraph("gateway");
 
 describe("Files gateway boundaries", () => {
   it("keeps the Worker acyclic, including binding types", () => {

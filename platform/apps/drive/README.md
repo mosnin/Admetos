@@ -23,6 +23,7 @@ Start with the [service map](../../docs/design/files.md) for request paths, acce
 | --- | --- |
 | Browse, upload, search, preview and edit | [Panel guide](../../docs/design/files-panel.md), [shell page](../web/src/pages/drive.tsx), [Files components](../web/src/pages/files/), [user guide](../../docs/specs/files.md) |
 | Integrate another product | [Picker and permissions](../../docs/specs/files-products.md), [SDK](../../packages/sdk/src/files.ts) |
+| Find what imports a module | [Dependency map and examples](../../docs/design/files.md#the-dependency-rules) · `pnpm --filter @admetos/e2e files:map` |
 | Trace a request | [Gateway guide](../../docs/design/files-gateway.md), [Web Worker](../web/worker/drive.ts), [Files Worker](src/index.ts), [HTTP routes](src/app.ts) |
 | Review access | [Authority](src/access/authority.ts), [delivery rules](src/access/delivery.ts), [sharing](../../docs/specs/files-sharing.md) |
 | Change a save | [Reservation](src/uploads/reservations.ts), [completion](src/uploads/complete.ts), [R2 adapter](src/blob.ts), [D1 migrations](migrations/) |

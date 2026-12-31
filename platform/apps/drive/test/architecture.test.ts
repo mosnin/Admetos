@@ -1,10 +1,32 @@
 import { describe, expect, it } from "vitest";
-import { assertAcyclic, moduleGraph } from "../../../e2e/files/module-graph.js";
+import { assertAcyclic, filesGraph, pathsFrom, reversed } from "../../../e2e/files/module-graph.js";
 
-const graph = moduleGraph(new URL("../src/", import.meta.url));
+const graph = filesGraph("service");
 const edges = [...graph].flatMap(([from, dependencies]) => [...dependencies].map((to) => ({ from, to })));
 
 describe("Files dependency direction", () => {
+  it("traces inspection from completion to sealed bytes and back", () => {
+    const chain = ["uploads/complete", "uploads/inspection", "uploads/seal"];
+    expect(pathsFrom(graph, "uploads/complete").get("uploads/seal")).toEqual(chain);
+    expect(pathsFrom(reversed(graph), "uploads/seal").get("uploads/complete")).toEqual([...chain].reverse());
+    expect(pathsFrom(graph, "uploads/seal").has("uploads/complete")).toBe(false);
+  });
+
+  it("reports the shortest chain consistently and rejects missing modules", () => {
+    const example = new Map([
+      ["entry", new Set(["longer", "c", "b", "a"])],
+      ["longer", new Set(["a"])],
+      ["a", new Set(["c"])],
+      ["b", new Set(["end"])],
+      ["c", new Set(["end"])],
+      ["end", new Set<string>()],
+    ]);
+    expect(pathsFrom(example, "entry").get("end")).toEqual(["entry", "b", "end"]);
+    expect(() => pathsFrom(example, "missing")).toThrow("Unknown module");
+    expect(() => assertAcyclic(new Map([["x", new Set(["y"])]]))).toThrow("Missing local module: x → y");
+    expect(() => assertAcyclic(new Map([["x", new Set(["x"])]]))).toThrow("Circular dependency: x → x");
+  });
+
   it("resolves every local edge without a cycle, including indirect imports", () => {
     assertAcyclic(graph);
   });

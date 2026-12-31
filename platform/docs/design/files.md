@@ -53,6 +53,20 @@ The arrows show calls. The [architecture tests](../../apps/drive/test/architectu
 
 ## The dependency rules
 
+Use the [dependency map command](../../e2e/files/map.mjs) from `platform/` after a frozen install. It reads TypeScript syntax without loading a Worker, opening a database or requiring a Cloudflare login.
+
+```sh
+pnpm --filter @admetos/e2e files:map
+pnpm --filter @admetos/e2e files:map service uploads/complete uploads/seal
+pnpm --filter @admetos/e2e files:map gateway files/links
+pnpm --filter @admetos/e2e files:map panel files/browser/selection
+node e2e/files/map.mjs --json > /tmp/files-imports.json
+```
+
+Start with a module path without the extension to see its immediate imports, immediate consumers and the total counts including indirect dependencies. Supply a second module to find a shortest import chain. For example, `uploads/complete → uploads/inspection → uploads/seal` shows where a change to stored-byte verification enters completion. Reverse the query to check the opposite direction.
+
+The [graph reader](../../e2e/files/module-graph.ts) uses the same roots as the tests. The service covers `apps/drive/src`, the gateway covers `apps/web/worker` and the panel covers `apps/web/src/pages/drive.tsx` plus `apps/web/src/pages/files`. Results include local re-exports, types and literal lazy imports. They exclude package edges, nonliteral imports, cross-root imports, service calls and database relationships. A path shows source dependencies. For the order of calls or the permissions required, follow the request diagrams and tests.
+
 - [Core](../../apps/drive/src/core/) owns identity, data rows, journal helpers and ports. It may use shared contracts and leaf utilities. Keep HTTP, scheduler and feature implementations outside it.
 - [Access](../../apps/drive/src/access/) owns item authority and recipient policy. It also uses the [current principal](../../apps/drive/src/current.ts) and [page facts](../../apps/drive/src/page-access.ts) modules. Keep the raw role resolver private. Access checks cannot depend on feature workflows.
 - The [Files context](../../apps/drive/src/core/context.ts) carries D1 and replaceable ports. D1 statement builders stay close to their invariants. Only the outer composition layer constructs the [R2 adapter](../../apps/drive/src/blob.ts).
