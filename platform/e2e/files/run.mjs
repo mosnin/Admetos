@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { as, origin, upload } from "./local-client.mjs";
 import { restoreDrill } from "./restore.mjs";
+import { checkBrowserBundle } from "./bundle.ts";
 import { stageLargeTransfer } from "./large.mjs";
 
 const panelOnly = process.argv.includes("--panel");
@@ -140,15 +141,8 @@ try {
     }
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
-    await run("pnpm", "--filter", "@admetos/web", "build");
-    // ADR 0050 includes lazy editors and the calculation worker.
-    const assets = join(platform, "apps/web/dist/assets");
-    const chunks = (await readdir(assets)).filter((name) => name.endsWith(".js"));
-    assert(chunks.some((name) => name.startsWith("calculate.worker-")));
-    for (const name of chunks) {
-      assert.doesNotMatch(await readFile(join(assets, name), "utf8"), /ZodError|ZodObject|ZodString|zod\/v4/, name);
-    }
-    console.log("Browser schema boundary passed for", chunks.length, "chunks.");
+    await run("pnpm", "--filter", "@admetos/web", "build", "--manifest");
+    env.FILES_TEST_VIEWER = await checkBrowserBundle(join(platform, "apps/web/dist"));
     if (!panelOnly) {
       await run(process.execPath, "e2e/files/signed-session.mjs");
       await run(process.execPath, "e2e/files/session-editor.mjs");
@@ -175,6 +169,7 @@ try {
 // The focused profile exercises the same built Web bundle, local Workers,
 // D1 migrations and browser scenarios as the complete release run.
 async function panelScenarios() {
+  await run(process.execPath, "e2e/files/panel-loading.mjs");
   await run(process.execPath, "e2e/files/selection.mjs");
   if (env.FILES_TEST_SELECTION === "large") await run(process.execPath, "e2e/files/selection-scale.mjs");
   await run(process.execPath, "e2e/files/navigation.mjs");
