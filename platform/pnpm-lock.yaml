@@ -383,6 +383,9 @@ importers:
       '@number-flow/react':
         specifier: 0.6.0
         version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@outpacelabs/avatars':
+        specifier: 0.6.0
+        version: 0.6.0(react@19.3.1)
       figma-squircle:
         specifier: ^1.1.0
         version: 1.1.0
@@ -395,6 +398,12 @@ importers:
       jose:
         specifier: ^6.3.0
         version: 6.3.0
+      jszip:
+        specifier: 3.10.2
+        version: 3.10.2
+      lucide-react:
+        specifier: 0.577.0
+        version: 0.577.0(react@19.3.1)
       motion:
         specifier: ^12.43.0
         version: 12.43.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -407,6 +416,9 @@ importers:
       react-router:
         specifier: ^7.9.0
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      tailwind-merge:
+        specifier: 3.5.0
+        version: 3.5.0
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
@@ -1494,6 +1506,11 @@ packages:
   '@opentelemetry/api@1.9.1':
     resolution: {integrity: sha512-gLyJlPHPZYdAk1JENA9LeHejZe1Ti77/pTeFm/nMXmQH/HFZlcS/O2XJB+L8fkbrNSqhdtlvjBVjxwUYanNH5Q==}
     engines: {node: '>=8.0.0'}
+
+  '@outpacelabs/avatars@0.6.0':
+    resolution: {integrity: sha512-pTAezn9+Hc3uUIBoaDYjciUgSycbWiUEVlcap7YmTpurQMBTYIcPokvB2vP2YYGlE3jGXzuX6AgVEEC/E63ohw==}
+    peerDependencies:
+      react: '>=18'
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-gw4k9syEmnckbOgw2A2FU1TBDdX9hfwV9jEn/uio65pguPzwWiXQS3OIJDMEhv9m06tj9XiEe6RoD0YA+LgreA==}
@@ -2647,6 +2664,11 @@ packages:
   lru-cache@5.1.1:
     resolution: {integrity: sha512-KpNARQA3Iwv+jTA0utUVVbrh+Jlrr1Fv0e56GGzAFOXN7dk/FviaDW8LHmK52DlcH4WP2n6gI8vN1aesBFgo9w==}
 
+  lucide-react@0.577.0:
+    resolution: {integrity: sha512-4LjoFv2eEPwYDPg/CUdBJQSDfPyzXCRrVW1X7jrx/trgxnxkHFjnVZINbzvzxjN70dxychOfg+FTYwBiS3pQ5A==}
+    peerDependencies:
+      react: ^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0
+
   magic-string@1.4.5:
     resolution: {integrity: sha512-oLLC2+YvQUfAa+vxoufE/yc1icb87M9iXIRqAoR/2EhE/8cb3SF/+Gi0c2By1B+5Vz2e2vQtUvHiu1+63Znh+w==}
 
@@ -3105,6 +3127,9 @@ packages:
   supports-color@10.2.2:
     resolution: {integrity: sha512-SS+jx45GF1QjgEXQx4NJZV9ImqmO2NPz5FNsIHrsDjh2YsHnawpan7SNQ1o8NuhrbHZy9AZhIoCUiCeaW/C80g==}
     engines: {node: '>=18'}
+
+  tailwind-merge@3.5.0:
+    resolution: {integrity: sha512-I8K9wewnVDkL1NTGoqWmVEIlUcB9gFriAEkXkfCjX5ib8ezGxtR3xD7iZIxrfArjEsH7F1CHD4RFUtxefdqV/A==}
 
   tailwindcss@4.3.5:
     resolution: {integrity: sha512-FcQk9BuffmEHJP2G0XmB2SplU1aLTI7j07Kunk+U74Ny+XiWOtzXz9aujFZ/avntw1e2cOv/3PkgzflQ7gX2vQ==}
@@ -4154,6 +4179,10 @@ snapshots:
 
   '@opentelemetry/api@1.9.1': {}
 
+  '@outpacelabs/avatars@0.6.0(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+
   '@oxc-project/types@0.160.0': {}
 
   '@pdf-lib/standard-fonts@1.0.0':
@@ -5157,6 +5186,10 @@ snapshots:
     dependencies:
       yallist: 3.1.1
 
+  lucide-react@0.577.0(react@19.3.1):
+    dependencies:
+      react: 19.3.1
+
   magic-string@1.4.5:
     dependencies:
       '@jridgewell/sourcemap-codec': 1.6.0
@@ -5689,6 +5722,8 @@ snapshots:
   strip-json-comments@2.0.1: {}
 
   supports-color@10.2.2: {}
+
+  tailwind-merge@3.5.0: {}
 
   tailwindcss@4.3.5: {}
 

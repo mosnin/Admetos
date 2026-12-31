@@ -1,0 +1,438 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import {
+  ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Box,
+  Check, ChevronRight, Clipboard,
+  Link2, LockKeyhole, Mail, Menu, Monitor,
+  Moon, Rss, Search, ShieldCheck, Sun, X,
+} from "lucide-react";
+
+const read = path => JSON.parse(readFileSync(path, "utf8"));
+const products = read("content/products.json");
+const systems = read("content/systems.json");
+const featured = read("content/spotlights.json");
+const ecosystem = read("platform/packages/site-kit/ecosystem.json");
+const { tools } = read("platform/integrations/mcp/inventory.json");
+const services = [...new Set(tools.map(t => t.app))];
+const accounts = ecosystem.company.accounts;
+const web = "https://app.admetos.org";
+const site = "https://admetos.org";
+const project = "https://github.com/mosnin/Admetos";
+const contact = "hello@admetos.org";
+const file = (path, value) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, value.trim() + "\n"); };
+const e = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+  .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+const icon = (name, size = 18) => renderToStaticMarkup(createElement(name, {
+  size, strokeWidth: 1.8, "aria-hidden": true, focusable: false,
+}));
+const routes = [];
+const canonicals = [];
+const pages = new Map();
+const current = (page, path) => page === path || (path !== "/" && page.startsWith(path)) ? ' aria-current="page"' : "";
+const brand = `<a class="site-brand" href="/" aria-label="Admetos home"><img width="36" height="36" alt="" src="/brand/mark-96.png">Admetos</a>`;
+const links = [
+  ["Products", "/products/"], ["Research", "/research/"], ["Developers", "/developers/"], ["Company", "/company/"],
+];
+const action = (text, path, variant = "", glyph = path.startsWith("https:") ? ArrowUpRight : ArrowRight) =>
+  `<a class="orbit-button" data-variant="${variant}" href="${e(path)}">${e(text)}${glyph ? icon(glyph, 16) : ""}</a>`;
+const textLink = (name, url, glyph = ChevronRight) =>
+  `<a class="site-link" href="${e(url)}">${e(name)}${icon(glyph, 16)}</a>`;
+const navLinks = (pairs, page) => pairs.map(([name, href]) => `<a href="${href}"${current(page, href)}>${name}</a>`).join("");
+const header = page => `
+  <a href="#main" class="orbit-skip">Skip to content</a>
+  <header class="site-head">
+    <div class="site-head-inner">
+      ${brand}
+      <nav aria-label="Main" class="site-nav">${navLinks(links, page)}</nav>
+      <div class="site-actions">
+        <button class="orbit-button appearance" type="button" data-icon data-variant="ghost" data-size="sm" aria-label="Switch appearance" title="Switch appearance">
+          ${icon(Moon)}${icon(Sun)}
+        </button>
+        <a class="site-signin" href="${web}/">Sign in</a>
+        ${page === "/connect/" ? action("My workspace", web + "/mcp") : action("Connect", "/connect/", "", ArrowUpRight)}
+        <button class="orbit-button menu-trigger" type="button" data-icon data-variant="secondary" aria-label="Open navigation" aria-controls="menu" aria-expanded="false">
+          ${icon(Menu)}${icon(X)}
+        </button>
+      </div>
+    </div>
+    <nav id="menu" class="site-menu" aria-label="Mobile" hidden>
+      ${navLinks([...links, ["Assistant setup", "/connect/"], ["Contact", "/contact/"], ["Sign in", web + "/"]], page)}
+    </nav>
+  </header>`;
+const foot = `
+  <footer class="site-foot">
+    <div class="foot-links">
+      <div>${brand}<p>Tools for people and agents.</p></div>
+      <nav aria-label="Platform"><strong>Platform</strong>${navLinks([
+        ["Workspace", web + "/"], ["Products", "/products/"], ["Connect an assistant", "/connect/"],
+        ["My account", accounts + "/"], ["Manage access", accounts + "/connect"],
+      ], "")}</nav>
+      <nav aria-label="Company"><strong>Company</strong>${navLinks([
+        ["About", "/company/"], ["News", "/news/"], ["Careers", "/careers/"], ["Investors", "/investors/"], ["Contact", "/contact/"],
+      ], "")}</nav>
+      <nav aria-label="Resources"><strong>Resources</strong>${navLinks([
+        ["For developers", "/developers/"], ["Tool directory", "/connect/?view=tools"], ["Research", "/research/"],
+        ["Security", "/legal/security/"], ["GitHub", project],
+      ], "")}</nav>
+    </div>
+    <div class="foot-base"><span>© Admetos</span>
+      <a href="/legal/privacy/">Privacy</a><a href="/legal/terms/">Terms</a><a href="/legal/cookies/">Cookies</a>
+      <a href="#top" aria-label="Back to top">${icon(ArrowUp, 15)}</a>
+    </div>
+  </footer>`;
+
+function write(path, title, description, body, { canonical = path, image = "authority" } = {}) {
+  const target = path.slice(1) + "index.html";
+  const sharedTitle = title === "Admetos" ? "Admetos · A workspace for people and agents" : title + " · Admetos";
+  const html = `<!doctype html>
+<html lang="en" id="top">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>${e(sharedTitle)}</title>
+  <meta name="description" content="${e(description)}">
+  <link rel="canonical" href="${site}${canonical}">
+  <link rel="icon" href="/brand/mark-96.png">
+  <link rel="alternate" type="application/rss+xml" title="Admetos News" href="/feed.xml">
+  <meta property="og:site_name" content="Admetos">
+  <meta property="og:title" content="${e(sharedTitle)}">
+  <meta property="og:description" content="${e(description)}">
+  <meta property="og:url" content="${site}${canonical}">
+  <meta property="og:image" content="${site}/editorial/${image}.jpg">
+  <script src="/appearance.js"></script>
+  <link rel="stylesheet" href="/src/site.css">
+  <script type="module" src="/src/site.ts"></script>
+</head>
+<body>
+  ${header(canonical)}
+  <main id="main" tabindex="-1">${body}</main>
+  ${foot}
+</body>
+</html>`;
+  file(target, html);
+  routes.push(target);
+  if (path === canonical) {
+    canonicals.push(site + path);
+    pages.set(path, { title, description, body, image });
+  }
+}
+function alias(path, canonical) {
+  const { title, description, body, image } = pages.get(canonical);
+  write(path, title, description, body, { image, canonical });
+}
+
+const productMark = p => {
+  const mark = p.logo
+    ? `<img loading="lazy" width="52" height="52" src="/brand/${p.logo}" alt="">`
+    : icon(p.slug === "govern" ? ShieldCheck : p.slug === "tellme" ? AudioLines : Monitor, 24);
+  return `<span aria-hidden="true" class="product-mark mark-${p.slug}">${mark}</span>`;
+};
+const productList = list => list.map(p => `
+  <a class="directory-item" href="/products/${p.slug}/" data-category="${e(p.category)}" data-product="${e(p.name)}">
+    ${productMark(p)}
+    <div><h3>${e(p.name)}</h3><p>${e(p.tagline)}</p></div>
+    <span class="item-category">${e(p.category)}</span>
+    ${icon(ArrowUpRight)}
+  </a>`).join("");
+
+const hero = featured[0];
+const assistantLinks = [
+  ["ChatGPT", "chatgpt", "openai"], ["Claude", "claude", "claude"],
+  ["Cursor", "cursor", "cursor"], ["Gemini", "gemini", "gemini-color"], ["Grok", "grok-build", "grok"],
+  ["Other MCP", "portable", "mcp"],
+].map(([label, client, mark]) =>
+  `<a class="assistant" href="/connect/?client=${client}"><img width="25" height="25" src="/platform/packages/site-kit/marks/${mark}.svg" alt="" data-client="${client}">${label}</a>`
+).join("");
+const assistantBar = `<section class="assistant-row" aria-label="Connect an assistant">
+  <span>Connect with</span><div>${assistantLinks}</div></section>`;
+const journal = `<section class="research-links">
+  <header><h2>Inside the lab</h2>${textLink("All research", "/research/", ArrowRight)}</header>
+  <div>${systems.map((s, i) => `<a href="/research/${s.slug}/">
+    <figure><img src="/editorial/${i ? "scene-4" : "execution"}.jpg" loading="lazy" width="1600" height="900" alt=""></figure>
+    <div><h3>${s.name}${icon(ArrowUpRight,20)}</h3><p>${e(s.role)}</p></div></a>`).join("")}</div>
+</section>`;
+const actionBand = `<section class="action-band">
+  <div><h2>Where do you want to start?</h2><p>Bring your agent into a workspace or choose a single product.</p></div>
+  <div>${action("Connect an assistant", "/connect/")}${action("Explore products", "/products/", "outline")}</div>
+</section>`;
+write("/", "Admetos", hero.description, `
+  <div class="site-wide">
+    <section class="showpiece" aria-label="Highlights">
+      <img class="showpiece-image" src="${hero.src}" fetchpriority="high" width="1672" height="941" alt="${e(hero.alt)}">
+      <div class="showpiece-copy">
+        <h1>${hero.title.map(line => `<span>${e(line)}</span>`).join(" ")}</h1>
+        <p>${e(hero.description)}</p>
+        <div class="showpiece-actions">${action(hero.action, hero.href)}${textLink(hero.more, hero.path, ArrowRight)}</div>
+      </div>
+      <div class="showpiece-switch"><div id="feature-control"></div></div>
+    </section>
+    ${assistantBar}
+  </div>
+  <div class="site-measure">
+    <section class="home-products">
+      <header><div><h2>Find your starting point.</h2>
+        <p>Use a product on its own, or bring your team together in Admetos.</p></div>
+        ${action("All products", "/products/", "outline")}</header>
+      <div class="directory">${productList(["company-os", "stored", "govern", "operate"].map(slug => products.find(p => p.slug === slug)))}</div>
+    </section>
+    <section class="permission-panel">
+      <div class="permission-picture">
+        <img src="/editorial/context.jpg" alt="Light tracing the outline of a doorway" width="1672" height="941" loading="lazy">
+      </div>
+      <div>
+        <span class="site-kicker">${icon(LockKeyhole,15)}Access controls</span>
+        <h2>Give an assistant one job.</h2>
+        <p>Start with the tools it needs. View what each one can read, set limits and disconnect the client from Accounts.</p>
+        <div>${action("Choose tools", "/connect/?view=tools")}${textLink("Review access", accounts + "/connect", ArrowUpRight)}</div>
+      </div>
+    </section>
+    ${journal}
+  </div>`);
+const intro = (label, title, copy, children = "") => `<header class="site-intro">
+  <span class="site-kicker">${e(label)}</span><h1>${e(title)}</h1><p>${e(copy)}</p>${children}</header>`;
+const categories = ["All products", ...new Set(products.map(p => p.category))];
+const productDescription = "Explore individual products for teams, software agents and the people who work with them.";
+const glove = ecosystem.brands.find(b => b.id === "glove");
+write("/products/", "Products", productDescription, `<div class="site-measure">
+  ${intro("The Admetos ecosystem", "Choose a product.", productDescription)}
+  <div class="product-controls">
+    <div class="orbit-segments" role="group" aria-label="Filter products">
+      ${categories.map((cat,i) => `<button type="button" data-filter="${i ? cat : ""}" aria-pressed="${!i}">${cat}</button>`).join("")}
+    </div>
+    <label>${icon(Search, 16)}<input type="search" aria-label="Search products" placeholder="Search products" class="orbit-field" maxlength="80"></label>
+  </div>
+  <section class="directory" aria-label="Products">
+    ${productList(products)}
+    <p role="status" class="directory-empty" hidden>No products match. Try a different name or clear the filters.</p>
+  </section>
+  <aside class="also-explore">
+    <div>${icon(Monitor, 20)}<h3>${glove.name}</h3></div><p>${e(glove.tagline)}</p>
+    ${textLink("Visit " + glove.name, "https://" + glove.domain, ArrowUpRight)}
+  </aside>
+  <section class="action-band">
+    <div><h2>Using an MCP client?</h2>
+    <p>Explore the ${services.length} built-in services. Independent products may offer their own connections.</p></div>
+    ${action("View tool directory", "/connect/?view=tools")}
+  </section>
+</div>`);
+
+const connections = {
+  "company-os": ["stored", "operate"], stored: ["company-os", "symbolic"], govern: ["cadre", "operate"],
+  cadre: ["company-os", "govern"], chippi: ["scalar", "tellme"], scalar: ["tellme", "marketer"],
+  tellme: ["chippi", "scalar"], operate: ["govern", "company-os"], marketer: ["scalar", "company-os"],
+  symbolic: ["stored", "clusters"], clusters: ["symbolic", "cadre"],
+};
+const productFocus = {
+  "company-os": ["Start from a decision", "Write down what the team decided, who owns it and which plan it changes. The next person can pick up the work with the original reasoning intact."],
+  stored: ["Choose what to remember", "Turn a useful answer into a memory, inspect what the agent kept and correct it before another tool relies on it."],
+  govern: ["Set the boundary first", "Give each agent its own identity. Decide which changes need a person’s approval and use the action history to review what happened."],
+  cadre: ["Hand over one task", "Pick a worker and model, share the relevant company context and review the result in its cloud environment."],
+  chippi: ["Follow the inquiry", "Start with an incoming question about a property. Check the suggested follow-up before coordinating a tour."],
+  scalar: ["Keep the relationship in view", "Review a lead and its company together. Let an agent prepare the next update while the team directs the customer relationship."],
+  tellme: ["Ask a better follow-up", "Describe the information you need. Let the interview adapt to the person’s answers and review the structured record afterwards."],
+  operate: ["Move a project through review", "Give the team a clear assignment, attach its history and decide what a finished piece of work should look like."],
+  marketer: ["Work from one brief", "Start with a product and audience. Review the copy, visuals and channel before anything goes out."],
+  symbolic: ["Keep the brief with the change", "Give a coding agent the requirements and design direction. Review the result and its evidence together before release."],
+  clusters: ["Find a reusable skill", "Compare capabilities for your agent host. Check the source, instructions and requested permissions before installing."],
+};
+for (const p of products) {
+  const brandInfo = ecosystem.brands.find(b => b.name === p.name);
+  const [headline, copy] = productFocus[p.slug];
+  const related = connections[p.slug].map(slug => products.find(item => item.slug === slug));
+  write("/products/" + p.slug + "/", p.name, p.description, `<div class="site-measure">
+    <a class="breadcrumb" href="/products/">${icon(ArrowLeft,15)}All products</a>
+    <article class="product-focus">
+      <div>
+        <div class="product-label">${productMark(p)}<div><strong>${e(p.name)}</strong><span>${e(p.category)}</span></div></div>
+        <h1>${e(p.tagline)}</h1>
+        <p>${e(p.description)}</p>
+        <div class="button-row">${action("Open " + p.name, p.url)}
+          ${brandInfo?.signIn ? textLink("Sign in", new URL(brandInfo.signIn, p.url).href, ArrowUpRight) : ""}</div>
+      </div>
+      <figure><img src="/editorial/${p.visual}.jpg" width="1536" height="1024" fetchpriority="high" alt=""></figure>
+    </article>
+    <section class="use-product">
+      <div><h2>${e(headline)}</h2><p>${e(copy)}</p></div>
+      <ul>${p.capabilities.map(item => `<li>${icon(Check,16)}${e(item)}</li>`).join("")}</ul>
+    </section>
+    ${brandInfo?.mcp ? `<section class="own-server">
+      <div>${icon(Link2)}<h3>Direct ${e(p.name)} connection</h3></div>
+      <p>Use this product’s own MCP server in a compatible client. Its permissions are managed separately.</p>
+      <div class="public-copy"><code>${e(brandInfo.mcp)}</code><button type="button" data-copy class="orbit-button" data-size="sm" data-variant="secondary">${icon(Clipboard,14)}Copy</button></div>
+    </section>` : ""}
+    <section class="directory related-products">
+      <h2>Works on related tasks</h2>${productList(related)}
+    </section>
+  </div>`, { image: p.visual });
+}
+
+write("/connect/", "Connect your assistant", "Install a client, browse Admetos tools and review workspace access.", `
+  <div class="site-measure site-setup">
+    <div id="connect-app">
+      <h1>Connect your assistant</h1>
+      <p role="status">Opening client setup…</p>
+      <noscript>
+        <p>Use Accounts to find your server address and review permissions. Package preparation requires JavaScript.</p>
+        ${action("Open Accounts", accounts + "/connect")}
+      </noscript>
+    </div>
+  </div>`);
+const devLinks = [
+  ["Prepare a client", "Get a plugin, a Gemini extension or a portable Streamable HTTP connection.", "/connect/", Box],
+  ["Browse tools", "Review required scopes and build a read list for one role.", "/connect/?view=tools", Search],
+  ["Review authorizations", "Inspect current access, set limits and disconnect a client.", accounts + "/connect", ShieldCheck],
+];
+write("/developers/", "Developers", "Connect a compatible MCP client to your Admetos workspace.", `<div class="site-measure">
+  <section class="developer-top">
+    ${intro("Developers", "One address for your apps.", "Connect an MCP client over Streamable HTTP. Admetos checks your workspace, client and permissions before each call.",
+      `<div class="button-row">${action("Connect a client", "/connect/")}${textLink("View source", project, ArrowUpRight)}</div>`)}
+    <div id="developer-cube" aria-hidden="true"></div>
+  </section>
+  <nav class="developer-nav" aria-label="Setup resources">
+    ${devLinks.map(([label, copy, url, symbol]) => `<a href="${url}">${icon(symbol,21)}<h3>${label}${icon(ArrowUpRight,16)}</h3><p>${copy}</p></a>`).join("")}
+  </nav>
+  <article class="dev-guide" id="guide">
+    <div>
+      <span class="site-kicker">Quick start</span>
+      <h2>From install to first call</h2>
+      <p>Use a trusted client and confirm the workspace with your administrator.</p>
+    </div>
+    <ol class="steps">
+      <li><h3>Choose a client</h3><p>Use <a href="/connect/">Connect</a> for ChatGPT, Claude Code, Cursor, Grok, Gemini CLI or a portable plugin. Choose the complete kit for a local stdio bridge or the xAI adapter.</p></li>
+      <li><h3>Find your address</h3><p>Sign in to <a href="${accounts}/connect">Accounts</a>. Copy the MCP address of the intended workspace and enter it as the remote server in your client.</p>
+        <code>https://mcp.admetos.org/&lt;workspace&gt;</code></li>
+      <li><h3>Review the request</h3><p>Check the client, callback and requested tools in Accounts. Keep confirmations on. Never put a key or token into chat.</p></li>
+      <li><h3>Check discovery</h3><p>Ask your assistant to list the available apps using <code>admetos_search</code> with empty arguments. Check for unavailable services before asking it to open a record.</p></li>
+    </ol>
+  </article>
+  <section class="services">
+    <div><h2>Built-in services</h2>
+    <p>${tools.length} tools across ${services.length} services in this release. Installation and permissions determine what appears in your workspace.</p></div>
+    <div>${services.map(name => `<a href="/connect/?view=tools&amp;app=${name.toLowerCase()}"><span>${name}</span><small>${tools.filter(t => t.app === name).length} tools</small>${icon(ChevronRight,16)}</a>`).join("")}</div>
+  </section>
+  ${assistantBar}
+</div>`, { image: "execution" });
+write("/company/", "Company", "Admetos builds products for people who work with software agents.", `<div class="site-measure">
+  ${intro("About Admetos", "Software for the people directing the work.",
+    "We build focused products for teams that use agents. Each product starts with a job a person needs to get done.")}
+  <figure class="wide-picture"><img src="/editorial/scene-5.jpg" width="1536" height="1024" alt="A person assembling a mechanical wing"></figure>
+  <section class="company-story">
+    <h2>What our products share</h2>
+    <div><p>A useful agent needs a brief, a place to work and a clear limit on what it can do. A person needs to know what changed and when to step in.</p>
+    <p>Our products address different parts of that relationship, from keeping decisions in Company OS to directing work in Operate. Admetos brings accounts, access and review together.</p>
+    ${textLink("Explore products", "/products/", ArrowRight)}</div>
+  </section>
+  <nav class="editorial-list" aria-label="Learn more">
+    ${[["Research", "What we’re exploring", "/research/"], ["Careers", "Work with us", "/careers/"],
+      ["Investors", "How we build companies", "/investors/"], ["Contact", "Get in touch", "/contact/"]].map(([title,desc,path]) =>
+      `<a href="${path}"><h3>${title}</h3><p>${desc}</p>${icon(ArrowUpRight,18)}</a>`).join("")}
+  </nav>
+</div>`, { image: "scene-5" });
+write("/research/", "Research", "How agents run tasks and coordinate work over time.", `<div class="site-measure">
+  ${intro("Research", "How do agents keep working?", "We study what happens inside a single run and what a team needs to carry from one run to the next.")}
+  <div class="research-index">
+    ${systems.map((s, i) => `<article><figure><img src="/editorial/${i ? "scene-4" : "execution"}.jpg" width="1600" height="900" alt=""></figure>
+      <div><span class="site-kicker">${e(s.role)}</span><h2>${s.name}</h2><p>${e(s.description)}</p>
+      ${textLink("Explore " + s.name, "/research/" + s.slug + "/", ArrowRight)}</div></article>`).join("")}
+  </div>${actionBand}
+</div>`, { image: "scene-4" });
+const questions = [
+  ["What should the user see while an agent is running?", "How does a run learn which tools it can use?", "What information belongs in a handoff between agents?", "What needs to stop when a person cancels an action?"],
+  ["What survives after the current session ends?", "Which version of a decision should guide the next run?", "How can two products refer to the same work?", "What happens to a running task when its permissions change?"],
+];
+systems.forEach((s, index) => {
+  const image = index ? "scene-4" : "execution";
+  const next = systems[1-index];
+  write("/research/" + s.slug + "/", s.name, s.description, `<div class="site-measure">
+    <a class="breadcrumb" href="/research/">${icon(ArrowLeft,15)}Research</a>
+    <article class="research-detail">
+      ${intro(s.role, s.name, s.description)}
+      <figure class="wide-picture"><img src="/editorial/${image}.jpg" width="1600" height="900" alt=""></figure>
+      <div class="research-questions">
+        <h2>Open questions</h2>
+        <dl>${s.capabilities.map((cap, i) => `<div><dt>${e(cap)}</dt><dd>${e(questions[index][i])}</dd></div>`).join("")}</dl>
+      </div>
+    </article>
+    <section class="action-band"><h2>${next.role}</h2>${action("Explore " + next.name, "/research/" + next.slug + "/")}</section>
+  </div>`, { image });
+});
+write("/news/", "News", "Product updates and research from Admetos.", `<div class="site-measure">
+  ${intro("News", "Updates from Admetos.", "Follow the feed for product announcements and research notes. There are no published articles yet.",
+    `<div class="button-row">${action("Open RSS feed", "/feed.xml", "outline", Rss)}</div>`)}
+  ${journal}
+</div>`, { image: "scene-1" });
+
+write("/careers/", "Careers", "Work across Admetos products, design and research.", `<div class="site-measure">
+  <section class="contact-page">
+    ${intro("Careers", "Build products with us.", "Our work spans design, applications, infrastructure, security and applied research. We have no open roles listed right now.")}
+    <aside><h2>Introduce yourself</h2><p>Tell us about a product you made and the problem you chose to solve.</p>${action("Email Admetos", "mailto:" + contact + "?subject=Careers", "", Mail)}</aside>
+  </section>
+  <figure class="wide-picture"><img src="/editorial/scene-1.jpg" width="1536" height="1024" alt="People between tall illuminated columns"></figure>
+</div>`, { image: "scene-1" });
+write("/investors/", "Investors", "Learn about the Admetos operating model.", `<div class="site-measure">
+  <section class="contact-page">
+    ${intro("Investors", "Focused software companies.", "Admetos supports individual software products with shared technology and experience building companies.")}
+    <aside><h2>Investor inquiries</h2><p>Contact our team to discuss the portfolio, operating model and research.</p>
+      ${action("Contact the team", "mailto:" + contact + "?subject=Investors", "", Mail)}</aside>
+  </section>
+  <section class="directory">${productList(products.filter(p => p.category === "Infrastructure"))}</section>
+  ${actionBand}
+</div>`, { image: "scene-2" });
+write("/contact/", "Contact", "Talk to Admetos about products, partnerships or research.", `<div class="site-measure">
+  <section class="contact-page">
+    ${intro("Contact", "Talk to our team.", "For product, research, partnership or company inquiries, reach us by email.",
+      `<div class="button-row">${action(contact, "mailto:" + contact, "", Mail)}</div>`)}
+    <aside><h2>Account help</h2><p>For a connection problem, check the workspace and permissions first. Keep keys, private records and passwords out of email.</p>${textLink("Manage connections", accounts + "/connect", ArrowUpRight)}</aside>
+  </section>
+  ${actionBand}
+</div>`, { image: "scene-6" });
+
+// Display the existing distribution terms and practical controls. Contract-specific
+// documents are requested from the account owner. No legal promises are generated.
+const legal = [
+  ["terms", "Service terms", "Your workspace agreement governs use and distribution of Admetos services.", [
+    ["Client packages", "The integration package provides no additional license grant. The Admetos name and mark remain the property of their respective owners. Review TERMS.txt in your package."],
+    ["Your agreement", "Ask your workspace administrator for the applicable terms, or contact Admetos to request the current service documents before installing."],
+  ]],
+  ["privacy", "Privacy and your account", "Check what information an assistant can reach before connecting a workspace.", [
+    ["When you download", "The setup page prepares the ZIP in your browser. The workspace address is part of the package. The builder does not ask for passwords or access keys."],
+    ["When you authorize", "A connected client can receive data from the tools you allow. Review the client provider’s data handling as well as the settings in Accounts. Disconnecting a client cannot recall data it already received."],
+    ["Your information", "Contact your workspace administrator or Admetos to request the applicable privacy policy or help with a data request."],
+  ]],
+  ["security", "Security controls", "Keep each assistant limited to its task and review access regularly.", [
+    ["Before connecting", "Check the server address, authentication domain and return address. Never share a key in a prompt or paste one into setup."],
+    ["While working", "Review changes before approval. Treat messages and files returned by a tool as untrusted content. If a request times out, check the result before repeating it."],
+    ["When access should end", "Disconnect the client in Accounts. Check personal keys separately, revoke unused ones and notify your workspace administrator of unexpected activity."],
+  ]],
+  ["cookies", "Browser storage", "How this site remembers your choices.", [
+    ["Appearance", "This site saves your theme in local browser storage when you choose a preference. Clear site data to remove it."],
+    ["Setup", "Client and read selections stay in the current page. Downloaded ZIPs remain on your device. Clear your clipboard after copying sensitive information."],
+    ["Signed-in products", "Accounts and your workspace use cookies for sign-in and session security. Independent products and assistants have their own settings."],
+  ]],
+  ["dpa", "Data processing agreements", "Request the documents applicable to your organization.", []],
+  ["subprocessors", "Subprocessors", "Contact Admetos for the current provider list applicable to your workspace.", []],
+  ["acceptable-use", "Acceptable use", "Ask your administrator for your organization’s applicable use policy before connecting a client.", []],
+];
+for (const [slug, label, description, sections] of legal) {
+  write("/legal/" + slug + "/", label, description, `<div class="site-measure site-legal">
+    <nav aria-label="Service information">${navLinks(legal.map(([s,l]) => [l,"/legal/" + s + "/"]), "/legal/" + slug + "/")}</nav>
+    <article>
+      ${intro("Service information", label, description)}
+      ${sections.map(([heading, copy]) => `<h2>${e(heading)}</h2><p>${e(copy)}</p>`).join("")}
+      <div class="button-row">${action("Request documents", "mailto:" + contact + "?subject=" + encodeURIComponent(label), "outline", Mail)}
+        ${textLink("Manage access", accounts + "/connect", ArrowUpRight)}</div>
+    </article>
+  </div>`);
+}
+for (const [path, destination] of [
+  ["/projects/","/products/"], ["/portfolio/","/products/"], ["/systems/","/research/"],
+  ["/lab/","/research/"], ["/mission/","/company/"], ["/mcp/","/connect/"], ["/docs/","/developers/"],
+]) alias(path, destination);
+file("content/routes.json", JSON.stringify(routes, null, 2));
+file("public/sitemap.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${canonicals.map(href => `  <url><loc>${e(href)}</loc></url>`).join("\n")}
+</urlset>`);

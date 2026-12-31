@@ -1,0 +1,242 @@
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import {
+  ArrowDownToLine, ArrowRight, ArrowUpRight, Boxes, Check, ChevronDown,
+  CircleAlert, Fingerprint, Link2, LockKeyhole, PackageOpen, Settings2, ShieldCheck,
+} from "lucide-react";
+import mark from "../../../accounts/public/brand-mark-96.png";
+import { Access, permissionsUrl } from "./Access";
+import LabelInput from "./bencho/label-input";
+import { Copy } from "./components/Copy";
+import { appOrigin, gateway, hosts, initialHost, products, slugPattern, type Host, type Profile } from "./clients";
+import "./connect.css";
+
+const ToolPicker = lazy(() => import("./ToolPicker"));
+type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
+type Props = { workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
+type Tab = "install" | "tools" | "access";
+const sections = [
+  ["install", "Set up"], ["tools", "Tools"], ["access", "Access"],
+] as const;
+
+function HostIcon({ host }: { host: Host }) {
+  return host.mark
+    ? <img data-client={host.id} src={host.mark} width={24} height={24} alt=""/>
+    : <Boxes size={24} strokeWidth={1.65} aria-hidden/>;
+}
+
+function Step({ number, children }: { number: number; children: React.ReactNode }) {
+  return <h3 className="connect-step"><span aria-hidden>{number}</span>{children}</h3>;
+}
+
+function Download({ host, slug, profile, product }: {
+  host: Host; slug: string; profile: Profile; product: string[];
+}) {
+  const [state, setState] = useState<"idle" | "building" | "error">("idle");
+  const [result, finish] = useState<{ url: string; digest: string; filename: string }>();
+  const attached = useRef(false);
+  const objectUrl = useRef("");
+  useEffect(() => {
+    attached.current = true;
+    return () => {
+      attached.current = false;
+      if (objectUrl.current) URL.revokeObjectURL(objectUrl.current);
+    };
+  }, []);
+  async function download() {
+    if (!slug || state === "building") return;
+    setState("building");
+    try {
+      const { buildPackage } = await import("./installer.mjs");
+      const { blob, digest, filename } = await buildPackage({ workspace: slug, client: host.id, profile, product });
+      if (!attached.current) return;
+      const url = URL.createObjectURL(blob);
+      objectUrl.current = url;
+      finish({ url, digest, filename });
+      setState("idle");
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.append(link);
+      link.click();
+      link.remove();
+    } catch {
+      if (attached.current) setState("error");
+    }
+  }
+  const label = host.id === "kit" ? "Download complete kit" : "Download " + host.title + " ZIP";
+  return <div className="connect-download">
+    {result
+      ? <a className="orbit-button" href={result.url} download={result.filename}><ArrowDownToLine/>Download again</a>
+      : <button type="button" className="orbit-button" onClick={download}
+          disabled={!slug || state === "building"} aria-describedby="package-note">
+          <ArrowDownToLine/>{state === "building" ? "Preparing ZIP…" : label}
+        </button>}
+    <p id="package-note">{slug
+      ? "Built in this browser. Contains no password or access key."
+      : "Enter your workspace to prepare a package."}</p>
+    {state === "error" && <p role="alert"><CircleAlert size={15}/> Couldn’t prepare this package. Reload over HTTPS or use the server address directly.</p>}
+    {result && <details>
+      <summary><Fingerprint size={15}/>Package ready<ChevronDown size={14}/></summary>
+      <p role="status">{result.filename}</p>
+      <small>Compare the SHA-256 digest with an independent copy of this release.</small>
+      <code>{result.digest}</code>
+      <Copy text={result.digest} label="Copy SHA-256"/>
+    </details>}
+  </div>;
+}
+
+function PackagePreview({ host, slug, profile, product }: {
+  host: Host; slug: string; profile: Profile; product: string[];
+}) {
+  const address = gateway + slug;
+  const ticketed = profile === "ticketed";
+  return <section className="connect-preview" aria-label="Your package">
+    <div className="connect-art" aria-hidden>
+      <span className="connect-rings"/>
+      <span className="connect-node"><img src={mark} width={50} height={50} alt=""/></span>
+      <span className="connect-bridge"><Link2 size={18}/></span>
+      <span className="connect-node" key={host.id}><HostIcon host={host}/></span>
+    </div>
+    <div className="connect-preview-body">
+      <div className="connect-overline">Admetos for {host.title}</div>
+      <h3>{ticketed ? "One-time reads" : "Workspace connection"}</h3>
+      <p>{ticketed ? "One skill for approved ticket reads. Requires guarded mode in your workspace."
+        : (7 + product.length) + " skills for discovery, approvals and recovery. You choose permissions in Accounts."}</p>
+      <div className="connect-address">
+        <label htmlFor="connection-address">MCP server address</label>
+        <div className="connect-copy">
+          <input id="connection-address" readOnly value={slug ? address : ""} placeholder="Waiting for workspace"
+            onFocus={e => e.currentTarget.select()}/>
+          {slug && <Copy text={address} label="Copy server address" compact/>}
+        </div>
+      </div>
+      <Download key={JSON.stringify([host.id, slug, profile, product])}
+        host={host} slug={slug} product={product} profile={profile}/>
+    </div>
+  </section>;
+}
+
+function Verify({ profile, slug }: { profile: Profile; slug: string }) {
+  const ticketed = profile === "ticketed";
+  const text = ticketed
+    ? "Check my Admetos ticket connection without opening records. Confirm the four guarded tools and stop if the menu is different."
+    : "Show me the apps visible in my Admetos workspace. Use admetos_search with no filters. Flag anything unavailable. Don’t open records or make changes.";
+  return <section className="connect-verify">
+    <Step number={4}>Verify in your assistant</Step>
+    <p>{ticketed
+      ? "Ask your administrator to confirm guarded mode. Use an isolated client. Approve only the exact personal reads and arguments. A lost response can spend a ticket."
+      : "Sign in through Accounts. Check the workspace and callback, then allow the smallest set of tools you need."}</p>
+    <blockquote>{text}<Copy text={text} label="Copy first prompt"/></blockquote>
+    <p>Check the answer against <a href={permissionsUrl(slug)} referrerPolicy="no-referrer">your permissions</a>. A download alone gives the assistant no access.</p>
+  </section>;
+}
+
+export function ConnectCenter({ workspace, client, entry, app }: Props) {
+  const [tab, chooseTab] = useState<Tab>(entry === "tools" || entry === "access" ? entry : "install");
+  const [host, chooseHost] = useState<Host>(() => initialHost(client ?? null));
+  const [profile, chooseProfile] = useState<Profile>("standard");
+  const [guides, changeGuides] = useState<string[]>([]);
+  const [entered, setEntered] = useState("");
+  const [touched, touch] = useState(false);
+  const [browsed, browse] = useState(tab === "tools");
+  const raw = workspace?.slug ?? entered.trim();
+  const slug = slugPattern.test(raw) ? raw : "";
+  const invalid = touched && raw.length > 0 && !slug;
+  const admin = workspace?.role === "owner" || workspace?.role === "admin";
+  const product = profile === "ticketed" ? [] : guides;
+  const signin = appOrigin + "/mcp?client=" + host.id + "&view=" + tab;
+  return <div className="connect-center">
+    <header className="connect-heading">
+      <div>
+        <h1>Connect your assistant</h1>
+        <p>{workspace ? "Use one MCP address for the apps in " + workspace.name + "." :
+          "Bring your Admetos apps into the assistant you already use."}</p>
+      </div>
+      <div className="orbit-segments" role="group" aria-label="Connection options">
+        {sections.map(([id, name]) => <button type="button" key={id}
+          aria-pressed={tab === id} onClick={() => { chooseTab(id); if (id === "tools") browse(true); }}>{name}</button>)}
+      </div>
+    </header>
+    <div hidden={tab !== "install"} className="connect-columns">
+      <div className="connect-setup">
+        <section>
+          <Step number={1}>Choose your workspace</Step>
+          {workspace ?
+            <div className="connect-workspace">
+              <img src={mark} alt="" width={32} height={32}/>
+              <div><strong>{workspace.name}</strong><small>{workspace.slug}</small></div>
+              <LockKeyhole size={16} aria-label="Signed-in workspace"/>
+            </div> :
+            <div className="connect-input">
+              <LabelInput label="Workspace slug" value={entered} autoComplete="off" name="workspace"
+                maxLength={40} autoCorrect="off" spellCheck={false} autoCapitalize="none" aria-invalid={invalid}
+                aria-describedby="workspace-hint" onChange={v => setEntered(v.toLowerCase())} onBlur={() => touch(true)}/>
+              <a className="orbit-button" data-variant="outline" href={signin}>Use my account<ArrowUpRight/></a>
+            </div>}
+          {!workspace && <p id="workspace-hint" role={invalid ? "alert" : undefined}>
+            {invalid ? "Use 2–40 letters, digits or hyphens. Start with a letter and end with a letter or digit." :
+            "Enter the short name from your workspace URL, such as northwind. Never enter a key."}
+          </p>}
+        </section>
+        <section>
+          <Step number={2}>Pick an assistant</Step>
+          <div className="connect-hosts" role="group" aria-label="Assistant">
+            {hosts.map(item => <button type="button" key={item.id} aria-pressed={item === host} onClick={() => chooseHost(item)}>
+              <HostIcon host={item}/>
+              <span>{item.title}<small>{item.kind}</small></span>
+              {item === host && <Check size={14} aria-hidden/>}
+            </button>)}
+          </div>
+          <details className="connect-settings">
+            <summary><Settings2 size={16}/>Package options
+              <small>{profile === "ticketed" ? "Ticketed" : guides.length ? guides.length + " guides" : "Standard"}</small><ChevronDown size={14}/>
+            </summary>
+            <div className="orbit-segments" role="group" aria-label="Package profile">
+              <button type="button" onClick={() => chooseProfile("standard")} aria-pressed={profile === "standard"}>Standard</button>
+              <button type="button" onClick={() => chooseProfile("ticketed")} aria-pressed={profile === "ticketed"}>One-time reads</button>
+            </div>
+            {profile === "ticketed"
+              ? <p>Use only with a workspace prepared for guarded tickets. The package includes one read skill. It excludes product guides and change instructions.</p>
+              : <fieldset><legend>Optional app guides</legend><p>Add guidance for installed apps. This doesn’t change permissions.</p>
+                <div className="connect-guides">{products.map(([id, name]) =>
+                  <label key={id}><input type="checkbox" checked={guides.includes(id)}
+                    onChange={e => changeGuides(e.target.checked ? [...guides, id] : guides.filter(g => g !== id))}/>{name}</label>)}</div>
+              </fieldset>}
+          </details>
+        </section>
+        <aside className="connect-aside">
+          <PackagePreview host={host} slug={slug} product={product} profile={profile}/>
+          <Access slug={slug} compact/>
+        </aside>
+        <section>
+          <Step number={3}>{host.id === "kit" ? "Install one client" : "Set up " + host.title}</Step>
+          <p>{host.how}</p>
+          {"command" in host && <div className="connect-copy"><code>{host.command}</code><Copy text={host.command} label="Copy command" compact/></div>}
+          <p>{host.check}</p>
+        </section>
+        <Verify profile={profile} slug={slug}/>
+      </div>
+
+    </div>
+    {browsed && <div hidden={tab !== "tools"}>
+      <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
+        <ToolPicker slug={slug} role={workspace?.role} initialApp={app}/>
+      </Suspense>
+    </div>}
+    <div hidden={tab !== "access"} className="connect-columns">
+      <Access slug={slug} admin={admin}/>
+      <aside className="connect-explainer">
+        <ShieldCheck size={26}/>
+        <h3>Start with one task</h3>
+        <p>Choose only the reads your assistant needs. Review the scope, workspace and client in Accounts before you save.</p>
+        <button type="button" className="orbit-button" data-variant="secondary" onClick={() => { browse(true); chooseTab("tools"); }}>
+          Choose reads<ArrowRight/>
+        </button>
+        <PackageOpen size={26}/>
+        <h3>Already installed?</h3>
+        <p>After a permissions change, refresh the assistant’s tool list. Disconnect old clients and revoke any separate keys.</p>
+        {!workspace && <a href={signin} className="orbit-link">Open your workspace<ArrowUpRight size={14}/></a>}
+      </aside>
+    </div>
+  </div>;
+}

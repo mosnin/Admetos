@@ -1,0 +1,22 @@
+// The product and the offline operator console use the same reviewed templates,
+// host manifests, digest validation and deterministic ZIP renderer.
+import JSZip from "jszip";
+import { artifact } from "../../../../integrations/mcp/console/archive.mjs";
+import icon from "../../../../integrations/mcp/assets/icon.png?inline";
+
+const source = import.meta.glob([
+  "../../../../integrations/mcp/{PLUGIN.md,INSTALL.md,TERMS.txt}",
+  "../../../../integrations/mcp/agents/{TICKET-PLUGIN.md,TICKET-INSTALL.md,admetos-ticket-reads/SKILL.md}",
+  "../../../../integrations/mcp/{skills,products}/*/SKILL.md",
+  "../../../../integrations/mcp/runtime/*.mjs",
+], { query: "?raw", import: "default", eager: true });
+const files = Object.fromEntries(Object.entries(source).map(([path, value]) =>
+  ["./" + path.split("/integrations/mcp/")[1], value]));
+files["./assets/icon.png"] = icon.split(",")[1];
+
+export async function buildPackage({ workspace, client, profile, product }) {
+  const { bytes, digest, filename } = await artifact(JSZip, files, {
+    workspace, profile, product, surface: "core",
+  }, client);
+  return { blob: new Blob([bytes], { type: "application/zip" }), digest, filename };
+}

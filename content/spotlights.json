@@ -1,0 +1,57 @@
+[
+  {
+    "name": "Workspace",
+    "src": "/editorial/authority.jpg",
+    "alt": "A person and a mechanical horse under a light suspended over a field.",
+    "title": ["One workspace", "for people", "and agents."],
+    "description": "Connect your assistant to the apps your team uses. Decide what it can read, change and share.",
+    "action": "Open workspace",
+    "href": "https://app.admetos.org/",
+    "more": "Connect an assistant",
+    "path": "/connect/"
+  },
+  {
+    "name": "Company OS",
+    "src": "/editorial/scene-2.jpg",
+    "alt": "A solitary figure in front of a curtain of blue light.",
+    "title": ["A home for", "company", "knowledge."],
+    "description": "Keep decisions, processes and plans in Company OS so the next person or agent starts with the same context.",
+    "action": "Explore Company OS",
+    "href": "/products/company-os/",
+    "more": "All products",
+    "path": "/products/"
+  },
+  {
+    "name": "Access",
+    "src": "/editorial/context.jpg",
+    "alt": "An open doorway of light in a dark industrial hall.",
+    "title": ["You choose", "what agents", "can do."],
+    "description": "Pick the reads a task needs. Check what your assistant can see and disconnect it when the work ends.",
+    "action": "Choose tools",
+    "href": "/connect/?view=tools",
+    "more": "Manage access",
+    "path": "/connect/?view=access"
+  },
+  {
+    "name": "Research",
+    "src": "/editorial/scene-3.jpg",
+    "alt": "A person beside an illuminated disc at the edge of a forest.",
+    "title": ["What happens", "between", "agent runs?"],
+    "description": "Follow our research into how agents carry goals, context and limits across days of work.",
+    "action": "Read about Scorpio",
+    "href": "/research/scorpio/",
+    "more": "All research",
+    "path": "/research/"
+  },
+  {
+    "name": "Developers",
+    "src": "/editorial/execution.jpg",
+    "alt": "A technician adjusting the mechanical frame of a horse.",
+    "title": ["Bring your", "own tools", "to work."],
+    "description": "Use a single MCP address in your client or install a ready-made package with skills for your agent.",
+    "action": "Get the setup guide",
+    "href": "/developers/",
+    "more": "Choose a client",
+    "path": "/connect/"
+  }
+]

@@ -1,0 +1,84 @@
+const head = document.querySelector<HTMLElement>(".site-head")!;
+const theme = document.querySelector<HTMLButtonElement>(".appearance")!;
+const root = document.documentElement;
+const prefers = matchMedia("(prefers-color-scheme: dark)");
+const mode = () => root.dataset.theme || (prefers.matches ? "dark" : "light");
+function showAppearance() {
+  theme.title = mode() === "light" ? "Switch to dark mode" : "Switch to light mode";
+  theme.setAttribute("aria-label", theme.title);
+}
+showAppearance();
+prefers.addEventListener("change", showAppearance);
+theme.addEventListener("click", () => {
+  root.dataset.theme = mode() === "light" ? "dark" : "light";
+  showAppearance();
+  try { localStorage.setItem("admetos.theme", root.dataset.theme); } catch { /* tab only */ }
+});
+
+const menu = document.querySelector<HTMLElement>("#menu")!;
+const trigger = document.querySelector<HTMLButtonElement>(".menu-trigger")!;
+function openMenu(open: boolean) {
+  menu.hidden = !open;
+  trigger.setAttribute("aria-expanded", String(open));
+  trigger.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+}
+trigger.addEventListener("click", () => openMenu(menu.hidden));
+head.addEventListener("focusout", event => {
+  if (event.relatedTarget instanceof Node && !head.contains(event.relatedTarget)) openMenu(false);
+});
+document.addEventListener("click", event => {
+  if (event.target instanceof Node && !head.contains(event.target)) openMenu(false);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !menu.hidden) { openMenu(false); trigger.focus(); }
+});
+matchMedia("(min-width: 881px)").addEventListener("change", () => openMenu(false));
+
+const search = document.querySelector<HTMLInputElement>(".product-controls input");
+if (search) {
+  const filters = [...document.querySelectorAll<HTMLButtonElement>("[data-filter]")];
+  const products = [...document.querySelectorAll<HTMLElement>("[data-product]")];
+  let selected = "";
+  function apply() {
+    const query = search!.value.trim().toLowerCase();
+    for (const item of products) {
+      item.hidden = !!((selected && item.dataset.category !== selected) ||
+        !item.textContent?.toLowerCase().includes(query));
+    }
+    document.querySelector<HTMLElement>(".directory-empty")!.hidden = products.some(item => !item.hidden);
+    for (const choice of filters) choice.setAttribute("aria-pressed", String(choice.dataset.filter === selected));
+  }
+  filters.forEach(btn => btn.addEventListener("click", () => {
+    selected = btn.dataset.filter || ""; apply();
+  }));
+  search.addEventListener("input", apply);
+  window.addEventListener("pageshow", apply);
+}
+document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach(button => {
+  button.addEventListener("click", async () => {
+    const code = button.parentElement!.querySelector("code")!;
+    try {
+      await navigator.clipboard.writeText(code.textContent || "");
+      button.textContent = "Copied";
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      getSelection()?.removeAllRanges();
+      getSelection()?.addRange(range);
+      button.textContent = "Copy selection";
+    }
+  });
+});
+
+const setup = document.getElementById("connect-app");
+if (setup) {
+  import("./site/connect").then(mod => mod.mount(setup)).catch(() => {
+    const link = document.createElement("a");
+    link.className = "orbit-button";
+    link.href = "https://accounts.admetos.org/connect";
+    link.textContent = "Open setup in Accounts";
+    setup.replaceChildren("Client setup could not load. ", link);
+  });
+}
+if (document.getElementById("feature-control")) void import("./site/spotlight");
+if (document.getElementById("developer-cube")) void import("./site/cube");
