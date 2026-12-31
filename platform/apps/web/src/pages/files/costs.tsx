@@ -1,5 +1,5 @@
 import { RowAction } from "../../components/actions";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import type { FilesReplies } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
@@ -9,6 +9,9 @@ import { useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { dailyMicros, dollars, GiB, projectedMicros } from "./pricing";
 import "./costs.css";
+
+const TrendChart = lazy(() => import("../../../.apollo/build/trend")
+  .then(({ TrendChart }) => ({ default: TrendChart })));
 
 export function CostComparison({
   usage,
@@ -80,6 +83,20 @@ function statementFile(data: Statement) {
   link.download = `Files-storage-${data.rows.at(-1)?.day}-${data.rows[0]?.day}.csv`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+}
+
+function PeakStorage({ rows }: Pick<Statement, "rows">) {
+  const days = [...rows].reverse();
+  const label = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+  return <section className="files-storage-trend" aria-label="Daily peak storage">
+    <h3>Daily peak storage</h3>
+    <TrendChart label="Daily peak storage, UTC" axis="x" height={166} variant="area"
+      labels={days.map(day => label.format(new Date(day.day + "T00:00:00Z")))}
+      tooltipLabels={days.map(day => day.day + " UTC")}
+      format={displayBytes}
+      series={[{ label: "Peak", values: days.map(day => day.peak), color: "var(--primary)" }]}
+    />
+  </section>;
 }
 
 function Outcome({ day }: { day: Statement["rows"][number] }) {
@@ -175,6 +192,11 @@ export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () =
             <p role="status">
               Uploads above the included amount are paused. Check your wallet balance and budget in Billing. You can still read or remove files.
             </p>
+          )}
+          {data.rows.length > 1 && (
+            <Suspense fallback={null}>
+              <PeakStorage rows={data.rows} />
+            </Suspense>
           )}
           <div className="files-cost-pages">
             <h3>Daily history</h3>

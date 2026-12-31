@@ -192,3 +192,17 @@
     margin-right: 6px;
   }
 }
+
+.files-storage-trend {
+  --chart-background:var(--background);
+  --chart-foreground:var(--foreground);
+  --chart-foreground-muted:var(--muted-foreground);
+  --chart-grid:var(--border);
+  --chart-label:var(--muted-foreground);
+  --chart-crosshair:var(--border-strong);
+  --chart-tooltip-background:var(--card);
+  --chart-tooltip-foreground:var(--foreground);
+  --chart-tooltip-muted:var(--muted-foreground);
+  min-width:0;
+}
+.files-storage-trend h3 { font-size:.875rem; font-weight:var(--workspace-medium); margin-bottom:.5rem; }

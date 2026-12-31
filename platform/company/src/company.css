@@ -4,7 +4,7 @@
   --chart-foreground-muted: var(--soft);
   --chart-label: var(--soft);
   --chart-line-primary: var(--primary);
-  --chart-line-secondary: var(--chart-silver-2);
+  --chart-line-secondary: var(--muted-foreground);
   --chart-crosshair: color-mix(in srgb,var(--foreground) 42%,transparent);
   --chart-grid: var(--hair);
   --chart-tooltip-background: var(--lift);
@@ -17,14 +17,6 @@
   --chart-marker-badge-foreground: var(--bg);
   --chart-indicator-color: var(--text);
   --chart-indicator-secondary-color: var(--soft);
-  --chart-gold-1: var(--brand-1);
-  --chart-gold-2: var(--primary);
-  --chart-gold-3: var(--brand-2);
-  --chart-gold-4: var(--brand-3);
-  --chart-silver-1: var(--muted-foreground);
-  --chart-silver-2: var(--muted-foreground);
-  --chart-silver-3: var(--border-strong);
-  --chart-silver-4: var(--border);
 }
 :root {
   --family: var(--ui-font);
@@ -211,18 +203,9 @@ p {
 .plot {
   position: relative;
   margin-inline: -14px;
-  height: clamp(190px, 24vh, 265px);
   touch-action: pan-y;
   cursor: crosshair;
   user-select: none;
-}
-.cursor {
-  position: absolute;
-  top: 16px;
-  bottom: 32px;
-  width: 1px;
-  background: var(--chart-crosshair);
-  pointer-events: none;
 }
 :root {
   --ice: var(--primary);
@@ -437,9 +420,6 @@ dl,
 .row,
 td {
   font-variant-numeric: tabular-nums;
-}
-.plot {
-  height: clamp(11rem, 23vh, 15.5rem);
 }
 .review .line {
   min-height: 2.75rem;
@@ -1004,8 +984,7 @@ label {
   }
   .plot {
     margin-inline: -0.625rem;
-    height: 11.75rem;
-  }
+    }
   .results {
     margin-top: 1.5rem;
   }

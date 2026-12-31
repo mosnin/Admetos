@@ -33,7 +33,8 @@ function exportDesign() {
     }
     const snapshot = run("git", ["-C", git, "archive", revision, "--",
       "packages/orbit/src", "packages/orbit/screens", "packages/orbit/bencho-pro",
-      "packages/orbit/bencho", "packages/ui/src/components/ui/radio-group.tsx", "packages/ui/src/lib/utils.ts", "apps/orbit/src/styles/globals.css", "apps/orbit/public/fonts"]);
+      "packages/orbit/bencho", "packages/ui/src/components/ui/radio-group.tsx", "packages/ui/src/lib/utils.ts", "apps/orbit/src/styles/globals.css", "apps/orbit/public/fonts",
+      "apps/orbit/src/components/chart-recipes/workspace.tsx", "apps/orbit/src/components/charts", "apps/orbit/src/components/shimmering-text.tsx"]);
     run("tar", ["-xf", "-", "-C", root], { input: snapshot });
   } finally {
     if (remote) rmSync(git, { recursive: true });
@@ -96,6 +97,24 @@ write(commands, read(commands)
 
 const entry = join(root, "controls.ts");
 write(entry, read(join(web, "scripts/controls.ts")));
+// Use the workspace recipe for both Accounts activity and Files storage history.
+// Keep charting out of the library entry chunk.
+const trend = join(root, "trend.ts");
+write(join(orbit, "screens/workspace-plots.tsx"),
+  'export { WorkspaceTrend } from "../../../apps/orbit/src/components/chart-recipes/workspace";\n');
+write(trend, 'export { TrendChart } from "./packages/orbit/screens/trend-chart-clean";\n');
+await build({
+  entryPoints: [trend], outfile: join(output, "trend.js"),
+  alias: {
+    "@orbit/core": join(orbit, "src/tokens/motion.ts"),
+    "@/components/charts": join(root, "apps/orbit/src/components/charts"),
+    "@/lib/utils": join(root, "packages/ui/src/lib/utils.ts"),
+  },
+  bundle: true, format: "esm", packages: "external", jsx: "automatic", target: "es2022",
+  banner: { js: "/*!\n" + read(join(root, "apps/orbit/src/components/charts/LICENSE")) + "\n*/" },
+  legalComments: "inline", logLevel: "warning",
+});
+
 const rules = [];
 await build({
   entryPoints: [entry], outfile: join(output, "controls.js"),
@@ -156,7 +175,7 @@ write(join(output, "controls.css"), [
 ].join("\n"));
 
 // Type the application against the same component props that ship.
-ts.createProgram([entry], {
+ts.createProgram([entry, trend], {
   noCheck: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: output,
   jsx: ts.JsxEmit.ReactJSX, moduleResolution: ts.ModuleResolutionKind.Bundler,
   module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, types: ["react"],

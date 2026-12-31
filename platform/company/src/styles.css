@@ -1,7 +1,7 @@
 @layer theme,utilities;
 @import "tailwindcss/theme.css" layer(theme);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
-@source "./components/charts";
+@source "../../apps/web/.apollo/build/trend.js";
 @source "../../apps/web/src/components/actions.tsx";
 @source "../../apps/web/src/components/fields.tsx";
 @source "../../apps/web/.apollo/build/controls.js";
