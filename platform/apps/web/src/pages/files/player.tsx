@@ -31,7 +31,9 @@ function SkipIcon({ back = false }: { back?: boolean }) {
         strokeLinejoin="round"
         fill="none"
       />
-      <text x="11.7" y="16.9" textAnchor="middle" fill="currentColor" fontSize="8.7" fontWeight="650">10</text>
+      <text x="11.7" y="16.9" textAnchor="middle" fill="currentColor" fontSize="8.7" fontWeight="650">
+        10
+      </text>
     </svg>
   );
 }
@@ -202,12 +204,16 @@ export default function Player({
   const fromSearch = cited?.timeMs;
   const [language, select] = useState(fromSearch !== undefined ? (params.get("language") ?? "") : "");
   const [show, transcript] = useState(fromSearch !== undefined && !!cited?.language);
-  const { selected, stream, quality, status, retry: retryPlayback, renewing } = useSelectedStream(
-    el,
-    src,
-    video && personal ? item : undefined,
-    total,
-  );
+  const {
+    selected,
+    stream,
+    quality,
+    status,
+    retry: retryPlayback,
+    renewing,
+    playCompatible,
+    waiting,
+  } = useSelectedStream(el, src, video && personal ? item : undefined, total);
   const retryable = stream.problem === "error" || stream.problem === "format" || stream.problem === "slow";
   const track = tracks?.find((t) => t.language === language);
   const fallback = useCaptions(el, track);
@@ -317,6 +323,7 @@ export default function Player({
   const clockText = duration(now / 1000);
   const active = track?.cues.find((c) => c.start <= now && c.end > now);
   const captioned = !!tracks?.length;
+  const videoProblem = video && stream.problem === "format" && !stream.offline;
   useUnsupported(item, stream.problem === "format" && !stream.offline);
   const notice = stream.offline
     ? retryable
@@ -450,8 +457,8 @@ export default function Player({
           </Button>
         )}
       </div>
-      {status}
-      {notice && !renewing && (
+      {!videoProblem && status}
+      {notice && !renewing && !videoProblem && (
         <div className="files-stream">
           <p role="status">{notice}</p>
           {retryable && (
@@ -473,15 +480,42 @@ export default function Player({
       <div className="files-playback">
         <div className="files-reader">
           <div className="files-media files-reader-body" data-video={video}>
-            {video && cited?.area && fromSearch !== undefined && el instanceof HTMLVideoElement && (
+            {video && !videoProblem && cited?.area && fromSearch !== undefined && el instanceof HTMLVideoElement && (
               <SourceFrame area={cited.area} el={el} show={Math.abs(fromSearch - now) < 120} />
             )}
             {video ? (
-              <video {...common} playsInline />
+              <video {...common} playsInline hidden={videoProblem} />
             ) : (
               <div className="files-audio">
                 <h3>{item.name}</h3>
                 <audio {...common} />
+              </div>
+            )}
+            {videoProblem && (
+              <div className="files-video-recovery">
+                <div>
+                  <h3>{waiting ? "MP4 preview" : playCompatible ? "Try a compatible preview" : "Video unavailable"}</h3>
+                  {waiting ? (
+                    status
+                  ) : (
+                    <>
+                      <p role="status">
+                        {playCompatible
+                          ? "This browser couldn’t play the original. For videos up to four minutes, Files can make a private MP4 preview at 480p or lower."
+                          : notice}
+                      </p>
+                      <div className="files-video-actions">
+                        {playCompatible && (
+                          <Button variant="primary" onClick={playCompatible}>
+                            <span className="files-play" aria-hidden="true" />
+                            Play as MP4
+                          </Button>
+                        )}
+                        <Button onClick={retryPlayback}>{playCompatible ? "Retry original" : "Retry stream"}</Button>
+                      </div>
+                    </>
+                  )}
+                </div>
               </div>
             )}
           </div>

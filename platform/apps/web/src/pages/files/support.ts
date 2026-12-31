@@ -157,8 +157,8 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
     ),
     video: legend(
       "Video",
-      "MP4, WEBM, MOV, MKV, AVI",
-      "Playback · browser codec required" + (renderer ? ". Auto, 480p and 240p up to 128 MiB and 4 minutes" : ""),
+      "MP4, WEBM, MOV, MKV, AVI, M4V, OGV",
+      "Playback · browser codec required" + (renderer ? ". Compatible MP4 preview, Auto, 480p and 240p up to 128 MiB and 4 minutes" : ""),
       "Added captions",
       "Captions and timed comments",
       "Original · WebVTT",
@@ -236,6 +236,8 @@ export function previewAdvisory(file: Candidate, usage: DriveUsageView) {
   if (reader === "download" && !cap) return "Download to open in a compatible app.";
   if (usage.renderer && file.size <= 24 * MiB && reader === "image" && /^(heic|heif|avif|tiff?)$/.test(extension(file.name)))
     return "A converted preview may be available on this device. Only the first image is converted.";
+  if (usage.renderer && file.size <= 128 * MiB && reader === "video" && /^(avi|mkv|mov|m4v|ogv)$/.test(extension(file.name)))
+    return "If the original won’t play, try a private MP4 preview for videos up to four minutes.";
   if (/^(avi|mkv|mov|flac|heic|heif|tiff?|m4v)$/.test(extension(file.name)))
     return "Playback or display depends on this device. Download if needed.";
   return null;

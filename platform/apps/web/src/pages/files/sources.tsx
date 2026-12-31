@@ -545,7 +545,7 @@ export function Inquiry({
       item.versionId &&
       item.sizeBytes &&
       ((/^image\/(png|jpeg|webp)$/.test(item.mediaType ?? "") && item.sizeBytes <= 24 * 1024 ** 2) ||
-        (/^video\/(mp4|quicktime|webm)$/.test(item.mediaType ?? "") && item.sizeBytes <= 128 * 1024 ** 2)),
+        (/^video\/(mp4|quicktime|webm|x-msvideo|x-matroska)$/.test(item.mediaType ?? "") && item.sizeBytes <= 128 * 1024 ** 2)),
   );
   const [available, offer] = useState(false);
   const [canDetect, enableObjects] = useState(false);

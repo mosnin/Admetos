@@ -3,6 +3,7 @@ import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js"
 import { PHOTO_MAX_BYTES, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, posterExtension, validateCover, validatePhoto } from "./preview.js";
 import { enforce } from "./delivery.js";
 import { throttle } from "./inbox.js";
+import { sniff } from "./sniff.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
 type RequestAction = Extract<FilesCommand, { op: "rendition" }>;
@@ -98,7 +99,17 @@ export async function rendition(d: Drive, p: Person, a: RequestAction): Promise<
     const codec = posterExtension(v.media_type);
     if (!codec || !["heic", "tiff", "avif", "psd"].includes(codec) || v.bytes > 24 * MiB) return unavailable();
     ext = codec;
-  } else if (!v.media_type.startsWith("video/") || v.bytes > 128 * MiB) return unavailable();
+  } else {
+    if (v.bytes > 128 * MiB) return unavailable();
+    if (!v.media_type.startsWith("video/")) {
+      // Older AVI uploads were stored as generic bytes. Check only the
+      // signature on that exact clean revision, without changing metadata
+      // or using the current filename as permission to run a decoder.
+      if (v.media_type !== "application/octet-stream" || v.bytes < 12 || !/\.avi$/i.test(item.file.name)) return unavailable();
+      const header = await d.blobs.get(v.object_key, { offset: 0, length: 12 });
+      if (!header || sniff(new Uint8Array(await new Response(header.body).arrayBuffer())) !== "video/x-msvideo") return unavailable();
+    }
+  }
   const state = async (): Promise<Status> => {
     const row = await d.db
       .prepare("SELECT bytes FROM files_rendition WHERE version_id=? AND org_id=? AND format=? AND expires_at>?")

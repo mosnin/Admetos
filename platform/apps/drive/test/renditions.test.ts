@@ -26,6 +26,36 @@ async function setup() {
   return { ...w, d, make, input, ask, prepare, view, grant, owner, member, file };
 }
 describe("temporary reader renditions", () => {
+  it("checks an older AVI header on its exact authorized revision before preparing an MP4", async () => {
+    const { drive: d, raw } = world();
+    const owner = person(ADA, "owner"),
+      viewer = person(BOB);
+    const make = vi.fn(async (_body: ReadableStream<Uint8Array>) => text("0000ftypisom preview"));
+    d.renderer = { convert: make };
+    for (const valid of [false, true]) {
+      const bytes = text(valid ? "RIFF....AVI LIST value" : "RIFF....DATA false extension");
+      const file = await writeFile(d, owner, {
+        space: { kind: "private", userId: ADA },
+        name: valid ? "Original.avi" : "Other.avi",
+        bytes,
+      });
+      raw.prepare("UPDATE file_version SET media_type='application/octet-stream' WHERE id=?").run(file.versionId);
+      const ask = { op: "rendition" as const, id: file.id, version: file.versionId, format: "mobile" as const };
+      const get = vi.spyOn(d.blobs, "get");
+      try {
+        await expect(command(d, viewer, ask)).rejects.toMatchObject({ code: "not_found" });
+        expect(get).not.toHaveBeenCalled();
+        expect(await command(d, owner, ask)).toEqual({ state: valid ? "available" : "unavailable" });
+        expect(get).toHaveBeenCalledExactlyOnceWith(expect.any(String), { offset: 0, length: 12 });
+        expect(make).not.toHaveBeenCalled();
+        expect(await command(d, owner, { ...ask, prepare: true })).toMatchObject({ state: valid ? "ready" : "unavailable" });
+        expect(make).toHaveBeenCalledTimes(valid ? 1 : 0);
+        if (valid) expect(await new Response(make.mock.calls[0]![0]).text()).toBe("RIFF....AVI LIST value");
+      } finally {
+        get.mockRestore();
+      }
+    }
+  });
   it("separates each video quality, protects its ranges and leaves quota and the original unchanged", async () => {
     const { drive: d, raw, clock, usageRow } = world();
     const owner = person(ADA, "owner"),

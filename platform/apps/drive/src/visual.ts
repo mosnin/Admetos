@@ -83,7 +83,7 @@ export function visualPassages(raw: unknown, video: boolean) {
 }
 
 const pictures = /^image\/(png|jpeg|webp)$/;
-const movies = /^video\/(mp4|quicktime|webm)$/;
+const movies = /^video\/(mp4|quicktime|webm|x-msvideo|x-matroska)$/;
 const mib = 1024 * 1024;
 
 export function visualAvailable(d: Drive, p: Person, objects = false) {

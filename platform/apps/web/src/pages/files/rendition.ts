@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Rendition } from "@admetos/contracts";
 import { useClient } from "../../lib/data";
+import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { MiB } from "./formats";
 
@@ -15,9 +16,11 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
   const request = JSON.stringify([id, version, attempt, format, requested]);
   const [loaded, identify] = useState("");
   const [state, set] = useState<State>("checking");
+  const [failure, explain] = useState<"access" | "capacity">();
   const [source, ready] = useState<{ bytes?: ArrayBuffer; url: string; size: number }>();
   useEffect(() => {
     identify(request);
+    explain(undefined);
     ready(undefined);
     if (!id || !version) {
       set("disabled");
@@ -55,8 +58,13 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
         if (signal.aborted) return;
         ready({ url, bytes, size: result.bytes ?? 0 });
         set("ready");
-      } catch {
-        if (!signal.aborted) set(requested ? "failed" : "disabled");
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof ClientError) {
+          if (["not_found", "forbidden", "blocked", "unauthenticated"].includes(err.code)) explain("access");
+          else if (err.status === 429) explain("capacity");
+        }
+        set(requested ? "failed" : "disabled");
       }
     };
     set("checking");
@@ -71,6 +79,7 @@ export function useRendition(item: DriveItem | undefined, format: Rendition, req
   return {
     state: loaded === request ? state : ("checking" as const),
     source: loaded === request ? source : undefined,
+    failure: loaded === request ? failure : undefined,
     retry: () => retry((n) => n + 1),
   };
 }

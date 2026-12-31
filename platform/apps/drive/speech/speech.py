@@ -19,7 +19,8 @@ MAX_JSON = 256 * 1024
 RATE = 16000
 LANGUAGES = {"en", "es", "fr", "de", "pt", "it", "nl", "ja", "ko", "zh", "hi", "ar", "ru", "pl", "tr", "uk", "sv"}
 TYPES = {"audio/wav", "audio/x-wav", "audio/mpeg", "audio/mp4", "audio/ogg", "audio/flac",
-         "audio/aac", "video/mp4", "video/webm", "video/quicktime", "video/ogg"}
+         "audio/aac", "video/mp4", "video/webm", "video/quicktime", "video/ogg",
+         "video/x-msvideo", "video/x-matroska"}
 
 
 def require(condition):
@@ -50,7 +51,7 @@ def run(directory, args, timeout):
 def transcribe(directory, language):
     require(language in LANGUAGES)
     run(directory, ["ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "2", "-protocol_whitelist", "file",
-                    "-format_whitelist", "wav,mp3,flac,aac,ogg,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm",
+                    "-format_whitelist", "wav,mp3,flac,aac,ogg,mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi",
                     "-i", "source", "-map", "0:a:0", "-map_metadata", "-1", "-vn", "-sn", "-dn", "-t", "241",
                     "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", "recording.wav"], 14)
     with wave.open(str(directory / "recording.wav")) as wav:

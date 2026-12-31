@@ -130,6 +130,11 @@ export function useStream(media: HTMLMediaElement | null, src: string) {
     problem,
     keep,
     offline: remote && !connected,
+    // A user explicitly chose playback of a compatible copy after the
+    // original failed to decode. Wait until the new URL is ready to commit.
+    playOnLoad: () => {
+      checkpoint.current.playing = true;
+    },
     reload: () => repeat((v) => v + 1),
   };
 }

@@ -8,7 +8,7 @@ import { restricted } from "./delivery.js";
 type Action = Extract<FilesCommand, { op: "speechInfo" | "transcribe" }>;
 const missing = () => new DriveError("not_found", "This recording is unavailable");
 const problem = () => new DriveError("unavailable", "Couldn’t generate captions for this recording");
-const supported = /^(?:audio\/(?:wav|x-wav|mpeg|mp4|ogg|flac|aac)|video\/(?:mp4|webm|quicktime|ogg))$/;
+const supported = /^(?:audio\/(?:wav|x-wav|mpeg|mp4|ogg|flac|aac)|video\/(?:mp4|webm|quicktime|ogg|x-msvideo|x-matroska))$/;
 const max = 128 * 1024 ** 2;
 
 async function eligible(d: Drive, p: Person, a: Action) {

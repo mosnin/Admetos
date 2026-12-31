@@ -7,7 +7,7 @@ import { useStream } from "./stream";
 import { nextQuality, qualityName, savesData, type NetworkHint, type Quality, type StreamKind } from "./video-quality";
 
 type ProxySource = { format: Exclude<StreamKind, "original">; url: string; size: number };
-type Plan = { choice: Quality; target: StreamKind };
+type Plan = { choice: Quality; target: StreamKind; playOnLoad?: boolean };
 
 function connection() {
   return (navigator as Navigator & { connection?: NetworkHint & EventTarget }).connection;
@@ -31,6 +31,12 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
   const { state, source } = rendition;
   const waiting = playing !== target || renewing;
   const failed = waiting && (state === "disabled" || state === "failed");
+  const failureMessage =
+    rendition.failure === "access"
+      ? "This version is unavailable. Check that you still have access."
+      : rendition.failure === "capacity"
+        ? "The preview limit has been reached. Try again later."
+        : "Couldn’t prepare " + qualityName[target] + ". Check the video format and four-minute limit.";
   const interrupted = choice === "auto" && !renewing && (stream.problem === "error" || stream.problem === "format");
   const bytes = item?.sizeBytes ?? null;
   const larger = waiting && !renewing && choice === "auto" && !!source && !savesData(active?.size ?? bytes, source.size);
@@ -69,9 +75,10 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
   useEffect(() => {
     if (!waiting || stream.offline || interrupted || larger || !source || state !== "ready") return;
     if (renewing && active?.url === source.url) stream.reload();
+    if (plan.playOnLoad && !renewing && stream.problem === "format") stream.playOnLoad();
     setActive({ format, url: source.url, size: source.size });
     renew(false);
-  }, [waiting, stream.offline, interrupted, larger, source, state, renewing, active, format]);
+  }, [waiting, stream.offline, interrupted, larger, source, state, renewing, active, format, plan, stream.problem]);
 
   const retry = () => {
     if (target !== playing) choose(playing);
@@ -82,6 +89,15 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
     rendition.retry();
   };
   const visible = !!item && (choice !== "original" || state === "available" || offered);
+  // Never request a playback copy automatically on failure. The renderer
+  // independently checks access to this revision before and after conversion.
+  const playCompatible =
+    visible && playing === "original" && !waiting && !stream.offline && stream.problem === "format"
+      ? () => {
+          request({ choice: "mobile", target: "mobile", playOnLoad: true });
+          menu.current?.focus({ preventScroll: true });
+        }
+      : undefined;
   const quality = visible ? (
     <label className="files-quality">
       <span>Quality</span>
@@ -107,7 +123,7 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
           {interrupted
             ? "Automatic changes stopped. Check the current stream before switching."
             : failed
-              ? "Couldn’t prepare " + qualityName[target] + ". Check access and the four-minute limit."
+              ? failureMessage
               : larger
                 ? "This copy won’t save data. Keeping " + qualityName[playing] + "."
                 : stream.offline
@@ -115,7 +131,15 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
                   : "Preparing " + qualityName[target] + " · Current quality " + qualityName[playing]}
         </p>
         {failed && !interrupted && (
-          <Button size="sm" disabled={stream.offline} onClick={rendition.retry}>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={stream.offline}
+            onClick={() => {
+              rendition.retry();
+              menu.current?.focus({ preventScroll: true });
+            }}
+          >
             Retry conversion
           </Button>
         )}
@@ -135,5 +159,5 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
       </span>
     ) : null;
 
-  return { stream, selected, quality, status, retry, renewing };
+  return { stream, selected, quality, status, retry, renewing, playCompatible, waiting };
 }

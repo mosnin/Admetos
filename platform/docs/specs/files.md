@@ -335,6 +335,8 @@ The in-app player and public folder viewer start large audio and video responses
 
 With the private renderer, signed-in viewers can choose **Quality** on eligible videos. Playback starts with **Original**. Choose **Auto** to let the player step down to 480p or 240p when a read stalls, the browser reports limited bandwidth or data saving is enabled. Connection estimates stay in the browser. Auto only switches to a smaller copy and never increases quality on its own. A resolution change can still use extra data if the browser has already buffered the original. For a fixed limit, choose **Up to 480p** or **Up to 240p**. The service preserves the aspect ratio and avoids enlarging small sources.
 
+If your browser cannot play the original, choose **Play as MP4** on eligible videos. Files requests a private preview up to 480p for this version. This works with supported AVI, Matroska, WebM, Ogg, MP4 and QuickTime videos up to 128 MiB and four minutes long. Playback still requires an MP4 decoder. **Download** always gives you the original format.
+
 You can cancel a pending switch, retry a failed conversion or go back to **Original**. The player preserves your place and speed across a change. A browser may require another press of Play. Each playback copy uses the same version and access rules as the source. An access or decoding error stops automatic changes. Download always returns the original.
 
 Storage accounting follows distinct R2 objects. Identical content may share an object across versions or copies. Removing one reference only releases the bytes when the final reference disappears. Retaining earlier versions or sending items to trash can therefore leave usage unchanged. Interrupted R2 and search cleanup is recorded in D1 for retry.

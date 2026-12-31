@@ -74,6 +74,13 @@ describe("Signed-in Files reader", () => {
     expect(sniff(text("0000ftypavif"))).toBe("image/avif");
     expect(sniff(text("0000ftypM4A "))).toBe("audio/mp4");
     expect(sniff(text("OggSOpus"))).toBe("audio/ogg");
+    expect(sniff(text("RIFF....AVI LIST"), "text/plain")).toBe("video/x-msvideo");
+    expect(sniff(text("RIFF....WAVEdata"), "video/x-msvideo")).toBe("audio/wav");
+    expect(sniff(text("RIFF....WEBP"), "video/x-msvideo")).toBe("image/webp");
+    expect(sniff(text("fake AVI "), "video/x-msvideo")).not.toBe("video/x-msvideo");
+    const ebml = [0x1a, 0x45, 0xdf, 0xa3, 0x8b, 0x42, 0x82];
+    expect(sniff(Uint8Array.of(...ebml, 0x88, ...text("matroska")))).toBe("video/x-matroska");
+    expect(sniff(Uint8Array.of(...ebml, 0x84, ...text("webm matroska")))).toBe("video/webm");
     expect(sniff(text("fLaC"))).toBe("audio/flac");
     expect(sniff(text("é".repeat(256)))).toBe("text/plain");
     expect(sniff(text("x" + "é".repeat(256)).slice(0, 512))).toBe("text/plain");

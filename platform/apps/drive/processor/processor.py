@@ -119,9 +119,9 @@ def paper(directory, source, ext):
     return result, "application/pdf"
 
 
-def probe(directory, path):
+def probe(directory, path, allowed):
     details = json.loads(run(directory, ["ffprobe", "-v", "error",
-        "-protocol_whitelist", "file", "-show_entries",
+        "-protocol_whitelist", "file", "-format_whitelist", allowed, "-show_entries",
         "format=duration:stream=codec_type,width,height,duration",
         "-of", "json", str(path)], 5))
     streams = [s for s in details["streams"] if s["codec_type"] == "video"]
@@ -134,9 +134,17 @@ def probe(directory, path):
 def mobile(directory, source, compact=False):
     with source.open("rb") as stream:
         signature = stream.read(12)
-    require(signature[4:8] == b"ftyp" or signature.startswith((b"\x1aE\xdf\xa3", b"OggS"))
-            or (signature.startswith(b"RIFF") and signature[8:] == b"AVI "))
-    length = probe(directory, source)
+    if signature.startswith(b"RIFF") and signature[8:] == b"AVI ":
+        allowed = "avi"
+    elif signature.startswith(b"\x1aE\xdf\xa3"):
+        allowed = "matroska,webm"
+    elif signature.startswith(b"OggS"):
+        allowed = "ogg"
+    elif signature[4:8] == b"ftyp":
+        allowed = "mov"
+    else:
+        raise ValueError()
+    length = probe(directory, source, allowed)
     result = directory / "small.mp4"
     # Fixed profiles only. File metadata and request values never become
     # codec flags. Even dimensions also cover portrait videos and odd crops.
@@ -147,12 +155,13 @@ def mobile(directory, source, compact=False):
     scale = (f"scale=w='min({width},iw)':h='min({height},ih)':"
              "force_original_aspect_ratio=decrease:force_divisible_by=2,fps=24,format=yuv420p")
     run(directory, ["ffmpeg", "-v", "error", "-nostdin", "-threads", "2",
-        "-protocol_whitelist", "file", "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
+        "-protocol_whitelist", "file", "-format_whitelist", allowed,
+        "-i", str(source), "-map", "0:v:0", "-map", "0:a:0?",
         "-map_metadata", "-1", "-map_chapters", "-1", "-c:v", "libx264",
         "-threads", "2", "-preset", "veryfast", "-b:v", rate, "-maxrate", peak, "-bufsize", buffer,
         "-g", "48", "-vf", scale,
         "-c:a", "aac", "-b:a", audio, "-ac", "2", "-movflags", "+faststart", str(result)], 70)
-    require(abs(probe(directory, result) - length) <= 0.6)
+    require(abs(probe(directory, result, "mov") - length) <= 0.6)
     return result, "video/mp4"
 
 
@@ -259,6 +268,7 @@ def raster(directory, source, ext, *, photo=False):
         allowed = "ppm_pipe"
     else:
         allowed = {"mp4": "mov", "mov": "mov", "webm": "matroska,webm",
+                   "avi": "avi", "mkv": "matroska,webm",
                    "ogg": "ogg", "png": "png_pipe", "jpeg": "jpeg_pipe",
                    "webp": "webp_pipe", "gif": "gif", "heic": "mov",
                    "avif": "mov", "tiff": "tiff_pipe"}.get(ext)
@@ -327,6 +337,7 @@ def read_regions(directory, image, index):
 def visual(directory, source, content_type):
     """Static images, or at most six sampled frames. No audio or text query."""
     allowed = {"video/mp4": "mov", "video/quicktime": "mov", "video/webm": "matroska,webm",
+               "video/x-msvideo": "avi", "video/x-matroska": "matroska,webm",
                "image/png": "png_pipe", "image/jpeg": "jpeg_pipe", "image/webp": "webp_pipe"}.get(content_type)
     require(allowed)
     options = ["-protocol_whitelist", "file", "-format_whitelist", allowed]

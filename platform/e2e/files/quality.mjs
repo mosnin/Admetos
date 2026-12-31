@@ -38,6 +38,16 @@ if (engine === "chromium") await p.addInitScript({ path: createRequire(import.me
 const video = p.locator(".files-stage video"),
   quality = p.getByRole("combobox", { name: "Video quality", exact: true });
 const choose = (format) => quality.selectOption(format);
+// Leaving a page while WebKit is sending the presence heartbeat can cancel
+// the request. Exercise the actual preview close and wait for the worker to
+// acknowledge the departure before navigating or tearing down the context.
+async function exitPreview(page) {
+  const left = page.waitForResponse((response) => response.url().endsWith("/messages") && response.request().postDataJSON()?.t === "leave");
+  await page.getByRole("button", { name: "Close preview", exact: true }).click();
+  const response = await left;
+  assert(response.ok());
+  assert.equal(await response.finished(), null);
+}
 const loaded = (height, seconds) =>
   p.waitForFunction(
     ([h, time]) => {
@@ -202,9 +212,11 @@ try {
   assert(held > 0);
   release.resolve();
   assert.equal(await selector.locator("option:checked").innerText(), "Auto · 480p");
+  await exitPreview(cold);
   await cold.close();
   assert.deepEqual(builds, ["compact", "mobile"]);
   step = "efficient";
+  await exitPreview(p);
   await p.setViewportSize({ width: 1210, height: 810 });
   const tiny = await upload("Still " + randomUUID().slice(0, 7) + ".mp4", await readFile(join(src, "Still.mp4")), { space: "private" });
   await p.goto(origin + "/files?item=" + encodeURIComponent(tiny.urn));
@@ -223,6 +235,7 @@ try {
   await p.getByRole("button", { name: "Dismiss", exact: true }).click();
   assert.equal(await quality.inputValue(), "original");
   step = "rights";
+  await exitPreview(p);
   const link = "/files/" + file.id + "/content?v=" + file.versionId;
   const grant = await owner.post("/items/" + file.id + "/shares", { to: { kind: "person", id: "usr_lena" }, role: "viewer" });
   const member = as("member"),

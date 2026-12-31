@@ -72,6 +72,8 @@ export function posterExtension(type: string, name?: string) {
     "image/vnd.adobe.photoshop": "psd",
     "video/mp4": "mp4",
     "video/webm": "webm",
+    "video/x-matroska": "mkv",
+    "video/x-msvideo": "avi",
     "video/quicktime": "mov",
     "video/ogg": "ogg",
   };

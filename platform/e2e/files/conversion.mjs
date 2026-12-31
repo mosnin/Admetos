@@ -113,7 +113,7 @@ try {
   await page.waitForFunction(() => Math.abs(document.querySelector(".files-stage video")?.currentTime - 2) < 0.1);
   const quality = page.getByRole("combobox", { name: "Video quality" });
   await quality.selectOption("mobile");
-  const broken = page.locator(".files-stream").getByRole("button", { name: "Retry stream" });
+  const broken = page.locator(".files-stage").getByRole("button", { name: /^Retry (stream|original)$/ });
   await broken.waitFor();
   assert.equal(requests.at(-1).stream, "mobile");
   assert(await video.evaluate((v) => !!v.error));

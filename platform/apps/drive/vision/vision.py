@@ -15,6 +15,7 @@ import tempfile
 MIB = 1024 ** 2
 FORMATS = {
     "video/mp4": "mov", "video/quicktime": "mov", "video/webm": "matroska,webm",
+    "video/x-msvideo": "avi", "video/x-matroska": "matroska,webm",
     "image/png": "png_pipe", "image/jpeg": "jpeg_pipe", "image/webp": "webp_pipe",
 }
 SIZE = 640

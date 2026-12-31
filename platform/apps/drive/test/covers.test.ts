@@ -108,6 +108,9 @@ describe("first page and video covers", () => {
     expect(posterExtension("application/zip", "test.xlsm")).toBeUndefined();
     expect(posterExtension("application/zip", "test.DOCX")).toBe("docx");
     expect(posterExtension("video/quicktime", "test.zip")).toBe("mov");
+    expect(posterExtension("video/x-msvideo", "test.zip")).toBe("avi");
+    expect(posterExtension("video/x-matroska", "test.avi")).toBe("mkv");
+    expect(posterExtension("application/octet-stream", "test.avi")).toBeUndefined();
     const fetch = vi.fn(async (url: string, opts: RequestInit) => {
       expect(url).toBe("https://files-renderer.internal/render");
       expect(opts.headers).toEqual({
