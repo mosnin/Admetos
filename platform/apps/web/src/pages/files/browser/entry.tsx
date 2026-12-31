@@ -18,6 +18,7 @@ import { Place } from "../place";
 import { SymbolIcon } from "../symbol";
 import { Options } from "./filters";
 import type { BrowserState } from "./use-browser";
+import { FileContext, prefersSheet } from "../file-menu";
 import { itemMenu } from "./item-menu";
 
 function MatchExcerpt({ text, query }: { text: string; query?: string }) {
@@ -68,7 +69,10 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
       : undefined;
   const date = d.trashedAt ?? (ctx.time === "Last opened" ? d.openedAt : undefined) ?? d.updatedAt;
   const title = (d.starred ? "Unstar " : "Star ") + d.name;
+  const commands = isDraft || writing ? [] : itemMenu(state, d);
+  const actionLabel = "Actions for " + d.name;
   return (
+    <FileContext label={actionLabel} items={commands}>
     <li
       className="files-entry"
       onFocusCapture={() => setFocus(d.id)}
@@ -81,12 +85,10 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
       draggable={!trash && !picking && !writing && !isDraft && movable(d) && !busy}
       onContextMenu={(e) => {
         if (writing || (e.target as Element).closest("[role=menu]")) return;
-        e.preventDefault();
-        if (touch.context(d)) return;
-        const trigger = e.currentTarget.querySelector<HTMLButtonElement>(".files-more");
-        if (trigger) {
-          if (e.clientX || e.clientY) trigger.dataset.menuPoint = e.clientX + "," + e.clientY;
-          trigger.click();
+        if (touch.context(d)) return e.preventDefault();
+        if (prefersSheet()) {
+          e.preventDefault();
+          e.currentTarget.querySelector<HTMLButtonElement>(".files-more")?.click();
         }
       }}
       onDragStart={(e) => {
@@ -214,7 +216,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                   e.preventDefault();
                   toggle(d, e.shiftKey);
                 }
-                if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                if (prefersSheet() && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) {
                   e.preventDefault();
                   e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
                 }
@@ -324,12 +326,13 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                 <Star size={16} data-filled={d.starred || undefined} />
               </IconAction>
             )}
-            <Options beside items={itemMenu(state, d)} label={"Actions for " + d.name}>
+            <Options beside items={commands} label={actionLabel}>
               <DotsThree size={18}/>
             </Options>
           </div>
         </>
       )}
     </li>
+    </FileContext>
   );
 }

@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router";
 import { CommandMenu, Dialog, type CommandGroup } from "../../.apollo/build/controls";
 import type { Agent } from "../client/types";
+import { fullPage } from "../lib/dashboard";
 import { useResource } from "../lib/data";
 import { fileLink } from "../pages/files/formats";
 import { Orb } from "./agent";
@@ -78,7 +79,7 @@ function WorkspaceCommands({ onClose, places, agents }: Omit<SearchProps, "open"
         if (id === "find-files" || id === "find-work") {
           const path = id === "find-files" ? "/files" : "/work";
           navigate(path + "?" + new URLSearchParams({ q: query ?? "" }));
-        } else if (id === "/dashboard" || id.startsWith("/dashboard/") || id.startsWith("https://")) {
+        } else if (fullPage(id)) {
           window.location.assign(id);
         } else {
           navigate(id);

@@ -2,7 +2,7 @@ import { RowAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { FileTask, FileWorkView } from "@admetos/contracts";
-import { Button, InputField, Modal, Select, inputCls } from "../../components/ui";
+import { Button, Empty, InputField, Modal, Select, inputCls } from "../../components/ui";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useCollab } from "../../lib/collab";
 import { taskLabels } from "../../lib/files-search";
@@ -247,7 +247,7 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
   return (
     <section className="files-assignment-list" aria-label="File assignments">
       <header>
-        <h3>File assignments{count ? " (" + count + (more ? "+" : "") + ")" : ""}</h3>
+        <h3>{work ? taskLabels[view] : "File assignments"}{count ? " (" + count + (more ? "+" : "") + ")" : ""}</h3>
         {!compact && (
           <div>
             <Select
@@ -265,9 +265,7 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
                 </option>
               ))}
             </Select>
-            <RowAction type="button" onClick={page.reload}>
-              Refresh
-            </RowAction>
+            <Button size="sm" onClick={page.reload}>Refresh</Button>
           </div>
         )}
       </header>
@@ -280,6 +278,10 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
         </p>
       ) : !page.data ? (
         <p role="status">Checking assignments…</p>
+      ) : !count && work && !more && !cursors.length ? (
+        <Empty title={view === "open" ? "No open assignments" : "No matching assignments"}>
+          When someone assigns a comment to you in Files, it appears here with a link to the discussion.
+        </Empty>
       ) : !count ? (
         <p>{more || cursors.length ? "No accessible files on this page." : "No matching assignments."}</p>
       ) : null}
@@ -314,11 +316,11 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
       {!!error && <p role="alert">{error}</p>}
       <footer>
         {compact ? (
-          <Link to="/work?fileWork=open">Open Work</Link>
+          <Link to="/work?fileWork=open">All file assignments</Link>
         ) : (
           <>
             {(count > 0 || more) && <Link to={"/files?q=task%3A" + view}>Find in Files</Link>}
-            {!work && <Link to="/work?fileWork=open">Open Work</Link>}
+            {!work && <Link to="/work?fileWork=open">All file assignments</Link>}
             {cursors.length > 0 && <RowAction onClick={() => move((c) => c.slice(0, -1))}>Previous</RowAction>}
             {more && <RowAction onClick={() => move((c) => [...c, page.data!.cursor!])}>Next</RowAction>}
           </>

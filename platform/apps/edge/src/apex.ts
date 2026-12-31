@@ -79,6 +79,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       return env.ACCOUNTS.fetch(new Request(url.href, request));
     }
     const filesRoute = /^\/dashboard\/(?:files$|drive$|assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a))/i.test(p)
+      || (p === "/dashboard/work" && url.searchParams.get("fileWork") === "open")
       || /^\/(?:auth|r|files-readers|files-notifications)(?:\/|$)/.test(p)
       || /^\/api\/(?:drive|files-desktop|requests|session|members|setup|connections|collab|realtime)(?:\/|$)/.test(p);
     const enabled = env.DASHBOARD_READY === "true" || (env.FILES_READY === "true" && filesRoute);

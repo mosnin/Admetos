@@ -8,7 +8,7 @@ type ActionProps = ComponentProps<"button">;
  * No extra wrapper between a row and its columns. */
 export function RowAction({ className, ...props }: ActionProps) {
   return <ButtonBase {...props} data-orbit-row="" variant="ghost"
-    className={twMerge("orbit-row-action h-auto p-0 whitespace-normal text-[length:inherit] leading-[inherit] gap-0", className)} />;
+    className={twMerge("orbit-row-action hover:bg-transparent hover:text-current h-auto p-0 whitespace-normal text-[length:inherit] leading-[inherit] gap-0", className)} />;
 }
 
 export function InlineAction({ className, ...props }: ActionProps) {

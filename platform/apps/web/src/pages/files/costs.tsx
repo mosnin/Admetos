@@ -3,6 +3,8 @@ import { useState } from "react";
 import type { FilesReplies } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
 import { Button, Modal } from "../../components/ui";
+import { accountsUrl } from "../../lib/links";
+import { useShell } from "../../lib/shell-context";
 import { useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { dailyMicros, dollars, GiB, projectedMicros } from "./pricing";
@@ -106,6 +108,7 @@ function Outcome({ day }: { day: Statement["rows"][number] }) {
 }
 
 export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () => void }) {
+  const { viewer } = useShell();
   const [pages, turn] = useState<string[]>([]);
   const before = pages.at(-1);
   const info = useResource("files:storage-history:" + (before ?? "latest"), (client) => client.files({ op: "storageHistory", before }));
@@ -240,9 +243,9 @@ export function CostSheet({ usage, close }: { usage: DriveUsageView; close: () =
               </Button>
             </div>
           )}
-          <a href="/billing" className="files-link">
+          {viewer && <a href={accountsUrl(viewer.workspace, "billing")} className="files-link">
             Open billing
-          </a>
+          </a>}
         </div>
       )}
     </Modal>

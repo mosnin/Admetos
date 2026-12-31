@@ -100,9 +100,7 @@
 .files-frame .files-create .files-new { display:flex; align-items:center; gap:7px; }
 .files-frame .files-create > .apollo-primary { padding-inline:18px; }
 .files-frame .files-page .files-tools { gap:10px; min-height:34px; margin-bottom:15px; align-items:center; }
-.files-frame .files-select, .files-frame .files-sort { border-radius:10px; line-height:1.2; }
-.files-frame .files-select[data-active=false] { background:var(--background); color:var(--foreground); box-shadow:var(--shadow-pill); }
-.files-frame .files-select[data-active=false]:hover { background:var(--muted); }
+.files-frame .files-sort { border-radius:10px; line-height:1.2; }
 .files-frame .files-view-control { flex:none; }
 .files-frame .files-mode { gap:7px; }
 .files-frame .files-columns { border-radius:10px; border:0; background:var(--subtle); color:var(--muted-foreground); }

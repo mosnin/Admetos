@@ -3,6 +3,7 @@ import { RowAction } from "../components/actions";
 // the piece of work that needs them. The records are one table (state tabs, search, product, agent, date);
 // under it, the activity feed says who did what, day by day.
 import { useMemo, useState } from "react";
+import { useCollab } from "../lib/collab";
 import { dashboardPilot } from "../lib/dashboard";
 import { Link, useSearchParams } from "react-router";
 import type { WorkFilter } from "../client/port";
@@ -58,11 +59,15 @@ export function workSummary(list: LiveWork[]): string {
 
 export function WorkPage() {
   const [params] = useSearchParams();
+  const collaboration = useCollab();
   if (params.get("fileWork") === "open") return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Work" actions={<Link to="/work" className={buttonCls("secondary", "sm")}>All work</Link>} />
-        <FileAssignments work />
+        <PageHead title="File assignments" actions={dashboardPilot
+          ? <Link to="/files?view=inbox" className={buttonCls("secondary", "sm")}>Files inbox</Link>
+          : <Link to="/work" className={buttonCls("secondary", "sm")}>All work</Link>} />
+        {collaboration ? <FileAssignments work /> :
+          <Empty title="File assignments are unavailable">Open the Files inbox to see requests and activity in this workspace.</Empty>}
       </div>
     </div>
   );

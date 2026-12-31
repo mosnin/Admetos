@@ -134,22 +134,6 @@ export interface MenuItem {
   separator?: boolean;
 }
 
-/**
- * Where a fixed element's coordinates start: the viewport, or the nearest ancestor that contains fixed elements.
- * The individual transform properties count too: `translate: 0px` makes a containing block just as `transform` does.
- */
-export function frameOf(el: HTMLElement): { top: number; left: number } {
-  for (let a = el.parentElement; a; a = a.parentElement) {
-    const c = getComputedStyle(a);
-    const moved = (v: string | undefined) => !!v && v !== "none";
-    if (c.transform !== "none" || moved(c.translate) || moved(c.rotate) || moved(c.scale) || c.filter !== "none" || c.perspective !== "none" || c.backdropFilter !== "none" || /paint|layout|strict|content/.test(c.contain)) {
-      const r = a.getBoundingClientRect();
-      return { top: r.top, left: r.left };
-    }
-  }
-  return { top: 0, left: 0 };
-}
-
 export function actionItems(items: MenuItem[]): DropdownMenuItem[] {
   return items.map(({ label, checked, separator, danger, items, href, onSelect }) => ({
     label,

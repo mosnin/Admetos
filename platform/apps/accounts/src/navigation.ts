@@ -13,10 +13,11 @@ export function link(key: SymbolName, href: string, label: string, selected = fa
 export const navigationStyle = '<link rel="stylesheet" href="/assets/navigation.css">';
 export function navigation(current = "", owner = false, signOut = false, org?: string) {
   const item = (key: SymbolName, href: string, title: string) =>
-    link(key, org && ["products","agents","approvals","activity"].includes(key) ? href + "?org=" + encodeURIComponent(org) : href, title, key === current);
-  const brand = '<a class="ad-logo" href="/dashboard"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>';
+    link(key, org && ["overview","products","agents","approvals","activity"].includes(key) ? href + "?org=" + encodeURIComponent(org) : href, title, key === current);
+  const home = org ? "/dashboard?org=" + encodeURIComponent(org) : "/dashboard";
+  const brand = `<a class="ad-logo" href="${esc(home)}"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
   return `<aside class="ad-rail" aria-label="Admetos">
-    <div class="ad-mobile"><button type="button" popovertarget="ad-menu" aria-label="Open sidebar">${icon("menu")} Menu</button><a class="ad-logo" href="/dashboard">Admetos</a></div>
+    <div class="ad-mobile"><button type="button" popovertarget="ad-menu" aria-label="Open sidebar">${icon("menu")} Menu</button><a class="ad-logo" href="${esc(home)}">Admetos</a></div>
     <div class="ad-menu" id="ad-menu">
       <div class="ad-top">${brand}<button type="button" popovertarget="ad-menu" popovertargetaction="hide" aria-label="Close sidebar">${icon("close")}</button></div>
       <div role="navigation" aria-label="Main">

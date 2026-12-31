@@ -54,6 +54,8 @@ export function accountsUrl(ws: { slug: string; personal: boolean }, surface: Ac
   switch (surface) {
     case "account":
       return issuer === "https://admetos.si" ? `${issuer}/account` : `${issuer}/`;
+    case "billing":
+      return org + "/wallet";
     case "members":
       return org;
     case "cards":

@@ -52,7 +52,6 @@
 .files-title .files-folder-actions {width:30px;height:30px;border-radius:50%;color:var(--file-muted);background:var(--file-shade)}
 .files-title .files-folder-actions:is(:hover,[aria-expanded=true]) {color:var(--file-brand);background:var(--files-sel)}
 .files-title:has(.files-folder-actions) {gap:9px}
-.files-title .files-select {min-width:0}
 .files-frame .files-heading:has(.files-folder-actions) {gap:12px}
 .files-frame .files-audience {margin:0 0 16px;gap:10px}
 .files-frame .files-audience > span {display:inline-flex;align-items:center;gap:7px;border-radius:8px;padding:5px 9px;background:color-mix(in srgb,#0c9886 10%,var(--file-paper));color:color-mix(in srgb,var(--foreground) 46%,#0c9886)}
@@ -235,7 +234,7 @@
 .files-entry[data-cut=true]{opacity:.6}
 .files-move-path{display:flex;gap:8px;flex-wrap:wrap;font-size:12px;margin-bottom:8px}
 .files-move-path button{color:var(--file-brand);cursor:pointer;overflow-wrap:anywhere}
-@container files (max-width:470px){.files-frame .files-title .files-select {max-width:96px}.files-entry .files-row-tags {font-size:10px}}
+@container files (max-width:470px){.files-entry .files-row-tags {font-size:10px}}
 
 .files-form-stack input[type=datetime-local],.files-inbox-buttons select {font-weight:400;font-size:13px;background:var(--card);padding:8px;border:1px solid var(--border-strong);border-radius:8px;max-width:100%;width:100%;min-width:0}
 .files-inbox,.files-inbox-list,.files-inbox li,.files-inbox-info,.files-inbox-buttons,.files-invite-row,.files-invite-fields,.files-guest-list button,.files-inbox-tabs {min-width:0}
@@ -317,9 +316,8 @@
 .files-inspect-open svg{margin-bottom:3px}
 .files-inspect-tile .files-sample b{left:6px;right:auto}
 .files-frame .files-name-wrap:has(:focus-visible),.files-inspect-tile:has(:focus-visible),.files-storage:has(:focus-visible){outline:2px solid var(--file-brand);outline-offset:-2px;border-radius:10px}
-.files-frame .files-browser .files-name-cell:focus-visible{outline:none}
+.files-frame .files-browser .files-name-cell:focus-visible{outline:none;box-shadow:none}
 .files-storage:hover .files-storage-link{text-decoration:underline}
-.files-command-list .files-command kbd::after{content:attr(data-key)}
 .dark .files-panel{--file-brand:color-mix(in srgb,var(--primary) 69%,white)}
 @media(forced-colors:active){.files-frame .files-name-wrap:has(:focus-visible),.files-inspect-tile:has(:focus-visible),.files-storage:has(:focus-visible){outline-color:Highlight}}
 

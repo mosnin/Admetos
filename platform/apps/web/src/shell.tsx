@@ -6,15 +6,16 @@ import type { Agent, SetupState, Viewer } from "./client/types";
 import { Orb, agentCounts } from "./components/agent";
 import { AgentDockSheet, dockAgents, useDockLink } from "./components/agent-dock";
 import { BrandLogo } from "./components/brand-logo";
-import { Agents, Billing, Chat, ChevronUpDown, Connections, Drive, Governance, Home, type Icon, Org, PanelLeft, Products, Search, Theme, Work } from "./components/icons";
+import { Agents, Billing, CheckCircle, Chat, ChevronUpDown, Connections, Drive, Governance, Home, type Icon, Org, PanelLeft, Products, Search, Theme, Work } from "./components/icons";
 import { GettingStarted, ProgressRing } from "./components/intro";
 import { Menu } from "./components/data";
 import { LiveNumber } from "./components/live-number";
 import { type Place, SearchDialog } from "./components/search-dialog";
 import { Avatar, cx } from "./components/ui";
+import { useCollab } from "./lib/collab";
 import { useResource } from "./lib/data";
 import { accountsUrl } from "./lib/links";
-import { dashboardPilot, switchWorkspaceUrl, workspacePage } from "./lib/dashboard";
+import { dashboardPilot, fullPage, switchWorkspaceUrl, workspacePage } from "./lib/dashboard";
 import { SETUP_STEPS, stepsDone } from "./lib/onboarding/steps";
 import { type ShellCtx, ShellContext, useShell } from "./lib/shell-context";
 import { setSidebarFolded, sidebarFolded, toggleTheme } from "./lib/theme";
@@ -40,6 +41,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [crumb, setCrumb] = useState<string | null>(null);
   const location = useLocation();
+  const collaboration = useCollab();
   const files = /^\/(files|drive)\/?$/.test(location.pathname);
   const [fullNav, setFullNav] = useState(false);
   const compact = files ? !fullNav && !drawer : folded;
@@ -88,8 +90,9 @@ export function Shell({ children }: { children: ReactNode }) {
   if (dashboardPilot && v) {
     const { workspace } = v;
     nav[0] = [
-      { to: "/dashboard", label: "Home", icon: Home },
+      { to: workspacePage(workspace.slug), label: "Home", icon: Home },
       { to: "/files", label: "Files", icon: Drive },
+      ...(collaboration ? [{ to: "/work?fileWork=open", label: "File assignments", icon: CheckCircle }] : []),
       { to: workspacePage(workspace.slug, "products"), label: "Products", icon: Products },
       { to: workspacePage(workspace.slug, "agents"), label: "Agents", icon: Agents },
       { to: workspacePage(workspace.slug, "activity"), label: "Activity", icon: Work },
@@ -122,10 +125,9 @@ export function Shell({ children }: { children: ReactNode }) {
 const rowBase = "press flex h-[30px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2 text-left text-[13px] font-medium";
 const rowCls = ({ isActive }: { isActive: boolean }) => cx(rowBase, isActive ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground");
 
-const fullPage = (to: string) => to === "/dashboard" || to.startsWith("/dashboard/") || to.startsWith("https://");
 
 function NavGlyph({ icon: I, to }: { icon: Icon; to: string }) {
-  const here = useMatch({ path: fullPage(to) ? "/dashboard" : to, end: to === "/" });
+  const here = useMatch({ path: fullPage(to) ? "/dashboard" : to.split("?")[0]!, end: to === "/" });
   return <I size={16} strokeWidth={here ? 2 : 1.5} className="shrink-0" />;
 }
 
@@ -175,7 +177,7 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
           { label: "Switch workspace", href: switchWorkspaceUrl },
           { label: "Manage workspaces", href: "/dashboard/workspaces" },
           { label: "Create workspace", href: "/dashboard/new" },
-          { label: "Account overview", href: "/dashboard" },
+          { label: "Account overview", href: workspacePage(viewer.workspace.slug) },
         ] : []),
         // A rule between the workspaces and what can be done in this one.
         ...[
