@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from target.inputs import (
     FILE_LIMIT,
+    SERVICE_APPS,
     Invalid,
     example,
     pretty,
@@ -58,7 +59,7 @@ def run() -> dict:
     if args.template or args.schema:
         require(args.input is None and args.expect is None and args.owner_input is None, "command arguments")
         if args.records is not None or args.owned is not None:
-            require(args.template and len(args.records or "") + len(args.owned or "") <= 512, "command arguments")
+            require(args.template and len(args.records or "") + len(args.owned or "") <= 41 * SERVICE_APPS, "command arguments")
             return example(products(), *(s.split(",") if s is not None else None for s in (args.records, args.owned)))
         return (example if args.template else schema)(products())
     require(args.input is not None and args.records is None and args.owned is None, "missing input or invalid options")

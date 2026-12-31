@@ -26,7 +26,11 @@ NAMESPACE = r"[a-z][a-z0-9]{1,15}(?:-[a-z0-9]{1,15})*"
 DATABASE = r"[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}"
 RECORDS = "admetos.mcp-record-workers/v1"
 OWNERS = "admetos.mcp-owner-workers/v1"
+LARGE_OWNERS = "admetos.mcp-owner-workers/v2"
 SERVICE_PINS = "admetos.mcp-service-pins/v1"
+LARGE_SERVICE_PINS = "admetos.mcp-service-pins/v2"
+LIST_APPS = 12
+SERVICE_APPS = 64
 APP = r"[a-z][a-z0-9-]{0,38}[a-z0-9]"
 FINGERPRINT = r"sha256:[0-9a-f]{64}"
 # Off unless explicitly selected. These existing Worker ports can trigger
@@ -126,7 +130,7 @@ def example(apps: list[str], records: list[str] | None = None, owners: list[str]
         }
     if owners is not None:
         target["ownerServices"] = {
-            "format": OWNERS, "review": None,
+            "format": LARGE_OWNERS if len(owners) + len(records or []) > LIST_APPS else OWNERS, "review": None,
             "workers": [{"app": app, "url": "https://" + app + ".admetos.invalid/mcp", "enabled": False,
                          "artifactId": None} for app in sorted(owners)],
         }
@@ -157,8 +161,8 @@ def schema(apps: list[str]) -> dict:
     ]}
     fingerprint = string(FINGERPRINT, 71)
 
-    def members(item):
-        return {**array(item, 12), "minItems": 1}
+    def members(item, maximum=LIST_APPS, minimum=1):
+        return {**array(item, maximum), "minItems": minimum}
 
     pin = obj({"app": app, "firstParty": {"const": False}, "proposalId": fingerprint})
     pins = obj({"format": {"const": SERVICE_PINS}, "baseDigest": fingerprint, "services": members(pin)})
@@ -187,9 +191,13 @@ def schema(apps: list[str]) -> dict:
     owner = obj({"app": app, "url": string(r"https://[a-z0-9.-]+(?:/[A-Za-z0-9_~-][A-Za-z0-9._~-]*)+", 2048),
                  "enabled": {"type": "boolean"}, "artifactId": {"oneOf": [{"type": "null"}, fingerprint]}})
     owner_pin = obj({"app": app, "firstParty": {"type": "boolean"}, "proposalId": fingerprint})
-    owner_pins = obj({"format": {"const": SERVICE_PINS}, "baseDigest": fingerprint, "services": members(owner_pin)})
+    owner_pins = {"oneOf": [
+        obj({"format": {"const": SERVICE_PINS}, "baseDigest": fingerprint, "services": members(owner_pin)}),
+        obj({"format": {"const": LARGE_SERVICE_PINS}, "baseDigest": fingerprint,
+             "services": members(owner_pin, SERVICE_APPS, LIST_APPS + 1)}),
+    ]}
     document["properties"]["ownerServices"] = obj({
-        "format": {"const": OWNERS}, "workers": members(owner),
+        "format": {"enum": [OWNERS, LARGE_OWNERS]}, "workers": members(owner, SERVICE_APPS),
         "review": {"oneOf": [{"type": "null"}, obj({"pins": owner_pins, "proposalId": fingerprint})]},
     })
     return document
@@ -270,7 +278,7 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
     if "ownerServices" in target:
         validate_services(target, apps, "owner", preparing_owners or preparing)
         records, owners = record_workers(target), owner_workers(target)
-        require(len(records) + len(owners) <= 12, "additional service limit")
+        require(len(records) + len(owners) <= SERVICE_APPS, "additional service limit")
         reserved = {r["app"] for r in records}
         require(all(w["app"] not in reserved and "mcp-" + w["app"] not in reserved for w in owners),
                 "duplicate service identity")
@@ -307,8 +315,13 @@ def validate_services(target: dict, apps: list[str], kind: str, preparing: bool)
     group = target[kind + "Services"]
     shape(group, ["format", "workers", "review"], kind + " service fields")
     rows = group["workers"]
-    require(group["format"] == (OWNERS if owner else RECORDS) and isinstance(rows, list) and 1 <= len(rows) <= 12,
-            kind + " worker set")
+    require(isinstance(rows, list) and 1 <= len(rows) <= (SERVICE_APPS if owner else LIST_APPS), kind + " worker set")
+    # The overlay version binds the aggregate size. Each independent review
+    # uses the pin format for its own set, over its exact predecessor.
+    expected = RECORDS
+    if owner:
+        expected = LARGE_OWNERS if len(rows) + len(record_workers(target)) > LIST_APPS else OWNERS
+    require(group["format"] == expected, kind + " worker set version")
     reserved = (ADAPTERS | set(apps) | set(origins(apps)) |
                 {"admetos", "agents", "console", "constructor", "prototype", "node-modules"})
     # A product with id govern can only use its own separately contracted
@@ -348,7 +361,8 @@ def validate_services(target: dict, apps: list[str], kind: str, preparing: bool)
     shape(review, ["pins", "proposalId"], kind + " review required")
     pins = review["pins"]
     shape(pins, ["format", "baseDigest", "services"], kind + " review pins")
-    require(pins["format"] == SERVICE_PINS and isinstance(pins["services"], list)
+    version = LARGE_SERVICE_PINS if len(rows) > LIST_APPS else SERVICE_PINS
+    require(pins["format"] == version and isinstance(pins["services"], list)
             and len(pins["services"]) == len(rows), kind + " pin set")
     for pin in pins["services"]:
         shape(pin, ["app", "firstParty", "proposalId"], kind + " pin fields")

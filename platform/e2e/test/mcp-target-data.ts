@@ -4,7 +4,7 @@ import {
   AppManifest, McpDefinitionPolicy, canonicalJson, hasCredentialPrefix, manifestProblems, mcpMount,
 } from "@admetos/contracts";
 import { record } from "@admetos/sdk/mcp-wire";
-import { composeMcpServices, recordMcpRelease } from "@admetos/conformance";
+import { composeMcpServiceDeployment, recordMcpRelease } from "@admetos/conformance";
 import { enterprise, type Deployment } from "../../apps/mcp/src/deployment.js";
 import { productRoutes } from "../../apps/mcp/src/routes.js";
 import { connectionsManifest } from "../../apps/connections/src/manifest.js";
@@ -99,7 +99,7 @@ export async function targetData(input: Inputs) {
   if (input.owners) {
     const { review } = input.owners;
     const reviews = owned.map(({ manifest, listing }) => ({ manifest, listing }));
-    const result = await composeMcpServices(review.pins, { registry, reviews });
+    const result = await composeMcpServiceDeployment(review.pins, { registry, reviews });
     check(result.ok && result.report.proposalId === review.proposalId);
     registry = result.candidate;
   }

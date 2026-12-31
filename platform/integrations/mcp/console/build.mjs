@@ -61,7 +61,7 @@ async function references() {
       decisions.push({ id: "D" + number, adr: filename.slice(0,4), question, choice: tags(choice), reason: tags(reason) });
     }
   }
-  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1873) throw Error("Review source inventory and decisions");
+  if (!overview.includes("**" + tools.length + " tools**") || decisions.length < 1891) throw Error("Review source inventory and decisions");
   const evidence = await text(local(root + "testing/mcp-evidence.md"));
   const measurements = Array.from(evidence.split("### Installation count")[0].matchAll(/^\| ([^|]+) \| ([0-9 /]+) \| ([0-9,]+) \| ([0-9.]+) \| ([0-9.]+) \|$/gm),
     ([, name, requests, bytes, p50, p95]) => ({ name, requests, bytes, p50, p95 }));

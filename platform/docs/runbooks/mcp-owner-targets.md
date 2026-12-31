@@ -2,7 +2,13 @@
 
 Use this workflow for a product whose owner runs its own Worker in the gateway's Cloudflare account. The Worker may use a different backend, runtime library, object schema or authorization model. Its MCP endpoint must implement the [fixed, one-time person read contract](../specs/mcp-service-composition.md). The platform never imports, links, installs, runs or deploys a submitted module. A direct service binding reaches the independently operated Worker. The operator must verify the service in the actual account before enabling it.
 
-Choose the [managed record profile](mcp-record-targets.md) for the standard record schema. Use [individual product review](../specs/mcp-product-guide.md) for writes, other principals, providers, public routes or a new transport. The owner profile supports a single private JavaScript module with no auxiliary files or public routes. The complete set of additions, managed and independent, can contain at most 12 products and 64 tools. Built-in products have their own limits.
+Choose the [managed record profile](mcp-record-targets.md) for the standard record schema. Use [individual product review](../specs/mcp-product-guide.md) for writes, other principals, providers, public routes or a new transport. The owner profile supports a single private JavaScript module with no auxiliary files or public routes. The complete set of additions, managed and independent, can contain at most 64 products and 64 tools. The managed record subset still has a maximum of twelve products. Built-in products have their own limits.
+
+## Size a private release
+
+The template uses `admetos.mcp-owner-workers/v2` when the total number of additions exceeds twelve. It retains `admetos.mcp-owner-workers/v1` for smaller targets. Each stage has its own pins. Stage the managed record services first. Pass their exact candidate as the base for the independent services, and use the service pin version determined by the independent count. A target with ten managed and four independent services uses the v2 owner envelope and v1 pins for each stage. A target with fourteen independent services uses v2 for both. Recreate and independently review the proposals after any base change.
+
+Keep all per-owner file limits, the aggregate input limits and the target's 64 KiB limit. The product and tool ceilings are upper bounds. A large bundle or lengthy set of endpoints can reach a byte limit first. Review compiled sizes, service bindings, applicable provider quotas and service health before activation. Split rollouts at independently reviewed release boundaries. No deployment size increases a person's permission limit.
 
 ## Establish who controls what
 
@@ -101,7 +107,7 @@ The directory contains `current.json`, `reviews/<app>/admetos.app.json`, `review
 
 1. Reproduce each artifact from independently authenticated materials. Retain that ID independently of the submission.
 2. Follow [individual staging](../specs/mcp-service-composition.md#2-review-each-app-independently) with the generated registry and reviewed files. For `firstParty` use the exact independently authorized boolean for each member. Repeat the [whole-set verification](../specs/mcp-service-composition.md#3-propose-and-check-the-complete-set) against the same registry. Keep the base, each member and the complete proposal under separate release control.
-3. Enter the retained ID in each `ownerServices.workers[i].artifactId`. Set `ownerServices.review` to the two-field object containing `pins` (the complete `admetos.mcp-service-pins/v1` object) and `proposalId` (the independently retained composition ID). Select enabled services explicitly. Submit that change for target review.
+3. Enter the retained ID in each `ownerServices.workers[i].artifactId`. Set `ownerServices.review` to the two-field object containing `pins` (the complete [service pins](../specs/mcp-service-composition.md#choose-the-service-pin-version) object) and `proposalId` (the independently retained composition ID). Select enabled services explicitly. Submit that change for target review.
 4. Preserve `OWNERS` while reviewing, building and comparing. The platform outputs only the reviewed manifest and `owner-binding.json` for each independent app. There is no local deployable configuration for these services.
 
 ## Render and measure
@@ -142,7 +148,7 @@ Check for separate results with both independent services enabled and with Drive
 
 ## Trusted test modules
 
-The platform's [local stack](../../e2e/workerd/stack.mjs) also accepts up to twelve trusted fixtures in a private test process. Only the test program can pass this option. It is unavailable to the target commands, manifests, environment flags or operator inputs. Run in a disposable, offline environment free of cloud credentials, real keys and tenant data. Treat every module as executable code before beginning. Review its source, build inputs and all immediate dependencies. The module hash establishes byte identity only.
+The platform's [local stack](../../e2e/workerd/stack.mjs) also accepts up to 64 trusted fixtures with at most 16 MiB per module and 192 MiB of module bytes in total in a private test process. Only the test program can pass this option. It is unavailable to the target commands, manifests, environment flags or operator inputs. Run in a disposable, offline environment free of cloud credentials, real keys and tenant data. Treat every module as executable code before beginning. Review its source, build inputs and all immediate dependencies. The module hash establishes byte identity only.
 
 1. Build one self-contained ES module for each trusted synthetic fixture. Retain the bytes in a separate protected store. Never load files or code from the intake, review or overlay directories. Keep every external endpoint under `.invalid` and use only the isolated rehearsal issuer.
 2. Reproduce the operator plan and inventory. Verify the selected service, exact manifest, full listing, review identity, independently measured code digest and activation state. Pass the final `fixture` argument as a list of `{ app, bundle, artifact, expected }`. The `bundle` is a `Uint8Array`, `artifact` is its `sha256:` digest and `expected` is the test application's independently established review digest.

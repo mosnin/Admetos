@@ -128,7 +128,7 @@ test("operator page embeds the real inventory and decisions with a locked-down c
   assert.deepEqual(paths, [...paths].sort(), "The embedded release must have a stable byte order");
   assert.equal(digest(await consoleHtml(config)), digest(html));
   assert.equal(new Set(data.tools.map(t => t.name)).size, data.tools.length);
-  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1873);
+  assert.ok(data.tools.length >= 125 && data.decisions.length >= 1891);
   const choices = data.tools.filter(t => t.readList);
   assert.ok(choices.length && choices.every(t => t.effect === "read" && !t.extra.includes("credential")));
   assert.ok(choices.some(t => t.name === "drive_list_files"));
@@ -843,7 +843,7 @@ async function review(page, view, full) {
   assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0);
 }
 
-async function visitToolkit(t, act) {
+async function visitToolkit(t, act, deadline = 45_000) {
   const { launch } = await import("../../../packages/benchmark/src/browser/playwright.ts");
   const fixture = "https://fixture.example.org/toolkit.html";
   const html = await consoleHtml(config);
@@ -884,7 +884,7 @@ async function visitToolkit(t, act) {
   for (const [width, scheme] of [[1440, "light"], [390, "dark"], [1440, "dark"], [390, "light"]]) {
     // Give each end-to-end scenario its own failure report and deadline.
     // Individual actions still time out in eight seconds.
-    await t.test(width + "px " + scheme, { timeout: 45_000 }, screen => run(width, scheme, screen));
+    await t.test(width + "px " + scheme, { timeout: deadline }, screen => run(width, scheme, screen));
   }
 }
 
@@ -1166,7 +1166,7 @@ test("an offline operator can build a ZIP and inspect the catalog on a phone and
     assert.equal(await page.locator("#inventory code").count(), 0);
     await readList(page, view);
     await compareReceipts(page, view);
-  });
+  }, 180_000); // Package, inventory, every role × workflow, read plan and receipt checks in one tab.
 });
 
 test("an offline operator can review an app and plan rollout on a phone and desktop", {
@@ -1193,7 +1193,7 @@ test("an offline operator can review an app and plan rollout on a phone and desk
     await health(page, view, colorScheme === "light");
     await page.reload();
     assert.match(await page.textContent("#progress"), /^0 of /);
-  });
+  }, 180_000); // Review, decision search, rollout, health and reload with the original page state.
 });
 
 test("the decision browser covers the entire map and bounds visible rows and private state", {

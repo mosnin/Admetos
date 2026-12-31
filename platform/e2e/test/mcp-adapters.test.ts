@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { z } from "zod";
 import { createReadNetwork } from "./mcp-read-network.js";
-import { exerciseMcpWorkspace } from "./mcp-workspace-fixture.js";
+import { exerciseMcpServiceWorkspace, exerciseMcpWorkspace } from "./mcp-workspace-fixture.js";
 import { MCP_STATELESS_VERSION } from "@admetos/contracts";
 import { createMcpReadAdapter, defineMcpLocalRead } from "@admetos/sdk/mcp-local";
 import { exerciseMcpReadAdapters, type AdapterFactory } from "./mcp-adapter-fixture.js";
@@ -149,3 +149,29 @@ it("refuses incomplete, duplicate and oversized workspace proposals before query
   expect(served).toBe(0);
   expect(ended).toBe(started);
 }, 45_000);
+
+const wide = process.env.MCP_DEPLOYMENT_AUDIT === "1";
+it.each(wide ? [13, 14, 25, 37, 49, 61, 64] : [14])(
+  "checks an expanded release with %i private services across separate exact selections",
+  { timeout: 300_000 }, async n => {
+    const incoming = Array.from({ length: n }, (_, i) => fixture(i, true, i ? "adapter" + i : "govern"));
+    const result = await exerciseMcpServiceWorkspace(incoming);
+    const groups = Math.ceil(n / 2);
+    const keys = Math.ceil(n / 6);
+    const debits = n + groups + 2;
+    expect(result).toMatchObject({
+      format: "admetos.workspace-check/v2", lists: Math.ceil(n / 12), products: 8 + n, added: n,
+      withdrawn: 1, live: false, approved: false, groups: groups + 3, debits, exhausted: keys + 1,
+      aliases: Math.ceil(n / 2), decisions: debits + 5, delivered: debits + 4,
+      stopped: 1, revoked: 1, hidden: 2 * (n + 1) + 4 * keys,
+    });
+    if (wide) console.log("MCP_DEPLOYMENT_WORKSPACE " + JSON.stringify(result));
+  },
+);
+
+it("refuses a deployment above the service cap before opening any store", async () => {
+  let started = 0;
+  const incoming = Array.from({ length: 65 }, () => () => { started++; throw Error("unexpected service"); });
+  await expect(exerciseMcpServiceWorkspace(incoming)).rejects.toThrow(/1–64/);
+  expect(started).toBe(0);
+});

@@ -2780,3 +2780,34 @@ The [product tests](../../apps/candor/test/migrations.test.ts) kept the non-null
 The 31 December rehearsal ran `pnpm mcp:schema --source`, ten schema tests and `pnpm mcp:schema:local`. All 11 disposable D1 databases matched the trusted source after 104 migrations. The read-only comparison covered 517 explicit schema objects, including 174 in Accounts. The contract was `sha256:e75ca5ca934a1676ef89980cf86ee83a0fb733c1dd81b6f733487d28a7ccd7f9`. The largest generated statement occupied 97,698 bytes within the 98,304-byte limit. The encoder chooses additional substitutions as needed. Recheck the bound on every migration.
 
 Wrangler starts multiple local Worker runtimes across a long history. The local rehearsal allocates 60 seconds plus 12 per migration, with a floor of 180 seconds and a cap of 900 per service. The final read-only comparison still has a 180-second limit. These limits do not affect production queries. This comparison establishes agreement on ordered migration names and explicit object definitions. It provides no information about deployed instances or business records.
+
+## Expanded private service review
+
+31 December 2026. The [deployment review](../specs/mcp-service-composition.md#choose-the-service-pin-version) accepts up to 64 independently owned services and 64 tools altogether. A user list still stops at twelve products. The deployment API, CLI and target compiler have no authority to install, activate or grant access on a live service.
+
+Run the verification commands in `platform` from a stable checkout. The compiler checks the source inventory again before returning. Editing source during the review requires a new run.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-additions.test.ts
+pnpm mcp:verify:services
+MCP_SERVICE_MATRIX=1 pnpm mcp:target:owners:test
+pnpm mcp:verify:deployments
+```
+
+The digest test compares every individual projection with a fresh digest across the one-list boundary and at the largest allowed size. A 65th addition fails. The composition tests include a 13-service release with 64 tools distributed as 63 and 1 across its proposed selections. An alternative publisher can preserve every registry byte. Substituting it in the first, twelfth or thirteenth position invalidated the controlled proposal ID. Duplicate hosts, weaker tickets and a 65th tool all failed.
+
+The expanded owner test staged 64 synthetic services against the original eight products. It reproduced one combined proposal with six separate lists, then checked the generated target, its immutable file inventory and its independently loaded comparison record. The target contained **72 active products, 189 tools and 11 distinct managed databases**. No owner code was included in the overlay. Changed artifacts, incompatible versions and the wrong combined proposal failed. These are local compiler results. The [workspace exercise](mcp-workspace.md#expanded-service-sets) checks runtime behavior separately.
+
+Seven independent local workspaces passed the expanded exercise. Each added product carried one guarded read. The eight repository products operated alongside them. The client calls include eligibility checks and deliberate denials. Each member key saw only its selected services. Counts of hidden names include the same requested name under different credentials.
+
+| Products | Proposed lists | Groups | Client requests | Hidden names | Policy decisions | Deliveries |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 21 | 2 | 10 | 44 | 40 | 27 | 26 |
+| 22 | 2 | 10 | 44 | 42 | 28 | 27 |
+| 33 | 3 | 16 | 68 | 72 | 45 | 44 |
+| 45 | 4 | 22 | 92 | 104 | 63 | 62 |
+| 57 | 5 | 28 | 116 | 136 | 81 | 80 |
+| 69 | 6 | 34 | 140 | 168 | 99 | 98 |
+| 72 | 6 | 35 | 143 | 174 | 103 | 102 |
+
+Across the seven runs the issuer debited 411 numbered tickets. All 446 call receipts matched the policy and audit records. One product in each run lost access during its final query. Those seven results remained withheld. A held, unspent review of the same pair stopped before policy or debit. The paired Drive operation remained available until the held key was revoked. A separate packing calculation matched all seven client request counts, including 143 at 72 products. No test here estimates production latency or examines a real customer's data.

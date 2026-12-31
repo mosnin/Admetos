@@ -17,6 +17,8 @@ from target import owner_contract, records, review
 from target.inputs import (
     ACCOUNT,
     ADAPTERS,
+    LIST_APPS,
+    SERVICE_APPS,
     Invalid,
     canonical,
     digest,
@@ -69,7 +71,7 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
         require(isinstance(extension, dict) and extension.keys() == {"artifacts", "proposalId"} and
                 re.fullmatch(ID, extension["proposalId"]), "owner service review")
         owned = extension["artifacts"]
-        require(isinstance(owned, dict) and 1 <= len(owned) <= 12 and owned.keys() <= set(products)
+        require(isinstance(owned, dict) and 1 <= len(owned) <= SERVICE_APPS and owned.keys() <= set(products)
                 and all(map(owner_contract.fingerprint, owned.values())), "owner service pins")
     # Never follow a path supplied by a review, even with a matching id.
     managed = set(products) - owned.keys()
@@ -87,8 +89,8 @@ def read_pinned(root: Path, expected: str) -> tuple[dict, dict[str, bytes]]:
         require(isinstance(extension, dict) and extension.keys() == {"apps", "proposalId"} and
                 re.fullmatch(ID, extension["proposalId"]), "record service review")
         extra = extension["apps"]
-        require(isinstance(extra, list) and 1 <= len(extra) <= 12 and extra == sorted(set(extra))
-                and set(extra) <= managed and len(extra) + len(owned) <= 12, "record service set")
+        require(isinstance(extra, list) and 1 <= len(extra) <= LIST_APPS and extra == sorted(set(extra))
+                and set(extra) <= managed and len(extra) + len(owned) <= SERVICE_APPS, "record service set")
         names.update(f"apps/{app}/{name}" for app in extra for name in records.OUTPUTS)
     require(isinstance(outputs, dict) and outputs.keys() == names, "overlay paths")
     files = {review.RECORD: raw}

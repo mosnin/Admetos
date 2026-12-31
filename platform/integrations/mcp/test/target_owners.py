@@ -20,13 +20,14 @@ def schema(key):
 
 
 def review_files(app, url):
-    origin = url.removesuffix(PATHS[app])
+    origin = url.removesuffix(PATHS.get(app, "/mcp"))
+    names = TOOLS_FOR.get(app, ["show_record"])
     policies = [{"name": name, "effect": "read", "output": "untrusted", "readTicket": "fixed-single-use",
                  "access": {"scopes": ["context:read"], "principals": ["person"], "personRoles": ["member", "owner"]}}
-                for name in TOOLS_FOR[app]]
+                for name in names]
     manifest = {
         "manifestVersion": 1, "id": app, "name": app.title(), "homepage": origin,
-        "publisher": {"name": "Example", "url": origin, "firstParty": PUBLISHERS[app]},
+        "publisher": {"name": "Example", "url": origin, "firstParty": PUBLISHERS.get(app, False)},
         "description": "An independent synthetic service with private person reads.",
         "auth": {"scopes": ["openid", "context:read"], "redirectUris": [origin + "/callback"],
                  "backchannelLogoutUri": origin + "/logout"},
@@ -36,7 +37,7 @@ def review_files(app, url):
                "inputSchema": schema("ref"), "outputSchema": schema("label"),
                "annotations": {"readOnlyHint": True, "destructiveHint": False, "openWorldHint": False,
                                "idempotentHint": False}, "_meta": {"com.admetos/scopes": ["context:read"]}}
-                         for name in TOOLS_FOR[app]]}
+                         for name in names]}
     return manifest, listing
 
 
@@ -47,9 +48,11 @@ def launch():
     return target
 
 
-def write_snapshot(root: Path, scripts: dict | None = None) -> dict:
+def write_snapshot(root: Path, scripts: dict | None = None, *, count: int | None = None) -> dict:
     root.mkdir(mode=0o700)
-    target = launch()
+    target = launch() if count is None else inputs.example(inputs.products(), owners=[
+        f"archive{i:02d}" for i in range(count)
+    ])
     for n, row in enumerate(inputs.owner_workers(target), 701):
         app = row["app"]
         path = root / app

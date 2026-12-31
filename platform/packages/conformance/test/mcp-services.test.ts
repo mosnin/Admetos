@@ -5,7 +5,10 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 import { mcpDigest, parseMcpReadList, type McpDefinitionPolicy } from "@admetos/contracts";
 import { distinctJson } from "../src/mcp-files.js";
-import { composeMcpServices, McpServicePins, verifyMcpServices } from "../src/mcp-services.js";
+import {
+  composeMcpServices, McpServicePins, verifyMcpServices,
+  composeMcpServiceDeployment, McpServiceDeploymentPins, verifyMcpServiceDeployment,
+} from "../src/mcp-services.js";
 import { stageMcpProduct } from "../src/mcp-stage.js";
 import { runCli } from "../src/run.js";
 import app from "./fixtures/mcp-app.json";
@@ -347,3 +350,88 @@ it.skipIf(process.env.MCP_COMPOSITION_LOAD !== "1")("times independent proposal 
     }));
   }
 }, 600_000);
+
+const extended = "admetos.mcp-service-pins/v2";
+const privateApps = Array.from({ length: 65 }, (_, i) => "service" + String(i).padStart(2, "0"));
+const countMatrix = process.env.MCP_SERVICE_MATRIX === "1";
+
+it("keeps each service whole and every review bounded across deployment sizes", { timeout: 120_000 }, async () => {
+  const all = await inputs(privateApps.map(name => product(name)));
+  const observed: Array<{ apps: number; lists: number[]; positions: string[] }> = [];
+  const sizes = countMatrix ? Array.from({ length: 64 }, (_, i) => i + 1) : [1, 12, 13, 14, 24, 25, 60, 61, 64];
+  for (const n of sizes) {
+    const format = n <= 12 ? all.pins.format : extended;
+    const pins = { format, services: all.pins.services.slice(0, n).reverse(), baseDigest };
+    const reviews = all.reviews.slice(0, n);
+    const result = await composeMcpServiceDeployment(pins, { registry, reviews });
+    if (!result.ok) throw Error(result.problems[0]);
+    const { candidate, report } = result;
+    expect(report).toMatchObject({ approved: false, applied: false, runtimeChecked: false, baseDigest });
+    expect(candidate.products.filter(p => original.includes(p.app))).toEqual(registry.products);
+    expect(candidate.products.filter(p => !original.includes(p.app)).map(p => p.app)).toEqual(privateApps.slice(0, n));
+    expect(report.services.map(r => r.proposalId)).toEqual(all.pins.services.slice(0, n).map(p => p.proposalId));
+    const single = "readList" in report;
+    expect(single).toBe(n <= 12);
+    expect(McpServicePins.safeParse(pins).success).toBe(single);
+    const parsed = (single ? [report.readList] : report.readLists).map(s => parseMcpReadList(s)!);
+    expect(parsed.length).toBe(Math.ceil(n / 12));
+    const positions = [];
+    for (const [i, list] of parsed.entries()) {
+      expect(list.principal).toBe("person");
+      expect(list.rows).toEqual(privateApps.slice(i * 12, Math.min(n, (i + 1) * 12))
+        .map(id => ({ name: id + "_get_note", scopes: ["context:read"] })));
+      positions.push(...list.rows.map(row => row.name));
+    }
+    expect(McpServiceDeploymentPins.safeParse({ ...pins, format: single ? extended : all.pins.format }).success).toBe(false);
+    const verified = await verifyMcpServiceDeployment({ ...pins, services: [...pins.services].reverse() },
+      { registry, reviews: [...reviews].reverse(), candidate, expect: report.proposalId });
+    expect(verified).toMatchObject({ ok: true, report: {
+      proposalId: report.proposalId, format: "admetos.mcp-service-check/v" + (single ? 1 : 2),
+      reproduced: true, approved: false, applied: false, runtimeChecked: false,
+    } });
+    observed.push({ apps: n, lists: parsed.map(p => p.rows.length), positions });
+  }
+  expect(McpServiceDeploymentPins.safeParse({ ...all.pins, format: extended }).success).toBe(false);
+  if (countMatrix && process.env.MCP_EVIDENCE === "1") console.log("MCP_SERVICE_DEPLOYMENTS", JSON.stringify(observed));
+});
+
+it("pins every owner and refuses drift across lists even for a byte-identical registry", { timeout: 30_000 }, async () => {
+  const batch = privateApps.slice(0, 13).map((id, i) => product(id, i === 0 ? 52 : 1));
+  const args = await inputs(batch);
+  const pins = { ...args.pins, format: extended };
+  const result = await composeMcpServiceDeployment(pins, args);
+  if (!result.ok || !("readLists" in result.report)) throw Error("Expected a deployment review");
+  expect(result.report.readLists.map(s => parseMcpReadList(s)?.rows.length)).toEqual([63, 1]);
+  expect(parseMcpReadList(result.report.readLists.join(""))).toBeUndefined();
+  const { candidate, report } = result;
+  const check = { ...args, candidate, expect: report.proposalId };
+  expect((await composeMcpServices(pins, args)).ok).toBe(false);
+  expect((await verifyMcpServices(pins, check)).ok).toBe(false);
+  const different = structuredClone(candidate);
+  different.products.find(p => p.app === privateApps[12])!.transport = "disabled";
+  expect((await verifyMcpServiceDeployment(pins, { ...check, candidate: different })).ok).toBe(false);
+  for (const i of [0, 11, 12]) {
+    const edits = structuredClone(batch);
+    edits[i]!.manifest.publisher.firstParty = true;
+    const other = await inputs(edits);
+    const pins2 = { ...other.pins, format: extended };
+    const replacement = await composeMcpServiceDeployment(pins2, other);
+    if (!replacement.ok) throw Error(replacement.problems[0]);
+    expect(replacement.candidate).toEqual(candidate);
+    expect(replacement.report.proposalId).not.toBe(report.proposalId);
+    expect((await verifyMcpServiceDeployment(pins2, { ...check, reviews: edits })).ok).toBe(false);
+    expect((await composeMcpServiceDeployment(pins, { ...args, reviews: edits })).ok).toBe(false);
+  }
+  const weak = product(privateApps[12]!);
+  weak.manifest.mcp.tools[0]!.readTicket = "single-use";
+  for (const changed of [product(privateApps[12]!, 2), weak, product(privateApps[12]!, 1, privateApps[0] + ".example.org")]) {
+    const updated = await inputs([...batch.slice(0, -1), changed]);
+    expect((await composeMcpServiceDeployment({ ...updated.pins, format: extended }, updated)).ok).toBe(false);
+  }
+  const subset = await inputs(batch.slice(0, -1));
+  const reduced = await composeMcpServices(subset.pins, subset);
+  if (!reduced.ok) throw Error(reduced.problems[0]);
+  expect((await verifyMcpServiceDeployment(subset.pins, {
+    ...subset, candidate: reduced.candidate, expect: report.proposalId,
+  })).ok).toBe(false);
+});

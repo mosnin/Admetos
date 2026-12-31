@@ -118,7 +118,7 @@ The remaining Workers have different roles. **Accounts** issues tokens and hosts
 
 The [ecosystem map and offline rehearsal](specs/mcp-ecosystem.md) identify who owns the next integration. The [product map](product-map.md) and [site catalog](../../content/products.json) also name products whose application servers are maintained elsewhere. A marketing page, agent integration, repository reference or event card is insufficient to assert live tool support. Examples include Company OS, Stored, Operate, Cadre and Scalar. Treat a separate deployment as pending until the owner supplies a reviewed manifest, working service, route, installation, authorization tests and release evidence. Apply the [same admission procedure](specs/mcp-product-guide.md) to every such product. The SDK Notes example demonstrates a separately hosted app without editing gateway code.
 
-Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve independent handlers and all eight installed products. It checks the owner, member and agent separately and tests withdrawal inside a product query.
+Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve independent handlers and all eight installed products. Use [expanded release checks](testing/mcp-workspace.md#expanded-service-sets) for up to 64 private services. It checks the owner, member and agent separately and tests withdrawal inside a product query.
 
 ## Decision map
 
@@ -299,6 +299,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1844–D1855](adr/0248-mcp-postgres-starter.md) | How can two product runtimes use one least-privilege record policy and ticket ledger? | [PostgreSQL starter](specs/mcp-postgres-read.md) |
 | [D1856–D1863](adr/0249-mcp-record-snapshot.md) | Which checks keep a single record release safe across changes to a grant, a product record or a claim receipt? | [Snapshot model](testing/mcp-evidence.md#record-snapshot-safety) |
 | [D1864–D1873](adr/0250-mcp-candor-ticket-ownership.md) | How can Candor retain its organization invariant while keeping each ticket unique across the entire product? | [Migration and checks](testing/mcp-evidence.md#organization-scoped-claims) |
+| [D1874–D1891](adr/0251-mcp-service-review-limits.md) | How can a release span more services than a user's permission list? | [Versions and scope](specs/mcp-service-composition.md#choose-the-service-pin-version), [target](runbooks/mcp-owner-targets.md#size-a-private-release) and [checks](testing/mcp-evidence.md#expanded-private-service-review) |
 
 ## Limits that affect a rollout
 

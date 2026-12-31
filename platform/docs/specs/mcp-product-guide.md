@@ -409,7 +409,7 @@ Require exit zero and `reproduced: true`. The [verifier](../adr/0136-mcp-proposa
 
 ### Compose private services
 
-For up to twelve new services, use [one controlled release](mcp-service-composition.md) when all additions are fixed single-use person reads. Each owner supplies its manifest and complete listing. Stage each against the same base, then run `--compose-mcp` using independent pins. Have the controller verify the entire set with the combined ID. Never activate a subset using the same decision. The accompanying read list still needs individual user review.
+For up to 64 new services and 64 tools total, use [one controlled release](mcp-service-composition.md) when all additions are fixed single-use person reads. Each owner supplies its manifest and complete listing. Stage each against the same base, then run `--compose-mcp` using independent pins. Have the controller verify the entire set with the combined ID. Never activate a subset using the same decision. Each accompanying list of up to twelve products still needs individual user review.
 
 For a Worker operated by a separate product team, follow [package a private service](../runbooks/mcp-service-package.md). Send the team the scoped request and authenticate its digest separately. Compare the returned package to the reviewed deployment version and the exact operator snapshot.
 

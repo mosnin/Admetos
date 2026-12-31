@@ -1,8 +1,8 @@
-import { MCP_ACCESS_KEY_CLIENT, RECEIPT_ID_HEADER, isMcpPilotRead, mcpListCatalog } from "@admetos/contracts";
+import { MCP_ACCESS_KEY_CLIENT, MCP_READ_LIST_APPS, RECEIPT_ID_HEADER, isMcpPilotRead, mcpListCatalog } from "@admetos/contracts";
 import { syntheticCatalogs, type Dimensions } from "./mcp-catalog-capacity.js";
 import type { ReadNetworkIdentity } from "./mcp-read-network.js";
 import type { AdapterExample } from "./mcp-adapter-fixture.js";
-import { composeMcpServices, stageMcpProduct, verifyMcpServices, type McpServiceReview } from "@admetos/conformance";
+import { composeMcpServiceDeployment, stageMcpProduct, verifyMcpServiceDeployment, type McpServiceReview } from "@admetos/conformance";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { DEFAULT_GATEWAY_LIMITS } from "@admetos/mcp/src/limits.js";
 import { memoryApprovals } from "@admetos/mcp/src/govern.js";
@@ -68,7 +68,7 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
   let control = manifest({ id: "govern", firstParty: true, scopes: controlScopes });
   const extra: [unknown, { request(req: Request): Promise<Response> }][] = [];
   let registry = McpDefinitionPolicy.parse(definitions);
-  let combinedReads: string | undefined;
+  let combinedReadLists: string[] = [];
   // Only generated counts can select the capacity fixture. The independent
   // product path below still requires one fixed read per service.
   const capacity = Array.isArray(additional) ? syntheticCatalogs(additional, {
@@ -129,16 +129,17 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     }
     // Derive synthetic review pins locally for this rehearsal only. Real
     // deployments need separate operator records and a conditional write.
-    const pins = { format: "admetos.mcp-service-pins/v1", services, baseDigest: await mcpDigest(registry) };
-    const combined = await composeMcpServices(pins, { registry, reviews });
+    const format = services.length <= MCP_READ_LIST_APPS ? "admetos.mcp-service-pins/v1" : "admetos.mcp-service-pins/v2";
+    const pins = { format, services, baseDigest: await mcpDigest(registry) };
+    const combined = await composeMcpServiceDeployment(pins, { registry, reviews });
     if (!combined.ok) throw Error(combined.problems.join(", "));
     const { candidate, report } = combined;
-    const check = await verifyMcpServices(pins, {
+    const check = await verifyMcpServiceDeployment(pins, {
       registry, reviews: [...reviews].reverse(), candidate, expect: report.proposalId,
     });
     if (!check.ok) throw Error("Could not reproduce the combined service review");
     registry = candidate;
-    combinedReads = report.readList;
+    combinedReadLists = "readList" in report ? [report.readList] : report.readLists;
   }
   const govern = await register(env, control);
   const install = (appId: string) => installFirstPartyApp(env.auth, env.config, { org: "acme", appId }, { headers: env.operator });
@@ -369,5 +370,5 @@ async function start(env: Awaited<ReturnType<typeof setup>>, benchmark: boolean,
     for (const store of [finance, collab, links, database, vault, evidence, paid, messages]) store.raw.close();
     env.sqlite.close();
   };
-  return { close, capacity, admin, vault, links, combinedReads, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
+  return { close, capacity, admin, vault, links, combinedReadLists, mintRead, approvals, waitpoints, evidence, paid, gateway, fresh, rpc, directory, accountsFetch, publicIssuer, counts, sqlite: env.sqlite, acme, finance, collab, seen, listings, deliveries, database, agent, key: key!, submit, grant, list, call, policy, onboard, status };
 }

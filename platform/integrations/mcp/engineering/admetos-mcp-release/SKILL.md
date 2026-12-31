@@ -46,6 +46,7 @@ Use synthetic data on an isolated workspace. Confirm Accounts 0042 on every inst
 | Run with `pnpm` | Verify before expansion |
 | --- | --- |
 | `mcp:verify:read-budget` | Fresh v3 decisions on each replica. Check disclosure after personal access ends. Compare issuer cost on public and private routes with static and dynamic definitions. |
+| `mcp:verify:services` and `mcp:verify:deployments` | Reproduce each independent service pin and the whole proposal on the same base. Check every emitted selection separately. Require cross-selection denials, an unspent key at withdrawal and the exact product ledger counts. |
 | `mcp:verify:ticket-plan` and `mcp:verify:bursts` | Check one v4 snapshot across seven to twelve names. Never add capped counters. Measure issuer signatures and tail times under concurrent use. |
 | `mcp:verify:ticket-groups` | Required groups stay together. Separate mode returns `groupUnavailable` and cannot debit a member alone. |
 | `mcp:verify:disconnect` | UI and provider withdrawal agree across regions. Only one audit. Sibling grants survive. A static listing can outlive access, so test a live search and a controlled call. |

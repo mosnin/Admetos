@@ -2,12 +2,12 @@ import { opendir, realpath, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { distinctJson, localBytes } from "./mcp-files.js";
 import { MCP_REGISTRY_BYTES } from "./mcp-release.js";
-import { composeMcpServices, McpServicePins, verifyMcpServices, type McpServiceReview } from "./mcp-services.js";
+import { composeMcpServiceDeployment, McpServiceDeploymentPins, verifyMcpServiceDeployment, type McpServiceReview } from "./mcp-services.js";
 import type { CliIo } from "./run.js";
 
 const json = async (path: string, limit: number) => distinctJson(await localBytes(path, limit, true));
 
-async function loadReviews(root: string, pins: McpServicePins) {
+async function loadReviews(root: string, pins: McpServiceDeploymentPins) {
   const dir = resolve(root);
   if (dir !== await realpath(root)) throw Error();
   const expected = new Set(pins.services.map(s => s.app));
@@ -46,7 +46,7 @@ export async function compose(args: string[], io: CliIo, usage: string) {
     return 2;
   }
   try {
-    const pins = McpServicePins.safeParse(await json(args[1]!, 16 * 1024));
+    const pins = McpServiceDeploymentPins.safeParse(await json(args[1]!, 16 * 1024));
     if (!pins.success) {
       io.err("Supply a complete set of independently reviewed private service pins.");
       return 1;
@@ -57,7 +57,7 @@ export async function compose(args: string[], io: CliIo, usage: string) {
       reviews: await loadReviews(root, pins.data),
     };
     if (check) {
-      const result = await verifyMcpServices(pins.data, {
+      const result = await verifyMcpServiceDeployment(pins.data, {
         ...inputs, candidate: await json(args[7]!, MCP_REGISTRY_BYTES), expect: args[9]!,
       });
       io.out(JSON.stringify(result.ok ? result.report : result, null, 2));
@@ -66,7 +66,7 @@ export async function compose(args: string[], io: CliIo, usage: string) {
     const destination = resolve(args[7]!);
     const parent = dirname(destination);
     if (parent === root || parent.startsWith(root + sep) || await realpath(parent) !== parent) throw Error();
-    const result = await composeMcpServices(pins.data, inputs);
+    const result = await composeMcpServiceDeployment(pins.data, inputs);
     if (!result.ok) {
       io.out(JSON.stringify(result, null, 2));
       return 1;

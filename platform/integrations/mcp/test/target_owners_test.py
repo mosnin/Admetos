@@ -347,11 +347,70 @@ class IndependentServices(unittest.TestCase):
             with self.subTest(fields=delta.keys()), self.assertRaises(inputs.Invalid):
                 inputs.validate(t, inputs.products())
         for records, owners_ in [(["notebooks"], ["notebooks"]), (["mcp-notebooks"], ["notebooks"]),
-                                (["xx" + str(i) for i in range(11)], ["notebooks", "projects"])]:
+                                (["xx" + str(i) for i in range(11)], ["yy" + str(i) for i in range(54)])]:
             with self.assertRaises(inputs.Invalid):
                 inputs.example(inputs.products(), records=records, owners=owners_)
         t = inputs.example(inputs.products(), owners=["govern"])
         self.assertNotEqual(t["origins"]["policy"], inputs.owner_workers(t)[0]["url"].removesuffix("/mcp"))
+
+    def test_expanded_owner_sets_require_versioned_pins_and_one_complete_review(self):
+        count = 64 if os.environ.get("MCP_SERVICE_MATRIX") == "1" else 14
+        source = self.root / "owners"
+        target = write_snapshot(source, count=count)
+        group = target["ownerServices"]
+        self.assertEqual(group["format"], inputs.LARGE_OWNERS)
+        staged = self.root / "prepared"
+        review.prepare_owners(inputs.pretty(target), staged, source)
+        publishers = {}
+        for row in inputs.owner_workers(target):
+            path = staged / "artifacts" / (row["app"] + ".json")
+            row["artifactId"] = json.loads(path.read_bytes())["artifactId"]
+            row["enabled"] = True
+            publishers[row["app"]] = False
+        pins_for(target, "owner", self.root, staged, publishers)
+        self.assertEqual(group["review"]["pins"]["format"], inputs.LARGE_SERVICE_PINS)
+        plan, files, checks = review.candidate(inputs.pretty(target), source)
+        self.assertEqual((plan["services"], plan["activeProducts"], plan["activeTools"]),
+                         (13 + count, 8 + count, 125 + count))
+        self.assertEqual(checks["distinctDatabases"], 11)
+        self.assertFalse(plan["approved"] or plan["verifiedLive"] or plan["deployed"])
+        tree = self.root / "expanded"
+        review.publish_local(tree, files)
+        review.verify(tree, files)
+        observed = compare.facts(*compare.read_pinned(tree, plan["id"]))
+        self.assertEqual(set(observed.enabled), set(publishers) | set(inputs.products()))
+        self.assertTrue(all("worker.mjs" not in f for f in files))
+        for index in (0, 11, 12, count - 1):
+            changed = copy.deepcopy(target)
+            inputs.owner_workers(changed)[index]["artifactId"] = inputs.digest(b"different-owner")
+            with self.assertRaises(inputs.Invalid):
+                review.candidate(inputs.pretty(changed), source)
+        for item, previous in [(group, inputs.OWNERS), (group["review"]["pins"], inputs.SERVICE_PINS)]:
+            version = item["format"]
+            item["format"] = previous
+            with self.assertRaises(inputs.Invalid):
+                inputs.validate(target, inputs.products())
+            item["format"] = version
+        group["review"]["proposalId"] = self.settings["ownerServices"]["review"]["proposalId"]
+        with self.assertRaises(inputs.Invalid):
+            review.candidate(inputs.pretty(target), source)
+
+    def test_version_boundary_preserves_managed_service_and_user_limits(self):
+        apps = inputs.products()
+        for records in (0, 1, 11, 12):
+            for count in (1, 2, 12, 13, 24, 64 - records, 65 - records):
+                sizes = ["lab-" + str(i) for i in range(records)] or None
+                ids = ["archive" + str(i) for i in range(count)]
+                if count + records > 64:
+                    with self.assertRaises(inputs.Invalid):
+                        inputs.example(apps, records=sizes, owners=ids)
+                    continue
+                t = inputs.example(apps, records=sizes, owners=ids)
+                large = count + records > 12
+                self.assertEqual(t["ownerServices"]["format"], inputs.LARGE_OWNERS if large else inputs.OWNERS)
+                t["ownerServices"]["format"] = inputs.OWNERS if large else inputs.LARGE_OWNERS
+                with self.assertRaises(inputs.Invalid):
+                    inputs.validate(t, apps, preparing=True)
 
     def test_authority_or_artifact_drift_never_publishes_any_file(self):
         target = self.root / "target.json"

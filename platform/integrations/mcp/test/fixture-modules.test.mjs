@@ -11,7 +11,7 @@ const make = app => {
 };
 
 test("isolated fixture modules retain only verified code and fixed bindings", () => {
-  const items = Array.from({ length: 12 }, (_, i) => make("product-" + i));
+  const items = Array.from({ length: 64 }, (_, i) => make("product-" + i));
   for (let i = 1; i <= items.length; i++) {
     const selected = items.slice(0, i);
     const loaded = fixtureModules(selected, platform);
@@ -37,7 +37,7 @@ test("the trial cannot take a filesystem path, routing or secrets from a fixture
     "node-modules", "__proto__", "", ".hidden", "a", "../notes", "x".repeat(41), {}, "BOOKS"]) {
     assert.throws(() => fixtureModules([{ ...row, app }], platform));
   }
-  for (const malformed of [[], [null], [row, row], Array.from({ length: 13 }, (_, i) => make("item-" + i))]) {
+  for (const malformed of [[], [null], [row, row], Array.from({ length: 65 }, (_, i) => make("item-" + i))]) {
     assert.throws(() => fixtureModules(malformed, platform));
   }
   for (const change of [
@@ -46,4 +46,7 @@ test("the trial cannot take a filesystem path, routing or secrets from a fixture
     { bundle: new Uint8Array(16 * 1024 * 1024 + 1) }, { artifact: row.expected }, { expected: null },
     { artifact: row.artifact.slice(7) }, { expected: row.expected.toUpperCase() }, { bundle: make("swap").bundle },
   ]) assert.throws(() => fixtureModules([{ ...row, ...change }], platform));
+  const page = new Uint8Array(16 * 1024 * 1024);
+  const oversized = Array.from({ length: 13 }, (_, i) => ({ ...make("item-" + i), bundle: page }));
+  assert.throws(() => fixtureModules(oversized, platform), /Fixture byte budget/);
 });

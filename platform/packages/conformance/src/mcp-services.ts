@@ -1,6 +1,6 @@
 import {
-  MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, McpDefinitionPolicy, Slug,
-  formatMcpReadList, isMcpPilotRead, isReservedAppId, mcpAdditionDigests, mcpDigest, mcpReadRow,
+  MCP_READ_LIST_APPS, MCP_READ_LIST_LIMIT, MCP_SERVICE_REVIEW_APPS, McpDefinitionPolicy, Slug,
+  formatMcpReadList, isMcpPilotRead, isReservedAppId, mcpDeploymentDigests, mcpDigest, mcpReadRow,
   type AppManifest, type McpDeploymentProduct, type McpReadRow,
 } from "@admetos/contracts";
 import { checkManifest } from "@admetos/sdk/manifest";
@@ -17,17 +17,27 @@ const offline = { runtimeChecked: false, approved: false, applied: false } as co
 
 /** The operator chooses every app and independently records each service
  * proposal against one reviewed base. No filenames or routing overrides. */
-export const McpServicePins = z.strictObject({
-  format: z.literal("admetos.mcp-service-pins/v1"),
-  baseDigest: digest,
-  services: z.array(z.strictObject({
+function serviceSet(min: number, max: number) {
+  return z.array(z.strictObject({
     app: Slug.refine(id => !isReservedAppId(id, false)),
     firstParty: z.boolean(),
     proposalId: digest,
-  })).min(1).max(MCP_READ_LIST_APPS)
-    .refine(rows => distinct(rows.map(r => r.app)) && distinct(rows.map(r => r.proposalId))),
+  })).min(min).max(max)
+    .refine(rows => distinct(rows.map(r => r.app)) && distinct(rows.map(r => r.proposalId)));
+}
+export const McpServicePins = z.strictObject({
+  format: z.literal("admetos.mcp-service-pins/v1"),
+  baseDigest: digest,
+  services: serviceSet(1, MCP_READ_LIST_APPS),
 });
 export type McpServicePins = z.infer<typeof McpServicePins>;
+const multipleLists = z.strictObject({
+  format: z.literal("admetos.mcp-service-pins/v2"),
+  baseDigest: digest,
+  services: serviceSet(MCP_READ_LIST_APPS + 1, MCP_SERVICE_REVIEW_APPS),
+});
+export const McpServiceDeploymentPins = z.discriminatedUnion("format", [McpServicePins, multipleLists]);
+export type McpServiceDeploymentPins = z.infer<typeof McpServiceDeploymentPins>;
 export type McpServiceReview = { manifest: unknown; listing: unknown };
 export type McpServiceInputs = { registry: unknown; reviews: readonly McpServiceReview[] };
 
@@ -73,9 +83,9 @@ export function privateServiceReads(manifest: AppManifest) {
 /** Reproduce every independent stage from the SAME base. Restrict the
  * combined release to private, guarded person reads. No partial output,
  * runtime credentials, trust decision or cross-product permission. */
-export async function composeMcpServices(input: unknown, options: McpServiceInputs) {
+async function reproduce(input: unknown, options: McpServiceInputs, schema: typeof McpServicePins | typeof McpServiceDeploymentPins) {
   try {
-    const pins = McpServicePins.safeParse(input);
+    const pins = schema.safeParse(input);
     if (!pins.success) return reject("Supply distinct, operator-pinned private services.");
     const registry = McpDefinitionPolicy.safeParse(options.registry);
     if (!registry.success) return reject("Supply the complete current version 2 definition registry.");
@@ -87,7 +97,8 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
     const base = registry.data;
     const hosts = new Set(base.products.map(p => host(p.url)));
     const drafts: StageDraft[] = [];
-    const rows: McpReadRow[] = [];
+    const pages: McpReadRow[][] = [];
+    let tools = 0;
     services.sort((a,b) => a.app < b.app ? -1 : 1);
     for (const { app, firstParty } of services) {
       const { manifest, listing } = reviews.get(app)!;
@@ -97,10 +108,14 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
         return reject("Check the pinned app, publisher class and MCP declaration for " + app + ".");
       }
       const reads = privateServiceReads(parsed.manifest);
-      if (!reads || rows.length + reads.length > MCP_READ_LIST_LIMIT) {
-        return reject("Require one bounded list of untrusted person reads with fixed single-use tickets. Check " + app + ".");
+      if (!reads || tools + reads.length > MCP_READ_LIST_LIMIT) {
+        return reject("Require at most 64 untrusted person reads with fixed single-use tickets. Check " + app + ".");
       }
-      rows.push(...reads);
+      // Every product stays whole. The aggregate tool limit already fits
+      // each list. At most twelve distinct products may share a review list.
+      if (drafts.length % MCP_READ_LIST_APPS === 0) pages.push([]);
+      pages[pages.length - 1]!.push(...reads);
+      tools += reads.length;
       const draft = await prepareMcpStage(manifest, listing, "service");
       if (!draft.ok || draft.entry.app !== app) return reject("Check the complete manifest and listing for " + app + ".");
       const destination = host(draft.entry.url);
@@ -114,7 +129,7 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
     if (!candidate.success || new TextEncoder().encode(JSON.stringify(candidate.data, null, 2) + "\n").byteLength > MCP_REGISTRY_BYTES) {
       return reject("The combined candidate exceeds the registry contract or byte limit.");
     }
-    const hashes = await mcpAdditionDigests(candidate.data, services.map(p => p.app));
+    const hashes = await mcpDeploymentDigests(candidate.data, services.map(p => p.app));
     if (hashes.baseDigest !== baseDigest) return reject("The shared base differs from the reviewed registry.");
     const members = [];
     for (const [i, { app, firstParty, proposalId }] of services.entries()) {
@@ -125,37 +140,77 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
       const { binding, registeredBinding, entryDigest, release, toolCount } = report;
       members.push({ app, firstParty, proposalId, binding, registeredBinding, entryDigest, releaseId: release.releaseId, toolCount });
     }
-    const readList = formatMcpReadList({ principal: "person", rows });
+    const readLists = pages.map(rows => formatMcpReadList({ principal: "person", rows }));
     return {
-      ok: true as const, candidate: candidate.data,
-      report: await withProposalId({
-        format: "admetos.mcp-service-composition/v1" as const, profile: "fixed-person-reads" as const,
-        baseDigest, candidateDigest: hashes.candidateDigest, services: members, readList, ...offline,
-      }),
+      ok: true as const, candidate: candidate.data, readLists, format: pins.data.format,
+      common: { profile: "fixed-person-reads" as const, baseDigest, candidateDigest: hashes.candidateDigest, services: members },
     };
   } catch {
-    return reject("Use bounded JSON, valid service proposals and one complete person read list.");
+    return reject("Use bounded JSON, valid service proposals and complete person read lists.");
   }
 }
 
+type Prepared = Extract<Awaited<ReturnType<typeof reproduce>>, { ok: true }>;
+
+async function singleList({ candidate, common, readLists }: Prepared) {
+  if (readLists.length !== 1) return reject("Expected a single read list.");
+  const report = await withProposalId({
+    format: "admetos.mcp-service-composition/v1" as const, ...common, readList: readLists[0]!, ...offline,
+  });
+  return { ok: true as const, candidate, report };
+}
+
+/** Preserve the original API and report bytes for a single list. */
+export async function composeMcpServices(input: unknown, options: McpServiceInputs) {
+  const prepared = await reproduce(input, options, McpServicePins);
+  return prepared.ok ? singleList(prepared) : prepared;
+}
+
+/** One atomic proposal for a versioned deployment. Each read list is an
+ * independent input for review. Nothing in the result issues a grant. */
+export async function composeMcpServiceDeployment(input: unknown, options: McpServiceInputs) {
+  const prepared = await reproduce(input, options, McpServiceDeploymentPins);
+  if (!prepared.ok) return prepared;
+  if (prepared.format === "admetos.mcp-service-pins/v1") return singleList(prepared);
+  const { candidate, common, readLists } = prepared;
+  const report = await withProposalId({
+    format: "admetos.mcp-service-composition/v2" as const, ...common, readLists, ...offline,
+  });
+  return { ok: true as const, candidate, report };
+}
+
+type Verification = McpServiceInputs & { candidate: unknown; expect: string };
+
 /** The combined id must come from a separate review of this exact set.
  * Per-app pins do not authorize a subset or superset. */
-export async function verifyMcpServices(input: unknown, options: McpServiceInputs & { candidate: unknown; expect: string }) {
+async function verify(input: unknown, options: Verification, compose: typeof composeMcpServiceDeployment) {
   if (!digest.safeParse(options.expect).success) return reject("Supply the independent combined proposal id.");
   const { expect } = options;
   const candidate = McpDefinitionPolicy.safeParse(options.candidate);
   if (!candidate.success) return reject("Supply the complete candidate registry.");
-  const result = await composeMcpServices(input, options);
+  const result = await compose(input, options);
   if (!result.ok) return result;
   const { proposalId, services, baseDigest, candidateDigest } = result.report;
   if (proposalId !== expect || await mcpDigest(candidate.data) !== candidateDigest) {
     return reject("The combined proposal or candidate differs from the independent review.");
   }
+  const format = result.report.format === "admetos.mcp-service-composition/v1"
+    ? "admetos.mcp-service-check/v1" as const : "admetos.mcp-service-check/v2" as const;
   return {
     ok: true as const,
     report: {
-      format: "admetos.mcp-service-check/v1" as const, proposalId, baseDigest, candidateDigest,
+      format, proposalId, baseDigest, candidateDigest,
       services, reproduced: true as const, ...offline,
     },
   };
+}
+
+export async function verifyMcpServices(input: unknown, options: Verification) {
+  const result = await verify(input, options, composeMcpServices);
+  if (!result.ok) return result;
+  return { ...result, report: { ...result.report, format: "admetos.mcp-service-check/v1" as const } };
+}
+
+export function verifyMcpServiceDeployment(input: unknown, options: Verification) {
+  return verify(input, options, composeMcpServiceDeployment);
 }

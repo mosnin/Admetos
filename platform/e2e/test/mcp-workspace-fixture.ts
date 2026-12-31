@@ -5,7 +5,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import {
-  MCP_GROUP_GRANTS_TYPE, MCP_ORIGIN, MCP_READ_RESOLUTION_TYPE, federatedToolName, formatMcpReadList,
+  MCP_GROUP_GRANTS_TYPE, MCP_ORIGIN, MCP_READ_LIST_APPS, MCP_READ_RESOLUTION_TYPE, MCP_SERVICE_REVIEW_APPS, federatedToolName, formatMcpReadList,
   nativeMcpName, type McpReadGroup, type Scope,
 } from "@admetos/contracts";
 import { MCP_READ_REDEMPTIONS_SQL, sqliteMcpReadRedemptions } from "@admetos/sdk/mcp";
@@ -36,33 +36,59 @@ const agent = ["cards_list_cards", "messaging_peek", "connections_linear_list_li
 // Every group gets a built-in read. Cover Drive, Candor and Collab
 // at least once, then fit up to two independent services per group.
 // Three distinct built-ins allow up to three groups on the same key.
-// At four groups a 2+2 split fits each preparation in six names.
+// Split evenly across the minimum number of keys. Each key sees at
+// most three consecutive groups and therefore no repeated anchor.
 function partitions(candidates: Member[]) {
   const n = candidates.length;
   const count = Math.max(Math.ceil(n / 2), Math.ceil((n + anchors.length) / 3));
   const groups = Array.from({ length: count }, (_, i) => [anchors[i % anchors.length]!]);
   [...candidates, ...anchors.slice(count)].forEach((r, i) => groups[i % count]!.push(r));
-  if (count <= anchors.length) return [groups];
-  const split = Math.ceil(count / 2);
-  return [groups.slice(0, split), groups.slice(split)];
+  const keys = Math.ceil(count / anchors.length);
+  const size = Math.floor(count / keys);
+  let offset = 0;
+  return Array.from({ length: keys }, (_, i) => {
+    const width = size + Number(i < count % keys);
+    const slice = groups.slice(offset, offset + width);
+    offset += width;
+    return slice;
+  });
 }
 
 /** Each factory receives one disposable member mapping and an independent
  * SQLite redemption store. Never supply tenant data or production services. */
 export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) {
-  if (factories.length < 1 || factories.length > 12) throw Error("Supply 1–12 private read fixtures");
+  if (factories.length < 1 || factories.length > MCP_READ_LIST_APPS) throw Error("Supply 1–12 private read fixtures");
+  return exerciseMcpServiceWorkspace(factories);
+}
+
+type WorkspaceService = AdapterExample & {
+  /** Inspect a disposable service-owned ledger, e.g. a local PostgreSQL primary. */
+  spentTickets?(): Promise<number>;
+};
+type ServiceFactory = (...args: Parameters<TicketFactory>) => WorkspaceService | Promise<WorkspaceService>;
+
+/** A release may span multiple selections. Never combine their credentials
+ * or use a release document as an approval of any user's selection. */
+export async function exerciseMcpServiceWorkspace(factories: readonly ServiceFactory[]) {
+  if (factories.length < 1 || factories.length > MCP_SERVICE_REVIEW_APPS) throw Error("Supply 1–64 private read fixtures");
+  const expanded = factories.length > MCP_READ_LIST_APPS;
   const cleanup: Array<() => void | Promise<void>> = [];
   const products: Member[] = [];
-  const stores: DatabaseSync[] = [];
+  const stores: Array<() => Promise<number>> = [];
   try {
     const w = await world(false, true, "standard", async identity => {
       const instances: AdapterExample[] = [];
       for (const create of factories) {
         const db = new DatabaseSync(":memory:");
         cleanup.push(() => db.close());
-        stores.push(db);
         db.exec(MCP_READ_REDEMPTIONS_SQL);
         const source = await create(identity, sqliteMcpReadRedemptions(db));
+        stores.push(async () => {
+          const spent = Number(db.prepare("select count(*) as n from admetos_mcp_read_redemptions").get()!.n);
+          if (!source.spentTickets) return spent;
+          expect(spent).toBe(0);
+          return source.spentTickets();
+        });
         instances.push(source);
         cleanup.push(() => source.dispose?.());
         const app = source.catalog.appId;
@@ -74,9 +100,14 @@ export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) 
       return instances;
     });
     cleanup.push(() => { w.sqlite.close(); });
-    expect(w.combinedReads).toBe(formatMcpReadList({
-      principal: "person", rows: products.map(({ name, scopes }) => ({ name, scopes })),
-    }));
+    const sorted = [...products].sort((a, b) => a.app < b.app ? -1 : 1);
+    const page = (items: Member[]) => formatMcpReadList({
+      principal: "person", rows: items.map(({ name, scopes }) => ({ name, scopes })),
+    });
+    const lists = [];
+    for (let i = 0; i < sorted.length; i += MCP_READ_LIST_APPS) lists.push(page(sorted.slice(i, i + MCP_READ_LIST_APPS)));
+    expect(w.combinedReadLists).toEqual(lists);
+    if (expanded) expect(() => page(sorted)).toThrow("Invalid MCP read list");
     const grants: string[] = [];
     const send: typeof fetch = (input, init) => {
       const type = new URLSearchParams(String(init?.body)).get("requested_token_type");
@@ -141,7 +172,9 @@ export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) 
         const expected = rows.flatMap(r => nativeMcpName(r.app, r.tool) ?? []);
         expect(available.sort()).toEqual(expected.sort());
         aliases += expected.filter(name => name.startsWith("D_")).length;
-        await hidden(key, [agent[1]!.name, owner[0]!.name, "drive_create_folder"]);
+        const outside = expanded ? products.find(p => !rows.includes(p)) : undefined;
+        if (expanded) expect(outside).toBeDefined();
+        await hidden(key, [agent[1]!.name, owner[0]!.name, "drive_create_folder", ...(outside ? [outside.name] : [])]);
       }
       for (const batch of batches) {
         const names = batch.map(r => r.name);
@@ -210,7 +243,7 @@ export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) 
     await w.acme.member.browser.post("/mcp-keys/revoke", { key: id });
     await expect(api.prepareReads({ ...auth(held), names })).rejects.toThrow(/401/);
     expect(last.source!.queries()).toBe(2);
-    const redemptions = stores.map(db => db.prepare("select count(*) as n from admetos_mcp_read_redemptions").get()!.n);
+    const redemptions = await Promise.all(stores.map(count => count()));
     expect(redemptions).toEqual(products.map(p => p === last ? 2 : 1));
     const calls = w.seen.filter(r => r.method === "tools/call");
     const distinct = new Set(calls.map(r => r.app));
@@ -231,7 +264,8 @@ export async function exerciseMcpWorkspace(factories: readonly TicketFactory[]) 
     expect(audited.map(row => federatedToolName(row.app, row.tool)).sort()).toEqual([...receipts.values()].sort());
     expect(audited.filter(r => r.slot !== null)).toHaveLength(debits);
     return {
-      format: "admetos.workspace-check/v1", products: distinct.size, added: products.length,
+      ...(expanded ? { format: "admetos.workspace-check/v2", lists: lists.length } : { format: "admetos.workspace-check/v1" }),
+      products: distinct.size, added: products.length,
       groups, decisions: receipts.size, delivered: receipts.size - 1, withdrawn: 1, hidden: refusals,
       debits, exhausted, aliases, stopped: 1, revoked: 1, clientRequests: requests, live: false, approved: false,
     };
