@@ -26,6 +26,29 @@ To keep local D1 and R2 data on a separate volume, set `FILES_TEST_STATE_DIR` to
 
 The command needs loopback port 8794. It refuses to target an existing service. It builds the packages and SPA, runs the Accounts integration test, applies migrations to a new temporary D1 database, and starts two local Workers with a real Cloudflare service binding and local R2. It stops the workers and removes its temporary data on exit. It performs no deployment and needs no cloud credentials.
 
+## Service boundaries and recovery
+
+Use this smaller suite when reviewing a Files change. It runs locally with Node, SQLite and the memory object store. No provider credentials are needed. From `platform/` after the frozen install, run
+
+```sh
+pnpm build:packages
+pnpm --filter @admetos/drive typecheck
+pnpm --filter @admetos/drive test:boundaries
+node e2e/files/health.mjs
+```
+
+| Change under review | Failure the focused suite reproduces |
+| --- | --- |
+| [Service boundaries](../design/files.md) | Import cycles, feature imports in core or access, publication reached from an unexpected caller, missing engineering links and mismatched team roles |
+| [Reservation and storage](../design/files-uploads.md#1-reserve-once) | Lost D1 reply before or after commit, abandoned multipart handle, late single-part PUT, missing object, incorrect ETag and interrupted R2 metadata read |
+| [Inspection and publication](../design/files-uploads.md#3-claim-completion-and-inspect) | Stale scan result, incomplete manifest, changed destination and overlapping replacements that race with indexing or event creation |
+| [Retention and cleanup](../design/files-uploads.md#5-finish-derived-work) | Lost pruning work, concurrent manual deletion, failed object and index cleanup, an old receipt acknowledging a newer request, retries during a second cron invocation |
+| [Migration and operations](../runbooks/files-recovery.md#investigate-a-cleanup-backlog) | Upgrade with pending work, missing multipart expiration, mixed resource targets, redacted queue reports and incorrect ledger totals |
+
+For a new race test, use [`world()`](../../apps/drive/test/harness.ts) and move its clock explicitly. [`interceptBatch`](../../apps/drive/test/d1.ts) intercepts one matching transaction and disarms before running the callback. Throw before `commit()` to simulate a rejected write. Call `await commit()` and then throw to simulate a lost reply. Use a second actor or a deferred storage operation for interleavings. Assert file identity, version, usage, audit, outbox and remaining cleanup work before and after `sweep`. Avoid wall-clock waits.
+
+Before release run `pnpm --filter @admetos/drive test` and the joined browser suite above. The [Cloudflare account proof](files-proof.md) is a separate step. Local D1, memory storage and offline account fixtures cannot establish production access or retention settings.
+
 ## What each check exercises
 
 | Check | Coverage |
