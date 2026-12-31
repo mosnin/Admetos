@@ -7,6 +7,7 @@ const guides = [
   "docs/adr/0079-files-service-boundaries.md",
   "docs/design/files.md",
   "docs/design/files-uploads.md",
+  "docs/design/files-panel.md",
   "docs/runbooks/files.md",
   "docs/runbooks/files-recovery.md",
   "docs/testing/files.md",

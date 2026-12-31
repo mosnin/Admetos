@@ -2,7 +2,7 @@
 
 Files is the signed-in `/files` panel and a shared capability for products connected to Admetos. The selected workspace determines the account boundary. The internal name `drive` stays in package names, scopes, bindings and URLs so existing clients keep working.
 
-[Try two accounts](../testing/files-session.md#try-files-inside-admetos) · [User guide](../specs/files.md) · [Why these boundaries](../adr/0079-files-service-boundaries.md) · [Upload protocol](files-uploads.md) · [Release](../runbooks/files.md) · [Recovery](../runbooks/files-recovery.md)
+[Try two accounts](../testing/files-session.md#try-files-inside-admetos) · [User guide](../specs/files.md) · [Panel architecture](files-panel.md) · [Why these boundaries](../adr/0079-files-service-boundaries.md) · [Upload protocol](files-uploads.md) · [Release](../runbooks/files.md) · [Recovery](../runbooks/files-recovery.md)
 
 ## Follow a request
 
@@ -40,6 +40,7 @@ The arrows show calls. The [architecture tests](../../apps/drive/test/architectu
 
 | Change | Start here | Check before merging |
 | --- | --- | --- |
+| Change navigation, selection or panel loading | [Panel guide](files-panel.md), [route](../../apps/web/src/pages/drive.tsx), [browser](../../apps/web/src/pages/files/browser/) | Run the [panel profile](../testing/files.md#panel-changes). Preserve keyboard focus and reviewed selections. |
 | Add a file action | [Contract](../../packages/contracts/src/file-actions.ts), [dispatcher](../../apps/drive/src/commands.ts), relevant [operation](../../apps/drive/src/items/) | Parse at the boundary. Enforce the operation on the server even when the UI hides it. |
 | Change a permission | [Authority](../../apps/drive/src/access/authority.ts), [roles](../../apps/drive/src/access/roles.ts), [visibility](../../apps/drive/src/access/visibility.ts) | Check both direct access and a page of candidates. Include a demoted member, another workspace and a deleted team. |
 | Share, invite or restrict downloads | [Sharing](../../apps/drive/src/sharing/), [sharing policy](../../apps/drive/src/access/policy.ts), [delivery](../../apps/drive/src/access/delivery.ts) | Try an anonymous recipient after revocation and a recipient whose issuer has an approved session. |

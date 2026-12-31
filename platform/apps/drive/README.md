@@ -21,7 +21,7 @@ Start with the [service map](../../docs/design/files.md) for request paths, acce
 
 | Task | Start here |
 | --- | --- |
-| Browse, upload, search, preview and edit | [Shell page](../web/src/pages/drive.tsx), [Files components](../web/src/pages/files/), [user guide](../../docs/specs/files.md) |
+| Browse, upload, search, preview and edit | [Panel guide](../../docs/design/files-panel.md), [shell page](../web/src/pages/drive.tsx), [Files components](../web/src/pages/files/), [user guide](../../docs/specs/files.md) |
 | Integrate another product | [Picker and permissions](../../docs/specs/files-products.md), [SDK](../../packages/sdk/src/files.ts) |
 | Trace a request | [Web Worker](../web/worker/drive.ts), [Files Worker](src/index.ts), [HTTP routes](src/app.ts) |
 | Review access | [Authority](src/access/authority.ts), [delivery rules](src/access/delivery.ts), [sharing](../../docs/specs/files-sharing.md) |

@@ -26,6 +26,21 @@ To keep local D1 and R2 data on a separate volume, set `FILES_TEST_STATE_DIR` to
 
 The command needs loopback port 8794. It refuses to target an existing service. It builds the packages and SPA, runs the Accounts integration test, applies migrations to a new temporary D1 database, and starts two local Workers with a real Cloudflare service binding and local R2. It stops the workers and removes its temporary data on exit. It performs no deployment and needs no cloud credentials.
 
+## Panel changes
+
+Read the [panel guide](../design/files-panel.md) for state ownership, the request path and the JavaScript budget. After the frozen install, run these from `platform/`.
+
+```sh
+pnpm build:packages
+pnpm --filter @admetos/web typecheck
+pnpm --filter @admetos/web exec vitest run test/files test/drive test/guards
+pnpm --filter @admetos/e2e files:panel
+```
+
+The [Web production build test](../../apps/web/test/tuning-bundle.test.ts) checks this budget in the normal unit suite. The panel profile builds the Web bundle and checks the incremental Files route against the same 180 KiB gzip budget. It applies the local D1 migrations, starts the loopback Workers and runs the same cold preview, selection, keyboard, touch, box selection, folder drag and accessibility scenarios as the full release process. Use `FILES_TEST_SELECTION=large` to include the large selection scenario. To save screenshots, set `FILES_CAPTURE_DIR` to a writable directory.
+
+Keep port 8794 free. Run the focused and full browser profiles one at a time. The panel profile skips sign-in integration, recovery, transfers, readers and product workflows. Run the full suite before release.
+
 ## Service boundaries and recovery
 
 Use this smaller suite when reviewing a Files change. It runs locally with Node, SQLite and the memory object store. No provider credentials are needed. From `platform/` after the frozen install, run
@@ -53,6 +68,7 @@ Before release run `pnpm --filter @admetos/drive test` and the joined browser su
 
 | Check | Coverage |
 | --- | --- |
+| [Bundle](../../e2e/files/bundle.ts) and [cold preview](../../e2e/files/panel-loading.mjs) | The shell and Files keep optional views lazy. Block the production viewer asset, dismiss, retry and verify the folder, selection and focus survive. |
 | `e2e/files/signed-session.mjs` | Actual Accounts email-code and password sign-in, Workspace switch, independent browser sessions, private uploads, scanner errors, D1/R2 digests, role changes, Collab, product grants, cold restart and sign-out on the local Worker stack. |
 | `e2e/files/local-review.mjs --built --check` | Two disposable .test accounts, normal uploads and usage, access before and after sharing, session boundaries and the editable DOCX, XLSX and PPTX samples. |
 | `e2e/files/session-editor.mjs` | Registered local editor, isolated TLS product session, cross-account refusal, revision conflicts, pinned reads, exact bytes for 13 formats, grant reuse, preview revocation and return to the same folder. |
