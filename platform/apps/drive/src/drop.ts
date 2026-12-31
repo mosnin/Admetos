@@ -232,6 +232,31 @@ export async function beginDrop(d: Drive, p: Principal, place: Place, raw: DropA
   }
   return { stamp: current.stamp, guards: current.guards, batch };
 }
+/** Earlier tabs did not submit an audience review. For an ordinary new
+ * file we can still reject a path that moved or gained readers since the
+ * reservation. Check at publication, including a delayed scanner or cron
+ * completion. A grant in the same millisecond has no provable ordering. */
+export function guardEarlierDestination(d: Drive, uploadId: string) {
+  return d.db.prepare(`
+    WITH RECURSIVE path(id) AS (
+      SELECT folder_id FROM upload WHERE id=?1
+      UNION SELECT f.parent_id FROM folder f JOIN path p ON p.id=f.id WHERE f.parent_id IS NOT NULL
+    )
+    INSERT INTO files_upload_guard(valid)
+    SELECT NOT EXISTS (
+      SELECT 1 FROM path p LEFT JOIN folder f ON f.id=p.id
+      WHERE f.id IS NULL OR f.org_id<>u.org_id OR f.space_kind<>u.space_kind OR f.space_ref<>u.space_ref
+        OR f.trashed_at IS NOT NULL OR (f.remember_by IS NOT NULL AND f.remember_at>=u.created_at)
+        OR EXISTS (SELECT 1 FROM audit_log a WHERE a.target=p.id AND a.at>=u.created_at AND a.action='folder.moved')
+        OR EXISTS (SELECT 1 FROM share s WHERE s.target_kind='folder' AND s.target_id=p.id AND s.org_id=u.org_id
+          AND s.role<>'upload' AND s.created_at>=u.created_at AND (s.expires_at IS NULL OR s.expires_at>?2)
+          AND NOT (s.grantee_kind='person' AND s.grantee_id=u.by_id))
+        OR EXISTS (SELECT 1 FROM file_invitation i WHERE i.org_id=u.org_id AND i.target_id=p.id
+          AND i.state IN ('pending','accepted') AND i.expires_at>?2 AND i.updated_at>=u.created_at)
+    ) FROM upload u WHERE u.id=?1
+  `).bind(uploadId, d.now());
+}
+
 export async function publishDrop(
   d: Drive,
   u: {

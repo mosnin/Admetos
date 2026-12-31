@@ -5,9 +5,11 @@ import {
   completeUpload,
   createFolder,
   discardTransfer,
+  moveFolder,
   pendingTransfers,
   putPart,
   readContent,
+  rememberFolder,
   resumeTransfer,
   renameFolder,
   type Principal,
@@ -57,6 +59,60 @@ describe("In-flight uploads from the earlier Drive Web client", () => {
     await completeUpload(drive, next.uploadId, next.token);
     expect(await check(t)).toEqual({ ok: true, value: false });
   });
+
+  it("does not publish an earlier tab's bytes to a reader added to a parent just before publication", async () => {
+    const { drive, service, clock, raw, usageRow } = world();
+    const space = { kind: "private", userId: ADA } as const;
+    const parent = await createFolder(drive, who, { name: "Private", space, parentId: null });
+    const child = await createFolder(drive, who, { name: "Notes", space, parentId: parent.id });
+    const t = await startUpload(drive, who, { ...input, folderId: child.id });
+    await putPart(drive, t.uploadId, t.token, 1, text("hello"));
+    expect(await service.confirmLegacyUpload!(signed, t.uploadId, t.token)).toEqual({ ok: true, value: true });
+    const batch = drive.db.batch.bind(drive.db);
+    let changed = false;
+    drive.db.batch = (async (statements: D1PreparedStatement[]) => {
+      if (!changed && statements.some((s) => (s as unknown as { sql: string }).sql.includes("INSERT INTO file_upload_guard"))) {
+        changed = true;
+        clock.t++;
+        await share(drive, who, parent.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+      }
+      return batch(statements);
+    }) as D1Database["batch"];
+    expect(await service.completeUpload(t.uploadId, t.token)).toMatchObject({ ok: false, code: "conflict" });
+    expect(changed).toBe(true);
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: 0 });
+    expect(raw.prepare("SELECT id FROM file").all()).toHaveLength(0);
+    expect(raw.prepare("SELECT id FROM file_version").all()).toHaveLength(0);
+  });
+
+  it.each(["move", "link", "invitation", "index"])(
+    "blocks a same-millisecond %s that would expand an unreviewed upload",
+    async (change) => {
+      const { drive, service, clock, usageRow } = world();
+      const space = { kind: "private", userId: ADA } as const;
+      const shared = await createFolder(drive, who, { space, name: "Shared", parentId: null });
+      await share(drive, who, shared.id, { grantee: { kind: "person", userId: BOB }, role: "viewer" });
+      const parent = await createFolder(drive, who, { space, name: "Personal", parentId: null });
+      const child = await createFolder(drive, who, { space, name: "Notes", parentId: parent.id });
+      clock.t++;
+      const t = await startUpload(drive, who, { ...input, folderId: child.id, resumable: true });
+      await putPart(drive, t.uploadId, t.token, 1, text("hello"));
+      const expiresAt = new Date(clock.t + 3600000).toISOString();
+      if (change === "move") await moveFolder(drive, who, parent.id, shared.id);
+      if (change === "link") await share(drive, who, parent.id, { grantee: { kind: "link" }, role: "viewer", expiresAt });
+      if (change === "index") await rememberFolder(drive, who, parent.id, true);
+      if (change === "invitation") {
+        const result = await service.command(
+          signed,
+          { op: "invite", id: parent.id, role: "viewer", email: "new-reader@example.test", note: "", expiresAt },
+          { verifiedEmail: "ada@example.test" },
+        );
+        expect(result).toMatchObject({ ok: true });
+      }
+      expect(await service.completeUpload(t.uploadId, t.token)).toMatchObject({ ok: false, code: "conflict" });
+      expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: 0 });
+    },
+  );
 
   it("rechecks membership, live folder access and expiry without modifying the reservation", async () => {
     const { drive, service, clock, usageRow } = world();

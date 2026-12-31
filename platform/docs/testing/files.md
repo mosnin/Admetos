@@ -129,7 +129,10 @@ original signed-in tab, verify that status still shows the received part, only
 send the missing part, complete twice and compare the downloaded checksum and
 storage totals. Repeat on another copy with cancellation. Check that changing
 workspace or user denies status, part, completion and cancellation. The
-automated cases in `apps/drive/test/recovery.test.ts` and
+automated cases in `apps/drive/test/upgrade.test.ts` start on schemas 0008 and
+0014 with an existing reader and an 8 MiB part. They verify the remaining 137
+bytes, the full download, exact accounting and a share added during recovery.
+The cases in `apps/drive/test/recovery.test.ts` and
 `apps/web/test/worker-drive.test.ts` also cover revocation, expiry, a lost
 response, an unavailable storage binding and rejection of earlier replacements.
 

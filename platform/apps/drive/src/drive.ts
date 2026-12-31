@@ -90,7 +90,7 @@ import type { FileLibraryRole } from "@admetos/contracts";
 import { sweepHolds } from "./preservation.js";
 import { publishCopy } from "./transfers.js";
 import { treeSlotWrites, existingTreeFolder, isTreeConflict } from "./tree-transfer.js";
-import { beginDrop, publishDrop, recoveryAudience, reviewReplacement } from "./drop.js";
+import { beginDrop, guardEarlierDestination, publishDrop, recoveryAudience, reviewReplacement } from "./drop.js";
 import { beginExcerpts, publishExcerpts, sourceGuards } from "./source-access.js";
 import { beginSync,publishSync } from "./sync.js";
 import { reviewedWhen, type MoveSeal } from "./move-review.js";
@@ -1246,7 +1246,9 @@ export async function textOf(d: Drive, key: string, mediaType: string, bytes: nu
 }
 
 /** Finish an upload: the file (or its new version) exists after this, scanned and indexed. A repeat answers the same file. */
-export async function completeUpload(d: Drive, id: string, token: string, blocked: "reject" | "retain" = "retain"): Promise<DriveFile> {
+export async function completeUpload(
+  d: Drive, id: string, token: string, blocked: "reject" | "retain" = "retain", via: "api" | "web" = "api",
+): Promise<DriveFile> {
   const u = await uploadFor(d, id, token);
   if (waitingForCheck(u)) throw heldCheck();
   if (u.status === "completed") {
@@ -1256,12 +1258,12 @@ export async function completeUpload(d: Drive, id: string, token: string, blocke
     if((u.guest_invite||u.app_grant)&&current.version_id!==u.version_id)throw new DriveError("not_found","File unavailable");
     return (u.guest_invite||u.app_grant)?{...fileView(current),folderId:null}:fileView(current);
   }
-  const saved=await finishOpen(d,u,blocked);
+  const saved = await finishOpen(d, u, blocked, via);
   return (u.guest_invite||u.app_grant)?{...saved,folderId:null}:saved;
 }
 
 /** Win the right to finish an open upload with all its parts, then finish it. */
-async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" = "retain"): Promise<DriveFile> {
+async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" = "retain", via: "api" | "web" = "api"): Promise<DriveFile> {
   if (u.status !== "open" || u.expires_at <= d.now()) throw new DriveError("upload_closed", "This upload is closed");
   const { results: parts } = await d.db.prepare("SELECT n, etag, bytes, sha256 FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n").bind(u.id).all<{ n: number; etag: string; bytes: number; sha256: string }>();
   if (parts.length !== u.parts || parts.reduce((s, x) => s + x.bytes, 0) !== u.bytes) throw new DriveError("invalid", `Send all ${u.parts} parts first`);
@@ -1273,7 +1275,7 @@ async function finishOpen(d: Drive, u: UploadRow, blocked: "reject" | "retain" =
   }
   const won = await d.db.prepare("UPDATE upload SET status = 'completing', completing_at = ? WHERE id = ? AND status = 'open' AND parts_revision = ?").bind(d.now(), u.id, u.parts_revision).run();
   if (!won.meta.changes) throw new DriveError("conflict", "This upload is being completed");
-  return finish(d, u, parts, blocked);
+  return finish(d, u, parts, blocked, via);
 }
 
 /**
@@ -1354,7 +1356,10 @@ export async function inspectUpload(d:Drive,p:Principal,id:string,action:"discar
   return null;
 }
 
-async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[], blocked: "reject" | "retain"): Promise<DriveFile> {
+async function finish(
+  d: Drive, u: UploadRow, parts: { n: number; etag: string; sha256: string }[],
+  blocked: "reject" | "retain", via: "api" | "web" | "recovery" = "api",
+): Promise<DriveFile> {
   if (u.parts > 1 && !u.scan_wait) await d.blobs.completeMultipart(u.object_key, u.store_upload_id!, parts.map((p) => ({ n: p.n, etag: p.etag }))).catch((err: unknown) => {
     // Completed already by an earlier attempt that lost its answer: the object is there.
     if (!(err instanceof Error && /missing|no such/i.test(err.message))) throw err;
@@ -1429,6 +1434,13 @@ async function finish(d: Drive, u: UploadRow, parts: { n: number; etag: string; 
   if(u.drop_review){
     try{stmts.push(...await publishDrop(d,u));}
     catch(e){await abort(d,u,"completing");throw e;}
+  } else if (
+    (via !== "api" || u.web_resume === 1) && u.by_type === "user" && u.folder_id && !replacing &&
+    !u.product_review && !u.account_copy && !u.sync_review && !u.excerpt_refs
+  ) {
+    // A stranded completion may come from an earlier Web tab. That client
+    // had no web_resume flag, so recovery must apply the same protection.
+    stmts.push(guardEarlierDestination(d, u.id));
   }
   if(u.excerpt_refs){
     try{stmts.push(...await publishExcerpts(d,u));}
@@ -5015,7 +5027,7 @@ export async function sweep(d: Drive): Promise<{ aborted: number; finished: numb
     else if ((u.scan_wait && u.expires_at<=now) || !(await mayFinish(d, u))) await abort(d, u, "completing");
     else {
       try {
-        await finish(d, u, parts, u.by_type === "link" ? "retain" : "reject");
+        await finish(d, u, parts, u.by_type === "link" ? "retain" : "reject", "recovery");
       } catch (err) {
         if(err instanceof PendingScan)continue;
         // These terminal outcomes have already cleaned up the upload.

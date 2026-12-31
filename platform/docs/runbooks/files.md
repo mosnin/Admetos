@@ -42,7 +42,11 @@ or cancel a new file in its original workspace. Publish the storage Worker
 first. Web checks the original credential, uploader, workspace, membership and
 destination through that binding on every request. A missing or unavailable
 binding returns 503 so the client can retry. Switching workspace or losing
-access closes this path. A completed upload can be confirmed again only while
+access closes this path. For an older tab with no audience review, Files
+checks the folder and its ancestors again in the publication transaction.
+If the folder moved or gained a reader during the upload, the transfer stops
+and its reservation is released. Reopen Files to check the new audience
+before starting again. A completed upload can be confirmed again only while
 that exact revision is current and visible. Earlier uploads stay out of the
 recovery list. For a replacement from an old tab, reopen the current file in
 Files and review its version before uploading again. Unfinished reservations

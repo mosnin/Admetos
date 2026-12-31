@@ -29,8 +29,8 @@ export const appP = (appId = "operate", orgId = ORG): Principal => ({ kind: "app
 
 export const text = (s: string) => new TextEncoder().encode(s);
 
-export function world(opts: { semantic?: boolean } = {}) {
-  const { d1, raw } = testD1();
+export function world(opts: { semantic?: boolean; stopBefore?: string } = {}) {
+  const { d1, raw } = testD1(opts.stopBefore);
   const clock = { t: Date.parse("2026-12-08T12:00:00Z") };
   const blobs = memoryBlobStore();
   const drive: Drive = { db: d1, blobs, text: d1FullText(d1), semantic: opts.semantic ? memorySemantic() : undefined, publicUrl: "https://drive.test", urlSecret: "test-url-secret-0123456789abcdef", now: () => clock.t };

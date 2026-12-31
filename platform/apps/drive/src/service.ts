@@ -156,7 +156,7 @@ export function driveService(d: Drive, opts: { limiter?: RateLimiter; requestLim
     discardTransfer: (c, id, revision) => result(() => discardTransfer(d, person(c), id, revision).then(done)),
     putPart: (id, token, n, bytes) => result(() => putPart(d, id, token, n, bytes)),
     uploadStatus: (id, token) => result(() => uploadStatus(d, id, token)),
-    completeUpload: (id, token) => result(() => completeUpload(d, id, token, "reject")),
+    completeUpload: (id, token) => result(() => completeUpload(d, id, token, "reject", "web")),
     abortUpload: (id, token) => result(() => abortUpload(d, id, token).then(done)),
     rename: (c, id, name) => result(() => (id.startsWith("fld_") ? renameFolder : renameFile)(d, person(c), id, name).then(done)),
     move: (c, id, folderId) => result(() => (id.startsWith("fld_") ? moveFolder : moveFile)(d, person(c), id, folderId).then(done)),
