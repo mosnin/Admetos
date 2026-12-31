@@ -1,7 +1,7 @@
 import {
   MCP_GRAPH_TOOLS, MCP_MIXED_READ_SCOPES, MCP_SPEND_SCOPES, mcpApprovalFor, federatedToolName, nativeMcpName, returnsCredential,
 } from "@admetos/contracts";
-import { ticketNote, togetherNotice } from "./mcp-read-fields.js";
+import { ticketNote, togetherNotice, toolTitle } from "./mcp-read-fields.js";
 import { graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { approvalCount, approvalLabel } from "./mcp-approval-labels.js";
 import { safetyName } from "./mcp-safety-page.js";
@@ -71,7 +71,8 @@ function products(state: ConnectionLimits) {
       const title = federatedToolName(app.id, t.name);
       const native = nativeMcpName(app.id, t.name);
       const required = t.scopes;
-      const meta = ["Requires " + esc(required.join(" + "))];
+      const readable = toolTitle(title, t.effect);
+      const meta = [...(readable ? [esc(title)] : []), "Requires " + esc(required.join(" + "))];
       if (t.readTicket) meta.push(state.kind === "agent" ? "Requires one ticket per selected tool and exact arguments" : ticketNote(t.readTicket));
       if (returnsCredential(t)) meta.push("Returns a credential");
       if (required.some(s => MCP_SPEND_SCOPES.includes(s))) meta.push("Scope can permit spending");
@@ -83,7 +84,7 @@ function products(state: ConnectionLimits) {
       if (t.restrictedInputs) meta.push("Restricted inputs · " + t.restrictedInputs.map(f => esc(f.argument) + " (" + f.type + ")").join(", "));
       if (app.requireChangeReview && t.effect !== "read") meta.push("Submit with admetos_change after a matching preview");
       else if (native && native !== title) meta.push("Native name · " + esc(native));
-      return row({ title, metaHtml: meta, valueHtml: stateWord(t.effect, t.effect === "read" ? "neutral" : "warn") });
+      return row({ title: readable ?? title, metaHtml: meta, valueHtml: stateWord(t.effect, t.effect === "read" ? "neutral" : "warn") });
     }).join("");
     return `<details class="ui-sec"><summary class="ui-pad">${esc(app.name)} · ${plural(app.tools.length, "tool")}</summary>
       ${rows(tools, app.name + " tools")}</details>`;

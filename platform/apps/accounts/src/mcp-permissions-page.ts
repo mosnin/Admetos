@@ -1,4 +1,4 @@
-import { ticketNote } from "./mcp-read-fields.js";
+import { ticketNote, toolTitle } from "./mcp-read-fields.js";
 import { agentChoice } from "./mcp-agent-labels.js";
 import { graphLabels, graphNames, graphStatus } from "./mcp-graph-labels.js";
 import { limitsUrl } from "./mcp-effective-page.js";
@@ -386,7 +386,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       const detail = [t.effect, ticketNote(t.readTicket), ...(t.areas ?? []), ...(t.access ? ["Requires " + t.access.scopes.join(" + "), t.access.principals.map(p => p === "person" && t.access?.personRoles ? t.access.personRoles.join(" or ") : p).join(" or ")] : []), t.credential ? "Returns a credential" : ""].filter(Boolean).join(" · ");
       const irreversible = t.irreversible || t.effect === "destructive" || t.effect === "external";
       const words = t.name.replaceAll("_", " ");
-      const label = words.slice(0, 1).toUpperCase() + words.slice(1);
+      const label = toolTitle(app.id + "_" + t.name, t.effect) ?? words.slice(0, 1).toUpperCase() + words.slice(1);
       return choice("tool", app.id + "_" + t.name, label, app.id + "_" + t.name + " · " + detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
     });
     const scopes = app.scopes.map((s) => choice("scope", app.id + "/" + s, s, SCOPES[s],

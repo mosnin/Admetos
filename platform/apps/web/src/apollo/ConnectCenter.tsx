@@ -253,7 +253,7 @@ export function ConnectCenter({ workspace, client, entry, app, task, installed, 
     </div>}
     {browsed && <div hidden={tab !== "tools"}>
       <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
-        <ToolPicker issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
+        <ToolPicker installed={installed} issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
       </Suspense>
     </div>}
     <div hidden={tab !== "access"} className="connect-columns">

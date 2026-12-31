@@ -1,7 +1,16 @@
+import labels from "../../../packages/site-kit/tool-labels.json";
+import inventory from "../../../integrations/mcp/inventory.json";
 import workflows from "../../../integrations/mcp/workflows.lock.json";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES } from "@admetos/contracts";
 import { esc } from "./pages.js";
 import type { ReadMenu } from "./mcp-read-review.js";
+
+// Display copy only. Keep the exact registered name and effect on every decision.
+const knownTools = new Map(inventory.tools.map(t => [t.name, t.effect]));
+const display = new Map(Object.entries(labels));
+export function toolTitle(name: string, effect: string) {
+  return knownTools.get(name) === effect ? display.get(name) : undefined;
+}
 
 export function ticketNote(ticket: "single-use" | "fixed-single-use" | undefined) {
   return ticket === "fixed-single-use" ? "Requires a grant limit and exact arguments" :
@@ -29,8 +38,8 @@ export function readOptions(apps: ReadMenu["apps"]) {
     <ul class="ui-choices" role="list" data-cols>
       ${app.tools.map(t => `<li><label class="ui-choice ui-consent" data-control>
         <input type="checkbox" id="choice-${esc(t.name)}" name="choice" value="${esc([t.name, ...t.scopes].join(" "))}">
-        <span class="ui-row-main"><span class="ui-row-title">${esc(t.name)}</span>
-        <span class="ui-row-meta">${esc(t.scopes.join(" + "))}${t.readTicket ? " · " + ticketNote(t.readTicket) : ""}${t.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)) ? " · Scope also covers actions" : ""}</span></span>
+        <span class="ui-row-main"><span class="ui-row-title">${esc(toolTitle(t.name, "read") ?? t.name)}</span>
+        <span class="ui-row-meta">${toolTitle(t.name, "read") ? esc(t.name) + " · " : ""}${esc(t.scopes.join(" + "))}${t.readTicket ? " · " + ticketNote(t.readTicket) : ""}${t.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)) ? " · Scope also covers actions" : ""}</span></span>
       </label></li>`).join("")}
     </ul></details>`).join("");
 }
