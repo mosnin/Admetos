@@ -6,6 +6,7 @@ import { iso } from "../core/journal.js";
 import type { FileRow } from "../core/rows.js";
 import { budgetError, checkRoom } from "../storage/capacity.js";
 import { objectKey } from "../storage/keys.js";
+import { adoptMultipart, stageMultipart, withdrawMultipart } from "../storage/multipart.js";
 import type { UploadRow } from "./record.js";
 import { isTreeConflict, treeSlotWrites } from "./tree-slots.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "../util.js";
@@ -92,13 +93,16 @@ export async function openUpload(
   const versionId = newId("ver");
   const key = objectKey(orgId, fileId, versionId);
   const parts = Math.max(1, Math.ceil(input.bytes / DRIVE_PART_BYTES));
-  let storeUpload: string | null = null;
+  const tokenHash = await sha256Hex(token);
+  const ticket = { uploadId: id, url: `${urlBase}/${id}`, token, parts, partBytes: DRIVE_PART_BYTES, expiresAt: iso(expires) };
+  let staged: Awaited<ReturnType<typeof stageMultipart>> | undefined;
   try {
     if (parts > 1) {
       await checkRoom(d, orgId, input.bytes);
-      storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
+      staged = await stageMultipart(d, id, key);
     }
     await d.db.batch([
+      ...(staged ? adoptMultipart(d, staged) : []),
       ...treeSlotWrites(d, input.tree, "file", id, input.name),
       d.db
         .prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
@@ -118,7 +122,7 @@ export async function openUpload(
         .bind(
           id,
           orgId,
-          await sha256Hex(token),
+          tokenHash,
           place.kind,
           place.ref,
           place.folderId,
@@ -131,7 +135,7 @@ export async function openUpload(
           fileId,
           versionId,
           key,
-          storeUpload,
+          staged?.handle ?? null,
           actor.type,
           actor.id,
           role,
@@ -152,9 +156,27 @@ export async function openUpload(
         ),
     ]);
   } catch (err) {
-    if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
-    // A racing attempt may already have taken the last available bytes.
-    // The failed batch rolled back its holds and its R2 upload was aborted.
+    // A rejected response need not mean the batch rolled back. Withdrawal
+    // is conditional on the staging row that the transaction consumes.
+    if (staged) await withdrawMultipart(d, staged).catch(() => undefined);
+    const saved = await d.db.prepare("SELECT * FROM upload WHERE id=?").bind(id).first<UploadRow>();
+    if (saved) {
+      // The identifiers are generated inside this invocation. A concurrent
+      // cancellation or token rotation must never reissue a retired ticket.
+      if (
+        saved.org_id === orgId &&
+        saved.object_key === key &&
+        saved.store_upload_id === (staged?.handle ?? null) &&
+        saved.status === "open" &&
+        saved.expires_at > d.now() &&
+        saved.parts_revision === 0 &&
+        constantTimeEqual(saved.token_hash, tokenHash)
+      )
+        return ticket;
+      throw new DriveError("conflict", "The upload changed. Review the transfer before continuing.");
+    }
+    if (staged && String(err).includes("upload_target_unavailable"))
+      throw new DriveError("conflict", "The multipart upload expired before it could start. Try again.");
     if (input.startKey) {
       const ticket = await replay(input.startKey);
       if (ticket) return ticket;

@@ -1,6 +1,7 @@
 import { fileRow } from "../access/authority.js";
 import { DriveError, type Drive } from "../core/context.js";
-import { abort, abortClaim, releaseMultipart } from "../uploads/abort.js";
+import { abandonedMultipart, releaseMultipart } from "../storage/multipart.js";
+import { abort, abortClaim } from "../uploads/abort.js";
 import { claimStranded, manifest, ownsClaim, STRANDED_MS } from "../uploads/claims.js";
 import { finish } from "../uploads/complete.js";
 import { mayFinish } from "../uploads/eligibility.js";
@@ -60,8 +61,5 @@ export async function recoverTransfers(d: Drive, now: number, jobs: Maintenance)
 }
 
 export async function releaseAbandoned(d: Drive, jobs: Maintenance) {
-  const abandoned = await d.db
-    .prepare("SELECT * FROM upload WHERE status='aborted' AND store_upload_id IS NOT NULL LIMIT 20")
-    .all<UploadRow>();
-  for (const u of abandoned.results) await jobs.run("multipart", () => releaseMultipart(d, u));
+  for (const handle of await abandonedMultipart(d)) await jobs.run("multipart", () => releaseMultipart(d, handle));
 }

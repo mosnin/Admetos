@@ -1,5 +1,6 @@
 import type { Drive } from "../core/context.js";
 import { releaseObjects, removeSearch, type CleanupTicket } from "../storage/release.js";
+import { cleanupRetry } from "../storage/retry.js";
 import type { Maintenance } from "./maintenance.js";
 
 type Job = CleanupTicket & { org_id: string; attempts: number };
@@ -11,13 +12,13 @@ async function claim(d: Drive, kind: "index" | "object") {
   const { results } = await d.db
     .prepare(
       `WITH
-    fresh AS (SELECT rowid FROM file_cleanup WHERE kind=?1 AND retry_at=0 ORDER BY rowid LIMIT 100),
-    due AS (SELECT rowid FROM file_cleanup WHERE kind=?1 AND retry_at>0 AND retry_at<=?2 ORDER BY retry_at,rowid LIMIT 16)
-    UPDATE file_cleanup SET retry_at=?2+min(300000*(1 << min(attempts,4)),3600000), attempts=min(31,attempts+1)
+    fresh AS (SELECT rowid FROM file_cleanup WHERE kind=?2 AND retry_at=0 ORDER BY rowid LIMIT 100),
+    due AS (SELECT rowid FROM file_cleanup WHERE kind=?2 AND retry_at>0 AND retry_at<=?1 ORDER BY retry_at,rowid LIMIT 16)
+    UPDATE file_cleanup SET ${cleanupRetry}
     WHERE rowid IN (SELECT rowid FROM fresh UNION ALL SELECT rowid FROM due)
     RETURNING org_id,ref,generation,attempts`,
     )
-    .bind(kind, d.now())
+    .bind(d.now(), kind)
     .all<Job>();
   return results;
 }

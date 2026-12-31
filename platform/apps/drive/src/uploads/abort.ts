@@ -1,6 +1,6 @@
 import { DriveError, type Drive } from "../core/context.js";
 import { releaseObjects } from "../storage/release.js";
-import { multipartGone } from "../storage/objects.js";
+import { releaseMultipart } from "../storage/multipart.js";
 import type { Guard } from "../core/journal.js";
 import { claimStranded, lostClaim, ownsClaim, type UploadClaim } from "./claims.js";
 import { waitingForCheck, type UploadRow } from "./record.js";
@@ -66,17 +66,9 @@ async function release(d: Drive, u: UploadRow, guard: Guard, sealed: boolean, co
     if (conflict) throw conflict;
     return;
   }
-  if (u.store_upload_id) await releaseMultipart(d, u);
+  // The abort trigger has retained the handle for maintenance. A failed
+  // eager release cannot undo the committed cancellation.
+  if (u.store_upload_id)
+    await releaseMultipart(d, { ticket: u.id, object_key: u.object_key, handle: u.store_upload_id }).catch(() => undefined);
   if (remove) await releaseObjects(d, [u.object_key]).catch(() => undefined);
-}
-
-/** A failed abort keeps its R2 upload id for the next sweep. */
-export async function releaseMultipart(d: Drive, u: UploadRow) {
-  if (!u.store_upload_id) return;
-  try {
-    await d.blobs.abortMultipart(u.object_key, u.store_upload_id);
-  } catch (err) {
-    if (!multipartGone(err)) return;
-  }
-  await d.db.prepare("UPDATE upload SET store_upload_id=NULL WHERE id=? AND status='aborted'").bind(u.id).run();
 }
