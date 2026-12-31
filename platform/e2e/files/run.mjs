@@ -17,7 +17,10 @@ import { checkBrowserBundle } from "./bundle.ts";
 import { stageLargeTransfer } from "./large.mjs";
 
 const panelOnly = process.argv.includes("--panel");
-if (panelOnly && process.env.FILES_TEST_RESTORE === "only") throw new Error("Choose one Files test profile.");
+const transfersOnly = process.argv.includes("--transfers");
+const restoreOnly = process.env.FILES_TEST_RESTORE === "only";
+if ([panelOnly, transfersOnly, restoreOnly].filter(Boolean).length > 1) throw new Error("Choose one Files test profile.");
+const full = !panelOnly && !transfersOnly && !restoreOnly;
 const platform = fileURLToPath(new URL("../../", import.meta.url));
 const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
   (p) => p && existsSync(p),
@@ -133,8 +136,8 @@ for (const event of ["SIGINT", "SIGTERM"]) {
 }
 try {
   await available();
-  if (env.FILES_TEST_RESTORE !== "only") {
-    if (!panelOnly) {
+  if (!restoreOnly) {
+    if (full) {
       await run(process.execPath, "e2e/files/health.mjs");
       await run(process.execPath, "e2e/files/processor-capacity.mjs");
       await run("python3", "e2e/files/check-psd.py");
@@ -143,7 +146,7 @@ try {
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build", "--manifest");
     env.FILES_TEST_VIEWER = await checkBrowserBundle(join(platform, "apps/web/dist"));
-    if (!panelOnly) {
+    if (full) {
       await run(process.execPath, "e2e/files/signed-session.mjs");
       await run(process.execPath, "e2e/files/session-editor.mjs");
       await run(process.execPath, "e2e/files/local-review.mjs", "--built", "--check");
@@ -159,7 +162,7 @@ try {
   } else {
     await run(process.execPath, "e2e/files/smoke.mjs");
     active = await restoreDrill(state, () => stop(worker), serve);
-    if (env.FILES_TEST_RESTORE !== "only") await afterRecovery();
+    if (!restoreOnly) await afterRecovery();
   }
 } finally {
   await Promise.all([...children].map(stop));
@@ -180,7 +183,13 @@ async function panelScenarios() {
 
 async function afterRecovery() {
   const large = env.FILES_TEST_LARGE;
-  const verifyLargeTransfer = large === "1" || large === "max" ? await stageLargeTransfer(chrome, large === "max") : undefined;
+  const restart = async () => {
+    await stop(worker);
+    await serve();
+  };
+  const verifyLargeTransfer = transfersOnly || large === "1" || large === "max"
+    ? await stageLargeTransfer(chrome, large === "max", restart)
+    : undefined;
 
   // Prove the actual R2 body, D1 metadata, in-flight reservation and part
   // acknowledgements survive replacing both Workers and the local runtime.
@@ -189,8 +198,7 @@ async function afterRecovery() {
   const saved = await upload("Saved.txt", data, { space: "private" });
   const queued = await owner.post("/uploads", { name: "Pending.txt", bytes: data.length, space: "private" });
   await owner.part(queued.handle, 1, data);
-  await stop(worker);
-  await serve();
+  await restart();
   if (verifyLargeTransfer) await verifyLargeTransfer();
   const path = "/files/" + saved.id + "/content?v=" + saved.versionId;
   assert.deepEqual(new Uint8Array(await (await owner.request(path)).arrayBuffer()), data);
@@ -201,6 +209,7 @@ async function afterRecovery() {
   assert.notEqual(next.id, saved.id);
   assert.equal((await owner.get("/usage")).reservedBytes, 0);
   console.log("Persisted object, access controls and in-progress upload recovery after a workerd restart passed");
+  if (transfersOnly) return;
 
   await run(process.execPath, "e2e/files/browser.mjs");
   await run(process.execPath, "e2e/files/picker.mjs");

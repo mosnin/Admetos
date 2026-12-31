@@ -24,7 +24,7 @@ async function recording(executablePath, size) {
   }
 }
 
-export async function stageLargeTransfer(executablePath, maximum) {
+export async function stageLargeTransfer(executablePath, maximum, restart) {
   const owner = as("personal");
   const original = await owner.get("/usage");
   const limit = original.maxFileBytes;
@@ -61,8 +61,12 @@ export async function stageLargeTransfer(executablePath, maximum) {
   try {
     assert.equal(input.partBytes, 8 * MiB);
     assert.equal(input.parts, maximum ? 640 : 33);
+    // Leave a hole near the midpoint, with an acknowledged part on
+    // either side. A receipt count alone cannot tell us what to resend.
+    const checkpoint = Math.ceil(input.parts / 6) * 3;
     for (let n = 1; n <= input.parts; n += 3) {
       const group = [];
+      let missing;
       for (let p = n; p <= Math.min(n + 2, input.parts); p++) {
         const bytes = randomBytes(Math.min(input.partBytes, size - (p - 1) * input.partBytes));
         if (p === 1) head.copy(bytes);
@@ -71,10 +75,27 @@ export async function stageLargeTransfer(executablePath, maximum) {
         if (p === input.parts) tail = Buffer.from(bytes.subarray(-128));
         expected.update(bytes);
         partHashes.push(createHash("sha256").update(bytes).digest("hex"));
-        group.push(owner.part(input.handle, p, bytes));
+        if (p === checkpoint - 1) missing = bytes;
+        else group.push(owner.part(input.handle, p, bytes));
       }
       await Promise.all(group);
       const count = Math.min(n + 2, input.parts);
+      if (missing) {
+        const received = Array.from({ length: count }, (_, i) => i + 1).filter((i) => i !== checkpoint - 1);
+        assert.deepEqual((await owner.get(path)).received, received);
+        await restart();
+        await as("owner").request(path, undefined, 404);
+        await owner.request(path + "/complete", {}, 400);
+        const after = await owner.get(path);
+        assert.equal(after.state, "open");
+        assert.deepEqual(after.received, received);
+        const usage = await owner.get("/usage");
+        assert.equal(usage.reservedBytes, size);
+        assert.equal(usage.bytes, original.bytes);
+        await owner.part(input.handle, checkpoint - 1, missing);
+        assert.deepEqual((await owner.get(path)).received, Array.from({ length: count }, (_, i) => i + 1));
+        console.log("Resumed after a cold restart with", received.length, "acknowledged parts and one gap.");
+      }
       if (count % 60 === 0 || count === input.parts) {
         assert.equal((await owner.get(path)).received.length, count);
         assert.equal((await owner.get("/usage")).reservedBytes, size);

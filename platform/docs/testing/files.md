@@ -52,6 +52,18 @@ pnpm --filter @admetos/web exec vitest run test/files-architecture test/files-ht
 
 The [import checks](../../apps/web/test/files-architecture.test.ts) cover local Worker dependencies including type-only references. The [transport checks](../../apps/web/test/files-http.test.ts) pair browser commands with Worker paths and byte limits. The [request tests](../../apps/web/test/worker-drive.test.ts) exercise the real entry point with test bindings, including workspace changes, dropped sessions, sealed handles, public link limits, malformed URLs and overflowing streams. Use the full browser flow to check workerd RPC, D1 and R2 together.
 
+## Cold transfer recovery
+
+For changes to reservations, part acknowledgements or upload receipts, run the [transfer profile](../../e2e/files/large.mjs) from `platform/` with Node 24, Chromium and the frozen install. Keep port 8794 free. Run one Files profile at a time.
+
+```sh
+pnpm --filter @admetos/e2e files:transfers
+# Optional 5 GiB run. Allow at least 7 GiB of free working space.
+FILES_TEST_LARGE=max pnpm --filter @admetos/e2e files:transfers
+```
+
+This profile builds Web, checks its bundle, migrates local stores, exercises the Web and service APIs, then restores an independent local snapshot. It sends 33 parts by default or 640 in maximum mode. A part near the middle is deliberately missing when the Workers restart. Check the exact receipt list, refusal of premature completion, the full reservation and the other account’s denial. Send just the missing part and continue. A second restart after publication tests ranges, cancellation, the complete digest, access controls and reclamation. The profile skips other browser workflows. Run the complete suite before release.
+
 ## Service boundaries and recovery
 
 Use this smaller suite when reviewing a Files change. It runs locally with Node, SQLite and the memory object store. No provider credentials are needed. From `platform/` after the frozen install, run
@@ -89,7 +101,7 @@ Before release run `pnpm --filter @admetos/drive test` and the joined browser su
 | `e2e/test/files-candor.ts` | Signed app delivery to Candor. With `FILES_APP_BROWSER=1` the built Web UI opens a loopback-only TLS receiver. Chromium sends real cookies and same-origin headers. Checks cancellation, review, submission, original privacy and removal. |
 | `e2e/files/smoke.mjs` | Real workerd Web routes, service RPC, quota, reservations, multipart resume, R2 reads, ranges, workspace and private permissions, grants, search, blocked uploads, revision conflicts, bulk undo and permanent deletion. |
 | `e2e/files/imports.mjs`, `e2e/files/import-stream.mjs` | Takeout dry run, duplicates, owner hints, shortcuts and private receipts. With `FILES_TEST_LARGE=1` or `max`, import a compressed video over 96 MiB, pause during part three, resume without sending any part twice, compare the entire stored file with the original and play it. |
-| `e2e/files/large.mjs` | Optional boundary checks. Reserve two 5 GiB uploads, reject one byte over the quota and file limits, then send either 256 MiB plus 313 bytes in 33 parts or exactly 5 GiB in 640 parts. Complete twice, restart the Workers, seek across an R2 part boundary (4 GiB in the full test), cancel a preview, check the complete stream against its SHA-256 digest, trash, delete and verify storage reclamation. |
+| `e2e/files/large.mjs` | Optional boundary checks. Reserve two 5 GiB uploads, reject one byte over the quota and file limits, then send either 256 MiB plus 313 bytes in 33 parts or exactly 5 GiB in 640 parts. Restart with a gap in the part list, resume, complete twice, restart the Workers again, seek across an R2 part boundary (4 GiB in the full test), cancel a preview, check the complete stream against its SHA-256 digest, trash, delete and verify storage reclamation. |
 | `e2e/files/workspaces.mjs` | Workspace chooser, personal and team destinations, return link, mismatched tab, stale write and membership loss. Includes six accessibility checks. |
 | `apps/accounts/test/files-authority.test.ts` | Live session, agent and app checks, scope limits, resource linkage, active installations and separation of personal OAuth from server credentials. |
 | `e2e/files/offline.mjs`, `e2e/files/offline-batch.mjs`, `e2e/files/offline-office.mjs`, `e2e/files/offline-members.mjs` | Encrypted tab copies, nested folder review, 43-file filtering and limits, interrupted downloads, permission changes, disconnected reads of archives, nested previews, code and static HTML without fetching scripts, queued Office and PDF edits, conflicts and sign-out. |
