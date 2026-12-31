@@ -3,7 +3,7 @@ import type { DriveAt } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import type { View, Action } from "./browser/model";
 import type { DisplaySettings } from "./display";
-import { type ReactNode, useEffect, useState, useRef, useLayoutEffect, type MouseEvent } from "react";
+import { type ReactNode, useEffect, useState, type MouseEvent } from "react";
 import { names, type SortKey, format, displayBytes } from "./formats";
 import { useClient } from "../../lib/data";
 import { useOrganizer, forGroups } from "./organizer";
@@ -13,8 +13,7 @@ import { useExposures, Exposure } from "./security";
 import { defaultAppearance } from "./appearance";
 import { type ColumnContext, ItemColumns, columnStyle, ColumnTitles } from "./list-columns";
 import { allowed, mayPurge } from "./team-rights";
-import { useTouchSelection, useRowFocus } from "./row-controls";
-import { useBoxSelection } from "./box-selection";
+import { useSelection, useSelectionFeedback } from "./browser/use-selection";
 import { appName, stamp } from "../../lib/format";
 import { recentFirst } from "./actions/locations";
 import type { FileMenuItem as MenuItem } from "./menu-model";
@@ -29,7 +28,7 @@ import { textLocationLabel } from "./citation";
 import { Place } from "./place";
 import { SymbolIcon } from "./symbol";
 import { Options, Filter } from "./browser/filters";
-import { canUseFileKeys } from "./transfer-actions";
+import { useBrowserKeys } from "./browser/keyboard";
 import { SelectionReview } from "./selection-review";
 import { PickerSelection } from "./picker-selection";
 import { Button } from "../../components/ui";
@@ -113,7 +112,9 @@ export function Browser(props: Props) {
     await org.update(
       "Removing from collection",
       () =>
-        forGroups(items, (group) => client.files({ op: "bookmark", location: props.collection!, ids: group.map((i) => i.id), remove: true })),
+        forGroups(items, (group) =>
+          client.files({ op: "bookmark", location: props.collection!, ids: group.map((i) => i.id), remove: true }),
+        ),
       "Removed from collection. Originals kept.",
     );
   };
@@ -126,31 +127,11 @@ export function Browser(props: Props) {
     order,
     authors,
   } = props.controls;
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [review, showReview] = useState(false);
-  const [frozen, freeze] = useState<DriveItem[]>();
-  const checkedAt = useRef(org.tick);
-  const typed = useRef({ time: 0, text: "" });
-  const [focus, setFocus] = useState<string>();
-  const anchor = useRef<string | null>(null);
-  const rangeBase = useRef<Set<string> | undefined>(undefined);
   const [over, setOver] = useState<string>();
   const { layout } = display.current;
-  const clear = () => {
-    setSelected(new Set());
-    freeze(undefined);
-    anchor.current = null;
-    rangeBase.current = undefined;
-  };
   useEffect(() => {
     if (draft) clearFilters();
   }, [draft?.id]);
-  useEffect(() => {
-    clear();
-  }, [kind, author, product, days, label, labelValue]);
-  useEffect(() => {
-    if (frozen && checkedAt.current !== org.tick) clear();
-  }, [org.tick, frozen]);
   const all = items;
   const inspectHere = (d: DriveItem, preview = false) =>
     org.inspect(
@@ -179,95 +160,24 @@ export function Browser(props: Props) {
   const folderRows = rows.filter((d) => d.kind === "folder");
   const fileRows = rows.filter((d) => d.kind !== "folder");
   const grouped = !mixed && view !== "search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
-  const loadedIds = new Set(shown.map((d) => d.id));
-  const candidates = frozen ? [...shown, ...frozen.filter((d) => !loadedIds.has(d.id))] : shown;
-  const chosen = candidates.filter((d) => selected.has(d.id));
-  const [announcement, announce] = useState("");
-  const lastCount = useRef(0);
-  useEffect(() => {
-    const count = chosen.length;
-    if (lastCount.current === count) return;
-    // Keep the live region mounted when the toolbar disappears. Let a range
-    // extension finish before announcing the total over the focused item.
-    const timer = window.setTimeout(() => {
-      lastCount.current = count;
-      announce(count ? "Selected " + count.toLocaleString() + (count === 1 ? " item" : " items") : "Selection cleared");
-    }, 160);
-    return () => window.clearTimeout(timer);
-  }, [chosen.length]);
-  const anyone = chosen.length > 0;
-  const selectionTools = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const tools = selectionTools.current;
-    const panel = tools?.closest<HTMLElement>(".files-panel");
-    if (!anyone || !tools || !panel) return;
-    // On phones the selection actions are fixed. They wrap as actions,
-    // orientation and text size change. Keep Undo above the whole group.
-    const size = () => panel.style.setProperty("--files-action-height", tools.offsetHeight + "px");
-    size();
-    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(size);
-    observer?.observe(tools);
-    return () => {
-      observer?.disconnect();
-      panel.style.removeProperty("--files-action-height");
-    };
-  }, [anyone]);
+  const selection = useSelection({
+    shown,
+    scope: JSON.stringify([kind, author, product, days, label, labelValue]),
+    tick: org.tick,
+    single: singlePick,
+    disabled: busy || !!editing || !!draft,
+    more: props.more,
+    total: props.total,
+  });
+  const { selected, chosen, anyone, everyone, clear, toggle, touch, root, tabStop, setFocus, startBox, pick, selectAll, review } =
+    selection;
+  const { announcement, selectionTools } = useSelectionFeedback(chosen.length);
   const canArrange = chosen.every((d) => allowed(d, "arrange"));
   const canRemove = chosen.every((d) => allowed(d, "remove"));
   const canShare = chosen.every((d) => allowed(d, "share"));
   const sameSpace = chosen.every(
     (d) => !d.sharedSpace && (d.space || d.app === "drive") && d.space === chosen[0]?.space && d.app === chosen[0]?.app,
   );
-  const everyone =
-    chosen.length > 0 && shown.every((d) => selected.has(d.id)) && (!props.more || (!!frozen && chosen.length === props.total));
-  const select = (ids: string[]) => setSelected(new Set(ids));
-  const toggle = (d: DriveItem, range = false) => {
-    if (singlePick) {
-      if (selected.has(d.id)) clear();
-      else {
-        select([d.id]);
-        anchor.current = d.id;
-      }
-      return;
-    }
-    const from = shown.findIndex((row) => row.id === anchor.current);
-    let next = new Set(chosen.map((s) => s.id));
-    if (range && from >= 0) {
-      // A shorter Shift range preserves independent picks and releases the tail.
-      rangeBase.current ??= next;
-      next = new Set(rangeBase.current);
-      const until = shown.indexOf(d);
-      for (const item of shown.slice(Math.min(from, until), Math.max(from, until) + 1)) next.add(item.id);
-    } else {
-      if (!next.delete(d.id)) next.add(d.id);
-      anchor.current = d.id;
-      rangeBase.current = undefined;
-    }
-    select([...next]);
-  };
-  const touch = useTouchSelection(toggle, anyone);
-  const { root, tabStop } = useRowFocus(shown, focus);
-  const startBox = useBoxSelection(shown, selected, singlePick || busy || !!editing || !!draft || review, (next, keep, edge) => {
-    if (!next.size) return clear();
-    if (!keep) freeze(undefined);
-    anchor.current = edge ?? null;
-    rangeBase.current = undefined;
-    setSelected(next);
-  });
-  const pick = (entries: DriveItem[], fromServer: boolean) => {
-    showReview(false);
-    anchor.current = null;
-    rangeBase.current = undefined;
-    checkedAt.current = org.tick;
-    freeze(fromServer ? entries : undefined);
-    select(entries.map((d) => d.id));
-  };
-  const selectAll = () => {
-    if (singlePick) return;
-    if (everyone) return clear();
-    if (props.more) showReview(true);
-    else pick(shown, false);
-  };
   const scopeDetails = [
     props.scopeLabel,
     kind && (names[kind as keyof typeof names] ?? kind),
@@ -288,6 +198,18 @@ export function Browser(props: Props) {
       clear();
     }
   };
+  const keys = useBrowserKeys({
+    shown,
+    layout,
+    trash,
+    picking,
+    singlePick,
+    canRemove,
+    selection,
+    batch,
+    onAction,
+    setError: org.commands.setError,
+  });
   const folders = recentFirst(
     items.filter((d) => d.kind === "folder" && !d.readOnly),
     props.recent,
@@ -342,7 +264,8 @@ export function Browser(props: Props) {
       return list;
     }
     if (!folder && !props.choose && d.versionId && d.app === "drive") list.push(action("Ask about this file", "ask"));
-    if (!folder && !props.choose && !props.chooseFolder && d.versionId && d.app === "drive") list.push(action("Plan file actions…", "plan"));
+    if (!folder && !props.choose && !props.chooseFolder && d.versionId && d.app === "drive")
+      list.push(action("Plan file actions…", "plan"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
     const blocked = restricted[d.id]?.denied ?? [];
@@ -533,8 +456,8 @@ export function Browser(props: Props) {
             <span hidden id={"row-hint-" + d.id}>
               {format(d).label} · {stamp(date)}
               {d.sizeBytes != null ? " · " + displayBytes(d.sizeBytes) : ""}
-              {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}. Space to {marked ? "deselect" : "select"}, Shift F10 for
-              actions.
+              {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}. Space to {marked ? "deselect" : "select"}, Shift F10
+              for actions.
             </span>
             <span className="files-emblem">
               <Tile key={d.versionId} d={d} large={card} iconsOnly={iconsOnly} />
@@ -715,88 +638,7 @@ export function Browser(props: Props) {
       data-layout={layout}
       data-tools={trash ? "trash" : picking ? "pick" : "all"}
       style={columnStyle(columns)}
-      onKeyDown={(e) => {
-        if ((e.target as Element).closest("input:not([type=checkbox]),select,textarea,[role=menu],dialog")) return;
-        const target = (e.target as Element).closest(".files-entry");
-        if (!trash && !picking && canUseFileKeys(e.nativeEvent) && ["c", "x"].includes(e.key.toLowerCase()) && !e.shiftKey) {
-          const focused = shown.find((item) => item.id === target?.querySelector(".files-name-cell")?.getAttribute("data-item"));
-          const items = chosen.length ? chosen : focused ? [focused] : [];
-          if (!items.length) return;
-          e.preventDefault();
-          const cut = e.key.toLowerCase() === "x";
-          if (cut && items.some((d) => !allowed(d, "arrange") || !d.space || d.sharedSpace)) {
-            org.commands.setError("Cut requires permission to move every item. You can copy this selection.");
-            return;
-          }
-          onAction(cut ? "cut" : "clipboard", items);
-          clear();
-          return;
-        }
-        if (target && !e.altKey && !e.ctrlKey && !e.metaKey && !e.defaultPrevented && !e.nativeEvent.isComposing) {
-          const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>(".files-name-cell[data-item]"));
-          const i = buttons.findIndex((el) => target.contains(el));
-          const key = e.key;
-          let next = -1;
-          if (key === "Home") next = 0;
-          else if (key === "End") next = buttons.length - 1;
-          else if (key === "ArrowRight" || key === "ArrowLeft") next = i + (key === "ArrowRight" ? 1 : -1);
-          else if (key === "ArrowDown" || key === "ArrowUp") {
-            const step = key === "ArrowDown" ? 1 : -1;
-            next = i + step;
-            if (layout === "grid" && buttons[i]) {
-              const { left, top } = target.getBoundingClientRect();
-              let best = Infinity;
-              for (let j = next; buttons[j]; j += step) {
-                const r = buttons[j]!.closest("li")!.getBoundingClientRect();
-                if ((r.top - top) * step < 2) continue;
-                const delta = Math.abs(r.top - top) * 1000 + Math.abs(r.left - left);
-                if (delta > best) break;
-                best = delta;
-                next = j;
-              }
-            }
-          } else if (key.length === 1 && key.trim() && key !== "/" && key !== "?") {
-            const t = performance.now();
-            const prefix = (t - typed.current.time > 800 ? "" : typed.current.text) + key.toLocaleLowerCase();
-            typed.current = { time: t, text: prefix };
-            for (let k = 1; k <= buttons.length; k++) {
-              const j = (i + k) % buttons.length;
-              if (buttons[j]?.title.toLocaleLowerCase().startsWith(prefix)) {
-                next = j;
-                break;
-              }
-            }
-          }
-          if (i >= 0 && buttons[next]) {
-            e.preventDefault();
-            const el = buttons[next]!;
-            el.focus();
-            if (e.shiftKey && (key.startsWith("Arrow") || key === "Home" || key === "End")) {
-              if (!shown.some((d) => d.id === anchor.current)) {
-                anchor.current = buttons[i]!.dataset.item!;
-                rangeBase.current = undefined;
-              }
-              const item = shown.find((row) => row.id === el.dataset.item);
-              if (item) toggle(item, true);
-            } else {
-              anchor.current = el.dataset.item ?? null;
-              rangeBase.current = undefined;
-            }
-          }
-        }
-        if (e.key === "Escape" && anyone) {
-          e.preventDefault();
-          clear();
-        }
-        if (!singlePick && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
-          e.preventDefault();
-          selectAll();
-        }
-        if (e.key === "Delete" && anyone && canRemove && !trash && !picking && !e.defaultPrevented) {
-          e.preventDefault();
-          batch("trash");
-        }
-      }}
+      onKeyDown={keys}
     >
       <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
         {announcement}
@@ -808,7 +650,7 @@ export function Browser(props: Props) {
           loaded={shown}
           total={props.total}
           narrowOnly={!!props.choose || !!props.chooseFolder}
-          close={() => showReview(false)}
+          close={selection.closeReview}
           reset={clear}
           pick={pick}
         />
@@ -869,7 +711,12 @@ export function Browser(props: Props) {
                         { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                         { label: "Add shortcut…", onSelect: () => batch("shortcut") },
                         ...(chosen.length <= 250 && !chosen.some((i) => restricted[i.id]?.denied.includes("download"))
-                          ? [{ label: "Download options", onSelect: () => org.commands.showDownload({ ids: chosen.map((item) => item.id) }) }]
+                          ? [
+                              {
+                                label: "Download options",
+                                onSelect: () => org.commands.showDownload({ ids: chosen.map((item) => item.id) }),
+                              },
+                            ]
                           : []),
                         ...(!chosen.some((i) => restricted[i.id]?.denied.includes("copy"))
                           ? [{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]

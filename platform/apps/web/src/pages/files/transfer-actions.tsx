@@ -1,3 +1,4 @@
+import { canUseFileKeys } from "./browser/keyboard";
 import type { DropReplies, MoveReview } from "@admetos/contracts";
 import type { DriveItem, DriveCopyPlan, DrivePlace } from "../../client/types";
 import type { Commands } from "./actions/use-commands";
@@ -28,20 +29,7 @@ const score = { none: 0, viewer: 1, commenter: 2, editor: 3 };
 
 const verbs = { share: "Share", copy: "Copy", move: "Move", shortcut: "Add shortcuts" };
 
-export function canUseFileKeys(e: KeyboardEvent) {
-  const target = e.target;
-  return (
-    !e.defaultPrevented &&
-    !e.altKey &&
-    (e.metaKey || e.ctrlKey) &&
-    !e.isComposing &&
-    !(
-      target instanceof Element && target.closest("input:not([type=checkbox]),select,textarea,[contenteditable=true],[role=menu],dialog")
-    ) &&
-    !document.querySelector("dialog[open],[role=menu]") &&
-    !window.getSelection()?.toString()
-  );
-}
+export { canUseFileKeys } from "./browser/keyboard";
 
 /** A second tab sees a count and action until paste rechecks every reference. */
 export function ClipboardBar({
