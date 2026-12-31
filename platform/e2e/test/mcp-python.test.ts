@@ -97,13 +97,17 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
     };
     const fixture = { guarded, issuer: ISSUER, jwks, subjects, current: true, workspace: acme.id, primary,
       ...(localBinding && { localBinding: projection }) };
-    let reads = 0, lookups = 0, denials = 0, fixedCalls = 0;
+    let reads = 0, lookups = 0, denials = 0, fixedCalls = 0, joined = 0;
     const exposed: { bits: string; names: string[] }[] = [];
     const service = { async fetch(request: Request) {
       const data = {
         method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: await request.text(),
       };
       const response = asgi({ ...fixture, request: data });
+      if (localBinding) {
+        expect(response.joined).toBe(Number(request.headers.get("mcp-method") === "tools/call"));
+        joined += response.joined;
+      }
       expect(response.status).toBe(200);
       expect(response.headers["cache-control"]).toBe("no-store");
       const jwt = decodeJwt(data.headers.authorization!.slice(7));
@@ -270,7 +274,7 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
         const changed = await rpc(fixed, "tools/call", { name, arguments: { record } });
         expect(changed.isError).toBe(true);
         expect(JSON.stringify(changed)).not.toContain("Sample");
-        expect([fixedCalls, reads]).toEqual([4, 4]);
+        expect([fixedCalls, reads, joined]).toEqual([4, 4, 4]);
         expect(db.prepare("select ticket from admetos_mcp_read_redemptions").all()).toHaveLength(4);
         if (process.env.MCP_EVIDENCE === "1") console.log("MCP_PYTHON_LOCAL " + JSON.stringify({
           products: 1, credentials: ["agent", "person", "oauth"], reads, withheld: 1, lookups,

@@ -294,6 +294,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1806–D1815](adr/0244-mcp-postgres-python.md) | How do Node and Python workers agree on a single ticket during a rollout? | [Primary setup](../integrations/mcp/python/README.md#use-postgresql) and [competing claims](testing/mcp-evidence.md#python-postgresql-tickets) |
 | [D1816–D1828](adr/0245-mcp-sqlite-claims.md) | How do simultaneous Python reads share SQLite commits safely? | [Writer contract](../integrations/mcp/python/README.md#handle-sqlite-bursts), [model](../specs/tla/README.md#mcpwriter) and [paired timings](testing/mcp-evidence.md#sqlite-writer-queue) |
 | [D1829–D1835](adr/0246-mcp-permission-review-cost.md) | How much work does a permission edit require when a large workspace is paused? | [Cost and correctness](testing/mcp-evidence.md#permission-review-cost) |
+| [D1836–D1843](adr/0247-mcp-record-lookups.md) | How can a product check one assignment without sharing the entire request or fetching content early? | [Exact record reads](specs/mcp-local.md#look-up-one-record-by-id) |
 
 ## Limits that affect a rollout
 

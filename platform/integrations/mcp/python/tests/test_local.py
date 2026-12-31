@@ -9,8 +9,18 @@ from dataclasses import replace
 from uuid import uuid4
 
 import test_product as wire
+from pydantic import field_validator
 
-from admetos_mcp import IssuerKeys, LocalGrant, LocalKey, LocalProduct, LocalRead, LocalResult
+from admetos_mcp import (
+    IssuerKeys,
+    LocalGrant,
+    LocalKey,
+    LocalProduct,
+    LocalRead,
+    LocalRecordGrant,
+    LocalRecordTarget,
+    LocalResult,
+)
 
 
 def grant(key, **changes):
@@ -132,6 +142,179 @@ class LocalTest(unittest.IsolatedAsyncioTestCase):
         status, response = await wire.request(target, msg, signed=token)
         self.assertEqual(status, 200)
         return [t["name"] for t in response["result"]["tools"]]
+
+    async def record(self, key, target):
+        self.calls.append(("record", (key, target)))
+        return LocalRecordGrant(
+            grant=self.current(key),
+            tool="get",
+            record_id=target.record_id,
+            granted=True,
+            minimum_role="member",
+        )
+
+    async def test_join_uses_only_the_verified_key_and_selected_identifier(self):
+        class Args(wire.Args):
+            private_option: str
+
+        app = self.build(
+            self.read(arguments=Args, record_id_field="record"),
+            self.read(name="other"),
+            resolve_record=self.record,
+        )
+        self.row = result(record_id="visible", minimum_role="member")
+        self.assertEqual(await self.listing(app, mask="Aw"), ["get"])
+        self.assertEqual(self.events(), ["resolve"])
+        await self.submit(True, app=app, args={"record": "visible", "private_option": "synthetic"})
+        self.assertEqual(self.events(), ["resolve", "record", "authorize", "query"])
+        self.assertEqual(
+            self.calls[1][1], (self.calls[0][1], LocalRecordTarget(tool="get", record_id="visible"))
+        )
+        self.assertNotIn("synthetic", repr(self.calls))
+        self.member = False
+        self.calls.clear()
+        await self.submit(False, app=app, args={"record": "visible", "private_option": "x"})
+        self.assertEqual(self.events(), ["record", "authorize"])
+
+    async def test_join_denies_rewritten_identifiers_before_local_lookup(self):
+        class Normalized(wire.Args):
+            @field_validator("record")
+            @classmethod
+            def normalize(cls, value: str) -> str:
+                return value.strip().lower()
+
+        app = self.build(
+            self.read(arguments=Normalized, record_id_field="record"), resolve_record=self.record
+        )
+        self.row = result(record_id="visible", minimum_role="member")
+        for record in (" visible ", "Visible"):
+            await self.submit(False, app=app, args={"record": record})
+            self.assertEqual(self.calls, [])
+        await self.submit(True, app=app, args={"record": "visible"})
+
+    async def test_join_intersects_both_roles_with_the_exact_record_minimum(self):
+        reports = []
+        roles = ("member", "admin", "owner")
+        for signed, local, required in itertools.product(range(3), repeat=3):
+            self.calls.clear()
+
+            async def lookup(key, target, local=local, required=required):
+                self.calls.append(("record", target))
+                return LocalRecordGrant(
+                    grant=grant(key, role=roles[local]),
+                    tool=target.tool,
+                    record_id="visible",
+                    minimum_role=roles[required],
+                    granted=True,
+                )
+
+            app = self.build(self.read(record_id_field="record"), resolve_record=lookup)
+            self.row = result(record_id="visible", minimum_role=roles[required])
+            expected = min(signed, local) >= required
+            await self.submit(expected, app=app, claims={"org": {**wire.ORG, "role": roles[signed]}})
+            self.assertEqual(self.events(), ["record", "authorize", "query"] if expected else ["record"])
+            reports.append([signed, local, required, self.events().count("query")])
+        if os.environ.get("MCP_EVIDENCE") == "1":
+            print("\nMCP_PYTHON_RECORDS " + json.dumps(reports, separators=(",", ":")), flush=True)
+
+    async def test_join_denies_stale_unmatched_and_missing_without_fallback(self):
+        record = LocalRecordGrant
+
+        async def lookup(key, target):
+            self.calls.append(("record", target))
+            current = record(
+                grant=grant(key), tool="get", record_id="visible", minimum_role="member", granted=True
+            )
+            if bad is None:
+                return None
+            return replace(current, **bad)
+
+        app = self.build(self.read(record_id_field="record"), resolve_record=lookup)
+        for ident in [" ", " leading", "control\u0000", "\u0085x", "x\u0085"]:
+            await self.submit(False, app=app, args={"record": ident})
+        self.assertEqual(self.calls, [])
+        for bad in (
+            None,
+            {"grant": None},
+            {"record_id": "wrong"},
+            {"tool": "other"},
+            {"granted": 1},
+            {"granted": False},
+            {"minimum_role": None},
+            {"minimum_role": "unknown"},
+            {"minimum_role": "agent"},
+        ):
+            self.calls.clear()
+            await self.submit(False, app=app)
+            self.assertEqual(self.events(), ["record"])
+        self.calls.clear()
+        self.current = lambda key: grant(key, membership_version=3)
+        await self.submit(
+            False, app=self.build(self.read(record_id_field="record"), resolve_record=self.record)
+        )
+        self.assertEqual(self.events(), ["record"])
+
+    async def test_join_does_not_treat_an_agent_as_a_person(self):
+        async def lookup(key, target):
+            row = await self.record(key, target)
+            return replace(row, minimum_role="agent")
+
+        self.row = result(record_id="visible", minimum_role="agent")
+        read = self.read(record_id_field="record")
+        await self.submit(False, app=self.build(read, resolve_record=self.record), claims=wire.AGENT)
+        app = self.build(read, resolve_record=lookup)
+        await self.submit(False, app=app)
+        await self.submit(True, app=app, claims=wire.AGENT)
+        self.assertEqual(self.events(), ["record", "record", "record", "authorize", "query"])
+
+    async def test_join_rechecks_the_record_and_role_after_a_ticket_commit(self):
+        msg, proof = wire.ProductTest.fixed_call()
+        app = self.build(
+            self.read(record_id_field="record", read_ticket="fixed-single-use"), resolve_record=self.record
+        )
+        for patch in (
+            {"record_id": "another"},
+            {"record_id": None},
+            {"minimum_role": "admin"},
+            {"minimum_role": None},
+            {"revision": "stale"},
+        ):
+            self.row = replace(result(record_id="visible", minimum_role="member"), **patch)
+            claims = {"client_id": "admetos-access-key", "jti": uuid4().hex}
+            signed = wire.sign(
+                msg, receipt="decision", claims=claims, permit={"singleUse": True, "fixedInput": proof}
+            )
+            self.calls.clear()
+            for _ in range(2):
+                status, body = await wire.request(
+                    app, msg, signed=signed, extra={"admetos-receipt-id": "decision"}
+                )
+                self.assertEqual(status, 200)
+                self.assertTrue(body["result"]["isError"])
+                self.assertNotIn("Visible record", json.dumps(body))
+            self.assertEqual(
+                self.events(), ["record", "authorize", "redeem", "query", "record", "authorize", "redeem"]
+            )
+        self.assertEqual(len(self.seen), 5)
+
+    async def test_join_requires_a_declared_required_string_and_resolver(self):
+        class Optional(wire.Record):
+            record: str = "default"
+
+        class Number(wire.Record):
+            record: int
+
+        cases = (
+            (self.read(), self.record),
+            (self.read(record_id_field="record"), None),
+            (self.read(record_id_field="unknown"), self.record),
+            (self.read(record_id_field="__dict__"), self.record),
+            (self.read(record_id_field="record", arguments=Optional), self.record),
+            (self.read(record_id_field="record", arguments=Number), self.record),
+        )
+        for read, resolver in cases:
+            with self.assertRaises(TypeError):
+                self.build(read, resolve_record=resolver)
 
     async def test_exact_actor_tuple_and_current_local_role(self):
         self.assertEqual(await self.listing(), ["get"])

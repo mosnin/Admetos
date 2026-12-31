@@ -1,6 +1,6 @@
 """Compare the current SQLite writer with rc7's independent-connection pattern.
 
-Run this script with the reviewed interpreter and the installed rc8 wheel.
+Run this script with the reviewed interpreter and the installed rc9 wheel.
 Only randomly named temporary files and synthetic fingerprints are used.
 """
 

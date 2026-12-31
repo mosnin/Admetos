@@ -162,6 +162,9 @@ class Product:
             raise ValueError("Expected a subset of the exact candidates")
         return allowed if auth.live() else frozenset()
 
+    def _record_id_field(self, name: str) -> str | None:
+        return None
+
     async def _prepare(self, auth: Delegation, read: Read[Any, Any], arguments: Record) -> Invocation | None:
         """Bind only this request. No product read may start before redemption."""
         access = Access("call", (read.name,), arguments.model_copy(deep=True))
@@ -254,9 +257,15 @@ class Product:
         data = params.get("arguments", {})
         if type(data) is not dict or "com.admetos/if-match" in meta:
             return refuse()
+        # Keep the signed scalar before any model validator can normalize
+        # it or change the input mapping. Never forward raw inputs to a lookup.
+        field = self._record_id_field(read.name)
+        exact = data.get(field) if field is not None else None
         try:
             arguments = read.arguments.model_validate(data, strict=True, extra="forbid")
         except ValidationError:
+            return refuse()
+        if field is not None and (type(exact) is not str or getattr(arguments, field, None) != exact):
             return refuse()
         invoke = await self._prepare(auth, read, arguments)
         if invoke is None or not auth.live():

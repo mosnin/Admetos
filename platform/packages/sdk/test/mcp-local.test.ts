@@ -10,8 +10,11 @@ import { statelessParams } from "../src/mcp-wire.js";
 import { bindMcpReadCatalog, createMcpProduct, defineMcpCatalog } from "../src/mcp.js";
 import {
   createMcpReadAdapter, defineMcpLocalRead,
+  type McpRecordGrant, type McpRecordTarget,
   type McpLocalContext, type McpLocalGrant, type McpLocalKey, type McpLocalRead, type McpLocalReadTarget, type McpReadSource,
 } from "../src/mcp-local.js";
+
+declare const process: { env: Record<string, string | undefined> };
 
 const pair = await generateKeyPair("ES256");
 const jwks = createLocalJWKSet({ keys: [{ ...await exportJWK(pair.publicKey), alg: "ES256", kid: "local" }] });
@@ -55,10 +58,11 @@ const spec = {
   name: names[0]!, description: "Read local notes.", input: z.strictObject({ id: z.string().min(1), page: z.number().int().default(1) }),
   output: z.strictObject({ title: z.string() }),
 };
-function fixture(target = false) {
+function fixture(target = false, joined = false, input = spec.input) {
   const state = {
     grant: row(seed) as McpLocalGrant | null,
     amend: {} as Record<string, unknown>,
+    admission: {} as Record<string, unknown>, floor: "admin" as MemberRole | typeof AGENT_ROLE,
     peer: false, empty: false, leak: false, fail: false, allow: true as unknown, pause: Promise.resolve(),
   };
   const lookup = vi.fn(async (key: McpLocalKey, signal: AbortSignal, _target?: McpLocalReadTarget) => {
@@ -66,10 +70,19 @@ function fixture(target = false) {
     if (state.fail) throw Error("private lookup failure");
     return state.peer && key.orgId === peer ? row(key, "b") : state.grant;
   });
+  const lookupRecord = vi.fn(async (key: McpLocalKey, signal: AbortSignal, target: McpRecordTarget) => {
+    signal.throwIfAborted();
+    if (state.fail) throw Error("Record lookup failed");
+    const grant = state.peer && key.orgId === peer ? row(key, "b") : state.grant;
+    if (!grant || target.recordId === "absent") return null;
+    return { grant, tool: names[0], recordId: target.recordId, granted: true,
+      minimumRole: state.floor, ...state.admission } as McpRecordGrant;
+  });
   const checks: Array<{ ctx: McpLocalContext; input: object }> = [];
   const calls: Array<{ ctx: McpLocalContext; input: object }> = [];
   const reads = names.map(name => defineMcpLocalRead({
-    ...spec, name,
+    ...spec, name, input,
+    ...(joined && name === names[0] && { recordIdField: "id" }),
     async authorize(ctx, input) {
       checks.push({ ctx, input });
       return input.id !== "hidden" && state.allow as boolean;
@@ -80,12 +93,14 @@ function fixture(target = false) {
       if (state.empty) return null;
       const mark = ctx.workspaceId === "space-b" ? "b" : "a";
       const source = { tool: name, granted: true, actorId: "local-" + mark, workspaceId: "space-" + mark,
+        ...(joined && name === names[0] && { recordId: input.id, minimumRole: state.floor }),
         grantId: "grant-" + mark, revision: "7", ...state.amend } as McpReadSource;
       return { source, value: { title: mark + ":" + input.id + ":" + input.page, ...(state.leak ? { raw: "private" } : {}) } };
     },
   }));
   const adapter = createMcpReadAdapter({ appId, url, reads });
-  const options = { manifest, issuer, jwks, version: "1", lookup, ...(target && { includeReadTarget: true as const }) };
+  const options = { manifest, issuer, jwks, version: "1", lookup, ...(joined && { lookupRecord }),
+    ...(target && { includeReadTarget: true as const }) };
   const server = adapter.open(options);
   const { catalog } = server;
   async function sign({ name, org = orgId, role = owner, data = args, scope = "context:read",
@@ -123,10 +138,126 @@ function fixture(target = false) {
   };
   const list = async (opts: Sign = {}) => (await send(opts)).tools.map(t => t.name);
   const read = async (opts: Sign = {}) => send({ name: names[0]!, ...opts });
-  return { lookup, checks, calls, adapter, server, options, reads, state, list, read, sign };
+  return { lookup, lookupRecord, checks, calls, adapter, server, options, reads, state, list, read, sign };
 }
 
 describe("product-local reads", () => {
+  it("denies a rewritten signed identifier before calling the product", async () => {
+    const input = spec.input.extend({ id: z.string().trim().toLowerCase() });
+    const f = fixture(false, true, input);
+    for (const id of [" one ", "One"]) {
+      expect(await f.read({ data: { id } })).toMatchObject({ isError: true });
+    }
+    expect(f.lookup).not.toHaveBeenCalled();
+    expect(f.lookupRecord).not.toHaveBeenCalled();
+    expect(f.checks).toHaveLength(0);
+    expect(f.calls).toHaveLength(0);
+    expect(await f.read({ data: { id: "one" } })).toMatchObject({ structuredContent: { title: "a:one:1" } });
+  });
+
+  it("joins membership and one ID without sending the rest of the input to the resolver", async () => {
+    const f = fixture(false, true);
+    expect(await f.list()).toEqual([...names].sort());
+    expect(f.lookupRecord).not.toHaveBeenCalled();
+    expect(await f.read({ name: names[1] })).toMatchObject({ structuredContent: { title: "a:one:1" } });
+    expect(f.lookupRecord).not.toHaveBeenCalled();
+    expect(await f.read({ data: { id: "one", page: 4 } })).toMatchObject({ structuredContent: { title: "a:one:4" } });
+    expect(f.lookup).toHaveBeenCalledTimes(2);
+    expect(f.lookupRecord).toHaveBeenCalledTimes(1);
+    const [key, signal, target] = f.lookupRecord.mock.calls[0]!;
+    expect(key).toEqual(seed);
+    expect(Object.isFrozen(key) && Object.isFrozen(target)).toBe(true);
+    expect(target).toEqual({ tool: names[0], recordId: "one" });
+    expect(f.checks[1]!.ctx.signal).toBe(signal);
+    expect(f.calls[1]!.input).toBe(f.checks[1]!.input);
+    expect(f.calls[1]!.input).toEqual({ id: "one", page: 4 });
+    expect(await f.read({ data: { id: "hidden" } })).toMatchObject({ isError: true });
+    expect(f.checks).toHaveLength(3);
+    expect(f.calls).toHaveLength(2);
+  });
+
+  it("enforces each combination of signed, local and required person roles", async () => {
+    const roles = ["member", "admin", "owner"] as const;
+    const reports: number[][] = [];
+    const f = fixture(false, true);
+    for (const [i, signed] of roles.entries()) for (const [j, local] of roles.entries()) {
+      f.state.grant = { ...row(seed), kind: "person", membershipVersion: 7, role: local };
+      for (const [k, required] of roles.entries()) {
+        f.state.floor = required;
+        const before = f.calls.length;
+        const res = await f.read({ role: signed });
+        const expected = Math.min(i, j) >= k;
+        expect(!!res.structuredContent).toBe(expected);
+        expect(f.calls.length - before).toBe(Number(expected));
+        reports.push([i, j, k, f.calls.length - before]);
+      }
+    }
+    expect(f.lookupRecord).toHaveBeenCalledTimes(27);
+    expect(f.lookup).not.toHaveBeenCalled();
+    if (process.env.MCP_EVIDENCE === "1") console.log("MCP_TYPESCRIPT_RECORDS " + JSON.stringify(reports));
+  });
+
+  it("never falls back to a broader grant when a record check is missing or disagrees", async () => {
+    const f = fixture(false, true);
+    for (const id of [true, null, "", " ", "x\u0000y", "\u0085x", "x\u0085", "x".repeat(257), "😀".repeat(129)]) {
+      expect(await f.read({ data: { id } })).toMatchObject({ isError: true });
+    }
+    expect(f.lookupRecord).not.toHaveBeenCalled();
+    expect(await f.read({ data: { id: "absent" } })).toMatchObject({ isError: true });
+    f.state.fail = true;
+    const failure = await f.server.fetch((await f.sign({ name: names[0] }))());
+    expect(failure.status).toBe(503);
+    expect(await failure.text()).not.toContain("Record lookup failed");
+    f.state.fail = false;
+    for (const amendment of [
+      { grant: null }, { grant: { ...row(seed), clientId: "other" } }, { extra: true },
+      { grant: { ...row(seed), membershipVersion: 8 } }, { grant: { ...row(seed), tools: [names[1]] } },
+      { tool: names[1] }, { recordId: "two" }, { minimumRole: "owner" }, { minimumRole: AGENT_ROLE },
+      { minimumRole: undefined }, { granted: 1 }, { granted: false },
+    ]) {
+      f.state.admission = amendment;
+      expect(await f.read()).toMatchObject({ isError: true });
+    }
+    f.state.admission = {};
+    expect(await f.read({ role: "member" })).toMatchObject({ isError: true });
+    f.state.grant = row({ ...seed, subject: "agt_test0001", kind: "agent", clientId: "govern" });
+    expect(await f.read({ role: AGENT_ROLE })).toMatchObject({ isError: true });
+    expect(f.checks).toEqual([]);
+    expect(f.calls).toEqual([]);
+    f.state.floor = AGENT_ROLE;
+    expect(await f.read({ role: AGENT_ROLE })).toMatchObject({ structuredContent: { title: "a:one:1" } });
+    expect(f.lookup).not.toHaveBeenCalled();
+  });
+
+  it("requires the same record and role in the final query for each concurrent request", async () => {
+    const f = fixture(false, true);
+    f.state.peer = true;
+    const values = await Promise.all(["first", "second"].map((id, i) =>
+      f.read({ data: { id }, org: i ? peer : orgId })));
+    expect(values.map(r => r.structuredContent?.title)).toEqual(["a:first:1", "b:second:1"]);
+    for (const amend of [
+      { recordId: undefined }, { recordId: "two" }, { minimumRole: "member" },
+      { minimumRole: "owner" }, { minimumRole: undefined }, { revision: "9" },
+    ]) {
+      f.state.amend = amend;
+      const result = await f.read();
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+    }
+    expect(f.calls).toHaveLength(8);
+    expect(f.lookup).not.toHaveBeenCalled();
+  });
+
+  it("requires both sides of the record contract at startup", () => {
+    const f = fixture(false, true), ordinary = fixture();
+    expect(() => f.adapter.open(ordinary.options)).toThrow();
+    expect(() => ordinary.adapter.open(f.options)).toThrow();
+    expect(() => f.adapter.open({ ...f.options, includeReadTarget: true })).toThrow();
+    for (const recordIdField of ["", "not_a_field", "page", "toString", "constructor"]) {
+      expect(() => defineMcpLocalRead({ ...spec, recordIdField, authorize: () => true, query: async () => null })).toThrow();
+    }
+  });
+
   it("loads once per page and uses the same reduced identity and validated input for admission and execution", async () => {
     const f = fixture();
     expect(await f.list()).toEqual([...names].sort());

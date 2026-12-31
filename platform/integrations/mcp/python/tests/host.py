@@ -19,6 +19,8 @@ from admetos_mcp import (
     LocalKey,
     LocalProduct,
     LocalRead,
+    LocalRecordGrant,
+    LocalRecordTarget,
     LocalResult,
     Principal,
     Product,
@@ -170,6 +172,21 @@ async def run(data):
                 tools=frozenset(catalog.names),
             )
 
+        counts["joined"] = 0
+
+        async def resolve_record(key: LocalKey, target: LocalRecordTarget):
+            counts["joined"] += 1
+            grant = await resolve(key)
+            if not grant or target.tool != "note.get" or target.record_id != "visible":
+                return None
+            return LocalRecordGrant(
+                grant=grant,
+                tool="note.get",
+                record_id="visible",
+                minimum_role="member" if key.kind == "person" else "agent",
+                granted=True,
+            )
+
         async def permit(context: LocalContext, args: Lookup):
             return context.workspace_id == "space-a" and args.record == "visible"
 
@@ -183,6 +200,8 @@ async def run(data):
                 grant_id="link-a",
                 revision=binding["revision"],
                 tool="note.get",
+                record_id="visible",
+                minimum_role="member" if context.kind == "person" else "agent",
                 granted=True,
                 value=Label(title="Sample · 旅行", kind=context.kind),
             )
@@ -198,6 +217,7 @@ async def run(data):
                     principals=t.principals,
                     person_roles=t.person_roles,
                     read_ticket=t.read_ticket,
+                    record_id_field="record" if t.name == "note.get" else None,
                     arguments=Lookup,
                     result=Label,
                     authorize=permit,
@@ -209,6 +229,7 @@ async def run(data):
             issuer=data["issuer"],
             keys=keys,
             resolve=resolve,
+            resolve_record=resolve_record,
             redeem=sqlite_read_redemptions(Path(data["primary"])) if data.get("primary") else None,
         )
         if (app.catalog.listing, app.catalog.mcp) != (catalog.listing, catalog.mcp):

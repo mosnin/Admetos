@@ -436,7 +436,7 @@ export function createMcpProduct(options: McpProductOptions | McpRequestOptions)
         }
         const args = params.arguments === undefined ? {} : params.arguments;
         if (!record(args)) return error(-32602, "Expected object arguments");
-        const run = service ? t.prepare(args, value => { validated = freeze(value); }) : t.prepare(args);
+        const run = service ? t.prepare(freeze(args), value => { validated = freeze(value); }) : t.prepare(args);
         if (!run) return refuse("Invalid arguments. Nothing ran.");
         const meta = record(params._meta) ? params._meta : {};
         const tag = strongEtag(meta[IF_MATCH_META]);

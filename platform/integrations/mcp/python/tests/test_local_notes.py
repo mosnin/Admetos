@@ -5,6 +5,7 @@ import unittest
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 import test_product as wire
@@ -107,6 +108,35 @@ class LocalNotesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.spent(), 1)
         await self.check("Correct title")
         self.assertEqual(self.spent(), 2)
+
+    async def test_exact_record_uses_one_indexed_check_then_one_projected_query(self):
+        connect = sqlite3.connect
+        reads = []
+
+        def traced(*args, **kwargs):
+            db = connect(*args, **kwargs)
+
+            def trace(sql):
+                if sql.lstrip().startswith("SELECT"):
+                    reads.append(sql)
+
+            db.set_trace_callback(trace)
+            return db
+
+        with patch.object(self.example.sqlite3, "connect", traced):
+            await self.check(None, record="other")
+            self.assertEqual(len(reads), 1)
+            self.assertNotIn("n.title", reads[0])
+            reads.clear()
+            await self.check("Correct title")
+        statements = [sql for sql in reads if "FROM note_links" in sql]
+        self.assertEqual(len(statements), 2)
+        self.assertNotIn("n.title", statements[0])
+        self.assertIn("n.title", statements[1])
+        for sql in statements:
+            plans = self.db.execute("EXPLAIN QUERY PLAN " + sql).fetchall()
+            self.assertEqual(len(plans), 3)
+            self.assertTrue(all(row[-1].startswith("SEARCH ") for row in plans))
 
     async def test_publisher_rejects_ambiguous_links_and_silent_authority_changes(self):
         for sql in [

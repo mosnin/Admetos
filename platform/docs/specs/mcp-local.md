@@ -85,6 +85,46 @@ Return `null` on missing or ambiguous access. A positive `McpLocalGrant` must co
 - Agents use `role: "agent"` with no person membership field. Resolve active agent status, delegation and local tool restrictions independently.
 - The tool list is an exact set with 1–500 names. No aliases, unknown tools, duplicates or wildcards. Intersect with the current pilot before returning it. A malformed row or unfamiliar tool closes the entire grant. A lookup error stops the request.
 
+## Look up one record by ID
+
+For a read of one record, the two adapters can check both the active membership and the assignment in a single query before claiming a ticket. The resolver receives just the verified identity key, local tool name and one exact string ID. In TypeScript it also receives the request signal. No other argument is disclosed to that callback. Treat the ID as sensitive and keep it out of logs. Listings and other reads still use the ordinary identity callback.
+
+Use the earlier TypeScript example with the following changes. Supply one resolver for the product. Route on the exact local tool name using a fixed set of statements. Do not combine this mode with `includeReadTarget`.
+
+```ts
+import type { McpRecordTarget, McpRecordGrant } from "@admetos/sdk/mcp-local";
+
+const get = defineMcpLocalRead({
+  name: "get_record",
+  description: "Read the title of an accessible record.",
+  input: z.strictObject({ id: z.string().regex(/^[a-z0-9_-]{1,80}$/) }),
+  recordIdField: "id",
+  output: z.strictObject({ title: z.string().min(1).max(200) }),
+  authorize: (ctx, input) => records.checkRemainingPolicy(ctx, input.id),
+  query: (ctx, input) => records.currentTitleAndSource(ctx, input.id),
+});
+const productReads = createMcpReadAdapter({
+  appId: "notebooks", url: "https://notebooks.example.org/mcp", reads: [get],
+});
+async function lookupRecord(key: McpLocalKey, signal: AbortSignal, target: McpRecordTarget):
+    Promise<McpRecordGrant | null> {
+  if (target.tool !== "get_record") return null;
+  return records.activeLinkAndAssignment(key, target.recordId, signal);
+}
+const service = productReads.open({
+  manifest: reviewed, lookup, lookupRecord, issuer, version: "1.1.0",
+});
+```
+
+Use `record_id_field` and `resolve_record` for Python. The [SQLite example](../../integrations/mcp/python/examples/local_notes.py) contains both statements and a [test](../../integrations/mcp/python/tests/test_local_notes.py) traces them against the product tables.
+
+1. Choose a required, top-level string input. Use an ASCII field name starting with a letter and at most 63 additional letters, digits or underscores. Constrain the ID to the product's own canonical format. The adapters compare the signed and parsed scalar exactly. Do not use aliases, coercion or normalization. Use deterministic equality for ID columns and unique tenant-qualified indexes.
+2. Return a `McpRecordGrant` or `LocalRecordGrant` from one current, unambiguous row. Include the same active `grant` as in the identity lookup, the tool, the assigned record ID, its minimum role and literal `granted: true`. Use the authoritative row for each field. Avoid fetching the result payload here. Return no grant on uncertainty. The adapter never falls back to the identity callback for that call.
+3. The adapter verifies the grant and tool exactly as in discovery. Both person roles must also reach the record minimum. An agent can qualify only for an explicit agent assignment. Use `authorize` for all remaining policy checks before a ticket can be claimed. A minimum role alone cannot express teams or non-hierarchical permissions.
+4. At execution rejoin the active link, record and permission. Return `recordId` and `minimumRole` on the TypeScript `source` or `record_id` and `minimum_role` on the Python `LocalResult`, alongside the fields in [Read inside the product](#read-inside-the-product). Both must still match the assignment. A changed revision, missing row or different minimum withholds the result even when the new minimum is lower. A committed ticket stays spent.
+
+The check ends at the fresh projection's database snapshot. A later revocation cannot recall data already read. For a compound key or several independent records, use full product authorization with a separately checked query. See [ADR 0247](../adr/0247-mcp-record-lookups.md).
+
 ## Join a record check to a lookup
 
 When product grants and record permissions share one authority, the owner may explicitly set `includeReadTarget: true` on `adapter.open` or `adapter.connect`. This gives `lookup(key, signal, target)` a third argument only for a validated read. The frozen `target` has the local `tool` and `arguments`, including parsed defaults. The same argument object is passed to `authorize` and `query`. Ordinary lookups and listings receive exactly the original two arguments.

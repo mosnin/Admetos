@@ -20,6 +20,8 @@ from admetos_mcp import (
     LocalKey,
     LocalProduct,
     LocalRead,
+    LocalRecordGrant,
+    LocalRecordTarget,
     LocalResult,
     Record,
 )
@@ -40,6 +42,18 @@ FROM note_links
 WHERE issuer = ? AND app = ? AND workspace = ? AND kind = ?
   AND subject = ? AND client_id = ? AND active = 1
 """
+# Each explicit assignment in this example admits a person with at
+# least the member role. Bind the record ID through the tenant's link.
+_JOINED = """
+SELECT g.issuer, g.app, g.workspace, g.kind, g.subject, g.client_id, g.workspace_id, g.actor_id, g.grant_id,
+       g.role, g.membership_version, g.active, g.tool, g.revision, n.note_id, 'member' AS minimum_role
+FROM note_links AS g
+JOIN note_acl AS a USING (workspace_id, actor_id, grant_id)
+JOIN notes AS n USING (workspace_id, note_id)
+WHERE g.issuer = ? AND g.app = ? AND g.workspace = ? AND g.kind = ?
+  AND g.subject = ? AND g.client_id = ? AND g.active = 1
+  AND g.tool = ? AND n.note_id = ?
+"""
 _VISIBLE = """
 FROM note_links AS g
 JOIN note_acl AS a USING (workspace_id, actor_id, grant_id)
@@ -48,10 +62,10 @@ WHERE g.workspace_id = ? AND g.actor_id = ? AND g.grant_id = ?
   AND g.revision = ? AND g.kind = ? AND g.tool = ? AND g.active = 1
   AND n.note_id = ?
 """
-_ALLOW = "SELECT 1 " + _VISIBLE
 _TITLE = (
     """
-SELECT g.workspace_id, g.actor_id, g.grant_id, g.revision, g.tool, g.active, n.title
+SELECT g.workspace_id, g.actor_id, g.grant_id, g.revision, g.tool, g.active,
+       n.note_id, 'member' AS minimum_role, n.title
 """
     + _VISIBLE
 )
@@ -72,12 +86,10 @@ def build(
             rows = db.execute(statement, parameters).fetchmany(2)
             return rows[0] if len(rows) == 1 else None
 
-    async def resolve(key: LocalKey) -> LocalGrant | None:
-        row = await asyncio.to_thread(
-            one, _LINK, (key.issuer, key.app, key.workspace, key.kind, key.subject, key.client_id)
-        )
-        if row is None:
-            return None
+    def identity(key: LocalKey) -> tuple[str, ...]:
+        return key.issuer, key.app, key.workspace, key.kind, key.subject, key.client_id
+
+    def grant(row: sqlite3.Row) -> LocalGrant:
         return LocalGrant(
             key=LocalKey(
                 issuer=row["issuer"],
@@ -97,12 +109,29 @@ def build(
             tools=frozenset([row["tool"]]),
         )
 
+    async def resolve(key: LocalKey) -> LocalGrant | None:
+        row = await asyncio.to_thread(one, _LINK, identity(key))
+        return grant(row) if row is not None else None
+
+    async def resolve_record(key: LocalKey, target: LocalRecordTarget) -> LocalRecordGrant | None:
+        row = await asyncio.to_thread(one, _JOINED, (*identity(key), target.tool, target.record_id))
+        if row is None:
+            return None
+        return LocalRecordGrant(
+            grant=grant(row),
+            tool=row["tool"],
+            record_id=row["note_id"],
+            minimum_role=row["minimum_role"],
+            granted=row["active"] == 1,
+        )
+
     def predicates(c: LocalContext, args: GetNote) -> tuple[str, ...]:
         return c.workspace_id, c.actor_id, c.grant_id, c.revision, c.kind, c.tool, args.note_id
 
     async def authorize(c: LocalContext, args: GetNote) -> bool:
-        # Check the exact assignment without fetching the title or spending a ticket.
-        return await asyncio.to_thread(one, _ALLOW, predicates(c, args)) is not None
+        # The joined resolver already checked the assignment. Apply any
+        # additional input or effective-role policy here before the debit.
+        return c.kind == "person" and c.tool == "get_note" and bool(args.note_id)
 
     async def query(c: LocalContext, args: GetNote) -> LocalResult[Title] | None:
         # Authorization can change during redemption. Get the source fields
@@ -117,6 +146,8 @@ def build(
             revision=str(row["revision"]),
             tool=row["tool"],
             granted=row["active"] == 1,
+            record_id=row["note_id"],
+            minimum_role=row["minimum_role"],
             value=Title(title=row["title"]),
         )
 
@@ -128,6 +159,7 @@ def build(
         read_ticket="fixed-single-use",
         arguments=GetNote,
         result=Title,
+        record_id_field="note_id",
         authorize=authorize,
         query=query,
     )
@@ -139,5 +171,6 @@ def build(
         issuer="https://accounts.example.org",
         keys=IssuerKeys(load_public_keys),
         resolve=resolve,
+        resolve_record=resolve_record,
         redeem=redeem,
     )

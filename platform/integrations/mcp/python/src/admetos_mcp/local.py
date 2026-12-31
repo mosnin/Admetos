@@ -1,5 +1,6 @@
 """Bind a verified request to an application's current, tenant-qualified read."""
 
+import re
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -53,6 +54,25 @@ class LocalGrant:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LocalRecordTarget:
+    """A validated local tool and ID. Keep these out of logs."""
+
+    tool: str
+    record_id: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LocalRecordGrant:
+    """One joined membership and record decision from the product primary."""
+
+    grant: LocalGrant
+    tool: str
+    record_id: str
+    minimum_role: str
+    granted: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LocalContext:
     """Only product-local identity and granted operation reach a record handler."""
 
@@ -76,6 +96,8 @@ class LocalResult(Generic[Output]):
     tool: str
     granted: bool
     value: Output | Mapping[str, Any]
+    record_id: str | None = None
+    minimum_role: str | None = None
 
 
 async def _unbound(_: Principal, __: Record) -> Record:
@@ -94,10 +116,23 @@ class LocalRead(Generic[Input, Output]):
     query: Callable[[LocalContext, Input], Awaitable[LocalResult[Output] | None]]
     read_ticket: Literal["single-use", "fixed-single-use"] | None
     person_roles: tuple[str, ...] | None = None
+    record_id_field: str | None = None
 
     def _definition(self) -> Read[Any, Any]:
         if not callable(self.authorize) or not callable(self.query):
             raise TypeError("Provide a record check and authorized query")
+        name = self.record_id_field
+        if name is not None:
+            if type(name) is not str or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,63}", name):
+                raise TypeError("Select a required string record ID")
+            field = self.arguments.model_fields.get(name)
+            if (
+                field is None
+                or field.annotation is not str
+                or not field.is_required()
+                or field.validation_alias is not None
+            ):
+                raise TypeError("Use a required string field without a validation alias")
         return Read(
             name=self.name,
             description=self.description,
@@ -150,10 +185,16 @@ def _matches(grant: LocalGrant, key: LocalKey, principal: Principal, catalog: Ca
     return min(principal.role, grant.role, key=_RANK.__getitem__)
 
 
-def _project(item: LocalResult[Any] | None, context: LocalContext) -> Record | Mapping[str, Any]:
+def _project(
+    item: LocalResult[Any] | None, context: LocalContext, record_id: str | None, minimum_role: str | None
+) -> Record | Mapping[str, Any]:
     if (
         type(item) is not LocalResult
         or item.granted is not True
+        or type(item.record_id) is not type(record_id)
+        or item.record_id != record_id
+        or type(item.minimum_role) is not type(minimum_role)
+        or item.minimum_role != minimum_role
         or any(
             type(actual) is not str or actual != expected
             for actual, expected in (
@@ -187,6 +228,8 @@ class LocalProduct(Product):
         issuer: str,
         keys: Callable[[], Awaitable[PublicKeys]],
         resolve: Callable[[LocalKey], Awaitable[LocalGrant | None]],
+        resolve_record: Callable[[LocalKey, LocalRecordTarget], Awaitable[LocalRecordGrant | None]]
+        | None = None,
         redeem: Callable[[str, int], Awaitable[bool]] | None = None,
         timeout: float = 5,
     ) -> None:
@@ -197,9 +240,13 @@ class LocalProduct(Product):
         ):
             raise TypeError("Supply a grant resolver and typed local reads")
         definitions = tuple(reads)
+        uses_records = any(t.record_id_field is not None for t in definitions)
+        if uses_records != (resolve_record is not None) or (uses_records and not callable(resolve_record)):
+            raise TypeError("Match record ID fields to one dedicated record resolver")
         catalog = Catalog(app, url, [t._definition() for t in definitions])
         self._reads = MappingProxyType({t.name: t for t in definitions})
         self._resolve = resolve
+        self._resolve_record = resolve_record
         super().__init__(
             catalog,
             version=version,
@@ -210,7 +257,9 @@ class LocalProduct(Product):
             timeout=timeout,
         )
 
-    async def _local(self, principal: Principal) -> tuple[LocalGrant, str] | None:
+    async def _local(
+        self, principal: Principal, tool: str = "", record_id: str | None = None
+    ) -> tuple[LocalGrant, str, str | None] | None:
         if not all(_identifier(v) for v in (principal.workspace, principal.id, principal.client_id)):
             return None
         key = LocalKey(
@@ -221,11 +270,39 @@ class LocalProduct(Product):
             subject=principal.id,
             client_id=principal.client_id,
         )
-        grant = await self._resolve(key)
+        minimum = None
+        grant: LocalGrant | None
+        if record_id is None:
+            grant = await self._resolve(key)
+        else:
+            if self._resolve_record is None:
+                return None
+            target = LocalRecordTarget(tool=tool, record_id=record_id)
+            checked = await self._resolve_record(key, target)
+            if (
+                type(checked) is not LocalRecordGrant
+                or checked.granted is not True
+                or type(checked.tool) is not str
+                or checked.tool != tool
+                or type(checked.record_id) is not str
+                or checked.record_id != record_id
+                or type(checked.minimum_role) is not str
+            ):
+                return None
+            grant = checked.grant
+            minimum = checked.minimum_role
         if grant is None:
             return None
         role = _matches(grant, key, principal, self.catalog)
-        return (grant, role) if role else None
+        if role is None:
+            return None
+        if minimum is not None:
+            if role == "agent":
+                if minimum != "agent":
+                    return None
+            elif minimum not in _RANK or _RANK[role] < _RANK[minimum]:
+                return None
+        return grant, role, minimum
 
     def _admitted(self, grant: LocalGrant, role: str, name: str) -> bool:
         # The signed principal has already cleared the catalog floor. A
@@ -239,16 +316,26 @@ class LocalProduct(Product):
         local = await self._local(principal)
         if not local:
             return frozenset()
-        grant, role = local
+        grant, role, _ = local
         return frozenset(n for n in access.names if self._admitted(grant, role, n))
+
+    def _record_id_field(self, name: str) -> str | None:
+        return self._reads[name].record_id_field
 
     async def _prepare(self, auth: Delegation, read: Read[Any, Any], arguments: Record) -> Invocation | None:
         if not auth.live():
             return None
-        local = await self._local(auth.principal)
+        operation = self._reads[read.name]
+        record_id = None
+        if operation.record_id_field is not None:
+            value = getattr(arguments, operation.record_id_field, None)
+            if type(value) is not str or not _identifier(value):
+                return None
+            record_id = value
+        local = await self._local(auth.principal, read.name, record_id)
         if not local or not auth.live():
             return None
-        grant, role = local
+        grant, role, minimum = local
         if not self._admitted(grant, role, read.name):
             return None
         context = LocalContext(
@@ -260,13 +347,12 @@ class LocalProduct(Product):
             role=role,
             tool=read.name,
         )
-        operation = self._reads[read.name]
         if await operation.authorize(context, arguments.model_copy(deep=True)) is not True:
             return None
 
         # A request-local closure, never a map keyed by actor or by token.
         # Product calls this only after any required atomic redemption.
         async def invoke() -> Record | Mapping[str, Any]:
-            return _project(await operation.query(context, arguments), context)
+            return _project(await operation.query(context, arguments), context, record_id, minimum)
 
         return invoke

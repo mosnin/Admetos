@@ -3,10 +3,23 @@
 from ._codec import PROTOCOL
 from .catalog import READ_SCOPES, Catalog, Read, Record
 from .identity import IssuerKeys, Principal, PublicKeys
-from .local import LocalContext, LocalGrant, LocalKey, LocalProduct, LocalRead, LocalResult
+from .local import (
+    LocalContext,
+    LocalGrant,
+    LocalKey,
+    LocalProduct,
+    LocalRead,
+    LocalRecordGrant,
+    LocalRecordTarget,
+    LocalResult,
+)
 from .postgres import POSTGRES_READ_REDEMPTIONS_SQL, postgres_read_redemptions
 from .product import Access, Product
-from .redemptions import READ_REDEMPTIONS_SQL, sqlite_read_redemptions, verify_read_redemptions
+from .redemptions import (
+    READ_REDEMPTIONS_SQL,
+    sqlite_read_redemptions,
+    verify_read_redemptions,
+)
 
 __all__ = [
     "POSTGRES_READ_REDEMPTIONS_SQL",
@@ -21,6 +34,8 @@ __all__ = [
     "LocalKey",
     "LocalProduct",
     "LocalRead",
+    "LocalRecordGrant",
+    "LocalRecordTarget",
     "LocalResult",
     "Principal",
     "Product",
