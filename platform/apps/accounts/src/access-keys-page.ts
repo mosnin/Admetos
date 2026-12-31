@@ -26,7 +26,7 @@ function workspaceLabel(w: KeyWorkspace | undefined): string {
 
 function permissionLink(slug: string, id: string, text: string, label: string) {
   const query = new URLSearchParams({ org: slug, target: "key:" + id });
-  return `<a class="ui-btn rounded-control" href="/mcp-permissions?${esc(query.toString())}" aria-label="${esc(text + " for " + label)}">${esc(text)}</a>`;
+  return `<a class="ui-btn orbit-button" href="/mcp-permissions?${esc(query.toString())}" aria-label="${esc(text + " for " + label)}">${esc(text)}</a>`;
 }
 
 function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number): string {
@@ -95,7 +95,7 @@ ${opts.minted.fixedRead ? callout("Only your reviewed reads are eligible. Graph 
   const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${i === 0 ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
   const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} ${d === 1 ? "day" : "days"}</option>`).join("");
   const preset = (value: string, title: string, meta: string, checked = false) =>
-    `<li><label class="ui-choice ui-consent rounded-control" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
+    `<li><label class="ui-choice ui-consent" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
   const presets = [
     preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Read scopes without paid permissions.`, true),
     preset("readwrite", "Read and write", "Also writes context and files, publishes events and sends texts."),
@@ -106,7 +106,7 @@ ${opts.minted.fixedRead ? callout("Only your reviewed reads are eligible. Graph 
     const spends = ACCESS_KEY_SPEND_SCOPES.includes(s);
     const checked = (ACCESS_KEY_PRESETS.read as readonly string[]).includes(s) ? " checked" : "";
     const word = spends ? ` ${stateWord("Spends money", "warn")}` : "";
-    return `<li><label class="ui-choice ui-consent rounded-control" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
+    return `<li><label class="ui-choice ui-consent" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
   }).join("");
   const form = panel({
     id: "create",
@@ -117,8 +117,8 @@ ${select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, opti
 ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, optionsHtml: expiryOptions })}</div>
 <fieldset class="ui-sec"><legend class="ui-sec-h">How this key gets access</legend>
 <ul class="ui-choices" data-cols role="list">
-<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="selection" value="required" checked><span class="ui-row-main"><span class="ui-row-title">Choose tools after creation</span><span class="ui-row-meta">Start with product tools and graph reads off. This key will always need its own selection.</span></span></label></li>
-<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="selection" value="inherit"><span class="ui-row-main"><span class="ui-row-title">Allow inheritance</span><span class="ui-row-meta">This key can use allowed tools immediately, including future tools within its scopes. Stricter settings still apply.</span></span></label></li>
+<li><label class="ui-choice ui-consent" data-control><input type="radio" name="selection" value="required" checked><span class="ui-row-main"><span class="ui-row-title">Choose tools after creation</span><span class="ui-row-meta">Start with product tools and graph reads off. This key will always need its own selection.</span></span></label></li>
+<li><label class="ui-choice ui-consent" data-control><input type="radio" name="selection" value="inherit"><span class="ui-row-main"><span class="ui-row-title">Allow inheritance</span><span class="ui-row-meta">This key can use allowed tools immediately, including future tools within its scopes. Stricter settings still apply.</span></span></label></li>
 </ul></fieldset>
 <fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols data-presets role="list">${presets}</ul></fieldset>
 <fieldset class="ui-sec ui-custom" id="custom-scopes" aria-label="Each permission"><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
@@ -130,7 +130,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
     "Access keys",
     view({
       title: "Access keys",
-      actionHtml: '<a class="ui-btn rounded-control" href="/mcp-permissions">MCP permissions</a>',
+      actionHtml: '<a class="ui-btn orbit-button" href="/mcp-permissions">MCP permissions</a>',
       answer: live ? `${live} live` : "For AI clients that take a pasted key",
       back: { href: "/", label: "Your account" },
       stack: true,
@@ -138,7 +138,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
         ${panel({ id: "fixed", label: "Fixed read key", bodyHtml: `<div class="ui-pad">
           <p>Limit a key to an exact list of product reads for 15 minutes to 30 days. Graph access stays off. Changing the list requires a new key.</p>
           <p>If your workspace requires one ticket per tool, choose fixed reads and specify the exact arguments. Other keys cannot access products or the graph in that workspace.</p>
-          <a class="ui-btn rounded-control" href="/mcp-keys/reads">Choose fixed reads</a></div>` })}
+          <a class="ui-btn orbit-button" href="/mcp-keys/reads">Choose fixed reads</a></div>` })}
         ${form}`,
     }),
     status,
@@ -148,7 +148,7 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
 
 /** A read-only value with a Copy button; the button appears only once the script can copy. */
 function copyField(id: string, label: string, value: string): string {
-  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn rounded-control" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn orbit-button" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
 }
 
 /**
@@ -167,7 +167,10 @@ export const ACCESS_KEYS_SCRIPT = `(() => {
         await navigator.clipboard.writeText(field.value);
       } catch {
         field.select();
-        document.execCommand("copy");
+        if (!document.execCommand("copy")) {
+          b.textContent = "Copy manually";
+          return;
+        }
       }
       b.textContent = "Copied";
       b.dataset.copied = "";

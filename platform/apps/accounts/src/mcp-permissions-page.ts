@@ -20,7 +20,7 @@ import { button, callout, emptyState, input, panel, select, stateWord, view } fr
 /** Works with scripts off. All labels, including app and client names, are text. */
 const option = (value: string, text: string, selected: boolean) => `<option value="${esc(value)}"${selected ? " selected" : ""}>${esc(text)}</option>`;
 function choice(name: string, value: string, title: string, detail: string, checked: boolean, warning = "") {
-  return `<li><label class="ui-choice ui-consent rounded-control" data-control>
+  return `<li><label class="ui-choice ui-consent" data-control>
     <input type="${name === "preset" || name === "enrollment" ? "radio" : "checkbox"}" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}>
     <span class="ui-row-main"><span class="ui-row-title">${esc(title)}${warning ? " " + stateWord(warning, "warn") : ""}</span>
     <span class="ui-row-meta">${esc(detail)}</span></span></label></li>`;
@@ -77,7 +77,7 @@ function deadline(e: PermissionEditor, selected?: number) {
   });
   const cap = e.parentExpiresAt;
   return `<div class="ui-sec ui-pad">${field}
-    <p id="expiry-help">Times start when this page loads. The end applies to every page. Access stays blocked until you change the end time. Turn off takes effect immediately and never reopens on a timer.</p>
+    <p id="expiry-help">Times start at page load. The end applies to all pages. Expired access stays blocked until you change this setting.</p>
     ${selected !== undefined ? `<p>Selected end · ${utc(selected)}</p>` : ""}
     ${original !== undefined && original <= now ? callout("This selection has expired. Extending or removing the end time can restore saved access on other pages.", "warn") : ""}
     ${cap !== undefined ? callout("A higher level " + (cap <= now ? "ended access at " : "ends access by ") + utc(cap) + ". This selection cannot extend it.", "warn") : ""}
@@ -91,17 +91,17 @@ function readListForm(e: PermissionEditor) {
   const sample = MCP_READ_LIST + " " + principal + "\ndrive_list_files drive:read";
   const area = (label: string, id: string, content?: string) => `<span class="ui-field">
     <label class="ui-label" for="${id}">${label}</label>
-    <textarea id="${id}" class="ui-input rounded-control" spellcheck="false" autocapitalize="off" autocomplete="off"
+    <textarea id="${id}" class="ui-input orbit-field" spellcheck="false" autocapitalize="off" autocomplete="off"
       ${content ? "readonly" : `name="readList" required maxlength="${MCP_READ_LIST_BYTES}" placeholder="${esc(sample)}"`}>${esc(content ?? "")}</textarea></span>`;
   if (e.option.fixedRead) return saved ? `<details class="ui-sec"><summary class="ui-pad">Copy the fixed read list</summary>
     <div class="ui-pad">
       <p>This list contains tool names and scopes. It carries no key, lifetime, grant limit or approval. It omits any argument restrictions. Review these separately when replacing a key. Keep it private.</p>
       ${area("Saved list to copy", "savedReads", saved)}
-      <a class="ui-btn rounded-control" href="/mcp-keys/reads?org=${esc(encodeURIComponent(e.org.slug))}">Choose fixed reads</a>
+      <a class="ui-btn orbit-button" href="/mcp-keys/reads?org=${esc(encodeURIComponent(e.org.slug))}">Choose fixed reads</a>
     </div></details>` : "";
-  return `<details class="ui-sec"><summary class="ui-pad">Use a read list</summary>
+  return `<details id="use-read-list" class="ui-sec"><summary class="ui-pad">Use a read list</summary>
     <div class="ui-pad">
-      <p>Choose up to ${MCP_READ_LIST_LIMIT} product reads on this page. Paste a list from the offline toolkit or another connection for the same type of caller. Never paste a key or token.</p>
+      <p>Paste up to ${MCP_READ_LIST_LIMIT} reads from the workspace tool picker, offline toolkit or a connection for the same type of caller. Use apps on this page. Never paste a key or token.</p>
       <p>Saving replaces the selection on every page, turns graph access off and keeps any scheduled end. Review the tools and scopes before saving.</p>
       ${saved ? area("Saved list to copy", "savedReads", saved) : ""}
     </div>
@@ -198,7 +198,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     e.keyRequiresSelection ? "" : choice("preset", "inherit", "Inherit", blocked ? "No product or graph access until you choose a selection for this connection."
       : "Remove this tool and graph restriction. Other permission levels still apply.", boundary.mode === "inherit"),
     choice("preset", "read", "Start with read access", "Replace the entire selection with the read tools on this page and non-spending read scopes. Excludes credentials, secrets and the graph.", false),
-    choice("preset", "custom", "Only selected tools", "Edit this page and keep selections on other pages. Future tools start off. Up to 256 apps.", !!custom),
+    choice("preset", "custom", "Only selected tools", "Pick apps and tools below. Other pages keep their selections. Future tools start off.", !!custom),
     choice("preset", "off", "Turn off", "Block all product tools and workspace graph reads for this selection.", boundary.mode === "off" || (e.keyRequiresSelection && boundary.mode === "inherit")),
   ].join(""));
   const { next: positions, q, paged } = e.connections;
@@ -210,10 +210,10 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${hidden("org", e.org.slug)}
       ${input({ id: "q", label: "Connection name or displayed suffix", attrs: `name="q" maxlength="80" autocomplete="off" value="${esc(q)}"` })}
       ${button("Find connection")}
-      ${q || paged ? `<a class="ui-btn rounded-control" href="${browseConnections("")}">Reset list</a>` : ""}
+      ${q || paged ? `<a class="ui-btn orbit-button" href="${browseConnections("")}">Reset list</a>` : ""}
     </form>
     <p>Never enter a token or key. Save changes before switching connections. Search and paging reset the selection to your personal limits.</p>
-    ${positions.map(p => `<a class="ui-btn rounded-control" href="${browseConnections(p.value)}">${esc(p.label)}</a>`).join(" ")}
+    ${positions.map(p => `<a class="ui-btn orbit-button" href="${browseConnections(p.value)}">${esc(p.label)}</a>`).join(" ")}
     ${q && !e.options.some(o => /^(client|key|agent|team):/.test(o.value)) ? emptyState("No matching connections.") : ""}
     </div>`;
   const pin = e.option.via?.kind === "oauth" ? e.option.via.registration : undefined;
@@ -228,40 +228,53 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     <p>${e.option.via?.kind === "oauth" && e.option.via.dpop ? "DPoP required" : "Bearer tokens allowed"}</p>
     <p>Compare this fingerprint with the registration your administrator is reviewing.</p>
     <p><code>${esc(pin.binding)}</code></p></details>` : "";
+  const back = { href: "/connect?" + new URLSearchParams({ org: e.org.slug }), label: "AI connections" };
+  const header = {
+    title: "MCP permissions", answer: e.org.name + " · " + e.org.slug, stack: true, wide: true, back,
+    actionHtml: '<a class="ui-btn orbit-button" href="/mcp-keys">Access keys</a>',
+  };
   const controls = panel({
     id: "connection", label: "Connection",
-    bodyHtml: `<form class="ui-pad ui-form-row" action="/mcp-permissions" method="get">${select({
+    bodyHtml: `<details class="ui-sec"><summary class="ui-pad">Switch workspace</summary>
+    <form class="ui-pad ui-form-row" action="/mcp-permissions" method="get">${select({
       id: "workspace", label: "Workspace", attrs: 'name="org"',
       optionsHtml: e.workspaces.map((w) => option(w.slug, w.name, w.id === e.org.id)).join(""),
-    })}${button("Open workspace")}</form>${lookup}
+    })}${button("Open workspace")}</form></details>${lookup}
     <form class="ui-pad ui-form-row" action="/mcp-permissions" method="get">
     ${hidden("org", e.org.slug)}${select({
       id: "target", label: "Edit permissions for", attrs: 'name="target"',
       optionsHtml: e.options.map((o) => option(o.value, o.label, o.value === e.option.value)).join(""),
     })}${button("Review access")}</form>
-    <div class="ui-pad"><span class="ui-label">Server URL</span> <code>${esc(mcpAddress(e.org.slug, base))}</code>
-      ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn rounded-control" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
-      ${profile}${registry}${identity}
-      <p><a href="${esc(connectionsUrl(e.org.slug))}">Your OAuth connections</a></p>
+    <div class="ui-pad">
+      ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn orbit-button" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
+      <details class="permission-info"><summary>Server and client rules</summary>
+        <p><code dir="ltr">${esc(mcpAddress(e.org.slug, base))}</code></p>
+        ${profile}${registry}${identity}
+        <p><a href="${esc(connectionsUrl(e.org.slug))}">Your OAuth connections</a></p>
+      </details>
       ${e.option.target.kind === "client" ? disconnectButton(e.org.slug, e.option.value) : ""}
       ${e.parentSafety ? callout("A higher level has a safety limit · " + safetyName(e.parentSafety), "warn") : ""}
       ${e.parentApproval ? callout("Higher level approvals · " + approvalLabel(e.parentApproval), "warn") : ""}
       ${e.parentInputs ? callout("Higher levels restrict inputs for some changes. The smallest maximum and shared choices apply.") : ""}
       ${e.parentReview ? callout("A higher level requires a matching preview for changes.", "warn") : ""}
-      ${e.option.fixedRead ? "" : `<p>Safety limit · <strong>${safetyName(e.selected.boundary.safety)}</strong></p>
-        <p>${approvalLabel(e.selected.boundary.changeApproval)}</p>
-        <p>Changes · ${e.selected.boundary.requireChangeReview || e.selected.boundary.changeApproval ? "Matching preview required" :
-          e.selected.boundary.inputLimits ? "Matching preview required in apps with input limits" : "No extra requirement here"}</p>
-        <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value))}">Pause or limit access</a>
-        <p>Keep the selection on every page. Only the separate safety review can lift a safety limit.</p>
-        <p>Change input limits · ${mcpInputRuleCount(e.selected.boundary.inputLimits)} saved here</p>
-        <div class="ui-form-row"><a class="ui-btn rounded-control" href="${esc(inputsUrl(e.org.slug, e.option.value))}">Limit change inputs</a>
-          ${e.selected.boundary.inputLimits ? `<a href="${esc(inputsUrl(e.org.slug, e.option.value, { saved: "1" }))}">Review saved limits</a>` : ""}
-        </div><p>Set per-call maximums or allowed values for supported fields, including research costs.</p>`}
+      ${e.option.fixedRead ? "" : `
+        <div class="permission-guard">
+          <h3>Safety limit</h3>
+          <p>${safetyName(e.selected.boundary.safety)} · ${approvalLabel(e.selected.boundary.changeApproval)}</p>
+          <p>${e.selected.boundary.requireChangeReview || e.selected.boundary.changeApproval ? "Changes require a matching preview." :
+            e.selected.boundary.inputLimits ? "Apps with input limits require a matching preview." : "No additional review required here."}</p>
+          <a class="ui-btn orbit-button" href="${esc(safetyUrl(e.org.slug, e.option.value))}">Pause or limit access</a>
+        </div>
+        <div class="permission-guard">
+          <h3>Input limits <span class="ui-count">${mcpInputRuleCount(e.selected.boundary.inputLimits)}</span></h3>
+          <p>Set maximums or allowed values per call, including research costs.</p>
+          <a class="ui-btn orbit-button" href="${esc(inputsUrl(e.org.slug, e.option.value))}">Limit change inputs</a>
+          ${e.selected.boundary.inputLimits ? `<p><a href="${esc(inputsUrl(e.org.slug, e.option.value, { saved: "1" }))}">Review saved limits</a></p>` : ""}
+        </div>`}
       ${e.task ? taskReview(e) : e.option.firstReads === "retained" ? callout("The first read limit also applies to this connection. You can reduce access here. More tools or a later deadline require a new sign-in review. Check View current access after saving.") :
         e.option.firstReads === "earlier" ? callout("Grants from the first read review keep the original list and deadline. New sign-ins follow your current choices.") : ""}
       ${e.option.via?.kind === "agent" ? `<p>Agent credentials · ${agentChoice(e.selected.boundary.agentReads)}</p>
-        <a class="ui-btn rounded-control" href="${esc(safetyUrl(e.org.slug, e.option.value) + "#agent-credentials")}">Set agent credentials</a>` : ""}
+        <a class="ui-btn orbit-button" href="${esc(safetyUrl(e.org.slug, e.option.value) + "#agent-credentials")}">Set agent credentials</a>` : ""}
       ${e.option.via?.kind === "agent" && e.clientRules?.agents !== false && (e.clientRules?.agentReads || e.selected.boundary.agentReads)
         ? callout("General agent tokens are blocked. Only eligible reads selected by Govern can run. Broader choices saved here can take effect if the credential rules are relaxed. Use View current access to check the eligible reads.", "warn")
         : e.missingTickets ? callout(e.option.via?.kind === "key"
@@ -289,9 +302,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e),
     });
     return page("MCP permissions", view({
-      title: "MCP permissions", answer: e.org.name, stack: true,
-      actionHtml: '<a class="ui-btn rounded-control" href="/mcp-keys">Access keys</a>',
-      back: { href: "/", label: "Your account" }, bodyHtml: controls + fixed,
+      ...header,
+      bodyHtml: `<div class="permission-layout">${controls}${fixed}</div>`,
     }), status, { layout: "console" });
   }
   const grant = new Map(custom?.apps.map((a) => [a.app, a]));
@@ -310,32 +322,43 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
   const nav = (pos: string) => "/mcp-permissions?" + esc(new URLSearchParams({
     org: e.org.slug, target: e.option.value, ...(pos ? { after: pos } : {}),
   }).toString());
-  const browse = panel({
-    id: "browse", label: "Find an app", note: grant.size + " saved",
-    bodyHtml: `<form class="ui-pad ui-form-row" method="get" action="/mcp-permissions">
-      ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}
-      ${input({ id: "app", label: "App ID", attrs: `name="app" maxlength="40" autocomplete="off" placeholder="drive" value="${esc(e.only ?? "")}"` })}
-      ${button("Find app")}
-      ${e.after || e.only ? `<a class="ui-btn rounded-control" href="${nav("")}">First apps</a>` : ""}
-      ${e.next ? `<a class="ui-btn rounded-control" href="${nav(e.next)}">Next apps</a>` : ""}
-    </form>`,
-    footHtml: e.next || e.after || e.only ? "Save changes before switching pages. Access mode and graph settings apply to the whole connection." : "",
+  const pagedApps = e.next || e.after || e.only;
+  const browse = e.apps.length ? `<nav aria-label="Jump to an app" class="permission-jump">
+      ${e.apps.map((a,i) => `<a href="#permitted-app-${i}">${esc(a.name)} <span>${a.tools.length}</span></a>`).join("")}
+    </nav>` : "";
+  const pages = !pagedApps ? "" : panel({
+    id: "browse", label: "More apps", note: grant.size + " saved",
+    bodyHtml: `<div class="ui-pad"><p>Save changes before switching pages. The access mode and graph settings apply to this entire connection.</p>
+      <div class="account-choices">
+        ${e.after || e.only ? `<a href="${nav("")}">First apps</a>` : ""}
+        ${e.next ? `<a href="${nav(e.next)}">Next apps</a>` : ""}
+      </div></div>
+      <details class="ui-sec"><summary class="ui-pad">Find by app ID</summary>
+        <form class="ui-pad ui-form-row" method="get" action="/mcp-permissions">
+          ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}
+          ${input({ id: "app", label: "App ID", attrs: `name="app" maxlength="40" autocomplete="off" placeholder="drive" value="${esc(e.only ?? "")}"` })}
+          ${button("Find app")}
+        </form>
+      </details>`,
   });
-  const products = e.apps.map((app) => {
+  const products = e.apps.map((app, index) => {
     const old = grant.get(app.id);
     const active = old?.binding === app.binding ? old : undefined;
     const tools = app.tools.map((t) => {
       const detail = [t.effect, ticketNote(t.readTicket), ...(t.areas ?? []), ...(t.access ? ["Requires " + t.access.scopes.join(" + "), t.access.principals.map(p => p === "person" && t.access?.personRoles ? t.access.personRoles.join(" or ") : p).join(" or ")] : []), t.credential ? "Returns a credential" : ""].filter(Boolean).join(" · ");
       const irreversible = t.irreversible || t.effect === "destructive" || t.effect === "external";
-      return choice("tool", app.id + "_" + t.name, t.name, detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
+      const words = t.name.replaceAll("_", " ");
+      const label = words.slice(0, 1).toUpperCase() + words.slice(1);
+      return choice("tool", app.id + "_" + t.name, label, app.id + "_" + t.name + " · " + detail, active?.tools.includes(t.name) ?? false, irreversible ? "Irreversible" : "");
     });
     const scopes = app.scopes.map((s) => choice("scope", app.id + "/" + s, s, SCOPES[s],
       !!active?.scopes.includes(s) && !manual.has(app.id + "/" + s),
       ACCESS_KEY_SPEND_SCOPES.includes(s) ? "Can spend" : MCP_MIXED_READ_SCOPES.includes(s) ? "Also covers actions" : ""));
     return `<details class="ui-sec"${active ? " open" : ""}>
-      <summary class="ui-pad">${esc(app.name)} · ${active?.tools.length ?? 0} of ${app.tools.length} tools</summary>
+      <summary class="ui-pad">${esc(app.name)} <span class="ui-count">${app.tools.length} available</span></summary>
+      <div class="permission-options" id="permitted-app-${index}" tabindex="-1">
       ${hidden("binding." + app.id, app.binding)}
-      ${tools.length ? choices("Tools", tools.join("")) + choices("Scopes", scopes.join("")) : emptyState("No pinned tools. Ask a workspace admin to review this app.")}
+      ${tools.length ? choices("Tools", tools.join("")) + choices("Scopes", scopes.join("")) : emptyState("No pinned tools. Ask a workspace admin to review this app.")}</div>
     </details>`;
   });
   const who = e.option.target.kind;
@@ -358,7 +381,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${e.teamLimits.length ? callout("Your team limits also apply · " + e.teamLimits.map(t => esc(t.name)).join(", ")) : ""}
       ${e.option.value.startsWith("specialists:") ? callout("These limits apply to specialists you summon from your Admetos dock in this workspace. They can only read context while your dock session and grant are active.") : ""}
       ${changed.length ? callout("A saved app changed or is unavailable. Its old selection is inactive. Review it before saving again.", "warn") : ""}
-      ${preview ? "" : receiptForm(e.org.slug, e.option.value, e.selected, e.admin) + readListForm(e)}
+      ${preview ? "" : readListForm(e) + receiptForm(e.org.slug, e.option.value, e.selected, e.admin)}
       <form method="post" action="/mcp-permissions" aria-label="Set MCP permissions">
         ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(revision))}
         ${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}
@@ -366,22 +389,24 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
         ${e.parentRequiresSelection ? callout(e.task
           ? "A higher level requires an individual selection. The ticket review supplies one for this task only."
           : "A higher level requires a separate selection for each connection. Inheriting alone gives a connection no product or graph access.", "warn") : ""}
-        ${enrollment}${modes}${deadline(e, boundary.mode === "off" ? undefined : boundary.expiresAt)}
-        <fieldset class="ui-sec ui-custom"><legend class="ui-sec-h">Custom access</legend>
-          <p>Choose tools, then preview their required scopes or check the scopes yourself. Existing approvals and budgets still apply.</p>
-          ${graph}${products.join("") || emptyState("No eligible apps in this view.")}${offPage}
+        ${modes}
+        <fieldset class="ui-sec ui-custom"><legend class="ui-sec-h">Apps and tools</legend>
+          <p>Open an app, select tools and preview the scopes they need. Existing approvals and budgets still apply.</p>
+          ${browse}
+          ${products.join("") || emptyState("No eligible apps in this view.")}${offPage}${graph}
           ${e.apps.some(a => a.tools.length) ? `<div class="ui-pad">
             <p>Use just the scopes needed by the selected tools on this page. Paid scopes need your own check. Review the graph and other saved pages separately.</p>
             ${button("Preview required scopes", 'name="intent" value="minimum"')}
           </div>` : ""}
         </fieldset>
+        ${enrollment}
+        <div class="permission-deadline">${deadline(e, boundary.mode === "off" ? undefined : boundary.expiresAt)}</div>
         <div class="ui-foot">${button("Preview changes", 'name="intent" value="preview"')}${button("Save permissions", 'name="intent" value="save" data-primary')}</div>
       </form>`,
   });
   return page("MCP permissions", view({
-    title: "MCP permissions", answer: e.org.name, stack: true,
-    actionHtml: '<a class="ui-btn rounded-control" href="/mcp-keys">Access keys</a>',
-    back: { href: "/", label: "Your account" },
-    bodyHtml: (problem ? callout(esc(problem), "bad") : saved ? notice("Permissions saved. Changes apply to the next request.") : "") + controls + (preview ? previewPanel(preview) : "") + browse + edit,
+    ...header,
+    bodyHtml: (problem ? callout(esc(problem), "bad") : saved ? notice("Permissions saved. Changes apply to the next request.") : "") +
+      `<div class="permission-layout">${controls}<div>${preview ? previewPanel(preview) : ""}${edit}${pages}</div></div>`,
   }), status, { layout: "console" });
 }

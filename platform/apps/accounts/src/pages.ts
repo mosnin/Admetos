@@ -1,22 +1,12 @@
+import { workspaceLink } from "./workspace-link.js";
 import { auditApproval } from "./mcp-approval-labels.js";
 import { AGENT_AUTHORITY_APP, AgentId, MCP_FIXED_INPUT_TOOLS, MCP_READ_GRANT_MAX, SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
-import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
+import { button, consentRow, emptyState, formRow, group, input, panel, primaryLink, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
 import { brandLogo } from "./brand-logo.js";
 
-/**
- * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
- * stylesheets, and no scripts except the activity page's one same-origin script
- * (activity.ts).
- *
- * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
- * `.ac-art`, `.ac-main`, `header.ac-top` with `.ac-brand`, then `main`. The
- * skin itself (/assets/skin/) is built from a licensed theme in a private
- * repository and copied in at deploy; /assets/base.css is a public fallback,
- * in a CSS layer so the skin always wins over it.
- */
-
+/** Native Orbit views keep the authentication and consent journeys functional without scripting. */
 export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
@@ -40,35 +30,18 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
   return page(title, body, status, { ...step, head: check.head, csp: `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self' ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
 }
 
-/**
- * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
- * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
- * scripts off the corners stay the tier's plain round ones.
- */
-export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
+/** Explicit grants only. No external analytics, inline style, script or remote assets. */
+export const CONSOLE_ASSET_SOURCES = ASSET_SOURCES;
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-// Dedicated reviews with only same-origin form destinations. Omit even
-// the optional rounded-corner enhancement on these sensitive responses.
 const REVIEW_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`;
-const SQUIRCLES = `<script src="/assets/squircles.js" referrerpolicy="no-referrer" defer></script>`;
-/** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
+const AUTH_ASSET_SOURCES = ASSET_SOURCES;
+const AUTH_CSP = `${CSP}; script-src 'none'`;
+
 const TABS_SCRIPT = `<script src="/assets/tabs.js" referrerpolicy="no-referrer" defer></script>`;
-
-/** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
-
-const STYLES = `<link rel="stylesheet" href="/assets/base.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/skin/accounts.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/console.css" referrerpolicy="no-referrer">`;
-/**
- * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
- * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
- * focus; squircles.js draws the corners. With scripts off every step still works and reads the same.
- */
-const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/console.css" referrerpolicy="no-referrer"><link rel="stylesheet" href="/assets/auth.css" referrerpolicy="no-referrer">`;
-const AUTH_SCRIPTS = `<script src="/assets/auth.js" referrerpolicy="no-referrer"></script>${SQUIRCLES}`;
-/** Styles, fonts and images from this origin (images also as data:, for the squircle paint path). */
-const AUTH_ASSET_SOURCES = CONSOLE_ASSET_SOURCES;
-const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" referrerpolicy="no-referrer" width="28" height="28" alt="">Admetos</a>`;
+const STYLES = ["apollo", "accounts"].map(file =>
+  `<link rel="stylesheet" href="/assets/${file}.css" referrerpolicy="no-referrer">`).join("");
+const BRAND = `<a class="account-brand" href="/" referrerpolicy="no-referrer"><img src="/brand-mark-96.png" referrerpolicy="no-referrer" width="32" height="32" alt="">Admetos</a>`;
 
 /** Where a sign-in step sits: its place in the flow, the step before it, and the app being signed in to. */
 export interface AuthFrame {
@@ -80,33 +53,22 @@ export interface AuthFrame {
   app?: string | undefined;
 }
 
-/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
+/** Reserved first-party names used by client registration, never populated from an OAuth parameter. */
 export const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
 
-/**
- * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
- * the Admetos apps. Podium's floating call card, its back sheet, shadow, rise and badges, holding the real apps
- * instead of a call. When an app asked for the sign-in, its tile is the one ringed; an app that is not one of the
- * six takes the first place. Nothing in it is a person, a number or a logo.
- */
-function art(app: string | undefined): string {
-  const asked = app?.trim();
-  const known = asked ? ART_APPS.find((a) => a.toLowerCase() === asked.toLowerCase()) : undefined;
-  const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
-  const tiles = apps
-    .map((name) => {
-      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
-      const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
-      return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
-    })
-    .join("");
-  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-card-wrap"><div class="ac-card-back"></div><div class="ac-card"><div class="ac-card-head"><span>Your Admetos account</span><span class="ac-card-state">Signed in</span></div><ul class="ac-apps">${tiles}</ul></div><span class="ac-badge ac-badge-you">You</span><span class="ac-badge ac-badge-agents">Your agents</span></div><p>One account for every Admetos app.</p></div></div>`;
-}
+// The identity panel stays the same for every client. A requesting app's
+// self-supplied name must never appear inside Admetos branding.
+const identityArt = `<aside class="identity-art" aria-hidden="true">
+  <div class="identity-orbit"><i></i><i></i><i></i><i></i><i></i>
+  <img src="/brand-mark-96.png" referrerpolicy="no-referrer" width="90" height="90" alt=""></div>
+  <div class="identity-caption"><span>Admetos Accounts</span><strong>One account for your workspaces.</strong>
+  <p>Choose the apps you use and control what your assistants can do.</p></div>
+</aside>`;
 
 function stepBar(step: { at: number; of: number } | undefined): string {
   if (!step || step.of < 2) return "";
   const at = Math.min(Math.max(step.at, 0), step.of - 1);
-  return `<div class="ac-steps" role="progressbar" aria-valuemin="1" aria-valuemax="${step.of}" aria-valuenow="${at + 1}" aria-label="Step ${at + 1} of ${step.of}">${Array.from(
+  return `<div class="identity-steps" role="progressbar" aria-valuemin="1" aria-valuemax="${step.of}" aria-valuenow="${at + 1}" aria-label="Step ${at + 1} of ${step.of}">${Array.from(
     { length: step.of },
     (_, i) => `<i${i <= at ? " data-on" : ""}></i>`,
   ).join("")}</div>`;
@@ -129,16 +91,26 @@ function securityHeaders(csp = CSP, posts = false) {
 export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; localReview?: true } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const posts = body.includes('method="post"');
-  const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
-  if (layout === "auth") {
-    const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
-    const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
-    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, posts) });
-  }
-  const head = opts.localReview ? "" : `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.localReview ? REVIEW_CSP : opts.csp ?? CONSOLE_CSP, posts) });
+  const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><meta name="robots" content="noindex, nofollow">
+<title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png" referrerpolicy="no-referrer">`;
+  const auth = layout === "auth";
+  const back = opts.back ? `<a class="identity-back" href="${esc(opts.back)}">Back</a>` : "";
+  const nav = auth ? back : `<nav aria-label="Account">
+    <a href="/">Account</a>
+    <a href="/connect">AI connections</a>
+    <a href="/mcp-keys">Access keys</a>
+  </nav>`;
+  const top = `<header class="account-top">${BRAND}${nav}</header>`;
+  const main = auth
+    ? `<div class="identity-view"><div class="identity-content">${top}<main id="content" tabindex="-1">${stepBar(opts.step)}${body}</main></div>${identityArt}</div>`
+    : `${top}<main id="content" tabindex="-1">${body}</main>`;
+  const tabs = !auth && body.includes('class="ui-tabs"') ? TABS_SCRIPT : "";
+  const head = opts.localReview ? "" : tabs + (opts.head ?? "");
+  const csp = opts.localReview ? REVIEW_CSP : opts.csp ?? (auth ? AUTH_CSP : head ? CONSOLE_CSP : CSP);
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head>
+<body class="orbit-account" data-layout="${layout}"><a class="orbit-skip" href="#content">Skip to content</a>${main}</body></html>`;
+  return new Response(html, { status, headers: securityHeaders(csp, posts) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -191,7 +163,7 @@ function scopeList(scope: string | null | undefined): string {
   return `<div class="ui-sheet">${groups
     .map(
       (g) =>
-        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows rounded-surface" role="list">${g.here
+        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows" role="list">${g.here
           .map((s) => consentRow({ title: SCOPES[s], ...("weight" in g && g.weight && s !== "wallet:read" ? { weight: g.weight } : {}) }))
           .join("")}</ul></section>`,
     )
@@ -214,8 +186,14 @@ function loginHref(r: Resume): string {
   return r.next ? `/login?${new URLSearchParams({ next: r.next })}` : "/login";
 }
 
+/** Native adaptation of Bencho one-time-code. A single input handles autofill,
+ * paste, selection and correction. Only the issuer decides whether it worked.
+ * No code is copied into page state, storage or another control. */
 function codeInput(id: string, name: string, label: string, err?: string): string {
-  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
+  return `<p class="account-code" data-orbit-bencho="one-time-code"><label for="${id}">${label}</label>
+  <span class="otp-row"><span class="otp-cells" aria-hidden="true">${'<i></i>'.repeat(6)}</span>
+  <input class="otp-field" id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric"
+    pattern="[0-9]{6}" maxlength="6" minlength="6" dir="ltr"${invalid(err)} required></span></p>`;
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
@@ -232,8 +210,8 @@ export function loginPage(
 ): Response {
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Welcome to Admetos</h1>
-<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}One email signs you in or creates your account.</p>
+    `<h1>Sign in to Admetos</h1>
+<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}Enter your email to sign in or create an account.</p>
 <form method="post" action="/login">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
 ${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
@@ -322,16 +300,15 @@ ${error(opts.error)}<p><button type="submit">Continue</button></p>
 }
 
 /**
- * The consent step. `selfNamed`: the client chose its own name (dynamic registration or a metadata document), so
- * the art never draws it as one of the Admetos apps; the name is shown as given, and where it returns to beside it.
+ * Show the requesting app together with the exact return destination.
  */
 export function consentPage(opts: { oauthQuery: string; appName: string; scope: string | undefined; returnsTo?: string; selfNamed?: boolean }): Response {
   const q = hidden("oauth_query", opts.oauthQuery);
   return page(
     "Sign in with Admetos",
     `<h1>Sign in with Admetos</h1>
-<h2>${esc(opts.appName)}</h2>
-${opts.returnsTo ? `<p>Returns to ${esc(opts.returnsTo)}</p>` : ""}
+<h2><bdi>${esc(opts.appName)}</bdi></h2>
+${opts.returnsTo ? `<p>Returns to <bdi>${esc(opts.returnsTo)}</bdi></p>` : ""}
 ${scopeList(opts.scope)}
 <form method="post" action="/consent">${q}
 <button type="submit" name="accept" value="true">Allow</button>
@@ -421,9 +398,17 @@ export function accountPage(
   const erase = blockers.length
     ? `<p>First make someone else an owner of ${andList(blockers.map((b) => `<a href="/orgs/${esc(b.slug)}">${esc(b.name)}</a>`))}, or delete ${blockers.length > 1 ? "them" : "it"}.</p>`
     : `<form method="post" action="/account/delete"><button type="submit">Email me a code</button></form>`;
-  const orgs = opts.orgs
-    .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span> <a href="/connect?org=${esc(o.slug)}" aria-label="Connect an assistant to ${esc(o.name)}">Connect</a></li>`)
-    .join("");
+  const orgs = opts.orgs.map(o => {
+    const slug = encodeURIComponent(o.slug);
+    return `<li><span><a class="account-org" href="/orgs/${esc(slug)}"><bdi>${esc(o.name)}</bdi></a>
+      <small>${o.personal ? "Personal" : ROLE_LABEL[o.role]} · ${esc(o.slug)}</small></span>
+      <div class="account-choices">
+        <a href="/connect?org=${esc(slug)}" aria-label="AI connections in ${esc(o.name)}">AI connections</a>
+        <a class="orbit-button" data-variant="outline" data-size="sm" href="${esc(workspaceLink(o.slug))}"
+          referrerpolicy="no-referrer" aria-label="Open ${esc(o.name)}">Open workspace</a>
+      </div>
+    </li>`;
+  }).join("");
   const create = `<form method="post" action="/orgs">
 ${newOrgFields()}
 <p><button type="submit">Create workspace</button></p>
@@ -458,32 +443,44 @@ ${newOrgFields()}
 ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><input id="two-factor-password" name="password" type="password" autocomplete="current-password" required></p>` : ""}
 <p><button type="submit">Turn on</button></p>
 </form>`;
-  return page(
-    "Your account",
-    `<h1>${esc(opts.name)}</h1>
-<p>${esc(opts.email)}</p>
-${error(opts.error)}${notice(opts.notice)}
-<h2>Workspaces</h2>
-<ul>${orgs}</ul>
-<details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
-${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
-${password}
-<h2>Two-step verification</h2>
-${twoFactor}
-${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
-<h2>AI clients</h2>
-<p><a class="orbit-button" href="/connect">Connect an assistant</a></p>
-<p><a href="/mcp-permissions">MCP permissions</a></p>
-<p><a href="/mcp-keys">Access keys</a></p>
-<h2>Sessions</h2>
-<ul>${sessions}</ul>
-<h2>Your data</h2>
-<form method="post" action="/account/export"><button type="submit">Download your data</button></form>
-<details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
-${signOut()}`,
-    status,
-    { layout: "console" },
-  );
+  const preferences = [
+    ["Assistant permissions", "Choose which tools and inputs each connection may use.", "/mcp-permissions"],
+    ["Personal access keys", "Limit a key to read-only tasks or revoke one.", "/mcp-keys"],
+    ...(opts.messaging ? [["Messaging", "Connect a verified channel to an agent.", "/messaging"]] : []),
+    ...(opts.cards ? [["Cards", "Manage your personal payment methods.", "/cards"]] : []),
+  ] as const;
+  const workspaces = panel({
+    id: "workspaces", label: "Your workspaces", note: String(opts.orgs.length),
+    bodyHtml: `<ul class="account-grants">${orgs}</ul>
+      <details class="ui-pad"${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>`,
+  });
+  const security = panel({
+    id: "security", label: "Sign-in & security",
+    bodyHtml: `<details class="ui-pad"><summary>${opts.hasPassword ? "Change password" : "Set a password"}</summary>${password}</details>
+      <details class="ui-pad"><summary>Two-step verification ${stateWord(opts.twoFactor ? "On" : "Off", opts.twoFactor ? "good" : "warn")}</summary>${twoFactor}</details>
+      <details class="ui-pad"><summary>Devices ${stateWord(String(opts.sessions.length))}</summary>
+        <ul class="account-grants">${sessions}</ul></details>`,
+  });
+  const data = panel({
+    id: "data", label: "Your data",
+    bodyHtml: `<form class="ui-pad" method="post" action="/account/export">${button("Download your data")}</form>
+      <details class="ui-pad"${opts.eraseError ? " open" : ""}><summary class="account-danger">Delete account</summary>${erase}</details>`,
+  });
+  const connections = panel({
+    id: "assistants", label: "Apps & assistants",
+    bodyHtml: `<nav aria-label="Account controls" class="account-spaces">${preferences.map(([label, note, href]) =>
+      `<a href="${esc(href!)}"><span>${esc(label!)}<small>${esc(note!)}</small></span><span aria-hidden="true">→</span></a>`).join("")}</nav>`,
+  });
+  return page("Your account", view({
+    title: opts.name || "Your account", answer: opts.email, actionHtml: signOut(), stack: true,
+    bodyHtml: `${error(opts.error)}${notice(opts.notice)}
+      <section class="account-invite">
+        <div><h2>Connect an assistant</h2><p>Choose a workspace, set permissions and review your authorizations.</p></div>
+        ${primaryLink("AI connections", "/connect")}
+      </section>
+      ${workspaces}
+      <div class="account-split"><div>${connections}</div><div>${security}${data}</div></div>`,
+  }), status, { layout: "console" });
 }
 
 /** Deleting the account, step two: the code we just emailed. Nothing is deleted until it is entered. */
@@ -552,15 +549,6 @@ function roleSelect(roles: readonly RoleName[], selected: RoleName, attrs = ` ar
   return select({ attrs: `name="role"${attrs}`, optionsHtml: roleOptions(roles, selected) });
 }
 
-/**
- * Progressive enhancement for the members table: changing a role select
- * submits its row's form, so the Save button can go. Without the script the
- * button stays and the form works the same.
- */
-export const MEMBERS_SCRIPT = `document.documentElement.classList.add("ac-js");
-for (const s of document.querySelectorAll("select[data-autosubmit]")) s.addEventListener("change", () => s.form && s.form.requestSubmit());
-`;
-
 /** "Today", "Yesterday", "4 days ago", "3 weeks ago", "5 months ago", or a date past a year. */
 export function daysAgo(date: Date, now: Date): string {
   const iso = new Date(date).toISOString();
@@ -577,7 +565,7 @@ export function initials(name: string, email: string): string {
 }
 
 /**
- * The members table (Ingot 03). Everyone sees who is in the workspace, their
+ * The members table. Everyone sees who is in the workspace, their
  * role and the teams they approve for (ADR 0044). Owners and admins also see
  * two-step status and last activity, change a role in its row, and remove a
  * person from the row's menu. Invitations sit under the members.
@@ -603,14 +591,14 @@ function membersTable(o: {
     `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
   const rows = o.members.map((m) => {
     const role = m.editable
-      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ui-btn rounded-control ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}"`)}<button type="submit" class="ui-btn orbit-button" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
       : `<span>${ROLE_LABEL[m.role]}</span>`;
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip" title="${esc(t)}">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
       ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td class="ac-act">${
           m.editable
-            ? `<details class="ac-menu"><summary class="ui-btn rounded-control" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
+            ? `<details class="ac-menu"><summary class="ui-btn orbit-button" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
             : ""
         }</td>`
       : "";
@@ -642,7 +630,7 @@ export function orgPage(
     /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
     apps: { appId: string; name: string; pending?: { digest: string; review: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
-    agents: { name: string; revoked: boolean }[];
+    agents: { agentId?: string; name: string; revoked: boolean }[];
     /** Teams (ADR 0042), by name. Never in a personal workspace; left out until there is one, unless the viewer may make one. */
     teams?: { id: string; name: string; members: { userId: string; name: string }[] }[];
     /** Owners and admins of a workspace that is not personal. */
@@ -663,7 +651,7 @@ export function orgPage(
 ): Response {
   const base = `/orgs/${esc(opts.org.slug)}`;
   const manager = opts.assignable.length > 0;
-  // The members table (Ingot 03): one row per person, the role changed in the row.
+  // The members table: one row per person, the role changed in the row.
   const teamsOf = new Map<string, string[]>();
   for (const t of opts.teams ?? []) for (const m of t.members) teamsOf.set(m.userId, [...(teamsOf.get(m.userId) ?? []), t.name]);
   const showTeams = (opts.teams ?? []).length > 0;
@@ -694,7 +682,12 @@ export function orgPage(
       });
     })
     .join("");
-  const agents = opts.agents.map((a) => row({ title: a.name, ...(a.revoked ? { valueHtml: stateWord("Revoked", "bad") } : {}) })).join("");
+  const agents = opts.agents.map(a => row({
+    title: a.name,
+    ...(a.revoked ? { valueHtml: stateWord("Revoked", "bad") } : manager && a.agentId
+      ? { actionsHtml: `<a href="/mcp-permissions?${esc(new URLSearchParams({ org: opts.org.slug, target: "agent:" + a.agentId }).toString())}">Tool permissions</a>` }
+      : {}),
+  })).join("");
   const teamGroups = (opts.teams ?? [])
     .map((t) => {
       const people = t.members
@@ -766,6 +759,12 @@ export function orgPage(
   const nav = workspaceNav(base, { current: "overview", manager, connections: opts.connections, wallet: opts.wallet, cards: opts.cards });
   const body = [
     error(opts.error),
+    `<nav class="account-links" aria-label="Assistant access">
+      <a href="/connect?org=${esc(encodeURIComponent(opts.org.slug))}">AI connections</a>
+      <a href="/mcp-permissions?org=${esc(encodeURIComponent(opts.org.slug))}">Permissions</a>
+      ${manager ? `<a href="/mcp-clients?org=${esc(encodeURIComponent(opts.org.slug))}">Client rules</a>` : ""}
+      <a href="#apps">Installed apps</a>
+    </nav>`,
     panel({ id: "members", label: "Members", note: peopleCount(opts.members.length, opts.invitations.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
     teams,
     panel({ id: "apps", label: "Apps", bodyHtml: apps ? rows(apps) : emptyState("No apps installed") }),
@@ -777,9 +776,11 @@ export function orgPage(
     .join("\n");
   return page(
     opts.org.name,
-    view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
+    view({ title: opts.org.name, answer: (opts.org.personal ? "Personal workspace · " : "") + opts.org.slug,
+      back: { href: "/", label: "Your account" }, actionHtml: primaryLink("Open workspace", workspaceLink(opts.org.slug)),
+      toolsHtml: nav, bodyHtml: body, stack: true }),
     status,
-    manager ? { layout: "console", head: `<script src="/assets/members.js" referrerpolicy="no-referrer" defer></script>` } : { layout: "console" },
+    { layout: "console" },
   );
 }
 
@@ -795,7 +796,7 @@ export function workspaceNav(
     { key: "overview", label: "Overview", href: base, show: true },
     { key: "activity", label: "Activity", href: `${base}/activity`, show: true },
     { key: "approvals", label: "Approvals", href: `${base}/approvals`, show: true },
-    { key: "connections", label: "Connections", href: `${base}/connections`, show: Boolean(o.connections) },
+    { key: "connections", label: "Integrations", href: `${base}/connections`, show: Boolean(o.connections) },
     { key: "audit", label: "Audit", href: `${base}/audit`, show: o.manager },
     { key: "autonomy", label: "Autonomy", href: `${base}/autonomy`, show: o.manager },
     { key: "wallet", label: "Wallet", href: `${base}/wallet`, show: o.manager && Boolean(o.wallet) },
@@ -861,7 +862,7 @@ function backLink(back: { url: string; name: string } | undefined): string {
 }
 
 /**
- * The health line (Ingot 61): how much of the access agents hold through this
+ * The health line: how much of the access agents hold through this
  * account is short-lived, against the target, with the long-lived ones one
  * link away. Only connections that work count; a meter, never a knob.
  */
@@ -1130,7 +1131,7 @@ ${newOrgFields()}
   return page(
     "Connect a device",
     `<h1>Connect a device</h1>
-<h2>${esc(opts.appName)}</h2>
+<h2><bdi>${esc(opts.appName)}</bdi></h2>
 <p><code>${esc(opts.userCode)}</code></p>
 ${error(opts.error)}
 ${scopeList(opts.scope)}
@@ -1172,16 +1173,16 @@ export function installPage(
 ): Response {
   const app = hidden("app", opts.appId);
   // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
-  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices rounded-surface" role="list">${opts.orgs
+  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices" role="list">${opts.orgs
     .map(
       (o, i) =>
-        `<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
+        `<li><label class="ui-choice ui-consent" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
     )
     .join("")}</ul></fieldset>`;
   return page(
     "Install an app",
     `<h1>Install an app</h1>
-<h2>${esc(opts.appName)}</h2>
+<h2><bdi>${esc(opts.appName)}</bdi></h2>
 ${error(opts.error)}
 ${scopeList(opts.scopes.join(" "))}
 ${opts.events?.length ? `<h2>Events it receives</h2>
@@ -1475,7 +1476,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
     [{ label: "All", href: `${base}/audit`, current: !opts.kind }, ...AUDIT_KINDS.map((k) => ({ label: k.label, href: `${base}/audit?kind=${k.id}`, current: opts.kind === k.id }))],
     "Show",
   );
-  const older = opts.next ? `<p class="ui-more"><a class="ui-btn rounded-control" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
+  const older = opts.next ? `<p class="ui-more"><a class="ui-btn orbit-button" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
   return page(
     `${opts.org.name} audit`,
     view({

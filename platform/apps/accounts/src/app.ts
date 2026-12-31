@@ -139,7 +139,6 @@ import {
   operatorDonePage,
   operatorReviewPage,
   orgPage,
-  MEMBERS_SCRIPT,
   passwordPage as passwordPageView,
   resetDonePage,
   resetLinkGonePage,
@@ -2798,12 +2797,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const rows = options.activity ? await activityRowsFor(v, await consoleBusToken(v)) : undefined;
     return rows ? activityFragment(rows) : c.text("activity unavailable", 503);
   });
-
-  app.get("/assets/members.js", () =>
-    new Response(MEMBERS_SCRIPT, {
-      headers: { "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300", "x-content-type-options": "nosniff" },
-    }),
-  );
 
   app.get("/assets/access-keys.js", () =>
     new Response(ACCESS_KEYS_SCRIPT, {

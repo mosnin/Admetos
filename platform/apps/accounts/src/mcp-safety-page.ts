@@ -68,7 +68,7 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
       <fieldset class="ui-sec"><legend class="ui-sec-h">Choose a different limit</legend>
       <ul class="ui-choices" role="list">${[...MCP_SAFETY, "normal" as const].map(value => {
         const [name, detail] = levels[value];
-        return `<li><label class="ui-choice ui-consent rounded-control" data-control>
+        return `<li><label class="ui-choice ui-consent" data-control>
           <input type="radio" name="safety" value="${value}"${value === (boundary.safety ?? "normal") ? " disabled" : " required"}>
           <span class="ui-row-main"><span class="ui-row-title">${name}${value === (boundary.safety ?? "normal") ? " · Current" : ""}</span>
           <span class="ui-row-meta">${detail}</span></span></label></li>`;
@@ -132,7 +132,7 @@ export function safetyPage(e: SafetyEditor, options: { review?: SafetyReview; sa
       ${hidden("until", String(review.until))}${hidden("proof", review.proof)}${review.entries.map(field => hidden(field.key, field.value)).join("")}
       ${change}${comparisonNote(review.comparison)}
       ${review.relax ? callout("Saved settings may have changed during the restriction. Check the current choices before restoring access.", "warn") +
-        '<label class="ui-choice ui-consent rounded-control"><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
+        '<label class="ui-choice ui-consent"><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
       <p>Confirm before ${new Date(review.until * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC.</p>
       <div class="ui-form-row">${button("Apply limit")}<a href="${esc(safetyUrl(e.org.slug, option.value))}">Cancel</a></div></form>`,
   });

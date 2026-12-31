@@ -144,12 +144,17 @@ export function codeMail(to: string, code: string, purpose: CodePurpose): Mail {
     to,
     subject: `${code} is your Admetos code`,
     tag,
-    text: `${code}\n\n${use} ${expiry}\n\n${ignore}\n`,
+    text: `${code}\n\n${use} ${expiry}\n\nKeep this code private. Never give it to an assistant.\n\n${ignore}\n`,
     html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${c} is your Admetos code</title></head>
-<body style="margin:0;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111;text-align:center">
-<p style="margin:0 0 24px;font-size:32px;font-weight:600;letter-spacing:8px;font-variant-numeric:tabular-nums">${c}</p>
-<p style="margin:0 0 8px;font-size:15px;line-height:1.5">${escapeHtml(use)} ${escapeHtml(expiry)}</p>
-<p style="margin:0;font-size:13px;line-height:1.5;color:#555">${escapeHtml(ignore)}</p>
+<body style="margin:0;background-color:#f9fafb;padding:40px 16px;color:#000;font-family:-apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;text-align:left">
+<div style="max-width:440px;box-sizing:border-box;margin:0 auto;padding:32px 26px;border-radius:24px;border:1px solid #e5e7eb;background-color:#fff">
+<p style="margin:0 0 28px;font-size:19px;font-weight:650;letter-spacing:-.75px">Admetos <span style="color:#52525b;font-weight:450">Accounts</span></p>
+<p style="margin:0 0 12px;font-size:20px;font-weight:550;letter-spacing:-.5px">${purpose === "delete-account" ? "Confirm account deletion" : "Your verification code"}</p>
+<p style="font-size:15px;line-height:1.55;margin:0">${escapeHtml(use)} ${escapeHtml(expiry)}</p>
+<p dir="ltr" style="color:#000;background-color:#f3f4f6;text-align:center;border-radius:16px;padding:16px 0;margin:20px 0;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:28px;font-weight:550;letter-spacing:.22em;font-variant-numeric:tabular-nums">${c}</p>
+<p style="margin:0 0 8px;font-size:14px;line-height:1.5;font-weight:550">Keep this code private. Never give it to an assistant.</p>
+<p style="margin:0;font-size:14px;line-height:1.55;color:#52525b">${escapeHtml(ignore)}</p>
+</div>
 </body></html>`,
   };
 }

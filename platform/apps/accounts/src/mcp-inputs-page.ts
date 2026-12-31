@@ -49,7 +49,7 @@ function savedRules(e: InputEditor) {
 }
 
 function checkbox(key: string, entry: string, note?: string) {
-  return `<li><label class="ui-choice ui-consent rounded-control" data-control>
+  return `<li><label class="ui-choice ui-consent" data-control>
     <input type="checkbox" name="${key}" value="${esc(entry)}">
     <span class="ui-row-main"><span class="ui-row-title">${esc(entry)}</span>
     ${note ? `<span class="ui-row-meta">${esc(note)}</span>` : ""}</span></label></li>`;
@@ -102,7 +102,7 @@ function catalog(e: InputEditor): string {
     id: "apps", label: "Choose an app", note: "Eligible changes",
     bodyHtml: `<div class="ui-pad"><p>Set a maximum or allow specific values. Other permissions may still block a tool.</p>
       ${e.products.length ? `<div class="ui-form-row">${e.products.map(a =>
-        `<a class="ui-btn rounded-control" href="${link(e, { app: a.id })}">${esc(a.name)} · ${esc(a.id)}</a>`).join("")}</div>` :
+        `<a class="ui-btn orbit-button" href="${link(e, { app: a.id })}">${esc(a.name)} · ${esc(a.id)}</a>`).join("")}</div>` :
         "<p>No eligible apps on this page.</p>"}
       ${e.next ? `<p><a href="${link(e, { after: e.next })}">More apps</a></p>` : ""}</div>`,
   });
@@ -161,7 +161,7 @@ function confirm(e: InputEditor, review: InputReview) {
       ${review.update ? `<p>${impact}</p><p>${version}</p>` : callout("Removing the last limit for this app can restore direct actions, credentials and access to new app versions.", "warn")}
       <small>Only this app’s input limits will change here. Other permissions still apply.</small>
       ${review.relax ? callout("More values or a different app version may be allowed, including after a pause. Other limits still apply.", "warn") +
-        '<label class="ui-choice ui-consent rounded-control" data-control><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
+        '<label class="ui-choice ui-consent" data-control><input type="checkbox" name="resume" value="yes" required><span>I reviewed the saved permissions and want to allow this change.</span></label>' : ""}
       <p>Confirm before ${new Date(review.until * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC.</p>
       <div class="ui-form-row">${button("Apply change", "data-primary")}<a href="${link(e)}">Cancel</a></div>
     </form>`,

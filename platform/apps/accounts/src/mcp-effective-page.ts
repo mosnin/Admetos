@@ -89,8 +89,8 @@ function products(state: ConnectionLimits) {
       ${rows(tools, app.name + " tools")}</details>`;
   }).join("");
   const url = (after?: string) => esc(limitsUrl(state.org.slug, state.target, after));
-  const nav = (state.after ? `<a class="ui-btn rounded-control" href="${url()}">First page</a>` : "") +
-    (state.next ? `<a class="ui-btn rounded-control" href="${url(state.next)}">Next apps</a>` : "");
+  const nav = (state.after ? `<a class="ui-btn orbit-button" href="${url()}">First page</a>` : "") +
+    (state.next ? `<a class="ui-btn orbit-button" href="${url(state.next)}">Next apps</a>` : "");
   return panel({
     id: "tools", label: "Eligible product tools", note: "Current page",
     bodyHtml: (details || emptyState("No eligible product tools on this page.")) +

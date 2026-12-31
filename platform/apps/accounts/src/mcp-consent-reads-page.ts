@@ -46,7 +46,7 @@ export function readConsentChoices(r: McpConsent, client: string, menu: ReadMenu
           ${select({ id: "maximum", label: "Maximum read access", attrs: 'name="minutes"',
             optionsHtml: OAUTH_READ_MINUTES.map(n => `<option value="${n}"${n === 60 ? " selected" : ""}>${duration(n)}</option>`).join(""),
           })}
-          ${r.scopes.includes("offline_access") ? `<label class="ui-choice ui-consent rounded-control" data-control>
+          ${r.scopes.includes("offline_access") ? `<label class="ui-choice ui-consent" data-control>
             <input type="checkbox" name="stay" value="yes">
             <span class="ui-row-main"><span class="ui-row-title">Allow token refresh</span>
             <span class="ui-row-meta">Let this client stay signed in. Refreshing cannot extend the read access deadline.</span></span>
@@ -59,7 +59,7 @@ export function readConsentChoices(r: McpConsent, client: string, menu: ReadMenu
         ${ticketed ? `<div class="ui-pad">
           ${togetherChoice()}
           <label class="ui-field" for="read-inputs"><span class="ui-label">Exact arguments for every read</span>
-            <textarea id="read-inputs" class="ui-input rounded-control" name="readInputs" rows="6" required
+            <textarea id="read-inputs" class="ui-input orbit-field" name="readInputs" rows="6" required
               autocomplete="off" spellcheck="false" dir="ltr" aria-describedby="input-hint"></textarea></label>
           <p id="input-hint">Paste one JSON object up to 8 KiB. Use each full tool name as a key and its arguments as the value. For example, <code>{"drive_list_files":{"space":"workspace"}}</code>. Use <code>{}</code> for an empty argument object. Leave credentials out. Keep a private copy for verification.</p>
         </div>` : ""}
@@ -92,12 +92,12 @@ export function readConsentReview(r: McpConsent, client: string, selection: Cons
         <h3>Selected reads · ${apps.length} ${apps.length === 1 ? "app" : "apps"}</h3>
         <p>Each line gives the full tool name followed by its required scopes. ${selection.inputReview ? "Only the reviewed arguments below are eligible." : "The host chooses the arguments."}</p>
         <label class="ui-field"><span class="ui-label">Read list for this connection</span>
-          <textarea class="ui-input rounded-control" id="approved-list" rows="6" readonly spellcheck="false" autocomplete="off">${esc(readList)}</textarea>
+          <textarea class="ui-input orbit-field" id="approved-list" rows="6" readonly spellcheck="false" autocomplete="off">${esc(readList)}</textarea>
         </label>
       </div>
       ${selection.displayedInputs ? `<div class="ui-pad">
         <label class="ui-field" for="approved-inputs"><span class="ui-label">Exact arguments</span>
-          <textarea id="approved-inputs" class="ui-input rounded-control" rows="8" readonly spellcheck="false"
+          <textarea id="approved-inputs" class="ui-input orbit-field" rows="8" readonly spellcheck="false"
             autocomplete="off" dir="ltr">${esc(selection.displayedInputs)}</textarea></label>
         <p>Check every value. The product can return different records over time or refuse a request. The client must supply these values when calling the tools.</p>
       </div>` : ""}
@@ -112,7 +112,7 @@ export function readConsentReview(r: McpConsent, client: string, selection: Cons
         ${hidden("start", String(start))}${hidden("readList", readList)}${hidden("readReview", stamp)}
         ${selection.issueTogether ? hidden("issueTogether", "yes") : ""}
         ${selection.inputReview ? hidden("oncePerTool", "yes") + hidden("inputReview", selection.inputReview) : ""}
-        <label class="ui-choice ui-consent rounded-control" data-control>
+        <label class="ui-choice ui-consent" data-control>
           <input type="checkbox" name="confirm" value="yes" required>
           <span class="ui-row-main"><span class="ui-row-title">I reviewed the client, reads, ${selection.inputReview ? "arguments, " : ""}permissions and deadline${selection.issueTogether ? " and require all tickets together" : ""}</span></span>
         </label>

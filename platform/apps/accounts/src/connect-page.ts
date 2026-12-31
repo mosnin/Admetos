@@ -1,3 +1,4 @@
+import { workspaceLink } from "./workspace-link.js";
 import { mcpAddress } from "@admetos/contracts";
 import { esc, page } from "./pages.js";
 import { connectionsUrl, disconnectButton } from "./mcp-disconnect-page.js";
@@ -6,13 +7,6 @@ import type { PersonalConnections } from "./mcp-disconnect.js";
 import { emptyState, panel, primaryLink, view } from "./ui.js";
 
 type Workspace = { name: string; slug: string; personal: boolean };
-
-/** The login hint selects a membership. The workspace also checks the returned
- * identity before it lets the person prepare a client for that destination. */
-export function workspaceLink(slug: string, tab: "home" | "install" | "tools" | "access" = "home") {
-  const returnTo = tab === "home" ? "/" : "/mcp?" + new URLSearchParams({ workspace: slug, view: tab });
-  return "https://app.admetos.org/auth/login?" + new URLSearchParams({ org: slug, return_to: returnTo });
-}
 
 export function connectPage(orgs: Workspace[], origin: string, selected?: {
   connections: PersonalConnections;
@@ -49,13 +43,13 @@ export function connectPage(orgs: Workspace[], origin: string, selected?: {
   const install = panel({
     id: "server", label: "Your MCP server",
     bodyHtml: `<div class="ui-pad account-server">
-      <label class="ui-field" for="server-url">Streamable HTTP with OAuth
-        <input type="text" readonly class="ui-input" id="server-url" value="${esc(address)}">
-      </label>
-      <p>Use this address in your assistant or prepare a package for your client. Confirm the workspace and requested actions before you allow access.</p>
+      <div class="ui-field"><span class="ui-label">Streamable HTTP with OAuth</span>
+        <code id="server-url" tabindex="0" dir="ltr">${esc(address)}</code>
+      </div>
+      <p>Select the address to copy it into your assistant, or choose a setup package below. Confirm the workspace and requested actions before you allow access.</p>
       <div class="account-choices">${primaryLink("Choose assistant", workspaceLink(slug, "install"))}
         <a href="${esc(workspaceLink(slug, "tools"))}">Prepare a read list</a>
-        <a href="${esc(home)}/apps">Manage apps</a></div>
+        <a href="${esc(home)}#apps">${selected.manager ? "Manage apps" : "Installed apps"}</a></div>
     </div>`,
   });
   const connections = panel({

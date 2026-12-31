@@ -112,7 +112,7 @@ function preview(e: ClientEditor, change: ClientChange) {
       <form method="post" action="/mcp-clients" class="ui-form-row">
         ${fields(e, action, pin)}${values}${hidden("confirmation", change.confirmation)}
         ${button(label, 'data-primary name="intent" value="save"')}
-        <a class="ui-btn rounded-control" href="${href(e, e.list, e.after)}">Cancel</a>
+        <a class="ui-btn orbit-button" href="${href(e, e.list, e.after)}">Cancel</a>
       </form></div>`,
   });
 }
@@ -154,9 +154,9 @@ function settings(e: ClientEditor) {
 
 function reviews(e: ClientEditor) {
   const saved = e.list === "approved";
-  const nav = `<a class="ui-btn rounded-control" href="${href(e, saved ? "connected" : "approved")}">${saved ? "Connected clients" : "Saved reviews (" + e.rules.approved.length + ")"}</a>`;
-  const more = e.next ? `<a class="ui-btn rounded-control" href="${href(e, e.list, e.next)}">Next registrations</a>` : "";
-  const start = e.after ? `<a class="ui-btn rounded-control" href="${href(e)}">First registrations</a>` : "";
+  const nav = `<a class="ui-btn orbit-button" href="${href(e, saved ? "connected" : "approved")}">${saved ? "Connected clients" : "Saved reviews (" + e.rules.approved.length + ")"}</a>`;
+  const more = e.next ? `<a class="ui-btn orbit-button" href="${href(e, e.list, e.next)}">Next registrations</a>` : "";
+  const start = e.after ? `<a class="ui-btn orbit-button" href="${href(e)}">First registrations</a>` : "";
   return panel({
     id: "registrations", label: saved ? "Saved OAuth reviews" : "Connected OAuth clients",
     bodyHtml: `<div class="ui-pad"><p>Names are supplied by clients. Check every callback origin and compare the fingerprint with a trusted registration in MCP permissions. A changed callback or proof requirement needs a new review.</p>

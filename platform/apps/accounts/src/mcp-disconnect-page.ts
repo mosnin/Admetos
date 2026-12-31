@@ -32,7 +32,7 @@ export function personalConnectionsPage({ workspace, slug, cards, next }: Person
       `<div class="ui-pad">These are your OAuth connections in this workspace. The list includes blocked or expired approvals. A client supplies its own name. Check the registration before disconnecting.</div>` +
       (entries || emptyState(after ? "No more connections." : "No saved OAuth connections in this workspace.")),
       footHtml: (after ? `<a href="${esc(connectionsUrl(slug))}">First page</a>` : "") +
-        (next ? `<a class="ui-btn rounded-control" href="${esc(connectionsUrl(slug, next))}">More connections</a>` : ""),
+        (next ? `<a class="ui-btn orbit-button" href="${esc(connectionsUrl(slug, next))}">More connections</a>` : ""),
     }),
   }), 200, { layout: "console", localReview: true });
 }
@@ -61,11 +61,11 @@ export function disconnectPage(review: DisconnectReview) {
       <p>${entry.listed ? `<a href="${esc(permissions(slug, entry.target))}">Check permissions and receipts</a> · ` : ""}Confirm before ${new Date(review.deadline * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC.</p>
       <form method="post" action="${route}" aria-label="Disconnect this authorization">
         ${hidden("org", slug)}${hidden("target", entry.target)}${hidden("intent", "disconnect")}${hidden("proof", review.proof)}
-        <label class="ui-choice ui-consent rounded-control" data-control>
+        <label class="ui-choice ui-consent" data-control>
           <input type="checkbox" name="confirm" value="yes" required>
           <span class="ui-row-main"><span class="ui-row-title">End this connection on all my devices in this workspace</span></span>
         </label>
-        <div class="ui-foot"><a class="ui-btn rounded-control" href="${esc(account)}">Cancel</a>
+        <div class="ui-foot"><a class="ui-btn orbit-button" href="${esc(account)}">Cancel</a>
           ${button("Disconnect client", "data-destructive")}</div>
       </form></div>`,
   });

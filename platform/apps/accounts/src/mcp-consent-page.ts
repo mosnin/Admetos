@@ -31,7 +31,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
     const caution = label === "Paid operations" ? "Can spend" : label === "Shared workspace data" ? "Across apps" : "";
     return `<fieldset class="ui-sec"><legend class="ui-sec-h">${esc(label)}${caution ? stateWord(caution, "warn") : ""}</legend>
       <ul class="ui-choices" role="list"${here.length > 1 ? " data-cols" : ""}>${here.map(s => `<li>
-        <label class="ui-choice ui-consent rounded-control" data-control>
+        <label class="ui-choice ui-consent" data-control>
           <input type="checkbox" name="permission" value="${esc(s)}"${previous.includes(s) ? " checked" : ""}>
           <span class="ui-row-main"><span class="ui-row-title">${esc(explanations[s] ?? SCOPES[s])}</span>
             <span class="ui-row-meta">${esc(s)}${previous.includes(s) ? " · Previously allowed" : ""}</span></span>
@@ -79,7 +79,7 @@ export function mcpConsentPage(review: McpConsent, client: string, invalid = fal
         <strong>First read limit · ends ${new Date(review.firstEnd * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC</strong>
         ${review.changedRegistration ? callout("The client registration changed. Its first read approval no longer works. Deny this request if you cannot verify the change. Review the destination and your current limits before considering a new grant.", "warn") :
           "<p>Keep this limit for the original tools and deadline. You can reduce permissions or change refresh. A new product permission requires a separate decision below.</p>"}
-        <label class="ui-choice ui-consent rounded-control" data-control>
+        <label class="ui-choice ui-consent" data-control>
           <input type="checkbox" name="useCurrent" value="yes">
           <span class="ui-row-main"><span class="ui-row-title">Remove the first read limit for new sign-ins</span>
           <span class="ui-row-meta">This sign-in and future ones will use your editable MCP permissions and the scopes you allow. This can enable additional tools or actions. Check client settings revision ${review.selectionRevision} in Accounts first. Earlier authorizations keep their original limit.</span></span>
