@@ -36,6 +36,15 @@ For production, set the non-secret identifiers `CLOUDFLARE_ACCOUNT_ID`, `FILES_S
 
 ### Updating storage and search
 
+**Before deploying the Files Worker**, apply the pending D1 migrations through at least `0091` in order. Use the [migration and release procedure](#migration-and-release) for the selected environment. Rehearse the upgrade over synthetic pending work first.
+
+| Migration | Operational change | Verification |
+| --- | --- | --- |
+| [0090](../../apps/drive/migrations/0090_cleanup_retry.sql) | Adds retry times, attempts and per-insert receipts to `file_cleanup`. Old jobs are immediately eligible. | Verify that a failed deletion stays queued while unrelated stages progress. A late acknowledgement must leave a replacement job intact. |
+| [0091](../../apps/drive/migrations/0091_multipart_cleanup.sql) | Stages new multipart handles and copies outstanding aborts to a recovery queue. Existing open tickets keep their handles. | Confirm a pre-upgrade transfer still completes. Cancel a second transfer. Check that quota returns once and the abort queue drains. |
+
+Keep the five-minute schedule active. Verify an enabled incomplete-upload abort rule covers all of `o/` and leaves at least 24 hours for recovery. Review [backlog counts](files-recovery.md#investigate-a-cleanup-backlog) during rollout. An older Worker can acknowledge pre-existing aborts, but cannot recover a new start abandoned before its reservation. Keep the new scheduler or a compatible repair build until the queues drain. Retain the additive schema on rollback.
+
 Keep the Web session key stable during an ordinary rolling upgrade. A signed-in
 tab with an unexpired upload started before workspace-bound handles can finish
 or cancel a new file in its original workspace. Publish the storage Worker
@@ -52,7 +61,7 @@ recovery list. For a replacement from an old tab, reopen the current file in
 Files and review its version before uploading again. Unfinished reservations
 expire after 24 hours and the normal sweep releases them.
 
-Apply migration 0089 before updating the storage Worker, then publish the compatible Web build. New clean multipart uploads keep the ordered upload checksums in D1, once per distinct object within the workspace. Allow 64 bytes per 8 MiB part plus row overhead. The largest supported object has 640 parts. The last reference releases the index. Existing objects without an index still support checked downloads in one tab.
+Migration 0089 stores ordered checksums for new clean multipart uploads in D1, once per distinct object within the workspace. Allow 64 bytes per 8 MiB part plus row overhead. The largest supported object has 640 parts. The last reference releases the index. Existing objects without an index still support checked downloads in one tab.
 
 The optional device export uses a domain-separated HMAC of the actor, workspace, item and version under `DRIVE_URL_SECRET` to derive an AES-256-GCM key. The browser uses fresh nonces and binds each encrypted piece to its index and checksum. The key is available only after normal download, offline and copy checks and is never an access credential. Protect `verifyBytes` responses like file contents. Never log, cache or trace their bodies. Rotating the secret retires existing progress folders. Let members know that they may need to restart transfers and remove the old encrypted parts manually. Recovery does not extend the lifetime of an upload reservation.
 

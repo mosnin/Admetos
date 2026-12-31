@@ -37,7 +37,27 @@ const balance = `WITH
   (SELECT count(*) FROM files_draft WHERE expires_at<(unixepoch()-1800)*1000) expired_drafts,
   (SELECT count(*) FROM storage_day WHERE billed IS NULL AND day<date('now','-1 day')) delayed_charges,
   (SELECT count(*) FROM outbox WHERE sent_at IS NULL AND created_at<(unixepoch()-1800)*1000) delayed_events,
-  (SELECT count(*) FROM file_cleanup) cleanup_queue`;
+  (SELECT count(*) FROM file_cleanup) cleanup_queue,
+  (SELECT count(*) FROM file_cleanup WHERE attempts>0) cleanup_retries,
+  (SELECT count(*) FROM files_multipart_cleanup WHERE phase='starting') multipart_starts,
+  (SELECT count(*) FROM files_multipart_cleanup WHERE phase='release') multipart_queue,
+  (SELECT count(*) FROM files_multipart_cleanup WHERE attempts>0) multipart_retries,
+  (SELECT count(*) FROM file_cleanup
+   WHERE attempts>=5 OR (retry_at>0 AND retry_at<(unixepoch()-1800)*1000)) stalled_cleanup,
+  (SELECT count(*) FROM files_multipart_cleanup
+   WHERE attempts>=5 OR (retry_at>0 AND retry_at<(unixepoch()-1800)*1000)) stalled_multipart`;
+// A queue snapshot can include a normal start, an active claim or work
+// waiting for its next backoff window. Only delayed or persistent work fails
+// the release check. Restrict output to the expected numeric aggregates.
+const activity = new Set([
+  "accounts",
+  "unique_objects",
+  "cleanup_queue",
+  "cleanup_retries",
+  "multipart_starts",
+  "multipart_queue",
+  "multipart_retries",
+]);
 const assert = (ok, what) => {
   if (!ok) throw new Error(what);
 };
@@ -47,11 +67,11 @@ export async function reconcile(query) {
     applied.length === releases.length && releases.every((name, i) => applied[i]?.name === name),
     "Review the deployed D1 migration sequence against this checkout.",
   );
-  const [counts] = await query(balance);
+  const [row] = await query(balance);
+  const counts = {};
   const issues = [];
   for (const key of [
-    "accounts",
-    "unique_objects",
+    ...activity,
     "object_conflicts",
     "usage_mismatches",
     "reservation_mismatches",
@@ -65,10 +85,12 @@ export async function reconcile(query) {
     "expired_drafts",
     "delayed_charges",
     "delayed_events",
-    "cleanup_queue",
+    "stalled_cleanup",
+    "stalled_multipart",
   ]) {
-    assert(Number.isSafeInteger(counts?.[key]) && counts[key] >= 0, "Invalid aggregate D1 results.");
-    if (counts[key] > 0 && !["accounts", "unique_objects", "cleanup_queue"].includes(key)) issues.push(key);
+    assert(Number.isSafeInteger(row?.[key]) && row[key] >= 0, "Invalid aggregate D1 results.");
+    counts[key] = row[key];
+    if (counts[key] > 0 && !activity.has(key)) issues.push(key);
   }
   return { migrations: applied.length, counts, issues };
 }
@@ -114,16 +136,21 @@ export function bucketPolicyIssues(lifecycle, locks) {
     assert(Array.isArray(data?.rules) && data.rules.every((r) => typeof r?.enabled === "boolean"), "Verify the R2 rules.");
     return data.rules.filter((r) => r.enabled);
   };
+  let coversOriginals = false;
   for (const rule of active(lifecycle)) {
     const prefix = rule.conditions?.prefix;
     if (rule.deleteObjectsTransition != null && overlaps(prefix, prefixes)) issues.add("r2_expires_files");
     if (rule.abortMultipartUploadsTransition != null && overlaps(prefix, ["o/"])) {
+      if (!prefix || "o/".startsWith(prefix)) coversOriginals = true;
       const when = rule.abortMultipartUploadsTransition.condition;
       // The R2 account API uses seconds. Keep the entire 24-hour
       // DRIVE_UPLOAD_TTL_SECONDS window available for transfer recovery.
       if (when?.type !== "Age" || !Number.isSafeInteger(when.maxAge) || when.maxAge < 24 * 3600) issues.add("r2_short_upload_window");
     }
   }
+  // A Worker may stop after R2 allocates a handle but before the first
+  // D1 write. Only an R2 abort rule can cover this narrow failure window.
+  if (!coversOriginals) issues.add("r2_no_multipart_expiry");
   for (const rule of active(locks)) {
     if (overlaps(rule.prefix, prefixes)) issues.add("r2_cleanup_lock");
   }
@@ -298,6 +325,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (status.counts) console.log(JSON.stringify(status.counts));
     if (status.policyIssues.includes("r2_expires_files")) console.error("A lifecycle rule can delete saved Files data outside Admetos.");
     if (status.policyIssues.includes("r2_short_upload_window")) console.error("An abort rule can cut short the 24-hour upload window.");
+    if (status.policyIssues.includes("r2_no_multipart_expiry")) console.error("Verify an incomplete upload cleanup rule covering all original files.");
     if (status.policyIssues.includes("r2_cleanup_lock")) console.error("Check bucket locks with the retention owner. Keep required holds intact.");
     if (status.issues.length) throw new Error("Review " + status.issues.join(", ") + ".");
     console.log("Separate checks still apply to sign-in, object contents, private routes, billing, retention and backup recovery.");

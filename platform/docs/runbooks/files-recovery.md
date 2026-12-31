@@ -24,6 +24,7 @@ pnpm --filter @admetos/drive files:health --production
 | --- | --- |
 | `r2_expires_files` | An enabled rule can delete originals, previews, drafts or rendered files independently of their database records. Preserve the inventory. Have the storage owner reconcile the rule with the affected records and required retention. |
 | `r2_short_upload_window` | An abort setting on the original prefix could interrupt a resumable transfer. Verify that the age is at least 86,400 seconds. Seven days leaves additional time for cleanup. |
+| `r2_no_multipart_expiry` | No enabled rule covers every multipart upload under `o/`. A Worker can stop after R2 allocates a handle and before D1 records it. Verify a bucket-wide or `o/` rule to abort **incomplete multipart uploads**. The standard seven-day window allows for resumable uploads. Keep object expiration disabled on Files data. |
 | `r2_cleanup_lock` | A bucket lock overlaps a Files prefix. It can prevent cleanup of a discarded upload, a draft, a preview or a deleted version. Check its effective dates and scope with the retention owner. Keep required holds in place. |
 
 The check reports only the type of conflict. Inspect the rule names and matching prefixes in your protected Cloudflare console. A lock on a different prefix, a change of storage class and a disabled expiration rule do not produce conflicts. The inventory can still gather evidence if these are the only issues. It returns an unsuccessful result and reports `policyIssues` alongside the counts. The signed-in write check stops before modifying any test data.
@@ -35,6 +36,28 @@ Add `--reconcile` to check the Files database. This runs read-only SQL through t
 The output lists aggregate counts. One unique stored object should have one accounting owner, consistent bytes and one digest. Used bytes must match distinct objects and library totals. Open and completing transfers count as reservations alongside drafts. Library reservations cover uploads. The checker also flags missing current versions, quota conflicts, understated peaks, receipts attached to the wrong outcome, expired work older than 30 minutes, delayed events and older unsettled charges. The cleanup queue may be nonempty during normal activity. Repeat the check after a sweep and investigate any backlog that grows. This SQL check cannot inspect R2 bodies, unreferenced objects, an external ledger or a backup.
 
 The optional [signed-in storage check](../testing/files-proof.md) creates two disposable files and compares their downloads with the precise D1 and R2 records. It runs separately from the read-only checks.
+
+### Investigate a cleanup backlog
+
+Run the read-only check for the target from `platform/`. Replace `--preview` with `--production` only for the production account. Use the release checkout that matches the deployed migrations.
+
+```sh
+pnpm --filter @admetos/drive files:health --preview --reconcile
+```
+
+| Aggregate | Interpretation |
+| --- | --- |
+| `cleanup_queue` and `cleanup_retries` | Pending original, preview and search deletions. The second number counts rows already claimed at least once, including work running now. |
+| `multipart_starts` | R2 handles waiting for a D1 reservation. Each gets five minutes before recovery may take it. A successful reservation removes its row immediately. |
+| `multipart_queue` and `multipart_retries` | Aborts owed to R2 and the subset with at least one scheduled attempt. Cancelling a ticket releases its quota in D1 even while an abort is pending. |
+| `stalled_cleanup` and `stalled_multipart` | Each counts jobs claimed at least five times or more than 30 minutes past a positive `retry_at`. Either finding makes the check fail. An untouched job with `retry_at=0` has no age. Track queue depth across runs as well. |
+
+1. Compare two snapshots across a five-minute cron tick. Check `scheduled Files task failed` for `name=cleanup` and its `failures` array. Each entry gives the step, count and first error category for that step. A single failure can represent a batch. Billing and event delivery have their own outcomes.
+2. For `objects` or `multipart`, verify R2 availability, account binding and locks. For `indexes` and `search`, check D1 and the optional semantic index. For `uploads` or `completions`, inspect the health of the scanner and metadata reads. An elevated `multipart_starts` count with stalled work can also indicate a missing cron.
+3. Restore the dependency and let the normal scheduler retry. A claim sets the next eligible time before calling storage. The delays are 5, 10, 20, 40 and then 60 minutes, plus queue time. Confirm that subsequent counts decline. Investigate an increasing backlog even if no alert fired.
+4. If counts keep rising, pause affected writes and compare a protected inventory against the [upload recovery rules](../design/files-uploads.md). Preserve holds. Never clear queue rows, mark parts complete, lower a retry time or delete a bucket prefix to make the check pass. Keep raw handles, SQL rows, names, links and error bodies out of incident tickets.
+
+Exercise the same report offline with `node e2e/files/health.mjs`. It checks missing lifecycle coverage, deliberate queue delays and redaction against a migrated fixture.
 
 ## Reconcile the private bucket
 

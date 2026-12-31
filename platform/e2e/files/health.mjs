@@ -110,7 +110,7 @@ async function check(fault = "", stage = "production", inspect, receipts) {
         rules: [
           {
             id: "private-rule",
-            enabled: true,
+            enabled: fault !== "uncovered",
             conditions: { prefix: "" },
             abortMultipartUploadsTransition: { condition: { type: "Age", maxAge: fault === "early" ? 3600 : 604800 } },
           },
@@ -162,6 +162,7 @@ for (const stage of ["preview", "production"]) {
   for (const [scenario, issue] of [
     ["lock", "r2_cleanup_lock"],
     ["early", "r2_short_upload_window"],
+    ["uncovered", "r2_no_multipart_expiry"],
     ["expire", "r2_expires_files"],
   ]) {
     const result = await check(scenario, stage);
@@ -184,7 +185,7 @@ const expiry = (prefix) => ({
   deleteObjectsTransition: { condition: { type: "Date", date: "2099-01-01T00:00:00Z" } },
 });
 for (const prefix of ["", "o/", "o/org_hidden/fil_hidden", "p", "p/org_hidden", "drafts/", "renders/"]) {
-  assert.deepEqual(bucketPolicyIssues(rules(expiry(prefix), expiry(prefix)), rules({ enabled: true, prefix })), [
+  assert.deepEqual(bucketPolicyIssues(rules(abort(604800), expiry(prefix), expiry(prefix)), rules({ enabled: true, prefix })), [
     "r2_cleanup_lock",
     "r2_expires_files",
   ]);
@@ -204,6 +205,11 @@ assert.deepEqual(
 );
 for (const maxAge of [86399, 0, "604800", undefined])
   assert.deepEqual(bucketPolicyIssues(rules(abort(maxAge, "o")), rules()), ["r2_short_upload_window"]);
+for (const prefix of ["o/org_one", "drafts/", "other/", "p/"])
+  assert.deepEqual(bucketPolicyIssues(rules(abort(604800, prefix)), rules()), ["r2_no_multipart_expiry"]);
+for (const prefix of ["", "o", "o/"])
+  assert.deepEqual(bucketPolicyIssues(rules(abort(604800, prefix)), rules()), []);
+assert.deepEqual(bucketPolicyIssues(rules(abort(604800), abort(30, "o/org_one/")), rules()), ["r2_short_upload_window"]);
 assert.throws(
   () => bucketPolicyIssues(rules({ enabled: true, conditions: { prefix: 5 }, deleteObjectsTransition: {} }), rules()),
   /prefix/,
@@ -217,6 +223,33 @@ for (const fault of ["push-missing","push-required","push-plain","id", "identity
 await check("", "production", undefined, (options)=>receiptChecks(db,options));
 await operatorChecks(db,check);
 await inventoryChecks(db);
+// Work in flight and the first few backoffs are ordinary. Delayed jobs,
+// repeated failures and mismatched ownership deserve separate attention.
+db.exec("SAVEPOINT pending");
+db.exec(`INSERT INTO file_cleanup(kind,ref,org_id,attempts,retry_at) VALUES
+  ('object','o/private-name','org_private',0,0),
+  ('index','fil_private','org_private',1,unixepoch()*1000+300000);
+  INSERT INTO files_multipart_cleanup(ticket,object_key,handle,phase,retry_at) VALUES
+  ('upl_private1','o/private1','secret-one','starting',unixepoch()*1000+300000),
+  ('upl_private2','o/private2','secret-two','release',0)`);
+const pending = await reconcile(query);
+assert.deepEqual(pending.issues, []);
+assert.equal(pending.counts.cleanup_queue, 2);
+assert.equal(pending.counts.cleanup_retries, 1);
+assert.equal(pending.counts.multipart_starts, 1);
+assert.equal(pending.counts.multipart_queue, 1);
+assert.equal(pending.counts.multipart_retries, 0);
+db.exec(`UPDATE file_cleanup SET attempts=5 WHERE kind='index';
+  UPDATE files_multipart_cleanup SET retry_at=(unixepoch()-1900)*1000 WHERE phase='starting';
+  UPDATE files_multipart_cleanup SET attempts=1,retry_at=(unixepoch()-1900)*1000 WHERE phase='release'`);
+const stalled = await reconcile(async sql => (await query(sql)).map(row => ({ ...row, extra: "private-name" })));
+assert.deepEqual(stalled.issues, ["stalled_cleanup", "stalled_multipart"]);
+assert.equal(stalled.counts.stalled_cleanup, 1);
+assert.equal(stalled.counts.stalled_multipart, 2);
+assert.equal(stalled.counts.multipart_retries, 1);
+assert.doesNotMatch(JSON.stringify(stalled), /private|secret/);
+db.exec("ROLLBACK TO pending");
+db.exec("RELEASE pending");
 db.exec("INSERT INTO org_usage(org_id,personal,quota_bytes,used_bytes,reserved_bytes) VALUES('org_only',1,1024,100,75)");
 const issues = await reconcile(query);
 assert.deepEqual(issues.issues, ["usage_mismatches", "reservation_mismatches"]);
