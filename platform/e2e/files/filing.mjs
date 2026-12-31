@@ -315,9 +315,13 @@ async function folderPointer() {
   const display = await owner.get("/display");
   const root = await source("Expeditions");
   const folder = await owner.post("/folders", { parent: root.id, name: "North Shore survey", space: "private" });
-  const appearance = { ...previous.settings.appearance, mixed: false };
+  const { appearance } = previous.settings;
   try {
-    await owner.post("/actions", { op: "profile", settings: { ...previous.settings, appearance } });
+    // New accounts already group folders. Only override a saved mixed view,
+    // keeping the required columns and icon preference intact.
+    if (appearance?.mixed) {
+      await owner.post("/actions", { op: "profile", settings: { ...previous.settings, appearance: { ...appearance, mixed: false } } });
+    }
     await owner.post("/display", { layout: "grid", sort: "name", ascending: true });
     await page.setViewportSize({ width: 1600, height: 900 });
     for (const grouped of [false, true]) {
