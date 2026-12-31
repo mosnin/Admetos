@@ -1474,7 +1474,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    const tools = (known.mcpTools ?? []).map((t) => ({ name: t.name, effect: t.effect, detail: JSON.stringify(t) }));
+    const tools = (known.mcpTools ?? []).map((t) => ({ name: t.name, effect: t.effect, detail: JSON.stringify(t, null, 2),
+      irreversible: !!t.irreversible, areas: t.areas ?? [], scopes: t.access?.scopes ?? [],
+      principals: t.access?.principals ?? [], roles: t.access?.personRoles ?? [] }));
     return installPage({ appId: known.appId, appName: known.name, scopes: machineScopes(known.scopes), events: known.subscribes, tools, orgs, mcpUrl: known.mcpUrl, mcpProtocolVersion: known.mcpProtocolVersion, agents: known.agentScopes, digest: await reviewDigest(known) });
   });
 
@@ -1498,7 +1500,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       target: known.appId,
       detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" "), tools: await toolsDigest(installed.tools ?? []) },
     });
-    return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    return seeOther(`/orgs/${encodeURIComponent(org.slug)}#app-${encodeURIComponent(known.appId)}`, []);
   });
 
   // ---- operators: register an app from its manifest (operator.ts, specs/console.md "Operators")
@@ -3052,7 +3054,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Apps used to have their own page; they are a section of the org page now.
-  app.get("/orgs/:org/apps", (c) => c.redirect(`/orgs/${encodeURIComponent(c.req.param("org"))}`, 301));
+  app.get("/orgs/:org/apps", (c) => c.redirect(`/orgs/${encodeURIComponent(c.req.param("org"))}#apps`, 302));
 
   /** The org's member row by id, or undefined if it is not in this org. */
   async function memberIn(v: Viewer, memberId: string) {

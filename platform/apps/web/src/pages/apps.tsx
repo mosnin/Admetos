@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, ArrowUpRight, Boxes, ChevronRight, Folder, Link2, ShieldCheck } from "lucide-react";
 import { brands } from "@admetos/site-kit";
+import { SegmentedControl } from "../apollo/components/SegmentedControl";
 import { products } from "../apollo/clients";
 import { PageHead } from "../components/data";
 import { BrandLogo } from "../components/brand-logo";
@@ -38,13 +39,16 @@ export function AppsPage() {
   const installable = manager ? setup.available ?? [] : [];
   const installed = setup.products;
   const names = new Map(installable.map(app => [app.id, app.name]));
-  const label = (app: string) => names.get(app) || name(app);
-  const ids = [...new Set([...installed, ...names.keys(), ...catalog.keys()])];
+  const label = (app: string) => names.get(app) || services.get(app) || name(app);
+  const ids = [...new Set([...installed, ...names.keys(), ...catalog.keys(), ...services.keys()])];
   const available = ids.filter(item => !installed.includes(item) && names.has(item));
-  const independent = ids.filter(item => !installed.includes(item) && !names.has(item));
+  const other = ids.filter(item => !installed.includes(item) && !names.has(item));
+  const independent = other.filter(id => !services.has(id));
+  const tools = other.filter(id => services.has(id));
   const sections = [
     { id: "installed", title: "Installed", ids: installed, intro: "Active installations in " + ws.name + "." },
     { id: "available", title: "Available to install", ids: available, intro: "Review each app’s permissions before you add it." },
+    { id: "tools", title: "Tool catalog", ids: tools, intro: "Browse supported services. Actual availability depends on installation and permissions." },
     { id: "directory", title: "Other products", ids: independent, intro: "Visit the individual product. A listing here gives it no access to your workspace." },
   ].filter(s => s.ids.length || s.id === "installed");
   const showing = sections.filter(s => filter === "all" || s.id === filter).map(s => ({
@@ -62,12 +66,15 @@ export function AppsPage() {
     messaging: setup.services?.messaging ? issuer + "/messaging" : undefined,
     collab: setup.driveEnabled !== false ? "/drive" : undefined,
     govern: "/governance",
+    candor: "https://candor.sh/",
+    mcp: "/mcp",
+    accounts: issuer,
   };
   return <>
     <PageHead title="Apps" actions={<a className="orbit-button" data-variant="outline" data-size="sm" href={manage}>
       {manager ? "Manage apps" : "Workspace"}<ArrowUpRight/></a>}/>
     <div className="panel-scroll">
-      <div className="page">
+      <div className="page" key={item}>
         {item ? <>
           <Link to="/apps" className="desk-text-link"><ArrowLeft size={15}/>All apps</Link>
           <article className="app-detail">
@@ -86,10 +93,11 @@ export function AppsPage() {
               <header><h2>Workspace access</h2></header>
               <p>{installed.includes(item) ? "Installed in " + ws.name + ". Each client and user still needs separate permissions."
                 : available.includes(item) ? "This app is available for review. No access is granted until an administrator finishes the installation."
+                : tools.includes(item) ? "This tool catalog is for reference. No installation is listed in " + ws.name + "."
                 : "No installation is listed in this workspace."}</p>
-              {installed.includes(item) && <a href={manage} className="desk-item"><Boxes/><span>Review installation</span><ArrowUpRight/></a>}
-              {installed.includes(item) && <Link className="desk-item" to="/mcp?view=access"><Link2/><span>Review assistant access</span><ChevronRight/></Link>}
-              {services.has(item) && <Link className="desk-item" to={"/mcp?view=tools&app=" + item}>
+              {installed.includes(item) && <a href={manage.split("#")[0] + "#app-" + encodeURIComponent(item)} className="desk-item"><Boxes/><span>Review installation</span><ArrowUpRight/></a>}
+              {installed.includes(item) && <a className="desk-item" href={issuer + "/mcp-permissions?" + new URLSearchParams({ org: ws.slug, app: item })}><Link2/><span>Review assistant access</span><ArrowUpRight/></a>}
+              {services.has(item) && <Link className="desk-item" to={"/mcp?view=tools&app=" + encodeURIComponent(item)}>
                 <Folder/><span>Browse {services.get(item)} tools</span><ChevronRight/></Link>}
             </section>
           </article>
@@ -97,12 +105,10 @@ export function AppsPage() {
           <div className="view-title"><h1>Your apps</h1><p>Open an installed app or explore the Admetos ecosystem.</p></div>
           <div className="activity-controls">
             <input type="search" value={search} placeholder="Search apps" aria-label="Search apps" className="orbit-field" onChange={e => find(e.target.value)}/>
-            <div className="orbit-segments" role="group" aria-label="Which apps">
-              {[{ id: "all", title: "All" }, ...sections].map(s =>
-                <button type="button" key={s.id} aria-pressed={s.id === filter} onClick={() => choose(s.id)}>
-                  {s.id === "available" ? "Available" : s.title}
-                </button>)}
-            </div>
+            <SegmentedControl label="Which apps" value={filter} onChange={choose}
+              options={[{ id: "all", title: "All" }, ...sections].map(s => ({
+                value: s.id, label: s.id === "available" ? "Available" : s.title,
+              }))}/>
           </div>
           {!showing.length && <Empty title="No matching apps" action={
             <button className="orbit-button" onClick={() => { choose("all"); find(""); }}>Show all apps</button>

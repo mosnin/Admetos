@@ -27,6 +27,7 @@ export function destinationFor(urn: string, issuer: string = ISSUER): Destinatio
   if (kind === "agent" && (app === "govern" || app === "accounts" || app === "agents")) return { kind: "app", path: `/agents/${q(id)}` };
   if (app === "connections" && kind === "connection") return { kind: "app", path: `/connections?connection=${q(id)}` };
   if (app === "cards" && kind === "card") return { kind: "app", path: `/billing?card=${q(id)}` };
+  if (app === "drive" && kind === "folder") return { kind: "app", path: `/drive?folder=${q(id)}` };
   if (app === "drive") return { kind: "app", path: `/drive?item=${q(urn)}` };
   if (app === "accounts" && (kind === "person" || kind === "team" || kind === "organization")) return { kind: "app", path: `/org?${kind}=${q(id)}` };
   return { kind: "product", href: `${issuer}/l/${q(urn)}` };
@@ -55,6 +56,8 @@ export function accountsUrl(ws: { slug: string; personal: boolean }, surface: Ac
       return `${issuer}/`;
     case "members":
       return org;
+    case "apps":
+      return org + "#apps";
     case "billing":
       return `${org}/wallet`;
     case "cards":

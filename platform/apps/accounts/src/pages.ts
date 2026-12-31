@@ -675,10 +675,13 @@ export function orgPage(
           ? `<form method="post" action="${base}/apps/approve-tools">${hidden("app", a.appId)}${hidden("digest", a.pending.digest)}${button("Approve changes", `data-primary aria-label="Approve tool changes of ${esc(a.name)}"`)}</form>`
           : "";
       const removeApp = manager ? `<form method="post" action="${base}/apps/remove">${hidden("app", a.appId)}${button("Remove", `data-destructive aria-label="Remove ${esc(a.name)}"`)}</form>` : "";
+      const target = new URLSearchParams({ org: opts.org.slug, app: a.appId });
+      const review = `<a href="/mcp-permissions?${esc(target.toString())}" aria-label="Review permissions for ${esc(a.name)}">Permissions</a>`;
       return row({
-        title: a.name,
+        title: a.name, href: workspaceLink(opts.org.slug, "apps", a.appId),
+        attrs: `id="app-${esc(a.appId)}"`,
         ...(changes.length ? { metaHtml: [`Tool changes waiting: ${changes.join(", ")}<details><summary>Review all proposed tools</summary><pre>${esc(a.pending!.review)}</pre></details>`] } : {}),
-        ...(approve || removeApp ? { actionsHtml: `${approve}${removeApp}` } : {}),
+        actionsHtml: `${review}${approve}${removeApp}`,
       });
     })
     .join("");
@@ -767,7 +770,9 @@ export function orgPage(
     </nav>`,
     panel({ id: "members", label: "Members", note: peopleCount(opts.members.length, opts.invitations.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
     teams,
-    panel({ id: "apps", label: "Apps", bodyHtml: apps ? rows(apps) : emptyState("No apps installed") }),
+    panel({ id: "apps", label: "Installed apps", note: String(opts.apps.length),
+      bodyHtml: apps ? rows(apps) : emptyState("No apps installed"),
+      footHtml: `<a href="${esc(workspaceLink(opts.org.slug, "apps"))}">Browse apps in ${esc(opts.org.name)} →</a>` }),
     agents ? panel({ id: "agents", label: "Agents", bodyHtml: rows(agents) }) : "",
     settings,
     exit,
@@ -1165,37 +1170,74 @@ export function installPage(
     mcpProtocolVersion?: string;
     agents?: readonly string[];
     digest?: string;
-    tools?: readonly { name: string; effect: string; detail?: string }[];
-    orgs: { id: string; name: string; personal?: boolean }[];
+    tools?: readonly {
+      name: string; effect: string; detail?: string; irreversible?: boolean;
+      areas?: readonly string[]; scopes?: readonly string[]; principals?: readonly string[]; roles?: readonly string[];
+    }[];
+    orgs: { id: string; name: string; personal?: boolean; slug?: string }[];
     error?: string;
   },
   status = 200,
 ): Response {
-  const app = hidden("app", opts.appId);
-  // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
-  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices" role="list">${opts.orgs
-    .map(
-      (o, i) =>
-        `<li><label class="ui-choice ui-consent" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
-    )
-    .join("")}</ul></fieldset>`;
-  return page(
-    "Install an app",
-    `<h1>Install an app</h1>
-<h2><bdi>${esc(opts.appName)}</bdi></h2>
-${error(opts.error)}
-${scopeList(opts.scopes.join(" "))}
-${opts.events?.length ? `<h2>Events it receives</h2>
-<ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
-${opts.mcpUrl ? `<h2>Delegated access</h2><p>Workspace tokens for this app go to <code>${esc(opts.mcpUrl)}</code>.</p><p>Protocol · ${esc(opts.mcpProtocolVersion ?? "Initialize")}</p><p>Agent scopes · ${esc(opts.agents?.join(", ") || "None")}</p>` : ""}
-${opts.tools?.length ? `<h2>Tools and effects</h2>
-<ul>${opts.tools.map((t) => `<li><span><code>${esc(t.name)}</code> ${esc(t.effect)}</span>${t.detail ? `<details><summary>Policy</summary><code>${esc(t.detail)}</code></details>` : ""}</li>`).join("")}</ul>` : ""}
-<form method="post" action="/install">${app}${opts.digest ? hidden("digest", opts.digest) : ""}
-${orgChoice}
-<button type="submit">Install</button>
-</form>`,
-    status,
-  );
+  const selected = opts.orgs.length === 1 ? opts.orgs[0] : undefined;
+  const back = selected?.slug ? { href: workspaceLink(selected.slug, "apps", opts.appId), label: "Back to apps" }
+    : { href: "/", label: "Your account" };
+  const workspace = `<form method="post" action="/install">
+    ${hidden("app", opts.appId)}${opts.digest ? hidden("digest", opts.digest) : ""}
+    <fieldset><legend class="ui-sec-h">Install in</legend>
+      <ul class="ui-choices" role="list">${opts.orgs.map(o => `<li>
+        <label class="ui-choice ui-consent" data-control>
+          <input type="radio" name="organizationId" value="${esc(o.id)}" required${selected ? " checked" : ""}>
+          <span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span>
+            ${o.slug ? `<small>${esc(o.slug)}</small>` : ""}</span>
+        </label></li>`).join("")}</ul>
+    </fieldset>
+    <div class="ui-pad"><p>Only install apps you trust. You can remove this app in workspace settings. Removing it won’t undo actions it has already taken.</p>
+      ${button("Install " + opts.appName, "data-primary")}<a href="${esc(back.href)}">Cancel</a>
+    </div></form>`;
+  const tools = opts.tools ?? [];
+  const groups = [
+    ["external", "Send outside the workspace", "Messages, payments or calls to other services."],
+    ["destructive", "Take irreversible actions", "These changes cannot be undone inside the app."],
+    ["write", "Make changes", "Update workspace data."],
+    ["read", "Read information", "Look up information without changing it."],
+  ] as const;
+  const policies = groups.map(([effect, title, summary]) => {
+    const list = tools.filter(t => t.effect === effect);
+    if (!list.length) return "";
+    return `<section class="ui-sec install-effect" data-effect="${effect}">
+      <h3 class="ui-sec-h">${title} <span class="ui-count">${list.length}</span></h3><p>${summary}</p>
+      ${list.map(t => {
+        const facts = [
+          t.irreversible && effect === "write" && "Cannot be undone",
+          t.areas?.length && "Touches " + t.areas.join(", "),
+          t.principals?.length && "For " + t.principals.map(a => a === "person" ? "people" : "agents").join(" and "),
+          t.roles?.length && "Roles · " + t.roles.join(", "),
+          t.scopes?.length && "Requires " + t.scopes.join(" + "),
+        ].filter(Boolean);
+        const name = `<code>${esc(t.name)}</code>${facts.length ? `<small>${esc(facts.join(" · "))}</small>` : ""}`;
+        return t.detail ? `<details><summary>${name}</summary><pre>${esc(t.detail)}</pre></details>` : `<div>${name}</div>`;
+      }).join("")}
+    </section>`;
+  }).join("");
+  const permissions = panel({ id: "install-permissions", label: "Workspace permissions", note: String(opts.scopes.length),
+    bodyHtml: opts.scopes.length ? scopeList(opts.scopes.join(" ")) : emptyState("No workspace scopes requested") });
+  const events = opts.events?.length ? panel({ id: "install-events", label: "Events it receives",
+    bodyHtml: rows(opts.events.map(e => row({ title: e })).join("")) }) : "";
+  const delegate = opts.mcpUrl ? panel({ id: "install-delegate", label: "Delegated access",
+    bodyHtml: `<div class="ui-pad"><p>Admetos sends workspace tokens for this app to</p>
+      <code>${esc(opts.mcpUrl)}</code><p>Protocol · ${esc(opts.mcpProtocolVersion ?? "Initialize")}</p>
+      <p>Agent scopes · ${esc(opts.agents?.join(", ") || "None")}</p></div>` }) : "";
+  const effects = policies ? panel({ id: "install-effects", label: "Tools and effects", note: String(tools.length), bodyHtml: policies }) : "";
+  const body = `${error(opts.error)}<div class="install-layout">
+    <div class="ui-stack">${permissions}${events}${delegate}${effects}</div>
+    <aside>${panel({ id: "install-choice", label: "Workspace", bodyHtml: workspace })}</aside>
+  </div>`;
+  return page("Install an app", view({
+    title: "Install " + opts.appName, back, wide: true, stack: true,
+    answer: "Review what this app can do in your workspace. Personal and assistant permissions still apply.",
+    bodyHtml: body,
+  }), status, { layout: "console", localReview: true });
 }
 
 /** A link (`/l/<urn>`) no app opens: an unknown app, an undeclared kind, or not a link at all. */
