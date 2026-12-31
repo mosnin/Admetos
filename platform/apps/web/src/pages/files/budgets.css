@@ -9,7 +9,7 @@
 }
 .files-budget-list p,
 .files-budget-totals dt {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 .files-budget-totals,
@@ -20,7 +20,7 @@
 }
 .files-budget-totals {
   padding: 14px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   border-radius: 14px;
 }
 .files-budget-totals dd {
@@ -42,7 +42,7 @@
   grid-template-columns: minmax(0, 1fr) 112px 96px;
   gap: 10px;
   align-items: center;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   padding: 12px 0;
 }
 .files-budget-list li button {
@@ -55,19 +55,19 @@
   border-radius: 6px;
   overflow: hidden;
   display: block;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .files-budget-list progress::-webkit-progress-bar {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-budget-list progress::-webkit-progress-value {
-  background: hsl(var(--primary));
+  background: var(--primary);
 }
 .files-budget-list li[data-status="warning"] progress::-webkit-progress-value {
   background: #ce8210;
 }
 .files-budget-list li[data-status="full"] progress::-webkit-progress-value {
-  background: hsl(var(--destructive));
+  background: var(--destructive);
 }
 .files-budget-list h3,
 .files-budget-cap,
@@ -84,7 +84,7 @@
 .files-budget-badge,
 .files-allowance[data-status="warning"],
 .files-allowance[data-status="full"] {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   font-size: 11px;
   background: color-mix(in srgb, #d77e13 23%, transparent);
   padding: 3px 8px;

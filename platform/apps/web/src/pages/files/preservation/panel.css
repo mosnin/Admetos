@@ -14,7 +14,7 @@
 .files-case-card,
 .files-case-check {
   padding: 16px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 16px;
 }
 .files-cases small,
@@ -22,12 +22,12 @@
 .files-cases dt,
 .files-cases .files-case-heading,
 .files-cases .files-case-bar > span {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.45;
 }
 .files-cases p[role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-cases small {
   display: block;
@@ -49,12 +49,12 @@
 .files-case-card:hover,
 .files-case-check,
 .files-cases p[role="status"] {
-  background: hsl(var(--primary) / 0.06);
+  background: color-mix(in srgb, var(--primary) 6%, transparent);
 }
 .files-cases p[role="status"] {
   border-radius: 12px;
   padding: 10px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-case-heading,
 .files-case-card,
@@ -67,7 +67,7 @@
   gap: 10px;
 }
 .files-case-card > span:last-child {
-  color: hsl(var(--primary));
+  color: var(--primary);
   font-size: 13px;
 }
 .files-case-bar,
@@ -108,7 +108,7 @@
 }
 .files-cases summary {
   cursor: pointer;
-  color: hsl(var(--primary));
+  color: var(--primary);
   font-size: 14px;
   padding-block: 8px;
 }
@@ -116,7 +116,7 @@
   max-height: min(305px, 40vh);
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 14px;
 }
 .files-case-scroll > .files-case-item,
@@ -125,7 +125,7 @@
   padding: 10px 14px;
 }
 .files-case-scroll > * + * {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
 }
 .files-case-item {
   display: flex;
@@ -143,7 +143,7 @@
 }
 .files-cases input[type="checkbox"] {
   flex: 0 0 auto;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
   height: 17px;
   width: 17px;
 }
@@ -151,13 +151,13 @@
   margin-top: 3px;
 }
 .files-cases .files-case-item:has(input:checked) {
-  background: hsl(var(--primary) / 0.065);
+  background: color-mix(in srgb, var(--primary) 6.5%, transparent);
 }
 .files-case-scroll summary small {
   display: inline;
 }
 @media (max-width: 520px) {
-  .t-modal:has(.files-cases) > div {
+  .admetos-dialog:has(.files-cases) > div {
     padding: 16px;
   }
   .files-cases section,

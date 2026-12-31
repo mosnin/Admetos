@@ -159,7 +159,7 @@
   }
 }
 @media (max-width: 540px) {
-  .files-panel .t-modal:has(.files-camera) > div > .mt-6:last-child {
+  .files-panel .admetos-dialog:has(.files-camera) > div > .mt-6:last-child {
     position: sticky;
     bottom: 0;
     background: var(--file-paper);

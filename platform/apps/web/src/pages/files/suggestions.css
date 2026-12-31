@@ -22,7 +22,7 @@
   width: 32px;
 }
 .files-suggestions .files-suggest-title > button.files-suggest-heading {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-resume-grid {
   display: grid;
@@ -42,7 +42,7 @@
   border-radius: 15px;
 }
 .files-resume-card:is(:focus-within, :hover) {
-  border-color: hsl(var(--border-strong));
+  border-color: var(--border-strong);
 }
 .files-resume-card-head {
   justify-content: space-between;
@@ -94,7 +94,7 @@
   margin-top: 10px;
   font-size: 14px;
   font-weight: 550;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-resume-main > button::before {
   position: absolute;

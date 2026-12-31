@@ -8,16 +8,16 @@
 .files-guide p,
 .files-type-list summary span,
 .files-type-list dt {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-type-list {
   max-height: min(370px, 42dvh);
   overflow: auto;
-  border-block: 1px solid hsl(var(--border));
+  border-block: 1px solid var(--border);
   overscroll-behavior: contain;
 }
 .files-type-list details + details {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
 }
 .files-type-list summary,
 .files-issues summary {
@@ -34,7 +34,7 @@
   font-size: 12px;
 }
 .files-type-list details[open] summary strong {
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-type-list dl {
   display: grid;
@@ -61,13 +61,13 @@
 .files-before-upload {
   display: grid;
   gap: 5px;
-  border-left: 2px solid hsl(var(--border));
+  border-left: 2px solid var(--border);
   padding-left: 12px;
   overflow-wrap: anywhere;
 }
 .files-before-upload small {
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 @media (max-width: 540px) {
   .files-type-list summary span {

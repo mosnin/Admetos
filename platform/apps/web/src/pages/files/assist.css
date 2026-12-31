@@ -10,7 +10,7 @@
   overflow: auto;
   margin-top: 8px;
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-plan-prompts,
 .files-plan-row header {
@@ -34,7 +34,7 @@
   padding: 2px;
 }
 .files-plan-row {
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 13px;
   padding: 13px 14px;
   display: grid;
@@ -42,8 +42,8 @@
   min-width: 0;
 }
 .files-plan-row[data-picked="true"] {
-  background: hsl(var(--primary) / 0.055);
-  border-color: hsl(var(--primary) / 0.42);
+  background: color-mix(in srgb, var(--primary) 5.5%, transparent);
+  border-color: color-mix(in srgb, var(--primary) 42%, transparent);
 }
 .files-plan-row header {
   justify-content: space-between;
@@ -64,25 +64,25 @@
 .files-plan-row header strong {
   font-size: 11px;
   font-weight: 550;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-plan-row header strong[data-success="true"],
 .files-plan-row header span {
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-plan-row[data-skip="true"],
 .files-plan-row small {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-plan-row small,
 .files-plan-audience {
   font-size: 12px;
 }
 .files-plan-row p.files-plan-path b {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-plan-audience {
-  background: hsl(var(--muted));
+  background: var(--muted);
   padding: 6px 8px;
   border-radius: 6px;
 }

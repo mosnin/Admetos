@@ -10,11 +10,11 @@
 }
 .files-templates p,
 .files-templates small {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 .files-templates [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-template-grid {
   display: grid;
@@ -27,7 +27,7 @@
   border-radius: 14px;
   padding: 18px;
   text-align: left;
-  background: hsl(var(--muted) / 0.55);
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
   gap: 4px;
   min-width: 0;
 }
@@ -37,11 +37,11 @@
 }
 .files-template-grid button:hover,
 .files-template-grid button:focus-visible {
-  background: hsl(var(--primary) / 0.08);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 .files-template-grid svg {
   margin-bottom: 10px;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-template-grid button[data-sheet="true"] svg {
   color: #118264;

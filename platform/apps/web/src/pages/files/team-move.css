@@ -111,7 +111,7 @@
   accent-color: var(--file-brand);
 }
 .files-team-move [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 @media (max-width: 520px) {
   .files-panel dialog:has(.files-team-move) > div {

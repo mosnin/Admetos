@@ -7,7 +7,7 @@
 }
 .files-command-list,
 .files-command-sheet {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-paper);
   text-align: left;
   white-space: normal;
@@ -93,10 +93,10 @@
   flex: 1;
 }
 .files-command-list .files-command[data-danger] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-command-list .files-command[data-danger]:hover {
-  background: hsl(var(--destructive) / 0.07);
+  background: color-mix(in srgb, var(--destructive) 7%, transparent);
 }
 .files-command-list .files-command:not([data-danger]) svg {
   color: var(--file-muted);

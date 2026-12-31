@@ -25,10 +25,10 @@ import { focusRow } from "./files/actions/naming";
 import type { Destination } from "./files/browser/model";
 import { sourceKeys, positionQuery } from "./files/citation";
 import { OfflineHost, OfflineBanner } from "./files/offline";
-import { SymbolIcon } from "./files/symbol";
 import { Options } from "./files/browser/filters";
-import { Navigation, NavigationToggle } from "./files/navigation";
-import { FileSearch } from "./files/search-box";
+import { Navigation } from "./files/navigation";
+import { LibraryHeader } from "./files/library-header";
+import { Settings } from "../components/icons";
 import { QueryChips } from "./files/find";
 import { LabelChecks } from "./files/label-checks";
 import { Directory } from "./files/directory";
@@ -43,6 +43,7 @@ import { ActivitySheet } from "./files/actions/history";
 
 import "./files/files.css";
 import "./files/workspace.css";
+import "./files/library.css";
 
 export type { Destination } from "./files/browser/model";
 export { listingAt } from "./files/browser/route";
@@ -263,41 +264,18 @@ function Files() {
     <Organizer.Provider value={org}>
       <OfflineHost refresh={refresh}>
       <div className="panel-scroll files-panel" ref={panel} data-density={org.settings.density}>
-        <PageHead
-          title="Files"
-          crumb="Files"
-          sub={<button type="button" className="files-current-workspace" aria-label={"Switch workspace, "+workspace} aria-haspopup="dialog" onClick={()=>org.show("workspaces")}>
-            <span dir="auto">{workspace}</span><SymbolIcon name="down" size={13}/>
-          </button>}
-          actions={
-            <Options label="Files settings" items={others}>
-              …
-            </Options>
-          }
-        />
+        <LibraryHeader workspace={workspace} switchWorkspace={()=>org.show("workspaces")}
+          value={at.query ?? ""} search={search} inspecting={!!org.details}
+          refresh={()=>{refresh();org.inbox.reload();org.policy.reload();org.reload();}}>
+          <Options label="Files settings" items={others} buttonClass="files-glyph files-settings">
+            <Settings size={18}/>
+          </Options>
+        </LibraryHeader>
         <div className="files-frame" data-rail={org.settings.rail} data-inspect={!!org.details}>
           <Navigation inbox={inInbox} at={at} space={space} view={view} overview={overview} usage={usage.data} />
           <div className="files-page">
             {picker.banner}
             {!picker.choose&&<OfflineBanner/>}
-            <div className="files-top">
-              <NavigationToggle />
-              <FileSearch value={at.query ?? ""} onSearch={search} />
-              <button
-                type="button"
-                className="files-glyph files-refresh"
-                aria-label="Refresh"
-                title="Refresh"
-                onClick={() => {
-                  refresh();
-                  org.inbox.reload();
-                  org.policy.reload();
-                  org.reload();
-                }}
-              >
-                <SymbolIcon name="refresh" />
-              </button>
-            </div>
             {view === "search" && <QueryChips value={at.query ?? ""} apply={search} />}
             {correction&&correction.after===at.query&&<div className="files-correction" role="status">Spelling suggestion applied. <button type="button" className="files-link" onClick={()=>search(correction.before)}>Undo correction</button></div>}
             {commands.error && (

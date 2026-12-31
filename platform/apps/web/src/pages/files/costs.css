@@ -101,7 +101,7 @@
   outline-offset: 2px;
 }
 .files-charge-table [data-state="refused"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-cost-pages,
 .files-billing-links {

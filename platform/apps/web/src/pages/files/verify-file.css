@@ -7,7 +7,7 @@
   overflow-wrap: anywhere;
 }
 .files-verify p {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
   margin-top: 3px;
 }
@@ -16,7 +16,7 @@
 }
 .files-verify section,
 .files-checksum {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   padding-top: 12px;
 }
 .files-verify button {
@@ -32,25 +32,25 @@
   cursor: pointer;
 }
 .files-progress-choice summary:focus-visible {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 .files-progress-choice[open],
 div.files-progress-choice {
   padding: 6px 12px 10px;
   border-radius: 10px;
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-progress-choice[open] p,
 div.files-progress-choice p {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-verify code {
   display: block;
   margin-top: 7px;
   border-radius: 8px;
   padding: 8px 10px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   font:
     12px/1.6 ui-monospace,
     monospace;
@@ -59,18 +59,18 @@ div.files-progress-choice p {
 .files-verify [data-outcome] {
   padding: 9px 12px;
   border-radius: 9px;
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-verify [data-outcome="match"] {
-  border-left: 3px solid hsl(var(--primary));
+  border-left: 3px solid var(--primary);
 }
 .files-verify [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-verify progress {
   width: 100%;
   height: 6px;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .files-checksum span {
   display: block;
@@ -82,24 +82,24 @@ div.files-progress-choice p {
   white-space: nowrap;
 }
 .files-verify [tabindex="-1"]:focus-visible {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: 3px;
 }
 .files-verify progress {
   appearance: none;
   border: 0;
   border-radius: 4px;
-  background-color: hsl(var(--muted));
+  background-color: var(--muted);
   overflow: hidden;
 }
 .files-verify progress::-webkit-progress-bar {
-  background-color: hsl(var(--muted));
+  background-color: var(--muted);
 }
 .files-verify progress::-webkit-progress-value {
-  background-color: hsl(var(--primary));
+  background-color: var(--primary);
 }
 .files-verify progress::-moz-progress-bar {
-  background-color: hsl(var(--primary));
+  background-color: var(--primary);
 }
 @media (forced-colors: active) {
   .files-verify progress { appearance: auto; }

@@ -52,7 +52,7 @@ export function ColorDialog({ item, close, choose }: { item: DriveItem; close: (
         {options.map((color) => (
           <button key={color ?? "default"} type="button" aria-pressed={(item.color ?? null) === color} onClick={() => choose(color)}>
             <span style={{ color: color ? colors[color] : "#777eb5" }}>
-              <Folder size={27} variant="solid" />
+              <Folder size={27} />
             </span>
             {color ? color[0]!.toUpperCase() + color.slice(1) : "Default"}
           </button>

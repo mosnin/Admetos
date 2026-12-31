@@ -15,7 +15,7 @@
   font-size: 13px;
 }
 .files-capacity-requests [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-capacity-requests label {
   display: grid;

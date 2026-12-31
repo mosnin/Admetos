@@ -1,7 +1,7 @@
 .files-meeting p,
 .files-meeting small,
 .files-meeting blockquote {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -21,7 +21,7 @@
 .files-meeting li {
   font-size: 14px;
   padding: 10px 2px;
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
   overflow-wrap: anywhere;
   justify-content: space-between;
 }
@@ -30,7 +30,7 @@
   font-size: 12px;
 }
 .files-meeting li[data-outside="true"] small {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   font-weight: 540;
 }
 .files-meeting li select {
@@ -40,7 +40,7 @@
   width: 18px;
   height: 18px;
   flex-shrink: 0;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .files-meeting h3 {
   font-size: 16px;
@@ -50,7 +50,7 @@
 .files-meeting blockquote {
   white-space: pre-wrap;
   padding: 8px 12px;
-  border-left: 3px solid hsl(var(--border));
+  border-left: 3px solid var(--border);
 }
 @media (max-width: 550px) {
   .files-meeting li {
@@ -77,10 +77,10 @@
   overflow-wrap: anywhere;
 }
 .files-calendar-list button:is(:hover, :focus-visible) {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-calendar-list button:focus-visible {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 .files-meeting input[type="date"] {

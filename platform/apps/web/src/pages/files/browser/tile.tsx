@@ -1,12 +1,11 @@
-import { Folder, Book, Calculator, Camera, Cube, Music } from "../../../components/icons";
+import { FileArt, FolderArt } from "../../../components/file-art";
 import { useRef, useState, useEffect } from "react";
 import type { DriveItem } from "../../../client/types";
 import { useClient } from "../../../lib/data";
 import { format, MiB } from "../formats";
-import { GridFormat, TextSample } from "../tiles";
+import { TextSample } from "../tiles";
 import { folderColor } from "../display";
 
-const icons = { folder: Folder, document: Book, sheet: Calculator, slides: Book, image: Camera, zip: Cube, audio: Music };
 
 /** Fetch only visible thumbnails, never start playback in the grid. */
 function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
@@ -32,11 +31,9 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
   const { kind, label, reader } = format(d);
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [d.id, d.versionId, d.thumbnail]);
-  const Icon = icons[kind as keyof typeof icons];
+
   // A full page reduced to the size of a row can be entirely white.
   // Reserve those covers for cards. Skip the thumbnail request as well.
-  if (!large && (kind === "document" || kind === "sheet" || kind === "slides"))
-    return <GridFormat kind={kind} label={label} reader={reader} compact />;
   const image =
     !iconsOnly &&
     !d.trashedAt &&
@@ -80,14 +77,9 @@ export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; la
       return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
   }
   return (
-    <span className="files-type" aria-hidden="true" data-kind={kind} data-large={large} style={{ color: folderColor(d) }}>
-      {kind === "video" ? (
-        <span className="files-play" />
-      ) : Icon ? (
-        <Icon variant={kind === "folder" ? "solid" : undefined} size={large ? 42 : kind === "folder" ? 25 : 19} />
-      ) : (
-        <b>{kind === "code" ? "</>" : kind === "pdf" ? "PDF" : label.slice(0, 3)}</b>
-      )}
+    <span className="files-type" aria-hidden="true" data-kind={kind} data-large={large}>
+      {kind === "folder" ? <FolderArt color={folderColor(d)} large={large} /> :
+        <FileArt name={d.name} label={label} size={large ? 67 : 29}/>}
     </span>
   );
 }

@@ -16,7 +16,7 @@
   font-size: 14px;
   padding: 4px;
   background: var(--file-paper);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   border: var(--file-hair);
   border-radius: 7px;
   text-align: center;

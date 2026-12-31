@@ -16,5 +16,5 @@
   border-radius: 9px;
   padding: 6px 10px;
   background: var(--section);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }

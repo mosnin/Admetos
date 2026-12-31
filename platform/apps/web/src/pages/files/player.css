@@ -28,10 +28,10 @@
 .files-transcript-list time {color:var(--file-brand);font-variant-numeric:tabular-nums;font-size:12px;flex:none}
 .files-transcript-list span {white-space:pre-wrap;overflow-wrap:anywhere}
 .files-transcript-list button:hover {background:var(--section)}
-.files-transcript-list button[aria-current=true] {background:var(--file-tint);color:hsl(var(--foreground))}
+.files-transcript-list button[aria-current=true] {background:var(--file-tint);color:var(--foreground)}
 .files-track-edit {display:grid;gap:12px;padding:16px}
 .files-track-edit p {color:var(--file-muted);font-size:12px;line-height:1.5;}
-.files-track-edit [role=alert] {color:hsl(var(--destructive))}
+.files-track-edit [role=alert] {color:var(--destructive)}
 .files-track-edit label {display:grid;gap:6px;min-width:0}
 .files-track-edit textarea {background:var(--section);font:12px/1.6 var(--font-mono,monospace);border:var(--file-hair);border-radius:10px;width:100%;padding:10px;resize:vertical;min-height:132px}
 .files-track-edit input {min-width:0;max-width:100%}
@@ -47,16 +47,16 @@
 
 .files-track-edit .files-speech-consent{display:flex;gap:10px;align-items:flex-start;line-height:1.5;font-size:13px}
 .files-speech-consent input{accent-color:var(--file-brand);height:18px;width:18px;flex-shrink:0}
-.files-track-edit select{padding:9px;border-radius:9px;border:1px solid hsl(var(--border));background:hsl(var(--background))}
+.files-track-edit select{padding:9px;border-radius:9px;border:1px solid var(--border);background:var(--background)}
 
 .files-plays section{display:grid;gap:10px;justify-items:start;min-width:0}
 .files-plays h3{font-size:15px;font-weight:570}
-.files-plays p,.files-plays small{font-size:13px;color:hsl(var(--muted-foreground));line-height:1.5}
-.files-plays [role=alert]{color:hsl(var(--destructive))}
+.files-plays p,.files-plays small{font-size:13px;color:var(--muted-foreground);line-height:1.5}
+.files-plays [role=alert]{color:var(--destructive)}
 .files-plays label{display:flex;align-items:center;gap:18px;font-size:14px}
 .files-plays label select{width:116px}
 .files-plays table{font-size:13px;width:100%;text-align:left;font-variant-numeric:tabular-nums}
-.files-plays :is(th,td){padding:6px;border-bottom:1px solid hsl(var(--border))}
+.files-plays :is(th,td){padding:6px;border-bottom:1px solid var(--border)}
 .files-plays tr :last-child{text-align:right}
 
 .files-stream {display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap;padding:8px 14px;background:var(--file-tint);font-size:13px;border-bottom:var(--file-hair)}

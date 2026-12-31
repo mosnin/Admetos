@@ -17,12 +17,12 @@
 .embed-results small,
 .embed-card small {
   font-size: 12.5px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   line-height: 1.55;
 }
 .embed-browser p[role="alert"],
 .embed-review p[role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .embed-toolbar,
 .embed-path,
@@ -67,17 +67,17 @@
 .embed-browser button:focus-visible,
 .embed-draft button:focus-visible,
 .embed-card button:focus-visible {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: -1px;
 }
 .embed-path button,
 .embed-card a,
 .embed-card button,
 .embed-chips button {
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .embed-results {
-  border-block: 1px solid hsl(var(--border));
+  border-block: 1px solid var(--border);
   padding: 6px 0;
   max-height: min(37vh, 340px);
   min-height: 148px;
@@ -128,20 +128,20 @@
   opacity: 1;
 }
 .embed-row:has(button:focus-visible) {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: -2px;
 }
 .embed-row:has(button:enabled:hover),
 .embed-row:has(button:focus-visible) {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .embed-browser .embed-row button:focus-visible {
   outline: none;
 }
 .embed-row:has(button[aria-pressed="true"]),
 .embed-chips button {
-  color: hsl(var(--primary));
-  background: hsl(var(--primary) / 0.09);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
 }
 .embed-chips button {
   border-radius: 18px;
@@ -168,9 +168,9 @@
   max-width: 100%;
   width: 420px;
   padding: 13px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: hsl(var(--card));
+  background: var(--card);
 }
 .embed-card span {
   flex: 1 1 155px;
@@ -183,12 +183,12 @@
 }
 .embed-review section {
   padding-top: 12px;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
 }
 .embed-open {
   border-radius: 10px;
-  background: hsl(var(--primary));
-  color: hsl(var(--primary-foreground));
+  background: var(--primary);
+  color: var(--primary-foreground);
   padding: 9px 16px;
   font-size: 14px;
   text-align: center;
@@ -197,7 +197,7 @@
   padding: 5px 6px;
   margin-bottom: 5px;
   border-radius: 10px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   font-size: 12px;
 }
 .embed-draft span {
@@ -228,16 +228,16 @@
   gap: 4px;
   margin: 0;
   padding: 10px 12px;
-  background: hsl(var(--muted) / 0.6);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
   border-radius: 12px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   overflow-wrap: anywhere;
 }
 .embed-access small,
 .embed-browser .files-replacement-access {
   display: block;
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .embed-note-scope {
   margin: 0;
@@ -245,13 +245,13 @@
 
 /* Keep the destination, review and file list scrollable independently
    of the dialog actions, including with a narrow screen or a soft keyboard. */
-dialog.t-modal[open] > div:has(> .embed-browser) {
+dialog.admetos-dialog[open] .ui-dlgc__body:has(> .embed-browser) {
   display: grid;
   max-height: min(90vh, 90dvh);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-columns: minmax(0, 1fr);
 }
-dialog.t-modal[open] > div > .embed-browser {
+dialog.admetos-dialog[open] .ui-dlgc__body > .embed-browser {
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
@@ -260,19 +260,19 @@ dialog.t-modal[open] > div > .embed-browser {
   scroll-padding: 8px;
 }
 .embed-browser p[role="alert"] {
-  color: color-mix(in srgb, hsl(var(--destructive)) 60%, hsl(var(--foreground)));
+  color: color-mix(in srgb, var(--destructive) 60%, var(--foreground));
 }
 .embed-browser p.embed-conflict[role="alert"] {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 @media (max-width: 550px), (max-height: 655px) {
-  dialog.t-modal[open] > div:has(> .embed-browser) {
+  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .embed-browser) {
     padding: 16px;
   }
-  dialog.t-modal[open] > div:has(> .embed-browser) > div:first-child {
+  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .embed-browser) > div:first-child {
     margin-bottom: 12px;
   }
-  dialog.t-modal[open] > div > .embed-browser + div {
+  dialog.admetos-dialog[open] .ui-dlgc__body > .embed-browser + div {
     margin-top: 14px;
   }
   .embed-browser {
@@ -292,12 +292,12 @@ dialog.t-modal[open] > div > .embed-browser {
 .dark .embed-chips button,
 .dark .embed-draft button,
 .dark .embed-row:has(button[aria-pressed="true"]) {
-  color: color-mix(in srgb, hsl(var(--primary)) 70%, white);
+  color: color-mix(in srgb, var(--primary) 70%, white);
 }
 
 /* A disabled control can become active when the review arrives. Make
    the change of contrast immediate, including in reduced motion. */
-dialog.t-modal[open] > div > .embed-browser + div button {
+dialog.admetos-dialog[open] .ui-dlgc__body > .embed-browser + div button {
   transition-property: background-color, border-color, transform;
 }
 
@@ -320,18 +320,18 @@ dialog.t-modal[open] > div > .embed-browser + div button {
 }
 .embed-browser:has(> .embed-device[data-drag="true"]) {
   border-radius: 10px;
-  outline: 2px dashed hsl(var(--primary));
-  background: hsl(var(--primary) / 0.055);
+  outline: 2px dashed var(--primary);
+  background: color-mix(in srgb, var(--primary) 5.5%, transparent);
 }
 .embed-upload {
   overflow-wrap: anywhere;
 }
 .embed-upload li {
   padding-block: 11px;
-  border-block-start: 1px solid hsl(var(--border));
+  border-block-start: 1px solid var(--border);
 }
 .embed-upload li:last-child {
-  border-block-end: 1px solid hsl(var(--border));
+  border-block-end: 1px solid var(--border);
 }
 .embed-upload li > div:first-child {
   flex: 1 1 132px;
@@ -340,7 +340,7 @@ dialog.t-modal[open] > div > .embed-browser + div button {
 .embed-upload progress {
   width: 100%;
   height: 6px;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .embed-upload li > .embed-job-controls {
   margin-inline-start: auto;
@@ -352,7 +352,7 @@ dialog.t-modal[open] > div > .embed-browser + div button {
   .embed-browser .embed-device p {
     font-size: 12px;
   }
-  dialog.t-modal[open] > div > .embed-browser + div button {
+  dialog.admetos-dialog[open] .ui-dlgc__body > .embed-browser + div button {
     padding-inline: 10px;
     font-size: 13px;
   }

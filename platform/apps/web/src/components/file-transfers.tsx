@@ -1,3 +1,5 @@
+import { TransferProgress, ChevronDown, ChevronUp } from "../../.apollo/build/controls";
+import { FileArt, FolderArt } from "./file-art";
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -500,6 +502,9 @@ function Meter({ row }: { row: Progress }) {
         <progress aria-label={name} aria-valuetext={held} value={sent} max={Math.max(1, size)} />
       </div>
       <small className="files-transfer-speed">
+        <span className="apollo-progress" data-orbit-bencho="upload-dropzone" aria-hidden="true">
+          <TransferProgress value={Math.min(100, through / Math.max(1, size) * 100)} />
+        </span>{" "}
         {sent >= size && sending
           ? "Saving…"
           : through >= size && sending
@@ -628,7 +633,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
               {held > 0 && held < u.rows.length ? " · " + held + " awaiting a check" : ""}
               {waiting > 0 ? " · Offline" : ""}
             </span>
-            <span aria-hidden>{u.open ? "−" : "+"}</span>
+            {u.open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
           </button>
           {done > 0 && (
             <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
@@ -642,6 +647,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
         <ul>
           {rows.slice(0, count).map((row) => (
             <li key={row.key}>
+              {row.folder ? <FolderArt /> : <FileArt name={row.name} />}
               <div>
                 <div className="truncate" title={row.name}>
                   {row.name}

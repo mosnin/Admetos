@@ -23,7 +23,7 @@
 .pdf-letters ::selection {background:rgb(115 176 255 / .45)}
 .pdf-match {background:#ffdb4080}
 .pdf-page {display:flex; gap:6px; align-items:center; font-variant-numeric:tabular-nums;white-space:nowrap}
-.pdf-page input {color:hsl(var(--foreground));border:var(--file-hair);background:var(--section);border-radius:8px; text-align:center; padding:5px; width:52px}
+.pdf-page input {color:var(--foreground);border:var(--file-hair);background:var(--section);border-radius:8px; text-align:center; padding:5px; width:52px}
 .pdf-unlock {max-width:360px; margin:clamp(16px,10%,100px) auto; background:var(--file-paper); padding:26px; border-radius:18px; display:grid; gap:14px}
 .pdf-unlock p {color:var(--file-muted)}
 .pdf-rail {flex:none;width:250px;background:var(--file-paper);border-right:var(--file-hair);overflow:auto;overscroll-behavior:contain;}
@@ -53,7 +53,7 @@
 .pdf-reader[data-presenting=true] :is(.pdf-tools,.files-marks) {display:none}
 .pdf-reader[data-presenting=true] .files-pdf {padding:0;outline:0}
 .pdf-reader:is([data-presenting=true],[data-slides=true]) .files-pdf {display:flex}
-.pdf-reader[data-presenting=true] .pdf-rail {color:hsl(var(--foreground))}
+.pdf-reader[data-presenting=true] .pdf-rail {color:var(--foreground)}
 .pdf-present {position:absolute;bottom:max(14px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);z-index:2;background:#101114cc;color:white;border-radius:30px;display:flex;align-items:center;gap:10px;white-space:nowrap;padding:5px;font-size:13px}
 .pdf-present button {border-radius:20px;min-width:38px;height:34px;padding:0 12px}
 .pdf-present button[aria-label] {font-size:22px}

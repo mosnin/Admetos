@@ -35,19 +35,19 @@
   flex-direction: column;
   gap: 8px;
   padding: 14px 16px 14px;
-  background: hsl(var(--card));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border);
   min-width: 0;
 }
 a.st:hover {
-  box-shadow: inset 0 0 0 1px hsl(var(--border-strong));
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .st-l {
   display: flex;
   align-items: center;
   gap: 8px;
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .st-v {
   font-size: 1.625rem;
@@ -57,16 +57,16 @@ a.st:hover {
   white-space: nowrap;
 }
 .st-v[data-tone="attention"] {
-  color: hsl(var(--accent));
+  color: var(--accent);
 }
 .st-v[data-tone="danger"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .st-of {
   font-size: 0.875rem;
   font-weight: 450;
   letter-spacing: 0;
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 .st-meter {
   height: 20px;
@@ -75,7 +75,7 @@ a.st:hover {
 }
 .st-f {
   font-size: 0.75rem;
-  color: hsl(var(--faint));
+  color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -108,16 +108,16 @@ a.st:hover {
   border-radius: 2px;
 }
 .stbar i[data-state="working"] {
-  background: hsl(var(--accent));
+  background: var(--accent);
 }
 .stbar i[data-state="idle"] {
-  background: hsl(var(--foreground) / 0.35);
+  background: color-mix(in srgb, var(--foreground) 35%, transparent);
 }
 .stbar i[data-state="paused"] {
-  background: hsl(var(--warning) / 0.7);
+  background: color-mix(in srgb, var(--warning) 70%, transparent);
 }
 .stbar i[data-state="offline"] {
-  background: hsl(var(--foreground) / 0.12);
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 
 /* Ticked meter: thin bars, lit up to the value. Chart marks, exempt from the corner engine. */
@@ -131,7 +131,7 @@ a.st:hover {
   width: 3px;
   height: 100%;
   border-radius: 1px;
-  background: hsl(var(--foreground) / 0.1);
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
 }
 .st .tm {
   width: 100%;
@@ -144,19 +144,19 @@ a.st:hover {
   max-width: 5px;
 }
 .tm i[data-on] {
-  background: hsl(var(--accent));
+  background: var(--accent);
 }
 .tm[data-tone="ink"] i[data-on] {
-  background: hsl(var(--foreground) / 0.82);
+  background: color-mix(in srgb, var(--foreground) 82%, transparent);
 }
 .tm[data-tone="success"] i[data-on] {
-  background: hsl(var(--success));
+  background: var(--success);
 }
 .tm[data-tone="warning"] i[data-on] {
-  background: hsl(var(--warning));
+  background: var(--warning);
 }
 .tm[data-tone="danger"] i[data-on] {
-  background: hsl(var(--destructive));
+  background: var(--destructive);
 }
 
 /* Weekly bars. */
@@ -170,14 +170,14 @@ a.st:hover {
 .sb i {
   flex: 1;
   border-radius: 1px;
-  background: hsl(var(--success) / 0.45);
+  background: color-mix(in srgb, var(--success) 45%, transparent);
 }
 .sb i[data-last] {
-  background: hsl(var(--success));
+  background: var(--success);
 }
 .sb i[data-empty] {
   height: 2px;
-  background: hsl(var(--foreground) / 0.12);
+  background: color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 
 /* ---------- Chips ---------- */
@@ -193,8 +193,8 @@ a.st:hover {
   flex-direction: column;
   gap: 10px;
   padding: 12px 12px 10px 14px;
-  background: hsl(var(--subtle));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
+  background: var(--subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
   min-width: 0;
 }
 .ac-h {
@@ -217,7 +217,7 @@ a.st:hover {
 }
 .ac-s:hover {
   text-decoration: underline;
-  text-decoration-color: hsl(var(--border-strong));
+  text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
 .ac-f {
@@ -232,14 +232,14 @@ a.st:hover {
   gap: 6px;
   margin-right: 4px;
   font-size: 0.75rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .ac-v {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-top: 10px;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   min-width: 0;
 }
 .exc {
@@ -286,16 +286,16 @@ a.st:hover {
   text-align: left;
   font-size: 0.75rem;
   font-weight: 500;
-  color: hsl(var(--faint));
-  border-top: 1px solid hsl(var(--border));
-  border-bottom: 1px solid hsl(var(--border));
-  background: hsl(var(--subtle));
+  color: var(--faint);
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: var(--subtle);
   white-space: nowrap;
 }
 .dt td {
   height: 52px;
   padding: 0 10px;
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
   vertical-align: middle;
   min-width: 0;
 }
@@ -315,8 +315,8 @@ a.st:hover {
 }
 /* A folder row with a dragged row over it: dropping moves the row into it. */
 .dt tbody tr[data-drop] {
-  background: hsl(var(--accent) / 0.1);
-  box-shadow: inset 0 0 0 1px hsl(var(--accent) / 0.5);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
 }
 .dt .num {
   text-align: right;
@@ -335,7 +335,7 @@ a.st:hover {
 }
 .cell-link:hover .cell-t {
   text-decoration: underline;
-  text-decoration-color: hsl(var(--border-strong));
+  text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
 }
 .cell-t {
@@ -349,7 +349,7 @@ a.st:hover {
   display: block;
   margin-top: 1px;
   font-size: 0.75rem;
-  color: hsl(var(--faint));
+  color: var(--faint);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -361,8 +361,8 @@ a.st:hover {
   height: 26px;
   padding: 0 8px;
   font-size: 0.75rem;
-  color: hsl(var(--muted-foreground));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
   white-space: nowrap;
 }
 .tfoot {
@@ -377,11 +377,11 @@ a.st:hover {
   place-items: center;
   width: 28px;
   height: 28px;
-  color: hsl(var(--muted-foreground));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
+  color: var(--muted-foreground);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 .pg:hover:not(:disabled) {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--section);
 }
 .pg:disabled {
@@ -437,19 +437,19 @@ a.feed-a:hover {
   padding: 12px 12px 4px;
   font-size: 0.75rem;
   font-weight: 500;
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 .feed-t {
   display: block;
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .feed-t b {
   font-weight: 500;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .feed-bot {
   display: grid;
@@ -457,8 +457,8 @@ a.feed-a:hover {
   width: 24px;
   height: 24px;
   flex: none;
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
+  background: var(--muted);
+  color: var(--muted-foreground);
 }
 
 /* ---------- First run ---------- */
@@ -471,8 +471,8 @@ a.feed-a:hover {
   align-items: center;
   gap: 14px;
   padding: 14px 14px 14px 16px;
-  background: hsl(var(--subtle));
-  box-shadow: inset 0 0 0 1px hsl(var(--border));
+  background: var(--subtle);
+  box-shadow: inset 0 0 0 1px var(--border);
 }
 .setup-n {
   display: grid;
@@ -482,16 +482,16 @@ a.feed-a:hover {
   flex: none;
   font-size: 0.8125rem;
   font-weight: 560;
-  background: hsl(var(--card));
-  box-shadow: inset 0 0 0 1px hsl(var(--border-strong));
+  background: var(--card);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .setup-r[data-done] .setup-n {
-  color: hsl(var(--success));
+  color: var(--success);
   box-shadow: none;
-  background: hsl(var(--success) / 0.12);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
 }
 .setup-r[data-done] .cell-t {
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 
 /* ---------- Menus ---------- */
@@ -503,7 +503,7 @@ a.feed-a:hover {
   min-width: 200px;
   max-width: calc(100vw - 16px);
   padding: 4px;
-  background: hsl(var(--card));
+  background: var(--card);
   box-shadow: var(--shadow-float);
   display: grid;
   overflow-y: auto;
@@ -522,7 +522,7 @@ a.feed-a:hover {
   max-width: calc(100vw - 32px);
   padding: 10px 16px;
   font-size: 0.8125rem;
-  background: hsl(var(--card));
+  background: var(--card);
   box-shadow: var(--shadow-float);
   --origin: bottom center;
 }
@@ -547,7 +547,7 @@ a.feed-a:hover {
 .menu-sep {
   height: 1px;
   margin: 4px 6px;
-  background: hsl(var(--border));
+  background: var(--border);
 }
 /* On touch, each item is its own 44px target, so neighbouring targets never overlap. */
 @media (pointer: coarse) {
@@ -644,7 +644,7 @@ a.feed-a:hover {
     column-gap: 8px;
     row-gap: 6px;
     padding: 12px 6px 12px 14px;
-    border-bottom: 1px solid hsl(var(--border));
+    border-bottom: 1px solid var(--border);
   }
   .dt td {
     display: block;
@@ -673,7 +673,7 @@ a.feed-a:hover {
     grid-area: meta;
     padding-left: var(--dt-lead, 38px) !important;
     font-size: 0.75rem;
-    color: hsl(var(--muted-foreground));
+    color: var(--muted-foreground);
     min-width: 0;
   }
   .dt td[data-phone="meta-end"] {
@@ -700,10 +700,10 @@ a.feed-a:hover {
   align-items: center;
   gap: 2px;
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .ph-back a:hover {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 
 /* A detail view's facts: label left, value right, a hairline between rows. */
@@ -717,14 +717,14 @@ a.feed-a:hover {
   align-items: center;
   min-height: 40px;
   padding: 8px 0;
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
   font-size: 0.8125rem;
 }
 .facts-r:last-child {
   border-bottom: 0;
 }
 .facts-r dt {
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 .facts-r dd {
   min-width: 0;
@@ -778,8 +778,8 @@ button.list-r:hover {
   height: 28px;
   font-size: 0.6875rem;
   font-weight: 560;
-  color: hsl(var(--muted-foreground));
-  background: hsl(var(--muted));
+  color: var(--muted-foreground);
+  background: var(--muted);
 }
 
 /* A file's kind as a glyph on a quiet tile, the same size as a product logo in a row. */
@@ -789,8 +789,8 @@ button.list-r:hover {
   flex: none;
   width: 28px;
   height: 28px;
-  color: hsl(var(--muted-foreground));
-  background: hsl(var(--muted));
+  color: var(--muted-foreground);
+  background: var(--muted);
 }
 .file-tile > img {
   width: 100%;
@@ -799,13 +799,13 @@ button.list-r:hover {
   border-radius: inherit;
 }
 .file-tile[data-kind="folder"] {
-  color: hsl(var(--accent));
-  background: hsl(var(--accent) / 0.12);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
 }
 
 /* Chat: a count that needs the person, in the accent ink (the nav count's rule). */
 .ask-n {
-  color: hsl(var(--accent));
+  color: var(--accent);
   font-weight: 600;
 }
 /* Chat thread: the conversation and its composer in one column, the agent's facts beside it on wide screens. */
@@ -861,7 +861,7 @@ button.list-r:hover {
 .presence-face {
   display: inline-grid;
   border-radius: 9999px;
-  box-shadow: 0 0 0 2px hsl(var(--card));
+  box-shadow: 0 0 0 2px var(--card);
 }
 .presence-face + .presence-face {
   margin-left: -6px;
@@ -869,7 +869,7 @@ button.list-r:hover {
 .presence-more {
   margin-left: 4px;
   font-size: 0.75rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 
 /* A record's discussion, under its facts in a sheet. */
@@ -877,23 +877,23 @@ button.list-r:hover {
   display: grid;
   gap: 4px;
   padding: 12px 20px 20px;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   margin-top: 8px;
 }
 .disc-h {
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   padding-bottom: 4px;
 }
 .disc-note {
   font-size: 0.8125rem;
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 .disc-t {
   display: grid;
   gap: 10px;
   padding: 10px 0;
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
 }
 .disc-c {
   display: flex;
@@ -924,7 +924,7 @@ button.list-r:hover {
 }
 .disc-m {
   font-weight: 500;
-  color: hsl(var(--accent));
+  color: var(--accent);
 }
 .disc-r {
   display: flex;
@@ -940,13 +940,13 @@ button.list-r:hover {
   padding: 0 8px;
   border-radius: 9999px;
   font-size: 0.75rem;
-  background: hsl(var(--muted));
-  color: hsl(var(--muted-foreground));
+  background: var(--muted);
+  color: var(--muted-foreground);
 }
 .disc-rx[aria-pressed="true"] {
-  background: hsl(var(--accent) / 0.14);
-  color: hsl(var(--foreground));
-  box-shadow: inset 0 0 0 1px hsl(var(--accent) / 0.45);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--foreground);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .disc-rx-add {
   height: 22px;
@@ -954,7 +954,7 @@ button.list-r:hover {
   padding: 0 5px;
 }
 .disc-rx-add:hover {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 /* Quick reactions wait for the pointer; on touch they are always there. */
 .disc-quick {
@@ -983,10 +983,10 @@ button.list-r:hover {
   justify-self: start;
   padding: 8px 0;
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .disc-fold:hover {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .disc-compose {
   display: flex;
@@ -1002,16 +1002,16 @@ button.list-r:hover {
   max-height: 160px;
   resize: none;
   border-radius: 14px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   padding: 8px 12px;
   font-size: 0.875rem;
   outline: none;
 }
 .disc-input::placeholder {
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 .disc-input:focus-visible {
-  box-shadow: 0 0 0 2px hsl(var(--accent) / 0.4);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 40%, transparent);
 }
 .disc-pick {
   position: absolute;
@@ -1021,7 +1021,7 @@ button.list-r:hover {
   width: min(280px, 100%);
   padding: 4px;
   border-radius: 14px;
-  background: hsl(var(--card));
+  background: var(--card);
   box-shadow: var(--shadow-float);
 }
 .disc-opt {
@@ -1035,7 +1035,7 @@ button.list-r:hover {
   cursor: pointer;
 }
 .disc-opt[aria-selected="true"] {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 
 /* The inbox: one row per item; unread is the heavier title, never a dot. */
@@ -1053,15 +1053,15 @@ button.list-r:hover {
   text-align: left;
 }
 .inbox-r:hover {
-  background: hsl(var(--muted) / 0.6);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
 }
 .inbox-t {
   display: block;
   font-size: 0.8125rem;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .inbox-r[data-unread] .inbox-t {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   font-weight: 600;
 }
 .inbox-s {
@@ -1070,7 +1070,7 @@ button.list-r:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 0.8125rem;
-  color: hsl(var(--faint));
+  color: var(--faint);
 }
 
 /* An agent's colours, as its face in each: one choice of twelve (components/agent.tsx ColourPicker). */
@@ -1082,12 +1082,12 @@ button.list-r:hover {
   place-items: center;
   border: 0;
   border-radius: 12px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   cursor: pointer;
   transition: box-shadow 120ms var(--ease-out), background-color 120ms var(--ease-out);
 }
-.face-pick-o:hover:not(:disabled) { background: hsl(var(--border)); }
-.face-pick-o[aria-checked="true"] { background: hsl(var(--card)); box-shadow: 0 0 0 2px hsl(var(--primary)); }
-.face-pick-o:focus-visible { outline: 2px solid hsl(var(--accent)); outline-offset: 2px; }
+.face-pick-o:hover:not(:disabled) { background: var(--border); }
+.face-pick-o[aria-checked="true"] { background: var(--card); box-shadow: 0 0 0 2px var(--primary); }
+.face-pick-o:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .face-pick-o:disabled { cursor: default; }
 @media (prefers-reduced-motion: reduce) { .face-pick-o { transition: none; } }

@@ -8,5 +8,5 @@
 .files-protected-reader .files-reader{width:100%;min-width:0}
 .files-protected-reader .files-paper{max-width:100%;padding:20px}
 .files-protected p{color:var(--file-muted);font-size:13px;line-height:1.55}
-.files-protected p[role=alert]{color:hsl(var(--destructive))}
-@media(max-width:580px){.t-modal:has(.files-protected) > div {padding:16px}.t-modal:has(.files-protected) > div > div:last-child{flex-wrap:wrap}}
+.files-protected p[role=alert]{color:var(--destructive)}
+@media(max-width:580px){.admetos-dialog:has(.files-protected) > div {padding:16px}.admetos-dialog:has(.files-protected) > div > div:last-child{flex-wrap:wrap}}

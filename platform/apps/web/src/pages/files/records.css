@@ -37,15 +37,15 @@
   display: none;
 }
 .files-record-row {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   padding-block: 12px;
   gap: 6px;
 }
 .files-record-row[data-focus="true"] {
   padding: 10px;
   border-radius: 12px;
-  background: hsl(var(--primary) / 0.045);
-  border: 1px solid hsl(var(--primary) / 0.35);
+  background: color-mix(in srgb, var(--primary) 4.5%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
 }
 .files-records p,
 .files-records small,
@@ -53,7 +53,7 @@
 .files-record-list small,
 .files-record-list p {
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   display: block;
   line-height: 1.5;
 }
@@ -81,11 +81,11 @@
   width: 16px;
   height: 16px;
   margin-top: 2px;
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .files-record-form p {
   font-size: 13px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   line-height: 1.5;
 }
 .files-record-roster {
@@ -97,20 +97,20 @@
   border-radius: 9px;
 }
 .files-record-roster label:hover {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-record-roster label:has(input:checked) {
-  background: hsl(var(--primary) / 0.07);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
 }
 .files-record-row blockquote {
   white-space: pre-wrap;
-  border-left: 2px solid hsl(var(--primary) / 0.45);
+  border-left: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
   padding-left: 10px;
   margin: 5px 0;
 }
 .files-record-row summary,
 .files-record-form summary {
-  color: hsl(var(--primary));
+  color: var(--primary);
   font-weight: 520;
   cursor: pointer;
 }
@@ -118,15 +118,15 @@
   margin-block: 8px;
 }
 .files-records [role="status"] {
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-record-form [role="alert"],
 .files-records [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-record-list {
   margin: 12px 0 18px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 16px;
   padding: 15px 16px;
   font-size: 13px;
@@ -146,7 +146,7 @@
 }
 .files-record-list li a {
   padding: 12px 0;
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
 }
 .files-record-list li div {
   min-width: 0;
@@ -168,7 +168,7 @@
 }
 .files-record-list time {
   font-size: 12px;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-record-list footer {
   margin-top: 10px;

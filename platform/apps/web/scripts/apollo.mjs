@@ -1,0 +1,117 @@
+// The design source and compiled private controls stay outside the public Git history.
+// Read exactly the approved commit, even when the designer has other changes checked out.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { transformAsync } from "@babel/core";
+import stylex from "@stylexjs/babel-plugin";
+import { build } from "esbuild";
+import ts from "typescript";
+
+const revision = "00bdc7e274839dd0cff95ba7bc5956a25bcf8652";
+const web = fileURLToPath(new URL("..", import.meta.url));
+const root = join(web, ".apollo");
+const orbit = join(root, "packages/orbit");
+const output = join(root, "build");
+const read = (p) => readFileSync(p, "utf8");
+const write = (p, text) => writeFileSync(p, text);
+const source = resolve(process.env.APOLLO_DESIGN_DIR ?? join(web, "../../../../apollo-design"));
+const repository = "https://github.com/mosnin/apollo-design.git";
+const run = (name, args, options) => execFileSync(name, args, { maxBuffer: 32 * 1024 * 1024, ...options });
+mkdirSync(output, { recursive: true });
+
+function exportDesign() {
+  const remote = !existsSync(source);
+  if (remote && process.env.APOLLO_DESIGN_DIR) throw new Error("APOLLO_DESIGN_DIR must point to the Apollo Design checkout.");
+  const git = remote ? mkdtempSync(join(tmpdir(), "admetos-design-")) : source;
+  try {
+    if (remote) {
+      run("git", ["init", "--quiet", "--bare", git]);
+      run("git", ["-C", git, "fetch", "--quiet", "--depth=1", repository, revision], { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } });
+    }
+    const snapshot = run("git", ["-C", git, "archive", revision, "--",
+      "packages/orbit/src", "packages/orbit/screens", "packages/orbit/bencho-pro",
+      "packages/orbit/bencho", "apps/orbit/src/styles/globals.css", "apps/orbit/public/fonts"]);
+    run("tar", ["-xf", "-", "-C", root], { input: snapshot });
+  } finally {
+    if (remote) rmSync(git, { recursive: true });
+  }
+}
+
+exportDesign();
+// The dashboard uses the SVG glyphs directly. Avoid bringing the showcase's
+// separate Material UI compatibility package into the production bundle.
+const icons = join(orbit, "src/icons/index.ts");
+write(icons, read(icons).split("\n").filter(line => !line.includes("mui.generated")).join("\n"));
+
+// The two supplied transfer primitives take a file and a percentage. Keep the
+// demo, its timer, placeholder files and 5 MB limit out of the application.
+const upload = join(orbit, "bencho-pro/upload-dropzone.tsx");
+const folder = join(orbit, "bencho-pro/folder.tsx");
+const readScope = path => JSON.parse(read(path).match(/^const orbitCss = (".*");$/m)[1]);
+const scopes = [upload, folder].map(readScope);
+write(upload, read(upload) + "\nexport { Page as TransferFile, Roll as TransferProgress };\n");
+// Embed the original Bencho folder in a single interactive row. Its fan only
+// contains the caller's authorized previews. The row owns keyboard and pointer input.
+const liveFolder = read(folder)
+  .replace(/const SHOTS = .*;/, "")
+  .replace(/const NAMES = .*;\nconst PICS = .*;/, "")
+  .replace("function Folder({", "export function Folder({\n  pictures: PICS = [],")
+  .replace("color?: string;", "color?: string; pictures?: {name:string;src:string}[];")
+  .replace("k / mid", "k / (mid || 1)")
+  .replaceAll("<div", "<span").replaceAll("</div>", "</span>")
+  .replace("<button", "<span").replace("</button>", "</span>")
+  .replace(/type="button"|tabIndex=\{open \? 0 : -1\}/g, "")
+  .replace(/aria-label=\{.*\}/, 'aria-hidden="true"');
+write(folder, liveFolder);
+
+const entry = join(root, "controls.ts");
+write(entry, read(join(web, "scripts/controls.ts")));
+const rules = [];
+await build({
+  entryPoints: [entry], outfile: join(output, "controls.js"),
+  bundle: true, format: "esm", packages: "external", jsx: "automatic", target: "es2022",
+  legalComments: "none", logLevel: "warning",
+  plugins: [{
+    name: "apollo-stylex",
+    setup(builder) {
+      builder.onLoad({ filter: /\.tsx?$/ }, async ({path}) => {
+        const code = read(path);
+        const loader = path.endsWith("tsx") ? "tsx" : "ts";
+        if (path.endsWith(".generated.tsx")) {
+          return { contents: code.replace(/= (jiggicon|compatibleIcon)\(/g, "= /* @__PURE__ */ $1("), loader };
+        }
+        if (!code.includes("@stylexjs/stylex")) return;
+        const transformed = await transformAsync(code, {
+          filename: path, babelrc: false, configFile: false,
+          parserOpts: { plugins: ["typescript", "jsx"] },
+          plugins: [[stylex, {
+            dev: false, runtimeInjection: false, treeshakeCompensation: true,
+            unstable_moduleResolution: {type: "commonJS", rootDir: root},
+          }]],
+        });
+        rules.push(...(transformed.metadata.stylex ?? []));
+        return { contents: transformed.code, loader };
+      });
+    },
+  }],
+});
+const globals = read(join(root, "apps/orbit/src/styles/globals.css"));
+const fonts = globals.match(/@font-face\s*\{[^}]*\}/g)
+  .filter(rule => /Inter|GeistMono/.test(rule)).join("\n")
+  .replaceAll("/fonts/", "../apps/orbit/public/fonts/");
+const theme = globals.match(/^\s*--color-orbit-[\w-]+:[^;]+;/gm).join("\n");
+write(join(output, "controls.css"), [
+  fonts, "@theme {\n"+theme+"\n}", read(join(orbit, "src/styles/motion.css")),
+  stylex.processStylexRules(rules, true), ...scopes,
+].join("\n"));
+
+// Type the application against the same component props that ship.
+ts.createProgram([entry], {
+  noCheck: true, declaration: true, emitDeclarationOnly: true, rootDir: root, outDir: output,
+  jsx: ts.JsxEmit.ReactJSX, moduleResolution: ts.ModuleResolutionKind.Bundler,
+  module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, types: ["react"],
+}).emit();
+console.log("Admetos · Apollo Design " + revision.slice(0, 12));

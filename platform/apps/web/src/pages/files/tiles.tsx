@@ -1,3 +1,4 @@
+import { FileArt } from "../../components/file-art";
 import { Fragment, memo } from "react";
 import type { Format } from "./formats";
 import { readDelimited, columnLabel } from "./table";
@@ -102,28 +103,7 @@ export const TextSample = memo(function TextSample({ text, kind, label, reader }
 export function GridFormat({ kind, label, compact }: Format & { compact?: boolean }) {
   return (
     <span className={compact ? "files-row-format" : "files-grid-format"} aria-hidden="true" data-kind={kind}>
-      <svg viewBox="0 0 16 19" width="14" height="17" fill="none">
-        <path d="M2 0H10L16 6V17Q16 19 14 19H2Q0 19 0 17V2Q0 0 2 0Z" fill="currentColor" />
-        <path d="M10 0V5Q10 6 11 6H16Z" fill="white" fillOpacity=".4" />
-        <path
-          stroke="white"
-          strokeWidth="1.1"
-          strokeLinejoin="round"
-          d={
-            kind === "sheet"
-              ? "M3.5 8.5H12.5V15H3.5ZM8 9V15M4 11.7H12"
-              : kind === "code"
-                ? "M6 9 3 12 6 15M10 9 13 12 10 15M9 8 7 16"
-                : kind === "slides"
-                  ? "M3 8H13V14H3ZM6 16H10"
-                  : kind === "image"
-                    ? "M2 15 6 10 9 13 11 11 14 15ZM11 8.2V9.5"
-                    : kind === "video"
-                      ? "M6 8V15L12 11.5Z"
-                      : "M3.5 9H12.5M3.5 12H12.5M3.5 15H9"
-          }
-        />
-      </svg>
+      <FileArt name={"file." + label} label={label} size={compact ? 24 : 17} />
       <span dir="auto">{label}</span>
     </span>
   );

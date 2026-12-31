@@ -6,7 +6,7 @@
   min-width: 0;
 }
 .files-epub-controls select {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-paper);
   max-width: 290px;
   min-width: 68px;

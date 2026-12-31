@@ -1,16 +1,16 @@
 .product-review{display:grid;min-width:0;gap:16px;font-size:13px;overflow-wrap:anywhere;line-height:1.5}
-.product-review strong,.product-review h3{color:hsl(var(--foreground));font-size:14px;font-weight:560}
-.product-review p,.product-review small,.product-from span{color:hsl(var(--muted-foreground));font-size:12.5px}
-.product-review p[role=alert]{color:hsl(var(--destructive))}
+.product-review strong,.product-review h3{color:var(--foreground);font-size:14px;font-weight:560}
+.product-review p,.product-review small,.product-from span{color:var(--muted-foreground);font-size:12.5px}
+.product-review p[role=alert]{color:var(--destructive)}
 .product-review small{display:block}
 .product-from,.product-object,.product-person{display:flex;align-items:center;gap:12px;min-width:0}
 .product-from>div,.product-person>div:first-child{flex:1;min-width:0}
 .product-from span{max-width:42%;text-align:right}
 .product-person select{width:128px}
 .product-person button{padding:8px}
-.product-add{cursor:pointer;text-align:left;margin-top:-6px;border-radius:10px;padding:9px 12px;color:hsl(var(--primary));background:hsl(var(--primary)/.055)}
-.product-add:hover,.product-add:focus-visible{background:hsl(var(--primary)/.12)}
-.product-object{padding:16px;border-radius:14px;background:hsl(var(--muted)/.55);color:hsl(var(--primary))}
+.product-add{cursor:pointer;text-align:left;margin-top:-6px;border-radius:10px;padding:9px 12px;color:var(--primary);background:color-mix(in srgb, var(--primary) 5.5%, transparent)}
+.product-add:hover,.product-add:focus-visible{background:color-mix(in srgb, var(--primary) 12%, transparent)}
+.product-object{padding:16px;border-radius:14px;background:color-mix(in srgb, var(--muted) 55%, transparent);color:var(--primary)}
 .product-review progress{width:100%}
 @media(max-width:520px){
  .product-person,.product-from{flex-wrap:wrap;gap:6px}
@@ -30,7 +30,7 @@
   font-size:12px;
 }
 .files-tool-access > div { display:flex; align-items:baseline; gap:3px 8px; flex:1 1 265px; flex-wrap:wrap; min-width:0; color:var(--file-muted); }
-.files-tool-access strong { color:hsl(var(--foreground)); font-weight:560; font-size:13px; overflow-wrap:anywhere; }
+.files-tool-access strong { color:var(--foreground); font-weight:560; font-size:13px; overflow-wrap:anywhere; }
 .files-tool-access > .files-glyph { margin-left:auto; }
 .files-tool-access > button { flex:none; }
 @media(max-width:600px) {

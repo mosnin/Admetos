@@ -129,8 +129,8 @@ body.platform main .ui-view { padding-bottom: max(106px, env(safe-area-inset-bot
 .ac[data-layout="console"] main { padding-bottom: max(106px, env(safe-area-inset-bottom)); }
 .ac :is(input,select,textarea,a,button,summary):focus { scroll-margin-block: 96px; }
 .dashboard-shell > aside {
-  background-color: hsl(var(--canvas));
-  background-image: linear-gradient(160deg, color-mix(in srgb, #2563eb 8%, hsl(var(--canvas))), hsl(var(--canvas)) 47%);
+  background-color: var(--canvas);
+  background-image: linear-gradient(160deg, color-mix(in srgb, #2563eb 8%, var(--canvas)), var(--canvas) 47%);
 }
 .dashboard-shell > .progressive-blur { left: var(--nav-width); }
 .dashboard-shell { --nav-width: 236px; }
@@ -138,6 +138,6 @@ body.platform main .ui-view { padding-bottom: max(106px, env(safe-area-inset-bot
 .dashboard-shell[data-folded] { --nav-width: 60px; }
 @media (max-width: 980px) { .dashboard-shell { --nav-width: 60px; } }
 @media (max-width: 767px) { .dashboard-shell, .dashboard-shell[data-folded] { --nav-width: 0px; } }
-.dashboard-shell main > .contents > header { position: relative; z-index: 11; background: hsl(var(--background)); }
+.dashboard-shell main > .contents > header { position: relative; z-index: 11; background: var(--background); }
 .dashboard-shell main .panel-scroll { scroll-padding-block: 96px; }
 .dashboard-shell main .panel-scroll > .page { padding-bottom: max(106px, env(safe-area-inset-bottom)); }

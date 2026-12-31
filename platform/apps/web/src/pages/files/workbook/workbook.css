@@ -1,6 +1,6 @@
 .book {
-  --gridline: hsl(var(--border));
-  --selection: hsl(var(--primary));
+  --gridline: var(--border);
+  --selection: var(--primary);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -80,7 +80,7 @@
   color: var(--selection);
 }
 .book-tools button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1px hsl(var(--primary) / 0.22);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--primary) 22%, transparent);
 }
 .book-bold {
   font-weight: 750;
@@ -170,7 +170,7 @@
   font-size: 12px;
   font-weight: 510;
   color: var(--file-muted);
-  background: hsl(var(--muted));
+  background: var(--muted);
   z-index: 2;
   text-align: center;
   padding: 0;
@@ -194,7 +194,7 @@
   position: sticky;
   top: 30px;
   z-index: 2;
-  border-bottom-color: hsl(var(--foreground) / 0.5);
+  border-bottom-color: color-mix(in srgb, var(--foreground) 50%, transparent);
 }
 .book-grid tr[data-pin="true"] th {
   z-index: 3;
@@ -213,7 +213,7 @@
   scroll-margin: 64px 10px 8px 53px;
 }
 .book-grid td[data-group="true"] {
-  box-shadow: inset 0 0 0 60px hsl(var(--primary) / 0.09);
+  box-shadow: inset 0 0 0 60px color-mix(in srgb, var(--primary) 9%, transparent);
 }
 .book-grid td[data-active="true"] {
   outline: 2px solid var(--selection);
@@ -235,7 +235,7 @@
   height: 100%;
   font: inherit;
   background: var(--file-paper);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .book-grid td:has(input) {
   overflow: visible;
@@ -245,8 +245,8 @@
   width: max(100%, 160px);
 }
 .book-error {
-  background: hsl(var(--destructive) / 0.06);
-  color: hsl(var(--destructive));
+  background: color-mix(in srgb, var(--destructive) 6%, transparent);
+  color: var(--destructive);
   font-size: 12.5px;
   white-space: normal;
   flex-wrap: wrap;
@@ -296,7 +296,7 @@
   min-width: 0;
 }
 .book-panel p[role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .book-panel code {
   font:
@@ -361,7 +361,7 @@
   padding: 0 9px;
 }
 .book-tabs button[aria-pressed="true"] {
-  background: hsl(var(--primary) / 0.09);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
   font-weight: 600;
   color: var(--selection);
 }
@@ -371,7 +371,7 @@
 }
 .book-size button {
   font-weight: 500;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 @media (max-width: 780px) {
   .book-tools {

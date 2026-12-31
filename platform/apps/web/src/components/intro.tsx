@@ -15,8 +15,8 @@ export function ProgressRing({ value, total }: { value: number; total: number })
   const c = 2 * Math.PI * r;
   return (
     <svg viewBox="0 0 16 16" className="size-4 -rotate-90" aria-label={`${value} of ${total} done`} role="img">
-      <circle cx="8" cy="8" r={r} fill="none" stroke="hsl(var(--foreground) / 0.12)" strokeWidth="2.25" />
-      <circle cx="8" cy="8" r={r} fill="none" stroke="hsl(var(--primary))" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.12, value / total))} style={{ transition: "stroke-dashoffset 500ms var(--ease-out)" }} />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="color-mix(in srgb, var(--foreground) 12%, transparent)" strokeWidth="2.25" />
+      <circle cx="8" cy="8" r={r} fill="none" stroke="var(--primary)" strokeWidth="2.25" strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0.12, value / total))} style={{ transition: "stroke-dashoffset 500ms var(--ease-out)" }} />
     </svg>
   );
 }
@@ -55,7 +55,7 @@ export function GettingStarted({ anchor, setup, onClose }: { anchor: HTMLElement
         {SETUP_STEPS.map((s) => (
           <li key={s.id}>
             <Link to={`/welcome?step=${s.id}`} onClick={onClose} className={cx("press flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-[13px] hover:bg-muted", done[s.id] && "text-muted-foreground")}>
-              <CheckCircle size={16} variant={done[s.id] ? "solid" : "outline"} className={done[s.id] ? "text-primary" : "text-faint"} />
+              <CheckCircle size={16} strokeWidth={done[s.id] ? 2 : 1.5} className={done[s.id] ? "text-primary" : "text-faint"} />
               {s.label}
             </Link>
           </li>

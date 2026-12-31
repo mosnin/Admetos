@@ -31,13 +31,13 @@
   font-size: 12px;
 }
 .files-tree-review [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
   font-size: 14px;
   padding: 8px;
 }
 .files-tree-review strong {
   font-weight: 580;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-tree-title,
 .files-tree-row {
@@ -73,12 +73,12 @@
   gap: 14px;
   text-align: center;
   background: var(--file-shade);
-  border: 1px dashed hsl(var(--border));
+  border: 1px dashed var(--border);
   border-radius: 15px;
 }
 .files-tree-drop .files-reselect {
   font-size: 14px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-paper);
   padding: 9px 15px;
 }

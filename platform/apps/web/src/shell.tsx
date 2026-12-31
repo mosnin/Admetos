@@ -1,8 +1,4 @@
-import { Edges } from "./components/edges";
-// The window, on Podium's structure (apps/web/src/pages/Shell.tsx there, our own code): the sidebar sits on the
-// window itself, the view is one inset card with its 52px header on top. At 981px and wider the sidebar can fold
-// to a rail of glyphs; between 768 and 980px the rail is all there is; on a phone the sidebar is a drawer and the
-// card goes edge to edge. Row geometry is adapted from yoji (Apache-2.0; see THIRD_PARTY_NOTICES.md).
+// The current route owns its workspace area. Files starts with a compact product rail.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router";
 import type { Agent, SetupState, Viewer } from "./client/types";
@@ -43,6 +39,11 @@ export function Shell({ children }: { children: ReactNode }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const [crumb, setCrumb] = useState<string | null>(null);
   const location = useLocation();
+  const files = /^\/(files|drive)\/?$/.test(location.pathname);
+  const [fullNav, setFullNav] = useState(false);
+  const compact = files ? !fullNav && !drawer : folded;
+  const fold = (value: boolean) => files ? setFullNav(!value) : setFolded(value);
+  useEffect(() => setFullNav(false), [files]);
   const navigate = useNavigate();
   useEffect(() => setDrawer(false), [location.pathname]);
   // A workspace that has not been set up opens on setup; once it is, home is home.
@@ -75,10 +76,10 @@ export function Shell({ children }: { children: ReactNode }) {
   const nav: Nav[][] = [
     [
       { to: "/", label: "Home", icon: Home },
+      { to: "/files", label: "Files", icon: Drive },
       { to: "/agents", label: "Agents", icon: Agents, count: agentCounts(roster).total || undefined },
       { to: "/work", label: "Work", icon: Work, count: working || undefined },
       { to: "/chat", label: "Chat", icon: Chat },
-      { to: "/files", label: "Files", icon: Drive },
       { to: "/governance", label: "Approvals", icon: Governance, count: asks || undefined, attention: asks > 0 },
     ],
     team ? [{ to: "/org", label: "Members", icon: Org }] : [],
@@ -99,14 +100,14 @@ export function Shell({ children }: { children: ReactNode }) {
 
   return (
     <ShellContext.Provider value={ctx}>
-      <div className="dashboard-shell fixed inset-0 flex overflow-hidden bg-canvas" data-folded={folded || undefined}>
-        {!folded ? <Sidebar open={drawer} onClose={() => setDrawer(false)} onFold={() => setFolded(true)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} setup={pending} /> : null}
-        <Rail onExpand={() => setFolded(false)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} className={cx(!folded && "min-[981px]:hidden")} />
-        <main className="my-2 mr-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-background shadow-lit max-md:m-0 max-md:rounded-none max-md:border-0 max-md:shadow-none">
+      <div className="dashboard-shell fixed inset-0 flex overflow-hidden bg-canvas" data-product={files ? "files" : "dashboard"} data-folded={compact || undefined}>
+        {!compact ? <Sidebar open={drawer} onClose={() => setDrawer(false)} onFold={() => fold(true)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} setup={pending} /> : null}
+        <Rail onExpand={() => fold(false)} onSearch={() => setSearch(true)} viewer={v} nav={nav} agents={roster} className={cx("apps-rail", !compact && "min-[981px]:hidden")} />
+        <main className="app-stage flex min-w-0 flex-1 flex-col overflow-hidden">
           <div ref={setSlot} className="contents" />
           <div className="flex min-h-0 flex-1 flex-col">{children}</div>
         </main>
-        <Edges />
+
       </div>
       <AgentDockSheet agents={roster} />
       <SearchDialog open={search} onClose={() => setSearch(false)} places={places} agents={roster} />
@@ -120,7 +121,7 @@ const rowCls = ({ isActive }: { isActive: boolean }) => cx(rowBase, isActive ? "
 
 function NavGlyph({ icon: I, to }: { icon: Icon; to: string }) {
   const here = useMatch({ path: to, end: to === "/" });
-  return <I size={16} variant={here ? "solid" : "outline"} className="shrink-0" />;
+  return <I size={16} strokeWidth={here ? 2 : 1.5} className="shrink-0" />;
 }
 
 function NavRow({ to, label, icon, count, attention }: Nav) {

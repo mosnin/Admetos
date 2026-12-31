@@ -5,3 +5,6 @@
 /dist-fixtures/
 /dist-before/
 /dist-p2*/
+# Private Apollo Design build inputs and licensed component output
+.apollo/
+dist-dashboard/

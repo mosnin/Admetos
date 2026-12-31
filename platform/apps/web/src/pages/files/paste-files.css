@@ -8,7 +8,7 @@
   height: auto;
   max-height: min(24dvh, 220px);
   object-fit: contain;
-  background: hsl(var(--muted));
+  background: var(--muted);
   border-radius: 12px;
 }
 .files-pasted > .files-pasted-name {
@@ -36,7 +36,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 3px;
-  border-block: 1px solid hsl(var(--border));
+  border-block: 1px solid var(--border);
 }
 .files-pasted .files-pasted-list label {
   display: flex;
@@ -50,7 +50,7 @@
   border-radius: 8px;
 }
 .files-pasted-list label:hover {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-pasted-list bdi {
   flex: 1;
@@ -60,17 +60,17 @@
 }
 
 .files-pasted-list small {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12px;
   white-space: nowrap;
 }
-dialog.t-modal[open] > div:has(> .files-drop-review) {
+dialog.admetos-dialog[open] .ui-dlgc__body:has(> .files-drop-review) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   max-height: min(90vh, 90dvh);
 }
-dialog.t-modal[open] > div > .files-drop-review {
+dialog.admetos-dialog[open] .ui-dlgc__body > .files-drop-review {
   overflow-y: auto;
   overscroll-behavior: contain;
   min-height: 0;
@@ -79,13 +79,13 @@ dialog.t-modal[open] > div > .files-drop-review {
   scroll-padding: 8px;
 }
 @media (max-width: 550px), (max-height: 655px) {
-  dialog.t-modal[open] > div:has(> .files-drop-review) {
+  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .files-drop-review) {
     padding: 16px;
   }
-  dialog.t-modal[open] > div:has(> .files-drop-review) > div:first-child {
+  dialog.admetos-dialog[open] .ui-dlgc__body:has(> .files-drop-review) > div:first-child {
     margin-bottom: 12px;
   }
-  dialog.t-modal[open] > div > .files-drop-review + div {
+  dialog.admetos-dialog[open] .ui-dlgc__body > .files-drop-review + div {
     margin-top: 14px;
   }
   .files-pasted-list {

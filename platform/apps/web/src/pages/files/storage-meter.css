@@ -14,7 +14,7 @@
 }
 .files-meter [data-storage-part="reserved"],
 .files-storage-categories > [data-storage-part="reserved"] {
-  --storage-color: repeating-linear-gradient(135deg, hsl(var(--foreground) / 0.65) 0 2px, hsl(var(--foreground) / 0.18) 2px 4px);
+  --storage-color: repeating-linear-gradient(135deg, color-mix(in srgb, var(--foreground) 65%, transparent) 0 2px, color-mix(in srgb, var(--foreground) 18%, transparent) 2px 4px);
 }
 .files-meter [data-storage-part] {
   flex-shrink: 1;
@@ -30,7 +30,7 @@
 }
 .files-meter-caption > span {
   font-weight: 550;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-storage-summary .files-storage-categories {
   gap: 10px 18px;

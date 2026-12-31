@@ -79,23 +79,23 @@
   box-shadow: 0 1px 6px hsl(220 30% 18%/0.08);
   border: var(--file-hair);
   border-radius: 8px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   overflow-wrap: anywhere;
   caret-color: currentColor;
 }
 .files-live-document .cm-cursor {
-  border-left: 1.6px solid hsl(var(--foreground));
+  border-left: 1.6px solid var(--foreground);
 }
 .files-live-document .cm-editor.cm-focused .cm-selectionBackground,
 .files-live-document .cm-selectionBackground {
-  background: hsl(var(--primary) / 0.2);
+  background: color-mix(in srgb, var(--primary) 20%, transparent);
 }
 .files-live-document .cm-panels,
 .files-live-document .cm-button,
 .files-live-document .cm-textfield {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-paper);
-  border-color: hsl(var(--border));
+  border-color: var(--border);
 }
 .files-live-caret {
   display: inline;

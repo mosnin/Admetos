@@ -5,7 +5,7 @@
   flex-direction: column;
   background: var(--file-paper);
   container: files-code / inline-size;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-code-tools,
 .files-code-search > div {
@@ -41,9 +41,9 @@
 }
 .files-code select,
 .files-code input {
-  border-color: hsl(var(--border));
+  border-color: var(--border);
   background: var(--file-paper);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-code-search {
   display: flex;
@@ -73,9 +73,9 @@
   background: var(--file-shade);
 }
 .files-code button[aria-pressed="true"] {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-tint);
-  border-color: hsl(var(--primary) / 0.45);
+  border-color: color-mix(in srgb, var(--primary) 45%, transparent);
 }
 .files-code-note {
   background: var(--file-tint);
@@ -89,11 +89,11 @@
 .files-code .cm-editor {
   height: 100%;
   font-size: 14px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   background: var(--file-paper);
 }
 .files-code .cm-editor.cm-focused {
-  outline: 2px solid hsl(var(--primary) / 0.75);
+  outline: 2px solid color-mix(in srgb, var(--primary) 75%, transparent);
   outline-offset: -2px;
 }
 .files-code .cm-scroller {
@@ -110,11 +110,11 @@
 }
 .files-code .cm-content ::selection,
 .files-code .cm-content::selection {
-  color: hsl(var(--foreground));
-  background: hsl(var(--primary) / 0.24);
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--primary) 24%, transparent);
 }
 .files-code .cm-gutters {
-  background: hsl(var(--muted));
+  background: var(--muted);
   border-right: var(--file-hair);
   color: var(--file-muted);
 }
@@ -126,16 +126,16 @@
   padding-right: 6px;
 }
 .files-code .cm-foldPlaceholder {
-  color: hsl(var(--foreground));
-  background: hsl(var(--muted));
+  color: var(--foreground);
+  background: var(--muted);
   border: var(--file-hair);
 }
 .files-code .cm-activeLine,
 .files-code .cm-activeLineGutter {
-  background: hsl(var(--primary) / 0.045);
+  background: color-mix(in srgb, var(--primary) 4.5%, transparent);
 }
 .files-code .cm-activeLineGutter {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-code .cm-matchingBracket {
   text-decoration: underline;

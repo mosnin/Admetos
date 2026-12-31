@@ -35,7 +35,7 @@
 }
 .files-recovery-batch strong {
   font-weight: 550;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-recovery-batch progress {
   width: 100%;

@@ -4,7 +4,7 @@
 .files-source-compare details {
   margin: 5px 0;
   padding: 10px 12px;
-  background: hsl(var(--muted) / 0.5);
+  background: color-mix(in srgb, var(--muted) 50%, transparent);
   border-radius: 12px;
 }
 .files-source-compare details article {
@@ -14,7 +14,7 @@
   cursor: pointer;
 }
 .files-source-rows {
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 14px;
   margin: 8px 0;
 }
@@ -28,13 +28,13 @@
   grid-template-columns: minmax(0, 23%) minmax(0, 1fr) minmax(0, 27%);
 }
 .files-source-row + .files-source-row {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
 }
 .files-source-row.headings {
   font-size: 12.5px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   padding-block: 9px;
-  background: hsl(var(--muted) / 0.45);
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
   border-radius: 14px 14px 0 0;
 }
 .files-source-row > div:first-child {
@@ -71,10 +71,10 @@
 .files-quote-values > span:first-child:not(:has(a)) {
   flex-basis: 100%;
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-quote-values > a {
-  background: hsl(var(--primary) / 0.07);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
   border-radius: 7px;
   padding: 3px 7px;
   font-size: 13px;
@@ -128,12 +128,12 @@
   gap: 6px;
 }
 .files-question-tools button[aria-pressed="true"] {
-  color: hsl(var(--primary));
-  background: hsl(var(--primary) / 0.08);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
 }
 .dark .files-question-tools button[aria-pressed="true"],
 .dark .files-source-compare .files-quote-values a {
-  color: color-mix(in srgb, hsl(var(--primary)) 72%, white);
+  color: color-mix(in srgb, var(--primary) 72%, white);
 }
 .files-inquiry-history {
   min-width: 0;
@@ -141,7 +141,7 @@
 .files-inquiry-history summary {
   width: fit-content;
   cursor: pointer;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 13px;
 }
 .files-inquiry-history button {
@@ -156,18 +156,18 @@
 }
 .files-inquiry-history button:hover,
 .files-inquiry-history button:focus-visible {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-inquiry-history small {
   display: block;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-inquiry-topic {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   padding: 9px 12px;
-  background: hsl(var(--muted) / 0.58);
+  background: color-mix(in srgb, var(--muted) 58%, transparent);
   border-radius: 10px;
 }
 .files-inquiry-topic input {

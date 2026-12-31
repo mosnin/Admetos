@@ -23,7 +23,7 @@
 .files-mail-paper {
   background: var(--file-paper);
   max-width: 780px;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   margin: auto;
   border: var(--file-hair);
   border-radius: 16px;

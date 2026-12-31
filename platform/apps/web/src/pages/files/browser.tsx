@@ -1,3 +1,4 @@
+import { Checkbox } from "../../../.apollo/build/controls";
 import type { DriveItem } from "../../client/types";
 import { columnStyle, ColumnTitles } from "./list-columns";
 import { useSelectionFeedback } from "./browser/use-selection";
@@ -69,19 +70,16 @@ export function Browser(props: BrowserProps) {
             {singlePick ? (
               <span aria-hidden />
             ) : (
-              <label className="files-check">
-                <input
-                  type="checkbox"
+              <div className="files-check">
+                <Checkbox
                   aria-label="Select all"
                   aria-description={selectHint}
                   title={selectHint}
                   checked={everyone}
                   onChange={selectAll}
-                  ref={(el) => {
-                    if (el) el.indeterminate = anyone && !everyone;
-                  }}
+                  indeterminate={anyone && !everyone}
                 />
-              </label>
+              </div>
             )}
             {layout === "list" ? (
               <button className="files-name-heading" onClick={() => order("name")}>

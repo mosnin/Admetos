@@ -14,12 +14,12 @@
 .files-project label span {
   font-size: 13px;
   line-height: 1.5;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 .files-project p[role="alert"],
 .files-project small[data-warning="true"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-project label,
 .files-project small {
@@ -64,7 +64,7 @@
 }
 .files-project li {
   padding: 6px 2px;
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
   font-size: 14px;
 }
 .files-project li > span,
@@ -87,7 +87,7 @@
   justify-content: center;
   min-width: 32px;
   min-height: 32px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-project-links {
   display: grid;
@@ -102,7 +102,7 @@
 .files-project-gallery > div {
   padding: 2px 6px;
   border-radius: 12px;
-  background: hsl(var(--muted) / 0.6);
+  background: color-mix(in srgb, var(--muted) 60%, transparent);
   min-width: 0;
 }
 .files-project-gallery > div > span,
@@ -113,7 +113,7 @@
   flex: auto;
 }
 .files-project-gallery svg {
-  color: hsl(var(--primary));
+  color: var(--primary);
   flex-shrink: 0;
 }
 .files-project-gallery strong,
@@ -130,7 +130,7 @@
 .files-project-gallery > div:has(button:hover),
 .files-project-gallery button[aria-label]:hover,
 .files-project li > button:not([class]):hover {
-  background: hsl(var(--primary) / 0.09);
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
 }
 @media (max-width: 540px) {
   .files-project-fields {

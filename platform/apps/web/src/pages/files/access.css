@@ -12,7 +12,7 @@
 }
 .files-permission-tree summary {
   cursor: pointer;
-  color: hsl(var(--primary));
+  color: var(--primary);
   font-weight: 520;
 }
 .files-permission-tree ul {
@@ -23,7 +23,7 @@
 .files-permission-tree li {
   margin: 5px 0;
   padding: 3px 10px;
-  border-inline-start: 2px solid hsl(var(--primary) / 0.3);
+  border-inline-start: 2px solid color-mix(in srgb, var(--primary) 30%, transparent);
 }
 .files-permission-tree li b {
   display: inline;
@@ -31,7 +31,7 @@
 }
 .files-permission-tree li span {
   display: block;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-permission-tree a span {
   display: inline-flex;
@@ -58,7 +58,7 @@
 .files-person-finder small {
   display: block;
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   overflow-wrap: anywhere;
 }
 .files-person-finder h4 {
@@ -78,7 +78,7 @@
   overflow-wrap: anywhere;
 }
 .files-person-finder li:is(:hover, [aria-selected="true"]) {
-  background: hsl(var(--primary) / 0.07);
+  background: color-mix(in srgb, var(--primary) 7%, transparent);
 }
 .files-person-finder strong {
   font-size: 13px;
@@ -109,7 +109,7 @@
   font-size: 12px;
 }
 .files-expiration [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-grant .files-change .files-expiration {
   flex: 2 1 215px;
@@ -136,17 +136,17 @@
 }
 
 /* Keep the decision and the file name within reach as sources expand. */
-.t-modal > div:has(> .files-share) {
+.admetos-dialog > div:has(> .files-share) {
   display: flex;
   flex-direction: column;
   max-height: 90vh;
   max-height: min(90dvh, 950px);
 }
-.t-modal > div:has(> .files-share) > :not(.files-share),
+.admetos-dialog > div:has(> .files-share) > :not(.files-share),
 .files-share > * {
   flex: none;
 }
-.t-modal > div > .files-share {
+.admetos-dialog > div > .files-share {
   min-height: 0;
   min-width: 0;
   overflow: auto;
@@ -156,10 +156,10 @@
   margin: -5px;
 }
 @media (max-height: 490px) {
-  .t-modal > div:has(> .files-share) > :first-child {
+  .admetos-dialog > div:has(> .files-share) > :first-child {
     margin-bottom: 10px;
   }
-  .t-modal > div:has(> .files-share) > :last-child {
+  .admetos-dialog > div:has(> .files-share) > :last-child {
     margin-top: 12px;
   }
 }

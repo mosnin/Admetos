@@ -1,12 +1,12 @@
 .files-delivery summary {
   font-size: 13px;
-  color: hsl(var(--primary));
+  color: var(--primary);
   cursor: pointer;
   font-weight: 510;
 }
 .files-delivery .files-rules {
   padding: 13px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 12px;
   margin-top: 10px;
 }
@@ -23,14 +23,14 @@
 }
 .files-rules p,
 .files-rules small {
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12.5px;
 }
 .files-rules p[role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-rules p[role="status"] {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-rule-actions {
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
@@ -46,7 +46,7 @@
 }
 .files-rules article {
   padding: 12px;
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 10px;
 }
 .files-rule-actions label {
@@ -56,7 +56,7 @@
   cursor: pointer;
 }
 .files-rules input[type="checkbox"] {
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
 }
 .files-restricted {
   display: flex;

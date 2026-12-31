@@ -1,5 +1,5 @@
 .files-assignment-list {
-  border: 1px solid hsl(var(--border));
+  border: 1px solid var(--border);
   border-radius: 18px;
   padding: 14px 18px;
   margin: 16px 0;
@@ -22,7 +22,7 @@
   font-size: 15px;
 }
 .files-assignment-list li {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   padding: 12px 0;
 }
 .files-assignment-list :is(b, span, small) {
@@ -47,7 +47,7 @@
 .files-thread-task {
   font-size: 12px;
   line-height: 1.55;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-assignment-list ul,
 .files-assignment-list p {
@@ -67,7 +67,7 @@
 }
 .files-assignment-list :is(header, footer, p) :is(button, a) {
   font-weight: 530;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-thread-task {
   padding-left: 28px;
@@ -91,7 +91,7 @@
 .files-assignment-list time[data-late="true"],
 .files-thread-task span[data-late="true"],
 .files-task-form [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 @media (max-width: 620px) {
   .files-assignment-list {

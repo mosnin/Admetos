@@ -4,15 +4,15 @@
   flex: 0 0 32px;
   height: 36px;
   border-radius: 10px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .files-attach-trigger:enabled {
   cursor: pointer;
 }
 .files-attach-trigger:enabled:hover,
 .files-attach-trigger:focus-visible {
-  background: hsl(var(--muted));
-  color: hsl(var(--foreground));
+  background: var(--muted);
+  color: var(--foreground);
 }
 .files-attach-trigger:disabled {
   opacity: 0.55;
@@ -49,7 +49,7 @@
   text-align: left;
   padding: 5px 8px;
   border-radius: 8px;
-  background: hsl(var(--muted));
+  background: var(--muted);
   min-width: 0;
   font-size: 12px;
 }
@@ -69,7 +69,7 @@
 .files-comment-links section {
   display: grid;
   gap: 7px;
-  background: hsl(var(--muted) / 0.55);
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
   padding: 14px;
   border-radius: 16px;
   min-width: 0;
@@ -92,21 +92,21 @@
   gap: 4px;
 }
 .files-comment-links input {
-  accent-color: hsl(var(--primary));
+  accent-color: var(--primary);
   margin-right: 4px;
   width: 15px;
   height: 15px;
 }
 .files-comment-links small {
   display: block;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 .files-comment-person {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   padding-top: 9px;
   justify-content: space-between;
 }
 .files-comment-links [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }

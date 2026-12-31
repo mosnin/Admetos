@@ -17,14 +17,14 @@
   margin: 0;
 }
 .files-rewind [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-rewind [role="status"],
 .files-rewind-summary {
   padding: 13px 15px;
   border-radius: 11px;
   background: var(--file-tint);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-rewind-summary,
 .files-version-storage {

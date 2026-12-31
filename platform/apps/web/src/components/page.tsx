@@ -55,7 +55,7 @@ export function Panel({ label, action, children, className, bodyClassName, style
           {action}
         </div>
       ) : null}
-      <div className={cx("rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_hsl(var(--border))]", bodyClassName ?? "px-5 py-4")} style={style}>
+      <div className={cx("rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_var(--border)]", bodyClassName ?? "px-5 py-4")} style={style}>
         {children}
       </div>
     </section>
@@ -64,7 +64,7 @@ export function Panel({ label, action, children, className, bodyClassName, style
 
 /** A card: the surface, a hairline, the surface corner. */
 export function Card({ className, children, inset }: { className?: string; children: ReactNode; inset?: boolean }) {
-  return <div className={cx(inset ? "rounded-[14px] bg-subtle shadow-[inset_0_0_0_1px_hsl(var(--border))]" : "rounded-[20px] border border-border bg-card", className)}>{children}</div>;
+  return <div className={cx(inset ? "rounded-[14px] bg-subtle shadow-[inset_0_0_0_1px_var(--border)]" : "rounded-[20px] border border-border bg-card", className)}>{children}</div>;
 }
 
 /** The quiet 13px label a section of a page opens with. One style, so pages read as one product. */

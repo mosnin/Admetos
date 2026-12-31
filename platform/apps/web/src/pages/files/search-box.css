@@ -37,7 +37,7 @@
   text-overflow: ellipsis;
   overflow: hidden;
   font-weight: 530;
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-completion [role="option"] > :is(span, svg) {
   flex: none;
@@ -61,7 +61,7 @@
   font-weight: 540;
 }
 .files-match mark {
-  color:hsl(var(--foreground));
+  color:var(--foreground);
   background:color-mix(in srgb,#ffce54 32%,transparent);
   border-radius:2px;
   font-weight:600;
@@ -84,7 +84,7 @@
   }
 }
 .files-search-sharing {
-  border-block: 1px solid hsl(var(--border));
+  border-block: 1px solid var(--border);
   padding-block: 10px;
 }
 .files-search-sharing summary {
@@ -104,7 +104,7 @@
 }
 .files-search-sharing p {
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   align-self: center;
   line-height: 1.45;
 }

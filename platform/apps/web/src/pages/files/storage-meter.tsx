@@ -1,3 +1,4 @@
+import { WorkspaceHardDrive, ChevronRight } from "../../../.apollo/build/controls";
 import type { DriveStorage } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
 import { displayBytes } from "./formats";
@@ -94,7 +95,7 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
           className="files-storage-link"
           aria-description={balance ? balance.text + (alerts ? " · " + alerts + " alerts" : "") : undefined}
         >
-          Storage
+          <WorkspaceHardDrive size={17} /> Storage <ChevronRight size={14} />
         </button>
         {alerts > 0 ? (
           <span className="files-budget-badge" aria-hidden>

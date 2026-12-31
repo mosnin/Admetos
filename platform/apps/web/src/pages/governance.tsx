@@ -603,7 +603,7 @@ function Audit() {
               total={l.rows.length}
               note={
                 next ? (
-                  <button type="button" className="underline decoration-[hsl(var(--border-strong))] underline-offset-2 hover:text-foreground" disabled={busy} onClick={() => void older()}>
+                  <button type="button" className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-foreground" disabled={busy} onClick={() => void older()}>
                     {failed ? "Older events did not load, try again" : busy ? "Loading older events" : "Load older events"}
                   </button>
                 ) : (

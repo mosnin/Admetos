@@ -26,7 +26,7 @@ export function Section({ title, meta, actions, children, flush, className = "",
         </div>
         {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
       </div>
-      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_hsl(var(--border))]", !flush && "px-5 py-4")}>{children}</div>
+      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_var(--border)]", !flush && "px-5 py-4")}>{children}</div>
     </section>
   );
 }

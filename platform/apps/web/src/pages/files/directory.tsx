@@ -1,3 +1,4 @@
+import { FolderArt } from "../../components/file-art";
 import { deferredView } from "./deferred";
 import { personalAudience, workspaceAudience } from "../../lib/files-destination";
 import {EmptyTrash,TrashProgressPanel} from "./empty-trash";
@@ -8,7 +9,7 @@ import {LibraryAllowance} from "./budgets";
 import {lazy,Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
-import { Folder, Upload } from "../../components/icons";
+import { Add, Folder, Upload } from "../../components/icons";
 import { Load } from "../../components/load";
 import { Button, Modal, inputCls } from "../../components/ui";
 import { useClient, type Resource } from "../../lib/data";
@@ -468,7 +469,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
           {label:"Supported formats",onSelect:()=>showGuide(true),separator:true},
         ]}
       >
-        <span aria-hidden>+</span> New
+        <Add size={16} /> New
       </Options>
       <Button className="files-new-folder" onClick={makeFolder}>
         <Folder size={16} />
@@ -604,7 +605,7 @@ function Contents(
   ) : (
     <div className="files-empty" data-directory={view==="home"}>
       <div className="files-empty-art" aria-hidden>
-        <Folder size={66} variant="solid" />
+        <FolderArt large />
       </div>
       <h2 tabIndex={-1}>
         {view==="home" && <span className="files-only-links">No files stored here</span>}

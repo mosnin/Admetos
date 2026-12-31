@@ -45,7 +45,7 @@
   color: var(--file-muted);
 }
 .files-compare-bar :is(select, input) {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-compare-pager {
   margin-inline-start: auto;
@@ -159,7 +159,7 @@
   padding: 12px;
   resize: vertical;
   font: 14px/1.55 var(--file-code);
-  color: hsl(var(--foreground));
+  color: var(--foreground);
 }
 .files-version-summary {
   display: block;

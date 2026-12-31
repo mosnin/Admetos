@@ -57,5 +57,5 @@
   overflow-wrap: anywhere;
 }
 .files-export [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }

@@ -3,7 +3,7 @@
 .files-field-head p {font-size:12px;color:var(--file-muted);max-width:740px;line-height:1.55}
 .files-field-tools {padding-block:12px}
 .files-reader-tools > input {max-width:360px;}
-.files-fields {padding:clamp(12px,3.6vw,44px);background:hsl(var(--muted));}
+.files-fields {padding:clamp(12px,3.6vw,44px);background:var(--muted);}
 .files-fields > div {max-width:960px;margin-inline:auto;background:var(--file-paper);border:var(--file-hair);border-radius:14px;padding:6px 14px}
 .files-fields section {display:grid;grid-template-columns:minmax(94px,22%) minmax(0,1fr);align-items:start;gap:10px;padding:9px 4px}
 .files-fields section+section {border-top:var(--file-hair)}
@@ -13,8 +13,8 @@
 .files-fields textarea {min-height:38px;max-height:32dvh;resize:vertical;field-sizing:content}
 .files-fields input[type=checkbox] {margin-block:8px;width:20px;height:20px;accent-color:var(--file-brand)}
 .files-fields :is(textarea,input,select):focus {outline:2px solid var(--file-brand)}
-.files-fields [aria-invalid=true] {border-color:hsl(var(--destructive))}
-.files-fields small[role=alert] {color:hsl(var(--destructive))}
+.files-fields [aria-invalid=true] {border-color:var(--destructive)}
+.files-fields small[role=alert] {color:var(--destructive)}
 .files-expression {padding:8px;display:flex;align-items:center;gap:8px;color:var(--file-muted);flex-wrap:wrap}
 .files-expression code {overflow-wrap:anywhere}
 .files-previous,.files-expression small {font-size:12px;color:var(--file-muted)}

@@ -69,8 +69,8 @@
 .deck-tools button:not(:last-child):is(:hover, [aria-pressed="true"]),
 .deck-tools select:hover,
 .deck-properties button:is(:hover, [aria-pressed="true"]) {
-  background-color: color-mix(in srgb, hsl(var(--primary)) 10%, var(--file-paper));
-  color: hsl(var(--primary));
+  background-color: color-mix(in srgb, var(--primary) 10%, var(--file-paper));
+  color: var(--primary);
 }
 .deck-tools select,
 .deck-properties select {
@@ -85,7 +85,7 @@
 .deck-foot {
   justify-content: space-between;
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   padding: 8px 18px;
   border-bottom: 0;
   border-top: var(--file-hair);
@@ -122,7 +122,7 @@
   min-width: 16px;
   flex: none;
   font-weight: 500;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
 .deck-mini > span {
@@ -134,11 +134,11 @@
   box-shadow: 0 0 0 1px #7f88a344;
 }
 .deck-mini[aria-current="true"] > span {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 .deck-mini[aria-current="true"] > b {
-  color: hsl(var(--primary));
+  color: var(--primary);
   font-weight: 700;
 }
 .deck-stage {
@@ -234,7 +234,7 @@
 }
 .deck-speaker span {
   font-size: 12px;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
 }
 .deck-speaker textarea,
 .deck-notes {
@@ -246,7 +246,7 @@
   overflow: auto;
 }
 .deck-speaker textarea:focus-visible {
-  outline: 1px solid hsl(var(--primary));
+  outline: 1px solid var(--primary);
   outline-offset: 4px;
   border-radius: 6px;
 }
@@ -310,7 +310,7 @@
   cursor: pointer;
 }
 .deck-swatches button[aria-pressed="true"] {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 .deck-numbers {
@@ -345,7 +345,7 @@
   border-radius: 6px;
 }
 .deck-layouts button:hover .deck-stage {
-  outline: 2px solid hsl(var(--primary));
+  outline: 2px solid var(--primary);
 }
 dialog.deck-screen[open] {
   max-width: none;

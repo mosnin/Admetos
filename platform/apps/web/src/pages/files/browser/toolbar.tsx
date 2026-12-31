@@ -1,3 +1,4 @@
+import { SegmentedControl } from "../../../../.apollo/build/controls";
 import type { DriveItem } from "../../../client/types";
 import { type SortKey, names } from "../formats";
 import { mayPurge } from "../team-rights";
@@ -254,16 +255,13 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
             >
               <SymbolIcon name="columns" size={17} />
             </button>
-            <div className="files-toggle" role="group" aria-label="Layout">
-              <button aria-label="List" aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
-                <SymbolIcon name="list" size={16} />
-                List
-              </button>
-              <button aria-label="Grid" aria-pressed={layout === "grid"} onClick={() => display.change({ layout: "grid" })}>
-                <SymbolIcon name="grid" size={16} />
-                Grid
-              </button>
-            </div>
+            <SegmentedControl<"list"|"grid"> className="files-view-control" size="sm" variant="tray"
+              value={layout} aria-label="Layout" onChange={(next) => display.change({layout:next})}
+              options={[
+                {value:"list", ariaLabel:"List", icon:<SymbolIcon name="list" size={16}/>},
+                {value:"grid", ariaLabel:"Grid", icon:<SymbolIcon name="grid" size={16}/>},
+              ]}
+            />
           </div>
         </>
       )}

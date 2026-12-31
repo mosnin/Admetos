@@ -1,11 +1,11 @@
 .files-approval-queue {
-  --files-line: 1px solid hsl(var(--border));
+  --files-line: 1px solid var(--border);
   margin: 12px 0 22px;
   font-size: 13px;
   border: var(--files-line);
   border-radius: 15px;
   overflow: hidden;
-  background: hsl(var(--card));
+  background: var(--card);
 }
 .files-approval-bar,
 .files-approval-actions,
@@ -27,15 +27,15 @@
 }
 .files-approval-bar > button {
   margin-left: auto;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-approval-bar > div button {
   padding: 5px 12px;
   border-radius: 30px;
 }
 .files-approval-bar button[aria-pressed="true"] {
-  background: hsl(var(--primary) / 0.09);
-  color: hsl(var(--primary));
+  background: color-mix(in srgb, var(--primary) 9%, transparent);
+  color: var(--primary);
 }
 .files-approval-queue li + li {
   border-top: var(--files-line);
@@ -51,7 +51,7 @@
   outline-offset: -4px;
 }
 .files-approval-queue li a:hover {
-  background: hsl(var(--foreground) / 0.035);
+  background: color-mix(in srgb, var(--foreground) 3.5%, transparent);
 }
 .files-approval-queue li span {
   min-width: 0;
@@ -62,13 +62,13 @@
 .files-approval-queue li span:last-child {
   text-align: right;
   flex: none;
-  color: hsl(var(--primary));
+  color: var(--primary);
 }
 .files-approval-queue small,
 .files-approval-queue p,
 .files-approval small {
   display: block;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 .files-approval-queue small {
@@ -136,7 +136,7 @@
   color: var(--file-brand);
 }
 .files-approval [role="alert"] {
-  color: hsl(var(--destructive));
+  color: var(--destructive);
 }
 .files-ballot li {
   display: grid;
@@ -186,7 +186,7 @@
   gap: 7px;
   padding-block: 10px;
   margin: 3px 0;
-  border-block: 1px solid hsl(var(--border));
+  border-block: 1px solid var(--border);
   overflow-wrap: anywhere;
   font-size: 13px;
 }

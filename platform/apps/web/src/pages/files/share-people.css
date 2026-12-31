@@ -1,5 +1,5 @@
 .files-many .files-many-intro {
-  color: hsl(var(--foreground));
+  color: var(--foreground);
   font-size: 14px;
   margin-bottom: 4px;
 }
@@ -42,7 +42,7 @@
   font-size: 13px;
 }
 .files-many-list li {
-  border-top: 1px solid hsl(var(--border));
+  border-top: 1px solid var(--border);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(170px, 44%);
   gap: 12px;
@@ -50,11 +50,11 @@
   padding: 11px 0;
 }
 .files-many-list li:last-of-type {
-  border-bottom: 1px solid hsl(var(--border));
+  border-bottom: 1px solid var(--border);
 }
 .files-many-list small {
   display: block;
-  color: hsl(var(--muted-foreground));
+  color: var(--muted-foreground);
   font-size: 12px;
 }
 .files-many-list select {
@@ -65,7 +65,7 @@
   font-size: 13px;
 }
 .files-many-list li[data-changed="true"] .files-many-rights strong {
-  color: var(--file-brand, hsl(var(--primary)));
+  color: var(--file-brand, var(--primary));
 }
 .files-many-controls {
   justify-content: flex-end;
@@ -80,12 +80,12 @@
   cursor: pointer;
 }
 .files-many-controls button:is(:focus-visible, :hover) {
-  background: hsl(var(--muted));
+  background: var(--muted);
 }
 .files-many-summary {
   padding: 12px 14px;
   border-radius: 14px;
-  background: hsl(var(--muted) / 0.65);
+  background: color-mix(in srgb, var(--muted) 65%, transparent);
   gap: 4px;
 }
 .files-many-summary blockquote {

@@ -1,3 +1,4 @@
+import { Checkbox, DotsThree } from "../../../../.apollo/build/controls";
 import type { DriveItem } from "../../../client/types";
 import type { MouseEvent } from "react";
 import { format, displayBytes } from "../formats";
@@ -131,10 +132,9 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
         open(d);
       }}
     >
-      <label className="files-check">
+      <div className="files-check">
         {!isDraft && (
-          <input
-            type="checkbox"
+          <Checkbox
             tabIndex={-1}
             checked={marked}
             aria-label={"Select " + d.name}
@@ -149,7 +149,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
             }}
           />
         )}
-      </label>
+      </div>
       {layout === "grid" && !isFolder && !writing && <GridFormat {...format(d)} />}
       {writing ? (
         <div className="files-renaming">
@@ -320,11 +320,11 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                 disabled={busy}
                 onClick={() => onAction(d.starred ? "unstar" : "star", [d])}
               >
-                <Star size={16} variant={d.starred ? "solid" : undefined} />
+                <Star size={16} data-filled={d.starred || undefined} />
               </button>
             )}
             <Options beside items={itemMenu(state, d)} label={"Actions for " + d.name}>
-              …
+              <DotsThree size={18}/>
             </Options>
           </div>
         </>
