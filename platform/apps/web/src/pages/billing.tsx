@@ -1,3 +1,4 @@
+import { RowAction } from "../components/actions";
 // Screen: an owner asks "what are my agents spending, and can they overspend?". Primary: add funds (Accounts).
 // The balance and the period's spend come first, then who spent it, the limits nobody can pass, the cards
 // agents may pay with, and the ledger as a table. Top-ups and cards are changed in the Accounts console.
@@ -259,10 +260,10 @@ function Ledger({ w }: { w: Wallet }) {
       width: "58%",
       phone: "title",
       cell: (e) => (
-        <button type="button" className="w-full min-w-0 text-left" onClick={() => setOpen(e)}>
+        <RowAction type="button" className="w-full min-w-0 text-left" onClick={() => setOpen(e)}>
           <span className="cell-t">{e.memo}</span>
           <span className="cell-s">{e.kind === "charge" ? "Charge" : e.kind === "topup" ? "Added" : "Refund"}</span>
-        </button>
+        </RowAction>
       ),
     },
     { key: "when", header: "When", width: "18%", phone: "meta", cell: (e) => <span className="tabular text-muted-foreground">{stamp(e.at)}</span> },

@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../../components/actions";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DraftSummary, FilesDraft, UnavailableDraft } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
@@ -125,9 +126,9 @@ export function DraftStatus({ store, shared = false }: { store: ReturnType<typeo
     <div className="files-draft-state" role="status">
       {words[store.status]}
       {store.online && (store.status === "error" || store.status === "conflict") && (
-        <button type="button" className="files-link" onClick={() => void store.keep()}>
+        <InlineAction type="button" className="files-link" onClick={() => void store.keep()}>
           {store.status === "conflict" ? "Keep another draft" : "Retry"}
-        </button>
+        </InlineAction>
       )}
     </div>
   );
@@ -247,9 +248,9 @@ export function useDrafts(resume: (state: Recovered) => void, tick: number, stor
   const notice = count ? (
     <div className="files-working">
       <SymbolIcon name="file" size={17} />
-      <button type="button" onClick={show}>
+      <RowAction type="button" onClick={show}>
         Continue editing · {count} private {count === 1 ? "draft" : "drafts"}
-      </button>
+      </RowAction>
       {list[0] && <span>{list[0].name || "Untitled"}</span>}
     </div>
   ) : null;

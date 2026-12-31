@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import type { MatchLink } from "../section-toolbar";
 import { PositionLink } from "../position-link";
 import { flushSync } from "react-dom";
@@ -187,7 +188,7 @@ export function Filmstrip({ deck, index, go, hints = false }: { deck: Deck; inde
     <div ref={bar} className="deck-strip" role="list" aria-label="Slides">
       {deck.slides.map((s, i) => (
         <div key={i} role="listitem">
-          <button
+          <RowAction
             type="button"
             className="deck-mini"
             onClick={() => go(i)}
@@ -198,7 +199,7 @@ export function Filmstrip({ deck, index, go, hints = false }: { deck: Deck; inde
             <span aria-hidden="true">
               <Stage slide={s} hints={hints} />
             </span>
-          </button>
+          </RowAction>
         </div>
       ))}
     </div>
@@ -272,31 +273,31 @@ export function Slideshow({ deck, initial, close }: { deck: Deck; initial: numbe
         {!black && <Stage slide={deck.slides[index]!} />}
       </div>
       <nav aria-label="Slide controls">
-        <button type="button" disabled={!index} onClick={() => go(index - 1)} aria-label="Previous slide">
+        <RowAction type="button" disabled={!index} onClick={() => go(index - 1)} aria-label="Previous slide">
           ‹
-        </button>
+        </RowAction>
         <span>
           {index + 1} / {deck.slides.length}
         </span>
-        <button type="button" disabled={index === deck.slides.length - 1} onClick={() => go(index + 1)} aria-label="Next slide">
+        <RowAction type="button" disabled={index === deck.slides.length - 1} onClick={() => go(index + 1)} aria-label="Next slide">
           ›
-        </button>
-        <button type="button" aria-pressed={black} onClick={() => hide(!black)}>
+        </RowAction>
+        <RowAction type="button" aria-pressed={black} onClick={() => hide(!black)}>
           {black ? "Show" : "Blank"}
-        </button>
+        </RowAction>
         {document.fullscreenEnabled && (
-          <button
+          <RowAction
             type="button"
             onClick={() =>
               void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {})
             }
           >
             Full screen
-          </button>
+          </RowAction>
         )}
-        <button type="button" onClick={exit}>
+        <RowAction type="button" onClick={exit}>
           End show
-        </button>
+        </RowAction>
       </nav>
     </dialog>
   );

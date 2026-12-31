@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FilesTransfer } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -85,9 +86,9 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
     return (
       <p className="files-notice" role="status">
         Couldn’t check unfinished uploads.{" "}
-        <button className="files-link" onClick={transfers.reload}>
+        <InlineAction className="files-link" onClick={transfers.reload}>
           Retry
-        </button>
+        </InlineAction>
       </p>
     );
   if (!items?.length) return null;
@@ -104,9 +105,9 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
           : items.length === 1
             ? "You have an unfinished upload."
             : "You have unfinished uploads."}
-        <button className="files-link" onClick={review}>
+        <InlineAction className="files-link" onClick={review}>
           Review uploads
-        </button>
+        </InlineAction>
       </p>
     );
 
@@ -164,7 +165,7 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
     <section className="files-recovery" aria-label="Unfinished uploads">
       <h3>
         Unfinished uploads{" "}
-        <button
+        <InlineAction
           className="files-link"
           disabled={!!checking}
           onClick={() => {
@@ -173,7 +174,7 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
           }}
         >
           Refresh
-        </button>
+        </InlineAction>
       </h3>
       <p>
         {held.length > 0 &&
@@ -267,9 +268,9 @@ export function Recovery({ tick, available, workspace, review, reload, resume }:
         <p role="status">
           {checking}{" "}
           {verify.current && (
-            <button className="files-link" onClick={() => verify.current?.abort()}>
+            <InlineAction className="files-link" onClick={() => verify.current?.abort()}>
               Stop checking
-            </button>
+            </InlineAction>
           )}
         </p>
       )}

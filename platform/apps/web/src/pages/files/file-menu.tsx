@@ -1,3 +1,4 @@
+import { RowAction, IconAction } from "../../components/actions";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { frameOf, type MenuItem } from "../../components/data";
 import { groupsFor, type MenuKind, type Option } from "./menu-model";
@@ -26,7 +27,7 @@ export function FileMenu(props: MenuProps) {
   }
   return (
     <span className="files-menu-holder">
-      <button
+      <RowAction
         type="button"
         ref={button}
         aria-haspopup="menu"
@@ -45,7 +46,7 @@ export function FileMenu(props: MenuProps) {
         onClick={() => (position ? close(true) : open())}
       >
         {props.children}
-      </button>
+      </RowAction>
       {position && <Popup {...props} position={position} button={button} close={close} />}
     </span>
   );
@@ -257,7 +258,7 @@ function Popup({ label, items, button, position, close, beside, align }: PopupPr
         {content}
       </a>
     ) : (
-      <button
+      <RowAction
         {...attributes}
         key={i}
         type="button"
@@ -273,7 +274,7 @@ function Popup({ label, items, button, position, close, beside, align }: PopupPr
         }}
       >
         {content}
-      </button>
+      </RowAction>
     );
   }
   const body = (
@@ -288,9 +289,9 @@ function Popup({ label, items, button, position, close, beside, align }: PopupPr
       onKeyDown={key}
     >
       {active && (
-        <button role="menuitem" aria-label="Back" type="button" tabIndex={-1} className="files-command files-command-back" onClick={back}>
+        <RowAction role="menuitem" aria-label="Back" type="button" tabIndex={-1} className="files-command files-command-back" onClick={back}>
           <SymbolIcon name="right" size={15} /> Back
-        </button>
+        </RowAction>
       )}
       {groups.map(({ title, items }, i) => (
         <div role="group" key={i} aria-label={title || undefined} className="files-command-group">
@@ -317,9 +318,9 @@ function Popup({ label, items, button, position, close, beside, align }: PopupPr
       <div className="files-command-sheet-body">
         <div className="files-command-heading">
           <strong dir="auto">{title}</strong>
-          <button type="button" className="files-glyph" aria-label="Close menu" onClick={() => close(true)}>
+          <IconAction type="button" className="files-glyph" aria-label="Close menu" onClick={() => close(true)}>
             <SymbolIcon name="close" size={18} />
-          </button>
+          </IconAction>
         </div>
         {body}
       </div>

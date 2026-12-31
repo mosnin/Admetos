@@ -1,3 +1,4 @@
+import { IconAction, InlineAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useState } from "react";
 import {matchesPicker,validatePickerRules} from "@admetos/sdk/files";
@@ -394,7 +395,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
                 <b dir="auto">{item.name}</b>
                 {!folder && <span>{displayBytes(item.sizeBytes ?? 0)}</span>}
                 {multi && !result && (
-                  <button
+                  <IconAction
                     className="files-glyph"
                     aria-label={"Remove " + item.name}
                     onClick={() => {
@@ -404,7 +405,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
                     disabled={busy}
                   >
                     ×
-                  </button>
+                  </IconAction>
                 )}
               </div>
               {result ? (
@@ -492,9 +493,9 @@ function OwnerFields({grant}:{grant:string}){
 }
 function AppFields({grant}:{grant:string}){
   const [show,expand]=useState(false);
-  return <div><button type="button" aria-expanded={show} className="files-link" onClick={()=>expand(!show)}>
+  return <div><InlineAction type="button" aria-expanded={show} className="files-link" onClick={()=>expand(!show)}>
     {show?"Hide app details":"View app details"}
-  </button>{show&&<OwnerFields grant={grant}/>}</div>;
+  </InlineAction>{show&&<OwnerFields grant={grant}/>}</div>;
 }
 
 export function ConnectedApps({ close, file }: { close?: () => void; file?: string }) {
@@ -524,9 +525,9 @@ export function ConnectedApps({ close, file }: { close?: () => void; file?: stri
       {list.error ? (
         <p role="alert">
           Couldn’t check permissions.{" "}
-          <button className="files-link" onClick={list.reload}>
+          <InlineAction className="files-link" onClick={list.reload}>
             Retry
-          </button>
+          </InlineAction>
         </p>
       ) : list.data ? (
         list.data.length ? (

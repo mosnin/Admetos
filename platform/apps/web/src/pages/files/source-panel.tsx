@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useMemo, useState } from "react";
 import { type EditorView, Decoration } from "@codemirror/view";
 import { StateEffect } from "@codemirror/state";
@@ -103,7 +104,7 @@ export function CodeFind({
             }
           }}
         />
-        <button
+        <RowAction
           type="button"
           aria-label="Match case"
           aria-pressed={exact}
@@ -114,13 +115,13 @@ export function CodeFind({
           }}
         >
           Aa
-        </button>
-        <button type="button" disabled={!hits?.length} onClick={() => find(-1)}>
+        </RowAction>
+        <RowAction type="button" disabled={!hits?.length} onClick={() => find(-1)}>
           Previous
-        </button>
-        <button type="button" disabled={!hits?.length} onClick={() => find(1)}>
+        </RowAction>
+        <RowAction type="button" disabled={!hits?.length} onClick={() => find(1)}>
           Next
-        </button>
+        </RowAction>
       </div>
       <div>
         <InputField
@@ -139,20 +140,20 @@ export function CodeFind({
             }
           }}
         />
-        <button type="button" disabled={busy || !hits?.length} onClick={() => replace(false)}>
+        <RowAction type="button" disabled={busy || !hits?.length} onClick={() => replace(false)}>
           Replace
-        </button>
-        <button type="button" disabled={busy || !hits?.length} onClick={() => replace(true)}>
+        </RowAction>
+        <RowAction type="button" disabled={busy || !hits?.length} onClick={() => replace(true)}>
           Replace all
-        </button>
+        </RowAction>
       </div>
       <div className="files-code-feedback">
         <span role="status">
           {message} {summary}
         </span>
-        <button type="button" onClick={close}>
+        <RowAction type="button" onClick={close}>
           Close find
-        </button>
+        </RowAction>
       </div>
     </div>
   );

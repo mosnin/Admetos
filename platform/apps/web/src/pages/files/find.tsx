@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { useState } from "react";
 import type { FilesFilters } from "@admetos/contracts";
 import { Button, CheckField, InputField, Modal, Select, inputCls } from "../../components/ui";
@@ -288,27 +289,27 @@ export function QueryChips({ value, apply }: { value: string; apply: (q: string)
       {keys
         .filter((k) => !!labels[k])
         .map((k) => (
-          <button key={k} aria-label={"Remove " + labels[k]} onClick={() => apply(searchText(query, { ...f, [k]: undefined }))}>
+          <RowAction key={k} aria-label={"Remove " + labels[k]} onClick={() => apply(searchText(query, { ...f, [k]: undefined }))}>
             {labels[k]} <span aria-hidden>×</span>
-          </button>
+          </RowAction>
         ))}
       {f.exclude?.map((word, i) => (
-        <button
+        <RowAction
           key={"exclude" + i}
           aria-label={"Remove exclusion " + word}
           onClick={() => apply(searchText(query, { ...f, exclude: f.exclude?.filter((_, n) => i !== n) }))}
         >
           Without {word} <span aria-hidden>×</span>
-        </button>
+        </RowAction>
       ))}
       {f.within && (
-        <button className="files-link" onClick={() => apply(searchText(query, { ...f, within: undefined }))}>
+        <InlineAction className="files-link" onClick={() => apply(searchText(query, { ...f, within: undefined }))}>
           Search whole workspace
-        </button>
+        </InlineAction>
       )}
-      <button className="files-link" onClick={() => apply(query)}>
+      <InlineAction className="files-link" onClick={() => apply(query)}>
         Clear filters
-      </button>
+      </InlineAction>
     </div>
   );
 }

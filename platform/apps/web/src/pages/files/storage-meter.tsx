@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../../components/actions";
 import { WorkspaceHardDrive, ChevronRight } from "../../../.apollo/build/controls";
 import type { DriveStorage } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
@@ -59,9 +60,9 @@ export function StorageBalance({ usage, details, reload }: { usage: DriveUsageVi
       {value.stale && (
         <p role="status">
           Usage changed while loading.{" "}
-          <button type="button" className="files-link" onClick={reload}>
+          <InlineAction type="button" className="files-link" onClick={reload}>
             Refresh breakdown
-          </button>
+          </InlineAction>
         </p>
       )}
       <details className="files-meter-precise">
@@ -89,14 +90,14 @@ export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: (
   return (
     <div className="files-storage">
       <span>
-        <button
+        <RowAction
           type="button"
           onClick={open}
           className="files-storage-link"
           aria-description={balance ? balance.text + (alerts ? " · " + alerts + " alerts" : "") : undefined}
         >
           <WorkspaceHardDrive size={17} /> Storage <ChevronRight size={14} />
-        </button>
+        </RowAction>
         {alerts > 0 ? (
           <span className="files-budget-badge" aria-hidden>
             {alerts}

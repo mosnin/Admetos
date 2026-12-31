@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { InputField } from "../../components/ui";
 import { useEffect, useState } from "react";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
@@ -65,7 +66,7 @@ export function Destinations({
           }}
           onFocus={() => expand(true)}
         />
-        <button
+        <RowAction
           type="button"
           disabled={disabled}
           aria-label="Recent and starred destinations"
@@ -73,7 +74,7 @@ export function Destinations({
           onClick={() => expand(!show)}
         >
           <SymbolIcon name={show ? "down" : "right"} size={16} />
-        </button>
+        </RowAction>
       </label>
       {show && (
         <div>
@@ -83,7 +84,7 @@ export function Destinations({
             <small>{query ? "No writable folders found." : "Star or visit a folder to see it here."}</small>
           ) : (
             choices.map(({ item, via }) => (
-              <button
+              <RowAction
                 disabled={disabled}
                 type="button"
                 key={item.id}
@@ -99,7 +100,7 @@ export function Destinations({
                   <small>{[rootName(item), item.parentName, via].filter(Boolean).join(" / ")}</small>
                 </span>
                 <SymbolIcon name="right" size={13} />
-              </button>
+              </RowAction>
             ))
           )}
         </div>

@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 import { TransferProgress, ChevronDown, ChevronUp } from "../../.apollo/build/controls";
 import { FileArt, FolderArt } from "./file-art";
 import { createViewChoices, FilesViewChoices } from "./file-preferences";
@@ -622,7 +623,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
       )}
       {!!u.rows.length && (
         <div className="files-transfer-heading">
-          <button type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
+          <RowAction type="button" onClick={() => queue.toggle()} aria-expanded={u.open}>
             <span role="status">
               {held === u.rows.length
                 ? held === 1 ? "Safety check needed" : held + " safety checks needed"
@@ -634,7 +635,7 @@ function Uploads({ queue }: { queue: TransferQueue }) {
               {waiting > 0 ? " · Offline" : ""}
             </span>
             {u.open ? <ChevronDown size={16} /> : <ChevronUp size={16} />}
-          </button>
+          </RowAction>
           {done > 0 && (
             <Button size="sm" variant="ghost" onClick={() => queue.clear()}>
               Clear

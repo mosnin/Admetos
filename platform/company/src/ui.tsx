@@ -1,3 +1,4 @@
+import { InlineAction } from "../../apps/web/src/components/actions";
 import { type ReactNode, useEffect, useRef } from "react";
 import {
   Activity, ArrowDownRight, AtSign, AudioLines, ChartBars, Check, ChevronDown,
@@ -31,7 +32,7 @@ export function Panel({ title, children, close, back }: {
   return (
     <Dialog open width={528} className="company-panel" onOpenChange={(shown) => { if (!shown) close(); }}
       title={<span className="company-panel-heading">
-        {back && <button type="button" className="back" onClick={back}>Back</button>}
+        {back && <InlineAction type="button" className="back" onClick={back}>Back</InlineAction>}
         {title}
       </span>}>
       <div className="inside" ref={body}>{children}</div>

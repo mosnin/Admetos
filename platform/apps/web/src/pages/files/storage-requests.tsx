@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useState } from "react";
 import type { CapacityCommand, StorageNeed, StorageRequest } from "@admetos/contracts";
 import { Button, Input, Modal, Select } from "../../components/ui";
@@ -34,14 +35,14 @@ export function CapacityLink({ inbox, ...props }: Props & { inbox?: boolean }) {
   const n = props.usage.storageRequests ?? 0;
   if (inbox && !n && !open) return null;
   const trigger = (
-    <button className="files-link" type="button" onClick={() => show(true)}>
+    <InlineAction className="files-link" type="button" onClick={() => show(true)}>
       {manager || n ? "Storage requests" : "Request more storage"}
       {n > 0 && (
         <span className="files-budget-badge" aria-hidden>
           {n}
         </span>
       )}
-    </button>
+    </InlineAction>
   );
   return (
     <>
@@ -181,9 +182,9 @@ function Capacity({ usage, reload, close }: Props & { close: () => void }) {
         {info.error ? (
           <p role="alert">
             Couldn’t check current limits.{" "}
-            <button type="button" className="files-link" onClick={info.reload}>
+            <InlineAction type="button" className="files-link" onClick={info.reload}>
               Retry
-            </button>
+            </InlineAction>
           </p>
         ) : !data ? (
           <p role="status">Checking workspace limits…</p>
@@ -243,21 +244,21 @@ function Capacity({ usage, reload, close }: Props & { close: () => void }) {
                           </Button>
                         </div>
                       ) : (
-                        <button type="button" className="files-link" disabled={busy} onClick={() => confirm(true)}>
+                        <InlineAction type="button" className="files-link" disabled={busy} onClick={() => confirm(true)}>
                           Withdraw request
-                        </button>
+                        </InlineAction>
                       )
                     ) : (
                       !mine.seen &&
                       mine.state !== "expired" && (
-                        <button
+                        <InlineAction
                           type="button"
                           disabled={busy}
                           className="files-link"
                           onClick={() => void run({ op: "readCapacity", id: mine.id }, "Marked as read.")}
                         >
                           Mark as read
-                        </button>
+                        </InlineAction>
                       )
                     )}
                   </section>
@@ -337,7 +338,7 @@ function Capacity({ usage, reload, close }: Props & { close: () => void }) {
                   </p>
                 )}
                 <div>
-                  <button
+                  <InlineAction
                     type="button"
                     className="files-link"
                     disabled={busy}
@@ -349,7 +350,7 @@ function Capacity({ usage, reload, close }: Props & { close: () => void }) {
                     }}
                   >
                     Refresh requests
-                  </button>
+                  </InlineAction>
                 </div>
               </>
             )}

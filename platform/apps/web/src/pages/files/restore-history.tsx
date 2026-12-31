@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FileOperation, RecoveryPreview, RecoveryIssue, RecoveryProgress } from "@admetos/contracts";
 import { Button, CheckField, InputField, Modal, Select } from "../../components/ui";
@@ -220,12 +221,12 @@ export function RestoreHistory({ files, close, refresh }: Props) {
     >
       <div className="files-rewind">
         <div className="files-inbox-tabs">
-          <button aria-pressed={mode === "time"} disabled={busy} onClick={() => visit("time")}>
+          <RowAction aria-pressed={mode === "time"} disabled={busy} onClick={() => visit("time")}>
             Restore by time
-          </button>
-          <button aria-pressed={mode === "actions"} disabled={busy} onClick={() => visit("actions")}>
+          </RowAction>
+          <RowAction aria-pressed={mode === "actions"} disabled={busy} onClick={() => visit("actions")}>
             Recent operations
-          </button>
+          </RowAction>
         </div>
         {message && <p role="status">{message}</p>}
         {error && <p role="alert">{error}</p>}
@@ -356,13 +357,13 @@ export function RestoreHistory({ files, close, refresh }: Props) {
             ) : (
               <>
                 {!!eligible.length && (
-                  <button
+                  <InlineAction
                     className="files-link"
                     disabled={busy}
                     onClick={() => select(chosen.length === eligible.length ? [] : eligible.map((x) => x.id))}
                   >
                     {chosen.length === eligible.length ? "Clear selection" : "Select available versions"}
-                  </button>
+                  </InlineAction>
                 )}
                 <ul className="files-rewind-rows">
                   {plan.items.map((row) => (
@@ -429,9 +430,9 @@ export function RestoreHistory({ files, close, refresh }: Props) {
               {log.error ? (
                 <p role="alert">
                   Couldn’t load operations.{" "}
-                  <button className="files-link" onClick={log.reload}>
+                  <InlineAction className="files-link" onClick={log.reload}>
                     Retry
-                  </button>
+                  </InlineAction>
                 </p>
               ) : !log.data ? (
                 <p>Loading operations…</p>

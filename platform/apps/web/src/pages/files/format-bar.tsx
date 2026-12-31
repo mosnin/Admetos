@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { type ReactNode } from "react";
 import type { Format } from "./markdown";
 
@@ -18,7 +19,7 @@ export function FormatBar({ apply, disabled }: { apply: (command: Format) => voi
   return (
     <div className="files-format-bar" role="group" aria-label="Format document">
       {commands.map(([command, name, content, key]) => (
-        <button
+        <RowAction
           key={command}
           type="button"
           disabled={disabled}
@@ -29,7 +30,7 @@ export function FormatBar({ apply, disabled }: { apply: (command: Format) => voi
           onClick={() => apply(command)}
         >
           {content}
-        </button>
+        </RowAction>
       ))}
     </div>
   );

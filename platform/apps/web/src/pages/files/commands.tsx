@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { deferredView } from "./deferred";
 import type { Commands } from "./actions/use-commands";
 import { useOrganizer } from "./organizer";
@@ -129,7 +130,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
         >
           <span className="min-w-0 truncate">{status.text}</span>
           {status.undo && (
-            <button
+            <RowAction
               type="button"
               className="press hit shrink-0 font-medium"
               disabled={c.busy}
@@ -140,9 +141,9 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
               }}
             >
               Undo
-            </button>
+            </RowAction>
           )}
-          <button
+          <RowAction
             className="press hit shrink-0"
             aria-label="Dismiss message"
             onClick={() => {
@@ -151,7 +152,7 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
             }}
           >
             ×
-          </button>
+          </RowAction>
         </div>
       )}
     </>

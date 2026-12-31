@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { Who } from "../../client/collab";
 import { Button, CheckField, Modal } from "../../components/ui";
@@ -158,9 +159,9 @@ function ReviewLinks({ files, onChange, close, plan, post }: Props & { plan: Rev
         {error ? (
           <div role="alert">
             {error}{" "}
-            <button className="files-link" type="button" onClick={() => retry((n) => n + 1)}>
+            <InlineAction className="files-link" type="button" onClick={() => retry((n) => n + 1)}>
               Check again
-            </button>
+            </InlineAction>
           </div>
         ) : !check ? (
           <p role="status">Checking files and mentions…</p>

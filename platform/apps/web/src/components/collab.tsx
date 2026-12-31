@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 // People and agents on one record, as equals: who else is looking (an avatar stack in the view header), the
 // discussion (threads, mentions, reactions, resolve), and the inbox behind the header bell. Every piece draws
 // nothing when collab is not configured. Agents are drawn through Orb; a person's presence is the one dot.
@@ -75,7 +76,7 @@ function FilesBell() {
   const count = digest.data?.unread ?? 0;
   if (!count && !open) return null;
   return <>
-    <button className="press hit flex h-8 items-center gap-1.5 px-2 text-sm" type="button" aria-label="Files digest" onClick={()=>setOpen(true)}><Bell size={16}/>{count || null}</button>
+    <RowAction className="press hit flex h-8 items-center gap-1.5 px-2 text-sm" type="button" aria-label="Files digest" onClick={()=>setOpen(true)}><Bell size={16}/>{count || null}</RowAction>
     <Sheet open={open} onClose={()=>setOpen(false)} closeIcon={<SymbolIcon name="close"/>} title="Inbox">
       {count ? <DigestCard digest={digest} close={()=>setOpen(false)}/> : <p className="empty-line">{digest.error?"Couldn’t check your digest.":digest.data?"All caught up.":"Checking your digest…"}</p>}
     </Sheet>
@@ -103,10 +104,10 @@ function Bellwether() {
   };
   return (
     <>
-      <button type="button" onClick={() => setOpen(true)} className="press hit flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={count ? `Inbox, ${count} new` : "Inbox"} title="Inbox">
+      <RowAction type="button" onClick={() => setOpen(true)} className="press hit flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2 text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={count ? `Inbox, ${count} new` : "Inbox"} title="Inbox">
         <Bell size={16} />
         {count ? <span className="text-xs font-semibold text-foreground tabular">{count}</span> : null}
-      </button>
+      </RowAction>
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
@@ -127,7 +128,7 @@ function Bellwether() {
               const by = n.by ? (names.get(n.by.id) ?? (n.by.name ? { id: n.by.id, kind: n.by.id.startsWith("agt_") ? ("agent" as const) : ("person" as const), name: n.by.name } : null)) : null;
               return (
                 <li key={n.id}>
-                  <button type="button" onClick={() => go(n)} className="inbox-r press" data-unread={n.unread ? "" : undefined}>
+                  <RowAction type="button" onClick={() => go(n)} className="inbox-r press" data-unread={n.unread ? "" : undefined}>
                     {by ? <Face who={by} size={24} /> : <span className="grid size-6 place-items-center rounded-full bg-muted text-muted-foreground"><Bell size={14} /></span>}
                     <span className="min-w-0 flex-1">
                       <span className="inbox-t">
@@ -139,7 +140,7 @@ function Bellwether() {
                     <time className="t-meta shrink-0 text-faint" dateTime={n.at}>
                       {short(n.at)}
                     </time>
-                  </button>
+                  </RowAction>
                 </li>
               );
             })}

@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useState } from "react";
 import { useShell } from "../../shell";
 import { useClient, useResource } from "../../lib/data";
@@ -52,9 +53,9 @@ export function ProductOrigin({ id, version }: { id: string; version: string }) 
         <>
           <dt>Form</dt>
           <dd>
-            <button type="button" className="files-link" onClick={() => void responses()}>
+            <InlineAction type="button" className="files-link" onClick={() => void responses()}>
               Open responses in {source.provider} ↗
-            </button>
+            </InlineAction>
             {error && <p role="alert">{error}</p>}
           </dd>
         </>

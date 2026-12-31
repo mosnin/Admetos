@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useClient, useResource } from "../../lib/data";
 import { useOrganizer } from "./organizer";
@@ -130,7 +131,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
           Shared by {invite.email} · {names[invite.role]}
         </p>
         {path.length > 1 && (
-          <button
+          <InlineAction
             className="files-link"
             onClick={() => {
               navigate(path.slice(0, -1));
@@ -138,7 +139,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
             }}
           >
             ‹ Parent folder
-          </button>
+          </InlineAction>
         )}
         {data.error ? (
           <p role="alert">This folder is unavailable.</p>
@@ -149,7 +150,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
         ) : (
           <div className="files-guest-list">
             {data.data.items.map((d) => (
-              <button
+              <RowAction
                 key={d.id}
                 type="button"
                 onClick={() => {
@@ -165,7 +166,7 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
                 <SymbolIcon name={d.folder ? "folder" : "file"} />
                 <span dir="auto">{d.name}</span>
                 <SymbolIcon name="right" size={14} />
-              </button>
+              </RowAction>
             ))}
           </div>
         )}
@@ -270,48 +271,48 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
             </p>
           )}
           <div className="files-inbox-tabs" ref={tabs}>
-            <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>
+            <RowAction aria-pressed={page === "attention"} onClick={() => choose("attention")}>
               Needs attention
-            </button>
+            </RowAction>
             {!personal && (
-              <button aria-pressed={page === "approvals"} onClick={() => choose("approvals")}>
+              <RowAction aria-pressed={page === "approvals"} onClick={() => choose("approvals")}>
                 Approvals{awaiting ? " (" + awaiting + ")" : ""}
-              </button>
+              </RowAction>
             )}
             {!personal && (
-              <button aria-pressed={page === "handoffs"} onClick={() => choose("handoffs")}>
+              <RowAction aria-pressed={page === "handoffs"} onClick={() => choose("handoffs")}>
                 Handoffs{handoffs.data?.incoming ? " (" + handoffs.data.incoming + ")" : ""}
-              </button>
+              </RowAction>
             )}
-            <button aria-pressed={page === "records"} onClick={() => choose("records")}>
+            <RowAction aria-pressed={page === "records"} onClick={() => choose("records")}>
               Reading &amp; signatures{records.count ? " (" + records.count + ")" : ""}
-            </button>
+            </RowAction>
             {alerts.on && (
-              <button aria-pressed={page === "comments"} onClick={() => choose("comments")}>
+              <RowAction aria-pressed={page === "comments"} onClick={() => choose("comments")}>
                 Comments{alerts.unread ? " (" + alerts.unread + ")" : ""}
-              </button>
+              </RowAction>
             )}
             {assignments.on && (
-              <button aria-pressed={page === "assignments"} onClick={() => choose("assignments")}>
+              <RowAction aria-pressed={page === "assignments"} onClick={() => choose("assignments")}>
                 Assignments{assignments.count ? " (" + assignments.count + (assignments.more ? "+" : "") + ")" : ""}
-              </button>
+              </RowAction>
             )}
-            <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
+            <RowAction aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
               Reviews{unseen ? " (" + unseen + ")" : ""}
-            </button>
-            <button aria-pressed={page === "sent"} onClick={() => choose("sent")}>
+            </RowAction>
+            <RowAction aria-pressed={page === "sent"} onClick={() => choose("sent")}>
               Sent
-            </button>
-            <button aria-pressed={page === "spam"} onClick={() => choose("spam")}>
+            </RowAction>
+            <RowAction aria-pressed={page === "spam"} onClick={() => choose("spam")}>
               Spam
-            </button>
-            <button aria-pressed={page === "blocked"} onClick={() => choose("blocked")}>
+            </RowAction>
+            <RowAction aria-pressed={page === "blocked"} onClick={() => choose("blocked")}>
               Blocked
-            </button>
+            </RowAction>
           </div>
           {inbox.error ? (
             <p className="files-warning" role="alert">
-              The inbox couldn’t load. <button onClick={inbox.reload}>Retry</button>
+              The inbox couldn’t load. <RowAction onClick={inbox.reload}>Retry</RowAction>
             </p>
           ) : !data ? (
             <p role="status">Loading inbox…</p>
@@ -342,14 +343,14 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
                 View spam
               </a>
             ) : (
-              <button className="files-link" onClick={() => choose("spam")}>
+              <InlineAction className="files-link" onClick={() => choose("spam")}>
                 View spam
-              </button>
+              </InlineAction>
             ))}
           {result === "restore" && (
-            <button className="files-link" onClick={() => choose("attention")}>
+            <InlineAction className="files-link" onClick={() => choose("attention")}>
               Review invitations
-            </button>
+            </InlineAction>
           )}
         </p>
       )}

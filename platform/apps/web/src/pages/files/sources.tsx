@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import type { FilesReplies, CitedFile } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { useFilesIdentity } from "./identity";
@@ -638,7 +639,7 @@ export function Inquiry({
         {omitted && <p role="status">A changed or unavailable source was left out.</p>}
         <div className="embed-chips">
           {visible.map((i) => (
-            <button
+            <RowAction
               disabled={reading}
               key={i.id}
               onClick={() => {
@@ -651,12 +652,12 @@ export function Inquiry({
             >
               {i.name}
               <SymbolIcon size={13} name="close" />
-            </button>
+            </RowAction>
           ))}
         </div>
         <div className="files-inquiry-mode" role="group" aria-label="Reading mode">
           {[false, true].map((h) => (
-            <button
+            <RowAction
               key={String(h)}
               aria-pressed={highlights === h}
               onClick={() => {
@@ -666,7 +667,7 @@ export function Inquiry({
               }}
             >
               {h ? "Highlights" : "Question"}
-            </button>
+            </RowAction>
           ))}
         </div>
         {!highlights && (
@@ -712,7 +713,7 @@ export function Inquiry({
             <summary>Recent questions ({history.length})</summary>
             <p>Only in this panel. Choose a question to edit it and check the sources again.</p>
             {history.map((r, i) => (
-              <button
+              <RowAction
                 type="button"
                 key={i}
                 disabled={reading}
@@ -728,7 +729,7 @@ export function Inquiry({
                     Topic · <bdi>{r.topic}</bdi>
                   </small>
                 )}
-              </button>
+              </RowAction>
             ))}
             <Button size="sm" onClick={() => remember([])}>
               Clear recent questions
@@ -745,7 +746,7 @@ export function Inquiry({
             {canDetect && available && (
               <div className="files-inquiry-mode" role="group" aria-label="Media check">
                 {[false, true].map((mode) => (
-                  <button
+                  <RowAction
                     type="button"
                     key={String(mode)}
                     aria-pressed={objects === mode}
@@ -756,7 +757,7 @@ export function Inquiry({
                     }}
                   >
                     {mode ? "Find objects" : "Read visible text"}
-                  </button>
+                  </RowAction>
                 ))}
               </div>
             )}

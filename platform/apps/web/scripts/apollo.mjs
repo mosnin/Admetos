@@ -52,6 +52,11 @@ write(radio, read(radio)
   .replace("'@orbit/core/icons'", "'../../../../orbit/src/icons/index'")
   .replace("'@/lib/utils'", "'../../lib/utils'"));
 
+// A complex row may contain full-size file artwork, a chart or a folder.
+// Keep Orbit's 16px glyph rule on ordinary controls and outside those previews.
+const action = join(orbit, "src/components/ui/button.tsx");
+write(action, read(action).replace("[&_svg]:size-4!", "[&:not([data-orbit-row])_svg]:size-4!"));
+
 // The two supplied transfer primitives take a file and a percentage. Keep the
 // demo, its timer, placeholder files and 5 MB limit out of the application.
 const upload = join(orbit, "bencho-pro/upload-dropzone.tsx");

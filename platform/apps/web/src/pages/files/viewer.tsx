@@ -1,3 +1,4 @@
+import { IconAction, RowAction } from "../../components/actions";
 import { OpenWith, OpenedActionNotice, type OpenedAction } from "./open-with";
 import { lazy,Suspense,useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -184,7 +185,7 @@ export function Viewer(props: Props) {
                   !historical &&
                   !resource.data.item.limited &&
                   resource.data.item.app === "drive" && (
-                    <button
+                    <IconAction
                       className="files-glyph"
                       type="button"
                       title={offline.has(id) ? "Open offline copy" : "Make available offline"}
@@ -192,7 +193,7 @@ export function Viewer(props: Props) {
                       onClick={() => (offline.has(id) ? offline.view(id) : offline.open(resource.data!.item))}
                     >
                       <SymbolIcon name="offline" size={18} />
-                    </button>
+                    </IconAction>
                   )}
                 {viewer && !resource.data.external && (
                   <a
@@ -272,13 +273,13 @@ export function Viewer(props: Props) {
               <IconButton icon={ChevronRight} disabled={!next || pending} label="Next file" onClick={() => next && onStep(next)} />
             </>}
             {reel && (
-              <button type="button" ref={launch} className="files-start-show" disabled={pending}
+              <RowAction type="button" ref={launch} className="files-start-show" disabled={pending}
                 aria-label={reel.images.length>1?"Start slideshow":"Expand photo"}
                 title={reel.images.length>1?"Play the photos in this view":"View photo"}
                 onClick={()=>present(reel)}>
                 <SymbolIcon name={reel.images.length>1?"play":"expand"} size={16}/>
                 {reel.images.length>1?"Slideshow":"Expand"}
-              </button>
+              </RowAction>
             )}
           </div>
         )}
@@ -461,9 +462,9 @@ function Versions({
         <div className="files-notice" role="status">
           {message || "Saving…"}
           {!busy && (
-            <button aria-label="Dismiss message" onClick={() => setMessage("")}>
+            <RowAction aria-label="Dismiss message" onClick={() => setMessage("")}>
               ×
-            </button>
+            </RowAction>
           )}
         </div>
       )}
@@ -519,9 +520,9 @@ function Versions({
           {details && <aside className="files-side" aria-label="File details">
             <div className="files-side-heading">
               <h3>File details</h3>
-              <button className="files-glyph" aria-label="Hide details" onClick={toggle}>
+              <IconAction className="files-glyph" aria-label="Hide details" onClick={toggle}>
                 ×
-              </button>
+              </IconAction>
             </div>
             <dl>
               <dt>Type</dt>
@@ -618,7 +619,7 @@ function Versions({
               <ul className="files-versions" ref={versions}>
                 {file.versions.map((one) => (
                   <li key={one.id}>
-                    <button
+                    <RowAction
                       disabled={busy}
                       aria-pressed={one.id === v?.id}
                       onClick={() => {
@@ -641,7 +642,7 @@ function Versions({
                         {one.editor && " · " + one.editor}
                       </small>
                       {one.note?.text && <span className="files-version-summary">{one.note.text}</span>}
-                    </button>
+                    </RowAction>
                     <Menu
                       label={"Actions for version " + one.version}
                       items={[
@@ -676,7 +677,7 @@ function Versions({
                         ...(one.removable ? [{ label: "Delete version", danger: true, onSelect: () => setConfirm({ one, op: "delete" }) }] : []),
                       ]}
                       trigger={({ open, toggle, ref }) => (
-                        <button
+                        <IconAction
                           ref={ref}
                           className="files-glyph"
                           aria-expanded={open}
@@ -685,7 +686,7 @@ function Versions({
                           onClick={toggle}
                         >
                           …
-                        </button>
+                        </IconAction>
                       )}
                     />
                     {!one.current && writable && !controls.lock && (

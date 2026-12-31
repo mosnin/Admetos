@@ -1,3 +1,4 @@
+import { InlineAction } from "../../../components/actions";
 import { lazy, useState, useRef, useEffect, Suspense } from "react";
 import { useClient, useResource } from "../../../lib/data";
 import { failed } from "./feedback";
@@ -299,9 +300,9 @@ export function ShareSheet({
         {rules.error && (
           <p role="alert">
             Sharing settings are unavailable.{" "}
-            <button className="files-link" onClick={rules.reload}>
+            <InlineAction className="files-link" onClick={rules.reload}>
               Retry
-            </button>
+            </InlineAction>
           </p>
         )}
         {rules.data?.inherited && <p className="files-notice">A parent folder limits changes to managers.</p>}
@@ -315,9 +316,9 @@ export function ShareSheet({
             {isFile && item.app === "drive" && !limited && <ConnectedApps file={item.id} />}
             {!isFile && !external && !limited && !teamInternal && item.app === "drive" && !item.sharedSpace && rules.data?.canShare && (
               <div>
-                <button type="button" className="files-link" onClick={() => reviewLinks(true)}>
+                <InlineAction type="button" className="files-link" onClick={() => reviewLinks(true)}>
                   Upload history
-                </button>
+                </InlineAction>
               </div>
             )}
             {history && (
@@ -447,9 +448,9 @@ export function ShareSheet({
                       people &&
                       people.length > 2 && (
                         <div>
-                          <button type="button" className="files-link" disabled={!!expiry.error} onClick={() => selectMany(true)}>
+                          <InlineAction type="button" className="files-link" disabled={!!expiry.error} onClick={() => selectMany(true)}>
                             {picked ? "Add another person" : "Share with several people"}
-                          </button>
+                          </InlineAction>
                         </div>
                       )}
                   </>

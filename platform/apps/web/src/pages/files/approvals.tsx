@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { ApprovalCommand, FileApproval, FileApprovals } from "@admetos/contracts";
 import { useResource, useClient } from "../../lib/data";
@@ -67,9 +68,9 @@ function Ballot({
           {outcomes[row.state]} · v{row.number}
         </strong>
         {active !== row.version && (
-          <button className="files-link" onClick={() => open(row.version)}>
+          <InlineAction className="files-link" onClick={() => open(row.version)}>
             View v{row.number}
-          </button>
+          </InlineAction>
         )}
       </div>
       <small>
@@ -136,9 +137,9 @@ function Ballot({
             </div>
           </div>
         ) : (
-          <button className="files-link" onClick={() => check(true)}>
+          <InlineAction className="files-link" onClick={() => check(true)}>
             {row.mayRetire ? "Retire approval" : "Cancel request"}
-          </button>
+          </InlineAction>
         ))}
     </article>
   );
@@ -190,7 +191,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
       <section>
         <p role="alert">
           {stale ? "A newer version is available." : "Couldn’t check locks and approvals."}{" "}
-          <button
+          <InlineAction
             className="files-link"
             onClick={() => {
               reload();
@@ -198,7 +199,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
             }}
           >
             Refresh
-          </button>
+          </InlineAction>
         </p>
       </section>
     );
@@ -250,7 +251,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
     <section className="files-approval" aria-label="Approvals and locks" aria-busy={busy}>
       <div className="files-side-heading">
         <h3>{personal ? "Editing lock" : "Approvals and locks"}</h3>
-        <button
+        <InlineAction
           className="files-link"
           onClick={() => {
             reload();
@@ -259,7 +260,7 @@ export function RevisionPanel({ id, active, version, personal, modified, control
           }}
         >
           Refresh
-        </button>
+        </InlineAction>
       </div>
       {failure && <p role="alert">{failure}</p>}
       {message && <p role="status">{message}</p>}
@@ -284,9 +285,9 @@ export function RevisionPanel({ id, active, version, personal, modified, control
               </>
             )}
             {lock.canRelease && mode !== "release" && (
-              <button className="files-link" onClick={() => begin("release")}>
+              <InlineAction className="files-link" onClick={() => begin("release")}>
                 {lock.mode === "freeze" ? "Unlock file" : "End check-out"}
-              </button>
+              </InlineAction>
             )}
             {mode === "release" && (
               <>
@@ -424,14 +425,14 @@ export function RevisionPanel({ id, active, version, personal, modified, control
           <Ballot key={row.id} row={row} id={id} name={name} active={active} run={run} open={open} />
         ))}
         {(data.requests.length > 1 || data.next) && (
-          <button className="files-link" onClick={() => show(!history)}>
+          <InlineAction className="files-link" onClick={() => show(!history)}>
             {history ? "Hide earlier reviews" : "Earlier reviews"}
-          </button>
+          </InlineAction>
         )}
         {history && next && (
-          <button className="files-link" onClick={more}>
+          <InlineAction className="files-link" onClick={more}>
             Load more reviews
-          </button>
+          </InlineAction>
         )}
       </div>
     </section>

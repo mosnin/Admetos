@@ -1,3 +1,4 @@
+import { InlineAction } from "./actions";
 // Work across products as one table, shared by Home and Work: tabs by state with counts, search, a date
 // range, pages, a row menu, and a detail sheet per record (deep linked by ?work=<urn>).
 import { useMemo, useState, type ReactNode } from "react";
@@ -67,7 +68,7 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
       width: "36%",
       phone: "title",
       cell: (w) => (
-        <button type="button" className="cell-link w-full text-left" onClick={() => show(w)}>
+        <InlineAction type="button" className="cell-link w-full text-left" onClick={() => show(w)}>
           <BrandLogo brand={w.app} size={28} />
           <span className="min-w-0">
             <span className="cell-t">{w.title}</span>
@@ -75,7 +76,7 @@ export function WorkTable({ work, title = "Work across products", size = 8, init
               {appName(w.app)} · {kindWord(w.kind)}
             </span>
           </span>
-        </button>
+        </InlineAction>
       ),
     },
     {

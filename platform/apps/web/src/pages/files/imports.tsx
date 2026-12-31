@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
@@ -347,16 +348,16 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
               </p>
             </div>
             <div className="files-import-source">
-              <button onClick={() => zip.current?.click()}>
+              <RowAction onClick={() => zip.current?.click()}>
                 <Upload size={22} />
                 <b>Takeout ZIPs</b>
                 <small>Up to 20 archives</small>
-              </button>
-              <button onClick={() => dir.current?.click()}>
+              </RowAction>
+              <RowAction onClick={() => dir.current?.click()}>
                 <Folder size={22} />
                 <b>Exported folder</b>
                 <small>For larger originals</small>
-              </button>
+              </RowAction>
             </div>
             <input
               type="file"
@@ -406,9 +407,9 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
               </label>
               {manifest && <p>Using {manifest.name}</p>}
             </details>
-            <button className="files-link" onClick={() => report.current?.click()}>
+            <InlineAction className="files-link" onClick={() => report.current?.click()}>
               Verify a previous import report
-            </button>
+            </InlineAction>
           </>
         ) : (
           info &&

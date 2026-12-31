@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FilesSelection } from "@admetos/contracts";
 import { ClientError, type DriveAt } from "../../client/port";
@@ -206,7 +207,7 @@ export function SelectionReview({ at, loaded, total, label, narrowOnly, close, p
                 {count(selected)} of {count(set.total)} selected
               </h3>
               {!!excluded.size && (
-                <button
+                <InlineAction
                   type="button"
                   className="files-link"
                   disabled={!!busy}
@@ -216,7 +217,7 @@ export function SelectionReview({ at, loaded, total, label, narrowOnly, close, p
                   }}
                 >
                   Include all
-                </button>
+                </InlineAction>
               )}
             </div>
             <p>

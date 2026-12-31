@@ -1,3 +1,4 @@
+import { IconAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAction, DeliveryFlags, DeliveryRule } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -513,7 +514,7 @@ export function PrintPreview({ item }: { item: DriveItem }) {
   }
   return (
     <>
-      <button
+      <IconAction
         type="button"
         className="files-glyph"
         ref={button}
@@ -523,7 +524,7 @@ export function PrintPreview({ item }: { item: DriveItem }) {
         onClick={() => void print()}
       >
         <SymbolIcon name="print" size={17} />
-      </button>
+      </IconAction>
       {error && (
         <Modal open title="Print preview" onClose={() => set("")} footer={<Button onClick={() => set("")}>Done</Button>}>
           <p role="alert">{error}</p>

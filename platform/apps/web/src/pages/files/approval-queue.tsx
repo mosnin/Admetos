@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useState } from "react";
 import { Link } from "react-router";
 import type { FileApproval } from "@admetos/contracts";
@@ -42,7 +43,7 @@ export function ApprovalQueue({ compact = false }: { compact?: boolean }) {
         {!compact && (
           <div>
             {(Object.keys(tabs) as Tab[]).map((t) => (
-              <button
+              <RowAction
                 key={t}
                 aria-pressed={tab === t}
                 onClick={() => {
@@ -51,13 +52,13 @@ export function ApprovalQueue({ compact = false }: { compact?: boolean }) {
                 }}
               >
                 {tabs[t]}
-              </button>
+              </RowAction>
             ))}
           </div>
         )}
-        <button type="button" onClick={data.reload}>
+        <RowAction type="button" onClick={data.reload}>
           Refresh
-        </button>
+        </RowAction>
       </div>
       {data.error ? (
         <p role="alert">Couldn’t check approvals. Refresh to retry.</p>

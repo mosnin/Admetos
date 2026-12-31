@@ -1,3 +1,4 @@
+import { RowAction, IconAction } from "../../../components/actions";
 import { Checkbox, DotsThree } from "../../../../.apollo/build/controls";
 import type { DriveItem } from "../../../client/types";
 import type { MouseEvent } from "react";
@@ -167,7 +168,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
             <Tile key={d.versionId} d={d} large={card} iconsOnly={iconsOnly} />
           </span>
           <span className="files-filename">
-            <button
+            <RowAction
               type="button"
               className="files-name-cell"
               data-item={d.id}
@@ -229,7 +230,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
               }}
             >
               {d.name}
-            </button>
+            </RowAction>
             {d.limited === "root" && <small className="files-limited-label">Limited</small>}
             {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
             {!iconsOnly && (d.match || d.snippet) && (
@@ -278,7 +279,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
             {!trash && (layout === "list" || card) && (
               <div className="files-quick">
                 {!picking && allowed(d, "share") && (
-                  <button
+                  <IconAction
                     tabIndex={-1}
                     className="files-glyph"
                     aria-label={"Share " + d.name}
@@ -286,10 +287,10 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                     onClick={() => onAction("share", [d])}
                   >
                     <SymbolIcon name="person" size={16} />
-                  </button>
+                  </IconAction>
                 )}
                 {!picking && (
-                  <button
+                  <IconAction
                     tabIndex={-1}
                     className="files-glyph"
                     aria-label={"Copy link to " + d.name}
@@ -297,9 +298,9 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                     onClick={() => onAction("link", [d])}
                   >
                     <SymbolIcon name="link" size={16} />
-                  </button>
+                  </IconAction>
                 )}
-                <button
+                <IconAction
                   tabIndex={-1}
                   className="files-glyph"
                   aria-label={"Inspect " + d.name}
@@ -307,11 +308,11 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                   onClick={() => inspectHere(d)}
                 >
                   <SymbolIcon name="info" size={16} />
-                </button>
+                </IconAction>
               </div>
             )}
             {!trash && (
-              <button
+              <IconAction
                 tabIndex={-1}
                 aria-label={title}
                 title={title}
@@ -321,7 +322,7 @@ export function FileEntry({ state, item: d }: { state: BrowserState; item: Drive
                 onClick={() => onAction(d.starred ? "unstar" : "star", [d])}
               >
                 <Star size={16} data-filled={d.starred || undefined} />
-              </button>
+              </IconAction>
             )}
             <Options beside items={itemMenu(state, d)} label={"Actions for " + d.name}>
               <DotsThree size={18}/>

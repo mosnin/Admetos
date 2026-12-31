@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import type { DriveUsageView } from "../../client/types";
 import { useEffect, useRef, useState } from "react";
 import { ClientError } from "../../client/port";
@@ -84,7 +85,7 @@ export function StorageSummary({
           <p>Totals include retained versions and trash across this workspace. Files below are the current versions you can open.</p>
           <div className="files-storage-review">
             {openVersion && (
-              <button
+              <InlineAction
                 type="button"
                 className="files-link"
                 ref={trigger}
@@ -94,11 +95,11 @@ export function StorageSummary({
                 onClick={() => show(!reviewing)}
               >
                 Review older versions
-              </button>
+              </InlineAction>
             )}
-            <button type="button" className="files-link" onClick={trash}>
+            <InlineAction type="button" className="files-link" onClick={trash}>
               Review trash
-            </button>
+            </InlineAction>
             <FormatsButton usage={usage} />
           </div>
           <StorageLocation usage={usage} />
@@ -155,10 +156,10 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
         </p>
       )}
       <div className="files-billing-links">
-        <button type="button" className="files-link" onClick={() => open(true)}>
+        <InlineAction type="button" className="files-link" onClick={() => open(true)}>
           Storage costs
-        </button>
-        <button
+        </InlineAction>
+        <InlineAction
           type="button"
           className="files-link"
           onClick={() => {
@@ -167,15 +168,15 @@ function StorageControls({ usage, name, reload, tick }: { usage: DriveUsageView;
           }}
         >
           Change storage limit
-        </button>
-        <button className="files-link" type="button" onClick={() => budget(true)}>
+        </InlineAction>
+        <InlineAction className="files-link" type="button" onClick={() => budget(true)}>
           Storage budgets
           {usage.budgetAlerts ? (
             <span className="files-budget-badge" aria-hidden>
               {usage.budgetAlerts}
             </span>
           ) : null}
-        </button>
+        </InlineAction>
         <CapacityLink usage={usage} reload={reload} />
       </div>
       {budgets && <Budgets close={() => budget(false)} reload={reload} />}

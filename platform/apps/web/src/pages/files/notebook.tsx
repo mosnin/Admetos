@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Token } from "marked";
 import { Button, Input, Select } from "../../components/ui";
@@ -31,7 +32,7 @@ function Cell({ cell, prose, allowCopy }: { cell: NotebookCell; prose: Prose; al
         <span>{types[cell.type]}</span>
         {code && <span>{cell.count === undefined ? "No saved run" : "Run " + cell.count}</span>}
         {allowCopy && code && cell.source && (
-          <button
+          <InlineAction
             type="button"
             className="files-link"
             aria-label={"Copy code from " + title}
@@ -45,7 +46,7 @@ function Cell({ cell, prose, allowCopy }: { cell: NotebookCell; prose: Prose; al
             }}
           >
             Copy code
-          </button>
+          </InlineAction>
         )}
         {copied && <span role="status">{copied}</span>}
       </div>
@@ -64,7 +65,7 @@ function Cell({ cell, prose, allowCopy }: { cell: NotebookCell; prose: Prose; al
       )}
       {count > 0 && (
         <div className="files-cell-results">
-          <button
+          <InlineAction
             type="button"
             className="files-link"
             aria-expanded={expanded}
@@ -72,7 +73,7 @@ function Cell({ cell, prose, allowCopy }: { cell: NotebookCell; prose: Prose; al
             onClick={() => expand(!expanded)}
           >
             {outputLabel}
-          </button>
+          </InlineAction>
           {expanded && (
             <div className="files-cell-data" data-cell={id}>
               {cell.outputs.map((out, i) => (

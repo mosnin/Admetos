@@ -1,3 +1,4 @@
+import { IconAction, InlineAction } from "../../../components/actions";
 import { SegmentedControl } from "../../../../.apollo/build/controls";
 import type { DriveItem } from "../../../client/types";
 import { type SortKey, names } from "../formats";
@@ -44,9 +45,9 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
     <div ref={selectionTools} className="files-tools" data-active={anyone}>
       {anyone ? (
         <div className="files-bulk" data-picker={picking} role="group" aria-label="Selection actions">
-          <button className="files-glyph" aria-label="Clear selection" onClick={clear}>
+          <IconAction className="files-glyph" aria-label="Clear selection" onClick={clear}>
             ×
-          </button>
+          </IconAction>
           {pickItem && props.pickerPlan ? (
             <PickerSelection
               items={chosen}
@@ -228,9 +229,9 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
               />
             )}
             {filtered && (
-              <button className="files-link" onClick={clearFilters}>
+              <InlineAction className="files-link" onClick={clearFilters}>
                 Clear
-              </button>
+              </InlineAction>
             )}
           </div>
           <div className="files-mode">
@@ -245,7 +246,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
             >
               {sort === "default" ? (view === "search" ? "Relevance" : "Sort") : sortLabels[sort] + arrow(sort)}
             </Options>
-            <button
+            <IconAction
               className="files-glyph files-view-button"
               type="button"
               title="View options"
@@ -254,7 +255,7 @@ export function BrowserToolbar({ state, selectionTools }: { state: BrowserState;
               onClick={() => org.show("appearance")}
             >
               <SymbolIcon name="columns" size={17} />
-            </button>
+            </IconAction>
             <SegmentedControl<"list"|"grid"> className="files-view-control" size="sm" variant="tray"
               value={layout} aria-label="Layout" onChange={(next) => display.change({layout:next})}
               options={[

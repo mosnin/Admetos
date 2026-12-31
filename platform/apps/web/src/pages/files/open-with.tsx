@@ -1,3 +1,4 @@
+import { IconAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { DriveFileDetail, DriveItem, DriveOpener } from "../../client/types";
 import { Button, Modal, Select } from "../../components/ui";
@@ -347,9 +348,9 @@ export function OpenedActionNotice({ action, file, previous, dismiss, changed }:
           Stop this access
         </Button>
       )}
-      <button type="button" className="files-glyph" onClick={dismiss} aria-label="Dismiss app notice">
+      <IconAction type="button" className="files-glyph" onClick={dismiss} aria-label="Dismiss app notice">
         ×
-      </button>
+      </IconAction>
       {confirm && connection && (
         <Modal
           open

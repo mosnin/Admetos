@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FolderTransfer, FolderTransferReview } from "@admetos/contracts";
 import { Button, CheckField, Modal } from "../../components/ui";
@@ -67,9 +68,9 @@ export function FolderRecovery({ available, tick, workspace, refresh }: Props) {
     return (
       <p className="files-notice" role="status">
         Couldn’t check unfinished folders.{" "}
-        <button className="files-link" onClick={reload}>
+        <InlineAction className="files-link" onClick={reload}>
           Try again
-        </button>
+        </InlineAction>
       </p>
     );
   if (!receipts.data?.length && !update) return null;
@@ -78,18 +79,18 @@ export function FolderRecovery({ available, tick, workspace, refresh }: Props) {
       {update && (
         <p className="files-notice" role="status">
           {update}{" "}
-          <button className="files-link" onClick={() => notify("")}>
+          <InlineAction className="files-link" onClick={() => notify("")}>
             Dismiss
-          </button>
+          </InlineAction>
         </p>
       )}
       {!!receipts.data?.length && (
         <section className="files-recovery" aria-label="Unfinished folders">
           <h3>
             Unfinished folders{" "}
-            <button className="files-link" onClick={reload}>
+            <InlineAction className="files-link" onClick={reload}>
               Refresh folders
-            </button>
+            </InlineAction>
           </h3>
           <p>Choose the original folder to finish uploads. Files skips items you already saved or canceled.</p>
           <ul>
@@ -410,14 +411,14 @@ function Continuation({ row, forget, workspace, close }: ReviewProps) {
                       <strong>
                         {total} selected · {displayBytes(network)} left to send
                       </strong>
-                      <button
+                      <InlineAction
                         type="button"
                         className="files-link"
                         disabled={busy}
                         onClick={() => exclude(excluded.size ? new Set() : new Set(all))}
                       >
                         {excluded.size ? "Select all" : "Clear selection"}
-                      </button>
+                      </InlineAction>
                     </div>
                     <ul aria-label="Remaining items" tabIndex={0}>
                       {all.slice(0, limit).map((s, i) => {

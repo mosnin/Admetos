@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { sourcePosition } from "./citation";
 import { SourceFrame } from "./source-region";
@@ -126,14 +127,14 @@ function Scenes({ src, total, seek }: { src: string; total: number; seek: (ms: n
   return (
     <div className="files-scenes" ref={strip}>
       {Array.from({ length: count }, (_, i) => (
-        <button
+        <RowAction
           key={i}
           onClick={() => seek(Math.round((1000 * total * i) / count))}
           aria-label={"Seek to " + duration((total * i) / count)}
         >
           <canvas width="224" height="126" aria-hidden="true" data-ready={i < ready} />
           <time>{duration((total * i) / count)}</time>
-        </button>
+        </RowAction>
       ))}
       {error && <p role="status">Some frames are unavailable.</p>}
     </div>

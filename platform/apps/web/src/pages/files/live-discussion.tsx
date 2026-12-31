@@ -1,3 +1,4 @@
+import { RowAction, IconAction, InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { fileAnchor, parseFileAnchor, type ParsedFileAnchor } from "@admetos/collab/files";
 import type { CollabThread, Subject } from "../../client/collab";
@@ -147,9 +148,9 @@ export function useLiveDiscussion(item: DriveItem, buffer: RefObject<LiveBuffer 
   const hint = warning && (
     <div className="files-live-hint" role="status">
       <span>{warning}</span>
-      <button type="button" aria-label="Dismiss comment message" onClick={() => report("")}>
+      <RowAction type="button" aria-label="Dismiss comment message" onClick={() => report("")}>
         ×
-      </button>
+      </RowAction>
     </div>
   );
   return {
@@ -182,9 +183,9 @@ export function useLiveDiscussion(item: DriveItem, buffer: RefObject<LiveBuffer 
       <aside ref={panel} className="files-live-comments" hidden={!open} aria-label="Comments on saved versions">
         <header>
           <strong>File comments</strong>
-          <button type="button" className="files-glyph" onClick={close} aria-label="Close comments">
+          <IconAction type="button" className="files-glyph" onClick={close} aria-label="Close comments">
             ×
-          </button>
+          </IconAction>
         </header>
         <p className="files-live-audience">Everyone with file access can read these comments. Selections refer to saved text.</p>
         {hint}
@@ -196,9 +197,9 @@ export function useLiveDiscussion(item: DriveItem, buffer: RefObject<LiveBuffer 
         {source.failed ? (
           <p role="alert">
             Unable to verify the discussion.{" "}
-            <button className="files-link" onClick={source.reload}>
+            <InlineAction className="files-link" onClick={source.reload}>
               Retry
-            </button>
+            </InlineAction>
           </p>
         ) : (
           <FileReview.Provider value={review}>

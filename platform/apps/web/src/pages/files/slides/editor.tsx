@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import type { Coeditor } from "@admetos/contracts";
 import { StructuredEditor } from "../coedit/structure";
 import { peerColor } from "../coedit/channel";
@@ -136,9 +137,9 @@ function Compose(props: EditorProps & { start: Deck }) {
     if (active && active.kind !== "image") update(layer, { ...active, color: paint }, "color");
   };
   const icon = (label: string, children: ReactNode, apply: () => void, disabled = false, pressed?: boolean) => (
-    <button type="button" key={label} aria-label={label} aria-pressed={pressed} title={label} onClick={apply} disabled={disabled}>
+    <RowAction type="button" key={label} aria-label={label} aria-pressed={pressed} title={label} onClick={apply} disabled={disabled}>
       {children}
-    </button>
+    </RowAction>
   );
   const [collaboration] = useState(() => new StructuredEditor(props.start, docData));
   const [peers, paint] = useState<Coeditor[]>([]);
@@ -363,7 +364,7 @@ function Compose(props: EditorProps & { start: Deck }) {
                     ) : (
                       <div className="deck-swatches" role="group" aria-label="Object color">
                         {Object.keys(themes[slide.theme]).map((k) => (
-                          <button
+                          <RowAction
                             type="button"
                             key={k}
                             aria-label={"Use " + k + " color"}
@@ -429,7 +430,7 @@ function Compose(props: EditorProps & { start: Deck }) {
             <Modal open wide title="New slide" onClose={() => insert(false)} footer={<Button onClick={() => insert(false)}>Cancel</Button>}>
               <div className="deck-layouts">
                 {(Object.keys(layouts) as Layout[]).map((key) => (
-                  <button
+                  <RowAction
                     type="button"
                     key={key}
                     aria-label={layouts[key]}
@@ -440,7 +441,7 @@ function Compose(props: EditorProps & { start: Deck }) {
                   >
                     <Stage slide={layout(key, slide.theme)} hints />
                     {layouts[key]}
-                  </button>
+                  </RowAction>
                 ))}
               </div>
             </Modal>

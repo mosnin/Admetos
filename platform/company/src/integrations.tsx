@@ -1,3 +1,5 @@
+import { InputField, Select as ChoiceField } from "../../apps/web/src/components/fields";
+import { RowAction, PanelAction } from "../../apps/web/src/components/actions";
 import { useEffect, useState } from "react";
 import { supported, type Provider } from "./model";
 import { root, example, integrations as act, issue } from "./api";
@@ -95,7 +97,7 @@ export function Integrations({
   const feedback = error ? (
     <p role="alert">
       Couldn’t verify the connection.{" "}
-      <button onClick={() => refresh((x) => x + 1)}>Check again</button>
+      <RowAction onClick={() => refresh((x) => x + 1)}>Check again</RowAction>
     </p>
   ) : message ? (
     <p role="status">{message}</p>
@@ -104,8 +106,8 @@ export function Integrations({
   if (active)
     return (
       <section className="detail">
-        <button
-          className="soft"
+        <PanelAction
+          tone="secondary"
           onClick={() => {
             show("");
             tell("");
@@ -114,7 +116,7 @@ export function Integrations({
           }}
         >
           All integrations
-        </button>
+        </PanelAction>
         <h2 className="cluster">
           <Logo slug={active.slug} />
           {brand(active.slug)}
@@ -132,8 +134,8 @@ export function Integrations({
                   </span>
                   {example && (
                     <>
-                      <button
-                        className="soft"
+                      <PanelAction
+                        tone="secondary"
                         onClick={() =>
                           create(
                             "com.admetos.preview." + account + "." + t.slug,
@@ -141,27 +143,27 @@ export function Integrations({
                         }
                       >
                         Add agent
-                      </button>
-                      <button
-                        className="soft"
+                      </PanelAction>
+                      <PanelAction
+                        tone="secondary"
                         disabled={busy}
                         onClick={() =>
                           run({ op: "test", account, instance: t.id })
                         }
                       >
                         Test event
-                      </button>
+                      </PanelAction>
                     </>
                   )}
-                  <button
-                    className="soft"
+                  <PanelAction
+                    tone="secondary"
                     disabled={busy}
                     onClick={() =>
                       run({ op: "disable", account, instance: t.id })
                     }
                   >
                     Turn off
-                  </button>
+                  </PanelAction>
                 </div>
               ))
             ) : (
@@ -173,10 +175,10 @@ export function Integrations({
               <>
                 {" "}
                 <h3>Add a trigger</h3>
-                <select
+                <ChoiceField
                   aria-label="Event"
                   value={type}
-                  onChange={(e) => pick(e.target.value)}
+                  onValueChange={(nextValue) => pick(nextValue)}
                 >
                   <option value="">Choose an event</option>
                   {triggers.choices
@@ -188,7 +190,7 @@ export function Integrations({
                         {t.name}
                       </option>
                     ))}
-                </select>
+                </ChoiceField>
                 {selected &&
                   (selected.fields.some(
                     (f) =>
@@ -227,12 +229,12 @@ export function Integrations({
                         <label key={f.name}>
                           {label(f.label)}
                           {f.type === "boolean" ? (
-                            <select name={f.name}>
+                            <ChoiceField name={f.name}>
                               <option value="true">Yes</option>
                               <option value="false">No</option>
-                            </select>
+                            </ChoiceField>
                           ) : (
-                            <input
+                            <InputField
                               required={f.required}
                               name={f.name}
                               type={f.type === "string" ? "text" : "number"}
@@ -241,9 +243,9 @@ export function Integrations({
                           )}
                         </label>
                       ))}
-                      <button className="primary" disabled={busy}>
+                      <PanelAction tone="primary" disabled={busy}>
                         Enable trigger
-                      </button>
+                      </PanelAction>
                     </form>
                   ))}
               </>
@@ -268,7 +270,7 @@ export function Integrations({
     <section>
       <label className="search">
         <Icon name="search" />
-        <input
+        <InputField
           value={query}
           placeholder="Search integrations"
           aria-label="Search integrations"
@@ -285,7 +287,7 @@ export function Integrations({
               <h2>Connected</h2>
               <div className="catalog">
                 {connected.map((a) => (
-                  <button
+                  <RowAction
                     className="service"
                     key={a.id}
                     onClick={() => {
@@ -297,7 +299,7 @@ export function Integrations({
                     <strong>{brand(a.slug)}</strong>
                     <small>Triggers</small>
                     <Icon name="next" />
-                  </button>
+                  </RowAction>
                 ))}
               </div>
             </>
@@ -310,14 +312,14 @@ export function Integrations({
                   <div className="service" key={a.id}>
                     <Logo slug={a.slug} />
                     <strong>{supported[norm(a.slug)] || a.name}</strong>
-                    <button
-                      className="soft"
+                    <PanelAction
+                      tone="secondary"
                       aria-label={"Connect " + brand(a.slug)}
                       disabled={busy}
                       onClick={() => run({ op: "link", config: a.id })}
                     >
                       Connect
-                    </button>
+                    </PanelAction>
                   </div>
                 ))}
               </div>

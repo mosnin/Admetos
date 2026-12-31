@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useState } from "react";
 import type { VersionStorage } from "@admetos/contracts";
 import type { DriveFileDetail } from "../../client/types";
@@ -45,9 +46,9 @@ export function ReleaseEstimate({ id, version }: { id: string; version: Version 
   return info.error ? (
     <p role="alert">
       Couldn’t check storage.{" "}
-      <button className="files-link" onClick={info.reload}>
+      <InlineAction className="files-link" onClick={info.reload}>
         Retry
-      </button>
+      </InlineAction>
     </p>
   ) : info.data ? (
     <Facts data={info.data} version={version} />
@@ -101,9 +102,9 @@ export function StorageAndRetention({ id, version, close, refresh }: { id: strin
         {info.error ? (
           <p role="alert">
             Couldn’t check storage.{" "}
-            <button className="files-link" onClick={info.reload}>
+            <InlineAction className="files-link" onClick={info.reload}>
               Retry
-            </button>
+            </InlineAction>
           </p>
         ) : info.data ? (
           <Facts data={info.data} version={version} />

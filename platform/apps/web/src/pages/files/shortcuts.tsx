@@ -1,3 +1,4 @@
+import { RowAction, IconAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { FileShortcut } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -89,7 +90,7 @@ export function Shortcuts({
             const label = row.label ?? original;
             return (
               <div key={row.id}>
-                <button
+                <RowAction
                   type="button"
                   disabled={!row.target}
                   title={row.label ? label + " · " + original : label}
@@ -100,11 +101,11 @@ export function Shortcuts({
                     {label ?? "Original unavailable"}
                     {row.label && <small dir="auto">{original}</small>}
                   </span>
-                </button>
+                </RowAction>
                 {!picker && (!shared || row.manage) && (
                   <>
                     {row.target && (
-                      <button
+                      <IconAction
                         className="files-glyph"
                         type="button"
                         aria-label={"Rename shortcut " + label}
@@ -113,9 +114,9 @@ export function Shortcuts({
                         onClick={() => start(row, "rename")}
                       >
                         <SymbolIcon name="edit" size={14} />
-                      </button>
+                      </IconAction>
                     )}
-                    <button
+                    <IconAction
                       className="files-glyph"
                       type="button"
                       aria-label={"Remove shortcut " + (label ?? "to unavailable item")}
@@ -124,7 +125,7 @@ export function Shortcuts({
                       onClick={() => start(row, "remove")}
                     >
                       <SymbolIcon name="close" size={14} />
-                    </button>
+                    </IconAction>
                   </>
                 )}
               </div>

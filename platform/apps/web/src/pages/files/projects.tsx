@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { lazy, Suspense, useRef, useState } from "react";
 import type { FileMeetingLookup, MeetingProject as Project, ProjectReplies } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -334,9 +335,9 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                         <option value="link">Live link</option>
                         <option value="copy">Copy</option>
                       </Select>
-                      <button type="button" aria-label={"Remove " + p.item.name} onClick={() => select(picked.filter((t) => t !== p))}>
+                      <RowAction type="button" aria-label={"Remove " + p.item.name} onClick={() => select(picked.filter((t) => t !== p))}>
                         ×
-                      </button>
+                      </RowAction>
                     </li>
                   ))}
                 </ul>
@@ -377,21 +378,21 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                               </option>
                             ))}
                           </Select>
-                          <button
+                          <RowAction
                             type="button"
                             aria-label={"Remove " + names.get(p.userId)}
                             onClick={() => invite(people.filter((t) => t !== p))}
                           >
                             ×
-                          </button>
+                          </RowAction>
                         </li>
                       ))}
                     </ul>
                   )}
                   {directory.error ? (
-                    <button className="files-link" type="button" onClick={directory.reload}>
+                    <InlineAction className="files-link" type="button" onClick={directory.reload}>
                       Retry loading members
-                    </button>
+                    </InlineAction>
                   ) : (
                     <>
                       <Input
@@ -501,7 +502,7 @@ export function MeetingLinks({ folder, tick, open }: { folder: string; tick: num
           {data.items.map(({ link, file }) => (
             <div key={link}>
               {file ? (
-                <button
+                <RowAction
                   type="button"
                   disabled={busy}
                   onClick={() =>
@@ -521,7 +522,7 @@ export function MeetingLinks({ folder, tick, open }: { folder: string; tick: num
                       {file.changed ? " · Updated since added" : ""}
                     </small>
                   </span>
-                </button>
+                </RowAction>
               ) : (
                 <span>
                   <strong>Link unavailable</strong>
@@ -529,7 +530,7 @@ export function MeetingLinks({ folder, tick, open }: { folder: string; tick: num
                 </span>
               )}
               {data.editable && (
-                <button
+                <RowAction
                   type="button"
                   aria-label={"Remove link to " + (file?.name ?? "unavailable file")}
                   disabled={busy}
@@ -541,7 +542,7 @@ export function MeetingLinks({ folder, tick, open }: { folder: string; tick: num
                   }
                 >
                   ×
-                </button>
+                </RowAction>
               )}
             </div>
           ))}

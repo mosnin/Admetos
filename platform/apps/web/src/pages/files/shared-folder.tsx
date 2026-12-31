@@ -1,3 +1,4 @@
+import { RowAction, IconAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { FolderLinkPage } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -153,9 +154,9 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
         <nav className="files-path" aria-label="Shared folder path">
           {page.path.slice(0, -1).map((f) => (
             <span key={f.id}>
-              <button title={f.name} onClick={() => go({ folder: f.id })}>
+              <RowAction title={f.name} onClick={() => go({ folder: f.id })}>
                 {f.name}
-              </button>{" "}
+              </RowAction>{" "}
               <span aria-hidden="true">›</span>
             </span>
           ))}
@@ -169,10 +170,10 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
       <ul aria-label="Shared files">
         {items.map((item) => (
           <li key={item.id}>
-            <button onClick={() => (item.kind === "folder" ? go({ folder: item.id }) : select(item.id))}>
+            <RowAction onClick={() => (item.kind === "folder" ? go({ folder: item.id }) : select(item.id))}>
               <Tile d={item} />
               <bdi title={item.name}>{item.name}</bdi>
-            </button>
+            </RowAction>
             {item.kind === "folder" ? (
               <span aria-hidden="true">›</span>
             ) : (
@@ -214,9 +215,9 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
             }}
           >
             <header className="files-window-head">
-              <button type="button" className="files-glyph" aria-label="Close preview" onClick={() => select(undefined)}>
+              <IconAction type="button" className="files-glyph" aria-label="Close preview" onClick={() => select(undefined)}>
                 ×
-              </button>
+              </IconAction>
               <h2 title={opened.name}>{opened.name}</h2>
               <div className="files-head-actions">
                 <a className="files-link" href={href(opened)} download={opened.name}>
@@ -231,15 +232,15 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
             </div>
             {files.length > 1 && (
               <div className="files-gallery">
-                <button disabled={!index} aria-label="Previous file" onClick={() => step(-1)}>
+                <RowAction disabled={!index} aria-label="Previous file" onClick={() => step(-1)}>
                   ‹
-                </button>
+                </RowAction>
                 <span aria-live="polite">
                   {index + 1} of {files.length}
                 </span>
-                <button disabled={index === files.length - 1} aria-label="Next file" onClick={() => step(1)}>
+                <RowAction disabled={index === files.length - 1} aria-label="Next file" onClick={() => step(1)}>
                   ›
-                </button>
+                </RowAction>
               </div>
             )}
           </div>

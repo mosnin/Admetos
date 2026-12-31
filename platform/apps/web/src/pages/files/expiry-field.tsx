@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useState } from "react";
 import { InputField, Select, inputCls } from "../../components/ui";
 import { occurrence } from "./local-time";
@@ -74,9 +75,9 @@ export function ExpiryField({
         </label>
       )}
       {state.date && !required && (
-        <button type="button" className="files-link" onClick={() => state.reset()}>
+        <InlineAction type="button" className="files-link" onClick={() => state.reset()}>
           Clear expiration
-        </button>
+        </InlineAction>
       )}
       {!required && !state.error && original && !state.value && <span role="status">Saving will remove the expiration.</span>}
       {state.error && <span role="alert">{state.error}</span>}

@@ -1,3 +1,4 @@
+import { IconAction, RowAction, InlineAction } from "../../components/actions";
 import { useState, type ReactNode } from "react";
 import type { DriveAt } from "../../client/port";
 import type { DriveItem, DriveSpaceChoice, DriveUsageView } from "../../client/types";
@@ -21,7 +22,7 @@ export function NavigationToggle() {
   const { settings, openDrawer, save } = useOrganizer();
   return (
     <>
-      <button
+      <IconAction
         className="files-glyph files-wide-toggle"
         type="button"
         title={settings.rail ? "Hide locations" : "Show locations"}
@@ -30,8 +31,8 @@ export function NavigationToggle() {
         onClick={() => save({ rail: !settings.rail })}
       >
         <SymbolIcon name="nav" />
-      </button>
-      <button
+      </IconAction>
+      <IconAction
         className="files-glyph files-drawer-toggle"
         type="button"
         aria-label="Locations"
@@ -39,7 +40,7 @@ export function NavigationToggle() {
         onClick={() => openDrawer(true)}
       >
         <SymbolIcon name="nav" size={20} />
-      </button>
+      </IconAction>
     </>
   );
 }
@@ -59,22 +60,22 @@ function Tree({ space, parents = [], active }: { space: DriveSpaceChoice; parent
       {tree.status === "loading" ? (
         <span>Loading folders…</span>
       ) : tree.error ? (
-        <button onClick={tree.reload}>Retry</button>
+        <RowAction onClick={tree.reload}>Retry</RowAction>
       ) : !tree.data?.items.length ? (
         <span>No folders</span>
       ) : null}
       {tree.data?.items.map((d) => (
         <div key={d.id} className="files-tree-branch">
           {canExpand && (
-            <button
+            <RowAction
               aria-label={(branch === d.id ? "Collapse " : "Expand ") + d.name}
               aria-expanded={branch === d.id}
               onClick={() => expand(branch === d.id ? undefined : d.id)}
             >
               <SymbolIcon name={branch === d.id ? "down" : "right"} size={13} />
-            </button>
+            </RowAction>
           )}
-          <button
+          <RowAction
             {...(!d.readOnly && d.space === space && drag.target(
               { folder: d.id, name: d.name, space, parents, limited: !!d.limited },
               canExpand && branch !== d.id ? () => expand(d.id) : undefined,
@@ -88,12 +89,12 @@ function Tree({ space, parents = [], active }: { space: DriveSpaceChoice; parent
             }}
           >
             <span dir="auto">{d.name}</span>
-          </button>
+          </RowAction>
           {branch === d.id && canExpand && <Tree parents={[...parents, d.id]} space={space} active={active} />}
         </div>
       ))}
-      {cursor && <button onClick={() => next(undefined)}>First folders</button>}
-      {tree.data?.cursor && <button onClick={() => next(tree.data!.cursor)}>More folders</button>}
+      {cursor && <RowAction onClick={() => next(undefined)}>First folders</RowAction>}
+      {tree.data?.cursor && <RowAction onClick={() => next(tree.data!.cursor)}>More folders</RowAction>}
     </div>
   );
 }
@@ -131,7 +132,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
   const [teams, setTeams] = useState(false);
   const link = (symbol: Glyph, label: string, to: Destination, active: boolean, aria = label, right?: ReactNode) => (
     <div className="files-nav-line" key={to.collection ?? label} data-current={active}>
-      <button
+      <RowAction
         type="button"
         {...(to.view === "home" && to.space && drag.target(
           { space: to.space, folder: null, name: label, limited: false },
@@ -144,7 +145,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
       >
         <SymbolIcon name={symbol} size={17} />
         <span dir="auto">{label}</span>
-      </button>
+      </RowAction>
       {right}
     </div>
   );
@@ -156,13 +157,13 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         { view: "home", space: key },
         !inbox && !overview && view === "home" && key === space,
         label,
-        <button
+        <RowAction
           aria-label={(branch === key ? "Collapse " : "Expand ") + label}
           aria-expanded={branch === key}
           onClick={() => expand(branch === key ? undefined : key)}
         >
           <SymbolIcon name={branch === key ? "down" : "right"} size={14} />
-        </button>,
+        </RowAction>,
       )}
       {branch === key && <Tree space={key} active={at.folder} />}
     </div>
@@ -176,11 +177,11 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         {spaces.length > 2 && (
           <>
             <div className="files-nav-line">
-              <button onClick={() => setTeams(!teams)} aria-expanded={teams}>
+              <RowAction onClick={() => setTeams(!teams)} aria-expanded={teams}>
                 <SymbolIcon name="people" size={17} />
                 <span>Team spaces</span>
                 <SymbolIcon name={teams ? "down" : "right"} size={14} />
-              </button>
+              </RowAction>
             </div>
             {teams && spaces.slice(2).map((s) => root(s.value, s.label, "folder"))}
           </>
@@ -194,15 +195,15 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
         {link("grid", "App files", { view: "apps" }, view === "apps")}
         {link("bin", "Trash", { view: "trash", appTrash: view === "apps" }, view === "trash")}
         <div className="files-nav-line files-drawer-workspace">
-          <button type="button" aria-haspopup="dialog" onClick={()=>{openDrawer(false);show("workspaces")}}>
+          <RowAction type="button" aria-haspopup="dialog" onClick={()=>{openDrawer(false);show("workspaces")}}>
             <SymbolIcon name="people" size={17}/><span>Switch workspace</span>
-          </button>
+          </RowAction>
         </div>
       </div>
       <div className="files-nav-groups">
         <div className="files-nav-section">
           <h3>My collections</h3>
-          <button
+          <RowAction
             type="button"
             aria-label="New collection"
             title="New collection"
@@ -212,10 +213,10 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
             }}
           >
             <SymbolIcon name="add" size={16} />
-          </button>
+          </RowAction>
         </div>
         {profile.collections.length === 0 ? (
-          <button
+          <RowAction
             className="files-nav-add"
             onClick={() => {
               openDrawer(false);
@@ -224,7 +225,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
           >
             <SymbolIcon name="collection" size={17} />
             Create collection
-          </button>
+          </RowAction>
         ) : (
           profile.collections.map((c) =>
             link(
@@ -233,7 +234,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
               { view: "collection", collection: c.id },
               at.collection === c.id,
               c.name,
-              <button
+              <RowAction
                 aria-label={"Edit collection " + c.name}
                 onClick={() => {
                   openDrawer(false);
@@ -241,7 +242,7 @@ function NavBody({ at, view, space, overview, usage, inbox }: NavProps) {
                 }}
               >
                 ···
-              </button>,
+              </RowAction>,
             ),
           )
         )}
@@ -273,11 +274,11 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
     <section aria-label="Suggestions" className="files-suggestions" data-cards={grid}>
       <div className="files-suggestion-tools">
         <span>Only you see these suggestions</span>
-        <button className="files-link" type="button" onClick={() => save({ suggestions: false })}>
+        <InlineAction className="files-link" type="button" onClick={() => save({ suggestions: false })}>
           Hide suggestions
-        </button>
+        </InlineAction>
         {!!suggested.length && (
-          <button
+          <IconAction
             type="button"
             className="files-glyph"
             aria-label={toggle}
@@ -285,19 +286,19 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
             onClick={() => display.change({ layout: grid ? "list" : "grid" })}
           >
             <SymbolIcon name={grid ? "list" : "grid"} size={17} />
-          </button>
+          </IconAction>
         )}
       </div>
       {!!dirs.length && (
         <>
           <div className="files-suggest-title">
             <h3>Recent folders</h3>
-            <button onClick={() => visit({ view: "recent" })}>See all recent</button>
+            <RowAction onClick={() => visit({ view: "recent" })}>See all recent</RowAction>
           </div>
           <div className="files-suggest-folders">
             {dirs.map((f) => (
               <div key={f.id}>
-                <button
+                <RowAction
                   type="button"
                   onClick={() => {
                     void client.drivePreference(f.id, "open").catch(() => {});
@@ -314,8 +315,8 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
                       {!f.restrictedParent && f.parentName ? " / " + f.parentName : ""}
                     </small>
                   </span>
-                </button>
-                <button
+                </RowAction>
+                <IconAction
                   type="button"
                   className="files-glyph"
                   title="Hide suggestion"
@@ -323,7 +324,7 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
                   onClick={() => void dismiss(f.id)}
                 >
                   <SymbolIcon name="close" size={14} />
-                </button>
+                </IconAction>
               </div>
             ))}
           </div>
@@ -332,11 +333,11 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
       {!!suggested.length && (
         <>
           <div className="files-suggest-title">
-            <button className="files-suggest-heading" type="button" aria-expanded={!folded} onClick={() => fold(!folded)}>
+            <RowAction className="files-suggest-heading" type="button" aria-expanded={!folded} onClick={() => fold(!folded)}>
               <h3>Continue working</h3>
               <SymbolIcon name={folded ? "right" : "down"} size={14} />
-            </button>
-            {!dirs.length && <button onClick={() => visit({ view: "recent" })}>See all recent</button>}
+            </RowAction>
+            {!dirs.length && <RowAction onClick={() => visit({ view: "recent" })}>See all recent</RowAction>}
           </div>
           {!folded && (
             <div className={grid ? "files-resume-grid" : "files-continue"}>
@@ -355,29 +356,29 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
                 const actions = (
                   <div className="files-resume-actions">
                     {d.readOnly ? (
-                      <button
+                      <RowAction
                         title="Details"
                         data-inspect={d.id}
                         aria-label={"Inspect suggestion " + d.name}
                         onClick={() => inspect(d, true)}
                       >
                         <SymbolIcon name="info" size={16} />
-                      </button>
+                      </RowAction>
                     ) : (
-                      <button title="Share" aria-label={"Share suggestion " + d.name} onClick={() => commands.setSharing(d)}>
+                      <RowAction title="Share" aria-label={"Share suggestion " + d.name} onClick={() => commands.setSharing(d)}>
                         <SymbolIcon name="person" size={16} />
-                      </button>
+                      </RowAction>
                     )}
-                    <button
+                    <RowAction
                       title="Copy link"
                       aria-label={"Copy link for suggestion " + d.name}
                       onClick={() => commands.run("link", [d], { space: d.space ?? "workspace", folder: d.folder ?? null })}
                     >
                       <SymbolIcon name="link" size={16} />
-                    </button>
-                    <button title="Hide suggestion" aria-label={"Hide suggestion " + d.name} onClick={() => void dismiss(d.id)}>
+                    </RowAction>
+                    <RowAction title="Hide suggestion" aria-label={"Hide suggestion " + d.name} onClick={() => void dismiss(d.id)}>
                       <SymbolIcon name="close" size={15} />
-                    </button>
+                    </RowAction>
                   </div>
                 );
                 const resume = {
@@ -397,9 +398,9 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
                         <span className="files-emblem" aria-hidden="true">
                           <Tile d={d} key={d.versionId} large iconsOnly={settings.appearance?.iconsOnly} />
                         </span>
-                        <button {...resume} type="button" aria-describedby={"resume-reason-" + d.id}>
+                        <RowAction {...resume} type="button" aria-describedby={"resume-reason-" + d.id}>
                           <strong dir="auto">{d.name}</strong>
-                        </button>
+                        </RowAction>
                         <span id={"resume-reason-" + d.id} className="files-reason">{reason}</span>
                       </div>
                       <Place d={d} full />
@@ -410,9 +411,9 @@ export function Suggestions({ open, display }: { display: DisplaySettings; open:
                     <div className="files-resume">
                       <Tile d={d} iconsOnly={settings.appearance?.iconsOnly} />
                       <span>
-                        <button {...resume} type="button">
+                        <RowAction {...resume} type="button">
                           <strong dir="auto">{d.name}</strong>
-                        </button>
+                        </RowAction>
                         <small>{reason}</small>
                       </span>
                     </div>

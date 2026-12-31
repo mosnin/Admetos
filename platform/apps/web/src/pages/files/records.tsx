@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { DocumentRecord, RecordChallenge } from "@admetos/contracts";
@@ -102,7 +103,7 @@ export function DocumentRecords({ file, active, refresh, canDownload }: Props) {
   const askSignature = canDownload && data.eligible && !rows.some((t) => t.kind === "signature" && t.state === "pending");
   return (
     <section className="files-records" aria-label="Reading and signatures">
-      <button
+      <RowAction
         className="files-record-toggle"
         aria-expanded={open}
         onClick={() => {
@@ -112,7 +113,7 @@ export function DocumentRecords({ file, active, refresh, canDownload }: Props) {
       >
         <b>Reading &amp; signatures{waiting ? " · Waiting" : ""}</b>
         <span>{open ? "−" : "+"}</span>
-      </button>
+      </RowAction>
       {open && (
         <>
           {focus && (

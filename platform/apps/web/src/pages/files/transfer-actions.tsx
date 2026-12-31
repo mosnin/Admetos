@@ -1,3 +1,4 @@
+import { IconAction, InlineAction } from "../../components/actions";
 import { canUseFileKeys } from "./browser/keyboard";
 import type { DropReplies, MoveReview } from "@admetos/contracts";
 import type { DriveItem, DriveCopyPlan, DrivePlace } from "../../client/types";
@@ -113,9 +114,9 @@ export function ClipboardBar({
       ) : (
         <small>Open a writable folder to paste</small>
       )}
-      <button className="files-glyph" type="button" aria-label="Clear clipboard" onClick={() => commands.setClip(undefined)}>
+      <IconAction className="files-glyph" type="button" aria-label="Clear clipboard" onClick={() => commands.setClip(undefined)}>
         <SymbolIcon name="close" size={16} />
-      </button>
+      </IconAction>
       {issue && <p className="files-clipboard-error" role="alert">{issue}</p>}
     </div>
   );
@@ -417,9 +418,9 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
                 · {skipped} skipped
               </b>
               {!!skipped && (
-                <button className="files-link" onClick={() => filter(!showSkipped)}>
+                <InlineAction className="files-link" onClick={() => filter(!showSkipped)}>
                   {showSkipped ? "Show all" : "Show skipped"}
-                </button>
+                </InlineAction>
               )}
             </div>
             <ul className="files-outcomes">

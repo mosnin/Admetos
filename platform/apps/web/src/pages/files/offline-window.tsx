@@ -1,3 +1,4 @@
+import { IconAction, InlineAction, RowAction } from "../../components/actions";
 import { useShell } from "../../lib/shell-context";
 import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
@@ -211,9 +212,9 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
   return (
     <FilesWindow title={item.name + " offline"} onClose={exit}>
       <header className="files-window-head">
-        <button type="button" disabled={busy} className="files-glyph" aria-label="Close offline preview" onClick={exit}>
+        <IconAction type="button" disabled={busy} className="files-glyph" aria-label="Close offline preview" onClick={exit}>
           ×
-        </button>
+        </IconAction>
         <h2 ref={head}>{item.name}</h2>
         <div className="files-head-actions">
           {source && !state.locked && (
@@ -234,9 +235,9 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
                       Edit offline
                     </Button>
                   )}
-                  <button type="button" className="files-link" onClick={() => downloadLocal(source.data, item.name, source.inline)}>
+                  <InlineAction type="button" className="files-link" onClick={() => downloadLocal(source.data, item.name, source.inline)}>
                     Download
-                  </button>
+                  </InlineAction>
                 </>
               )}
             </>
@@ -318,7 +319,7 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
           </div>
           {canStep && (
             <nav className="files-gallery" aria-label="Offline files">
-              <button
+              <RowAction
                 type="button"
                 aria-label="Previous offline file"
                 title={previous?.name}
@@ -326,11 +327,11 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
                 onClick={() => previous && step(previous.id)}
               >
                 ‹
-              </button>
+              </RowAction>
               <span role="status" className="tabular">
                 {index + 1} of {state.entries.length}
               </span>
-              <button
+              <RowAction
                 type="button"
                 aria-label="Next offline file"
                 title={next?.name}
@@ -338,7 +339,7 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
                 onClick={() => next && step(next.id)}
               >
                 ›
-              </button>
+              </RowAction>
             </nav>
           )}
         </>

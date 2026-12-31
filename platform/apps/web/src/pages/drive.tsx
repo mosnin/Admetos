@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../components/actions";
 // Files lives in the signed-in Admetos shell. "drive" remains the established
 // service, manifest, scope and URN namespace for existing apps and links.
 
@@ -277,13 +278,13 @@ function Files() {
             {picker.banner}
             {!picker.choose&&<OfflineBanner/>}
             {view === "search" && <QueryChips value={at.query ?? ""} apply={search} />}
-            {correction&&correction.after===at.query&&<div className="files-correction" role="status">Spelling suggestion applied. <button type="button" className="files-link" onClick={()=>search(correction.before)}>Undo correction</button></div>}
+            {correction&&correction.after===at.query&&<div className="files-correction" role="status">Spelling suggestion applied. <InlineAction type="button" className="files-link" onClick={()=>search(correction.before)}>Undo correction</InlineAction></div>}
             {commands.error && (
               <div className="files-warning" role="alert">
                 <span>{commands.error}</span>
-                <button onClick={() => commands.setError("")} aria-label="Dismiss error">
+                <RowAction onClick={() => commands.setError("")} aria-label="Dismiss error">
                   ×
-                </button>
+                </RowAction>
               </div>
             )}
             {usage.data?.writesHeld && (

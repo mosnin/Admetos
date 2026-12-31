@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
 import type { FilesMembership } from "@admetos/contracts";
@@ -204,10 +205,10 @@ export function WorkspaceChooser({ close }: { close: () => void }) {
                       <small>Current</small>
                     </div>
                   ) : (
-                    <button className="files-workspace-entry" type="button" onClick={() => select(w.id)}>
+                    <RowAction className="files-workspace-entry" type="button" onClick={() => select(w.id)}>
                       <WorkspaceName entry={w} />
                       <SymbolIcon name="right" size={16} />
-                    </button>
+                    </RowAction>
                   )}
                 </li>
               ))}

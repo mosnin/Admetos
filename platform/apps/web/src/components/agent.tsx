@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 // Preserve each agent’s chosen identity across products.
 import type { Agent, AgentState } from "../client/types";
 import { Avatar } from "../../.apollo/build/controls";
@@ -34,7 +35,7 @@ export function ColourPicker({ agent, label, disabled, onPick }: { agent: Pick<A
   return (
     <div role="radiogroup" aria-label={label} className="face-pick">
       {ORB_CHOICES.map((c) => (
-        <button
+        <RowAction
           key={c.index}
           type="button"
           role="radio"
@@ -45,7 +46,7 @@ export function ColourPicker({ agent, label, disabled, onPick }: { agent: Pick<A
           className="face-pick-o press"
         >
           <Orb agent={{ id: agent.id, orb: c.index }} size={24} />
-        </button>
+        </RowAction>
       ))}
     </div>
   );

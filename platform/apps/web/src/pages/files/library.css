@@ -64,14 +64,14 @@
   padding:0 0 5px;
 }
 .files-nav :is(.files-nav-main,.files-nav-groups) { gap: 2px; }
-.files-nav .files-nav-line > button:not([aria-expanded]) { min-height:38px; gap:12px; letter-spacing:-.012em; }
+.files-nav .files-nav-line > button:not([aria-expanded]) { justify-content:flex-start; min-height:38px; gap:12px; letter-spacing:-.012em; }
 .files-nav .files-nav-line { border-radius:var(--ui-radius); color:color-mix(in srgb,var(--foreground) 85%,var(--muted-foreground)); }
 .files-nav .files-nav-line svg { color: var(--muted-foreground); }
 .files-nav .files-nav-line[data-current=true] { background:var(--background); color:var(--foreground); box-shadow:var(--shadow-hairline), var(--shadow-pill); }
 .files-nav .files-nav-line[data-current=true] svg { color:var(--primary); stroke-width:1.85; }
 .files-nav .files-nav-line:has(button:focus-visible) { outline: 2px solid var(--primary); outline-offset:-2px; }
 .files-nav .files-nav-section h3 { font-size:12px; text-transform:none; letter-spacing:-.01em; }
-.files-nav .files-nav-add { font-size:12px; }
+.files-nav .files-nav-add { justify-content:flex-start; font-size:12px; }
 .files-nav .files-nav-meter {
   margin-top:auto;
   background: var(--background);

@@ -1,3 +1,5 @@
+import { PanelLink, PanelAction, InlineAction, RowAction, IconAction } from "../../apps/web/src/components/actions";
+import { InputField, TextControl, Select as ChoiceField } from "../../apps/web/src/components/fields";
 import { WorkspaceLibrary } from "./library";
 import { WorkspaceSurface } from "../../apps/web/.apollo/build/controls";
 import {
@@ -127,9 +129,9 @@ function App() {
       {error ? (
         <>
           <p role="alert">{error}</p>
-          <button className="soft" onClick={refresh}>
+          <PanelAction tone="secondary" onClick={refresh}>
             Retry
-          </button>
+          </PanelAction>
           {!example && <a href="/dashboard?view=directory">Account</a>}
         </>
       ) : (
@@ -153,27 +155,27 @@ function SignIns({ data, asOf }: { data: NonNullable<Cloud["signIns"]>; asOf: st
   return (
     <section className="activity accountActivity">
       <div className="line">
-        <select
+        <ChoiceField
           aria-label="Account activity"
           className="plain"
           value={mode}
-          onChange={(e) => {
-            change(e.target.value);
+          onValueChange={(nextValue) => {
+            change(nextValue);
             select("");
           }}
         >
           <option>Sign-ins</option>
           <option>Failed attempts</option>
-        </select>
+        </ChoiceField>
         <small>7 days</small>
       </div>
       <div className="total">
         <span>{picked?.count ?? points.reduce((t, x) => t + x.count, 0)}</span>
         {picked ? (
-          <button className="soft" onClick={() => select("")}>
+          <PanelAction tone="secondary" onClick={() => select("")}>
             {date(chosen)}
             <Icon name="x" />
-          </button>
+          </PanelAction>
         ) : (
           <small>
             {date(points[0].key)} to {date(points.at(-1)!.key)} · UTC
@@ -363,8 +365,8 @@ function Home({
   const choice = pending[0],
     requester = focus(choice?.agent);
   const create = (
-    <button
-      className="primary"
+    <PanelAction
+      tone="primary"
       onClick={() => {
         select("");
         push({ panel: "new" });
@@ -372,7 +374,7 @@ function Home({
     >
       <Icon name="plus" />
       New agent
-    </button>
+    </PanelAction>
   );
   const entries = d.evaluations?.entries ?? [];
   const grades = entries.reduce(
@@ -443,18 +445,18 @@ function Home({
   const datasetName = choices.includes(dataset) ? dataset : defaultView;
   const selectDataset = choices.length > 1 && (
     <div className="cluster dataSelect">
-      <select
+      <ChoiceField
         aria-label={nav[page] + " view"}
         value={datasetName}
-        onChange={(e) => {
+        onValueChange={(nextValue) => {
           reset();
-          switchData(e.target.value);
+          switchData(nextValue);
         }}
       >
         {choices.map((k) => (
           <option key={k}>{k}</option>
         ))}
-      </select>
+      </ChoiceField>
     </div>
   );
   const identity =
@@ -513,9 +515,9 @@ function Home({
       <h2>Create your first agent</h2>
       <div className="cluster controls">
         {create}
-        <button className="link" onClick={() => go("integrations")}>
+        <InlineAction className="link" onClick={() => go("integrations")}>
           Connect an app
-        </button>
+        </InlineAction>
       </div>
     </section>
   );
@@ -640,7 +642,7 @@ function Home({
     const e = assessment(a);
     return (
       e && (
-        <button
+        <RowAction
           className="row"
           onClick={() => push({ panel: "assess", id: e.id })}
         >
@@ -649,7 +651,7 @@ function Home({
             {e.passed} of {e.passed + e.failed} passed
           </small>
           <Icon name="next" />
-        </button>
+        </RowAction>
       )
     );
   };
@@ -667,23 +669,23 @@ function Home({
           {page === "usage" ? (
             <h2>Run cost</h2>
           ) : (
-            <select
+            <ChoiceField
               className="plain"
               aria-label="Chart metric"
               value={metric}
-              onChange={(e) => metricSet(e.target.value)}
+              onValueChange={(nextValue) => metricSet(nextValue)}
             >
               <option>Runs</option>
               <option>Tool calls</option>
               <option>Spend</option>
-            </select>
+            </ChoiceField>
           )}
           <div className="cluster">
-            <select
+            <ChoiceField
               aria-label="Date range"
               value={span}
-              onChange={(e) => {
-                period(Number(e.target.value));
+              onValueChange={(nextValue) => {
+                period(Number(nextValue));
                 vs(false);
                 select("");
                 limit(12);
@@ -694,9 +696,9 @@ function Home({
                   {n} days
                 </option>
               ))}
-            </select>
-            <button
-              className="quiet"
+            </ChoiceField>
+            <PanelAction
+              tone="ghost"
               disabled={!comparable}
               title={
                 comparable
@@ -707,16 +709,16 @@ function Home({
               onClick={() => vs(!compare)}
             >
               Compare
-            </button>
+            </PanelAction>
           </div>
         </div>
         <div className="total">
           <span>{measure(selected?.count ?? total, chartMetric)}</span>
           {selected ? (
-            <button className="soft" onClick={() => select("")}>
+            <PanelAction tone="secondary" onClick={() => select("")}>
               {date(chosen)}
               <Icon name="x" />
-            </button>
+            </PanelAction>
           ) : (
             <small>
               {date(days[0].key)} – {date(days.at(-1)!.key)}
@@ -791,7 +793,7 @@ function Home({
   function runRow(r: Run) {
     const t = r.turn;
     return (
-      <button className="row entry" key={t.id} onClick={() => inspectRun(r)}>
+      <RowAction className="row entry" key={t.id} onClick={() => inspectRun(r)}>
         <span className="oneLine" title={focus(r.agent)?.name}>
           {focus(r.agent)?.name || "Agent"}
         </span>
@@ -799,12 +801,12 @@ function Home({
         <span>{runStatus(r)}</span>
         <small>{money(t.micros)}</small>
         <Icon name="next" />
-      </button>
+      </RowAction>
     );
   }
   function decisionRow(x: EventRow) {
     return (
-      <button key={x.id} className="row decision" onClick={() => review(x)}>
+      <RowAction key={x.id} className="row decision" onClick={() => review(x)}>
         <span className="oneLine" title={x.title}>
           {x.title}
         </span>
@@ -816,7 +818,7 @@ function Home({
               : x.state}
         </span>
         <Icon name="next" />
-      </button>
+      </RowAction>
     );
   }
   function agentDetail(a: Agent) {
@@ -836,12 +838,12 @@ function Home({
             {held.length ? "Approval pending" : status(a, d.asOf)}
           </span>
           {editable && (
-            <button
-              className="soft"
+            <PanelAction
+              tone="secondary"
               onClick={() => push({ panel: "edit", id: a.id })}
             >
               Edit agent
-            </button>
+            </PanelAction>
           )}
         </div>
         {a.instructions && <p className="body">{a.instructions}</p>}
@@ -849,39 +851,39 @@ function Home({
           <div className="cluster controls">
             {a.state === "active" ? (
               <>
-                <button
-                  className="primary"
+                <PanelAction
+                  tone="primary"
                   disabled={busy}
                   onClick={() => push({ panel: "summon", id: a.id })}
                 >
                   <Icon name="play" />
                   Run now
-                </button>
-                <button
+                </PanelAction>
+                <PanelAction
                   disabled={busy}
-                  className="soft"
+                  tone="secondary"
                   onClick={() => state(a, "pause")}
                 >
                   Pause
-                </button>
+                </PanelAction>
               </>
             ) : (
-              <button
-                className="primary"
+              <PanelAction
+                tone="primary"
                 disabled={busy}
                 onClick={() =>
                   state(a, a.state === "draft" ? "activate" : "resume")
                 }
               >
                 {a.state === "draft" ? "Activate" : "Resume"}
-              </button>
+              </PanelAction>
             )}
-            <button
-              className="soft"
+            <PanelAction
+              tone="secondary"
               onClick={() => push({ panel: "stop", id: a.id })}
             >
               Stop
-            </button>
+            </PanelAction>
           </div>
         )}
         {held.map(decisionRow)}
@@ -892,7 +894,7 @@ function Home({
         )}
         {a.pauseReason && <p>Paused by {a.pauseReason}</p>}
         {evalLink(a)}
-        <button
+        <RowAction
           className="row"
           onClick={() => {
             go("telemetry");
@@ -901,7 +903,7 @@ function Home({
         >
           <span>Telemetry</span>
           <Icon name="next" />
-        </button>
+        </RowAction>
         <h3>Triggers</h3>
         {a.wakes.length ? (
           a.wakes.map((w, i) => {
@@ -910,14 +912,14 @@ function Home({
                 ? list.find((x) => x.urn === w.subject)
                 : undefined;
             return parent ? (
-              <button
+              <RowAction
                 className="row"
                 key={i}
                 onClick={() => inspect(parent.id)}
               >
                 <span>{triggerName(w, list)}</span>
                 <Icon name="next" />
-              </button>
+              </RowAction>
             ) : (
               <p key={i}>
                 {triggerName(w, list)}
@@ -930,18 +932,18 @@ function Home({
         )}
         {a.nextWakeAt && <p>Next · {date(a.nextWakeAt, true)}</p>}
         {down.map((b) => (
-          <button key={b.id} className="row" onClick={() => inspect(b.id)}>
+          <RowAction key={b.id} className="row" onClick={() => inspect(b.id)}>
             <span>Triggers {b.name} on completion</span>
             <Icon name="next" />
-          </button>
+          </RowAction>
         ))}
         {a.state !== "stopped" && (
-          <button
+          <InlineAction
             className="link"
             onClick={() => push({ panel: "new", initial: a.urn })}
           >
             Add a follow-up agent
-          </button>
+          </InlineAction>
         )}
         <h3>Access & limits</h3>
         <dl>
@@ -957,12 +959,12 @@ function Home({
           <dd>{a.tools.map((t) => titleCase(t)).join(", ") || "None"}</dd>
         </dl>
         {!!a.proposals && (
-          <button
+          <RowAction
             className="row"
             onClick={() => push({ panel: "skill", id: a.id })}
           >
             Review skill proposals ({a.proposals})<Icon name="next" />
-          </button>
+          </RowAction>
         )}
         {(!!a.memory || !!a.skills?.length) && (
           <details>
@@ -979,7 +981,7 @@ function Home({
         {recent.length ? (
           <>
             {recent.slice(0, 4).map(runRow)}
-            <button
+            <InlineAction
               className="link"
               onClick={() => {
                 go("telemetry");
@@ -987,7 +989,7 @@ function Home({
               }}
             >
               All runs
-            </button>
+            </InlineAction>
           </>
         ) : (
           <p>No runs yet.</p>
@@ -1006,21 +1008,21 @@ function Home({
         </p>
         <p className="body">{t.note}</p>
         {checkFor(r).map((x) => (
-          <button className="row" key={x.id} onClick={() => inspectEvent(x)}>
+          <RowAction className="row" key={x.id} onClick={() => inspectEvent(x)}>
             <span>{x.title}</span>
             <Gate result={x} />
             <Icon name="next" />
-          </button>
+          </RowAction>
         ))}
         {events
           .filter(
             (x) => x.group === "Events" && x.trace && x.trace === t.traceId,
           )
           .map((x) => (
-            <button className="row" key={x.id} onClick={() => inspectEvent(x)}>
+            <RowAction className="row" key={x.id} onClick={() => inspectEvent(x)}>
               {x.title}
               <small>{x.source}</small>
-            </button>
+            </RowAction>
           ))}
         <dl>
           <dt>Execution</dt>
@@ -1058,9 +1060,9 @@ function Home({
             {children.map(runRow)}
           </>
         )}
-        <button className="link" onClick={() => inspect(r.agent)}>
+        <InlineAction className="link" onClick={() => inspect(r.agent)}>
           View agent
-        </button>
+        </InlineAction>
         <details>
           <summary>Run details</summary>
           <dl>
@@ -1095,9 +1097,9 @@ function Home({
         </p>
         <p className="body">{x.reason}</p>
         {!x.approval && x.href && d.manager && !example && (
-          <a className="link" href={x.href}>
+          <PanelLink tone="link" href={x.href}>
             Decision details
-          </a>
+          </PanelLink>
         )}
         {reviewable(x) ? (
           example ? (
@@ -1106,10 +1108,10 @@ function Home({
                 <p>The agent must be active to approve this request.</p>
               )}
               {[true, false].map((accept) => (
-                <button
+                <PanelAction
                   disabled={accept && !mayApprove}
                   key={String(accept)}
-                  className={accept ? "primary" : "soft"}
+                  tone={accept ? "primary" : "secondary"}
                   onClick={async () => {
                     try {
                       example!.answer(x.id, accept);
@@ -1120,7 +1122,7 @@ function Home({
                   }}
                 >
                   {accept ? "Approve once" : "Decline"}
-                </button>
+                </PanelAction>
               ))}
             </div>
           ) : (
@@ -1169,16 +1171,16 @@ function Home({
           )}
         </dl>
         {run && (
-          <button className="row" onClick={() => inspectRun(run)}>
+          <RowAction className="row" onClick={() => inspectRun(run)}>
             <span>View trace</span>
             <Icon name="next" />
-          </button>
+          </RowAction>
         )}
         {agent && (
-          <button className="row" onClick={() => inspect(agent.id)}>
+          <RowAction className="row" onClick={() => inspect(agent.id)}>
             <span>{agent.name}</span>
             <Icon name="next" />
-          </button>
+          </RowAction>
         )}
         {agent && evalLink(agent)}
         {x.trace && (
@@ -1188,9 +1190,9 @@ function Home({
           </details>
         )}
         {!example && x.href && (
-          <a className="link" href={x.href}>
+          <PanelLink tone="link" href={x.href}>
             Event log
-          </a>
+          </PanelLink>
         )}
       </>
     );
@@ -1208,26 +1210,26 @@ function Home({
         Skip to content
       </a>
       <header>
-        <button
+        <RowAction
           className="brand"
           aria-label="Admetos"
           onClick={() => go("home")}
         >
           <img src={logo} width="25" height="25" alt="" />
           Admetos
-        </button>
+        </RowAction>
         <div className="cluster right">
           {example && (
-            <button
+            <RowAction
               className="preview"
               onClick={() => push({ panel: "preview" })}
             >
               {location.pathname.startsWith("/sample/")
                 ? "Sample data"
                 : "Preview"}
-            </button>
+            </RowAction>
           )}
-          <button
+          <IconAction
             className="icon"
             aria-label="Refresh"
             disabled={loading}
@@ -1237,8 +1239,8 @@ function Home({
             }}
           >
             <Icon name="refresh" />
-          </button>
-          <button
+          </IconAction>
+          <IconAction
             className="icon"
             aria-label="Search"
             onClick={() => {
@@ -1247,21 +1249,21 @@ function Home({
             }}
           >
             <Icon name="search" />
-          </button>
-          <button
+          </IconAction>
+          <IconAction
             className="icon"
             aria-label="Account"
             onClick={() => push({ panel: "account" })}
           >
             <Icon name="account" />
-          </button>
+          </IconAction>
         </div>
       </header>
       <div className="rail">
-        <button className="workspace" onClick={() => push({ panel: "spaces" })}>
+        <RowAction className="workspace" onClick={() => push({ panel: "spaces" })}>
           <span>{d.workspace.name}</span>
           <Icon name="down" />
-        </button>
+        </RowAction>
         <Navigation
           page={page}
           files={example ? undefined : library()}
@@ -1287,45 +1289,45 @@ function Home({
             <section className="panorama">
               <div>
                 <h1>
-                  <button onClick={() => push({ panel: "spaces" })}>
+                  <RowAction onClick={() => push({ panel: "spaces" })}>
                     {(d.workspace.personal ?? d.workspace.slug === "personal")
                       ? "Personal cloud"
                       : d.workspace.name}
                     <Icon name="down" />
-                  </button>
+                  </RowAction>
                 </h1>
                 <div className="summary">
                   {!active && d.workspace.role && (
                     <>
-                      <button onClick={() => location.assign(base)}>{titleCase(d.workspace.role)}</button>
-                      <button onClick={() => push({ panel: "spaces" })}>
+                      <RowAction onClick={() => location.assign(base)}>{titleCase(d.workspace.role)}</RowAction>
+                      <RowAction onClick={() => push({ panel: "spaces" })}>
                         {d.spaces.length} {d.spaces.length === 1 ? "workspace" : "workspaces"}
-                      </button>
+                      </RowAction>
                     </>
                   )}
                   {active && (
-                    <button onClick={() => go("agents")}>
+                    <RowAction onClick={() => go("agents")}>
                       {list.filter((a) => a.state === "active").length} active{" "}
                       {list.filter((a) => a.state === "active").length === 1
                         ? "agent"
                         : "agents"}
-                    </button>
+                    </RowAction>
                   )}
                   {d.evaluations && grades.passed + grades.failed > 0 && (
-                    <button onClick={() => go("evaluations")}>
+                    <RowAction onClick={() => go("evaluations")}>
                       {d.evaluations.partial
                         ? "Partial results"
                         : rate(grades) + " checks passed"}
-                    </button>
+                    </RowAction>
                   )}
                   {d.billing && (
-                    <button className="desktop" onClick={() => go("usage")}>
+                    <RowAction className="desktop" onClick={() => go("usage")}>
                       {money(d.billing.available)} available
-                    </button>
+                    </RowAction>
                   )}
                 </div>
               </div>
-              {!example && <a className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</a>}
+              {!example && <PanelLink tone="primary" className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</PanelLink>}
             </section>
             {!example && <WorkspaceLibrary data={d.files} library={library} />}
             <div className="hero">
@@ -1340,13 +1342,13 @@ function Home({
               ) : (
                 <section>
                   <h2>Cloud activity</h2>
-                  <button className="row" onClick={() => go("agents")}>
+                  <RowAction className="row" onClick={() => go("agents")}>
                     Registered identities <span>{d.agents.length}</span>
-                  </button>
+                  </RowAction>
                   {d.installations && (
-                    <button className="row" onClick={() => {go("integrations");switchData("Workspace apps")}}>
+                    <RowAction className="row" onClick={() => {go("integrations");switchData("Workspace apps")}}>
                       Installed apps <span>{d.installations.length}</span>
-                    </button>
+                    </RowAction>
                   )}
                   <a className="row" href={base}>Workspace settings <Icon name="next" /></a>
                 </section>
@@ -1364,34 +1366,42 @@ function Home({
                       <Icon name="next" />
                     </a>
                   ) : (
-                    <button className="row" onClick={() => {go("integrations"); switchData("Workspace apps")}}>
+                    <RowAction className="row" onClick={() => {go("integrations"); switchData("Workspace apps")}}>
                       <span>App installations</span>
                       <span className="rvalue">{d.installations?.length ?? "Unavailable"}</span>
                       <Icon name="next" />
-                    </button>
+                    </RowAction>
                   )}
-                  <button className="row" onClick={() => {go("agents"); switchData("Registered identities")}}>
+                  <RowAction className="row" onClick={() => {go("agents"); switchData("Registered identities")}}>
                     <span>Registered agents</span><span className="rvalue">{registered.length}</span><Icon name="next" />
-                  </button>
-                  <button className="row" onClick={() => {go("telemetry"); switchData("Workspace events")}}>
-                    <span>Recent events</span><span className="rvalue">{d.sources.activity ? events.length : "Unavailable"}</span><Icon name="next" />
-                  </button>
-                  <button className="row" onClick={() => {go("access"); switchData("Decision history")}}>
-                    <span>Recent decisions</span><span className="rvalue">{d.sources.history ? d.items.filter(x=>x.group==="Decisions").length : "Unavailable"}</span><Icon name="next" />
-                  </button>
+                  </RowAction>
+                  {d.sources.activity ? (
+                    <RowAction className="row" onClick={() => {go("telemetry"); switchData("Workspace events")}}>
+                      <span>Recent events</span><span className="rvalue">{events.length}</span><Icon name="next" />
+                    </RowAction>
+                  ) : !example && (
+                    <a className="row" href={library({ view: "shared" })}>Shared with me<Icon name="next" /></a>
+                  )}
+                  {d.sources.history ? (
+                    <RowAction className="row" onClick={() => {go("access"); switchData("Decision history")}}>
+                      <span>Recent decisions</span><span className="rvalue">{d.items.filter(x=>x.group==="Decisions").length}</span><Icon name="next" />
+                    </RowAction>
+                  ) : !example && (
+                    <a className="row" href={library({ view: "apps" })}>App files<Icon name="next" /></a>
+                  )}
                 </section>
               ) : (
               <section className="review">
                 <div className="line">
                   <h2>{choice || failed ? "Needs review" : "Approvals"}</h2>
                   {pending.length > 1 && (
-                    <button className="quiet" onClick={() => go("access")}>
+                    <PanelAction tone="ghost" onClick={() => go("access")}>
                       View all
-                    </button>
+                    </PanelAction>
                   )}
                 </div>
                 {choice && (
-                  <button
+                  <RowAction
                     className="task smooth"
                     onClick={() => review(choice)}
                     aria-label={"Review request: " + choice.title}
@@ -1402,10 +1412,10 @@ function Home({
                     </div>
                     <strong>{choice.title}</strong>
                     <span className="reviewLink">Review request</span>
-                  </button>
+                  </RowAction>
                 )}
                 {failed && (
-                  <button
+                  <RowAction
                     className="failure"
                     onClick={() => inspectEvent(failed)}
                   >
@@ -1418,7 +1428,7 @@ function Home({
                       </small>
                     </span>
                     <Icon name="next" />
-                  </button>
+                  </RowAction>
                 )}
                 {!d.sources.approvals && (
                   <p role="status">Approval queue unavailable.</p>
@@ -1427,9 +1437,9 @@ function Home({
                   <>
                     <p>No pending approvals.</p>
                     {decisions.slice(0, 1).map(decisionRow)}
-                    <button className="link" onClick={() => go("access")}>
+                    <InlineAction className="link" onClick={() => go("access")}>
                       Access & approvals
-                    </button>
+                    </InlineAction>
                   </>
                 )}
               </section>
@@ -1439,7 +1449,7 @@ function Home({
               <section className="results">
                 <div className="line">
                   <h2>Recent activity</h2>
-                  <button className="quiet" onClick={() => {go("telemetry");switchData("Audit history")}}>View all</button>
+                  <PanelAction tone="ghost" onClick={() => {go("telemetry");switchData("Audit history")}}>View all</PanelAction>
                 </div>
                 <Ledger label="Recent activity" rows={d.audit.rows.slice(0, 6)} id={x=>x.id}
                   open={x=>push({panel:"audit", id:x.id})} empty="No recent activity."
@@ -1454,15 +1464,15 @@ function Home({
               <section className="results">
                 <div className="line">
                   <h2>{chosen ? date(chosen) : "Latest results"}</h2>
-                  <button
-                    className="quiet"
+                  <PanelAction
+                    tone="ghost"
                     onClick={() => {
                       go("telemetry");
                       select(chosen);
                     }}
                   >
                     View telemetry
-                  </button>
+                  </PanelAction>
                 </div>
                 {reports(
                   range.filter((r) => r.turn.state !== "running"),
@@ -1474,19 +1484,19 @@ function Home({
               <section>
                 <div className="line">
                   <h2>Recent events</h2>
-                  <button className="quiet" onClick={() => go("telemetry")}>
+                  <PanelAction tone="ghost" onClick={() => go("telemetry")}>
                     View all
-                  </button>
+                  </PanelAction>
                 </div>
                 {events.slice(0, 5).map((x) => (
-                  <button
+                  <RowAction
                     key={x.id}
                     className="row"
                     onClick={() => inspectEvent(x)}
                   >
                     {x.title}
                     <small>{x.source}</small>
-                  </button>
+                  </RowAction>
                 ))}
               </section>
             )}
@@ -1654,9 +1664,9 @@ function Home({
                     ]}
                   />
                   {d.audit.partial && !example && (
-                    <a className="soft" href={base + "/audit"}>
+                    <PanelLink tone="secondary" href={base + "/audit"}>
                       Earlier records
-                    </a>
+                    </PanelLink>
                   )}
                 </>
               ) : (
@@ -1667,11 +1677,11 @@ function Home({
                 {active && !!list.length && (
                   <>
                     <div className="cluster filters">
-                      <select
+                      <ChoiceField
                         aria-label="Agent"
                         value={who}
-                        onChange={(e) => {
-                          choose(e.target.value);
+                        onValueChange={(nextValue) => {
+                          choose(nextValue);
                           limit(12);
                         }}
                       >
@@ -1681,12 +1691,12 @@ function Home({
                             {a.name}
                           </option>
                         ))}
-                      </select>
-                      <select
+                      </ChoiceField>
+                      <ChoiceField
                         aria-label="Execution status"
                         value={filter}
-                        onChange={(e) => {
-                          narrow(e.target.value);
+                        onValueChange={(nextValue) => {
+                          narrow(nextValue);
                           limit(12);
                         }}
                       >
@@ -1705,7 +1715,7 @@ function Home({
                             {states[k]}
                           </option>
                         ))}
-                      </select>
+                      </ChoiceField>
                     </div>
                     <div className="hero">
                       {activity()}
@@ -1742,12 +1752,12 @@ function Home({
                     <h2>Traces</h2>
                     {reports(range)}
                     {count < range.length && (
-                      <button
-                        className="soft"
+                      <PanelAction
+                        tone="secondary"
                         onClick={() => limit(count + 24)}
                       >
                         Show more
-                      </button>
+                      </PanelAction>
                     )}
                   </>
                 )}
@@ -1895,18 +1905,18 @@ function Home({
                 <>
                   <div className="line">
                     <h2>Recent checks</h2>
-                    <select
+                    <ChoiceField
                       aria-label="Check result"
                       value={filter}
-                      onChange={(e) => {
-                        narrow(e.target.value);
+                      onValueChange={(nextValue) => {
+                        narrow(nextValue);
                         limit(12);
                       }}
                     >
                       <option value="">All results</option>
                       <option>Failed</option>
                       <option>Passed</option>
-                    </select>
+                    </ChoiceField>
                   </div>
                   {toChecks(
                     checks.filter((x) => !filter || x.state === filter),
@@ -1914,9 +1924,9 @@ function Home({
                   {count <
                     checks.filter((x) => !filter || x.state === filter)
                       .length && (
-                    <button className="soft" onClick={() => limit(count + 24)}>
+                    <PanelAction tone="secondary" onClick={() => limit(count + 24)}>
                       Show more
-                    </button>
+                    </PanelAction>
                   )}
                 </>
               ))}
@@ -2016,9 +2026,9 @@ function Home({
               </>
             )}
             {!example && d.manager && (
-              <a href={base + "/autonomy"} className="link">
+              <PanelLink href={base + "/autonomy"} tone="link">
                 Autonomy report
-              </a>
+              </PanelLink>
             )}
           </>
         )}
@@ -2062,9 +2072,9 @@ function Home({
             {!example &&
               datasetName === "Connections" &&
               d.sources.connections && (
-                <a className="soft" href={base + "/connections"}>
+                <PanelLink tone="secondary" href={base + "/connections"}>
                   Manage account connections
-                </a>
+                </PanelLink>
               )}
           </>
         )}
@@ -2091,9 +2101,9 @@ function Home({
                     <p>Balance unavailable</p>
                   )}
                   {!example && d.billing && (
-                    <a className="soft" href={base + "/wallet"}>
+                    <PanelLink tone="secondary" href={base + "/wallet"}>
                       Billing details
-                    </a>
+                    </PanelLink>
                   )}
                 </aside>
               </div>
@@ -2110,7 +2120,7 @@ function Home({
                 {list.map((a) => {
                   const runs = range.filter((r) => r.agent === a.id);
                   return (
-                    <button
+                    <RowAction
                       className="row"
                       key={a.id}
                       onClick={() => inspect(a.id)}
@@ -2121,7 +2131,7 @@ function Home({
                         {money(runs.reduce((n, x) => n + x.turn.micros, 0))}
                       </strong>
                       <Icon name="next" />
-                    </button>
+                    </RowAction>
                   );
                 })}
               </>
@@ -2159,10 +2169,10 @@ function Home({
         inspector(
           "More",
           destinations.slice(main.length).map((id) => (
-            <button className="row" key={id} onClick={() => go(id)}>
+            <RowAction className="row" key={id} onClick={() => go(id)}>
               <Destination id={id} />
               <Icon name="next" />
-            </button>
+            </RowAction>
           )),
         )}
       {p === "registry" &&
@@ -2189,19 +2199,19 @@ function Home({
               )}
             </dl>
             {local && (
-              <button className="row" onClick={() => inspect(local.id)}>
+              <RowAction className="row" onClick={() => inspect(local.id)}>
                 View hosted agent
                 <Icon name="next" />
-              </button>
+              </RowAction>
             )}
             {grade && (
-              <button
+              <RowAction
                 className="row"
                 onClick={() => push({ panel: "assess", id: grade.id })}
               >
                 View evaluation
                 <Icon name="next" />
-              </button>
+              </RowAction>
             )}
             <h3>Source records</h3>
             {federated.records.map((r) => (
@@ -2265,9 +2275,9 @@ function Home({
               <p>No filters.</p>
             )}
             {!example && (
-              <a href={base} className="soft">
+              <PanelLink href={base} tone="secondary">
                 Manage installations
-              </a>
+              </PanelLink>
             )}
           </>,
         )}
@@ -2285,9 +2295,9 @@ function Home({
               <dd>{date(auditRecord.at, true)}</dd>
             </dl>
             {!example && (
-              <a href={base + "/audit"} className="soft">
+              <PanelLink href={base + "/audit"} tone="secondary">
                 Full audit history
-              </a>
+              </PanelLink>
             )}
           </>,
         )}
@@ -2314,9 +2324,9 @@ function Home({
               )}
             </dl>
             {!example && (
-              <a className="link" href={"/dashboard/agents?org=" + org}>
+              <PanelLink tone="link" href={"/dashboard/agents?org=" + org}>
                 Manage identities
-              </a>
+              </PanelLink>
             )}
           </>,
         )}
@@ -2335,14 +2345,14 @@ function Home({
             {list
               .filter((a) => belongs(assessed, a))
               .map((a) => (
-                <button
+                <RowAction
                   key={a.id}
                   className="row"
                   onClick={() => inspect(a.id)}
                 >
                   <span>View {a.name}</span>
                   <Icon name="next" />
-                </button>
+                </RowAction>
               ))}
             {checks
               .filter(
@@ -2352,7 +2362,7 @@ function Home({
               )
               .slice(0, 8)
               .map((x) => (
-                <button
+                <RowAction
                   key={x.id}
                   className="row"
                   onClick={() => inspectEvent(x)}
@@ -2363,7 +2373,7 @@ function Home({
                   <small>{date(x.at)}</small>
                   <Gate result={x} />
                   <Icon name="next" />
-                </button>
+                </RowAction>
               ))}
           </>,
         )}
@@ -2385,26 +2395,26 @@ function Home({
         inspector(
           "Account",
           <>
-            <button className="row" onClick={() => push({ panel: "spaces" })}>
+            <RowAction className="row" onClick={() => push({ panel: "spaces" })}>
               Workspace <span>{d.workspace.name}</span>
-            </button>
-            <button className="row" onClick={() => go("usage")}>
+            </RowAction>
+            <RowAction className="row" onClick={() => go("usage")}>
               Usage & billing
               <Icon name="next" />
-            </button>
+            </RowAction>
             {d.hasPoggle && (
               <a className="row" href={"/dashboard/products/poggle?view=context&org=" + org}>
                 Poggle Spaces <Icon name="next" />
               </a>
             )}
             {example ? (
-              <button
+              <RowAction
                 className="row"
                 onClick={() => push({ panel: "preview" })}
               >
                 Preview settings
                 <Icon name="next" />
-              </button>
+              </RowAction>
             ) : (
               <a className="row" href="/dashboard?view=directory">
                 Account settings
@@ -2428,16 +2438,16 @@ function Home({
               Replay sign-in
               <Icon name="next" />
             </a>
-            <button className="row" onClick={example.reset}>
+            <RowAction className="row" onClick={example.reset}>
               Reset {d.workspace.name} sample
-            </button>
+            </RowAction>
           </>,
         )}
       {p === "search" &&
         inspector(
           "Search",
           <>
-            <input
+            <InputField
               data-focus
               aria-label="Search Admetos"
               value={q}
@@ -2454,24 +2464,24 @@ function Home({
             {destinations
               .filter((id) => nav[id].toLowerCase().includes(q.toLowerCase()))
               .map((id) => (
-                <button className="row" key={id} onClick={() => go(id)}>
+                <RowAction className="row" key={id} onClick={() => go(id)}>
                   <Destination id={id} />
                   <Icon name="next" />
-                </button>
+                </RowAction>
               ))}
             {q &&
               checks
                 .filter((x) => x.title.toLowerCase().includes(q.toLowerCase()))
                 .slice(0, 3)
                 .map((x) => (
-                  <button
+                  <RowAction
                     className="row"
                     key={x.id}
                     onClick={() => inspectEvent(x)}
                   >
                     {x.title}
                     <Gate result={x} />
-                  </button>
+                  </RowAction>
                 ))}
             {list
               .filter((a) =>
@@ -2480,14 +2490,14 @@ function Home({
                   .includes(q.toLowerCase()),
               )
               .map((a) => (
-                <button
+                <RowAction
                   className="row"
                   key={a.id}
                   onClick={() => inspect(a.id)}
                 >
                   {a.name}
                   <Icon name="next" />
-                </button>
+                </RowAction>
               ))}
             {q &&
               rows
@@ -2533,13 +2543,13 @@ function Home({
             <p>
               Stopping is permanent. Pause instead to keep the option to resume.
             </p>
-            <button
-              className="primary"
+            <PanelAction
+              tone="primary"
               disabled={busy}
               onClick={() => state(a, "stop")}
             >
               Stop permanently
-            </button>
+            </PanelAction>
           </>,
         )}
       {a &&
@@ -2558,11 +2568,11 @@ function Home({
           >
             <label>
               Note for this run (optional)
-              <textarea name="note" data-focus maxLength={2000} />
+              <TextControl name="note" data-focus maxLength={2000} />
             </label>
-            <button className="primary" disabled={busy}>
+            <PanelAction tone="primary" disabled={busy}>
               {example ? "Run test" : "Start run"}
-            </button>
+            </PanelAction>
           </form>,
         )}
       {a &&
@@ -2602,15 +2612,15 @@ function Vote({ x }: { x: EventRow }) {
     };
   }, [x]);
   return state === "review" ? (
-    <a
-      className="primary"
+    <PanelLink
+      tone="primary"
       href={
         "/l/" +
         encodeURIComponent("urn:admetos:govern:call_approval:" + x.approval)
       }
     >
       Review in Govern
-    </a>
+    </PanelLink>
   ) : (
     <p>{titleCase(state)}</p>
   );
@@ -2658,10 +2668,10 @@ function Skills({
           Date.parse(o.proposal.expiresAt) > Date.now() ? (
             <div className="cluster">
               {(["accept", "dismiss"] as const).map((decision) => (
-                <button
+                <PanelAction
                   key={decision}
                   disabled={busy}
-                  className="soft"
+                  tone="secondary"
                   onClick={() =>
                     command({
                       op: "decide",
@@ -2672,7 +2682,7 @@ function Skills({
                   }
                 >
                   {titleCase(decision)}
-                </button>
+                </PanelAction>
               ))}
             </div>
           ) : (

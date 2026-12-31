@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import type { ReactNode } from "react";
 import type { FileMenuItem as MenuItem } from "../menu-model";
 import { FileMenu } from "../file-menu";
@@ -27,7 +28,7 @@ export function Options({
       align={align ?? "end"}
       beside={beside}
       trigger={({ open, toggle, ref }) => (
-        <button
+        <RowAction
           type="button"
           ref={ref}
           aria-haspopup="menu"
@@ -38,7 +39,7 @@ export function Options({
           onClick={toggle}
         >
           {children}
-        </button>
+        </RowAction>
       )}
     />
   );

@@ -1,3 +1,4 @@
+import { RowAction } from "../components/actions";
 // The workspace is saved once, at the end of setup, through Accounts (ADR 0051).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -195,7 +196,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
                   <FieldGroup label="Colour">
                     <div role="radiogroup" aria-label="Colour" className="grid grid-cols-6 gap-1.5">
                       {ORB_CHOICES.map((c) => (
-                        <button
+                        <RowAction
                           key={c.index}
                           type="button"
                           role="radio"
@@ -208,7 +209,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
                           )}
                         >
                           <Orb agent={{ id: `agt_colour${c.index}`, orb: c.index }} size={32} />
-                        </button>
+                        </RowAction>
                       ))}
                     </div>
                   </FieldGroup>
@@ -317,7 +318,7 @@ function CopyBox({ value }: { value: string }) {
   return (
     <div className="mt-4 flex items-start gap-2 rounded-[14px] border border-border bg-background p-2">
       <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all font-mono text-xs">{value}</pre>
-      <button
+      <RowAction
         type="button"
         aria-label={done ? "Copied" : "Copy"}
         className="press grid size-6 shrink-0 place-items-center rounded-lg text-muted-foreground hover:text-foreground"
@@ -328,7 +329,7 @@ function CopyBox({ value }: { value: string }) {
         }}
       >
         {done ? <Check className="size-4 text-floor" /> : <Copy className="size-4" />}
-      </button>
+      </RowAction>
     </div>
   );
 }

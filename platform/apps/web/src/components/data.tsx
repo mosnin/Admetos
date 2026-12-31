@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 // Product-specific data views use the same Apollo controls as the Files workspace.
 import { DropdownMenu, type DropdownMenuItem } from "../../.apollo/build/controls";
 import { type ReactNode, useId, useRef, useState } from "react";
@@ -189,9 +190,9 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) 
       items={items}
       beside
       trigger={({ open, toggle, ref }) => (
-        <button ref={ref} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-faint hover:bg-[var(--section)] hover:text-foreground">
+        <RowAction ref={ref} type="button" aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={toggle} className="press hit grid size-7 shrink-0 place-items-center rounded-lg text-faint hover:bg-[var(--section)] hover:text-foreground">
           <More size={16} />
-        </button>
+        </RowAction>
       )}
     />
   );
@@ -204,12 +205,12 @@ export function Pager({ page, pages, onPage }: { page: number; pages: number; on
       <span className="t-meta tabular whitespace-nowrap text-faint">
         Page {page} of {Math.max(1, pages)}
       </span>
-      <button type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="press hit pg rounded-lg">
+      <RowAction type="button" aria-label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} className="press hit pg rounded-lg">
         <ChevronLeft size={16} />
-      </button>
-      <button type="button" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="press hit pg rounded-lg">
+      </RowAction>
+      <RowAction type="button" aria-label="Next page" disabled={page >= pages} onClick={() => onPage(page + 1)} className="press hit pg rounded-lg">
         <ChevronRight size={16} />
-      </button>
+      </RowAction>
     </div>
   );
 }

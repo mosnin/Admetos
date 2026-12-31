@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import type { RefObject } from "react";
 import { FolderArt } from "../../components/file-art";
 import { deferredView } from "./deferred";
@@ -183,26 +184,26 @@ export function Directory(props: Props) {
           {at.folder && (
             <nav className="files-path" aria-label="Folder path">
               {outside ? (
-                <button onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</button>
+                <RowAction onClick={() => go({ view: outside })}>{outside === "apps" ? "Apps" : "Shared with me"}</RowAction>
               ) : (
-                <button
+                <RowAction
                   {...org.drag.target({ space: home, folder: null, name: org.spaceName(home), limited: false })}
                   onClick={() => go({ space: home })}
                 >
                   {home === "workspace" && !personal ? workspace + " workspace" : org.spaceName(home)}
-                </button>
+                </RowAction>
               )}
               {resource.data?.path.map((f, i, path) => (
                 <span key={f.id}>
                   {" "}
                   /{" "}
-                  <button
+                  <RowAction
                     {...(!outside && org.drag.target({ space: home, folder: f.id, name: f.name, parents: path.slice(0,i).map(p=>p.id) }))}
                     onClick={() => go({ folder: f.id, space: home })}
                     title={f.name}
                   >
                     {f.name}
-                  </button>
+                  </RowAction>
                 </span>
               ))}
             </nav>
@@ -280,7 +281,7 @@ export function Directory(props: Props) {
             <SymbolIcon name="lock" size={15} />
             Limited access · Only invited members and teams can open this folder.
           </span>
-          {!personal&&<button className="files-link" onClick={()=>go({ view:"home",space:"private" })}>Switch to Only me</button>}
+          {!personal&&<InlineAction className="files-link" onClick={()=>go({ view:"home",space:"private" })}>Switch to Only me</InlineAction>}
         </div>
       )}
       {!outside && !folder?.limited && view === "home" && resource.data && (
@@ -291,9 +292,9 @@ export function Directory(props: Props) {
           </span>
           {!personal&&home!=="private"&&!props.choose&&!props.chooseFolder&&<LibraryAllowance area={home} tick={tick}/>}
           {!personal && (home !== "private"||!!at.folder) && (
-            <button className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
+            <InlineAction className="files-link" onClick={() => go({ view: "home", space: "private", overview })}>
               {home==="private" ? "Go to private root" : "Switch to Only me"}
-            </button>
+            </InlineAction>
           )}
         </div>
       )}
@@ -302,7 +303,7 @@ export function Directory(props: Props) {
       )}
       {view==="search"&&at.query&&resource.data?.suggestion&&!resource.error&&(
        <div role="status" className="files-correction">
-        Did you mean <button type="button" className="files-link" onClick={()=>props.search(searchText(resource.data!.suggestion!,parseSearch(at.query!,true).filters??{}),at.query)}>{resource.data.suggestion}</button>?
+        Did you mean <InlineAction type="button" className="files-link" onClick={()=>props.search(searchText(resource.data!.suggestion!,parseSearch(at.query!,true).filters??{}),at.query)}>{resource.data.suggestion}</InlineAction>?
        </div>
       )}
       {!props.choose&&!props.chooseFolder&&view==="search"&&!controls.trashSearch&&at.query&&resource.data&&!resource.error&&<SearchAnswers key={JSON.stringify([at,controls.browse,tick])} items={resource.data.items} question={at.query} ask={props.commands.ask}/>}
@@ -318,7 +319,7 @@ export function Directory(props: Props) {
       {overview && (
         <div className="files-suggest-title files-home-heading">
           <h3>{personal ? "My files" : org.spaceName(home) + (home === "workspace" ? " workspace" : "")}</h3>
-          <button onClick={() => go({ space: home })}>Open location</button>
+          <RowAction onClick={() => go({ space: home })}>Open location</RowAction>
         </div>
       )}
       {view === "storage" && (
@@ -355,11 +356,11 @@ export function Directory(props: Props) {
       {view === "trash" && (
         <p className="files-notice files-trash-search">
           Items use storage until you delete them permanently or 30 days pass.
-          {!props.choose && !props.chooseFolder && <button type="button" className="files-link" onClick={(e)=>{
+          {!props.choose && !props.chooseFolder && <InlineAction type="button" className="files-link" onClick={(e)=>{
             const field=e.currentTarget.closest(".files-page")?.querySelector<HTMLInputElement>(".files-search input");
             props.search("in:trash");
             requestAnimationFrame(()=>field?.focus());
-          }}>Search all Trash</button>}
+          }}>Search all Trash</InlineAction>}
         </p>
       )}
       {controls.trashSearch && (

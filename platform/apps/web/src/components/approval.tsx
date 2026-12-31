@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 // A held call waiting on people (ADR 0026), drawn the same on Home, in an agent's page, in chat and in
 // Governance: what it does, who asked, what it reaches and costs, whether it can be undone, and one vote.
 // The full queue and history live in Accounts (the approvals console); this is the one-tap answer.
@@ -96,9 +97,9 @@ export function ApprovalCard({ a, onDone, onOpen }: { a: Approval; onDone: (a: A
           {left(a.expiresAt)}
         </Badge>
       </header>
-      <button type="button" className="ac-s" onClick={onOpen}>
+      <RowAction type="button" className="ac-s" onClick={onOpen}>
         {a.summary}
-      </button>
+      </RowAction>
       <div className="ac-f">
         {target ? (
           <span className="ac-app">

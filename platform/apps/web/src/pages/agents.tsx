@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../components/actions";
 // Screen: an agent's owner asks "are my agents up, and are they doing well?". Primary: add an agent.
 // The roster is one table (state tabs with counts, search, where it runs, whose it is); each agent opens its
 // own page: what it is doing, what it did, what it may do and what it can use.
@@ -88,9 +89,9 @@ export function AgentsPage() {
           sub={agents.status === "ready" && agents.data.length ? agentsSummary(agents.data) : " "}
           actions={
             agents.status === "ready" && !agents.data.length ? null : (
-              <button type="button" className={buttonCls("primary", "sm")} onClick={add}>
+              <RowAction type="button" className={buttonCls("primary", "sm")} onClick={add}>
                 Add agent
-              </button>
+              </RowAction>
             )
           }
         />
@@ -110,9 +111,9 @@ export function AgentsPage() {
               <Empty
                 title="No agents yet"
                 action={
-                  <button type="button" className={buttonCls("primary")} onClick={add}>
+                  <RowAction type="button" className={buttonCls("primary")} onClick={add}>
                     Add agent
-                  </button>
+                  </RowAction>
                 }>Agents you own or may use show up here, wherever they run.</Empty>
             )
           }
@@ -435,10 +436,10 @@ export function AgentPage() {
                   Chat
                 </Link>
                 {a.state === "offline" ? null : (
-                  <button type="button" className={buttonCls(a.state === "paused" ? "primary" : "secondary")} disabled={busy || !online} onClick={toggle}>
+                  <RowAction type="button" className={buttonCls(a.state === "paused" ? "primary" : "secondary")} disabled={busy || !online} onClick={toggle}>
                     {a.state === "paused" ? <Play size={16} /> : <Pause size={16} />}
                     {a.state === "paused" ? "Resume" : "Pause"}
-                  </button>
+                  </RowAction>
                 )}
               </>
             ) : null
@@ -570,13 +571,13 @@ function Runs({ runs, agent }: { runs: AgentRun[]; agent: Agent }) {
       width: "46%",
       phone: "title",
       cell: (r) => (
-        <button type="button" className="cell-link w-full text-left" onClick={() => setOpen(r)}>
+        <InlineAction type="button" className="cell-link w-full text-left" onClick={() => setOpen(r)}>
           <BrandLogo brand={r.app} size={28} />
           <span className="min-w-0">
             <span className="cell-t">{r.title}</span>
             <span className="cell-s">{appName(r.app)}</span>
           </span>
-        </button>
+        </InlineAction>
       ),
     },
     { key: "state", header: "Status", width: "18%", phone: "meta-end", cell: (r) => <StatusChip state={RUN_STATE[r.outcome]} /> },

@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { useClient } from "../../lib/data";
 import { useShell } from "../../shell";
@@ -128,7 +129,7 @@ export function useDesktopCheckout({ id, name, enabled, version, token, busy, re
           <Button size="sm" disabled={busy || !!step} onClick={compare}>
             Review local changes
           </Button>
-          <button
+          <InlineAction
             className="files-link"
             disabled={busy || !!step}
             onClick={() => {
@@ -138,7 +139,7 @@ export function useDesktopCheckout({ id, name, enabled, version, token, busy, re
             }}
           >
             Forget local file
-          </button>
+          </InlineAction>
         </>
       ) : (
         <>
@@ -160,9 +161,9 @@ export function useDesktopCheckout({ id, name, enabled, version, token, busy, re
                 : "Choose where to save…"}
           </span>
           {step !== "Choosing" && (
-            <button className="files-link" onClick={() => pending.current?.abort()}>
+            <InlineAction className="files-link" onClick={() => pending.current?.abort()}>
               Cancel {step === "Saving" ? "save" : "check"}
-            </button>
+            </InlineAction>
           )}
         </>
       )}

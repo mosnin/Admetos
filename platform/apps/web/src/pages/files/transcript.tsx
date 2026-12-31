@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
@@ -288,9 +289,9 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
       {mode !== "edit" && mode !== "add" && (
         <header>
           <h3>Transcript</h3>
-          <button aria-label="Close transcript" onClick={close}>
+          <RowAction aria-label="Close transcript" onClick={close}>
             <SymbolIcon name="close" />
-          </button>
+          </RowAction>
         </header>
       )}
       {publish && recording && mode === "generate" ? (
@@ -380,10 +381,10 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
           )}
           <div className="files-transcript-list" ref={list} onWheel={() => keep(false)} onTouchMove={() => keep(false)}>
             {matches.slice(0, upto).map(({ c, index }) => (
-              <button key={index} type="button" aria-current={index === active ? "true" : undefined} onClick={() => seek(c.start)}>
+              <RowAction key={index} type="button" aria-current={index === active ? "true" : undefined} onClick={() => seek(c.start)}>
                 <time>{duration(c.start / 1000)}</time>
                 <span dir="auto">{c.text}</span>
-              </button>
+              </RowAction>
             ))}
             {matches.length > upto && (
               <Button size="sm" onClick={() => more(upto + 100)}>

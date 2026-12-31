@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
@@ -84,7 +85,7 @@ function Pages({ doc, page, go }: { doc: Doc; page: number; go: (n: number) => v
         </Button>
       )}
       {Array.from({ length: Math.min(doc.numPages - start, group) }, (_, i) => i + 1 + start).map((n) => (
-        <button
+        <RowAction
           className="pdf-thumb"
           key={n}
           aria-label={"Go to page " + n}
@@ -93,7 +94,7 @@ function Pages({ doc, page, go }: { doc: Doc; page: number; go: (n: number) => v
         >
           <Thumb doc={doc} n={n} />
           <span>{n}</span>
-        </button>
+        </RowAction>
       ))}
       {start + group < doc.numPages && (
         <Button size="sm" onClick={() => index(start + group)}>
@@ -150,9 +151,9 @@ function Outline({ doc, go }: { doc: Doc; go: (n: number) => void }) {
     <div className="pdf-outline">
       {error && <p role="alert">Bookmark unavailable.</p>}
       {links?.map((l, i) => (
-        <button key={i} style={{ paddingLeft: 10 + Math.min(6, l.level) * 12 }} onClick={() => void open(l.dest)}>
+        <RowAction key={i} style={{ paddingLeft: 10 + Math.min(6, l.level) * 12 }} onClick={() => void open(l.dest)}>
           {l.title || "Untitled section"}
-        </button>
+        </RowAction>
       ))}
       {!links ? <p>Reading bookmarks…</p> : !links.length ? <p>No internal bookmarks in this PDF.</p> : null}
     </div>
@@ -246,12 +247,12 @@ function FindPages({
         </p>
       )}
       {hits.slice(0, limit).map(({ n, short, count }, i) => (
-        <button key={n} aria-pressed={selected === i} onClick={() => select(i)}>
+        <RowAction key={n} aria-pressed={selected === i} onClick={() => select(i)}>
           <b>
             Page {n} · {count} {count === 1 ? "match" : "matches"}
           </b>
           <span>{short}</span>
-        </button>
+        </RowAction>
       ))}
       {hits.length > limit && (
         <Button size="sm" onClick={() => more(limit + 50)}>
@@ -577,7 +578,7 @@ export default function Pdf({
     <div className="files-reader pdf-reader" ref={root} data-presenting={present} data-slides={slides}>
       {present && (
         <nav className="pdf-present" aria-label="Presentation">
-          <button
+          <RowAction
             type="button"
             disabled={page <= 1}
             aria-label="Previous slide"
@@ -587,11 +588,11 @@ export default function Pdf({
             }}
           >
             ‹
-          </button>
+          </RowAction>
           <span>
             {page} / {doc?.numPages}
           </span>
-          <button
+          <RowAction
             type="button"
             disabled={!doc || page >= doc.numPages}
             aria-label="Next slide"
@@ -601,10 +602,10 @@ export default function Pdf({
             }}
           >
             ›
-          </button>
-          <button type="button" onClick={fullscreen}>
+          </RowAction>
+          <RowAction type="button" onClick={fullscreen}>
             Exit
-          </button>
+          </RowAction>
         </nav>
       )}
       {doc && (
@@ -718,9 +719,9 @@ export default function Pdf({
           <aside className="pdf-rail" data-mode={mode} style={verified ? undefined : { visibility: "hidden" }} aria-label="PDF navigation">
             <header>
               <b>{mode === "pages" ? "Pages" : mode === "outline" ? "Bookmarks" : "Find text"}</b>
-              <button type="button" aria-label="Close navigation" onClick={() => panel(undefined)}>
+              <RowAction type="button" aria-label="Close navigation" onClick={() => panel(undefined)}>
                 <SymbolIcon name="close" />
-              </button>
+              </RowAction>
             </header>
             {mode === "pages" ? (
               <Pages doc={doc} page={page} go={go} />

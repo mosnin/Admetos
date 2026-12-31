@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { Fragment, useEffect, useState } from "react";
 import type { HeldSubmission } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -64,7 +65,7 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
             <span className="block">No text recognized</span>
           ) : null}
           {info.canRecognize && item.versionId && !item.readOnly && (
-            <button
+            <InlineAction
               disabled={busy}
               className="files-link block"
               type="button"
@@ -74,14 +75,14 @@ export function IndexDetails({ item, rows }: { item: DriveItem; rows?: boolean }
               }}
             >
               Recognize text
-            </button>
+            </InlineAction>
           )}
           {((!info.canRecognize && info.status === "name") || info.interrupted) &&
             item.mediaType !== "application/x-age" &&
             !item.readOnly && (
-              <button type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
+              <InlineAction type="button" disabled={busy} className="files-link block" onClick={() => void retry()}>
                 {info.interrupted ? "Resume indexing" : "Refresh index"}
-              </button>
+              </InlineAction>
             )}
           {error && !review && <span role="alert">{error}</span>}
           {review && item.versionId && (

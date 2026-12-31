@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useState } from "react";
 import { useViewChoices } from "../../components/file-preferences";
 import type { FilesDisplay, FolderColor } from "@admetos/contracts";
@@ -50,12 +51,12 @@ export function ColorDialog({ item, close, choose }: { item: DriveItem; close: (
       </p>
       <div role="group" aria-label="Folder color" className="files-color-palette">
         {options.map((color) => (
-          <button key={color ?? "default"} type="button" aria-pressed={(item.color ?? null) === color} onClick={() => choose(color)}>
+          <RowAction key={color ?? "default"} type="button" aria-pressed={(item.color ?? null) === color} onClick={() => choose(color)}>
             <span style={{ color: color ? colors[color] : "#777eb5" }}>
               <Folder size={27} />
             </span>
             {color ? color[0]!.toUpperCase() + color.slice(1) : "Default"}
-          </button>
+          </RowAction>
         ))}
       </div>
     </Modal>

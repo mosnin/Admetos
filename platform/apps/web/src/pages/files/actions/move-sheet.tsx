@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../../../components/actions";
 import type { DriveItem, DriveSpaceChoice, DriveCopyPlan } from "../../../client/types";
 import { useShell } from "../../../shell";
 import { useClient, useResource } from "../../../lib/data";
@@ -128,9 +129,9 @@ export function MoveSheet({
     >
       <div>
         {onTeam && (
-          <button className="files-link mb-3" disabled={saving} onClick={onTeam}>
+          <InlineAction className="files-link mb-3" disabled={saving} onClick={onTeam}>
             Move to team library…
-          </button>
+          </InlineAction>
         )}
         {wantsSpaces && (
           <label className="block text-[13px] mb-3">
@@ -182,14 +183,14 @@ export function MoveSheet({
         )}
         {v?.path.length ? (
           <nav className="files-move-path" aria-label="Destination path">
-            <button type="button" disabled={saving} onClick={() => setAt(null)}>
+            <RowAction type="button" disabled={saving} onClick={() => setAt(null)}>
               {rootName}
-            </button>
+            </RowAction>
             {v.path.map((f) => (
-              <button type="button" key={f.id} disabled={saving} onClick={() => setAt(f.id)}>
+              <RowAction type="button" key={f.id} disabled={saving} onClick={() => setAt(f.id)}>
                 {" "}
                 / {f.name}
-              </button>
+              </RowAction>
             ))}
           </nav>
         ) : null}
@@ -278,7 +279,7 @@ export function MoveSheet({
               <ul className="divide-y divide-border">
                 {folders.map((f) => (
                   <li key={f.id}>
-                    <button
+                    <InlineAction
                       type="button"
                       className="cell-link w-full py-2 text-left"
                       disabled={saving}
@@ -292,7 +293,7 @@ export function MoveSheet({
                         <Folder size={16} />
                       </span>
                       <span className="cell-t">{f.name}</span>
-                    </button>
+                    </InlineAction>
                   </li>
                 ))}
               </ul>

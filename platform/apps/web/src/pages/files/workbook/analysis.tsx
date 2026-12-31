@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import { useState } from "react";
 import { Button, CheckField, Input, Select } from "../../../components/ui";
 import {
@@ -189,9 +190,9 @@ export function SidePanel({
     <aside className="book-panel" aria-label={kind + " options"}>
       <header>
         <strong>{kind === "Pivot" ? "Pivot summary" : kind === "Validation" ? "Data validation" : kind}</strong>
-        <button aria-label="Close panel" onClick={close}>
+        <RowAction aria-label="Close panel" onClick={close}>
           ×
-        </button>
+        </RowAction>
       </header>
       {kind === "Help" ? (
         <>

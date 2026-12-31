@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useId, useState, useRef, useEffect } from "react";
 import type { Member, Team } from "../../client/types";
 import { FilterMenu } from "../../components/data";
@@ -114,7 +115,7 @@ export function PersonPicker({
           spellCheck={false}
         />
         {selected ? (
-          <button
+          <InlineAction
             type="button"
             className="files-link"
             onClick={() => {
@@ -123,7 +124,7 @@ export function PersonPicker({
             }}
           >
             Change person
-          </button>
+          </InlineAction>
         ) : (
           roster.length > 0 && (
             <FilterMenu

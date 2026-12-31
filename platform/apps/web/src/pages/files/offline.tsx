@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { useOfflineFiles } from "../../components/offline-provider";
 import { offlineLimits } from "../../lib/offline-files";
@@ -28,7 +29,7 @@ export function OfflineButton({ close }: { close: () => void }) {
   if (!panel) return null;
   return (
     <div className="files-nav-line">
-      <button
+      <RowAction
         type="button"
         aria-label="Offline files"
         title="Offline files"
@@ -39,7 +40,7 @@ export function OfflineButton({ close }: { close: () => void }) {
       >
         <SymbolIcon name="offline" size={17} />
         <span>Offline{panel.total ? " (" + panel.total + ")" : ""}</span>
-      </button>
+      </RowAction>
     </div>
   );
 }
@@ -57,9 +58,9 @@ export function OfflineBanner() {
             : "You’re offline · reconnect to see the latest files"}
       </span>
       {!!panel.total && (
-        <button type="button" className="files-link" onClick={() => panel.open()}>
+        <InlineAction type="button" className="files-link" onClick={() => panel.open()}>
           {panel.online ? "Review" : "Open offline files"}
-        </button>
+        </InlineAction>
       )}
     </div>
   );
@@ -227,14 +228,14 @@ export function OfflineHost({ children, refresh }: { children: ReactNode; refres
                   !status.locked &&
                   status.entries.map((row) => (
                     <div key={row.item.id} className="files-offline-line">
-                      <button disabled={busy} className="files-offline-name" onClick={() => read(row.item.id)}>
+                      <RowAction disabled={busy} className="files-offline-name" onClick={() => read(row.item.id)}>
                         <strong>{row.item.name}</strong>
                         <small>
                           {row.hasDraft ? "Changes queued" : row.newer ? "New version online" : "Available offline"} · v{row.version} ·{" "}
                           {displayBytes(row.size)} · Until{" "}
                           {new Date(row.expiresAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
                         </small>
-                      </button>
+                      </RowAction>
                       {row.newer && !row.hasDraft && status.online && (
                         <Button
                           size="sm"

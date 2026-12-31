@@ -1,3 +1,4 @@
+import { IconAction, RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../client/types";
 import { Button, TextControl } from "../../components/ui";
@@ -42,22 +43,22 @@ export function Inspector({ d, onOpen }: { d: DriveItem; onOpen: (item: DriveIte
     <aside className="files-inspector" aria-label="Item details" data-preview={tab === "preview"}>
       <header>
         <h3 dir="auto">{tab === "preview" ? (activeTitle ?? "File preview") : d.name}</h3>
-        <button ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
+        <IconAction ref={close} className="files-glyph" aria-label="Close details" onClick={closeDetails}>
           <SymbolIcon name="close" />
-        </button>
+        </IconAction>
       </header>
       <div className="files-inspector-tabs">
-        <button aria-pressed={tab === "details"} onClick={() => show("details")}>
+        <RowAction aria-pressed={tab === "details"} onClick={() => show("details")}>
           Details
-        </button>
+        </RowAction>
         {available && (
-          <button aria-pressed={tab === "preview"} onClick={() => show("preview")}>
+          <RowAction aria-pressed={tab === "preview"} onClick={() => show("preview")}>
             Preview
-          </button>
+          </RowAction>
         )}
-        <button aria-pressed={tab === "activity"} onClick={() => show("activity")}>
+        <RowAction aria-pressed={tab === "activity"} onClick={() => show("activity")}>
           Activity
-        </button>
+        </RowAction>
       </div>
       {tab === "preview" ? (
         <SideReader key={d.versionId} d={d} onOpen={onOpen} title={title} />
@@ -131,9 +132,9 @@ function Information({
         <>
           <div className="files-inspect-tile">
             <Tile d={d} large />
-            <button className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
+            <RowAction className="files-inspect-open" aria-label={"Open " + d.name} onClick={() => onOpen(d)}>
               Open <SymbolIcon name="external" size={13} />
-            </button>
+            </RowAction>
           </div>
           <dl className="files-info-list">
             <div>
@@ -187,9 +188,9 @@ function Information({
             </p>
             <small>{[...new Set(data.access.sources.map((s) => sources[s.via]))].join(" · ")}</small>
             {data.meta.writable && (
-              <button className="files-link" onClick={() => commands.setSharing(d)}>
+              <InlineAction className="files-link" onClick={() => commands.setSharing(d)}>
                 Manage access
-              </button>
+              </InlineAction>
             )}
           </section>
           <section className="files-form-stack">
@@ -248,9 +249,9 @@ function Information({
                   </p>
                 ))}
               {data.meta.writable && (
-                <button className="files-link" onClick={() => select({ action: "label", items: [d] })}>
+                <InlineAction className="files-link" onClick={() => select({ action: "label", items: [d] })}>
                   Edit labels
-                </button>
+                </InlineAction>
               )}
             </section>
           )}
@@ -261,9 +262,9 @@ function Information({
               .map((c) => (
                 <p key={c.id}>{c.name}</p>
               ))}
-            <button className="files-link" onClick={() => select({ action: "collect", items: [d] })}>
+            <InlineAction className="files-link" onClick={() => select({ action: "collect", items: [d] })}>
               Add to collection
-            </button>
+            </InlineAction>
           </section>
         </>
       ) : (

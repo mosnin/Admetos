@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import type { CSSProperties } from "react";
 import type { FilesColumn } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
@@ -40,10 +41,10 @@ export function ColumnTitles({
       c === "context" ? (ctx.locations ? "Location" : ctx.products ? "Product" : "Added by") : c === "date" ? ctx.time : labels[c];
     const key = c === "date" || c === "type" || c === "size" ? sortable[c] : undefined;
     return key && !(c === "date" && ctx.time === "Last opened") ? (
-      <button type="button" key={c} data-field={c} data-order={i + 1} onClick={() => order(key)}>
+      <RowAction type="button" key={c} data-field={c} data-order={i + 1} onClick={() => order(key)}>
         {title}
         {arrow(key)}
-      </button>
+      </RowAction>
     ) : (
       <span key={c} data-field={c} data-order={i + 1}>
         {title}

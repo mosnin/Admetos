@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { ReceiptCursor, UploadLinkReview } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
@@ -116,12 +117,12 @@ function Receipts({ folder, request, back, revoked }: { folder: string; request:
   return (
     <>
       <div className="files-intake-line">
-        <button type="button" className="files-link" onClick={back}>
+        <InlineAction type="button" className="files-link" onClick={back}>
           ‹ All upload links
-        </button>
-        <button type="button" className="files-link" onClick={refresh}>
+        </InlineAction>
+        <InlineAction type="button" className="files-link" onClick={refresh}>
           Refresh
-        </button>
+        </InlineAction>
       </div>
       {result.error ? (
         <p role="alert">The link history is unavailable. Check your access and refresh.</p>
@@ -218,9 +219,9 @@ function Requests({
     <>
       <div className="files-intake-line">
         <h3>Upload links</h3>
-        <button className="files-link" type="button" onClick={result.reload}>
+        <InlineAction className="files-link" type="button" onClick={result.reload}>
           Refresh
-        </button>
+        </InlineAction>
       </div>
       {result.error ? (
         <p role="alert">Upload links are unavailable. Check your access and refresh.</p>

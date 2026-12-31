@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../components/actions";
 // Screen: an owner or admin asks "what did my agents ask, and what may they do without asking?". Primary:
 // answer a held call. Four views, one route each: the asks (waiting and decided), standing mandates, the
 // rules, and the audit trail. The full queue and the audit export live in the Accounts console.
@@ -121,7 +122,7 @@ function Asks({ queue }: { queue: string }) {
       cell: (a) => {
         const target = reachesOutTo(a.tool);
         return (
-          <button type="button" className="cell-link w-full text-left" onClick={() => show(a)}>
+          <InlineAction type="button" className="cell-link w-full text-left" onClick={() => show(a)}>
             <BrandLogo brand={target ?? a.app} size={28} />
             <span className="min-w-0">
               <span className="cell-t">{a.summary}</span>
@@ -129,7 +130,7 @@ function Asks({ queue }: { queue: string }) {
                 {target ? `${appName(target)} via ${appName(a.app)}` : appName(a.app)} · <span className="font-mono">{a.tool}</span>
               </span>
             </span>
-          </button>
+          </InlineAction>
         );
       },
     },
@@ -228,12 +229,12 @@ function Decide({ a, onDone }: { a: Approval; onDone: (a: Approval) => void }) {
   if (!a.mayVote) return <Badge tone="muted">{a.votesNeeded > 0 ? `${a.votesNeeded} more needed` : "Waiting"}</Badge>;
   return (
     <span className="inline-flex items-center gap-1.5">
-      <button type="button" className={buttonCls("ghost", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
+      <RowAction type="button" className={buttonCls("ghost", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "deny")}>
         Deny
-      </button>
-      <button type="button" className={buttonCls("primary", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "approve")} aria-label={`Approve: ${a.summary}`}>
+      </RowAction>
+      <RowAction type="button" className={buttonCls("primary", "sm")} disabled={!online || busy !== null} onClick={() => vote(a, "approve")} aria-label={`Approve: ${a.summary}`}>
         {a.votesNeeded > 1 ? `Approve, 1 of ${a.votesNeeded}` : "Approve"}
-      </button>
+      </RowAction>
     </span>
   );
 }
@@ -312,13 +313,13 @@ function Mandates() {
       width: "24%",
       phone: "title",
       cell: (m) => (
-        <button type="button" className="cell-link w-full text-left" onClick={() => setParams({ mandate: m.id })}>
+        <InlineAction type="button" className="cell-link w-full text-left" onClick={() => setParams({ mandate: m.id })}>
           <Orb agent={{ id: m.agent.id }} size={32} />
           <span className="min-w-0">
             <span className="cell-t">{m.agent.name}</span>
             <span className="cell-s">Granted by {m.grantedBy}</span>
           </span>
-        </button>
+        </InlineAction>
       ),
     },
     {
@@ -393,9 +394,9 @@ function Mandates() {
               title="Mandate"
               footer={
                 open && open.status === "granted" ? (
-                  <button type="button" className={buttonCls("secondary", "md", "text-destructive")} disabled={!online || busy !== null} onClick={() => void revoke(open)}>
+                  <RowAction type="button" className={buttonCls("secondary", "md", "text-destructive")} disabled={!online || busy !== null} onClick={() => void revoke(open)}>
                     Revoke
-                  </button>
+                  </RowAction>
                 ) : null
               }
             >
@@ -441,10 +442,10 @@ function Rules() {
       width: "62%",
       phone: "title",
       cell: (p) => (
-        <button type="button" className="w-full min-w-0 text-left" onClick={() => setOpen(p)}>
+        <RowAction type="button" className="w-full min-w-0 text-left" onClick={() => setOpen(p)}>
           <span className="cell-t">{p.name}</span>
           <span className="cell-s">{p.reading}</span>
-        </button>
+        </RowAction>
       ),
     },
     { key: "decision", header: "Decision", width: "16%", phone: "meta-end", cell: (p) => <Badge tone={DECISION[p.decision].tone}>{DECISION[p.decision].word}</Badge> },
@@ -555,7 +556,7 @@ function Audit() {
       width: "47%",
       phone: "title",
       cell: (e) => (
-        <button type="button" className="cell-link w-full text-left" onClick={() => setOpen(e)}>
+        <InlineAction type="button" className="cell-link w-full text-left" onClick={() => setOpen(e)}>
           <ActorMark e={e} byName={byName} />
           <span className="min-w-0">
             <span className="cell-t">
@@ -563,7 +564,7 @@ function Audit() {
             </span>
             <span className="cell-s font-mono">{e.action}</span>
           </span>
-        </button>
+        </InlineAction>
       ),
     },
     { key: "target", header: "On", width: "22%", hide: "md", cell: (e) => (e.target ? <span className="block truncate font-mono text-[0.75rem] text-muted-foreground">{e.target}</span> : <span className="text-faint">Nothing</span>) },
@@ -603,9 +604,9 @@ function Audit() {
               total={l.rows.length}
               note={
                 next ? (
-                  <button type="button" className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-foreground" disabled={busy} onClick={() => void older()}>
+                  <InlineAction type="button" className="underline decoration-[var(--border-strong)] underline-offset-2 hover:text-foreground" disabled={busy} onClick={() => void older()}>
                     {failed ? "Older events did not load, try again" : busy ? "Loading older events" : "Load older events"}
-                  </button>
+                  </InlineAction>
                 ) : (
                   "the whole log is loaded"
                 )

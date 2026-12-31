@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, CheckField, ERROR_COPY, Input, InputField, Modal, Select, TextControl } from "../../components/ui";
 import { ClientError } from "../../client/port";
@@ -320,14 +321,14 @@ export default function StructuredEditor({ item, personal, review, close, saved,
                       {changes.has(field.id) && (
                         <div className="files-previous">
                           <span>Original · {field.value || "Empty"}</span>
-                          <button
+                          <RowAction
                             type="button"
                             onClick={() => change(field, field.value)}
                             disabled={busy}
                             aria-label={"Undo " + field.label}
                           >
                             Undo
-                          </button>
+                          </RowAction>
                         </div>
                       )}
                       {changes.has(field.id) && !validField(field, value) && (

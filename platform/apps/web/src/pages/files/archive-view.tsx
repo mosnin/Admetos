@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { downloadLocal, needsInlineMedia } from "./local-media";
 import { useClient } from "../../lib/data";
@@ -481,7 +482,7 @@ export function ArchiveView({
                       onChange={() => select(path)} />
                   )}
                   {!issue && (canPreview || folder) ? (
-                    <button
+                    <RowAction
                       type="button"
                       disabled={busy}
                       data-archive-path={path}
@@ -489,7 +490,7 @@ export function ArchiveView({
                       onClick={() => (folder ? go({ at: path, query: "" }) : void read(row, "preview"))}
                     >
                       {info}
-                    </button>
+                    </RowAction>
                   ) : (
                     <span>{info}</span>
                   )}

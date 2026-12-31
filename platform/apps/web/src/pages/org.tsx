@@ -1,3 +1,4 @@
+import { InlineAction } from "../components/actions";
 // Screen: a team admin asks "who is in this workspace, who is around, and who owns which agents?".
 // Primary: invite someone. Roles, teams and invitations change on Accounts (the issuer owns membership,
 // ADR 0042), so every change here is a link there; this screen is the overview, one table and a sheet.
@@ -136,14 +137,14 @@ function Kpis({ members, counts, manager }: { members: Member[]; counts: ReturnT
 
 function Who({ m, onOpen }: { m: Member; onOpen: () => void }) {
   return (
-    <button type="button" className="cell-link w-full text-left" onClick={onOpen}>
+    <InlineAction type="button" className="cell-link w-full text-left" onClick={onOpen}>
       {/* Presence is the one dot the app draws, and only for a person (owner's rule). */}
       <Avatar actor={{ type: "user", name: m.name }} size={28} online={m.invited ? undefined : m.online} />
       <span className="min-w-0">
         <span className="cell-t">{m.name}</span>
         <span className="cell-s">{m.email}</span>
       </span>
-    </button>
+    </InlineAction>
   );
 }
 

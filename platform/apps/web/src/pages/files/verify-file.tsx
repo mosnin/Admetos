@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { FilesReplies } from "@admetos/contracts";
@@ -35,9 +36,9 @@ export function FileIntegrity({ item, rows }: { item: DriveItem; rows?: boolean 
     <Row>
       <dt>Integrity</dt>
       <dd>
-        <button type="button" className="files-link" onClick={(e) => open(e.currentTarget.closest(".files-panel") ?? document.body)}>
+        <InlineAction type="button" className="files-link" onClick={(e) => open(e.currentTarget.closest(".files-panel") ?? document.body)}>
           Verify file
-        </button>
+        </InlineAction>
         {host &&
           createPortal(
             <Verification

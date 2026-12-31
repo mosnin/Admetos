@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../components/actions";
 // Screen: a person asks "what can my agents reach, and is it working?". Primary: connect a tool.
 // Connecting and managing happen on Accounts (ADR 0035 decision 7: the secret-collecting flow is the
 // issuer's), so every change here is a link there; this screen is the overview, one table and a sheet.
@@ -146,13 +147,13 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
       width: solo ? "34%" : "28%",
       phone: "title",
       cell: (c) => (
-        <button type="button" className="cell-link w-full text-left" onClick={() => show(c)}>
+        <InlineAction type="button" className="cell-link w-full text-left" onClick={() => show(c)}>
           <BrandLogo brand={c.toolkit} size={28} />
           <span className="min-w-0">
             <span className="cell-t">{c.label}</span>
             <span className="cell-s">{c.account ?? "No account yet"}</span>
           </span>
-        </button>
+        </InlineAction>
       ),
     },
     { key: "who", header: "Who may use it", width: "28%", phone: "meta", cell: (c) => <Grantees c={c} /> },
@@ -336,12 +337,12 @@ function SlackChannels({ id }: { id: string }) {
                 const on = selected.includes(ch);
                 return (
                   <li key={ch}>
-                    <button type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(ch)}>
+                    <RowAction type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(ch)}>
                       <span className="min-w-0 flex-1">
                         <span className="cell-t truncate text-faint">Unavailable</span>
                       </span>
                       {on ? <span className="shrink-0 text-faint">Selected</span> : null}
-                    </button>
+                    </RowAction>
                   </li>
                 );
               })}
@@ -349,12 +350,12 @@ function SlackChannels({ id }: { id: string }) {
                 const on = selected.includes(c.id);
                 return (
                   <li key={c.id}>
-                    <button type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(c.id)}>
+                    <RowAction type="button" role="checkbox" aria-checked={on} className="list-r w-full text-left" disabled={busy || !online} onClick={() => toggle(c.id)}>
                       <span className="min-w-0 flex-1">
                         <span className="cell-t truncate">{`#${c.name}`}</span>
                       </span>
                       {on ? <span className="shrink-0 text-faint">Selected</span> : null}
-                    </button>
+                    </RowAction>
                   </li>
                 );
               })}

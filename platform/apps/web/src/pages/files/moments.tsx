@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { ReviewTools } from "../../lib/file-review";
 import { duration, plainComment, timelineGroups } from "./comment-position";
@@ -55,7 +56,7 @@ export function CommentMoments({ review, media, seconds, clockMs }: Props) {
                 ? "Open comment at " + moment.label
                 : "Next of " + indices.length + " nearby comments at " + moment.label;
             return (
-              <button
+              <RowAction
                 type="button"
                 key={indices[0]}
                 style={{ left: pct + "%" }}
@@ -65,14 +66,14 @@ export function CommentMoments({ review, media, seconds, clockMs }: Props) {
                 onClick={() => jump(next)}
               >
                 <span>{indices.length > 1 ? indices.length : ""}</span>
-              </button>
+              </RowAction>
             );
           })}
         </div>
       )}
       <div className="files-moments" role="group" aria-label="Comments by time">
         {items.map(({ thread, label, text }, i) => (
-          <button
+          <RowAction
             type="button"
             key={thread.id}
             ref={thread.id === review.active ? active : null}
@@ -80,7 +81,7 @@ export function CommentMoments({ review, media, seconds, clockMs }: Props) {
             onClick={() => jump(i)}
           >
             <time>{label}</time> <bdi>{text}</bdi>
-          </button>
+          </RowAction>
         ))}
       </div>
     </div>

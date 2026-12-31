@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Grid2x2, RefreshCw } from "../../../.apollo/build/controls";
@@ -24,10 +25,10 @@ export function LibraryHeader({ workspace, switchWorkspace, value, search, refre
       <div className="files-identity">
         <IconButton icon={Grid2x2} className="files-apps" label="Open navigation" onClick={openNav} />
         <h1>Files</h1>
-        <button type="button" className="files-current-workspace" aria-label={"Switch workspace, " + workspace}
+        <RowAction type="button" className="files-current-workspace" aria-label={"Switch workspace, " + workspace}
           aria-haspopup="dialog" onClick={switchWorkspace}>
           <span dir="auto">{workspace}</span><SymbolIcon name="down" size={13}/>
-        </button>
+        </RowAction>
       </div>
       <div className="files-top">
         <NavigationToggle />

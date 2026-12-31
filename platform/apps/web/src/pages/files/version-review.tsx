@@ -1,3 +1,4 @@
+import { IconAction, InlineAction, RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { RecoveryCommand, VersionReview as Page } from "@admetos/contracts";
 import { Button, Input, Select } from "../../components/ui";
@@ -57,9 +58,9 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
         <h3 tabIndex={-1} ref={heading}>
           Older versions
         </h3>
-        <button className="files-glyph" type="button" title="Close review" aria-label="Close version review" onClick={close}>
+        <IconAction className="files-glyph" type="button" title="Close review" aria-label="Close version review" onClick={close}>
           <SymbolIcon name="close" size={16} />
-        </button>
+        </IconAction>
       </div>
       <p>
         Only versions you can open outside Trash appear here, largest first. Open a version to check its references and retention in
@@ -92,7 +93,7 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
           Find versions
         </Button>
         {(filter !== "all" || name || term) && (
-          <button
+          <InlineAction
             type="button"
             className="files-link"
             onClick={() => {
@@ -101,7 +102,7 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
             }}
           >
             Clear
-          </button>
+          </InlineAction>
         )}
       </form>
       {result.error ? (
@@ -141,7 +142,7 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
                 {data.items.map((v) => (
                   <li key={v.version} className="files-old-row">
                     <div>
-                      <button
+                      <RowAction
                         type="button"
                         className="files-old-open"
                         data-storage-version={v.version}
@@ -151,7 +152,7 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
                         <span>
                           Version {v.number} of {v.current}
                         </span>
-                      </button>
+                      </RowAction>
                       {(v.readOnly || v.kept || v.undo) && (
                         <small>
                           {[v.kept ? "Kept" : "", v.undo ? "Undo until " + stamp(v.undo) : "", v.readOnly ? "View only" : ""]

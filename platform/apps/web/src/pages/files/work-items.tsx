@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { FileTask, FileWorkView } from "@admetos/contracts";
@@ -264,18 +265,18 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
                 </option>
               ))}
             </Select>
-            <button type="button" onClick={page.reload}>
+            <RowAction type="button" onClick={page.reload}>
               Refresh
-            </button>
+            </RowAction>
           </div>
         )}
       </header>
       {page.error ? (
         <p role="alert">
           Couldn’t check file assignments.{" "}
-          <button type="button" onClick={page.reload}>
+          <RowAction type="button" onClick={page.reload}>
             Try again
-          </button>
+          </RowAction>
         </p>
       ) : !page.data ? (
         <p role="status">Checking assignments…</p>
@@ -318,8 +319,8 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
           <>
             {(count > 0 || more) && <Link to={"/files?q=task%3A" + view}>Find in Files</Link>}
             {!work && <Link to="/work?fileWork=open">Open Work</Link>}
-            {cursors.length > 0 && <button onClick={() => move((c) => c.slice(0, -1))}>Previous</button>}
-            {more && <button onClick={() => move((c) => [...c, page.data!.cursor!])}>Next</button>}
+            {cursors.length > 0 && <RowAction onClick={() => move((c) => c.slice(0, -1))}>Previous</RowAction>}
+            {more && <RowAction onClick={() => move((c) => [...c, page.data!.cursor!])}>Next</RowAction>}
           </>
         )}
       </footer>

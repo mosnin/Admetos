@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { deferredView } from "./deferred";
 import { lazy, Suspense, useState } from "react";
 import { useOrganizer, type Selection, forGroups } from "./organizer";
@@ -127,14 +128,14 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 <option value="spacious">Spacious</option>
               </Select>
             </label>
-            <button className="files-link" type="button" onClick={() => show("appearance")}>
+            <InlineAction className="files-link" type="button" onClick={() => show("appearance")}>
               View options
-            </button>
+            </InlineAction>
             <CheckField checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} label={<>Show
               suggestions on Home</>} />
             <CheckField checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} label={<>Show locations on
               larger screens</>} />
-            <button
+            <InlineAction
               className="files-link"
               onClick={() => {
                 void dismiss(null);
@@ -142,13 +143,13 @@ export function OrganizationDialogs({ current }: { current?: string }) {
               }}
             >
               Restore hidden suggestions
-            </button>
+            </InlineAction>
             {manager && (
-              <button className="files-link" onClick={() => show("manageLabels")}>
+              <InlineAction className="files-link" onClick={() => show("manageLabels")}>
                 Manage workspace labels
-              </button>
+              </InlineAction>
             )}
-            <button
+            <InlineAction
               className="files-link"
               onClick={() => {
                 close();
@@ -156,14 +157,14 @@ export function OrganizationDialogs({ current }: { current?: string }) {
               }}
             >
               Account copies
-            </button>
-            <button className="files-link" onClick={() => show("devices")}>
+            </InlineAction>
+            <InlineAction className="files-link" onClick={() => show("devices")}>
               Devices and transfers
-            </button>
+            </InlineAction>
             {!personal && (
-              <button className="files-link" onClick={() => show("teamRoles")}>
+              <InlineAction className="files-link" onClick={() => show("teamRoles")}>
                 Team library roles
-              </button>
+              </InlineAction>
             )}
             <p>Saved for your account in {workspace}. Files uses the Admetos appearance setting.</p>
             <div className="files-form-footer">
@@ -310,9 +311,9 @@ function LabelForm({ close }: { close: () => void }) {
         }}
       >
         <p>Everyone in this workspace can see the labels. Editors can apply one value per label to items they can edit.</p>
-        <button type="button" className="files-link" onClick={() => show("classification")}>
+        <InlineAction type="button" className="files-link" onClick={() => show("classification")}>
           Review label requests
-        </button>
+        </InlineAction>
         {profile.labels.map((label) => (
           <div className="files-label-line" key={label.id}>
             <div>

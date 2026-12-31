@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "./actions";
 // A record's discussion: threads, mentions, reactions, resolve. Its own chunk, loaded the first time a record
 // with a discussion opens (or while the browser is idle); components/collab.tsx draws it through a lazy wrapper.
 import { type FormEvent, Suspense, lazy, useEffect, useId, useMemo, useRef, useState } from "react";
@@ -38,9 +39,9 @@ export function Discussion({ subject }: { subject: Subject | null }) {
       {failed && threads === null ? (
         <p className="disc-note">
           Comments did not load.{" "}
-          <button type="button" className="underline underline-offset-2" onClick={reload}>
+          <InlineAction type="button" className="underline underline-offset-2" onClick={reload}>
             Try again
-          </button>
+          </InlineAction>
         </p>
       ) : null}
       {open.map((t) => (
@@ -48,15 +49,15 @@ export function Discussion({ subject }: { subject: Subject | null }) {
       ))}
       {resolved.length ? (
         <>
-          <button type="button" className="disc-fold press" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
+          <RowAction type="button" className="disc-fold press" aria-expanded={showResolved} onClick={() => setShowResolved((s) => !s)}>
             {resolved.length} resolved
-          </button>
+          </RowAction>
           {showResolved ? resolved.map((t) => <Thread key={t.id} t={t} fresh={fresh} />) : null}
         </>
       ) : null}
       {review?.anchor&&<div className="files-review-selected">
         <span>{review.label(review.anchor)}</span>
-        <button type="button" onClick={review.clear}>Clear</button>
+        <RowAction type="button" onClick={review.clear}>Clear</RowAction>
       </div>}
       {review&&!review.canComment?<p className="disc-note">You can read this discussion.</p>:
       <Composer key={review?.fileId} label="Comment" placeholder="Comment, or @ to mention" onSend={async(body) => {
@@ -130,9 +131,9 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
       data-active={selected}
     >
       {review && t.anchor && (
-        <button type="button" className="files-review-jump" onClick={() => review.jump(t)}>
+        <RowAction type="button" className="files-review-jump" onClick={() => review.jump(t)}>
           {review.label(t.anchor)}
-        </button>
+        </RowAction>
       )}
       {t.comments.map((c) => (
         <div key={c.id} className={cx("disc-c", fresh.has(c.id) && "disc-c-new")}>
@@ -146,7 +147,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
               {c.deleted || !editable ? null : (
                 <span className="disc-quick">
                   {QUICK.filter((e) => !c.reactions.some((r) => r.emoji === e)).map((e) => (
-                    <button
+                    <RowAction
                       key={e}
                       type="button"
                       className="disc-rx disc-rx-add press"
@@ -155,7 +156,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
                       aria-label={`React ${e}`}
                     >
                       {e}
-                    </button>
+                    </RowAction>
                   ))}
                 </span>
               )}
@@ -164,7 +165,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
             {c.deleted || c.reactions.length === 0 || !editable ? null : (
               <div className="disc-r">
                 {c.reactions.map((r) => (
-                  <button
+                  <RowAction
                     key={r.emoji}
                     type="button"
                     className="disc-rx press tabular"
@@ -175,7 +176,7 @@ function Thread({ t, fresh }: { t: CollabThread; fresh: ReadonlySet<string> }) {
                   >
                     <span aria-hidden>{r.emoji}</span>
                     {r.count}
-                  </button>
+                  </RowAction>
                 ))}
               </div>
             )}
@@ -312,7 +313,7 @@ function Composer({
         {review && !!files.length && (
           <div className="files-comment-draft">
             {files.map(({ item }) => (
-              <button
+              <RowAction
                 type="button"
                 key={item.id}
                 disabled={busy}
@@ -322,7 +323,7 @@ function Composer({
                 <SymbolIcon name="file" size={16} />
                 <span>{item.name}</span>
                 <SymbolIcon name="close" size={14} />
-              </button>
+              </RowAction>
             ))}
           </div>
         )}
@@ -396,7 +397,7 @@ function Composer({
           ) : null}
         </div>
         {review && (
-          <button
+          <RowAction
             className="files-attach-trigger"
             type="button"
             aria-label="Attach from Files"
@@ -408,7 +409,7 @@ function Composer({
             }}
           >
             <SymbolIcon name="attach" />
-          </button>
+          </RowAction>
         )}
         <Button type="submit" size="md" variant="primary" disabled={!online || busy || (!draft.trim() && !files.length)}>
           Send

@@ -1,3 +1,4 @@
+import { InlineAction, RowAction } from "../../components/actions";
 import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
@@ -571,7 +572,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
                     <option value="commenter">Commenter</option>
                     <option value="editor">Editor</option>
                   </Select>
-                  <button
+                  <InlineAction
                     type="button"
                     className="files-link"
                     disabled={busy}
@@ -579,7 +580,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
                     aria-label={"Remove " + name}
                   >
                     <SymbolIcon name="close" size={16} />
-                  </button>
+                  </InlineAction>
                 </>
               )}
             </div>
@@ -596,7 +597,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
               onChange={(e) => find(e.target.value)}
             />
             {available.map((m) => (
-              <button
+              <RowAction
                 type="button"
                 disabled={busy}
                 className="product-add"
@@ -607,7 +608,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
                 }}
               >
                 Add {m.name} · {m.email}
-              </button>
+              </RowAction>
             ))}
             {!available.length && query && <p>No other members found.</p>}
           </>

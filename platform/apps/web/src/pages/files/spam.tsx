@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useState } from "react";
 import type { InboxReplies } from "@admetos/contracts";
@@ -59,9 +60,9 @@ export function InvitationSafety({
   }
   return (
     <>
-      <button type="button" className="files-link" onClick={() => set(options[0])}>
+      <InlineAction type="button" className="files-link" onClick={() => set(options[0])}>
         {inSpam ? "Delete or block" : "Spam or block"}
-      </button>
+      </InlineAction>
       {option && (
         <Modal
           open
@@ -143,9 +144,9 @@ export function SpamList({ done }: { done: Done }) {
     <section aria-label="Spam invitations" className="files-spam">
       <header>
         <h3>Spam</h3>
-        <button className="files-link" type="button" onClick={page.reload}>
+        <InlineAction className="files-link" type="button" onClick={page.reload}>
           Refresh
-        </button>
+        </InlineAction>
       </header>
       <p>
         Invitations expire here after 30 days or sooner if the sender set an earlier date. Restore to review an invitation before accepting

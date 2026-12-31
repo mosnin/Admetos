@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import { InputField, Select } from "../../../components/ui";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DocumentEditor } from "../coedit/document";
@@ -93,7 +94,7 @@ function Compose(props: EditorProps & { start: Doc }) {
     if (focus) view.focus();
   };
   const bar = (label: string, icon: ReactNode, handler: () => void, pressed?: boolean, disabled = false, className = "") => (
-    <button
+    <RowAction
       type="button"
       className={className}
       key={label}
@@ -105,7 +106,7 @@ function Compose(props: EditorProps & { start: Doc }) {
       onClick={handler}
     >
       {icon}
-    </button>
+    </RowAction>
   );
   const sel = state?.selection;
   const block = sel?.$from.parent;
@@ -293,9 +294,9 @@ function Compose(props: EditorProps & { start: Doc }) {
                 <header>Outline{bar("Close outline", "×", () => route("outline"))}</header>
                 {headings.length === 0 && <p>Add a heading to include it here.</p>}
                 {headings.map(({ pos, name, level }) => (
-                  <button type="button" key={pos} style={{ paddingInlineStart: (level - 1) * 14 + 10 }} onClick={() => run(goTo(pos))}>
+                  <RowAction type="button" key={pos} style={{ paddingInlineStart: (level - 1) * 14 + 10 }} onClick={() => run(goTo(pos))}>
                     {name}
-                  </button>
+                  </RowAction>
                 ))}
               </aside>
             )}

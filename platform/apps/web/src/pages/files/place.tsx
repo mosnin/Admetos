@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import type { DriveItem } from "../../client/types";
 import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
@@ -7,7 +8,7 @@ export function Place({ d, inRow, full }: { d: DriveItem; inRow?: boolean; full?
   const text = d.restrictedParent ? "Shared item" : (d.parentName ?? rootName(d));
   const label = d.parentName && !d.restrictedParent ? rootName(d) + " / " + d.parentName : text;
   return (
-    <button
+    <RowAction
       type="button"
       title={label}
       tabIndex={inRow ? -1 : undefined}
@@ -21,6 +22,6 @@ export function Place({ d, inRow, full }: { d: DriveItem; inRow?: boolean; full?
         size={14}
       />
       <span dir="auto">{full ? label : text}</span>
-    </button>
+    </RowAction>
   );
 }

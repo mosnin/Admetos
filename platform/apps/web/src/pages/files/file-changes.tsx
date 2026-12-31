@@ -1,3 +1,4 @@
+import { IconAction } from "../../components/actions";
 import { useEffect, useMemo, useState } from "react";
 import { linkPath } from "./attachments";
 import { useShell } from "../../lib/shell-context";
@@ -282,9 +283,9 @@ export function CompareVersions({ file, active, close }: { file: DriveFileDetail
   return (
     <FilesWindow title="Compare versions" onClose={close}>
       <header className="files-window-head">
-        <button className="files-glyph" aria-label="Close comparison" onClick={close}>
+        <IconAction className="files-glyph" aria-label="Close comparison" onClick={close}>
           ×
-        </button>
+        </IconAction>
         <h2>Compare versions · {file.item.name}</h2>
       </header>
       <div className="files-compare">
@@ -476,9 +477,9 @@ function SuggestDocument({
       }}
     >
       <header className="files-window-head">
-        <button aria-label="Close suggestions" className="files-glyph" disabled={busy} onClick={() => go("close")}>
+        <IconAction aria-label="Close suggestions" className="files-glyph" disabled={busy} onClick={() => go("close")}>
           ×
-        </button>
+        </IconAction>
         <h2>
           Suggested edits · {file.item.name} · v{v.version}
         </h2>

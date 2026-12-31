@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { HoldCase, HoldIndex } from "@admetos/contracts";
 import { ClientError } from "../../../client/port";
@@ -148,7 +149,7 @@ export default function Preservation({ close, refresh }: { close: () => void; re
               </p>
               {!data.cases.length && <section>No cases to show.</section>}
               {data.cases.map((h) => (
-                <button
+                <RowAction
                   className="files-case-card"
                   key={h.id}
                   onClick={() => {
@@ -166,7 +167,7 @@ export default function Preservation({ close, refresh }: { close: () => void; re
                     {closed(h) ? "Closed" : h.request ? "Release requested" : "Active"}
                     <SymbolIcon name="right" size={16} />
                   </span>
-                </button>
+                </RowAction>
               ))}
               <Pages skip={offset} limit={25} more={data.more} go={list} />
             </>

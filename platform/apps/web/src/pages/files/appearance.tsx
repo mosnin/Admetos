@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useState } from "react";
 import type { FilesAppearance, FilesColumn, FilesSettings } from "@admetos/contracts";
@@ -65,9 +66,9 @@ export function AppearanceDialog({ settings, save, close, workspace }: Props) {
           <span>
             Only you in <bdi>{workspace}</bdi>
           </span>
-          <button className="files-link" onClick={reset}>
+          <InlineAction className="files-link" onClick={reset}>
             Reset to defaults
-          </button>
+          </InlineAction>
         </div>
         <fieldset>
           <legend>Spacing</legend>

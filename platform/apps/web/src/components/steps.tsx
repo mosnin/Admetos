@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { motionTransition } from "../../.apollo/build/controls";
@@ -62,7 +63,7 @@ export function StepHead({ title, children }: { title: ReactNode; children?: Rea
 /** A large tappable choice, for questions with a handful of answers. */
 export function Choice({ selected, onClick, title, children, icon }: { selected?: boolean; onClick: () => void; title: ReactNode; children?: ReactNode; icon?: ReactNode }) {
   return (
-    <button
+    <RowAction
       type="button"
       onClick={onClick}
       aria-pressed={selected}
@@ -76,7 +77,7 @@ export function Choice({ selected, onClick, title, children, icon }: { selected?
         <span className="block text-[15px] font-medium">{title}</span>
         {children && <span className="mt-0.5 block text-[13px] text-muted-foreground">{children}</span>}
       </span>
-    </button>
+    </RowAction>
   );
 }
 

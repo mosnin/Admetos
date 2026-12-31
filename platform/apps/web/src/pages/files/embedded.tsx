@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { personalRoot, personalReaders } from "../../lib/files-destination";
 import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
@@ -364,16 +365,16 @@ function EmbeddedBrowser(props: Options) {
               <span>Search results</span>
             ) : (
               <>
-                <button type="button" onClick={() => visit({ space })}>
+                <RowAction type="button" onClick={() => visit({ space })}>
                   {here}
-                </button>
+                </RowAction>
                 {data?.path
                   .filter((p) => p.id !== folder)
                   .map((p) => (
-                    <button key={p.id} type="button" onClick={() => visit({ space, folder: p.id })}>
+                    <RowAction key={p.id} type="button" onClick={() => visit({ space, folder: p.id })}>
                       <SymbolIcon name="right" size={13} />
                       {p.name}
-                    </button>
+                    </RowAction>
                   ))}
                 {data?.folder && (
                   <strong>
@@ -384,9 +385,9 @@ function EmbeddedBrowser(props: Options) {
               </>
             )}
             {save && to && (
-              <button type="button" className="ml-auto" onClick={() => folderLabel(folderName === null ? "" : null)}>
+              <RowAction type="button" className="ml-auto" onClick={() => folderLabel(folderName === null ? "" : null)}>
                 <SymbolIcon name="add" /> New folder
-              </button>
+              </RowAction>
             )}
           </div>
           {folderName !== null && (
@@ -416,7 +417,7 @@ function EmbeddedBrowser(props: Options) {
                 return (
                   <div className="embed-row" key={item.id}>
                     <SymbolIcon name={dir ? "folder" : picked ? "check" : "file"} size={19} />
-                    <button
+                    <RowAction
                       type="button"
                       disabled={blocked}
                       aria-label={(dir ? "Browse " : "Select ") + item.name}
@@ -425,7 +426,7 @@ function EmbeddedBrowser(props: Options) {
                       onClick={() => toggle(item)}
                     >
                       <bdi>{item.name}</bdi>
-                    </button>
+                    </RowAction>
                     <small id={info}>
                       {item.limited
                         ? "Limited access"
@@ -480,10 +481,10 @@ function EmbeddedBrowser(props: Options) {
                 </small>
               )}
               {selected.map((f) => (
-                <button type="button" key={f.item.id} onClick={() => toggle(f.item)} aria-label={"Remove " + f.item.name}>
+                <RowAction type="button" key={f.item.id} onClick={() => toggle(f.item)} aria-label={"Remove " + f.item.name}>
                   <span>{f.item.name}</span>
                   <SymbolIcon name="close" size={13} />
-                </button>
+                </RowAction>
               ))}
             </div>
           )}
@@ -687,9 +688,9 @@ export function FileCard({ file }: { file: FileLink }) {
       </span>
       <Link to={href}>{detail ? "Open" : !active ? "Switch" : "Check access"}</Link>
       {detail && live && (
-        <button type="button" onClick={() => copy(true)}>
+        <RowAction type="button" onClick={() => copy(true)}>
           Save a copy
-        </button>
+        </RowAction>
       )}
       {save && detail && live && <SaveToFiles input={{ file: detail.item }} onClose={() => copy(false)} />}
     </div>

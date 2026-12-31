@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { type DownloadRequest, partUrl } from "./actions/requests";
 import { useClient } from "../../lib/data";
 import { useState, useEffect, useMemo } from "react";
@@ -107,9 +108,9 @@ export function ArchiveDownload({ request, close }: { request: DownloadRequest; 
               <option value={2048}>2 GiB</option>
             </Select>
           </label>
-          <button className="files-link" onClick={() => refresh(retry + 1)}>
+          <InlineAction className="files-link" onClick={() => refresh(retry + 1)}>
             Refresh plan
-          </button>
+          </InlineAction>
         </div>
         {error ? (
           <p role="alert">{error}</p>

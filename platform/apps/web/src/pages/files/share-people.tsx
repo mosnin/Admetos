@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { DriveRole, SharePeopleReplies, SharePeopleCommand, SharePersonResult } from "@admetos/contracts";
 import type { DriveItem, Member, Team } from "../../client/types";
@@ -286,13 +287,13 @@ export default function SharePeople({ item, directory, initial, close, refresh }
                         >
                           {options}
                         </Select>
-                        <button
+                        <RowAction
                           type="button"
                           aria-label={"Remove " + title(m)}
                           onClick={() => change(chosen.filter((c) => c.member.id !== m.id))}
                         >
                           <SymbolIcon name="close" size={15} />
-                        </button>
+                        </RowAction>
                       </div>
                     )}
                   </li>

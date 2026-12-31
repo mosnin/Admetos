@@ -1,3 +1,4 @@
+import { IconAction } from "../../components/actions";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { DriveItem } from "../../client/types";
 import { Button } from "../../components/ui";
@@ -64,7 +65,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
       >
         {position && (
           <>
-            <button
+            <IconAction
               type="button"
               className="files-glyph"
               disabled={!back}
@@ -73,9 +74,9 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
               onClick={() => go("previous")}
             >
               <SymbolIcon name="right" size={17} />
-            </button>
+            </IconAction>
             <span className="tabular">{position}</span>
-            <button
+            <IconAction
               type="button"
               className="files-glyph"
               disabled={!forward}
@@ -84,7 +85,7 @@ export function SideReader({ d, onOpen, title }: { d: DriveItem; onOpen: (file: 
               onClick={() => go("next")}
             >
               <SymbolIcon name="right" size={17} />
-            </button>
+            </IconAction>
           </>
         )}
         <span className="sr-only" aria-live="polite">

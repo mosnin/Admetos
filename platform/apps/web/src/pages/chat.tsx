@@ -1,3 +1,4 @@
+import { RowAction } from "../components/actions";
 // Screen: a person asks an agent something and answers what it asks back. Primary: send a message.
 // The list is every agent you may talk to, one table; the thread is the detail view, with the agent's
 // facts beside it on wide screens. An agent's ask arrives as an OpenUI Lang program (GENUI.md), drawn
@@ -263,7 +264,7 @@ function Conversation({ id }: { id: string }) {
                   <option value="latest">Latest version</option>
                   {!f.item.readOnly&&f.item.versionId&&<option value="keep">Keep this version</option>}
                 </Select>
-                <button type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><SymbolIcon name="close" size={15}/></button>
+                <RowAction type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><SymbolIcon name="close" size={15}/></RowAction>
               </div>)}
               <div className="flex items-end gap-2">
                 <label className="sr-only" htmlFor="composer">
@@ -344,7 +345,7 @@ function Message({ m }: { m: ChatMessage }) {
       <time className="t-meta px-1 text-faint" dateTime={m.at}>
         {relative(m.at)}
       </time>
-      {viewer&&shown&&<button type="button" onClick={()=>save(true)} className="t-meta px-1 text-faint hover:text-primary">Save to Files</button>}
+      {viewer&&shown&&<RowAction type="button" onClick={()=>save(true)} className="t-meta px-1 text-faint hover:text-primary">Save to Files</RowAction>}
       </div>
     </div>
   );

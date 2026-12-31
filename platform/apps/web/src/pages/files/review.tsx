@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { fileAnchor, parseFileAnchor, type FilePosition, type FileRegion, type ParsedFileAnchor } from "@admetos/collab/files";
@@ -196,7 +197,7 @@ export function RegionOverlay({
     >
       {review.points.map(({ thread, at }) =>
         at.region && at.surface === surface && at.region.rotation === rotation && at.page === page && thread.id !== review.active ? (
-          <button
+          <RowAction
             type="button"
             aria-label={"Open comment · " + review.label(thread.anchor!)}
             key={thread.id}

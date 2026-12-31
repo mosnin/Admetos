@@ -1,3 +1,4 @@
+import { IconAction, RowAction } from "../../components/actions";
 import { InputField } from "../../components/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { parseSearch, searchText, types } from "../../lib/files-search";
@@ -166,7 +167,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
           }}
         />
         {full ? (
-          <button
+          <IconAction
             type="button"
             className="files-glyph"
             aria-label="Clear search"
@@ -176,11 +177,11 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
             }}
           >
             ×
-          </button>
+          </IconAction>
         ) : (
           <kbd aria-hidden>/</kbd>
         )}
-        <button
+        <RowAction
           type="button"
           aria-label="Filters for advanced search"
           aria-haspopup="dialog"
@@ -189,7 +190,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
         >
           <SymbolIcon name="filters" size={18} />
           <span>Filters</span>
-        </button>
+        </RowAction>
         {hints.length > 0 && (
           <ul id={uid} aria-label="Suggested search filters" role="listbox" className="files-completion">
             {hints.map(({ action, name, kind, next }, i) => (

@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 import { Loading, Skeleton } from "../../.apollo/build/controls";
 // Grouped lists: the one way a page lists things. Ported from Podium's apps/web/src/components/group-list.tsx (our
 // own code). Groups sit under 36px sticky headers (a chevron that folds them, the title, a count, and an add and a
@@ -47,9 +48,9 @@ export function GroupList({ state, hiddenLabels, children, className }: { state?
         <div className="flex flex-wrap items-center gap-1.5 px-6 pb-6 pt-3.5 text-xs text-faint max-[980px]:px-4">
           <span className="mr-1">Hidden</span>
           {tray.map((id) => (
-            <button key={id} type="button" onClick={() => state?.hide(id, false)} className="press inline-flex h-6.5 items-center rounded-lg border border-border px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Show ${hiddenLabels?.[id]}`}>
+            <RowAction key={id} type="button" onClick={() => state?.hide(id, false)} className="press inline-flex h-6.5 items-center rounded-lg border border-border px-2.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" aria-label={`Show ${hiddenLabels?.[id]}`}>
               {hiddenLabels?.[id]}
-            </button>
+            </RowAction>
           ))}
         </div>
       )}
@@ -91,23 +92,23 @@ export function Group({
     <section className={cx("mt-1.5 first:mt-0", folded && "group-folded")}>
       <div className="group/gh sticky top-0 z-10 flex h-9 items-center gap-1 bg-background pl-6 pr-3.5 max-[980px]:pl-4">
         <h2 className="min-w-0">
-          <button type="button" onClick={() => state?.toggle(id)} aria-expanded={!folded} aria-controls={bodyId} className="press -ml-4 flex h-7 min-w-0 items-center gap-1.5 rounded-lg pr-1.5 text-[13px] font-medium text-foreground" disabled={!state}>
+          <RowAction type="button" onClick={() => state?.toggle(id)} aria-expanded={!folded} aria-controls={bodyId} className="press -ml-4 flex h-7 min-w-0 items-center gap-1.5 rounded-lg pr-1.5 text-[13px] font-medium text-foreground" disabled={!state}>
             <ChevronDown className={cx("group-chevron size-3 shrink-0 text-faint", !state && "invisible")} />
             <span className="truncate">{title}</span>
             {count !== undefined && <span className="tabular text-xs font-normal text-faint">{count}</span>}
-          </button>
+          </RowAction>
         </h2>
         {onAdd && (
-          <button type="button" onClick={onAdd} className="press flex size-6 shrink-0 items-center justify-center rounded-lg text-faint opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/gh:opacity-100 [@media(hover:none)]:opacity-100" aria-label={addLabel} title={addLabel}>
+          <RowAction type="button" onClick={onAdd} className="press flex size-6 shrink-0 items-center justify-center rounded-lg text-faint opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/gh:opacity-100 [@media(hover:none)]:opacity-100" aria-label={addLabel} title={addLabel}>
             <Plus className="size-3.5" />
-          </button>
+          </RowAction>
         )}
         <span className="ml-auto flex min-w-0 items-center gap-1">
           {note && <span className="truncate text-xs text-faint">{note}</span>}
           {state && (
-            <button type="button" onClick={() => state.hide(id, true)} className="press flex size-6 shrink-0 items-center justify-center rounded-lg text-faint opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/gh:opacity-100" aria-label={`Hide ${title}`} title={`Hide ${title}`}>
+            <RowAction type="button" onClick={() => state.hide(id, true)} className="press flex size-6 shrink-0 items-center justify-center rounded-lg text-faint opacity-0 hover:bg-muted hover:text-foreground focus-visible:opacity-100 group-hover/gh:opacity-100" aria-label={`Hide ${title}`} title={`Hide ${title}`}>
               <X className="size-3.5" />
-            </button>
+            </RowAction>
           )}
         </span>
       </div>
@@ -153,9 +154,9 @@ export function GroupRow({
             {title}
           </Link>
         ) : onClick ? (
-          <button type="button" onClick={onClick} className={cx(text, stretch)} aria-label={label}>
+          <RowAction type="button" onClick={onClick} className={cx(text, stretch)} aria-label={label}>
             {title}
-          </button>
+          </RowAction>
         ) : (
           <span className={text}>{title}</span>
         )}

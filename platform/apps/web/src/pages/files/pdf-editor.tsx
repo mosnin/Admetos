@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
@@ -260,16 +261,16 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
             <fieldset className="files-draw-bar" disabled={saving} aria-label="Drawing controls">
               <div role="group" aria-label="Tools">
                 {tools.map((t) => (
-                  <button type="button" key={t} title={help[t]} aria-label={t} aria-pressed={t === tool} onClick={() => choose(t)}>
+                  <RowAction type="button" key={t} title={help[t]} aria-label={t} aria-pressed={t === tool} onClick={() => choose(t)}>
                     <Icon name={t} />
                     <span>{t}</span>
-                  </button>
+                  </RowAction>
                 ))}
               </div>
               <div className="files-draw-options">
                 <div role="group" aria-label="Ink color">
                   {(Object.keys(inks) as Ink[]).map((i) => (
-                    <button
+                    <RowAction
                       type="button"
                       key={i}
                       disabled={!editing}
@@ -285,7 +286,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                           </svg>
                         ) : null}
                       </i>
-                    </button>
+                    </RowAction>
                   ))}
                 </div>
                 <Select
@@ -301,12 +302,12 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                 </Select>
               </div>
               <div role="group" aria-label="History">
-                <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => change("undo")}>
+                <RowAction type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => change("undo")}>
                   <Icon name="Undo" />
-                </button>
-                <button type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => change("redo")}>
+                </RowAction>
+                <RowAction type="button" aria-label="Redo" title="Redo" disabled={!history.future.length} onClick={() => change("redo")}>
                   <Icon name="Redo" />
-                </button>
+                </RowAction>
               </div>
             </fieldset>
             <div className="files-draw-navigate">

@@ -1,3 +1,4 @@
+import { IconAction, RowAction } from "../../components/actions";
 import { Select } from "../../components/ui";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DriveItem } from "../../client/types";
@@ -26,7 +27,7 @@ function Control({
   primary?: boolean;
 }) {
   return (
-    <button
+    <IconAction
       type="button"
       title={name}
       className="files-photo-control"
@@ -37,7 +38,7 @@ function Control({
       aria-label={name}
     >
       <SymbolIcon name={icon} size={primary ? 22 : 19} />
-    </button>
+    </IconAction>
   );
 }
 
@@ -58,7 +59,7 @@ function Strip({
       {photos.slice(from, from + 7).map((photo, i) => {
         const n = from + i;
         return (
-          <button
+          <RowAction
             type="button"
             key={photo.id}
             aria-label={"Go to photo " + (n + 1)}
@@ -76,7 +77,7 @@ function Strip({
                 src={"/api/drive/files/" + encodeURIComponent(photo.id) + "/thumbnail?v=" + encodeURIComponent(photo.version)}
               />
             )}
-          </button>
+          </RowAction>
         );
       })}
     </div>
@@ -248,7 +249,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
           </div>
           <div className="files-photo-toolbar">
             <Control name="Zoom out" icon="zoomOut" run={() => viewport.zoom(view.zoom / 1.5)} disabled={!ready || view.zoom <= 1} />
-            <button
+            <IconAction
               type="button"
               className="files-photo-control files-photo-ratio"
               aria-label={Math.round(view.zoom * 100) + "% · Fit to screen"}
@@ -257,7 +258,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
               disabled={!ready}
             >
               {Math.round(view.zoom * 100)}%
-            </button>
+            </IconAction>
             <Control name="Zoom in" icon="zoomIn" run={() => viewport.zoom(view.zoom * 1.5)} disabled={!ready || view.zoom >= 8} />
             <Control name="Rotate photo" icon="rotate" run={viewport.rotate} disabled={!ready} />
             {document.fullscreenEnabled && (
@@ -303,7 +304,7 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
                       : "This photo is unavailable. Check your access or try again."}
                 </p>
                 {status === "changed" && data?.item.versionId ? (
-                  <button
+                  <RowAction
                     type="button"
                     onClick={() => {
                       setImages(
@@ -315,11 +316,11 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
                     }}
                   >
                     Show current version
-                  </button>
+                  </RowAction>
                 ) : (
-                  <button type="button" onClick={reload}>
+                  <RowAction type="button" onClick={reload}>
                     Try again
-                  </button>
+                  </RowAction>
                 )}
               </div>
             ) : (
@@ -367,9 +368,9 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
           ) : (
             <span>Photo viewer</span>
           )}
-          <button type="button" className="files-photo-open" disabled={!ready} onClick={() => item && open(item)}>
+          <RowAction type="button" className="files-photo-open" disabled={!ready} onClick={() => item && open(item)}>
             Open file <SymbolIcon name="right" size={15} />
-          </button>
+          </RowAction>
         </footer>
       </div>
     </FilesWindow>

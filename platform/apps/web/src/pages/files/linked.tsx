@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { LinkedDetails } from "@admetos/contracts";
 import { useShell } from "../../shell";
@@ -194,7 +195,7 @@ export function LinkedItems({ location, tick, changed }: { location?: string; ti
       {location && <h3>From other apps</h3>}
       <div className="linked-gallery">
         {entries.map((entry) => (
-          <button
+          <RowAction
             key={entry.id}
             type="button"
             onClick={() => {
@@ -207,16 +208,16 @@ export function LinkedItems({ location, tick, changed }: { location?: string; ti
               <strong dir="auto">{entry.target?.name ?? "Item unavailable"}</strong>
               <small>{entry.target ? entry.target.provider + " · " + entry.target.kind : "Check or remove shortcut"}</small>
             </span>
-          </button>
+          </RowAction>
         ))}
       </div>
       {!entries.length &&
         (list.error ? (
           <p role="alert">
             Couldn’t check linked items.{" "}
-            <button className="files-link" onClick={list.reload}>
+            <InlineAction className="files-link" onClick={list.reload}>
               Retry
-            </button>
+            </InlineAction>
           </p>
         ) : list.data ? (
           <p>To link a record from a connected app, choose New → Add app shortcut.</p>

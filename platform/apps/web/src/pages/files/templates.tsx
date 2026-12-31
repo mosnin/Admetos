@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { useState } from "react";
 import type { ProductReplies } from "@admetos/contracts";
 import type { DrivePlace } from "../../client/types";
@@ -176,13 +177,13 @@ export default function Templates({
                 </h3>
                 <div className="files-template-grid">
                   {local.map((v) => (
-                    <button type="button" key={v.name} onClick={() => draft(structuredClone(v.source))} data-sheet={v.source.mode === "table"}>
+                    <RowAction type="button" key={v.name} onClick={() => draft(structuredClone(v.source))} data-sheet={v.source.mode === "table"}>
                       <SymbolIcon name={v.source.mode === "table" ? "grid" : "file"} size={24} />
                       <strong>{v.name}</strong>
                       <small>
                         {v.source.mode === "table" ? "CSV" : "Markdown"} · {v.summary}
                       </small>
-                    </button>
+                    </RowAction>
                   ))}
                 </div>
               </>
@@ -192,21 +193,21 @@ export default function Templates({
                 <h3>From installed apps</h3>
                 <div className="files-template-grid">
                   {more.map((entry) => (
-                    <button type="button" key={entry.template.app + ":" + entry.template.action} onClick={() => select(entry)}>
+                    <RowAction type="button" key={entry.template.app + ":" + entry.template.action} onClick={() => select(entry)}>
                       <SymbolIcon name="external" size={22} />
                       <strong>{entry.template.label}</strong>
                       <small>
                         {entry.template.name} · {entry.template.start.kind === "form" ? "Form" : "Template"}
                       </small>
-                    </button>
+                    </RowAction>
                   ))}
                 </div>
               </>
             )}
             {catalog.error ? (
-              <button type="button" className="files-link" onClick={catalog.reload}>
+              <InlineAction type="button" className="files-link" onClick={catalog.reload}>
                 Retry loading installed templates
-              </button>
+              </InlineAction>
             ) : !catalog.data ? (
               <p role="status">Checking installed apps…</p>
             ) : !more.length && !local.length ? (

@@ -1,3 +1,4 @@
+import { RowAction } from "./actions";
 // The page primitives every view is built from: the 52px view header, a page's opening, a nested panel,
 // a card, a section title and a quiet empty note. Ported from Podium's apps/web/src/components/page.tsx (our own code), with
 // the view header's line adapted from yoji (Apache-2.0; see THIRD_PARTY_NOTICES.md). The header is drawn
@@ -20,9 +21,9 @@ export function PageHeader({ title, subtitle, lead, children, className }: { tit
   const { headerSlot, openNav } = useShell();
   const header = (
     <header className={cx(viewHeaderCls, className)}>
-      <button type="button" onClick={openNav} className="press hit grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden" aria-label="Open navigation">
+      <RowAction type="button" onClick={openNav} className="press hit grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted md:hidden" aria-label="Open navigation">
         <PanelLeft size={18} />
-      </button>
+      </RowAction>
       {lead}
       <h1 className={cx(viewTitleCls, "shrink-0 max-sm:shrink")}>{title}</h1>
       {subtitle ? <p className="min-w-0 truncate text-[13px] text-muted-foreground max-sm:hidden">{subtitle}</p> : null}

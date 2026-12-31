@@ -1,3 +1,4 @@
+import { RowAction, InlineAction } from "../../components/actions";
 import { useEffect, useState } from "react";
 import type { AssistReplies } from "@admetos/contracts";
 import { Button, Modal, Select } from "../../components/ui";
@@ -152,9 +153,9 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
       {notice && waiting && online && !open && (
         <div className="files-working">
           <SymbolIcon name="file" size={17} />
-          <button type="button" onClick={() => org.show("labelWatch")}>
+          <RowAction type="button" onClick={() => org.show("labelWatch")}>
             Review suggested labels
-          </button>
+          </RowAction>
           <span>Only you can see suggestions for your uploads.</span>
         </div>
       )}
@@ -246,9 +247,9 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
               ) : (
                 <p>
                   {org.manager ? (
-                    <button className="files-link" onClick={() => org.show("manageLabels")}>
+                    <InlineAction className="files-link" onClick={() => org.show("manageLabels")}>
                       Create a workspace label first
-                    </button>
+                    </InlineAction>
                   ) : (
                     "Ask a manager to create a workspace label first."
                   )}
@@ -268,9 +269,9 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                   </strong>
                   <small>Checking your new uploads in this workspace</small>
                 </div>
-                <button type="button" className="files-link" onClick={() => confirm(true)} disabled={busy}>
+                <InlineAction type="button" className="files-link" onClick={() => confirm(true)} disabled={busy}>
                   Turn off
-                </button>
+                </InlineAction>
               </header>
               <p>
                 Review each file before deciding. Label values can affect workspace rules for sharing and downloads. Sensitive text can be
@@ -280,9 +281,9 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                 <div role="status">
                   {message}{" "}
                   {undo && (
-                    <button type="button" className="files-link" disabled={busy || !online} onClick={() => revert(undo)}>
+                    <InlineAction type="button" className="files-link" disabled={busy || !online} onClick={() => revert(undo)}>
                       Undo
-                    </button>
+                    </InlineAction>
                   )}
                 </div>
               )}
@@ -290,7 +291,7 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                 <>
                   {report.items.map((row) => (
                     <section key={row.version}>
-                      <button
+                      <InlineAction
                         type="button"
                         className="files-link"
                         dir="auto"
@@ -301,7 +302,7 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                         }}
                       >
                         {row.name}
-                      </button>
+                      </InlineAction>
                       <small>
                         {row.reason} · {row.confidence === "high" ? "High" : "Medium"} confidence{row.partial ? " · Partial sample" : ""}
                       </small>
@@ -342,9 +343,9 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                     <p>
                       {report.pending ? "More uploads are waiting." : "More suggestions are available after this group."}{" "}
                       {report.pending && (
-                        <button type="button" className="files-link" onClick={refresh}>
+                        <InlineAction type="button" className="files-link" onClick={refresh}>
                           Check more
-                        </button>
+                        </InlineAction>
                       )}
                     </p>
                   )}

@@ -1,3 +1,4 @@
+import { RowAction } from "../../apps/web/src/components/actions";
 import { Avatar } from "../../apps/web/.apollo/build/controls";
 import { rate } from "./model";
 import {
@@ -56,7 +57,7 @@ export function Navigation({
         <Icon name="files" /><span className="navLabel">Files</span>
       </a>}
       {destinations.map((id) => (
-        <button
+        <RowAction
           key={id}
           className={main.includes(id) ? "" : "secondary"}
           aria-current={id === page ? "page" : undefined}
@@ -68,16 +69,16 @@ export function Navigation({
               {requests}
             </span>
           )}
-        </button>
+        </RowAction>
       ))}
-      <button
+      <RowAction
         className="more"
         aria-current={!main.includes(page) ? "page" : undefined}
         onClick={open}
       >
         <Icon name="more" />
         <span className="navLabel">More</span>
-      </button>
+      </RowAction>
     </nav>
   );
 }
@@ -244,7 +245,7 @@ export function Ledger<T>({
                       : "none"
                   }
                 >
-                  <button
+                  <RowAction
                     onClick={() =>
                       order({
                         title: c.title,
@@ -259,7 +260,7 @@ export function Ledger<T>({
                   >
                     <span>{c.title}</span>
                     {col === c && <Icon name="down" />}
-                  </button>
+                  </RowAction>
                 </th>
               ))}
             </tr>
@@ -272,7 +273,7 @@ export function Ledger<T>({
                   return (
                     <td className={css(c, index)} key={c.title}>
                       {index === 0 ? (
-                        <button
+                        <RowAction
                           onClick={(e) => {
                             e.stopPropagation();
                             open(x);
@@ -280,7 +281,7 @@ export function Ledger<T>({
                           title={String(c.get(x))}
                         >
                           <span className="cell">{content}</span>
-                        </button>
+                        </RowAction>
                       ) : (
                         <span className="cell">{content}</span>
                       )}

@@ -1,3 +1,4 @@
+import { RowAction } from "./components/actions";
 // The current route owns its workspace area. Files starts with a compact product rail.
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useMatch, useNavigate } from "react-router";
@@ -191,7 +192,7 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
       align="start"
       items={items}
       trigger={({ open, toggle, ref }) => (
-        <button ref={ref} type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={compact ? name : undefined} className={cx("press flex min-w-0 items-center gap-2 rounded-lg hover:bg-muted", compact ? "size-9 justify-center" : "-ml-1 px-1 py-0.5")}>
+        <RowAction ref={ref} type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-label={compact ? name : undefined} className={cx("press flex min-w-0 items-center gap-2 rounded-lg hover:bg-muted", compact ? "size-9 justify-center" : "-ml-1 px-1 py-0.5")}>
           <BrandLogo brand="admetos" size={compact ? 22 : 18} />
           {compact ? null : (
             <>
@@ -199,7 +200,7 @@ function WorkspaceMenu({ viewer, compact }: { viewer: Viewer | null; compact?: b
               <ChevronUpDown size={13} className="shrink-0 text-muted-foreground" />
             </>
           )}
-        </button>
+        </RowAction>
       )}
     />
   );
@@ -217,9 +218,9 @@ function signOut() {
 
 function IconBtn({ label, onClick, children, className }: { label: string; onClick: () => void; children: ReactNode; className?: string }) {
   return (
-    <button type="button" data-cue={onClick === toggleTheme ? "ripple" : undefined} onClick={onClick} aria-label={label} title={label} className={cx("press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground", className)}>
+    <RowAction type="button" data-cue={onClick === toggleTheme ? "ripple" : undefined} onClick={onClick} aria-label={label} title={label} className={cx("press hit grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground", className)}>
       {children}
-    </button>
+    </RowAction>
   );
 }
 
@@ -227,7 +228,7 @@ function Sidebar({ open, onClose, onFold, onSearch, viewer, nav, agents, setup }
   const [main, workspace] = nav as [Nav[], Nav[]];
   return (
     <>
-      {open ? <button type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} /> : null}
+      {open ? <RowAction type="button" aria-label="Close navigation" className="fixed inset-0 z-30 bg-black/40 md:hidden" onClick={onClose} /> : null}
       <aside
         aria-label="Admetos"
         className={cx(
@@ -277,13 +278,13 @@ function GetStarted({ setup }: { setup: SetupState }) {
   const count = SETUP_STEPS.filter((s) => done[s.id]).length;
   return (
     <div className="relative">
-      <button ref={ref} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" className={rowCls({ isActive: open })}>
+      <RowAction ref={ref} type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="dialog" className={rowCls({ isActive: open })}>
         <ProgressRing value={count} total={SETUP_STEPS.length} />
         Get started
         <span className="ml-auto text-xs font-normal text-faint tabular">
           {count} of {SETUP_STEPS.length}
         </span>
-      </button>
+      </RowAction>
       {open ? <GettingStarted anchor={ref.current} setup={setup} onClose={() => setOpen(false)} /> : null}
     </div>
   );
@@ -339,18 +340,18 @@ function Rail({ onExpand, onSearch, viewer, nav, agents, className }: { onExpand
   const shown = dockAgents(agents);
   return (
     <aside aria-label="Admetos" className={cx("flex w-[60px] shrink-0 flex-col items-center gap-0.5 overflow-y-auto pt-3 pb-2.5 max-md:hidden", className)}>
-      <button type="button" onClick={onExpand} className="press group mb-1 grid size-9 place-items-center rounded-lg hover:bg-muted max-[980px]:hidden" aria-label="Open sidebar" title="Open sidebar">
+      <RowAction type="button" onClick={onExpand} className="press group mb-1 grid size-9 place-items-center rounded-lg hover:bg-muted max-[980px]:hidden" aria-label="Open sidebar" title="Open sidebar">
         <span className="group-hover:hidden">
           <BrandLogo brand="admetos" size={22} />
         </span>
         <PanelLeft size={17} className="hidden text-muted-foreground group-hover:block" />
-      </button>
+      </RowAction>
       <span className="mb-1 min-[981px]:hidden">
         <WorkspaceMenu viewer={viewer} compact />
       </span>
-      <button type="button" onClick={onSearch} className={railCls({ isActive: false })} aria-label="Search" title="Search">
+      <RowAction type="button" onClick={onSearch} className={railCls({ isActive: false })} aria-label="Search" title="Search">
         <Search size={16} />
-      </button>
+      </RowAction>
       {nav
         .filter((g) => g.length)
         .map((group, gi) => (
@@ -377,9 +378,9 @@ function Rail({ onExpand, onSearch, viewer, nav, agents, className }: { onExpand
         </>
       ) : null}
       <div className="mt-auto flex flex-col items-center gap-1 pt-2">
-        <button type="button" data-cue="ripple" onClick={toggleTheme} className={railCls({ isActive: false })} aria-label="Switch theme" title="Switch theme">
+        <RowAction type="button" data-cue="ripple" onClick={toggleTheme} className={railCls({ isActive: false })} aria-label="Switch theme" title="Switch theme">
           <Theme size={16} />
-        </button>
+        </RowAction>
         {viewer ? (
           <a href={accountsUrl(viewer.workspace, "account")} className="press grid size-9 place-items-center rounded-lg hover:bg-muted" aria-label={viewer.person.name} title={viewer.person.name}>
             <Avatar actor={{ type: "user", name: viewer.person.name }} size={26} />

@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { Select } from "../../components/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -261,21 +262,21 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
         ) : (
           <strong>{language?.title ?? "Source"}</strong>
         )}
-        <button type="button" disabled={!info?.canUndo || busy} onClick={() => command(undo)}>
+        <RowAction type="button" disabled={!info?.canUndo || busy} onClick={() => command(undo)}>
           Undo
-        </button>
-        <button type="button" disabled={!info?.canRedo || busy} onClick={() => command(redo)}>
+        </RowAction>
+        <RowAction type="button" disabled={!info?.canRedo || busy} onClick={() => command(redo)}>
           Redo
-        </button>
-        <button type="button" aria-pressed={panel === "find"} onClick={() => (panel === "find" ? close() : open("find"))}>
+        </RowAction>
+        <RowAction type="button" aria-pressed={panel === "find"} onClick={() => (panel === "find" ? close() : open("find"))}>
           Find
-        </button>
-        <button type="button" aria-pressed={panel === "line"} onClick={() => (panel === "line" ? close() : open("line"))}>
+        </RowAction>
+        <RowAction type="button" aria-pressed={panel === "line"} onClick={() => (panel === "line" ? close() : open("line"))}>
           Go to line
-        </button>
-        <button type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+        </RowAction>
+        <RowAction type="button" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           Wrap
-        </button>
+        </RowAction>
       </div>
       {current.current &&
         info &&
@@ -299,12 +300,12 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
           <option value="4">4 spaces</option>
           <option value="tabs">Tabs</option>
         </Select>
-        <button type="button" disabled={busy} onClick={() => command(indentLess)}>
+        <RowAction type="button" disabled={busy} onClick={() => command(indentLess)}>
           Outdent
-        </button>
-        <button type="button" disabled={busy} onClick={() => command(indentMore)}>
+        </RowAction>
+        <RowAction type="button" disabled={busy} onClick={() => command(indentMore)}>
           Indent
-        </button>
+        </RowAction>
       </div>
       <span role="status" className={escape ? "files-code-note" : "sr-only"}>
         {escape ? "Press Tab to move focus or Escape again to close." : ""}

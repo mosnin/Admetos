@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { Coeditor } from "@admetos/contracts";
 import { StructuredEditor } from "../coedit/structure";
@@ -376,7 +377,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             </Button>
             <span className="book-line" />
             {(["bold", "italic", "underline"] as const).map((k, i) => (
-              <button
+              <RowAction
                 key={k}
                 className={"book-style book-" + k}
                 title={k}
@@ -385,7 +386,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                 onClick={() => patch({ [k]: !selected[k] })}
               >
                 {["B", "I", "U"][i]}
-              </button>
+              </RowAction>
             ))}
             <label className="book-color">
               Text
@@ -463,9 +464,9 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                 }
               }}
             />
-            <button aria-label="Edit formula" title="Formula bar" onClick={() => formula.current?.focus()}>
+            <RowAction aria-label="Edit formula" title="Formula bar" onClick={() => formula.current?.focus()}>
               ƒx
-            </button>
+            </RowAction>
             <InputField
               ref={formula}
               aria-label="Formula bar"
@@ -514,7 +515,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                   Retry
                 </Button>
               )}
-              {warning && <button onClick={() => warn("")}>Dismiss</button>}
+              {warning && <RowAction onClick={() => warn("")}>Dismiss</RowAction>}
             </div>
           )}
           <div className="book-stage">
@@ -525,7 +526,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                     <th scope="col" aria-label="Row number" />
                     {columns.map((x) => (
                       <th key={x} scope="col" data-active={x >= area.c1 && x <= area.c2}>
-                        <button
+                        <RowAction
                           title={"Select column " + columnLabel(x)}
                           onClick={() => {
                             go(0, x, false);
@@ -534,7 +535,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                         >
                           {columnLabel(x)}
                           {sheet.rules.some((rule) => rule.column === x) ? " ▾" : ""}
-                        </button>
+                        </RowAction>
                       </th>
                     ))}
                   </tr>
@@ -543,7 +544,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                   {visible.map((y) => (
                     <tr key={y} data-pin={y === 0 && sheet.freeze}>
                       <th scope="row" data-active={y >= area.r1 && y <= area.r2}>
-                        <button
+                        <RowAction
                           title={"Select row " + (y + 1)}
                           onClick={() => {
                             go(y, 0, false);
@@ -551,7 +552,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                           }}
                         >
                           {y + 1}
-                        </button>
+                        </RowAction>
                       </th>
                       {columns.map((x) => {
                         const id = address(y, x),
@@ -670,13 +671,13 @@ function WorkbookView(props: EditorProps & { start: Book }) {
           </div>
           <div className="book-foot">
             <div className="book-tabs">
-              <button aria-label="Add sheet" title="Add sheet" disabled={book.tabs.length >= MAX_TABS} onClick={addSheet}>
+              <RowAction aria-label="Add sheet" title="Add sheet" disabled={book.tabs.length >= MAX_TABS} onClick={addSheet}>
                 +
-              </button>
+              </RowAction>
               {book.tabs.map((t, i) => (
-                <button key={i} aria-pressed={tab === i} onClick={() => reset(i)}>
+                <RowAction key={i} aria-pressed={tab === i} onClick={() => reset(i)}>
                   {t.name}
-                </button>
+                </RowAction>
               ))}
             </div>
             <div className="book-readout" role="status">
@@ -691,36 +692,36 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             <div className="book-size">
               {rows.length > ROWS && (
                 <>
-                  <button disabled={!top} onClick={() => go(rows[Math.max(0, top - ROWS)]!, c)}>
+                  <RowAction disabled={!top} onClick={() => go(rows[Math.max(0, top - ROWS)]!, c)}>
                     ‹
-                  </button>
+                  </RowAction>
                   <span>
                     Rows {top + 1}–{Math.min(top + ROWS, rows.length)}
                   </span>
-                  <button disabled={top + ROWS >= rows.length} onClick={() => go(rows[top + ROWS]!, c)}>
+                  <RowAction disabled={top + ROWS >= rows.length} onClick={() => go(rows[top + ROWS]!, c)}>
                     ›
-                  </button>
+                  </RowAction>
                 </>
               )}
               {sheet.columns > COLS && (
                 <>
-                  <button disabled={!left} onClick={() => go(r, left - COLS)}>
+                  <RowAction disabled={!left} onClick={() => go(r, left - COLS)}>
                     ‹
-                  </button>
+                  </RowAction>
                   <span>
                     {columnLabel(left)}–{columnLabel(columns.at(-1)!)}
                   </span>
-                  <button disabled={left + COLS >= sheet.columns} onClick={() => go(r, left + COLS)}>
+                  <RowAction disabled={left + COLS >= sheet.columns} onClick={() => go(r, left + COLS)}>
                     ›
-                  </button>
+                  </RowAction>
                 </>
               )}
-              <button disabled={sheet.rows >= MAX_ROWS} onClick={() => update({ rows: Math.min(MAX_ROWS, sheet.rows + 60) })}>
+              <RowAction disabled={sheet.rows >= MAX_ROWS} onClick={() => update({ rows: Math.min(MAX_ROWS, sheet.rows + 60) })}>
                 + Rows
-              </button>
-              <button disabled={sheet.columns >= MAX_COLS} onClick={() => update({ columns: Math.min(MAX_COLS, sheet.columns + 4) })}>
+              </RowAction>
+              <RowAction disabled={sheet.columns >= MAX_COLS} onClick={() => update({ columns: Math.min(MAX_COLS, sheet.columns + 4) })}>
                 + Columns
-              </button>
+              </RowAction>
             </div>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { TrashProgress, TrashReview } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -189,7 +190,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
       {paused && job ? (
         <p>
           Background cleanup will retry.{" "}
-          <button
+          <InlineAction
             className="files-link"
             onClick={() => {
               pause(false);
@@ -197,7 +198,7 @@ export function TrashProgressPanel({ space, label, tick, refresh }: { space: str
             }}
           >
             Check progress
-          </button>
+          </InlineAction>
         </p>
       ) : (
         <p>{job ? "Deletion continues in the background." : "Storage totals can take time to update."}</p>

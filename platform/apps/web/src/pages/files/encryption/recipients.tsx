@@ -1,3 +1,4 @@
+import { RowAction } from "../../../components/actions";
 import { useEffect, useState } from "react";
 import { Button, CheckField, TextControl } from "../../../components/ui";
 import { download } from "./local-view";
@@ -133,9 +134,9 @@ export default function Recipients({ run, busy, recipient, set, recovery, backup
               </Button>
             </>
           )}
-          <button type="button" className="files-age-switch" disabled={busy} onClick={reset}>
+          <RowAction type="button" className="files-age-switch" disabled={busy} onClick={reset}>
             Change key
-          </button>
+          </RowAction>
         </>
       )}
       {recipient && (

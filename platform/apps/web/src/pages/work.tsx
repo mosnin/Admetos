@@ -1,3 +1,4 @@
+import { RowAction } from "../components/actions";
 // Screen: a person asks "what are my agents doing across my products, and how is it going?". Primary: open
 // the piece of work that needs them. The records are one table (state tabs, search, product, agent, date);
 // under it, the activity feed says who did what, day by day.
@@ -257,9 +258,9 @@ function Activity({ agents }: { agents: Agent[] }) {
                   {failed ? " · the next page did not load" : ""}
                 </span>
                 {next ? (
-                  <button type="button" className={buttonCls("secondary", "sm")} disabled={busy} onClick={() => void loadMore(next)}>
+                  <RowAction type="button" className={buttonCls("secondary", "sm")} disabled={busy} onClick={() => void loadMore(next)}>
                     {failed ? "Try again" : busy ? "Loading" : "Show older"}
-                  </button>
+                  </RowAction>
                 ) : (
                   <span className="t-meta text-faint">That is everything</span>
                 )}

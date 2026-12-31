@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { personalReaders } from "../../lib/files-destination";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
 import { Button, CheckField, Input, InputField, Modal } from "../../components/ui";
@@ -348,7 +349,7 @@ export default function Capture({ destination, label, audience, ocr, review, clo
           <>
             <div className="files-camera-pages" aria-label="Scan pages">
               {pages.map((p, index) => (
-                <button
+                <RowAction
                   type="button"
                   key={p.id}
                   aria-label={"Select page " + (index + 1)}
@@ -357,15 +358,15 @@ export default function Capture({ destination, label, audience, ocr, review, clo
                   onClick={() => at(index)}
                 >
                   {index + 1}
-                </button>
+                </RowAction>
               ))}
               <div>
-                <button type="button" disabled={busy || i === 0} onClick={() => reorder(i - 1)}>
+                <RowAction type="button" disabled={busy || i === 0} onClick={() => reorder(i - 1)}>
                   Move earlier
-                </button>
-                <button type="button" disabled={busy || i + 1 === pages.length} onClick={() => reorder(i + 1)}>
+                </RowAction>
+                <RowAction type="button" disabled={busy || i + 1 === pages.length} onClick={() => reorder(i + 1)}>
                   Move later
-                </button>
+                </RowAction>
               </div>
             </div>
             <CropView key={active.id} page={active} onChange={change} disabled={busy} />

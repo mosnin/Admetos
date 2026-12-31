@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useEffect, useRef, useState } from "react";
 import type { FileMeetingDay, FileMeetingLookup, FileMeetingReply } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
@@ -170,12 +171,12 @@ export default function MeetingPicker({ close, choose }: Props) {
                 <ul className="files-calendar-list">
                   {visible.reply.meetings.map((m) => (
                     <li key={m.ref}>
-                      <button type="button" disabled={!online || busy} onClick={() => void read(m.ref)}>
+                      <RowAction type="button" disabled={!online || busy} onClick={() => void read(m.ref)}>
                         <bdi>{m.title}</bdi>
                         <small>
                           {when(m.start)} · {m.count} {m.count === 1 ? "guest" : "guests"}
                         </small>
-                      </button>
+                      </RowAction>
                     </li>
                   ))}
                 </ul>

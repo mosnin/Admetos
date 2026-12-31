@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { Checkbox } from "../../../.apollo/build/controls";
 import type { DriveItem } from "../../client/types";
 import { columnStyle, ColumnTitles } from "./list-columns";
@@ -82,13 +83,13 @@ export function Browser(props: BrowserProps) {
               </div>
             )}
             {layout === "list" ? (
-              <button className="files-name-heading" onClick={() => order("name")}>
+              <RowAction className="files-name-heading" onClick={() => order("name")}>
                 Name{arrow("name")}
-              </button>
+              </RowAction>
             ) : singlePick ? null : (
-              <button className="files-select-label" title={selectHint} onClick={selectAll}>
+              <RowAction className="files-select-label" title={selectHint} onClick={selectAll}>
                 {everyone ? "Clear selection" : "Select all"}
-              </button>
+              </RowAction>
             )}
             {layout === "list" && <ColumnTitles ctx={ctx} arrow={arrow} order={order} />}
           </div>

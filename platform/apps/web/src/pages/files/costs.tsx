@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { useState } from "react";
 import type { FilesReplies } from "@admetos/contracts";
 import type { DriveUsageView } from "../../client/types";
@@ -29,11 +30,11 @@ export function CostComparison({
       </p>
       <div className="files-capacity">
         {points.map((n) => (
-          <button type="button" key={n} aria-pressed={n === value} disabled={n < filled} onClick={() => choose(String(n / GiB))}>
+          <RowAction type="button" key={n} aria-pressed={n === value} disabled={n < filled} onClick={() => choose(String(n / GiB))}>
             <b>{displayBytes(n)}</b>
             <span>{n <= free ? "Included only" : dollars(projectedMicros(usage, n)) + " / 30 days"}</span>
             <small>{n < filled ? "Below current usage" : n <= free ? "No paid storage" : "Maximum at full use"}</small>
-          </button>
+          </RowAction>
         ))}
       </div>
       {Number.isFinite(value) && value >= filled && value <= ceiling && (

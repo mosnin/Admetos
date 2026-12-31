@@ -1,3 +1,5 @@
+import { InputField, CheckField, TextControl, Select as ChoiceField } from "../../apps/web/src/components/fields";
+import { PanelAction } from "../../apps/web/src/components/actions";
 import { useState } from "react";
 import {
   type Agent,
@@ -163,7 +165,7 @@ export function Editor({
     >
       <label>
         Name
-        <input
+        <InputField
           required
           data-focus
           name="name"
@@ -174,7 +176,7 @@ export function Editor({
       </label>
       <label>
         Instructions
-        <textarea
+        <TextControl
           name="instructions"
           required
           rows={3}
@@ -185,10 +187,10 @@ export function Editor({
       </label>
       <label>
         Start
-        <select
+        <ChoiceField
           aria-label="Start"
           value={wake}
-          onChange={(e) => set(e.target.value)}
+          onValueChange={(nextValue) => set(nextValue)}
         >
           <option value="manual">On demand</option>
           <option value="hour">Every hour</option>
@@ -212,12 +214,12 @@ export function Editor({
           <option value="event">On an event</option>
           <option value="quiet">After a period of silence</option>
           {existing && <option value={original}>{triggerName(w, all)}</option>}
-        </select>
+        </ChoiceField>
       </label>
       {wake === "daily" && (
         <label>
           Time in UTC
-          <input
+          <InputField
             name="time"
             type="time"
             required
@@ -230,7 +232,7 @@ export function Editor({
       {(wake === "event" || wake === "quiet") && (
         <label>
           Event type
-          <input
+          <InputField
             required
             name="event"
             defaultValue={
@@ -244,7 +246,7 @@ export function Editor({
       {wake === "quiet" && (
         <label>
           Minutes of silence
-          <input
+          <InputField
             required
             name="minutes"
             type="number"
@@ -261,15 +263,15 @@ export function Editor({
       <div className="pair">
         <label>
           Actions
-          <select name="mode" defaultValue={a?.autonomy || "propose"}>
+          <ChoiceField name="mode" defaultValue={a?.autonomy || "propose"}>
             <option value="propose">Suggest only</option>
             <option value="act_with_approval">Use approval rules</option>
             <option value="act">Act within policy</option>
-          </select>
+          </ChoiceField>
         </label>
         <label>
           Daily limit ($)
-          <input
+          <InputField
             type="number"
             min="0"
             max="500"
@@ -284,14 +286,14 @@ export function Editor({
         <summary>Model, tools and limits</summary>
         <label>
           Model
-          <input
+          <InputField
             name="model"
             defaultValue={a?.model.model || "openai/gpt-4.1-mini"}
           />
         </label>
         <label>
           Allowed tools
-          <input
+          <InputField
             name="tools"
             defaultValue={a?.tools.join(", ")}
             placeholder="drive_read, research_search"
@@ -307,7 +309,7 @@ export function Editor({
           ).map(([key, label, max, value]) => (
             <label key={key}>
               {label}
-              <input
+              <InputField
                 name={key}
                 type="number"
                 min={key === "calls" ? 0 : 1}
@@ -318,15 +320,13 @@ export function Editor({
             </label>
           ))}
         </div>
-        <label className="toggle">
-          <input name="reflect" type="checkbox" defaultChecked={a?.reflect} />
-          Propose new skills for review
-        </label>
+        <CheckField className="agent-review" name="reflect" defaultChecked={a?.reflect}
+          label="Propose new skills for review" />
       </details>
       {err && <p role="alert">{err}</p>}
-      <button className="primary" disabled={busy}>
+      <PanelAction tone="primary" disabled={busy}>
         {a ? "Save changes" : "Save draft"}
-      </button>
+      </PanelAction>
     </form>
   );
 }

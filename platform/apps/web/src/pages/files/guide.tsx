@@ -1,3 +1,4 @@
+import { InlineAction } from "../../components/actions";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { DriveItem, DriveUsageView } from "../../client/types";
 import { useResource } from "../../lib/data";
@@ -31,9 +32,9 @@ export function FormatsButton({ usage, focus }: { usage?: DriveUsageView; focus?
   const [open, show] = useState(false);
   return (
     <>
-      <button type="button" className="files-link" onClick={() => show(true)}>
+      <InlineAction type="button" className="files-link" onClick={() => show(true)}>
         Supported formats
-      </button>
+      </InlineAction>
       {open &&
         (usage ? <Guide focus={focus} usage={usage} close={() => show(false)} /> : <DetectedGuide focus={focus} close={() => show(false)} />)}
     </>
@@ -110,9 +111,9 @@ export function Guide({ usage, focus, close }: { usage?: DriveUsageView; focus?:
                 </li>
               ))}
             </ul>
-            <button type="button" className="files-link" onClick={tracker.reset}>
+            <InlineAction type="button" className="files-link" onClick={tracker.reset}>
               Clear counts
-            </button>
+            </InlineAction>
           </details>
         )}
       </div>

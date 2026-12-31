@@ -1,3 +1,4 @@
+import { RowAction } from "../../components/actions";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { Subject, Notice } from "../../client/collab";
@@ -90,7 +91,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
   if (!port || !viewer || source.failed || (!thread && source.threads))
     return (
       <p role="alert">
-        Comment unavailable. <button onClick={refresh}>Check access</button>
+        Comment unavailable. <RowAction onClick={refresh}>Check access</RowAction>
       </p>
     );
   if (!thread) return <p role="status">Opening discussion…</p>;
@@ -196,7 +197,7 @@ export function CommentAlerts({ alerts, compact, showAll }: { alerts: Activity; 
     <section className="files-comment-alerts" aria-label="File mentions and replies">
       <header>
         <h3>Mentions and replies</h3>
-        {compact ? <button onClick={showAll}>All comments</button> : <button onClick={alerts.reload}>Refresh comments</button>}
+        {compact ? <RowAction onClick={showAll}>All comments</RowAction> : <RowAction onClick={alerts.reload}>Refresh comments</RowAction>}
       </header>
       {warning && <p role="alert">{warning}</p>}
       {alerts.error ? (
@@ -209,7 +210,7 @@ export function CommentAlerts({ alerts, compact, showAll }: { alerts: Activity; 
         <ul>
           {items.slice(0, compact ? 3 : 50).map((t) => (
             <li key={t.notice.id}>
-              <button
+              <RowAction
                 type="button"
                 className="files-activity-head"
                 aria-expanded={active === t.notice.id}
@@ -227,7 +228,7 @@ export function CommentAlerts({ alerts, compact, showAll }: { alerts: Activity; 
                   </small>
                 </span>
                 <SymbolIcon name={active === t.notice.id ? "down" : "right"} size={16} />
-              </button>
+              </RowAction>
               {active === t.notice.id && <InlineThread alert={t} refresh={alerts.reload} failed={report} />}
             </li>
           ))}
@@ -304,9 +305,9 @@ function ActivityPanel() {
       <section className="files-chat-requests" aria-label="Access requests">
         <header>
           <h3>Access requests</h3>
-          <button type="button" onClick={reload}>
+          <RowAction type="button" onClick={reload}>
             Check again
-          </button>
+          </RowAction>
         </header>
         {error && <p role="alert">{error}</p>}
         {status && <p role="status">{status}</p>}
