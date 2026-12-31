@@ -1,9 +1,9 @@
-// What the shell offers every page: the viewer, the phone drawer, and the slot above the card's scroll where
-// the page's 52px view header is drawn (so it never scrolls away, the way Podium's views open).
+// What the shell offers every page: the viewer, the phone drawer, and the slot above the current screen where its header stays visible.
 import { createContext, useContext } from "react";
-import type { Viewer } from "../client/types";
+import type { SetupState, Viewer } from "../client/types";
 
 export interface ShellCtx {
+  setup?: SetupState;
   openNav: () => void;
   viewer: Viewer | null;
   /** The page names itself: the tab title and the search dialog read it. */

@@ -1,9 +1,6 @@
-// The agent face's material and life, live-tunable in development (lib/tuning). Admetos's own file beside the
-// vendored Smooth UI pieces: orb.tsx reads ORB over its library defaults, ai-orb-face.tsx reads FACE.
-// Colour is never here: ORB_PALETTE (palette.ts) is ecosystem identity and is read-only.
-import { type DialConfig, useDialKit } from "../../lib/tuning";
+// Legacy fixture constants only. No runtime consumer.
+import type { DialConfig } from "dialkit/store";
 
-/** The shader body (faces 64px and up). Each value starts at orb.tsx's DEFAULTS. */
 export const ORB = {
   // Fresnel edge: what reads as glass.
   rim: [1.3, 0, 3, 0.05],
@@ -39,16 +36,3 @@ export const FACE = {
     jitter: [2600, 0, 6000, 100],
   },
 } satisfies DialConfig;
-
-export function useOrbTuning() {
-  return useDialKit("Agent orb", ORB, { id: "orb" });
-}
-
-export type GazeSpring = { stiffness?: number; damping?: number; mass?: number; visualDuration?: number; bounce?: number };
-
-export function useFaceTuning() {
-  const f = useDialKit("Agent face", FACE, { id: "orb-face" });
-  // The panel can switch the gaze to a time-based spring; both shapes are what motion's useSpring takes.
-  const { type: _type, ...gaze } = f.gaze as GazeSpring & { type?: string };
-  return { ...f, gaze };
-}

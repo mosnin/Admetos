@@ -7,12 +7,13 @@ import mark from "../../../accounts/public/brand-mark-96.png";
 import { Access, permissionsUrl } from "./Access";
 import LabelInput from "./bencho/label-input";
 import { Copy } from "./components/Copy";
-import { appOrigin, gateway, hosts, initialHost, products, slugPattern, type Host, type Profile } from "./clients";
+import { accountOrigin, appOrigin, gateway, hosts, initialHost, products, slugPattern, type Host, type Profile } from "./clients";
 import "./connect.css";
 
 const ToolPicker = lazy(() => import("./ToolPicker"));
 type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
-type Props = { workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
+type Destination = { base: string; issuer: string };
+type Props = { target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
 type Tab = "install" | "tools" | "access";
 const sections = [
   ["install", "Set up"], ["tools", "Tools"], ["access", "Access"],
@@ -28,8 +29,8 @@ function Step({ number, children }: { number: number; children: React.ReactNode 
   return <h3 className="connect-step"><span aria-hidden>{number}</span>{children}</h3>;
 }
 
-function Download({ host, slug, profile, product }: {
-  host: Host; slug: string; profile: Profile; product: string[];
+function Download({ host, slug, profile, product, target }: {
+  target: Destination; host: Host; slug: string; profile: Profile; product: string[];
 }) {
   const [state, setState] = useState<"idle" | "building" | "error">("idle");
   const [result, finish] = useState<{ url: string; digest: string; filename: string }>();
@@ -47,7 +48,7 @@ function Download({ host, slug, profile, product }: {
     setState("building");
     try {
       const { buildPackage } = await import("./installer.mjs");
-      const { blob, digest, filename } = await buildPackage({ workspace: slug, client: host.id, profile, product });
+      const { blob, digest, filename } = await buildPackage({ workspace: slug, client: host.id, profile, product, ...target });
       if (!attached.current) return;
       const url = URL.createObjectURL(blob);
       objectUrl.current = url;
@@ -85,10 +86,10 @@ function Download({ host, slug, profile, product }: {
   </div>;
 }
 
-function PackagePreview({ host, slug, profile, product }: {
-  host: Host; slug: string; profile: Profile; product: string[];
+function PackagePreview({ host, slug, profile, product, target }: {
+  target: Destination; host: Host; slug: string; profile: Profile; product: string[];
 }) {
-  const address = gateway + slug;
+  const address = target.base + "/" + slug;
   const ticketed = profile === "ticketed";
   return <section className="connect-preview" aria-label="Your package">
     <div className="connect-art" aria-hidden>
@@ -110,13 +111,13 @@ function PackagePreview({ host, slug, profile, product }: {
           {slug && <Copy text={address} label="Copy server address" compact/>}
         </div>
       </div>
-      <Download key={JSON.stringify([host.id, slug, profile, product])}
+      <Download target={target} key={JSON.stringify([host.id, slug, profile, product, target])}
         host={host} slug={slug} product={product} profile={profile}/>
     </div>
   </section>;
 }
 
-function Verify({ profile, slug }: { profile: Profile; slug: string }) {
+function Verify({ profile, slug, issuer }: { issuer: string; profile: Profile; slug: string }) {
   const ticketed = profile === "ticketed";
   const text = ticketed
     ? "Check my Admetos ticket connection without opening records. Confirm the four guarded tools and stop if the menu is different."
@@ -127,11 +128,11 @@ function Verify({ profile, slug }: { profile: Profile; slug: string }) {
       ? "Ask your administrator to confirm guarded mode. Use an isolated client. Approve only the exact personal reads and arguments. A lost response can spend a ticket."
       : "Sign in through Accounts. Check the workspace and callback, then allow the smallest set of tools you need."}</p>
     <blockquote>{text}<Copy text={text} label="Copy first prompt"/></blockquote>
-    <p>Check the answer against <a href={permissionsUrl(slug)} referrerPolicy="no-referrer">your permissions</a>. A download alone gives the assistant no access.</p>
+    <p>Check the answer against <a href={permissionsUrl(slug, issuer)} referrerPolicy="no-referrer">your permissions</a>. A download alone gives the assistant no access.</p>
   </section>;
 }
 
-export function ConnectCenter({ workspace, client, entry, app }: Props) {
+export function ConnectCenter({ workspace, client, entry, app, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
   const [tab, chooseTab] = useState<Tab>(entry === "tools" || entry === "access" ? entry : "install");
   const [host, chooseHost] = useState<Host>(() => initialHost(client ?? null));
   const [profile, chooseProfile] = useState<Profile>("standard");
@@ -205,8 +206,8 @@ export function ConnectCenter({ workspace, client, entry, app }: Props) {
           </details>
         </section>
         <aside className="connect-aside">
-          <PackagePreview host={host} slug={slug} product={product} profile={profile}/>
-          <Access slug={slug} compact/>
+          <PackagePreview target={target} host={host} slug={slug} product={product} profile={profile}/>
+          <Access issuer={target.issuer} slug={slug} compact/>
         </aside>
         <section>
           <Step number={3}>{host.id === "kit" ? "Install one client" : "Set up " + host.title}</Step>
@@ -214,17 +215,17 @@ export function ConnectCenter({ workspace, client, entry, app }: Props) {
           {"command" in host && <div className="connect-copy"><code>{host.command}</code><Copy text={host.command} label="Copy command" compact/></div>}
           <p>{host.check}</p>
         </section>
-        <Verify profile={profile} slug={slug}/>
+        <Verify issuer={target.issuer} profile={profile} slug={slug}/>
       </div>
 
     </div>
     {browsed && <div hidden={tab !== "tools"}>
       <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
-        <ToolPicker slug={slug} role={workspace?.role} initialApp={app}/>
+        <ToolPicker issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
       </Suspense>
     </div>}
     <div hidden={tab !== "access"} className="connect-columns">
-      <Access slug={slug} admin={admin}/>
+      <Access issuer={target.issuer} slug={slug} admin={admin}/>
       <aside className="connect-explainer">
         <ShieldCheck size={26}/>
         <h3>Start with one task</h3>

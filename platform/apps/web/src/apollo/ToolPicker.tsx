@@ -30,7 +30,7 @@ function makeList(rows: Tool[], who: Target) {
   }
 }
 
-export default function ToolPicker({ slug, role, initialApp }: { slug: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
+export default function ToolPicker({ slug, role, initialApp, issuer }: { slug: string; issuer: string; initialApp?: string | null; role?: Exclude<Target, "agent"> }) {
   const [who, target] = useState<Target>(role || "member");
   const [selected, choose] = useState<string[]>([]);
   const [query, setQuery] = useState("");
@@ -158,7 +158,7 @@ export default function ToolPicker({ slug, role, initialApp }: { slug: string; i
             <p>Open the intended {who === "agent" ? "agent" : "personal connection"} in Accounts and paste under “Use a read list”. Saving replaces that selection across all pages and turns graph access off. Recheck time and input limits.</p></>
           : <p role="alert">This selection can’t form a read list. Remove a tool or choose a smaller task.</p>}
       </> : <p>Add eligible reads or select a task. This list stays in the tab. Only Accounts can grant access.</p>}
-      <a className="orbit-link" href={permissionsUrl(slug)} referrerPolicy="no-referrer">Review permissions in Accounts<ArrowUpRight size={14}/></a>
+      <a className="orbit-link" href={permissionsUrl(slug, issuer)} referrerPolicy="no-referrer">Review permissions in Accounts<ArrowUpRight size={14}/></a>
     </section>
   </div>;
 }

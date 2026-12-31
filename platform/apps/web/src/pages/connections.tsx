@@ -11,7 +11,7 @@ import { Agents, CheckCircle, Clock, Connections as Plug, ErrorCircle, Stopped, 
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Badge, type BadgeTone, Button, buttonCls, Empty, Segmented } from "../components/ui";
+import { Avatar, Badge, type BadgeTone, Button, Empty, Segmented } from "../components/ui";
 import { useClient, useOnline, useResource } from "../lib/data";
 import { appName, relative, stamp } from "../lib/format";
 import { accountsUrl } from "../lib/links";
@@ -59,18 +59,19 @@ const TABS: Record<Tab, (c: Connection) => boolean> = {
 const TAB_LABEL: Record<Tab, string> = { all: "All", working: "Working", attention: "Needs a look", revoked: "Revoked" };
 
 export function ConnectionsPage() {
-  const { viewer } = useShell();
+  const { viewer, setup } = useShell();
   const r = useResource("connections", (c) => c.connections());
-  const manage = viewer ? accountsUrl(viewer.workspace, "connections") : undefined;
+  const manage = viewer ? accountsUrl(viewer.workspace, "connections", setup?.issuer) : undefined;
   const connect = (
-    <a href={manage} className={buttonCls("primary", "sm")}>
+    <a href={manage} className="orbit-button" data-size="sm">
       Connect a tool
     </a>
   );
   return (
     <div className="panel-scroll">
       <div className="page">
-        <PageHead title="Connections" sub={r.status === "ready" && r.data.length ? connectionsSummary(r.data) : " "} actions={r.status === "ready" && !r.data.length ? null : connect} />
+        <PageHead title="Integrations" sub={r.status === "ready" && r.data.length ? connectionsSummary(r.data) : " "} actions={r.status === "ready" && !r.data.length ? null : connect} />
+        <div className="view-title"><h1>Service integrations</h1><p>Manage connected accounts and Slack channels here. <a className="orbit-link" href="/mcp">Set up an AI assistant</a></p></div>
         <Load r={r} rows={6}>
           {(list) =>
             list.length ? (
@@ -200,14 +201,14 @@ function Table({ list, solo, manage }: { list: Connection[]; solo: boolean; mana
         </div>
       </div>
       {l.shown.length ? <DataTable label="Connections" columns={columns} rows={l.shown} rowKey={(c) => c.id} rowState={(c) => c.status} /> : <EmptyNote>{l.q ? `No connection matches “${l.q}”.` : `No connection is ${TAB_LABEL[l.tab].toLowerCase()}.`}</EmptyNote>}
-      <TableFoot shown={l.shown.length} total={l.rows.length} note="Secrets stay in Accounts; agents never see them" page={l.page} pages={l.pages} onPage={l.setPage} />
+      <TableFoot shown={l.shown.length} total={l.rows.length} note="Secrets stay in Accounts. Agents never see them" page={l.page} pages={l.pages} onPage={l.setPage} />
       <Sheet
         open={open !== null}
         onClose={() => setParams({}, { replace: true })}
         title={open ? `${open.label}${open.account ? `, ${open.account}` : ""}` : "Connection"}
         footer={
           open ? (
-            <a href={manage} className={buttonCls("primary")}>
+            <a href={manage} className="orbit-button">
               {open.status === "failed" ? "Reconnect in Accounts" : open.status === "pending" ? "Finish in Accounts" : "Manage in Accounts"}
             </a>
           ) : null

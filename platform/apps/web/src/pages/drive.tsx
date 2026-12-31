@@ -417,6 +417,7 @@ export function DrivePage() {
             {error}
           </p>
         ) : null}
+        <div className="view-title"><h1>{title}</h1>{!folder && !trash && <p>Files from your workspace and apps.</p>}</div>
         {uploads.rows.length ? <Uploads u={uploads} /> : null}
         {trash ? null : (
           // Mounted once, outside the results: typing never loses focus while results swap or load.
@@ -1132,9 +1133,9 @@ export function shareLabel(s: DriveShareView, names?: ReadonlyMap<string, string
 /** The workspace's people and agents by id, as the share sheet's pickers list them, to name who a share is with. */
 function useShareNames(): ReadonlyMap<string, string> {
   const members = useResource("members", (c) => c.members());
-  const agents = useResource("agents", (c) => c.agents());
+  const agents = useShell().setup?.principals;
   const people = members.status === "ready" ? members.data.members : null;
-  const bots = agents.status === "ready" ? agents.data : null;
+  const bots = agents;
   return useMemo(() => new Map([...(people ?? []).map((m) => [m.id, m.name] as const), ...(bots ?? []).map((a) => [a.id, a.name] as const)]), [people, bots]);
 }
 
@@ -1349,7 +1350,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
   const members = useResource("members", (c) => c.members());
-  const agents = useResource("agents", (c) => c.agents());
+  const agents = useShell().setup?.principals;
   // A person is the usual one to share with, as an editor: the sheet opens on them, ready to type a name.
   const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "person");
   const [who, setWho] = useState("");
@@ -1366,7 +1367,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const [added, setAdded] = useState<DriveShareView[]>([]);
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
-  const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
+  const bots = agents?.filter(a => !a.revoked).map((a) => ({ value: a.id, label: a.name })) ?? null;
   const choices = to === "person" ? people : to === "agent" ? bots : null;
   // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
@@ -1581,8 +1582,8 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
 }
 
 function Author({ d }: { d: DriveItem }) {
-  const agents = useResource("agents", (c) => c.agents());
-  const agent = d.by.kind === "agent" && agents.status === "ready" ? agents.data.find((a) => a.name === d.by.name) : undefined;
+  const agents = useShell().setup?.principals;
+  const agent = d.by.kind === "agent" ? agents?.find((a) => a.name === d.by.name) : undefined;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       {d.by.kind === "user" ? (

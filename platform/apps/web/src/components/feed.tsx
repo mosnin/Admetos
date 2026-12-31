@@ -1,56 +1,29 @@
-// One line of activity, the same on Home and in Work: who, what they did, to which record, where and when.
-// Activity names its actor but carries no id (events spec): an agent is found by name among the viewer's
-// agents so its orb is its real one; one that cannot be found gets the bot glyph, never a guessed orb.
-import type { Agent, WorkItem } from "../client/types";
-import { appName, sentence, short } from "../lib/format";
-import { destinationFor } from "../lib/links";
-import { Orb } from "./agent";
-import { BrandLogo } from "./brand-logo";
-import { Bot } from "./icons";
-import { Avatar } from "./ui";
+import { ArrowUpRight, Bot, CircleUserRound, Layers } from "lucide-react";
+import { Link } from "react-router";
+import type { WorkItem } from "../client/types";
+import { appName, sentence, relative } from "../lib/format";
+import { destinationFor, parseUrn } from "../lib/links";
 
-export const actorName = (w: WorkItem) => w.actor.name ?? (w.actor.kind === "system" ? appName(w.app) : "Someone");
+export const actorName = (w: WorkItem) =>
+  w.actor.name || (w.actor.kind === "agent" ? "Agent" : w.actor.kind === "user" ? "Member" : "System");
 
-export function FeedRow({ w, byName }: { w: WorkItem; byName: Map<string, Agent> }) {
-  const who = actorName(w);
-  const agent = w.actor.kind === "agent" ? byName.get(who) : undefined;
-  const dest = w.subject ? destinationFor(w.subject) : null;
-  const href = dest?.kind === "app" ? dest.path : dest?.kind === "product" ? dest.href : undefined;
-  const when = short(w.time) === "now" ? "just now" : `${short(w.time)} ago`;
-  const body = (
-    <>
-      {w.actor.kind === "user" ? (
-        <Avatar actor={{ type: "user", name: who }} size={24} />
-      ) : agent ? (
-        <Orb agent={agent} size={24} />
-      ) : w.actor.kind === "agent" ? (
-        <span className="feed-bot rounded-full">
-          <Bot size={14} />
-        </span>
-      ) : (
-        <BrandLogo brand={w.app} size={24} />
-      )}
-      <span className="min-w-0 flex-1">
-        <span className="feed-t">
-          <b>{who}</b> {sentence(w.type)}
-          {w.title ? <> {w.title}</> : null}
-        </span>
-        <span className="cell-s" title={w.traceId ? `Trace ${w.traceId}` : undefined}>
-          {appName(w.app)} · {when}
-        </span>
-      </span>
-      <BrandLogo brand={w.app} size={18} className="max-sm:hidden" />
-    </>
-  );
-  return (
-    <li>
-      {href ? (
-        <a href={href} className="feed-r feed-a rounded-lg">
-          {body}
-        </a>
-      ) : (
-        <span className="feed-r">{body}</span>
-      )}
-    </li>
-  );
+export function FeedRow({ w }: { w: WorkItem }) {
+  const Icon = w.actor.kind === "agent" ? Bot : w.actor.kind === "user" ? CircleUserRound : Layers;
+  const target = w.subject ? destinationFor(w.subject) : null;
+  const record = w.subject && parseUrn(w.subject);
+  const content = <>
+    <span className="activity-avatar"><Icon size={17}/></span>
+    <span className="activity-text">
+      <strong>{sentence(w.type)}{w.title && " · " + w.title}</strong>
+      <small>{appName(w.app)} · {actorName(w)}</small>
+    </span>
+    <time dateTime={w.time} title={new Date(w.time).toLocaleString()}>{relative(w.time)}</time>
+    {target && target.kind !== "invalid" && <ArrowUpRight size={15} aria-hidden/>}
+  </>;
+  if (record && record.app === "drive" && record.kind === "folder") {
+    return <Link className="activity-row" to={"/drive?folder=" + encodeURIComponent(record.id)}>{content}</Link>;
+  }
+  if (target?.kind === "app") return <Link className="activity-row" to={target.path}>{content}</Link>;
+  if (target?.kind === "product") return <a className="activity-row" href={target.href}>{content}</a>;
+  return <div className="activity-row">{content}</div>;
 }

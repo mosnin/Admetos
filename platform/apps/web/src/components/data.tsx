@@ -1,40 +1,17 @@
-// The data pieces Admetos's dashboards need and Podium has no counterpart for: a stat tile, a ticked meter,
-// weekly bars, a row menu, a dense table with its listing state, filter and footer, and a record's facts. Each
-// is drawn with Podium's tokens and composed from Podium's primitives where one exists: a section is Podium's
-// Panel (components/page.tsx), a state is a Badge, tabs are Segmented, a search is an Input, a filter is a
-// secondary Button (components/ui.tsx). Screens compose these and never restyle them by hand.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import type { LiveWork } from "../client/types";
-import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
+import { ChevronDown, ChevronLeft, ChevronRight, type Icon, More, Search } from "./icons";
 import { PageHeader } from "./page";
-import { Badge, Button, cx, inputCls, useCrumb } from "./ui";
+import { Button, cx, inputCls, useCrumb } from "./ui";
 
-/**
- * A section of a page: Podium's Panel (a soft frame with a quiet label, holding a card), with a count line beside
- * the label and the actions at its right end. `flush` gives the card's body to a table or a list, edge to edge.
- */
+/** Orbit group with a heading, optional toolbar and flowing list or table. */
 export function Section({ title, meta, actions, children, flush, className = "", id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
   const h = useId();
-  return (
-    <section className={cx("rounded-[20px] border border-border bg-subtle p-1.5", className)} aria-labelledby={h} id={id}>
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 pt-1 pb-1.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id={h} className="min-w-0 truncate text-[14px] font-normal text-muted-foreground">
-            {title}
-          </h2>
-          {meta ? <span className="tabular min-w-0 truncate text-[13px] text-faint max-sm:hidden">{meta}</span> : null}
-        </div>
-        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
-      </div>
-      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_hsl(var(--border))]", !flush && "px-5 py-4")}>{children}</div>
-    </section>
-  );
+  return <section className={cx("desk-surface record-group", className)} aria-labelledby={h} id={id}>
+    <header className="record-heading"><h2 id={h}>{title}</h2>{meta && <span>{meta}</span>}{actions}</header>
+    <div className={flush ? "record-list" : "record-body"}>{children}</div>
+  </section>;
 }
 
-/**
- * A page's header: Podium's 52px view header, drawn above the card's scroll (components/page.tsx). `back` is the
- * way up, shown before the title; `sub` is one quiet line beside it; the actions sit at the right end.
- */
 export function PageHead({ title, sub, actions, crumb, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: string; back?: ReactNode }) {
   useCrumb(crumb ?? (typeof title === "string" ? title : null));
   return (
@@ -82,44 +59,11 @@ export function TickMeter({ value, max, ticks = 24, label, tone }: { value: numb
   );
 }
 
-/** Weekly bars, oldest first, 0..1; a missing week is an empty slot, never a zero. */
-export function Sparkbars({ values, label }: { values: (number | null)[]; label: string }) {
-  return (
-    <span className="sb" role="img" aria-label={label}>
-      {values.map((v, i) => (
-        <i key={i} style={{ height: v === null ? undefined : `${Math.max(12, Math.round(v * 100))}%` }} data-empty={v === null ? "" : undefined} data-last={i === values.length - 1 ? "" : undefined} />
-      ))}
-    </span>
-  );
-}
-
-const STATE: Record<LiveWork["state"], { word: string; icon: Icon; tone: "accent" | "warning" | "success" | "danger" | "neutral" }> = {
-  running: { word: "Running", icon: Play, tone: "accent" },
-  waiting: { word: "Waiting on you", icon: Hourglass, tone: "warning" },
-  queued: { word: "Queued", icon: Clock, tone: "neutral" },
-  succeeded: { word: "Done", icon: CheckCircle, tone: "success" },
-  failed: { word: "Failed", icon: ErrorCircle, tone: "danger" },
-  canceled: { word: "Canceled", icon: Stopped, tone: "neutral" },
-};
-export const stateWord = (s: LiveWork["state"]) => STATE[s].word;
-
-const BADGE_TONE = { accent: "accent", warning: "warn", success: "live", danger: "danger", neutral: "muted" } as const;
-
-/** A state as a word with a glyph on a tint: never colour alone, never a dot. */
-export function StatusChip({ state }: { state: LiveWork["state"] }) {
-  const s = STATE[state];
-  return (
-    <Badge tone={BADGE_TONE[s.tone]} icon={s.icon}>
-      {s.word}
-    </Badge>
-  );
-}
-
 export function SearchField({ value, onChange, label, placeholder, className = "" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string }) {
   return (
-    <label className={cx("relative flex h-8 min-w-0 items-center", className)}>
+    <label className={cx("record-find", className)}>
       <Search size={16} className="pointer-events-none absolute left-3 text-faint" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={cx(inputCls, "h-8 rounded-full py-0 pl-9 text-[13px]")} />
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={inputCls} />
     </label>
   );
 }

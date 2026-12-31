@@ -130,7 +130,7 @@ const REGISTRATION_BATCH = 80;
 
 /** Bulk lookup with the same disabled, application type and manifest-id
  * checks as findApp. Keep each IN list under D1's 100 parameter limit. */
-export async function installedApps(db: Db, installations: readonly Installation[]) {
+export async function installedApps(db: Db, installations: readonly Pick<Installation, "appId">[]) {
   const out = new Map<string, NonNullable<ReturnType<typeof appRecord>>>();
   for (let i = 0; i < installations.length; i += REGISTRATION_BATCH) {
     const ids = installations.slice(i, i + REGISTRATION_BATCH).map((r) => r.appId);

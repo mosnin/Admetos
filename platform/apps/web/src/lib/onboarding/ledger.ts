@@ -9,9 +9,10 @@ const list = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${n
 
 export function setupLedger(input: SetupInput, state: SetupState): SetupLedgerEntry[] {
   const out: SetupLedgerEntry[] = [{ code: "workspace_named", value: input.workspaceName, href: "/org" }];
-  if (input.products.length) out.push({ code: "products_installed", value: list(input.products.map(productName)), href: "/connections" });
+  const installed = input.products.filter(id => state.products.includes(id));
+  if (installed.length) out.push({ code: "products_installed", value: list(installed.map(productName)), href: "/apps" });
   if (state.agent) out.push({ code: "agent_created", value: state.agent.name, href: `/agents/${encodeURIComponent(state.agent.id)}` });
-  if (input.client) out.push({ code: "client_chosen", value: input.client === "claude" ? "Claude" : input.client === "codex" ? "Codex" : "Grok", href: "/connections" });
+  if (input.client) out.push({ code: "client_chosen", value: input.client === "claude" ? "Claude" : input.client === "codex" ? "Codex" : "Grok", href: "/mcp" });
   if (input.invites.length) out.push({ code: "people_invited", value: input.invites.length === 1 ? input.invites[0]! : `${input.invites.length} people`, href: "/org" });
   return out;
 }
@@ -21,6 +22,6 @@ export const LEDGER_LINE: Record<SetupLedgerEntry["code"], (value: string) => st
   workspace_named: (v) => `Named the workspace ${v}`,
   products_installed: (v) => `Turned on ${v}`,
   agent_created: (v) => `Made ${v}, your first agent`,
-  client_chosen: (v) => `Gave ${v} your workspace's address`,
+  client_chosen: (v) => `Selected ${v} for setup`,
   people_invited: (v) => `Invited ${v}`,
 };

@@ -58,7 +58,7 @@ import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedAppNames, installationEntries, installedTools, reviewDigest, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedAppNames, installedApps, installationEntries, installedTools, reviewDigest, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { fitsEditableBoundary, saveBoundary, selectionReceipt } from "./mcp-boundaries.js";
 import { ownerTicketReview } from "./mcp-ticket-receipt.js";
@@ -67,6 +67,9 @@ import { scopeDraft } from "./mcp-scope-plan.js";
 import { parseSelection, permissionContext, permissionEditor, previewSelection } from "./mcp-permissions.js";
 import { clientEditor, commitClientChange, one as clientField, matchesClientReview, proposeClientChange } from "./mcp-clients.js";
 import { clientRulesPage } from "./mcp-clients-page.js";
+import { connectPage } from "./connect-page.js";
+import ecosystem from "../../../packages/site-kit/ecosystem.json";
+import directory from "../../../integrations/mcp/inventory.json";
 import { personalConnections, disconnectReview } from "./mcp-disconnect.js";
 import { personalConnectionsPage, disconnectPage, disconnectResult } from "./mcp-disconnect-page.js";
 import { permissionsPage } from "./mcp-permissions-page.js";
@@ -1895,9 +1898,45 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Session-only management. An MCP bearer cannot widen its own boundary.
+
+  app.get("/connect", async (c) => {
+    c.header("cache-control", "private, no-store");
+    c.header("referrer-policy", "no-referrer");
+    const params = new URL(c.req.url).searchParams;
+    const slug = params.get("org");
+    if (params.size && (params.size !== 1 || !Slug.safeParse(slug).success)) {
+      return c.text("Choose one workspace", 400);
+    }
+    const session = await verifiedSession(c, slug ? "/connect?org=" + encodeURIComponent(slug) : "/connect");
+    if (session instanceof Response) return session;
+    const userId = session.user.id;
+    if (!(await allow("mcp-personal:" + userId, 60, 60))) return tooManyPage();
+    const db = (await auth.$context).adapter;
+    const orgs = await listUserOrgs(db, userId);
+    if (!slug && orgs.length !== 1) return connectPage(orgs, mcpOrigin);
+    const org = slug ? orgs.find(item => item.slug === slug) : orgs[0];
+    if (!org) return c.text("No such workspace", 404);
+    // The existing directory checks the session and membership again at read time.
+    const [connections, manager] = await Promise.all([
+      personalConnections(auth.security.db, { userId, sessionId: session.session.id }, org.slug),
+      canManageApps(db, org.id, userId),
+    ]);
+    return connections ? connectPage(orgs, mcpOrigin, { connections, manager }) : c.text("No such workspace", 404);
+  });
+
+  // Keep only the destination and a canonical workspace across a sign-in.
+  // A connection identifier or private filter never enters the login URL.
+  function mcpReturn(c: Context, destination: string) {
+    const params = new URL(c.req.url).searchParams;
+    const org = params.get("org");
+    return org && params.getAll("org").length === 1 && Slug.safeParse(org).success
+      ? destination + "?org=" + encodeURIComponent(org)
+      : "/connect";
+  }
+
   app.get("/mcp-permissions/connections", async (c) => {
     c.header("cache-control", "private, no-store");
-    const session = await verifiedSession(c, "/mcp-permissions");
+    const session = await verifiedSession(c, mcpReturn(c, "/mcp-permissions/connections"));
     if (session instanceof Response) return session;
     const params = new URL(c.req.url).searchParams;
     if (!params.get("org") || [...params.keys()].some(k =>
@@ -2043,7 +2082,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   app.get("/mcp-permissions", async (c) => {
-    const user = await verifiedUser(c, "/mcp-permissions");
+    const user = await verifiedUser(c, mcpReturn(c, "/mcp-permissions"));
     if (user instanceof Response) return user;
     const editor = await permissionEditor((await auth.$context).adapter, auth.security.db, user.id, c.req.query("org"), c.req.query("target"),
       c.req.query("after") || undefined, c.req.query("app") || undefined, { q: c.req.query("q"), more: c.req.query("more") });
@@ -2142,7 +2181,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   // The same workspace revision serializes changes to both access pages.
   // All registration data comes from Accounts. No callback is contacted.
   app.get("/mcp-clients", async (c) => {
-    const session = await verifiedSession(c, "/mcp-permissions");
+    const session = await verifiedSession(c, mcpReturn(c, "/mcp-clients"));
     if (session instanceof Response) return session;
     const { user } = session;
     const editor = await clientEditor((await auth.$context).adapter, auth.security.db, user.id, session.session.id, c.req.query("org"),
@@ -2201,7 +2240,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   app.get("/mcp-keys/reads", async (c) => {
-    const user = await verifiedUser(c, "/mcp-keys");
+    const user = await verifiedUser(c, mcpReturn(c, "/mcp-keys/reads"));
     if (user instanceof Response) return user;
     if (!(await allow("read-key-list:" + user.id, 30, 60))) return tooManyPage();
     const query = new URL(c.req.url).searchParams;
@@ -3378,7 +3417,34 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   app.get("/v1/orgs/:org/setup", async (c) => {
     try {
       const { db, caller } = await setupAs(c);
-      return c.json(await readSetup({ db, security: auth.security, mcpOrigin }, caller.org), 200, { "cache-control": "no-store" });
+      const state = await readSetup({ db, security: auth.security, mcpOrigin }, caller.org);
+      if (c.req.query("view") !== "workspace") return c.json(state, 200, { "cache-control": "no-store" });
+
+      // Offer only controls this deployment has bound. Authorization for each
+      // operation stays with its existing server-side review and mutation.
+      const manager = isManager(caller.role);
+      const personal = isPersonal(caller.org.metadata);
+      const ids = new Set([
+        ...ecosystem.brands.filter(b => b.id !== "admetos").map(b => b.id),
+        ...directory.tools.map(t => t.id),
+      ]);
+      const [apps, principals] = manager ? await Promise.all([
+        installedApps(db, Array.from(ids, appId => ({ appId }))),
+        listOrgAgents(db, caller.org.id),
+      ]) : [new Map(), []] as const;
+      const available = [...apps.values()].filter(app => app.firstParty)
+        .map(({ appId, name }) => ({ id: appId, name })).sort((a, b) => a.name.localeCompare(b.name));
+      return c.json({
+        ...state,
+        workspace: { id: caller.org.id, slug: caller.org.slug, role: caller.role, personal },
+        available,
+        principals: principals.map(a => ({ id: a.agentId, name: a.name, revoked: a.revoked })),
+        services: {
+          connections: Boolean(options.connections), messaging: Boolean(options.messaging),
+          cards: Boolean(options.cards && (manager || personal)), wallet: Boolean(options.wallet),
+          approvals: Boolean(options.autonomy),
+        },
+      }, 200, { "cache-control": "private, no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

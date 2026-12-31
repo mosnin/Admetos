@@ -112,7 +112,7 @@ function write(path, title, description, body, { canonical = path, image = "auth
   ${foot}
 </body>
 </html>`;
-  file(target, html);
+  file(target, html.replace(/[ \t]+$/gm, ""));
   routes.push(target);
   if (path === canonical) {
     canonicals.push(site + path);

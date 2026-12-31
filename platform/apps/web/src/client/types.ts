@@ -397,7 +397,16 @@ export interface Home {
 /** The AI clients setup can connect (the site kit's install rows), and what setup knows about this workspace:
  * Accounts' own shape (ADR 0051), read from the platform, never a stored checklist. */
 export type { AiClient } from "@admetos/contracts";
-export type SetupState = WorkspaceSetup;
+export type WorkspaceAgent = { id: string; name: string; revoked: boolean };
+export type SetupState = WorkspaceSetup & {
+  /** Filled by the authenticated workspace view. Refetch after a setup change. */
+  workspace?: Pick<Workspace, "slug" | "role" | "personal" | "id">;
+  principals?: WorkspaceAgent[];
+  available?: { id: string; name: string }[];
+  services?: { cards: boolean; messaging: boolean; connections: boolean; wallet: boolean; approvals: boolean };
+  driveEnabled?: boolean;
+  issuer?: string;
+};
 
 export interface SetupInput {
   workspaceName: string;

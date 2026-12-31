@@ -76,13 +76,13 @@ function Bellwether() {
   const navigate = useNavigate();
   const go = (n: Notice) => {
     setOpen(false);
-    if (n.unread && !n.id.startsWith("ask:")) void port.markRead(n.id);
+    if (n.unread) void port.markRead(n.id);
     const s = n.subject;
     if (!s) return;
     if (s.kind === "approval") navigate(`/governance?approval=${encodeURIComponent(s.id)}`);
     else if (s.kind === "work") navigate(`/work?work=${encodeURIComponent(s.id)}`);
     else if (s.kind === "file") navigate(`/drive?item=${encodeURIComponent(`urn:admetos:drive:file:${s.id}`)}`);
-    else navigate(`?agent=${encodeURIComponent(s.id)}`);
+    else navigate(`/agents/${encodeURIComponent(s.id)}`);
   };
   return (
     <>

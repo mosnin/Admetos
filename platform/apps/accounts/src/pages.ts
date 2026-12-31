@@ -422,7 +422,7 @@ export function accountPage(
     ? `<p>First make someone else an owner of ${andList(blockers.map((b) => `<a href="/orgs/${esc(b.slug)}">${esc(b.name)}</a>`))}, or delete ${blockers.length > 1 ? "them" : "it"}.</p>`
     : `<form method="post" action="/account/delete"><button type="submit">Email me a code</button></form>`;
   const orgs = opts.orgs
-    .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span></li>`)
+    .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span> <a href="/connect?org=${esc(o.slug)}" aria-label="Connect an assistant to ${esc(o.name)}">Connect</a></li>`)
     .join("");
   const create = `<form method="post" action="/orgs">
 ${newOrgFields()}
@@ -472,6 +472,7 @@ ${password}
 ${twoFactor}
 ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
 <h2>AI clients</h2>
+<p><a class="orbit-button" href="/connect">Connect an assistant</a></p>
 <p><a href="/mcp-permissions">MCP permissions</a></p>
 <p><a href="/mcp-keys">Access keys</a></p>
 <h2>Sessions</h2>

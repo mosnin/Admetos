@@ -14,9 +14,9 @@ const files = Object.fromEntries(Object.entries(source).map(([path, value]) =>
   ["./" + path.split("/integrations/mcp/")[1], value]));
 files["./assets/icon.png"] = icon.split(",")[1];
 
-export async function buildPackage({ workspace, client, profile, product }) {
+export async function buildPackage({ workspace, client, profile, product, base, issuer }) {
   const { bytes, digest, filename } = await artifact(JSZip, files, {
-    workspace, profile, product, surface: "core",
+    workspace, profile, product, base, issuer, surface: "core",
   }, client);
   return { blob: new Blob([bytes], { type: "application/zip" }), digest, filename };
 }

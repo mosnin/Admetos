@@ -47,7 +47,7 @@ export function safeReturnPath(raw: string | null | undefined): string {
  * The Accounts surfaces that own a job end to end (approvals queue, wallet, cards, audit, members,
  * connections). The app summarises and links; it never rebuilds them (ADR 0050, decision 9).
  */
-export type AccountsSurface = "approvals" | "billing" | "cards" | "audit" | "members" | "connections" | "account";
+export type AccountsSurface = "approvals" | "billing" | "cards" | "audit" | "members" | "connections" | "account" | "autonomy" | "apps" | "activity";
 export function accountsUrl(ws: { slug: string; personal: boolean }, surface: AccountsSurface, issuer: string = ISSUER): string {
   const org = `${issuer}/orgs/${encodeURIComponent(ws.slug)}`;
   switch (surface) {
@@ -55,6 +55,8 @@ export function accountsUrl(ws: { slug: string; personal: boolean }, surface: Ac
       return `${issuer}/`;
     case "members":
       return org;
+    case "billing":
+      return `${org}/wallet`;
     case "cards":
       return ws.personal ? `${issuer}/cards` : `${org}/cards`;
     default:

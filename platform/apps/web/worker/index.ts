@@ -130,9 +130,6 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const headers = new Headers({ location: flow.returnTo, "cache-control": "no-store" });
   headers.append("set-cookie", cookie(SESSION_COOKIE, await seal(key, SESSION_COOKIE, { sid: record.sid, sub: record.sub }, SESSION_TTL_S), SESSION_TTL_S));
   headers.append("set-cookie", cookie(FLOW_COOKIE, "", 0));
-  // "Just signed in": the shell plays the preloader once and clears this (src/components/preloader/flag.ts).
-  // It carries no identity and no secret, and is readable by the page on purpose.
-  headers.append("set-cookie", "admetos_preloader=1; Path=/; Secure; SameSite=Lax; Max-Age=60");
   return new Response(null, { status: 302, headers });
 }
 
@@ -245,8 +242,11 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   if (p === "/api/setup") {
     if (!record.org) return json({ error: "not_found" }, 404);
-    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
-    return r instanceof Response ? r : json(r);
+    const r = await call(env.ISSUER, setupPath(record.org.id) + "?view=workspace", vault, AUDIENCE.accounts);
+    if (r instanceof Response) return r;
+    const state = r as SetupState;
+    if (state.workspace && state.workspace.id !== record.org.id) return json({ error: "forbidden" }, 403);
+    return json({ ...state, driveEnabled: Boolean(env.DRIVE), issuer: env.ISSUER });
   }
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
 }

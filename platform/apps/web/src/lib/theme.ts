@@ -23,12 +23,14 @@ export function applyTheme(): void {
   const picked = read(KEY);
   const dark = picked ? picked === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
   document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
 export function toggleTheme(): void {
   const dark = !document.documentElement.classList.contains("dark");
   write(KEY, dark ? "dark" : "light");
   document.documentElement.classList.toggle("dark", dark);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
 }
 
 export const isDark = () => typeof document !== "undefined" && document.documentElement.classList.contains("dark");
