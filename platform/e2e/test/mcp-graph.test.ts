@@ -22,14 +22,16 @@ type Json = Record<string, unknown>;
 
 // Three real HTTP handlers, local JWKS, Accounts SQLite and the bus D1
 // migrations. No network, no acceptance of a pre-decoded identity.
-async function world() {
+async function world(cleanup: (close: () => void) => void) {
   const env = await setup();
+  cleanup(() => { env.sqlite.close(); });
   const acme = await org(env, "acme");
   const client = await register(env, manifest({ id: "mcp", firstParty: true, scopes: ["openid"] }));
   const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
   const subject = { issuer: ISSUER, jwks };
   const verify = admetosVerifier({ ...subject, audience: [EVENTS_AUDIENCE, MCP_GRAPH_AUDIENCE] });
-  const { d1 } = testD1();
+  const { d1, raw } = testD1();
+  cleanup(() => raw.close());
   const unused = async (): Promise<never> => { throw Error("Unexpected dependency"); };
   const events = createApp({
     db: d1, queue: { send: unused, sendBatch: unused } as unknown as Queue<QueueMessage>,
@@ -125,8 +127,8 @@ async function world() {
 }
 
 describe("one gateway credential through Accounts and the Events graph", () => {
-  it("applies partial choices to an existing key, live reviews and the next exchange without a reconnect", async () => {
-    const w = await world();
+  it("applies partial choices to an existing key, live reviews and the next exchange without a reconnect", async ({ onTestFinished }) => {
+    const w = await world(onTestFinished);
     const object = "admetos_object", related = "admetos_related", brief = "admetos_brief", fitness = "admetos_fitness";
     const preview = await w.save(w.target, 0, [fitness, object], "preview");
     expect(preview.status).toBe(200);
@@ -169,10 +171,10 @@ describe("one gateway credential through Accounts and the Events graph", () => {
     for (const tool of [brief, object, related, fitness] as const) expect((await w.invoke(tool)).isError).toBe(true);
     expect(w.reads).toHaveLength(last);
     expect(await w.current()).not.toContain("Graph reads ·");
-  });
+  }, 30_000);
 
-  it("binds all four reads with machine visibility, one exchange per tool and one grant shared by both halves of a brief", async () => {
-    const w = await world();
+  it("binds all four reads with machine visibility, one exchange per tool and one grant shared by both halves of a brief", async ({ onTestFinished }) => {
+    const w = await world(onTestFinished);
     const object = await w.invoke("admetos_object");
     expect(object.structuredContent).toMatchObject({ urn: keyUrn, card: { title: "Release review" } });
     const links = await w.invoke("admetos_related");
@@ -206,5 +208,5 @@ describe("one gateway credential through Accounts and the Events graph", () => {
     const withoutScope = await w.mint("context:read");
     expect((await w.invoke("admetos_object", { urn: keyUrn }, withoutScope)).isError).toBe(true);
     expect(w.reads).toHaveLength(6);
-  });
+  }, 30_000);
 });

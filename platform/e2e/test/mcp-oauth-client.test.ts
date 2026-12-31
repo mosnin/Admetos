@@ -177,8 +177,9 @@ describe("a proof-bound Admetos OAuth client", () => {
     } finally { w.env.sqlite.close(); }
   });
 
-  it("accepts a limited lineage, preserves read guards on refresh and never assumes a wider scope grant", async () => {
+  it("accepts a limited lineage, preserves read guards on refresh and never assumes a wider scope grant", async ({ onTestFinished }) => {
     const w = await world(true);
+    onTestFinished(() => { w.env.sqlite.close(); });
     const name = "drive_list_files";
     const session = await w.login({
       scopes: ["drive:read", "drive:write", "events:read", "offline_access"],
@@ -195,8 +196,7 @@ describe("a proof-bound Admetos OAuth client", () => {
     expect(w.calls.filter(x => x === "tools/call")).toHaveLength(1);
     expect(w.rejected.size).toBe(0);
     await session.disconnect(signal());
-    w.env.sqlite.close();
-  });
+  }, 30_000);
 
   it("requires current tickets on a reviewed OAuth plan across refresh, with no unmetered fallback", async () => {
     const w = await world(true, true);

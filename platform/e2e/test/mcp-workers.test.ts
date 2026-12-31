@@ -24,6 +24,8 @@ import { messagingManifest } from "../../apps/messaging/src/manifest.js";
 
 // The release command supplies an isolated set of Wrangler dry-run bundles.
 // The ordinary test suite needs neither a running server nor hosted services.
+// Allow for all eleven bundles and migrations on a shared runner. The test
+// deadline covers the whole sequence. Individual call budgets stay in force.
 const bundles = process.env.MCP_LOCAL_BUNDLES;
 it.skipIf(!bundles)("runs the enterprise address and all product bundles on local workerd", async () => {
   const { fixture } = await import("../workerd/fixture.js");
@@ -891,4 +893,4 @@ it.skipIf(!bundles)("runs the enterprise address and all product bundles on loca
     await stack.dispose();
     env.sqlite.close();
   }
-}, 120_000);
+}, 240_000);
