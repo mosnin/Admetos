@@ -8,7 +8,9 @@ import { mcpInputRuleCount, mcpReadInputNames } from "@admetos/contracts";
 import { togetherNotice } from "./mcp-read-fields.js";
 import { inputsUrl } from "./mcp-inputs-page.js";
 import { safetyName, safetyUrl } from "./mcp-safety-page.js";
-import { readListPrincipal, savedReadList } from "./mcp-read-list.js";
+import workflows from "../../../integrations/mcp/workflows.lock.json";
+import { parseMcpReadList } from "@admetos/contracts";
+import { readListPrincipal, resolveReadList, savedReadList } from "./mcp-read-list.js";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST, MCP_READ_LIST_BYTES, MCP_READ_LIST_LIMIT, mcpAddress, mcpGraphSelection, SCOPES } from "@admetos/contracts";
 import { connectionsUrl, disconnectButton } from "./mcp-disconnect-page.js";
 import { ACCESS_KEY_SPEND_SCOPES } from "./access-keys.js";
@@ -82,6 +84,41 @@ function deadline(e: PermissionEditor, selected?: number) {
     ${original !== undefined && original <= now ? callout("This selection has expired. Extending or removing the end time can restore saved access on other pages.", "warn") : ""}
     ${cap !== undefined ? callout("A higher level " + (cap <= now ? "ended access at " : "ends access by ") + utc(cap) + ". This selection cannot extend it.", "warn") : ""}
   </div>`;
+}
+
+// The same reviewed tasks as Connect. Render only complete, currently
+// available lists. Every submission goes through the existing preview form.
+function startFromTask(e: PermissionEditor) {
+  const principal = readListPrincipal(e);
+  if (!principal || e.option.fixedRead || e.missingTickets || !e.apps.length) return "";
+  const audience = principal === "agent" ? "agent" : e.org.role;
+  const options = workflows.map(w => {
+    if (!w.readList || !w.audiences.includes(audience)) return "";
+    const text = [MCP_READ_LIST + " " + principal, ...w.steps.map(s => [s.name, ...s.scopes].join(" "))].join("\n");
+    const list = parseMcpReadList(text);
+    if (!list || !resolveReadList(list, e.apps)) return "";
+    const mixed = list.rows.some(r => r.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)));
+    return `<details class="permission-task" id="read-${esc(w.id)}">
+      <summary>${esc(w.title)} <span class="ui-count">${list.rows.length} reads</span></summary>
+      <p>${esc(w.question)}</p>
+      <ul role="list">${w.steps.map(s => `<li><code>${esc(s.name)}</code>
+        <small>${esc(s.scopes.join(" + "))}</small><p>${esc(s.use)}</p></li>`).join("")}</ul>
+      ${mixed ? callout("A required scope can also cover changes. Keep the exact tool limits in place.", "warn") : ""}
+      <p>${esc(w.caution)}</p>
+      ${button("Preview these reads", `name="readList" value="${esc(text)}" aria-label="Preview ${esc(w.title)}"`)}
+    </details>`;
+  }).join("");
+  if (!options) return "";
+  return `<details class="ui-sec permission-tasks" id="workspace-tasks">
+    <summary class="ui-pad">Start with a task</summary>
+    <form method="post" action="/mcp-permissions" class="ui-pad">
+      ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(e.selected.revision))}
+      ${hidden("intent", "read-list")}${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}
+      ${e.apps.map(a => hidden("seen." + a.id, a.binding)).join("")}
+      <p>Preview a read list for <strong>${esc(e.option.label)}</strong>. Only tasks with all required reads on this page appear.</p>
+      <p>Saving replaces selections across every page and turns graph access off. Check your current limits first.</p>
+      ${options}
+    </form></details>`;
 }
 
 function readListForm(e: PermissionEditor) {
@@ -244,7 +281,8 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
     ${hidden("org", e.org.slug)}${select({
       id: "target", label: "Edit permissions for", attrs: 'name="target"',
       optionsHtml: e.options.map((o) => option(o.value, o.label, o.value === e.option.value)).join(""),
-    })}${button("Review access")}</form>
+    })}${button("Review access")}
+    ${e.managesEnrollment ? `<p>Choose a specific client, key or agent to see eligible read tasks.</p>` : ""}</form>
     <div class="ui-pad">
       ${e.option.grantUsage && e.option.grantUsage.used >= e.option.grantUsage.limit ? callout("This key has used all its read grants.", "warn") : e.option.via ? `<p><a class="ui-btn orbit-button" href="${esc(limitsUrl(e.org.slug, e.option.value))}">View current access</a></p>` : ""}
       <details class="permission-info"><summary>Server and client rules</summary>
@@ -381,7 +419,7 @@ export function permissionsPage(e: PermissionEditor, base: string, saved: boolea
       ${e.teamLimits.length ? callout("Your team limits also apply · " + e.teamLimits.map(t => esc(t.name)).join(", ")) : ""}
       ${e.option.value.startsWith("specialists:") ? callout("These limits apply to specialists you summon from your Admetos dock in this workspace. They can only read context while your dock session and grant are active.") : ""}
       ${changed.length ? callout("A saved app changed or is unavailable. Its old selection is inactive. Review it before saving again.", "warn") : ""}
-      ${preview ? "" : readListForm(e) + receiptForm(e.org.slug, e.option.value, e.selected, e.admin)}
+      ${preview ? "" : startFromTask(e) + readListForm(e) + receiptForm(e.org.slug, e.option.value, e.selected, e.admin)}
       <form method="post" action="/mcp-permissions" aria-label="Set MCP permissions">
         ${hidden("org", e.org.slug)}${hidden("target", e.option.value)}${hidden("revision", String(revision))}
         ${e.after ? hidden("after", e.after) : ""}${e.only ? hidden("app", e.only) : ""}

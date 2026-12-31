@@ -667,3 +667,22 @@ h1.cred .brand-logo { width: 38px; height: 38px; }
   .vault-fields { grid-template-columns: minmax(0,1fr); }
   .vault-identity { aspect-ratio: auto; min-height: 158px; }
 }
+.permission-tasks > form.ui-pad > p + p { margin-block: 8px 18px; }
+.permission-task { margin-top: 12px; padding: 15px; border: 1px solid var(--orbit-line); border-radius: 17px; }
+.permission-task[open], .permission-task:target { background: var(--orbit-canvas); }
+.permission-task:target { border-color: var(--orbit-accent); scroll-margin-top: 28px; }
+.permission-task summary { font-weight: 550; }
+.permission-task summary .ui-count { margin-inline-start: 6px; }
+.permission-task :is(p,ul,.ui-callout) { margin-top: 12px; }
+.permission-task li { padding-block: 10px; border-top: 1px solid var(--orbit-line); }
+.permission-task li > small { display: block; margin-top: 4px; }
+.permission-task li p { font-size: 13px; margin-top: 5px; }
+.permission-task button { margin-top: 18px; }
+#connection .ui-form-row > p { flex: 1 0 100%; font-size: 13px; }
+.read-choices input[name="choice"] { scroll-margin-block: 164px; }
+.read-choices:has(:checked) summary::after {
+  content: "Includes a selection"; color: var(--orbit-accent); font-size: 12px;
+  padding: 5px 9px; background: var(--orbit-tint); margin-left: 10px; border-radius: 15px;
+}
+.read-choices label:has(:target) { outline: 2px solid var(--orbit-accent); outline-offset: -2px; }
+.read-choices .ui-row-title { overflow-wrap: anywhere; font-family: var(--orbit-mono); font-size: 13px; }

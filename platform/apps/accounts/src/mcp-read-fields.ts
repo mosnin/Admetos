@@ -1,3 +1,4 @@
+import workflows from "../../../integrations/mcp/workflows.lock.json";
 import { MCP_MIXED_READ_SCOPES, MCP_READ_LIST_APPS, MCP_READ_LIST_BYTES } from "@admetos/contracts";
 import { esc } from "./pages.js";
 import type { ReadMenu } from "./mcp-read-review.js";
@@ -8,11 +9,26 @@ export function ticketNote(ticket: "single-use" | "fixed-single-use" | undefined
 }
 
 export function readOptions(apps: ReadMenu["apps"]) {
-  return apps.map(app => `<details class="ui-sec">
+  if (!apps.length) return "";
+  const available = new Map(apps.flatMap(app => app.tools.map(t => [t.name, t.scopes.join(" ")] as const)));
+  const tasks = workflows.filter(w => w.readList && w.audiences.includes("member") &&
+    w.steps.every(step => available.get(step.name) === step.scopes.join(" ")));
+  const guide = tasks.length ? `<details class="ui-sec">
+    <summary class="ui-pad">Find reads by task</summary>
+    <div class="ui-pad permission-tasks">
+      <p>Open a task to locate the exact tools it needs. Check each read you want to allow.</p>
+      ${tasks.map(w => `<details id="read-${esc(w.id)}" class="permission-task">
+        <summary>${esc(w.title)} <span class="ui-count">${w.steps.length} reads</span></summary>
+        <p>${esc(w.question)}</p>
+        <ul role="list">${w.steps.map(s => `<li><a href="#choice-${esc(s.name)}"><code>${esc(s.name)}</code> →</a><p>${esc(s.use)}</p></li>`).join("")}</ul>
+        <p>${esc(w.caution)}</p>
+      </details>`).join("")}
+    </div></details>` : "";
+  return guide + apps.map(app => `<details class="ui-sec read-choices">
     <summary class="ui-pad">${esc(app.name)} · ${app.tools.length} available</summary>
     <ul class="ui-choices" role="list" data-cols>
       ${app.tools.map(t => `<li><label class="ui-choice ui-consent" data-control>
-        <input type="checkbox" name="choice" value="${esc([t.name, ...t.scopes].join(" "))}">
+        <input type="checkbox" id="choice-${esc(t.name)}" name="choice" value="${esc([t.name, ...t.scopes].join(" "))}">
         <span class="ui-row-main"><span class="ui-row-title">${esc(t.name)}</span>
         <span class="ui-row-meta">${esc(t.scopes.join(" + "))}${t.readTicket ? " · " + ticketNote(t.readTicket) : ""}${t.scopes.some(s => MCP_MIXED_READ_SCOPES.includes(s)) ? " · Scope also covers actions" : ""}</span></span>
       </label></li>`).join("")}

@@ -41,7 +41,7 @@ export default function ToolPicker({ slug, role, initialApp, issuer }: { slug: s
   const [limit, more] = useState(16);
   const eligibleWorkflows = workflows.filter(w => w.audiences.includes(who));
   const task = eligibleWorkflows.find(w => w.id === workflow);
-  const verifiedTask = task?.steps.every(step =>
+  const verifiedTask = task?.readList && task.steps.every(step =>
     inventory.tools.some(t => t.name === step.name && eligible(t, who) &&
       [...t.scopes].sort().join(" ") === step.scopes.join(" ")));
   const rows = inventory.tools.filter(t => selected.includes(t.name));
@@ -140,7 +140,7 @@ export default function ToolPicker({ slug, role, initialApp, issuer }: { slug: s
         <p>{task.caution}</p>
         {verifiedTask
           ? <button className="orbit-button" data-size="sm" type="button" onClick={addTask}>Add these reads</button>
-          : <p role="alert">This task requires reads outside the current release or role.</p>}
+          : <p role="alert">This task can’t be saved as a read list. Review each tool and any spending permissions separately.</p>}
       </div>}
       <div className="tool-count"><strong role="status">{rows.length} selected</strong>
         {rows.length > 0 && <button className="orbit-link" type="button" onClick={() => choose([])}>Clear list</button>}
@@ -155,10 +155,13 @@ export default function ToolPicker({ slug, role, initialApp, issuer }: { slug: s
         {text
           ? <><details><summary>Review the exact list<ChevronDown size={15}/></summary><pre>{text}</pre></details>
             <Copy text={text} label="Copy read list"/>
-            <p>Open the intended {who === "agent" ? "agent" : "personal connection"} in Accounts and paste under “Use a read list”. Saving replaces that selection across all pages and turns graph access off. Recheck time and input limits.</p></>
+            <p>{verifiedTask && task && rows.length === task.steps.length && task.steps.every(s => selected.includes(s.name))
+              ? <>Choose the intended {who === "agent" ? "agent" : "client or key"} in Accounts. Under “Start with a task”, preview “{task.title}” if available.</>
+              : <>Open the intended {who === "agent" ? "agent" : "personal connection"} in Accounts and paste under “Use a read list”.</>}
+              {" "}Saving replaces that selection across all pages and turns graph access off. Recheck time and input limits.</p></>
           : <p role="alert">This selection can’t form a read list. Remove a tool or choose a smaller task.</p>}
       </> : <p>Add eligible reads or select a task. This list stays in the tab. Only Accounts can grant access.</p>}
-      <a className="orbit-link" href={permissionsUrl(slug, issuer)} referrerPolicy="no-referrer">Review permissions in Accounts<ArrowUpRight size={14}/></a>
+      <a className="orbit-link" href={permissionsUrl(slug, issuer)} target="_blank" rel="noopener noreferrer" referrerPolicy="no-referrer">Review permissions in Accounts<ArrowUpRight size={14}/></a>
     </section>
   </div>;
 }
