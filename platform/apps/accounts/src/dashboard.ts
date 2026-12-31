@@ -1,5 +1,4 @@
 import { navigationStyle, navigation, link } from "./navigation.js";
-import { edges, edgeStyle } from "./edges.js";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
 import { esc, FEEDBACK, securityHeaders } from "./pages.js";
@@ -10,10 +9,10 @@ export function shell(title: string, body: string, opts: { org?: string; current
   const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
     <title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png">
-    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${navigationStyle}${opts.overview ? '<link rel="stylesheet" href="/assets/floor.css">' : ""}${FEEDBACK}</head>
+    <link rel="stylesheet" href="/assets/apollo/theme.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${navigationStyle}${FEEDBACK}</head>
     <body class="ac platform"${opts.overview ? " data-overview" : ""}><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
-    ${body}</main>${edges}</body></html>`;
+    ${body}</main></body></html>`;
   // Distortion Waves measures its DOM snapshot inside a hidden frame.
   // Allow only its exact "display:none" attribute on the overview.
   const media = opts.overview
@@ -23,7 +22,7 @@ export function shell(title: string, body: string, opts: { org?: string; current
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 
-type Space = { slug: string; name: string; role: string; personal: number; members: number; apps: number; agents: number };
+type Space = { id: string; slug: string; name: string; role: string; personal: number; members: number; apps: number; agents: number };
 type User = { id: string; name: string; twoFactorEnabled?: boolean | null };
 
 type DashboardOptions = {
@@ -37,7 +36,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
   const { create = false, failed = false, values, directoryOnly = false } = options;
   // Authorize each aggregate through the signed in person's membership.
   const { rows: spaces } = await sql<Space>`
-    select o.name, o.slug, m.role,
+    select o.id, o.name, o.slug, m.role,
       case when json_valid(o.metadata) then json_extract(o.metadata,'$.personal') else 0 end as personal,
       (select count(*) from member n where n.organizationId=o.id) as members,
       (select count(*) from appInstallation i where i.organizationId=o.id and i.status='active') as apps,
@@ -61,10 +60,11 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
         buttonHtml: button("Create workspace","data-primary") }), footHtml: '<a href="/dashboard" data-cue="sunrise">Cancel</a>' });
   const directory = spaces.map(space => {
     const path = "/orgs/" + encodeURIComponent(space.slug);
+    const open = `<a class="ui-open-files" href="/dashboard/files?workspace=${encodeURIComponent(space.id)}" aria-label="Open Files in ${esc(space.name)}">Files</a>`;
     return row({ title: space.name, href: path,
       metaHtml: [space.personal ? "Personal" : "Shared", space.members + (space.members === 1 ? " member" : " members"),
         space.apps + (space.apps === 1 ? " app" : " apps"), space.agents + (space.agents === 1 ? " agent" : " agents")],
-      valueHtml: stateWord(space.role, "accent"), actionsHtml: /(^|,)(owner|admin)(,|$)/.test(space.role) ? `<a href="${path}/audit">Audit log</a>` : "" });
+      valueHtml: stateWord(space.role, "accent"), actionsHtml: open + (/(^|,)(owner|admin)(,|$)/.test(space.role) ? `<a href="${path}/audit">Audit log</a>` : "") });
   }).join("");
   const next = !hasTeam ? row({ title: "Create a shared workspace", href: createPath, metaHtml: ["Invite your team and decide which apps they can use."] }) : "";
   const protect = user.twoFactorEnabled ? "" : row({ title: "Set up Google Authenticator", href: owner ? "/admin" : "/account",

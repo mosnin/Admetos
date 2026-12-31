@@ -1,12 +1,8 @@
-// Ingot token names, Auton proportions, Admetos account controls. Same origin assets only.
-export const platformStyle = `
-@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(/assets/geist-latin.woff2) format("woff2")}
 body.platform{
- --fu-page:#fafafa;--fu-surface:#fff;--fu-line:#e6e6e7;--fu-ink:#19191b;--fu-muted:#626268;--fu-accent:#2563eb;
- --fu-accent-soft:#edf5ff;--fu-hover:#f5f6f8;--ui-ink:var(--fu-ink);--ui-ink-2:var(--fu-muted);
- --ui-line:var(--fu-line);--ui-hover:var(--fu-hover);--ui-surface:var(--fu-surface);--ui-accent:var(--fu-accent);
- --ui-r-surface:18px;--ui-r-control:9px;--ui-primary:var(--fu-accent);--ui-on-primary:white;
- font:14px/1.45 Geist,system-ui,sans-serif;margin:0;display:grid;grid-template-columns:232px minmax(0,1fr);
+ --fu-page:var(--canvas);--fu-surface:var(--background);--fu-line:var(--border);
+ --fu-ink:var(--foreground);--fu-muted:var(--muted-foreground);--fu-accent:var(--primary);
+ --fu-accent-soft:var(--file-accent);--fu-hover:var(--muted);
+ font:14px/1.45 var(--ui-font);margin:0;display:grid;grid-template-columns:232px minmax(0,1fr);
  min-height:100vh;min-height:100dvh;background:var(--fu-page);color:var(--fu-ink);letter-spacing:-.015em
 }
 .platform *{box-sizing:border-box}
@@ -33,11 +29,11 @@ body.platform{
 .platform .ui-kpi:last-child{border-right:0}
 .platform .ui-kpi dt{font-size:13px;letter-spacing:0;text-transform:none}
 .platform .ui-kpi dd{display:grid;gap:14px;margin:0}
-.platform .ui-kpi-v{font:450 30px/1.1 Geist,system-ui,sans-serif;letter-spacing:-.05em}
+.platform .ui-kpi-v{font:450 30px/1.1 var(--ui-font);letter-spacing:-.05em}
 .platform .ui-kpi small{padding-top:9px;border-top:1px solid var(--fu-line)}
 .platform .ui-stack{padding:24px 26px;gap:26px;grid-template-columns:minmax(0,1fr)}
 .platform .ui-panel-h{font-size:16px;letter-spacing:-.025em;font-weight:500;line-height:1.5;margin:0 0 10px}
-.platform .ui-card{box-shadow:none;border:1px solid var(--fu-line);border-radius:18px;overflow:hidden}
+.platform .ui-card{box-shadow:none;border:1px solid var(--fu-line);border-radius:var(--ui-radius-large);overflow:hidden}
 .platform .ui-row{padding:13px 17px;min-height:65px;gap:12px}
 .platform .ui-row-link{font-size:14px;font-weight:510;color:var(--fu-ink)}
 .platform .ui-row-meta{font-size:13px;margin-top:3px}
@@ -46,14 +42,13 @@ body.platform{
 .platform .ui-foot,.platform .ui-card>.ui-form-row{padding:17px}
 .platform .ui-form-row .ui-field{max-width:none;min-width:0}
 .platform .ui-input,.platform .ui-select{min-height:39px;max-width:100%;font-size:14px}
-.platform .ui-view .ui-btn[data-primary]{background:linear-gradient(#337cf6,#1e61e6);border:1px solid #2468ed;color:white;box-shadow:inset 0 1px 2px #ffffff64,0 1px 3px #1452b729;min-height:38px;padding:8px 14px;border-radius:10px;font-size:14px}
+.platform .ui-view .ui-btn[data-primary]{background:var(--foreground);color:var(--background);border:0;padding-inline:16px;border-radius:999px;min-height:36px;font:500 13px/1 var(--ui-font)}
 .platform .ui-view .ui-btn[data-primary]:hover{filter:brightness(.94)}
 .platform .ui-crumb,.platform .ui-row-act a,.platform .ui-foot a{color:var(--fu-accent)}
 .platform .ui-view a:hover{text-decoration:underline}
 .platform .ui-callout{margin:14px;line-height:1.55}
 .platform .ui-facts dd{overflow-wrap:anywhere}
 .platform .ui-tl{padding:16px}
-@media(prefers-color-scheme:dark){body.platform{--fu-page:#151619;--fu-surface:#1c1d21;--fu-line:#33353b;--fu-hover:#262930;--fu-ink:#fafafc;--fu-muted:#b1b4bc;--fu-accent:#8bb6ff;--fu-accent-soft:#152947}}
 @media(max-width:950px){
  body.platform{display:block}
  .platform .bar{display:none}
@@ -101,4 +96,7 @@ body.platform{
  .platform .ui-seg > *{flex:1 auto;justify-content:center;min-height:40px;padding-inline:9px}
 }
 @media(max-width:660px){.platform .space-picker label{width:100%}.platform .space-picker select{font-size:16px}.platform .product{padding:16px;min-height:124px}}
-`;
+
+.platform .ui-view .ui-row-act .ui-open-files { color:var(--foreground); }
+.platform .ui-row:has(.ui-open-files) .ui-row-act { display:flex; align-items:center; gap:14px; }
+.platform .ui-kpis { background:var(--subtle); border-bottom:1px solid var(--border); }

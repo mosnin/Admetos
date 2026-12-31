@@ -1,3 +1,4 @@
+import { Loading, Skeleton } from "../../.apollo/build/controls";
 // Grouped lists: the one way a page lists things. Ported from Podium's apps/web/src/components/group-list.tsx (our
 // own code). Groups sit under 36px sticky headers (a chevron that folds them, the title, a count, and an add and a
 // hide control that appear on hover); rows are 40px, title first, meta as outlined pills, a value on the right.
@@ -184,19 +185,19 @@ export function MetaPill({ icon, children, tone }: { icon?: ReactNode; children:
 /** Loading: rows in the real row geometry, bars shimmering. */
 export function GroupSkeleton({ rows = 3, title = true, label = "Loading" }: { rows?: number; title?: boolean; label?: string }) {
   return (
-    <div role="status" aria-label={label} className="mt-1.5">
+    <Loading label={label} className="mt-1.5">
       {title && (
         <div className="flex h-9 items-center pl-6 max-[980px]:pl-4">
-          <span className="t-skel h-2.5 w-24 rounded-full" />
+          <Skeleton width={96} height={10} />
         </div>
       )}
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex h-10 items-center gap-3 px-6 max-[980px]:px-4">
-          <span className="t-skel size-4 shrink-0 rounded-lg" />
-          <span className="t-skel h-2.5 rounded-full" style={{ width: `${38 - i * 7}%` }} />
-          <span className="t-skel ml-auto h-2.5 w-12 rounded-full" />
+          <Skeleton width={16} height={16} radius={5} />
+          <Skeleton width={`${38 - (i % 4) * 7}%`} height={10} />
+          <Skeleton width={48} height={10} className="ml-auto" />
         </div>
       ))}
-    </div>
+    </Loading>
   );
 }

@@ -111,7 +111,7 @@
 .files-frame .files-entry .files-name-button { font-size:14px; }
 .files-frame .files-browser[data-layout="list"] .files-entry { border-color:color-mix(in srgb,var(--border) 75%,transparent); }
 .files-frame .files-entry-actions .files-glyph { color:var(--file-muted); }
-.files-frame .files-entry-actions .files-star[aria-pressed="true"] { color:light-dark(#b87b07,#f4bd45); }
+.files-frame .files-entry-actions .files-star[aria-pressed="true"] { color:var(--file-star); }
 .files-frame .files-entry-actions .files-star:not([aria-pressed=true]):not(:hover) { opacity:.65; }
 .files-frame .files-entry:not([data-selected=true]):hover { background: var(--subtle); }
 .files-frame .files-empty { min-height: min(49vh,460px); }
@@ -170,4 +170,28 @@
 @container files (max-width:1140px) {
   .files-chrome[data-inspect=true] .files-top .files-wide-toggle { display:none; }
   .files-chrome[data-inspect=true] .files-top .files-drawer-toggle { display:inline-grid; }
+}
+
+.files-first-upload { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; margin-top:8px; }
+.files-first-upload .apollo-action { min-height:36px; }
+.library-filter, .library-switch { flex:0 0 auto; min-width:0; }
+.library-filter .ui-selc, .library-switch .ui-selc { width:fit-content; max-width:180px; }
+.library-filter .ui-selc__trigger { font:500 13px/1 var(--ui-font); gap:8px; color:var(--foreground); }
+.library-filter .ui-selc__value { flex:auto; }
+.library-filter[data-active=true] .ui-selc__trigger { background:var(--file-tint); color:var(--primary); }
+.library-switch .ui-selc__trigger {
+  width:30px; height:30px; padding:0; border-radius:50%; display:grid; place-items:center;
+  box-shadow:none; background:var(--muted); color:var(--foreground);
+}
+.library-switch .ui-selc__trigger:hover { background:var(--border); }
+.library-switch .ui-selc__value { display:none; }
+.files-title .library-filter, .files-title .library-filter .ui-selc { max-width:min(44cqw,180px); }
+.files-window-head > .apollo-file-art { flex-shrink:0; }
+@media (max-width:650px) {
+  .library-filter .ui-selc { max-width:135px; }
+  .library-filter .ui-selc__trigger { padding-inline:9px; font-size:12px; gap:5px; }
+  .files-frame .files-empty { padding-inline:14px; }
+  .files-frame .files-empty h2 { font-size:20px; }
+  .files-first-upload .apollo-action { font-size:13px; }
+  .files-window-head > .apollo-file-art { display:none; }
 }

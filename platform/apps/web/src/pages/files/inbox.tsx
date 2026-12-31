@@ -1,3 +1,4 @@
+import { filesRoot } from "../../lib/dashboard";
 import { useClient, useResource } from "../../lib/data";
 import { useOrganizer } from "./organizer";
 import { useState, useRef, useEffect } from "react";
@@ -340,7 +341,7 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
                   : "Invitation deleted."}{" "}
           {result === "spam" &&
             (shared ? (
-              <a className="files-link" href="/files?view=inbox&activity=spam">
+              <a className="files-link" href={filesRoot + "?view=inbox&activity=spam"}>
                 View spam
               </a>
             ) : (

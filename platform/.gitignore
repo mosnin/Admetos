@@ -3,8 +3,16 @@ node_modules/
 .dev.vars
 dist/
 
-# Accounts skin: built from a licensed theme in a private repository, copied in at deploy.
+# Build outputs, including the pinned private Apollo assets and compiled dashboard.
 apps/accounts/public/assets/skin/
+apps/accounts/public/assets/apollo/
+apps/accounts/public/assets/company/
+apps/accounts/public/assets/navigation.css
+apps/accounts/public/assets/floor.css
+apps/accounts/public/assets/floor.js
+apps/accounts/public/assets/signup-wave.js
+apps/accounts/public/assets/feedback.js
+apps/accounts/public/assets/feedback.css
 
 # Local, environment-specific Wrangler bindings for Admetos Files.
 apps/*/wrangler.files.*.local.toml

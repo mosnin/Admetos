@@ -125,7 +125,7 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
   // object, pending action or old org hint across the choice.
   const switching = url.searchParams.get("switch") === "1";
   const base = env.DASHBOARD_BASE || "";
-  const destination = switching ? "/" : returnPath(url.searchParams.get("return_to"));
+  const destination = switching ? (base ? "/files" : "/") : returnPath(url.searchParams.get("return_to"));
   const returnTo = base && destination.startsWith(base + "/") ? destination : base + destination;
   const flow = { verifier, state, nonce, returnTo };
   const to = new URL(meta.authorization_endpoint);
@@ -170,9 +170,6 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const headers = new Headers({ location: flow.returnTo, "cache-control": "no-store" });
   headers.append("set-cookie", cookie(SESSION_COOKIE, await seal(key, SESSION_COOKIE, { sid: record.sid, sub: record.sub }, SESSION_TTL_S), SESSION_TTL_S));
   headers.append("set-cookie", cookie(FLOW_COOKIE, "", 0));
-  // "Just signed in": the shell plays the preloader once and clears this (src/components/preloader/flag.ts).
-  // It carries no identity and no secret, and is readable by the page on purpose.
-  headers.append("set-cookie", "admetos_preloader=1; Path=/; Secure; SameSite=Lax; Max-Age=60");
   return new Response(null, { status: 302, headers });
 }
 

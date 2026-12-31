@@ -9,8 +9,6 @@ import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
 import { productPage } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
-import { platformStyle } from "./platform-style.js";
-import { geist } from "./geist.js";
 import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
 import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
@@ -650,8 +648,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
 
   app.get("/healthz", (c) => c.text("ok"));
-  app.get("/assets/platform.css", () => new Response(platformStyle, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }));
-  app.get("/assets/geist-latin.woff2", () => new Response(Uint8Array.from(atob(geist), c => c.charCodeAt(0)), { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } }));
 
   app.post("/logout", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -981,12 +977,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const updated = await callAuth(c, "/update-user", { name });
     if (updated.status >= 400) return namePage({ next, error: errorMessage(updated.json) }, 400);
     await namePersonalSpace((await auth.$context).adapter, session.user.id, name);
-    // The optional fragment carries only a bounded button rectangle in thousandths
-    // of the viewport. Never forward it into OAuth, invitations or app callbacks.
-    const rect = f.entrance ?? "";
-    const overview = next === "/dashboard" || next === "/dashboard/" || (next === "/" && new URL(c.req.url).hostname === "admetos.si");
-    if (overview && /^\d{1,4}(?:,\d{1,4}){3}$/.test(rect) && rect.split(",").every(n => Number(n) <= 1000))
-      return seeOther("/dashboard#arrival=" + rect, updated.cookies);
     return seeOther(next, updated.cookies);
   });
 

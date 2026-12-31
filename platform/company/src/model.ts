@@ -99,7 +99,7 @@ export type Cloud = {
   residents: Agent[];
   runs: Run[];
   incomplete?: boolean;
-  workspace: { slug: string; name: string; personal?: boolean; role?: string };
+  workspace: { id?: string; slug: string; name: string; personal?: boolean; role?: string };
   signIns?: { at: string; success: boolean; value: number }[];
   hasPoggle?: boolean;
   spaces: { name: string; slug: string }[];

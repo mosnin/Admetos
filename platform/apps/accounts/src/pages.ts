@@ -1,6 +1,4 @@
-import { floorArt } from "../../../packages/site-kit/src/gradient-floor.js";
 import { navigation, navigationStyle } from "./navigation.js";
-import { edges, edgeStyle } from "./edges.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
@@ -40,30 +38,18 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
   return page(title, body, status, { ...step, head: check.head, csp: `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self' ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
 }
 
-/**
- * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
- * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
- * scripts off the corners stay the tier's plain round ones.
- */
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 export const FEEDBACK = '<script type="module" src="/assets/feedback.js"></script>';
-const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
 /** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
 const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
 
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css">`;
-/**
- * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
- * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
- * focus; squircles.js draws the corners. With scripts off every step still works and reads the same.
- */
-const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">`;
-const AUTH_SCRIPTS = `<script src="/assets/auth.js"></script>${SQUIRCLES}`;
-/** Styles, fonts and images from this origin (images also as data:, for the squircle paint path). */
+const STYLES = `<link rel="stylesheet" href="/assets/apollo/theme.css"><link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css">`;
+const AUTH_STYLES = STYLES + `<link rel="stylesheet" href="/assets/auth.css">`;
+const AUTH_SCRIPTS = `<script src="/assets/auth.js" defer></script>`;
 const AUTH_ASSET_SOURCES = CONSOLE_ASSET_SOURCES;
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
@@ -72,33 +58,19 @@ const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width=
 export interface AuthFrame {
   /** The step's place: `at` counts from 0 of `of` steps. Drawn as the segmented bar, never as text. */
   step?: { at: number; of: number };
+  language?: boolean;
   /** The previous step, for Back. */
   back?: string;
   /** The app the person is signing in to, when known. */
   app?: string | undefined;
 }
 
-/** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
-export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
+// Reserved first-party names used when Accounts labels self-registered OAuth clients.
+export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar", "Files", "Admetos Files"] as const;
 
-/**
- * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
- * the Admetos apps. Podium's floating call card, its back sheet, shadow, rise and badges, holding the real apps
- * instead of a call. When an app asked for the sign-in, its tile is the one ringed; an app that is not one of the
- * six takes the first place. Nothing in it is a person, a number or a logo.
- */
-function art(app: string | undefined): string {
-  const asked = app?.trim();
-  const known = asked ? ART_APPS.find((a) => a.toLowerCase() === asked.toLowerCase()) : undefined;
-  const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
-  const tiles = apps
-    .map((name) => {
-      const slug = name === "Fabric1" ? "pipes" : ART_APPS.find((a) => a === name)?.toLowerCase();
-      const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
-      return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
-    })
-    .join("");
-  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-card-wrap"><div class="ac-card-back"></div><div class="ac-card"><div class="ac-card-head"><span>Your Admetos account</span><span class="ac-card-state">Signed in</span></div><ul class="ac-apps">${tiles}</ul></div><span class="ac-badge ac-badge-you">You</span><span class="ac-badge ac-badge-agents">Your agents</span></div><p>One account for every Admetos app.</p></div></div>`;
+function destination(app?: string) {
+  const label = app?.trim();
+  return label ? `<p class="ac-destination">Continue to <bdi>${esc(label)}</bdi></p>` : "";
 }
 
 function stepBar(step: { at: number; of: number } | undefined): string {
@@ -126,16 +98,14 @@ export function page(title: string, body: string, status = 200, opts: { csp?: st
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
-    const entrance = /action="\/(?:login(?:\/[^"]*)?|welcome|verify|two-factor)"/.test(body);
-    const light = entrance ? '<link rel="stylesheet" href="/assets/floor.css"><script src="/assets/floor.js" defer></script>' : "";
-    const floor = entrance ? `<div class="ui-gf" aria-hidden="true">${floorArt()}</div>` : "";
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
+    const language = opts.language ? `<label class="ac-language" hidden><span aria-hidden="true"></span><select id="ad-language" aria-label="Language"><option value="en">English</option><option value="es">Español</option></select></label>` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${light}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet">${floor}<div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
+    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell"><div class="ac-main"><div class="ac-col"><header class="ac-top">${BRAND}${language}${back}</header>${destination(opts.app)}${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${edgeStyle}${navigationStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}">${navigation(opts.workspace ? "team" : "", opts.owner, false, opts.workspace)}<div class="ac-shell"><div class="ac-main"><main>${body}</main></div></div>${edges}</body></html>`;
+  const head = `${navigationStyle}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}">${navigation(opts.workspace ? "team" : "", opts.owner, false, opts.workspace)}<div class="ac-shell"><div class="ac-main"><main>${body}</main></div></div></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
@@ -229,18 +199,31 @@ export function loginPage(
   },
   status = 200,
 ): Response {
+  const password = new URLSearchParams();
+  if (opts.oauthQuery) password.set("oauth_query", opts.oauthQuery);
+  else if (opts.next) password.set("next", opts.next);
+  const passwordHref = "/login/password" + (password.size ? `?${password}` : "");
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Welcome to Admetos</h1>
-<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}One email signs you in or creates your account.</p>
+    `<div id="sign-in">
+<span id="create-account"></span>
+<h1 class="ac-existing" data-copy>Sign in to Admetos</h1>
+<h1 class="ac-new" data-copy>Create your account</h1>
+${opts.google ? `<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}
+<a class="ac-password ac-existing" href="${esc(passwordHref)}"><span aria-hidden="true"></span><span data-copy>Use your password</span></a>
+<div class="ac-or${opts.google ? "" : " ac-existing"}"><span data-copy>or</span></div>
 <form method="post" action="/login">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
-${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
-</form>${opts.google ? `
-<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
+${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Email me a code</button></p>
+</form>
+<p class="ac-switch ac-existing"><span data-copy>Don’t have an account?</span> <a data-copy href="#create-account">Sign up</a></p>
+<p class="ac-switch ac-new"><span data-copy>Already have an account?</span> <a data-copy href="#sign-in">Sign in</a></p>
+<details class="ac-help"><summary data-copy>Trouble signing in?</summary><p><span data-copy>Check your spam folder or</span> <a data-copy href="/forgot">reset your password</a>.</p></details>
+<nav class="ac-legal" aria-label="Legal"><a data-copy href="/legal/terms">Terms</a><a data-copy href="/legal/privacy">Privacy</a><a data-copy href="/legal/cookies">Cookies</a></nav>
+</div>`,
     status,
     opts.humanCheck,
-    { step: { at: 0, of: 2 }, app: opts.appName },
+    { step: { at: 0, of: 2 }, language: true, app: opts.appName },
   );
 }
 
@@ -273,7 +256,7 @@ export function passwordPage(opts: Resume & { email: string; error?: string; hum
 <p>Sign in with Admetos.</p>
 <form method="post" action="/login/password">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="username" value="${esc(opts.email)}" required></p>
-<p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required></p>
+<p><label for="password">Password</label><br><input id="password" name="password" type="password" autocomplete="current-password"${invalid(opts.error)} required><button hidden type="button" data-show aria-label="Show password" aria-pressed="false"><span aria-hidden="true"></span></button></p>
 ${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Sign in</button></p>
 </form>
 <p><a href="/forgot">Forgot password?</a></p>`,
@@ -475,7 +458,6 @@ ${error(opts.error)}${notice(opts.notice)}
   ["clothTouch","Cloth Touch"],["ripple","Ripple"],["trashDrop","Trash Drop"],["sunrise","Sunrise"],
   ["deepThink","Deep Think"],["checkout01","Checkout 01"],["checkout02","Checkout 02"],["tapePeel","Tape Peel"],
 ].map(([key,label])=>`<button type="button" data-sample="${key}">${label}</button>`).join("")}</div></details>
-<div><span>Dashboard entrance</span><a data-preview href="/dashboard">Preview wave</a></div>
 </div>
 <small data-preference-note>Preferences stay in this browser.</small>
 </section>

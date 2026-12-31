@@ -4,6 +4,7 @@ export type Icon = (props: SVGProps<SVGSVGElement> & { size?: number | string })
 
 export {
   Plus as Add,
+  Grid2x2 as Products,
   WorkspaceAiNetwork as Agents,
   ArrowRight,
   ArrowUp,

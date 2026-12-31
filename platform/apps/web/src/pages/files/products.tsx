@@ -1,3 +1,4 @@
+import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { FileProductInput, FileProductSource, ProductRecipient, ProductReplies, FileReference } from "@admetos/contracts";
@@ -215,7 +216,7 @@ export default function ProductRequest() {
           <p role="status">{error || (done ? "You can return to the app." : (verified?.info.origin ?? "Checking the app and workspace…"))}</p>
           {(error || done) && (
             <>
-              <a className="files-link" href="/files">
+              <a className="files-link" href={filesRoot}>
                 Open Files
               </a>
               <Button onClick={() => window.close()}>Close</Button>

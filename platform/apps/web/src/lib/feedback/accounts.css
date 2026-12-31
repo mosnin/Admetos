@@ -1,17 +1,17 @@
 #feedback[hidden] { display:none; }
-#feedback { margin-block: 1.8rem; --accent:light-dark(#2563eb,#8bb6ff); }
+#feedback { margin-block: 1.8rem; --accent:var(--primary); }
 #feedback .feedback-card {
   border: 1px solid color-mix(in srgb,currentColor 14%,transparent);
   border-radius: 16px; overflow:hidden;
 }
 #feedback .feedback-card > * {
-  margin: 0; padding: 12px 16px; font: 500 14px/1.45 Geist,system-ui,sans-serif;
+  margin: 0; padding: 12px 16px; font: 500 14px/1.45 var(--ui-font);
 }
 #feedback .feedback-card > div {
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;
 }
 #feedback .feedback-card > * + * { border-top:1px solid color-mix(in srgb,currentColor 12%,transparent); }
-#feedback small { display:block; font:400 13px/1.5 system-ui,sans-serif; opacity:.8; }
+#feedback small { display:block; font:400 13px/1.5 var(--ui-font); opacity:.8; }
 #feedback > small { margin:9px 3px; }
 #feedback button, #feedback a {
   display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:40px;

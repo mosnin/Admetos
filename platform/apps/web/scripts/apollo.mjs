@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { transformAsync } from "@babel/core";
 import stylex from "@stylexjs/babel-plugin";
 import { build } from "esbuild";
@@ -67,6 +67,22 @@ const liveFolder = read(folder)
   .replace(/aria-label=\{.*\}/, 'aria-hidden="true"');
 write(folder, liveFolder);
 
+// Route entered text to Admetos search. Never send a document name to a demo assistant.
+const commands = join(orbit, "screens/command-menu-clean.tsx");
+write(commands, read(commands)
+  .replace("groups = defaultGroups,", "groups = [],")
+  .replace('import { Bot as OrbitSymbolBot }', 'import { FolderOpen, Search, Bot as OrbitSymbolBot }')
+  .replace(/    if \(needle\) result\.unshift\(.*;/, [
+    '    if (needle) result.push({ key: "ask", id: "find", label: "Search", commands: [',
+    '      { key: "ask", n: 0, id: "find-files", label: `Search Files for “${q}”`, icon: <FolderOpen size={16} /> },',
+    '      ...(groups.some(g => g.commands.some(c => c.id === "/work")) ? [{ key: "work", n: 0, id: "find-work", label: `Search work for “${q}”`, icon: <Search size={16} /> }] : []),',
+    '    ] });',
+  ].join("\n"))
+  .replace(/setRan\(\{ id: cmd\.key, label: cmd\.key === "ask".*;/, "setRan({ id: cmd.key, label: cmd.label });")
+  .replace('if (cmd.key === "ask") onRun?.("ask", q);\n    else onRun?.(cmd.id);', 'onRun?.(cmd.id, q);')
+  .replace('aria-label="Command"', 'aria-label="Search Admetos"')
+  .replace('value={query}', 'maxLength={200} value={query}'));
+
 const entry = join(root, "controls.ts");
 write(entry, read(join(web, "scripts/controls.ts")));
 const rules = [];
@@ -103,9 +119,28 @@ const fonts = globals.match(/@font-face\s*\{[^}]*\}/g)
   .filter(rule => /Inter|GeistMono/.test(rule)).join("\n")
   .replaceAll("/fonts/", "../apps/orbit/public/fonts/");
 const theme = globals.match(/^\s*--color-orbit-[\w-]+:[^;]+;/gm).join("\n");
+const motion = read(join(orbit, "src/styles/motion.css"));
+const css = stylex.processStylexRules(rules, true);
+// Resolve the same tokens at build time for the React dashboard and server-rendered Accounts.
+// Both can paint the correct surface before their first script executes.
+const themeModule = join(output, "theme.js");
+await build({
+  entryPoints: [join(web, "scripts/theme.ts")], outfile: themeModule, bundle: true,
+  packages: "external", platform: "node", format: "esm", target: "node22",
+});
+const { tokens } = await import(pathToFileURL(themeModule));
+const variables = Object.entries(tokens).map(([key, value]) => {
+  if (!value || value.includes("undefined")) throw new Error("Missing Apollo token for " + key);
+  return "  --" + key + ":" + value + ";";
+}).join("\n");
+const workspace = ":root {\n" + variables + "\n}";
+const designVariables = css.match(/^@layer priority1\{[\s\S]*?^\}$/m)?.[0];
+if (!designVariables) throw new Error("Apollo token declarations are unavailable.");
+write(join(output, "theme.css"), [
+  fonts.replaceAll("../apps/orbit/public/fonts/", "./"), motion, designVariables, workspace,
+].join("\n"));
 write(join(output, "controls.css"), [
-  fonts, "@theme {\n"+theme+"\n}", read(join(orbit, "src/styles/motion.css")),
-  stylex.processStylexRules(rules, true), ...scopes,
+  fonts, "@theme {\n"+theme+"\n}", motion, css, workspace, ...scopes,
 ].join("\n"));
 
 // Type the application against the same component props that ship.

@@ -1,3 +1,4 @@
+import { Avatar } from "../../apps/web/.apollo/build/controls";
 import { rate } from "./model";
 import {
   orbIdentity,
@@ -27,7 +28,7 @@ const icons = {
   usage: "usage",
 } as const;
 export const destinations = Object.keys(nav) as Page[];
-export const main = destinations.slice(0, 4);
+export const main = destinations.slice(0, 3);
 export function Destination({ id }: { id: Page }) {
   return (
     <>
@@ -38,17 +39,22 @@ export function Destination({ id }: { id: Page }) {
 }
 export function Navigation({
   page,
+  files,
   go,
   open,
   requests,
 }: {
   page: Page;
+  files?: string;
   go: (page: Page) => void;
   open: () => void;
   requests: number;
 }) {
   return (
     <nav className="navigation" aria-label="Cloud">
+      {files && <a className="company-files" href={files}>
+        <Icon name="files" /><span className="navLabel">Files</span>
+      </a>}
       {destinations.map((id) => (
         <button
           key={id}
@@ -455,7 +461,6 @@ export function Decisions({
   );
 }
 
-// At 20px Admetos uses the painted orb without eyes, movement or a WebGL context.
 export function AgentName({
   name,
   seed,
@@ -471,14 +476,8 @@ export function AgentName({
     ORB_PALETTE.find((s) => s.name === color) ?? orbIdentity(seed).swatch;
   return (
     <span className="agentName">
-      <span
-        className="orb"
-        aria-hidden="true"
-        style={{
-          background: `radial-gradient(circle at 34% 30%, ${swatch.c}, ${swatch.a} 72%)`,
-          filter: paused ? "grayscale(.85) opacity(.75)" : undefined,
-        }}
-      />
+      <Avatar aria-hidden kind="agent" seed={seed} color={swatch.a} size={20} shape="square"
+        style={{ opacity: paused ? .55 : undefined }} />
       <span>{name}</span>
     </span>
   );

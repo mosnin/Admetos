@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { FolderArt } from "../../components/file-art";
 import { deferredView } from "./deferred";
 import { personalAudience, workspaceAudience } from "../../lib/files-destination";
@@ -91,7 +92,7 @@ const headings: Record<View, string> = {
 };
 const states: Record<View, [string, string]> = {
   collection: ["Collect items here", "Choose Add to collection on any file or folder you can access."],
-  home: ["No files yet", "Drag files or a folder here, or create a document to get started."],
+  home: ["Add your first file", "Drop files here or choose them from your device."],
   recent: ["No recent files", "Files you open will appear here."],
   starred: ["No starred items", "Use the star beside a file or folder to keep it here."],
   shared: ["Nothing shared yet", "Files and folders shared directly with you will appear here."],
@@ -101,7 +102,15 @@ const states: Record<View, [string, string]> = {
   search: ["No results", "Check the spelling or try a shorter search."],
 };
 
+type UploadInputs = {
+  files: RefObject<HTMLInputElement | null>;
+  directory: RefObject<HTMLInputElement | null>;
+};
+
 export function Directory(props: Props) {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const directoryInput = useRef<HTMLInputElement>(null);
+  const input = { files: fileInput, directory: directoryInput };
   const { at, tick, view, space, go, usage, overview } = props;
   const org = useOrganizer();
   const offline = useOfflinePanel();
@@ -257,6 +266,7 @@ export function Directory(props: Props) {
         {view === "home" && resource.data && resource.data.writable !== false && (
           <CreateButtons
             {...props}
+            input={input}
             scanLabel={folder?.name??(home==="private"&&!personal?"Only me":personal?"My files":title)}
             scanAudience={folder?.limited?"Limited access. Only invited people and groups can open this folder.":outside==="apps"?"This app can open files added here.":outside==="shared"?"Everyone who can access this folder can open this scan.":audience + (at.folder && home!=="private"?" Folder grants also apply.":"")}
             limitedAllowed={!personal && !outside && home !== "private" && !folder?.limited}
@@ -371,7 +381,7 @@ export function Directory(props: Props) {
         <AskForAccess id={at.folder} refresh={resource.reload} />
       ) : (
         <Load r={resource} rows={6}>
-          {(data) => <Contents {...props} controls={controls} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
+          {(data) => <Contents {...props} input={input} controls={controls} pages={pages} data={data} home={home} spaceLabel={teamLabel} />}
         </Load>
       )}
     </>
@@ -380,7 +390,7 @@ export function Directory(props: Props) {
 
 // The controls and directory body share the same keyed location. A picker
 // opened in one folder cannot silently retarget after a navigation.
-function CreateButtons({ go, choose:picker, chooseFolder, commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
+function CreateButtons({ input, go, choose:picker, chooseFolder, commands, here, uploads, onCreate, usage, limitedAllowed,review,scanLabel,scanAudience }: Props & { input: UploadInputs; here: DrivePlace; limitedAllowed: boolean;scanLabel:string;scanAudience:string }) {
   const {accountCopies}=useOrganizer();
   const [capture,scan]=useState(false);
   const [importing,migrate]=useState(false);
@@ -414,12 +424,11 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
       by: { kind: "user", name: null },
     });
   };
-  const files = useRef<HTMLInputElement>(null);
-  const directory = useRef<HTMLInputElement>(null);
+  const { files, directory } = input;
   const attachDirectory = useCallback((el: HTMLInputElement | null) => {
     directory.current = el;
     el?.setAttribute("webkitdirectory", "");
-  }, []);
+  }, [directory]);
   const choose = (el: HTMLInputElement) => {
     if (el.files?.length) uploads.add(sourceFiles(Array.from(el.files)), here);
     el.value = "";
@@ -530,6 +539,7 @@ function CreateButtons({ go, choose:picker, chooseFolder, commands, here, upload
 
 function Contents(
   props: Props & {
+    input: UploadInputs;
     controls: BrowseControls;
     pages: ReturnType<typeof usePages>;
     data: DriveFolderView;
@@ -612,7 +622,17 @@ function Contents(
         <span className="files-no-links">{data.folder ? "This folder is empty" : heading}</span>
       </h2>
       <p>{view === "home" && !canDrop ? "Files added to this folder will appear here." : body}</p>
-      {canDrop && usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
+      {canDrop && (
+        <div className="files-first-upload">
+          <Button variant="primary" disabled={commands.busy} onClick={() => props.input.files.current?.click()}>
+            <Upload size={15} /> Choose files
+          </Button>
+          <Button disabled={commands.busy} onClick={() => props.input.directory.current?.click()}>
+            <Folder size={15} /> Upload folder
+          </Button>
+        </div>
+      )}
+      {canDrop && !!usage.data?.maxFileBytes && <small>Up to {displayBytes(usage.data.maxFileBytes)} per file</small>}
       {view !== "home" && <Button onClick={() => go({ space: home })}>Go to My files</Button>}
     </div>
   );

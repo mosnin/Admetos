@@ -6,11 +6,11 @@
 }
 .files-meter [data-storage-part="history"],
 .files-storage-categories > [data-storage-part="history"] {
-  --storage-color: #118571;
+  --storage-color: var(--data-green);
 }
 .files-meter [data-storage-part="trash"],
 .files-storage-categories > [data-storage-part="trash"] {
-  --storage-color: #bf7817;
+  --storage-color: var(--data-orange);
 }
 .files-meter [data-storage-part="reserved"],
 .files-storage-categories > [data-storage-part="reserved"] {

@@ -7,7 +7,9 @@ import { type DriveFileDetail, type DriveItem } from "../../client/types";
 import { Discussion, PresenceStack } from "../../components/collab";
 import { Menu } from "../../components/data";
 import { Load } from "../../components/load";
-import { Button, Modal } from "../../components/ui";
+import { Button, IconButton, Modal } from "../../components/ui";
+import { ChevronLeft, ChevronRight, Dismiss } from "../../components/icons";
+import { FileArt } from "../../components/file-art";
 import { useClient } from "../../lib/data";
 import { useReaderSource } from "./reader-source";
 import { photos, type Reel } from "./photo-model";
@@ -142,9 +144,8 @@ export function Viewer(props: Props) {
         }}
       >
         <header className="files-window-head">
-          <button type="button" className="files-glyph" aria-label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending}>
-            ×
-          </button>
+          <IconButton icon={Dismiss} label="Close preview" onClick={onClose} title="Close (Esc)" disabled={pending} />
+          {!resource.error && resource.data && <FileArt name={title} size={26} />}
           <h2 title={resource.error ? undefined : title}>{title}</h2>
           {resource.data && !resource.error && !missing && (
             <>
@@ -265,15 +266,11 @@ export function Viewer(props: Props) {
         )}
         {(position || reel) && (
           <div className="files-gallery">
-            {position && <><button disabled={!previous || pending} aria-label="Previous file" onClick={() => previous && onStep(previous)}>
-              ‹
-            </button>
-            <span className="tabular">
-              {" " + position}
-            </span>
-            <button disabled={!next || pending} aria-label="Next file" onClick={() => next && onStep(next)}>
-              ›
-            </button></>}
+            {position && <>
+              <IconButton icon={ChevronLeft} disabled={!previous || pending} label="Previous file" onClick={() => previous && onStep(previous)} />
+              <span className="tabular" aria-live="polite">{position}</span>
+              <IconButton icon={ChevronRight} disabled={!next || pending} label="Next file" onClick={() => next && onStep(next)} />
+            </>}
             {reel && (
               <button type="button" ref={launch} className="files-start-show" disabled={pending}
                 aria-label={reel.images.length>1?"Start slideshow":"Expand photo"}

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { FileMenuItem as MenuItem } from "../menu-model";
 import { FileMenu } from "../file-menu";
 import { Menu } from "../../../components/data";
-import { SymbolIcon } from "../symbol";
+import { Select } from "../../../../.apollo/build/controls";
 
 export function Options({
   children,
@@ -59,21 +59,16 @@ export function Filter({
   options: Choice[];
   heading?: boolean;
 }) {
-  const text = options.find((o) => o.value === value)?.label ?? label;
   return (
-    <label
-      className={heading ? "files-space-trigger" : "files-select"}
-      data-active={!!value}
-      title={heading ? "Change space · " + text : undefined}
-    >
-      {heading ? <SymbolIcon name="down" size={18} /> : <span>{text}</span>}
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
-        {options.map((o) => (
-          <option value={o.value} key={o.value}>
-            {o.label}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className={heading ? "library-switch" : "library-filter"} data-active={!!value}>
+      <Select
+        aria-label={label}
+        value={value}
+        placeholder={label}
+        options={options}
+        onChange={onChange}
+        size="md"
+      />
+    </div>
   );
 }

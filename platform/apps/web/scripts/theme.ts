@@ -1,9 +1,8 @@
-import { backgroundColors as surface, borderColors as border, borderRadii, fontFamilies, palette, shadows, textColors as text } from "../../.apollo/build/controls";
+import { backgroundColors as surface, borderColors as border, borderRadii, fontFamilies, palette, shadows, textColors as text } from "../.apollo/build/controls";
 
 // Resolve the same StyleX tokens for components, native controls, modal layers and
 // browser readers. The browser resolves light-dark() when the user switches theme.
-export function applyApollo() {
-  const tokens: Record<string, string> = {
+export const tokens: Record<string, string> = {
     canvas: surface["background-secondary"],
     background: surface["background-primary"],
     card: surface["background-floating"],
@@ -11,7 +10,7 @@ export function applyApollo() {
     muted: surface["background-card"],
     sidebar: surface["background-secondary"],
     foreground: text["text-primary"],
-    "muted-foreground": text["text-secondary"],
+    "muted-foreground": `color-mix(in srgb, ${text["text-primary"]} 18%, ${text["text-secondary"]})`,
     faint: text["text-supporting"],
     border: border["border-primary"],
     "border-strong": border["border-separator"],
@@ -32,6 +31,12 @@ export function applyApollo() {
     "file-danger": surface["background-danger"],
     "file-success": surface["background-success"],
     "file-warning": surface["background-warning"],
+    "file-star": `light-dark(${palette.amber700}, ${palette.amber400})`,
+    "data-blue": palette.indigo500,
+    "data-green": palette.emerald600,
+    "data-orange": palette.amber600,
+    "data-red": palette.rose600,
+    "layer-veil": `color-mix(in srgb, ${palette.gray900} 32%, transparent)`,
     "ui-font": fontFamilies.sans,
     "ui-display": fontFamilies.display,
     "ui-mono": fontFamilies.mono,
@@ -43,8 +48,4 @@ export function applyApollo() {
     "shadow-float": shadows.l,
     "shadow-modal": shadows.xl,
     "shadow-lit": shadows.s,
-  };
-  const root = document.documentElement;
-  for (const [token, value] of Object.entries(tokens)) root.style.setProperty("--" + token, value);
-  root.dataset.design = "apollo";
-}
+};

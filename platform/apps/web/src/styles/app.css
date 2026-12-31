@@ -1,9 +1,4 @@
-/*
- * The dashboard layer: breadcrumb bar, page header, sections, KPI tiles, the "needs you" cards, the data table,
- * chips, meters, menus, pagination and the phone tab bar. Anatomy follows the owner's reference dashboard;
- * every value is an Admetos token (styles.css). Corners name a tier class in the markup; the squircle engine
- * draws them (STANDARD section 6), so no border-radius is written here except on charts' ticks (exempt).
- */
+/* Page layout and account data in the Apollo workspace. */
 
 /* ---------- Buttons as links (one look for <a> and <button>) ---------- */
 

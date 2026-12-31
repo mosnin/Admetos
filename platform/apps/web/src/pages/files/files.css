@@ -323,18 +323,35 @@
 
 /* Modal readers. The content area alone scrolls so media controls and Close
    remain available even for very large files. */
-.files-window {
-  box-sizing: border-box; width: min(96vw,1640px); height: 94dvh;
-  max-width: none; max-height: none; padding: 0; margin: auto;
-  overflow: hidden; color: var(--foreground); background: var(--file-paper);
-  border: var(--file-hair); border-radius: 23px;
-  box-shadow: 0 16px 72px #06051b38;
+dialog.files-window.ui-dlgc {
+  --reader-radius: var(--ui-radius-large);
+  padding: 3dvh 2vw;
   font-size: 13px;
 }
-/* Anchor discussion labels and popovers to the scrolling panel. The
-   preview chrome itself must not scroll when a mark receives focus. */
-.files-window:not([data-editor=true]) { overflow: clip; }
-.files-window::backdrop { background: rgb(8 8 18 / .55); }
+dialog.files-window > .ui-dlgc__panel {
+  width: min(96vw, 1640px);
+  height: 94dvh;
+  max-width: none;
+  max-height: none;
+  border-radius: var(--reader-radius);
+  background: var(--file-paper);
+  box-shadow: var(--shadow-modal);
+  color: var(--foreground);
+  overflow: clip;
+}
+dialog.files-window > .ui-dlgc__panel > .ui-dlgc__head {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden;
+}
+dialog.files-window > .ui-dlgc__panel > .ui-dlgc__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  color: inherit;
+  overflow: clip;
+}
 .files-window-frame, .files-viewer, .files-stage, .files-edit-body, .files-reader {
   display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1;
 }
@@ -469,7 +486,8 @@
 .files-archive li > :first-child { margin-right: auto; min-width: 0; font-weight: 500; text-align: left; overflow-wrap: anywhere; }
 .files-archive small { color: var(--file-muted); font-size: 12px; flex-shrink: 0; }
 @media (max-width: 720px) {
-  .files-window { width: 100vw; height: 100dvh; border: none; border-radius: 0; }
+  dialog.files-window.ui-dlgc { padding: 0; --reader-radius: 0px; }
+  dialog.files-window > .ui-dlgc__panel { width: 100%; height: 100dvh; border: none; }
   .files-window-head { padding: max(8px,env(safe-area-inset-top)) 10px 8px; gap: 7px; flex-wrap: wrap; }
   .files-window-head h2 { flex: 1; font-size: 14px; }
   .files-window-head > .files-name { flex: 1; font-size: 16px; }

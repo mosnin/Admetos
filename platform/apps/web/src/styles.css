@@ -2,7 +2,6 @@
 @import "../.apollo/build/controls.css";
 @import "./styles/shell.css";
 @import "./styles/app.css";
-@import "./styles/preloader.css";
 @import "./styles/apollo.css";
 @source "../.apollo/build/controls.js";
 @custom-variant dark (&:where(.dark, .dark *));
@@ -230,18 +229,8 @@ textarea,
 .group-folded .group-chevron {
   transform: rotate(-90deg);
 }
-/* Skeleton bars keep the row's geometry and shimmer from muted to subtle, linear, every 1.4s. */
-.t-skel {
-  background: linear-gradient(90deg, var(--muted) 0%, var(--subtle) 50%, var(--muted) 100%);
-  background-size: 200% 100%;
-  animation: t-skel 1.4s linear infinite;
-}
-@keyframes t-skel {
-  from { background-position: 100% 0; }
-  to { background-position: -100% 0; }
-}
 @media (prefers-reduced-motion: reduce) {
-  .shell-side, .t-skel { animation: none; }
+  .shell-side { animation: none; }
   .group-rows, .group-chevron { transition: none; }
 }
 

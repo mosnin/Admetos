@@ -1,18 +1,13 @@
-/*
- * The grouped list inside the card: sticky 36px headers over 40px rows. The window, sidebar and card are
- * Tailwind in shell.tsx (Podium's structure).
- * Adapted from yoji (Apache-2.0); see THIRD_PARTY_NOTICES.md. Restyled in Admetos tokens: no colour, mark or
- * name carries over. Corners name a ceiling; the squircle engine draws them (STANDARD section 6).
- */
+/* Group layout adapted from yoji (Apache-2.0). See THIRD_PARTY_NOTICES.md. */
 :root {
   --section: color-mix(in srgb, var(--foreground) 4.5%, transparent); /* hover fill */
   --current: color-mix(in srgb, var(--foreground) 7.5%, transparent); /* current row fill */
   --row-hover: color-mix(in srgb, var(--foreground) 2.2%, transparent);
   --lit-edge: rgb(255 255 255 / 0.9);
-  --dur-instant: 100ms;
-  --dur-fast: 150ms;
-  --dur-base: 200ms;
-  --dur-slow: 250ms;
+  --dur-instant: var(--orbit-duration-fast);
+  --dur-fast: var(--orbit-duration-fast);
+  --dur-base: var(--orbit-duration-base);
+  --dur-slow: var(--orbit-duration-slow);
 }
 .dark {
   --section: color-mix(in srgb, var(--foreground) 5.5%, transparent);

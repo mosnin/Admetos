@@ -1,3 +1,4 @@
+import { filesRoot } from "../../lib/dashboard";
 import { useEffect, useRef, useState } from "react";
 import type { FilesMembership } from "@admetos/contracts";
 import type { Viewer } from "../../client/types";
@@ -70,7 +71,7 @@ export function ClosedWorkspace({ ended, viewer }: { ended: boolean; viewer: Vie
             {ended ? "This session ended or your membership changed." : "Files paused this tab to keep changes out of the wrong account."} To
             continue, reopen the workspace where you started or open your current Files.
           </p>
-          <a className="files-link" href="/files">
+          <a className="files-link" href={filesRoot}>
             Open current Files
           </a>
           <a className="files-link" href={locationFor(viewer.workspace.id, location.pathname + location.search + location.hash)}>
@@ -111,7 +112,7 @@ export function WorkspaceMismatch({ viewer, requested, resume }: { viewer: Viewe
               {target ? "Switch to " + target.name + " and continue" : "Choose account and continue"}
             </a>
           )}
-          <a className="files-link" href="/files">
+          <a className="files-link" href={filesRoot}>
             Stay in {viewer.workspace.name}
           </a>
         </div>

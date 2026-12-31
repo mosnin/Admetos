@@ -5,7 +5,6 @@ import * as Apollo from "../../.apollo/build/controls";
 import type { ClientError } from "../client/port";
 import { useShell } from "../lib/shell-context";
 import { Bot, CompletionCircle, type Icon, IncompleteCircle } from "./icons";
-import { useVeiled } from "./preloader/veil";
 
 export function cx(...xs: (string | false | null | undefined | 0)[]) {
   return xs.filter(Boolean).join(" ");
@@ -82,9 +81,8 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
 }
 
 export function Modal({ open, onClose, title, children, wide, bare, card, footer, aside }: { open: boolean; onClose: () => void; title: ReactNode; children: ReactNode; wide?: boolean; bare?: boolean; card?: boolean; footer?: ReactNode; aside?: ReactNode }) {
-  const veiled = useVeiled();
   const heading = aside ? <span className="flex min-w-0 items-center gap-2"><span className="min-w-0 flex-1 truncate">{title}</span>{aside}</span> : title;
-  return <Apollo.Dialog className={cx("admetos-dialog",bare && "apollo-bare")} open={open && !veiled}
+  return <Apollo.Dialog className={cx("admetos-dialog",bare && "apollo-bare")} open={open}
     onOpenChange={shown => {if(!shown) onClose()}} size={card ? "sm" : wide ? "lg" : "md"}
     title={heading} closeButton={!bare} closeLabel="Close" footer={footer}>
       {children}

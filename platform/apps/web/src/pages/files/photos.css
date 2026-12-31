@@ -1,6 +1,7 @@
 /* A second native dialog temporarily covers the regular preview. Keep the
    preview mounted, including its discussion, scroll position and drafts. */
-dialog.files-window:has(> .files-window-frame > .files-photos) {
+dialog.files-window.ui-dlgc:has(.files-photos) { padding: 0; }
+dialog.files-window:has(.files-photos) > .ui-dlgc__panel {
   margin: 0;
   width: 100%;
   height: 100dvh;

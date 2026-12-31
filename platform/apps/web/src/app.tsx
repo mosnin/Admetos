@@ -1,11 +1,9 @@
 // Routes. Navigation never animates (motion policy); a route change swaps the card's contents in place.
 // Each screen is its own chunk, so the first load carries the shell and nothing else; the rest are fetched
 // while the browser is idle, and a screen that is not there yet draws the shell's loading rows meanwhile.
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { consumePreloaderFlag } from "./components/preloader/flag";
-import { PostSignInPreloader, usePreloaderTiming } from "./components/preloader/PostSignInPreloader";
-import { setVeiled } from "./components/preloader/veil";
+import { BlocksLoader } from "../.apollo/build/controls";
 import { Discussion } from "./components/collab";
 import { PageHeader } from "./components/page";
 import { dashboardPilot } from "./lib/dashboard";
@@ -13,7 +11,7 @@ import { Empty, ErrorState } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
-import { Feedback, useArrival } from "./lib/feedback/react";
+import { Feedback } from "./lib/feedback/react";
 import { Shell, useShell } from "./shell";
 import { OfflineProvider } from "./components/offline-provider";
 import { FileTransferProvider } from "./components/file-transfers";
@@ -67,7 +65,11 @@ function usePreloadWhenIdle() {
 function useSignInRedirect(out: boolean) {
   const location = useLocation();
   useEffect(() => {
-    if (out) window.location.assign(`/auth/login?return_to=${encodeURIComponent(safeReturnPath(location.pathname + location.search))}`);
+    if (!out) return;
+    const params = new URLSearchParams({ return_to: safeReturnPath(location.pathname + location.search) });
+    const workspace = new URLSearchParams(location.search).get("workspace");
+    if (workspace && /^[a-zA-Z0-9_-]{1,128}$/.test(workspace)) params.set("org", workspace);
+    window.location.assign("/auth/login?" + params);
   }, [out, location.pathname, location.search]);
 }
 
@@ -79,7 +81,12 @@ function DeepLink() {
   useEffect(() => {
     if (dest.kind === "product") window.location.replace(dest.href);
   }, [dest]);
-  if (dest.kind === "app") return <Navigate to={dest.path} replace />;
+  if (dest.kind === "app") {
+    const workspace = new URLSearchParams(location.search).get("workspace");
+    const path = workspace && dest.path.startsWith("/files?")
+      ? dest.path + "&" + new URLSearchParams({ workspace }) : dest.path;
+    return <Navigate to={path} replace />;
+  }
   if (dest.kind === "invalid") return <NotFound />;
   return null;
 }
@@ -93,7 +100,7 @@ function NotFound() {
   );
 }
 
-/** A file request's link (/r/<token>) needs no account: it draws without the shell, sign-in or the preloader. */
+/** A file request's link (/r/<token>) needs no account: it draws without the shell or sign-in. */
 export function App() {
   const location = useLocation();
   if (location.pathname.startsWith("/r/"))
@@ -112,36 +119,28 @@ function SignedIn() {
   const viewer = useResource("viewer", (c) => c.viewer());
   const signedOut = viewer.error?.code === "unauthenticated";
   useSignInRedirect(signedOut);
-  useArrival(location.pathname, viewer.status === "ready" && !signedOut);
-  // Ordinary sign in has its own preloader. Completed setup uses the wave.
-  const [preload, setPreload] = useState(() => {
-    const play = consumePreloaderFlag();
-    setVeiled(play); // before any dialog's first effect runs
-    return play;
-  });
   usePreloadWhenIdle();
-  const preloaderTiming = usePreloaderTiming(() => setPreload(true));
-  useEffect(() => {
-    if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
-  }, [location.pathname]);
-  // Dialogs wait while the preloader plays: the top layer would put them over it.
-  useEffect(() => setVeiled(preload), [preload]);
   // Bind requests to this document's workspace before mounting any private screen.
   if (signedOut) return null;
   if (dashboardPilot && viewer.status === "error") return <ErrorState error={viewer.error} onRetry={viewer.reload} />;
-  const waiting = dashboardPilot && viewer.status === "loading";
+  if (viewer.status === "loading")
+    return (
+      <main className="apollo-opening">
+        <div aria-hidden><BlocksLoader kind="blocks" /></div>
+        <span role="status">{/^\/(files|drive)$/.test(location.pathname) ? "Opening Files…" : "Opening Admetos…"}</span>
+      </main>
+    );
   if (location.pathname === "/welcome")
     return (
       <>
-        {!waiting && <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
+        <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
           <WelcomePage />
-        </Suspense>}
+        </Suspense>
       </>
     );
   return (
     <>
-      {preload ? <PostSignInPreloader play timing={preloaderTiming} ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
-      {!waiting && <Shell>
+      <Shell>
         <FileTransferProvider>
           <OfflineProvider>
           <Suspense fallback={<ScreenLoading />}>
@@ -165,7 +164,7 @@ function SignedIn() {
           </Suspense>
           </OfflineProvider>
         </FileTransferProvider>
-      </Shell>}
+      </Shell>
     </>
   );
 }

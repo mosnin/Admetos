@@ -1,11 +1,6 @@
-/*
- * Fallback look for Admetos Accounts: a readable column when the skin
- * (/assets/skin/accounts.css, built in a private repository) is not deployed.
- * Everything sits in one layer, so any skin rule wins over it.
- */
-@layer fallback {
-  .ac { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #111; background: #fff; }
-  .ac-art { display: none; }
+/* Account forms, member lists and tabular data. */
+@layer account {
+  .ac { margin: 0; }
   .ac-top, .ac main { box-sizing: border-box; width: 100%; max-width: 28rem; margin: 0 auto; padding: 1.5rem; }
   .ac[data-layout="console"] .ac-top, .ac[data-layout="console"] main { max-width: 42rem; }
   .ac-brand { display: inline-flex; align-items: center; gap: .5rem; color: inherit; font-weight: 600; text-decoration: none; }
@@ -14,51 +9,31 @@
   .ac main input[type="checkbox"], .ac main input[type="radio"] { width: auto; }
   .ac main button { padding: .5rem 1rem; font: inherit; }
   .ac main pre { overflow-x: auto; }
-  .ac [role="alert"] { color: #b00020; }
-  /* A timestamp never breaks inside itself. The skin sets no white-space, so this holds with it too. */
+  .ac [role="alert"] { color: var(--destructive); }
   .ac time { white-space: nowrap; }
-  /* One click selects a whole trace id, ready to copy. The skin sets no user-select, so this holds with it too. */
   .ac code.trace { user-select: all; }
   /* A long id or URN wraps inside its row rather than widening the page on a phone. */
   .ac main code { overflow-wrap: anywhere; }
   /* Long counts and labels in a definition list wrap inside their row on a phone. */
   .ac main dd { margin-left: 0; margin-bottom: .75rem; overflow-wrap: anywhere; }
-  .ac main dt { color: #555; }
-  /* A row's secondary line sits under its first line, as the skin draws it. */
+  .ac main dt { color: var(--muted-foreground); }
   .ac main li > span:first-child > small { display: block; }
-  /* Lists of rows, links and buttons, close to the skin's shapes, so a page reads the same without it. */
-  .ac main a { color: #4b2bb3; }
-  .ac main ul { list-style: none; padding: 0; margin: 0; border: 1px solid #ddd; border-radius: .75rem; }
+  .ac main a { color: var(--primary); }
+  .ac main ul { list-style: none; padding: 0; margin: 0; border: 1px solid var(--border); border-radius: .75rem; }
   .ac main ul > li { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; padding: .75rem 1rem; }
   .ac main ul > li > span:first-child { flex: 1 1 14rem; min-width: 0; }
-  .ac main ul > li + li { border-top: 1px solid #ddd; }
+  .ac main ul > li + li { border-top: 1px solid var(--border); }
   .ac main ul > li form { margin: 0; }
   .ac main ul + details { margin-top: 1rem; }
-  .ac main small { color: #555; }
-  .ac main button { border: 1px solid #ccc; border-radius: 999px; background: #f2f2f2; color: inherit; cursor: pointer; }
+  .ac main small { color: var(--muted-foreground); }
+  .ac main button { border: 1px solid var(--border); border-radius: 999px; background: var(--subtle); color: inherit; cursor: pointer; }
   .ac main section { margin-top: 3rem; }
-  .ac main summary { cursor: pointer; color: #4b2bb3; }
-  @media (prefers-color-scheme: dark) {
-    .ac { color: #eee; background: #111; }
-    .ac main a, .ac main summary { color: #b9a6ff; }
-    .ac main ul, .ac main ul > li + li { border-color: #333; }
-    .ac main small { color: #aaa; }
-    .ac main button { border-color: #444; background: #222; }
-    .ac main button[data-destructive] { --ac-on: #eee; }
-    .ac main dt { color: #aaa; }
-    .ac [role="alert"] { color: #ff8a80; }
-  }
+  .ac main summary { cursor: pointer; color: var(--primary); }
 }
 
-/*
- * A destructive action (disconnecting, removing for good). The skin has no
- * treatment for one, so this sits outside the fallback layer and holds with the
- * skin too: red text and a red ring on a clear button, mixed toward the page's
- * text colour so it reads on the skin's dark ground and the fallback's light one.
- */
 .ac main button[data-destructive] {
   background: transparent !important;
-  color: color-mix(in oklab, oklch(63.7% 0.237 25.331) 70%, var(--color-foreground, var(--ac-on, #111))) !important;
+  color: var(--destructive) !important;
   box-shadow: inset 0 0 0 1px color-mix(in oklab, currentColor 45%, transparent) !important;
   border: 0;
 }
@@ -71,12 +46,7 @@
 .ac main [data-figure] { font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; }
 .ac main form[data-apart] { margin-top: 1.5rem; }
 
-/*
- * The members table (Ingot 03). The skin draws lists, not tables, so these
- * rules sit outside the fallback layer and hold with the skin too. Colours
- * come from the skin's tokens when it is deployed and from the fallback's
- * own values otherwise; no hex reaches the table.
- */
+/* Workspace members. */
 .ac main table.ac-members { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid color-mix(in oklab, currentColor 14%, transparent); border-radius: .875rem; font-size: .875rem; }
 .ac main .ac-members th, .ac main .ac-members td { padding: .625rem .75rem; text-align: left; vertical-align: middle; font-weight: 400; }
 .ac main .ac-members thead th { font-size: .75rem; color: color-mix(in oklab, currentColor 60%, transparent); border-bottom: 1px solid color-mix(in oklab, currentColor 14%, transparent); }
@@ -131,7 +101,7 @@
 }
 
 /*
- * The connections table (ADR 0045, Ingot credentials table and health line).
+ * The connections table (ADR 0045).
  * The skin has no table, chip or meter treatment, so these sit outside the
  * fallback layer and hold with it too. Every colour is mixed from the text
  * colour or a status hue, so they read on the skin's dark ground and the
@@ -154,9 +124,9 @@
 .ac main .brand-logo { flex: none; width: 1rem; height: 1rem; }
 .ac main h1.cred .brand-logo { width: 1.5rem; height: 1.5rem; }
 .ac main .chip { display: inline-block; padding: .125rem .5rem; border-radius: 999px; font-size: .75rem; line-height: 1.25rem; white-space: nowrap; color: var(--chip, currentColor); background: color-mix(in oklab, var(--chip, currentColor) 12%, transparent); }
-.ac main .chip[data-tone="ok"] { --chip: color-mix(in oklab, oklch(62% 0.17 150) 75%, currentColor); }
-.ac main .chip[data-tone="warn"] { --chip: color-mix(in oklab, oklch(72% 0.16 75) 75%, currentColor); }
-.ac main .chip[data-tone="bad"] { --chip: color-mix(in oklab, oklch(63.7% 0.237 25.331) 75%, currentColor); }
+.ac main .chip[data-tone="ok"] { --chip: var(--floor); }
+.ac main .chip[data-tone="warn"] { --chip: var(--queued); }
+.ac main .chip[data-tone="bad"] { --chip: var(--destructive); }
 .ac main .chip[data-tone="muted"] { --chip: color-mix(in oklab, currentColor 62%, transparent); }
 .ac main .health { margin: .25rem 0 0; color: color-mix(in oklab, currentColor 78%, transparent); }
 .ac main .health meter { display: block; width: 100%; max-width: 20rem; height: .5rem; margin-top: .5rem; }

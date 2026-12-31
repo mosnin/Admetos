@@ -1,4 +1,4 @@
-import "./squircle.js";
+import { WorkspaceSurface } from "../../apps/web/.apollo/build/controls";
 import {
   AgentName,
   Navigation,
@@ -21,7 +21,6 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { mount } from "../../access/login/shaders/background.js";
 import {
   type Cloud,
   type Agent,
@@ -88,11 +87,6 @@ type View = {
   id?: string;
   initial?: string;
 };
-function Field() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => mount(ref.current!), []);
-  return <canvas ref={ref} className="field" aria-hidden="true" />;
-}
 function App() {
   const [data, set] = useState<Cloud>(),
     [error, fail] = useState(""),
@@ -222,6 +216,11 @@ function Home({
     [metric, metricSet] = useState("Tool calls");
   const [dataset, switchData] = useState("");
   const [extra, more] = useState<Run[]>([]);
+  const library = (query: Record<string, string> = {}) => {
+    const params = new URLSearchParams(query);
+    if (d.workspace.id) params.set("workspace", d.workspace.id);
+    return "/dashboard/files" + (params.size ? "?" + params : "");
+  };
   const list = d.residents,
     view = stack.at(-1),
     p = view?.panel;
@@ -1264,6 +1263,7 @@ function Home({
         </button>
         <Navigation
           page={page}
+          files={example ? undefined : library()}
           go={go}
           requests={pending.length}
           open={() => push({ panel: "more" })}
@@ -1284,9 +1284,6 @@ function Home({
         {page === "home" && (
           <>
             <section className="panorama">
-              <div className="aurora">
-                <Field />
-              </div>
               <div>
                 <h1>
                   <button onClick={() => push({ panel: "spaces" })}>
@@ -1297,6 +1294,7 @@ function Home({
                   </button>
                 </h1>
                 <div className="summary">
+                  {!example && <a className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</a>}
                   {!active && d.workspace.role && (
                     <>
                       <button onClick={() => location.assign(base)}>{titleCase(d.workspace.role)}</button>
@@ -2444,6 +2442,13 @@ function Home({
               onChange={(e) => search(e.target.value)}
               placeholder="Search Admetos"
             />
+            {!example && (
+              <a className="row" href={library(q.trim() ? { q: q.trim().slice(0, 200) } : {})}>
+                <Icon name="files" />
+                <span className="grow">{q.trim() ? `Search Files for “${q.trim().slice(0, 200)}”` : "Files"}</span>
+                <Icon name="next" />
+              </a>
+            )}
             {destinations
               .filter((id) => nav[id].toLowerCase().includes(q.toLowerCase()))
               .map((id) => (
@@ -2676,4 +2681,6 @@ function Skills({
     </>
   );
 }
-createRoot(document.getElementById("company")!).render(<App />);
+createRoot(document.getElementById("company")!).render(
+  <WorkspaceSurface name="admetos-cloud"><App /></WorkspaceSurface>,
+);

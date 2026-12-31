@@ -24,7 +24,7 @@ export const privateHeaders = {
 export function companyPage() {
   const base = "/assets/company/";
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="${base}chart.css"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company"><noscript><a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="/assets/apollo/theme.css"><link rel="stylesheet" href="${base}chart.css"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company"><noscript><a href="/dashboard/files">Files</a> <a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
     {
       headers: {
         ...privateHeaders,
@@ -318,7 +318,7 @@ export async function companyView(s: Services) {
     });
   }
   return {
-    workspace: { slug: space.slug, name: space.name, personal: space.personal, role: s.role },
+    workspace: { id: space.id, slug: space.slug, name: space.name, personal: space.personal, role: s.role },
     signIns: daily?.rows.map(r=>({
       at: new Date(Number(r.bucket)*86400000).toISOString(),
       success: r.outcome==="success", value: Number(r.total)

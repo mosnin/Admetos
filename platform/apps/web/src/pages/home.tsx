@@ -1,9 +1,4 @@
-// Screen: anyone asks "what needs me, and is my agents' work going right?". Primary: answer the oldest
-// waiting decision (Approve, inline). Behind a disclosure: the full queue (Approvals), every work item
-// (Work), every agent's spend (Billing).
-// Anatomy from the owner's reference dashboard: a header with one line of state, a KPI row, an "up next"
-// strip (here: what needs you), a dense table with tabs, search, a date filter, chips, inline meters,
-// row menus and pagination, then two side-by-side sections.
+import { WorkspaceFiles } from "../components/workspace-files";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Agent, Approval, Home as HomeData, WorkItem } from "../client/types";
@@ -11,7 +6,7 @@ import { Orb, StateBar } from "../components/agent";
 import { ApprovalCard, ApprovalSheet } from "../components/approval";
 import { FeedRow } from "../components/feed";
 import { WorkTable } from "../components/work-table";
-import { Agents, ArrowRight, Billing, CheckCircle, Connections, Drive, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
+import { Agents, ArrowRight, Billing, CheckCircle, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
 import { PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
@@ -40,7 +35,7 @@ export function HomePage() {
   const [open, setOpen] = useState<Approval | null>(null);
   const resolve = (a: Approval) => home.status === "ready" && home.set({ ...home.data, waiting: home.data.waiting.map((w) => (w.handle === a.handle ? a : w)).filter((w) => w.status === "pending") });
   const deep = params.get("approval");
-  if (dashboardPilot && viewer && home.status === "error" && home.error.code === "pending") {
+  if (viewer && home.status === "error" && home.error.code === "pending") {
     return <WorkspaceHome slug={viewer.workspace.slug} name={viewer.workspace.name} />;
   }
   const shown = open ?? (deep && home.status === "ready" ? (home.data.waiting.find((a) => a.handle === deep) ?? null) : null);
@@ -62,6 +57,7 @@ export function HomePage() {
             </>
           }
         />
+        <WorkspaceFiles />
         <Load r={home} rows={8}>
           {(h) =>
             !h.setup.agents ? (
@@ -106,18 +102,11 @@ function WorkspaceHome({ slug, name }: { slug: string; name: string }) {
         <PageHead title="Home" sub={name} actions={
           <a href={switchWorkspaceUrl} className={buttonCls("secondary", "sm")}>Switch workspace</a>
         } />
+        <WorkspaceFiles />
         <Section title={name} actions={
           <a className={buttonCls("secondary", "sm")} href="/dashboard/overview">Account overview</a>
         }>
           <ol className="setup grid-cols-1">
-            <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
-              <Drive size={16} />
-              <span className="min-w-0 flex-1">
-                <span className="cell-t">Files</span>
-                <span className="cell-s">Documents, folders and shared files in {name}</span>
-              </span>
-              <Link to="/files" className={buttonCls("primary", "sm", "max-sm:w-full")}>Open Files</Link>
-            </li>
             <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
               <Connections size={16} />
               <span className="min-w-0 flex-1">

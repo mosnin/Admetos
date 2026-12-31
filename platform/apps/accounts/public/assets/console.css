@@ -1,54 +1,55 @@
-/*
- * Admetos console: the signed-in pages' structure and shared primitives
- * (src/ui.ts). Public, unlayered, and scoped to `ui-` classes, so it never
- * touches the licensed skin's sign-in pages, and holds with or without it.
- *
- * Adapted from yoji (Apache-2.0): the structure, one view header over one inset
- * card with a lit top edge, grouped lists with sticky group headers, quiet
- * 40px rows, hairlines in the page and shadows only on things that float.
- * See THIRD_PARTY_NOTICES.md. Colours are the skin's tokens where it sets
- * them, with oklch fallbacks designed for light and dark; corners are the
- * standard's tiers, squircled in every browser by the engine (see the end).
- */
-
+/* Native Accounts layout shares the Apollo Design dashboard theme.
+   Layout primitives adapted from yoji (Apache-2.0). See THIRD_PARTY_NOTICES.md. */
 .ac {
   color-scheme: light dark;
-  /* Roles (STANDARD 5). The skin's names first. */
-  --ui-canvas: var(--color-background, light-dark(oklch(97.4% 0.003 286), oklch(15.5% 0.006 286)));
-  --ui-surface: var(--color-card, light-dark(oklch(99.6% 0.001 286), oklch(19.2% 0.007 286)));
-  --ui-inset: var(--color-muted, light-dark(oklch(96.2% 0.004 286), oklch(22.4% 0.008 286)));
-  --ui-fill: light-dark(oklch(0% 0 0 / 0.05), oklch(100% 0 0 / 0.07));
-  --ui-hover: light-dark(oklch(0% 0 0 / 0.025), oklch(100% 0 0 / 0.03));
-  --ui-line: light-dark(oklch(0% 0 0 / 0.085), oklch(100% 0 0 / 0.08));
-  --ui-line-strong: light-dark(oklch(0% 0 0 / 0.14), oklch(100% 0 0 / 0.14));
-  --ui-lit: light-dark(oklch(100% 0 0 / 0.9), oklch(100% 0 0 / 0.06));
-  --ui-ink: var(--color-foreground, light-dark(oklch(20% 0.01 286), oklch(95% 0.004 286)));
-  --ui-ink-2: var(--color-muted-foreground, light-dark(oklch(45% 0.012 286), oklch(72% 0.01 286)));
-  --ui-ink-3: light-dark(oklch(58% 0.01 286), oklch(58% 0.01 286));
-  --ui-accent: var(--color-accent, light-dark(oklch(52% 0.2 290), oklch(74% 0.14 290)));
-  --ui-on-primary: light-dark(oklch(99% 0 0), oklch(16% 0.01 286));
-  --ui-primary: light-dark(oklch(22% 0.01 286), oklch(95% 0.004 286));
-  --ui-good: light-dark(oklch(50% 0.13 155), oklch(78% 0.14 155));
-  --ui-warn: light-dark(oklch(55% 0.13 70), oklch(82% 0.13 80));
-  --ui-bad: light-dark(oklch(55% 0.2 25), oklch(72% 0.17 25));
+  --ui-canvas: var(--canvas);
+  --ui-surface: var(--background);
+  --ui-inset: var(--subtle);
+  --ui-fill: var(--muted);
+  --ui-hover: var(--subtle);
+  --ui-line: var(--border);
+  --ui-line-strong: var(--border-strong);
+  --ui-lit: var(--card);
+  --ui-ink: var(--foreground);
+  --ui-ink-2: var(--muted-foreground);
+  --ui-ink-3: var(--faint);
+  --ui-accent: var(--primary);
+  --ui-primary: var(--foreground);
+  --ui-on-primary: var(--background);
+  --ui-good: var(--floor);
+  --ui-warn: var(--queued);
+  --ui-bad: var(--destructive);
   --ui-s1: var(--ui-accent);
-  --ui-s2: light-dark(oklch(62% 0.12 200), oklch(72% 0.1 200));
-  --ui-s3: light-dark(oklch(66% 0.13 80), oklch(80% 0.12 85));
-  --ui-s4: light-dark(oklch(60% 0.14 340), oklch(72% 0.13 340));
-  --ui-s5: light-dark(oklch(58% 0.1 150), oklch(74% 0.11 150));
+  --ui-s2: var(--data-blue);
+  --ui-s3: var(--data-orange);
+  --ui-s4: var(--data-red);
+  --ui-s5: var(--data-green);
   --ui-s6: var(--ui-ink-3);
-  /* Corner tiers (STANDARD 6). */
-  --ui-r-control: 8px; --ui-r-pill: 999px;
-  --ui-r-surface: 14px;
-  --ui-r-sheet: 20px;
-  /* Motion: the standard's durations and curves. */
-  --ui-fast: 150ms;
-  --ui-base: 200ms;
-  --ui-slow: 250ms;
-  --ui-ease: cubic-bezier(.35, .67, .04, .98);
-  --ui-enter: cubic-bezier(.23, 1, .32, 1);
+  --ui-r-control: var(--ui-radius);
+  --ui-r-pill: 999px;
+  --ui-r-surface: var(--ui-radius-large);
+  --ui-r-sheet: var(--ui-radius-large);
+  --ui-fast: var(--orbit-duration-fast);
+  --ui-base: var(--orbit-duration-base);
+  --ui-slow: var(--orbit-duration-slow);
+  --ui-ease: var(--orbit-ease-out-quart);
+  --ui-enter: var(--orbit-ease-decelerate);
+  font: 400 14px/1.5 var(--ui-font);
+  color:var(--foreground);
+  background:var(--canvas);
+  -webkit-font-smoothing:antialiased;
 }
-
+.ac :is(h1, h2, .ui-vh-title) {font-family:var(--ui-display);letter-spacing:-.036em;}
+.ac .ui-open-files {
+  display:inline-flex; align-items:center; gap:7px; color:var(--ui-ink); background:var(--ui-surface);
+  border-radius:var(--ui-r-pill); border:1px solid var(--ui-line); padding:6px 13px;
+  text-decoration:none; font:500 13px/1.3 var(--ui-font);
+}
+.ac .ui-open-files::before {
+  content:""; width:16px; height:16px; background:currentColor;
+  mask:url(/assets/apollo/files.svg) center/contain no-repeat;
+}
+.ac .ui-open-files:hover { background:var(--ui-hover); }
 /* The console page widens past the sign-in column. */
 .ac[data-layout="console"] main:has(> .ui-view) { max-width: 64rem; padding-left: 16px; padding-right: 16px; }
 .ac[data-layout="console"] main:has(> .ui-view[data-wide]) { max-width: 80rem; }
@@ -58,7 +59,7 @@
 .ac .ui-view { font-size: 13px; line-height: 1.4; letter-spacing: -0.01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
 .ac .ui-view :where(a) { color: var(--ui-accent); text-underline-offset: 2px; }
 .ac .ui-view :where(small) { color: var(--ui-ink-2); font-size: 12px; }
-.ac .ui-view :where(code) { font: 12px/1.4 ui-monospace, "Geist Mono", SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; color: var(--ui-ink-2); }
+.ac .ui-view :where(code) { font: 12px/1.4 var(--ui-mono); overflow-wrap: anywhere; color: var(--ui-ink-2); }
 .ac .ui-view :where(a, button, summary, input, select):focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 2px; }
 
 /* ---- view header: crumb, title, the answer, one primary action ---- */
@@ -243,7 +244,7 @@
 .ac .ui-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--ui-r-control); background: var(--ui-fill); }
 .ac .ui-seg > * { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; font-size: 13px; color: var(--ui-ink-2); text-decoration: none; white-space: nowrap; }
 .ac .ui-seg > a:hover { color: var(--ui-ink); }
-.ac .ui-seg > [aria-current] { background: var(--ui-surface); color: var(--ui-ink); font-weight: 500; box-shadow: 0 0 0 1px var(--ui-line), 0 1px 2px oklch(0% 0 0 / 0.06); }
+.ac .ui-seg > [aria-current] { background: var(--ui-surface); color: var(--ui-ink); font-weight: 500; box-shadow: 0 0 0 1px var(--ui-line), var(--shadow-panel); }
 
 /* ---- empty and callout ---- */
 .ac .ui-empty { padding: 28px 20px; color: var(--ui-ink-2); }
@@ -354,26 +355,12 @@
 .ac .ui-decide .ui-btn { width: 100%; }
 .ac .ui-decide p { margin: 0; font-size: 12px; color: var(--ui-ink-2); }
 
-/* ---- squircles in every browser (STANDARD 6) ----
- * Rounded primitives carry rounded-control or rounded-surface; their border-radius above names the tier's ceiling.
- * /assets/squircles.js (the platform's engine) sets each corner to min(0.22 x shorter side, ceiling): Chromium draws
- * it with corner-shape, Safari and Firefox take the paint path below. With scripts off, Chromium still squircles.
- * Chromium's own squircle keyword is superellipse(2), squarer than the Figma 0.6 corner the paint path draws;
- * superellipse(1.614) at 1.419 times the radius (the engine scales it) is that corner, so every browser matches. */
-:root { --squircle-ratio: 0.22; --squircle-max: 20px; --squircle-smoothing: 0.6; --squircle-native-scale: 1.419; }
-@supports (corner-shape: superellipse(1.614)) {
-  :root:not([data-squircle-mode="paint"]) .ac [class*="rounded-"] { corner-shape: superellipse(1.614); }
-}
-.ac [data-squircle-paint] { border-image: var(--squircle-paint) 0 fill / 0 / var(--squircle-outset) stretch !important; }
-.ac [data-squircle-paint]:not([data-squircle-paint="image"]) { -webkit-background-clip: text !important; background-clip: text !important; }
-.ac [data-squircle-paint]:not([data-squircle-read]) { box-shadow: none !important; outline-style: none !important; }
-
 @media (prefers-reduced-motion: reduce) {
   .ac :is(.ui-chev, .ui-meter-fill, .ui-row, .ui-btn, .ui-grp::details-content) { transition: none; }
   .ac .ui-btn:active { transform: none; }
 }
 @media (prefers-contrast: more) {
-  .ac { --ui-line: light-dark(oklch(0% 0 0 / 0.3), oklch(100% 0 0 / 0.3)); --ui-ink-2: var(--ui-ink); }
+  .ac { --ui-line: color-mix(in srgb, var(--foreground) 30%, transparent); --ui-ink-2: var(--ui-ink); }
 }
 
 /* Widths the server computes travel as whole percents: the page's CSP allows no style attribute. */
