@@ -32,8 +32,9 @@ try {
   assert.equal(await selection.isChecked(), true);
   const alert = page.getByRole("alert").filter({ hasText: "Couldn’t load file preview" });
   const restored = async () => {
+    // The modal restores focus before React Router may have committed Back.
+    await page.waitForURL((url) => !url.searchParams.has("item") && url.searchParams.get("folder") === folder.id);
     await page.waitForFunction((label) => document.activeElement?.getAttribute("aria-label") === label, name);
-    assert.equal(new URL(page.url()).searchParams.has("item"), false);
     assert.equal(await selection.isChecked(), true, "The directory kept its selection");
   };
   await button(name).click();
