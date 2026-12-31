@@ -530,8 +530,18 @@ describe("/api/drive", () => {
       ["quota_exceeded", 413, "full"],
       ["too_large", 413, "too_large"],
       ["payment_required", 402, "unpaid"],
+      ["inspection_held", 503, "inspection_held"],
+      ["preserved", 423, "preserved"],
+      ["conflict", 409, "conflict"],
+      ["idempotency_conflict", 409, "conflict"],
+      ["link_exhausted", 409, "conflict"],
+      ["rate_limited", 429, "unavailable"],
+      ["copy_widens", 403, "forbidden"],
       ["upload_closed", 409, "conflict"],
       ["unavailable", 503, "unavailable"],
+      ["new_service_reason", 503, "unavailable"],
+      ["constructor", 503, "unavailable"],
+      ["__proto__", 503, "unavailable"],
     ];
     for (const [code, status, error] of codes) {
       const { DRIVE } = setup({ rename: () => no(code) });
@@ -986,6 +996,31 @@ describe("Files web routes", () => {
 });
 
 describe("bounded Files selections",()=>{
+  it.each([
+    ["blocked", 404, "not_found"],
+    ["copy_widens", 403, "forbidden"],
+    ["quota_exceeded", 413, "full"],
+    ["new_service_reason", 503, "unavailable"],
+    ["constructor", 503, "unavailable"],
+  ] as const)("exposes the same public refusal for one choice and a batch (%s)", async (code, status, error) => {
+    const { driveApi } = await import("../worker/drive");
+    const { DRIVE, calls } = setup({ get: () => no(code) });
+    const url = new URL(ORIGIN + "/api/drive/picker");
+    const ask = async (choice: object) => {
+      const input = { mode: "copy", app: "notes", origin: "https://notes.example.com", workspace: "org_1", ...choice };
+      const request = new Request(url, { method: "POST", body: JSON.stringify(input) });
+      return (await driveApi(request, DRIVE, record, url, KEY, undefined, undefined, async (v) => ({ ...v, name: "Notes" })))!;
+    };
+    const choice = { id: FILE, versionId: VER };
+    const single = await ask({ file: choice });
+    expect(single.status).toBe(status);
+    expect(await single.json()).toEqual({ error });
+    const multiple = await ask({ files: [choice], rules: { maxFiles: 2 } });
+    expect(multiple.status).toBe(200);
+    expect(await multiple.json()).toMatchObject({ files: [], failed: [{ id: FILE, error }] });
+    expect(calls.map((c) => c.method)).toEqual(["get", "get"]);
+  });
+
   it("requires a recipient decision before returning any metadata or issuing pins, grants or copies", async () => {
     const { driveApi } = await import("../worker/drive");
     let allowed = false;

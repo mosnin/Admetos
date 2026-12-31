@@ -457,6 +457,27 @@ export interface DriveCaller {
   personal: boolean;
 }
 
+/** Refusals emitted by the current Files service. Both HTTP adapters must
+ * cover these. Keep the receiving binding open to a newer service during a
+ * rolling upgrade. Unrecognized codes and messages are never public labels. */
+export type DriveErrorCode =
+  | "preserved"
+  | "not_found"
+  | "invalid"
+  | "forbidden"
+  | "quota_exceeded"
+  | "payment_required"
+  | "too_large"
+  | "conflict"
+  | "upload_closed"
+  | "blocked"
+  | "unavailable"
+  | "inspection_held"
+  | "idempotency_conflict"
+  | "rate_limited"
+  | "copy_widens"
+  | "link_exhausted";
+
 export type DriveResult<T> = { ok: true; value: T } | { ok: false; code: string; message: string };
 
 export type FilesView = "recent" | "starred" | "shared" | "apps" | "storage" | "search" | "collection";

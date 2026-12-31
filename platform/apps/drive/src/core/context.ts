@@ -1,4 +1,4 @@
-import type { DriveUsage } from "@admetos/contracts";
+import type { DriveErrorCode, DriveUsage } from "@admetos/contracts";
 import type { BlobStore, FullTextIndex, OcrEngine, Renderer, Scanner, SemanticIndex, Thumbnailer, VisitorService } from "./ports.js";
 import type { CoeditPort, LiveSpace } from "./session-ports.js";
 
@@ -42,23 +42,7 @@ export interface Drive {
 
 export class DriveError extends Error {
   constructor(
-    readonly code:
-      | "preserved"
-      | "not_found"
-      | "invalid"
-      | "forbidden"
-      | "quota_exceeded"
-      | "payment_required"
-      | "too_large"
-      | "conflict"
-      | "upload_closed"
-      | "blocked"
-      | "unavailable"
-      | "inspection_held"
-      | "idempotency_conflict"
-      | "rate_limited"
-      | "copy_widens"
-      | "link_exhausted",
+    readonly code: DriveErrorCode,
     message: string,
   ) {
     super(message);

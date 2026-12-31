@@ -4,6 +4,12 @@ Use `@admetos/sdk/files` in a product already installed in the current Admetos w
 
 Files checks the recipient's delivery policy before returning even a folder name or a reference that follows future edits. A workspace manager's own exemption cannot release metadata to a blocked app. A reference alone gives no permission to open the content. Publish storage before Web during an upgrade. A storage binding without the recipient check will reject picker selections in the new Web worker.
 
+## Handle partial selections
+
+`pickFiles` returns `null` on cancellation. Otherwise, attach only the entries in `files`. When a selection partially succeeds, `failed` pairs a requested ID with a public error label. A batch can succeed even when one file became inaccessible between review and confirmation. Avoid retrying the whole batch, since the successful items may already have copies or grants.
+
+Treat `not_found` as unavailable to the recipient. It does not disclose whether a file exists. For `conflict`, invite the person to review the current version. For `full`, check the destination's capacity. Use a generic message for an unfamiliar label. The picker never grants access through a failed entry.
+
 ## Connect an installed product server
 
 An operator registers the product manifest with `drive:app`. The workspace administrator grants the scope through installation. A registration created before Files support needs a refresh through the same registration flow. Keep the existing app ID and secret. Registering an updated manifest with the same ID keeps the client unless an operator explicitly rotates it. Approve any new scope through the installation flow.

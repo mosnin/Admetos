@@ -7,7 +7,7 @@ import {
   type GrantedFile,
 } from "@admetos/contracts";
 import type { MemberRoute, Recipient } from "./scope";
-import { STATUS, answer, json, type Input } from "./wire";
+import { answer, json, refusal, type Input } from "./wire";
 
 /** The installed recipient and its current origin are resolved before
  * the picker can pin a version, create a copy or issue a grant. */
@@ -76,10 +76,10 @@ export async function pick(
     return json({ error: "invalid" }, 400);
   const ready: { choice: PickedFile; value: DriveFile }[] = [];
   const failures: { id: string; error: string }[] = [];
-  const reject = (id: string, error: string) => {
+  const reject = (id: string, code: string) => {
+    const [status, error] = refusal(code);
     failures.push({ id, error });
-    const [status, label] = STATUS[error] ?? [503, "unavailable"];
-    return json({ error: label }, status);
+    return json({ error }, status);
   };
   let total = 0;
   // Resolve every source before any copies, version pins or grants.

@@ -1,5 +1,5 @@
 import { readBodyJson } from "@admetos/sdk/body";
-import type { DriveResult } from "@admetos/contracts";
+import type { DriveErrorCode, DriveResult } from "@admetos/contracts";
 
 /** Shared wire format only. Keep authorization and member identity outside
  * these helpers so link responses can reuse them without session data. */
@@ -24,7 +24,7 @@ export const json = (body: unknown, status = 200, headers: HeadersInit = {}) =>
   });
 
 /** Drive's refusal codes as the app's closed set (src/client/http.ts reads the status). Drive's message never leaves. */
-export const STATUS: Record<string, [number, string]> = {
+const STATUS = {
   not_found: [404, "not_found"],
   blocked: [404, "not_found"],
   inspection_held: [503, "inspection_held"],
@@ -38,13 +38,20 @@ export const STATUS: Record<string, [number, string]> = {
   upload_closed: [409, "conflict"],
   idempotency_conflict: [409, "conflict"],
   rate_limited: [429, "unavailable"],
+  unavailable: [503, "unavailable"],
   copy_widens: [403, "forbidden"],
   link_exhausted: [409, "conflict"],
-};
+} as const satisfies Record<DriveErrorCode, readonly [number, string]>;
+
+// A newer Worker can return an unknown code. Do not echo the code or
+// accidentally resolve a property inherited from Object.prototype.
+export function refusal(code: string) {
+  return Object.hasOwn(STATUS, code) ? STATUS[code as DriveErrorCode] : STATUS.unavailable;
+}
 
 export function answer<T>(r: DriveResult<T>, ok: (v: T) => unknown): Response {
   if (r.ok) return json(ok(r.value));
-  const [status, error] = STATUS[r.code] ?? [503, "unavailable"];
+  const [status, error] = refusal(r.code);
   return json({ error }, status);
 }
 

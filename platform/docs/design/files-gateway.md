@@ -67,6 +67,8 @@ The [byte reader](../../packages/sdk/src/body.ts) counts actual bytes before par
 
 ## Diagnose a refusal
 
+[`DriveErrorCode`](../../packages/contracts/src/drive.ts) names the refusals the current service can produce. [The service HTTP API](../../apps/drive/src/app.ts) and [the Web gateway](../../apps/web/worker/files/wire.ts) each cover the whole set. Their audiences differ. Keep `DriveResult.code` open to strings so older callers can handle a newer deployment. Unknown codes map to `503 unavailable` in Web. Both single and multiple selections use the same public labels, including failures returned alongside accepted items.
+
 - On `401` or an ended context, refresh the session. On a changed context, show the current workspace and confirm the intended destination before a new operation.
 - On `409`, refresh the affected version or transfer state. A lost completion response may already have a durable receipt.
 - The [wire adapter](../../apps/web/worker/files/wire.ts) hides service messages. Ordinary blocked reads look missing. An explicit inspection flow can report `451` to its uploader. A temporary inspection hold can yield `503`.
