@@ -1,28 +1,18 @@
-// Routes. Navigation never animates (motion policy); a route change swaps the card's contents in place.
-// Each screen is its own chunk, so the first load carries the shell and nothing else; the rest are fetched
-// while the browser is idle, and a screen that is not there yet draws the shell's loading rows meanwhile.
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router";
-import { consumePreloaderFlag } from "./components/preloader/flag";
-import { PostSignInPreloader, usePreloaderTiming } from "./components/preloader/PostSignInPreloader";
-import { setVeiled } from "./components/preloader/veil";
+import { DotLoader } from "./apollo";
 import { Discussion } from "./components/collab";
 import { PageHeader } from "./components/page";
-import { dashboardPilot } from "./lib/dashboard";
+import { identity, workspacePage } from "./lib/dashboard";
 import { Empty, ErrorState } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
-import { destinationFor, safeReturnPath } from "./lib/links";
-import { Feedback, useArrival } from "./lib/feedback/react";
+import { accountsUrl, destinationFor, safeReturnPath } from "./lib/links";
 import { Shell, useShell } from "./shell";
 import { GroupSkeleton } from "./components/group-list";
 
 const HomePage = chunk(() => import("./pages/home"), "HomePage");
-const AgentsPage = chunk(() => import("./pages/agents"), "AgentsPage");
-const AgentPage = chunk(() => import("./pages/agents"), "AgentPage");
 const WorkPage = chunk(() => import("./pages/work"), "WorkPage");
-const ChatListPage = chunk(() => import("./pages/chat"), "ChatListPage");
-const ChatThreadPage = chunk(() => import("./pages/chat"), "ChatThreadPage");
 const DrivePage = chunk(() => import("./pages/drive"), "DrivePage");
 const ConnectionsPage = chunk(() => import("./pages/connections"), "ConnectionsPage");
 const GovernancePage = chunk(() => import("./pages/governance"), "GovernancePage");
@@ -31,7 +21,7 @@ const OrgPage = chunk(() => import("./pages/org"), "OrgPage");
 const WelcomePage = chunk(() => import("./pages/welcome"), "WelcomePage");
 const RequestPage = chunk(() => import("./pages/request"), "RequestPage");
 
-const SCREENS = [HomePage, AgentsPage, AgentPage, WorkPage, ChatListPage, ChatThreadPage, DrivePage, ConnectionsPage, GovernancePage, BillingPage, OrgPage, WelcomePage, RequestPage];
+const SCREENS = [HomePage, WorkPage, DrivePage, ConnectionsPage, GovernancePage, BillingPage, OrgPage, WelcomePage, RequestPage];
 
 /** Fetches every screen's chunk and the discussion's; the app calls it when the browser is idle, tests before rendering. */
 export const preloadScreens = () => Promise.all([...SCREENS, Discussion].map((s) => s.preload()));
@@ -68,7 +58,8 @@ function useSignInRedirect(out: boolean) {
 /** /l/<urn>: a platform object opens here; anything else is handed to the Accounts resolver. */
 function DeepLink() {
   const location = useLocation();
-  const urn = decodeURIComponent(location.pathname.slice(3));
+  let urn = "";
+  try { urn = decodeURIComponent(location.pathname.slice(3)); } catch { /* invalid record link */ }
   const dest = destinationFor(urn);
   useEffect(() => {
     if (dest.kind === "product") window.location.replace(dest.href);
@@ -87,7 +78,36 @@ function NotFound() {
   );
 }
 
-/** A file request's link (/r/<token>) needs no account: it draws without the shell, sign-in or the preloader. */
+// Full-document handoffs keep grants, votes and credentials with their owning service.
+function WorkspaceDocument({kind}:{kind:"agents"|"approvals"|"chat"|"cards"|"products"|"rules"}) {
+  const {viewer} = useShell();
+  const location = useLocation();
+  const ws = viewer!.workspace;
+  const params = new URLSearchParams(location.search);
+  const approval = params.get("approval");
+  const agent = location.pathname.split("/")[2];
+  let href: string;
+  switch(kind) {
+    case "chat": href = identity + "/messaging"; break;
+    case "cards": href = accountsUrl(ws, "cards"); break;
+    case "rules": href = ws.role === "member" ? workspacePage(ws.slug,"agents") : accountsUrl(ws,"members") + "/autonomy"; break;
+    case "approvals":
+      href = approval && /^[a-zA-Z0-9_-]{1,200}$/.test(approval) ?
+        accountsUrl(ws,"approvals") + "/" + encodeURIComponent(approval) : workspacePage(ws.slug,"approvals");
+      break;
+    case "agents":
+      href = workspacePage(ws.slug,"agents") + (agent && /^[a-zA-Z0-9_-]{1,200}$/.test(agent) ? "&agent=" + encodeURIComponent(agent) : "");
+      break;
+    default: href = workspacePage(ws.slug,"products");
+  }
+  useEffect(() => {
+    const target = new URL(href,window.location.href);
+    if (target.href !== window.location.href) window.location.replace(target);
+  }, [href]);
+  return <div className="document-link"><a href={href}>Continue to {kind === "chat" ? "messaging" : kind === "rules" ? "agent permissions" : kind}</a></div>;
+}
+
+// Public file requests never mount the authenticated shell.
 export function App() {
   const location = useLocation();
   if (location.pathname.startsWith("/r/"))
@@ -98,7 +118,7 @@ export function App() {
         </Routes>
       </Suspense>
     );
-  return <><Feedback /><SignedIn /></>;
+  return <SignedIn />;
 }
 
 function SignedIn() {
@@ -106,55 +126,35 @@ function SignedIn() {
   const viewer = useResource("viewer", (c) => c.viewer());
   const signedOut = viewer.error?.code === "unauthenticated";
   useSignInRedirect(signedOut);
-  useArrival(location.pathname, viewer.status === "ready" && !signedOut);
-  // Ordinary sign in has its own preloader. Completed setup uses the wave.
-  const [preload, setPreload] = useState(() => {
-    const play = consumePreloaderFlag();
-    setVeiled(play); // before any dialog's first effect runs
-    return play;
-  });
   usePreloadWhenIdle();
-  const preloaderTiming = usePreloaderTiming(() => setPreload(true));
-  useEffect(() => {
-    if (location.pathname !== "/welcome" && consumePreloaderFlag()) setPreload(true);
-  }, [location.pathname]);
-  // Dialogs wait while the preloader plays: the top layer would put them over it.
-  useEffect(() => setVeiled(preload), [preload]);
-  // Bind requests to this document's workspace before mounting any private screen.
   if (signedOut) return null;
-  if (dashboardPilot && viewer.status === "error") return <ErrorState error={viewer.error} onRetry={viewer.reload} />;
-  const waiting = dashboardPilot && viewer.status === "loading";
-  if (location.pathname === "/welcome")
-    return (
-      <>
-        {!waiting && <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
-          <WelcomePage />
-        </Suspense>}
-      </>
-    );
-  return (
-    <>
-      {preload ? <PostSignInPreloader play timing={preloaderTiming} ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
-      {!waiting && <Shell>
-        <Suspense fallback={<ScreenLoading />}>
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/agents" element={<AgentsPage />} />
-          <Route path="/agents/:id" element={<AgentPage />} />
-          <Route path="/work" element={<WorkPage />} />
-          <Route path="/chat" element={<ChatListPage />} />
-          <Route path="/chat/:id" element={<ChatThreadPage />} />
-          <Route path="/drive" element={<DrivePage />} />
-          <Route path="/connections" element={<ConnectionsPage />} />
-          <Route path="/governance" element={<GovernancePage />} />
-          <Route path="/governance/:section" element={<GovernancePage />} />
-          <Route path="/billing" element={<BillingPage />} />
-          <Route path="/org" element={<OrgPage />} />
-          <Route path="/l/*" element={<DeepLink />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
-        </Suspense>
-      </Shell>}
-    </>
-  );
+  if (viewer.status === "error") return <main className="ws-center"><ErrorState error={viewer.error} onRetry={viewer.reload}/></main>;
+  const loading = <main className="ws-center" role="status"><DotLoader pattern="Orbit"/><span>Opening workspace…</span></main>;
+  if (viewer.status === "loading") return loading;
+  if (location.pathname === "/welcome" && viewer.data.workspace.role === "member") return <Navigate to="/" replace/>;
+  if (location.pathname === "/welcome") return <Suspense fallback={loading}><WelcomePage/></Suspense>;
+  const admin = viewer.data.workspace.role !== "member";
+  const query = new URLSearchParams(location.search);
+  return <Shell>
+    <Suspense fallback={<ScreenLoading/>}>
+      <Routes>
+        <Route path="/" element={query.has("approval") ? <WorkspaceDocument kind="approvals"/> : <HomePage/>}/>
+        <Route path="/agents/*" element={<WorkspaceDocument kind="agents"/>}/>
+        <Route path="/products" element={<WorkspaceDocument kind="products"/>}/>
+        <Route path="/approvals" element={<WorkspaceDocument kind="approvals"/>}/>
+        <Route path="/work" element={<WorkPage/>}/>
+        <Route path="/chat/*" element={<WorkspaceDocument kind="chat"/>}/>
+        <Route path="/drive" element={<DrivePage/>}/>
+        <Route path="/connections" element={<ConnectionsPage/>}/>
+        <Route path="/governance" element={<WorkspaceDocument kind="approvals"/>}/>
+        <Route path="/governance/audit" element={admin ? <GovernancePage/> : <NotFound/>}/>
+        <Route path="/governance/rules" element={<WorkspaceDocument kind="rules"/>}/>
+        <Route path="/governance/mandates" element={<WorkspaceDocument kind="rules"/>}/>
+        <Route path="/billing" element={!admin ? <NotFound/> : query.has("card") ? <WorkspaceDocument kind="cards"/> : <BillingPage/>}/>
+        <Route path="/org" element={<OrgPage/>}/>
+        <Route path="/l/*" element={<DeepLink/>}/>
+        <Route path="*" element={<NotFound/>}/>
+      </Routes>
+    </Suspense>
+  </Shell>;
 }

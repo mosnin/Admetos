@@ -1,11 +1,7 @@
-// Screen: a team admin asks "who is in this workspace, who is around, and who owns which agents?".
-// Primary: invite someone. Roles, teams and invitations change on Accounts (the issuer owns membership,
-// ADR 0042), so every change here is a link there; this screen is the overview, one table and a sheet.
-// A solo account has no one to list: it sees one invitation and no org chrome.
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Agent, Member, Team } from "../client/types";
-import { agentCounts, Orb } from "../components/agent";
+import { identity } from "../lib/dashboard";
 import { Agents, Clock, Mail, Person } from "../components/icons";
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
@@ -70,12 +66,11 @@ const TAB_LABEL: Record<Tab, string> = { all: "All", here: "Here now", admins: "
 export function OrgPage() {
   const { viewer } = useShell();
   const r = useResource("members", (c) => c.members());
-  const a = useResource("agents", (c) => c.agents());
-  const counts = agentCounts(a.status === "ready" ? a.data : []);
+  const manager = viewer?.workspace.role !== "member";
   const manage = viewer ? accountsUrl(viewer.workspace, "members") : "#";
   const solo = viewer?.workspace.personal ?? false;
-  const invite = (label: string) => (
-    <a href={manage} className={buttonCls("primary", "sm")}>
+  const invite = (label: string) => manager && (
+    <a href={solo ? identity + "/dashboard/new" : manage} className={buttonCls("primary", "sm")}>
       {label}
     </a>
   );
@@ -88,12 +83,15 @@ export function OrgPage() {
           {({ members, teams }) =>
             !alone ? (
               <>
-                <Kpis members={members} counts={counts} manager={viewer?.workspace.role !== "member"} />
-                <People members={members} teams={teams} manage={manage} owns={(m) => counts.byOwner.get(m.id) ?? 0} />
+                <Kpis members={members} manager={manager}/>
+                <People members={members} teams={teams} manage={manage} manager={manager}/>
                 <Teams members={members} teams={teams} manage={manage} />
               </>
             ) : (
-              <Empty title="Invite people" action={invite("Invite people")}>Work beside other people and their agents. They see what you share, nothing more.</Empty>
+              <Empty title={solo ? "Create a shared workspace" : "Invite people"}
+                action={invite(solo ? "New workspace" : "Invite people")}>
+                {solo ? "Keep your personal workspace private and invite people to a new one." : "Invite your team to share work and connect products."}
+              </Empty>
             )
           }
         </Load>
@@ -104,14 +102,11 @@ export function OrgPage() {
 
 const WEEK = 7 * 86_400_000;
 
-function Kpis({ members, counts, manager }: { members: Member[]; counts: ReturnType<typeof agentCounts>; manager: boolean }) {
+function Kpis({ members, manager }: { members: Member[]; manager: boolean }) {
   const joined = members.filter((m) => !m.invited);
   const here = joined.filter((m) => m.online);
   const week = joined.filter((m) => m.online || (m.lastSeenAt && Date.parse(m.lastSeenAt) >= now() - WEEK));
   const invited = members.filter((m) => m.invited);
-  const owns = (m: Member) => counts.byOwner.get(m.id) ?? 0;
-  const owners = joined.filter((m) => owns(m) > 0);
-  const top = [...owners].sort((a, b) => owns(b) - owns(a))[0];
   return (
     <div className="kpis">
       <StatTile
@@ -128,7 +123,6 @@ function Kpis({ members, counts, manager }: { members: Member[]; counts: ReturnT
       />
       {/* Last activity and invitations are for owners and admins (Accounts' members page): a member is not shown counts built without them. */}
       {manager ? <StatTile icon={Clock} label="Around this week" value={<LiveNumber value={week.length} />} foot={joined.length - week.length ? `${joined.length - week.length} not seen in a week` : "Everyone"} /> : null}
-      <StatTile icon={Agents} label="Agents they own" value={<LiveNumber value={counts.owned} />} foot={top ? `${owners.length} ${owners.length === 1 ? "person owns" : "people own"} them, most ${top.name.split(" ")[0]} with ${owns(top)}` : "No one owns an agent yet"} />
       {manager ? <StatTile icon={Mail} label="Invitations waiting" tone={invited.length ? "attention" : undefined} value={<LiveNumber value={invited.length} />} foot={invited.length ? "Resend or cancel them in Accounts" : "Everyone invited has joined"} /> : null}
     </div>
   );
@@ -161,7 +155,7 @@ function TeamChips({ ids, names }: { ids: string[]; names: Map<string, string> }
   );
 }
 
-function People({ members, teams, manage, owns }: { members: Member[]; teams: Team[]; manage: string; owns: (m: Member) => number }) {
+function People({ members, teams, manage, manager }: { members: Member[]; teams: Team[]; manage: string; manager:boolean }) {
   const [params, setParams] = useSearchParams();
   const [team, setTeam] = useState("any");
   const names = useMemo(() => new Map(teams.map((t) => [t.id, t.name])), [teams]);
@@ -174,7 +168,6 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
     { key: "who", header: "Person", width: "32%", phone: "title", cell: (m) => <Who m={m} onOpen={() => show(m)} /> },
     { key: "teams", header: "Teams", width: "24%", hide: "md", cell: (m) => <TeamChips ids={m.teams} names={names} /> },
     { key: "role", header: "Role", width: "11%", phone: "end", cell: (m) => (m.role === "member" ? <span className="text-muted-foreground">Member</span> : <Badge tone="accent">{ROLE[m.role]}</Badge>) },
-    { key: "agents", header: "Agents", width: "9%", align: "end", hide: "lg", cell: (m) => <span className={`tabular ${owns(m) ? "" : "text-faint"}`}>{owns(m)}</span> },
     { key: "seen", header: "Around", width: "18%", phone: "meta", cell: (m) => <span className={m.online ? "" : "text-muted-foreground"}>{presence(m)}</span> },
     {
       key: "menu",
@@ -186,7 +179,7 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
           label={`Actions for ${m.name}`}
           items={[
             { label: "Details", onSelect: () => show(m) },
-            ...(m.invited ? [{ label: "Resend or cancel in Accounts", href: manage }] : [{ label: "Change role in Accounts", href: manage }, { label: "Change teams in Accounts", href: manage }]),
+            ...(!manager ? [] : m.invited ? [{ label: "Resend or cancel in Accounts", href: manage }] : [{ label: "Change role in Accounts", href: manage }, { label: "Change teams in Accounts", href: manage }]),
             { label: "Copy email", onSelect: () => void navigator.clipboard?.writeText(m.email) },
           ]}
         />
@@ -218,15 +211,14 @@ function People({ members, teams, manage, owns }: { members: Member[]; teams: Te
 }
 
 function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: Map<string, string>; manage: string; onClose: () => void }) {
-  const agents = useResource("agents", (c) => c.agents());
-  const theirs: Agent[] = m && agents.status === "ready" ? agents.data.filter((a) => a.owner?.id === m.id) : [];
+  const { viewer } = useShell();
   return (
     <Sheet
       open={m !== null}
       onClose={onClose}
       title={m?.name ?? "Person"}
       footer={
-        m ? (
+        m && viewer?.workspace.role !== "member" ? (
           <a href={manage} className={buttonCls("primary")}>
             {m.invited ? "Resend or cancel in Accounts" : "Manage in Accounts"}
           </a>
@@ -244,24 +236,7 @@ function MemberSheet({ m, names, manage, onClose }: { m: Member | null; names: M
               ["Teams", m.teams.length ? m.teams.map((t) => names.get(t) ?? "A removed team").join(", ") : "No team"],
             ]}
           />
-          <div className="flex items-start gap-3 px-5 pt-4">
-            <h3 className="text-[13px] font-normal text-muted-foreground">Agents they own</h3>
-          </div>
-          {theirs.length ? (
-            <ul className="list">
-              {theirs.map((a) => (
-                <li key={a.id} className="list-r rounded-lg">
-                  <Orb agent={a} size={24} />
-                  <Link to={`/agents/${a.id}`} className="min-w-0 flex-1">
-                    <span className="cell-t">{a.name}</span>
-                    <span className="cell-s">{a.doing ?? a.home.label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <EmptyNote>No agents you can see.</EmptyNote>
-          )}
+
         </>
       ) : null}
     </Sheet>

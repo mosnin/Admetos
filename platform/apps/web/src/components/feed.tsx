@@ -33,7 +33,7 @@ export function FeedRow({ w, byName }: { w: WorkItem; byName: Map<string, Agent>
       <span className="min-w-0 flex-1">
         <span className="feed-t">
           <b>{who}</b> {sentence(w.type)}
-          {w.title ? <> {w.title}</> : null}
+          {w.title ? <> · {w.title}</> : null}
         </span>
         <span className="cell-s" title={w.traceId ? `Trace ${w.traceId}` : undefined}>
           {appName(w.app)} · {when}

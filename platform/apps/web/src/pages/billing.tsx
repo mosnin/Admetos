@@ -6,7 +6,8 @@ import { Link } from "react-router";
 import type { Card, Wallet } from "../client/types";
 import { Orb } from "../components/agent";
 import { Billing as Receipt, Cards as CardIcon, Gauge, Wallet as WalletIcon } from "../components/icons";
-import { type Column, DataTable, Facts, PageHead, RowMenu, SearchField, Section, Sparkbars, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
+import { type Column, DataTable, Facts, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
+import { SpendRing } from "../components/spend-ring";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { Badge, buttonCls, Empty, Segmented } from "../components/ui";
@@ -34,7 +35,6 @@ export function billingSummary(w: Wallet): string {
 export function BillingPage() {
   const { viewer } = useShell();
   const wallet = useResource("wallet", (c) => c.wallet());
-  const cards = useResource("cards", (c) => c.cards());
   const consoleHref = viewer ? accountsUrl(viewer.workspace, "billing") : "#";
   const cardsHref = viewer ? accountsUrl(viewer.workspace, "cards") : "#";
   return (
@@ -46,11 +46,15 @@ export function BillingPage() {
           actions={
             wallet.status === "ready" && unused(wallet.data) ? null : (
               <a href={consoleHref} className={buttonCls("primary", "sm")}>
-                Add funds
+                Open wallet
               </a>
             )
           }
         />
+        <div className="billing-entries">
+          <a className={buttonCls("secondary","sm")} href={cardsHref}><CardIcon size={16}/>Manage cards and grants</a>
+          <span>Review payment methods and agent spending permissions.</span>
+        </div>
         <Load r={wallet} rows={8}>
           {(w) =>
             unused(w) ? (
@@ -58,17 +62,17 @@ export function BillingPage() {
                 title="Nothing spent yet"
                 action={
                   <a href={consoleHref} className={buttonCls("primary")}>
-                    Add funds
+                    Open wallet
                   </a>
-                }>Add funds and set a budget. Agents pay from the balance and can never pass a limit you set.</Empty>
+                }>Review the balance and spending limits in your workspace wallet.</Empty>
             ) : (
               <>
-                <Kpis w={w} cards={cards.data ?? null} />
+                <Kpis w={w} />
                 <div className="two">
                   <ByAgent w={w} />
                   <Budgets w={w} href={consoleHref} />
                 </div>
-                <Cards r={cards} href={cardsHref} />
+
                 <Ledger w={w} />
               </>
             )
@@ -79,18 +83,12 @@ export function BillingPage() {
   );
 }
 
-function Kpis({ w, cards }: { w: Wallet; cards: Card[] | null }) {
+function Kpis({ w }: { w: Wallet }) {
   const days = Math.max(1, (now() - Date.parse(w.periodStart)) / 86_400_000);
   const perDay = w.periodSpendMicros / days;
   const lasts = perDay > 0 ? Math.floor(w.balanceMicros / perDay) : null;
   const out = w.budgets.filter((b) => b.usedMicros >= b.limitMicros);
   const near = w.budgets.filter((b) => b.usedMicros < b.limitMicros && b.usedMicros >= b.limitMicros * 0.8);
-  const daily = Array.from({ length: 7 }, (_, i) => {
-    const end = now() - (6 - i) * 86_400_000;
-    return w.ledger.filter((e) => e.kind === "charge" && Date.parse(e.at) <= end && Date.parse(e.at) > end - 86_400_000).reduce((n, e) => n - e.amountMicros, 0);
-  });
-  const top = Math.max(1, ...daily);
-  const payers = new Set((cards ?? []).flatMap((c) => c.grants.map((g) => g.agent.id))).size;
   return (
     <div className="kpis">
       <StatTile icon={WalletIcon} label="Balance" value={<LiveNumber value={dollars(w.balanceMicros)} format={{ style: "currency", currency: "USD" }} />} foot={lasts === null ? "Nothing spent yet" : `About ${lasts} ${lasts === 1 ? "day" : "days"} at this rate`} tone={lasts !== null && lasts < 7 ? "danger" : undefined} />
@@ -98,7 +96,6 @@ function Kpis({ w, cards }: { w: Wallet; cards: Card[] | null }) {
         icon={Receipt}
         label={`Spent since ${since(w.periodStart)}`}
         value={<LiveNumber value={dollars(w.periodSpendMicros)} format={{ style: "currency", currency: "USD" }} />}
-        meter={<Sparkbars values={daily.map((d) => d / top)} label={`Spend per day: ${daily.map((d) => money(d)).join(", ")}`} />}
         foot={`${money(perDay)} a day on average`}
       />
       <StatTile
@@ -113,34 +110,33 @@ function Kpis({ w, cards }: { w: Wallet; cards: Card[] | null }) {
         }
         foot={out.length ? out.map((b) => b.scope).join(", ") : near.length ? `${near.length} past 80%` : w.budgets.length ? "All within limits" : "None set"}
       />
-      <StatTile icon={CardIcon} label="Cards" value={cards ? <LiveNumber value={cards.length} /> : "None"} foot={cards ? (payers ? `${payers} ${payers === 1 ? "agent" : "agents"} may pay with one` : "No agent may pay with a card") : "Managed in Accounts"} />
     </div>
   );
 }
 
 function ByAgent({ w }: { w: Wallet }) {
   const ranked = [...w.byAgent].sort((a, b) => b.spendMicros - a.spendMicros);
-  const top = Math.max(1, ...ranked.map((a) => a.spendMicros));
+  const total = ranked.reduce((sum, row) => sum + Math.max(0,row.spendMicros), 0);
   return (
     <Section title="By agent" meta={`Since ${since(w.periodStart)} · ${ranked.length} ${ranked.length === 1 ? "agent" : "agents"}`} flush>
       {ranked.length ? (
+        <>
+        <SpendRing rows={ranked}/>
         <ul className="spend">
           {ranked.map((s) => (
             <li key={s.agent.id}>
-              <Link to={`/agents/${s.agent.id}`} className="spend-r">
+              <Link to={`/agents/${encodeURIComponent(s.agent.id)}`} className="spend-r">
                 <Orb agent={{ id: s.agent.id }} size={24} />
                 <span className="min-w-0">
-                  <span className="cell-t">{s.agent.name}</span>
-                  <span className="cell-s tabular">{Math.round((s.spendMicros / Math.max(1, w.periodSpendMicros)) * 100)}% of the spend</span>
-                </span>
-                <span className="spend-m">
-                  <TickMeter value={s.spendMicros} max={top} ticks={16} label={`${Math.round((s.spendMicros / Math.max(1, w.periodSpendMicros)) * 100)}% of the spend`} tone="ink" />
+                  <span className="cell-t" title={s.agent.name}>{s.agent.name}</span>
+                  <span className="cell-s tabular">{total > 0 ? Math.round(s.spendMicros * 100 / total) + "% of agent spend" : "No spend"}</span>
                 </span>
                 <span className="spend-v tabular">{money(s.spendMicros)}</span>
               </Link>
             </li>
           ))}
         </ul>
+        </>
       ) : (
         <EmptyNote>No agent has spent anything this period.</EmptyNote>
       )}
@@ -153,7 +149,7 @@ function Budgets({ w, href }: { w: Wallet; href: string }) {
   return (
     <Section
       title="Budgets"
-      meta="Limits agents cannot pass"
+      meta="Current usage"
       actions={
         <a href={href} className={buttonCls("ghost", "sm")}>
           Change
@@ -168,7 +164,7 @@ function Budgets({ w, href }: { w: Wallet; href: string }) {
             return (
               <li key={b.id} className="list-r">
                 <span className="min-w-0 flex-1">
-                  <span className="cell-t">{b.scope}</span>
+                  <span className="cell-t" title={b.scope}>{b.scope}</span>
                   <span className="cell-s tabular">
                     {money(b.usedMicros)} of {money(b.limitMicros)} {per(b)}
                   </span>
@@ -181,63 +177,6 @@ function Budgets({ w, href }: { w: Wallet; href: string }) {
         </ul>
       ) : (
         <EmptyNote>No budgets. Set one so agents stop before they overspend.</EmptyNote>
-      )}
-    </Section>
-  );
-}
-
-function Cards({ r, href }: { r: ReturnType<typeof useResource<Card[]>>; href: string }) {
-  return (
-    <Section
-      title="Cards agents may pay with"
-      meta={r.status === "ready" ? `${r.data.length} ${r.data.length === 1 ? "card" : "cards"}` : undefined}
-      actions={
-        <a href={href} className={buttonCls("ghost", "sm")}>
-          Manage cards
-        </a>
-      }
-      flush
-    >
-      {r.status === "ready" ? (
-        r.data.length ? (
-          <ul className="list">
-            {r.data.map((c) => (
-              <li key={c.id}>
-                <div className="list-r">
-                  <span className="card-chip rounded-lg tabular" aria-hidden>
-                    {c.last4}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="cell-t">
-                      {c.brand} ending {c.last4}
-                    </span>
-                    <span className="cell-s">Expires {c.expires}</span>
-                  </span>
-                  {c.grants.length ? null : <span className="t-meta text-faint">No agent may pay with it</span>}
-                </div>
-                {c.grants.map((g) => (
-                  <div key={g.agent.id} className="list-r" data-sub="">
-                    <Orb agent={{ id: g.agent.id }} size={20} />
-                    <span className="min-w-0 flex-1">
-                      <span className="cell-t">{g.agent.name}</span>
-                      <span className="cell-s tabular">
-                        Up to {money(g.perPaymentMicros, { cents: false })} a payment, {money(g.perPeriodMicros, { cents: false })} a {g.period}
-                      </span>
-                    </span>
-                    <TickMeter value={g.usedMicros} max={g.perPeriodMicros} ticks={12} label={`${money(g.usedMicros)} of ${money(g.perPeriodMicros)} used`} tone={g.usedMicros >= g.perPeriodMicros * 0.8 ? "warning" : "ink"} />
-                    <span className="t-meta tabular w-16 text-right text-muted-foreground">{money(g.usedMicros)}</span>
-                  </div>
-                ))}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <EmptyNote>No cards. Agents pay from the balance.</EmptyNote>
-        )
-      ) : r.status === "error" ? (
-        <EmptyNote>{r.error.code === "pending" ? "Cards are managed in Accounts for now." : "Cards did not load."}</EmptyNote>
-      ) : (
-        <EmptyNote>Loading cards</EmptyNote>
       )}
     </Section>
   );

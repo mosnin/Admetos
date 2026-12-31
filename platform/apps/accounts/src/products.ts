@@ -1,3 +1,4 @@
+import { productMark } from "../../../packages/site-kit/src/product-mark.js";
 import { orbit, orbitLinks } from "./orbit.js";
 import registry from "../../../packages/site-kit/ecosystem.json";
 import { shell } from "./dashboard.js";
@@ -94,7 +95,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const cards = catalog.filter(matches)
     .sort((a, b) => Number(active.has(b.id)) - Number(active.has(a.id)) || a.name.localeCompare(b.name))
     .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" href="${base}/${esc(p.id)}?org=${org}">
-    <span class="product-mark" data-kind="${esc(p.category)}" aria-hidden="true">${esc(p.name.slice(0,1))}</span>
+    ${productMark(p.id)}
     <span class="product-info"><strong>${esc(p.name)}</strong><span>${esc(p.tagline)}</span></span>
     <span class="product-go" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
     <span class="product-meta">${active.has(p.id) ? stateWord("Connected","good") : esc(p.category)}</span></a>`).join("");

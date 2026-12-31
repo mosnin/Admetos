@@ -58,8 +58,8 @@ export const reachesOutTo = (tool: string): string | null => {
 };
 
 /** A product's app id as people read it. */
-const APPS: Record<string, string> = { scalar: "Scalar", operate: "Operate", podium: "Podium", govern: "Govern", marketer: "Marketer", connections: "Connections", billing: "Billing", drive: "Drive", accounts: "Accounts", pipes: "Pipes", stored: "stored.to", tellme: "TellMe", symbolic: "Symbolic", cadre: "Cadre", ...VENDORS };
-export const appName = (id: string) => APPS[id] ?? id.charAt(0).toUpperCase() + id.slice(1);
+const APPS: Record<string, string> = { scalar: "Scalar", operate: "Operate", podium: "Podium", govern: "Govern", marketer: "Marketer", connections: "Connections", billing: "Billing", drive: "Drive", accounts: "Accounts", pipes: "Fabric1", overkill: "Heat Ray", companyos: "Company OS", stored: "Stored", tellme: "TellMe", symbolic: "Symbolic", cadre: "Cadre", ...VENDORS };
+export const appName = (id: string) => Object.hasOwn(APPS,id) ? APPS[id]! : id.charAt(0).toUpperCase() + id.slice(1);
 
 /** `task.completed` reads "completed a task". */
 export function sentence(type: string): string {

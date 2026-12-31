@@ -1428,6 +1428,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       directoryOnly: c.req.path === "/dashboard/workspaces",
       selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" || c.req.path === "/dashboard/overview" ? c.req.query("org") : undefined,
       cloud: options.companyHome,
+      messaging: !!options.messaging,
+      connections: !!options.connections,
+      cards: !!options.cards,
+      wallet: !!options.wallet,
     });
   }
   if(options.companyHome){

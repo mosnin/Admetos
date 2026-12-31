@@ -1,9 +1,5 @@
-// An agent everywhere it appears: its face (seeded by its agt_ id, so it looks the same in every product, or
-// in the colour its person chose) and its state as a word. Never a dot (owner's rule): the face's expression
-// and the word carry it. Every agent in this app is drawn through Orb below. Faces 64px and up draw the live
-// shader body, at most four at once; smaller ones are painted SVG (components/orb/agent-face.tsx).
 import type { Agent, AgentState } from "../client/types";
-import { AgentFace } from "./orb/agent-face";
+import { Avatar } from "../apollo";
 import { ORB_PALETTE, orbIdentity, type OrbSize } from "./orb/palette";
 import { Clock, type Icon, Pause, Play, Stopped } from "./icons";
 import { Badge, type BadgeTone } from "./ui";
@@ -17,8 +13,10 @@ const STATE_LOOK: Record<AgentState, { icon: Icon; tone: BadgeTone }> = {
 };
 
 export function Orb({ agent, size = 24, label }: { agent: Pick<Agent, "id"> & { state?: AgentState; orb?: number }; size?: OrbSize; label?: string }) {
-  const color = agent.orb !== undefined ? ORB_PALETTE[agent.orb % ORB_PALETTE.length]?.name : undefined;
-  return <AgentFace seed={agent.id} color={color} size={size} state={agent.state ?? "idle"} {...(label ? { label } : {})} />;
+  const color = agent.orb === undefined ? orbIdentity(agent.id).swatch.a : ORB_PALETTE[agent.orb]?.a;
+  return <Avatar kind="agent" shape="square" seed={agent.id} name={label} color={color}
+    size={size >= 40 ? 40 : size >= 32 ? 32 : size >= 24 ? 24 : 20}
+    working={agent.state === "working"} aria-hidden={label ? undefined : true}/>;
 }
 
 /** The colours a person may give a new agent: the shared orb palette, in its order. */

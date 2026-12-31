@@ -1,3 +1,4 @@
+import { productMark } from "../../../packages/site-kit/src/product-mark.js";
 import { navigation, link } from "./navigation.js";
 import { MemberRole } from "@admetos/contracts";
 import { catalog } from "./products.js";
@@ -29,6 +30,10 @@ type DashboardOptions = {
   directoryOnly?: boolean;
   selected?: string | undefined;
   cloud?: boolean | undefined;
+  messaging?: boolean;
+  connections?: boolean;
+  cards?: boolean;
+  wallet?: boolean;
 };
 
 export async function dashboard(db: Sql, user: User, owner: boolean, options: DashboardOptions = {}) {
@@ -86,13 +91,14 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     const href = product ? linkTo("products/" + encodeURIComponent(product.id)) : workspace + "#apps";
     const label = product?.name ?? appId;
     return `<a class="launch" href="${esc(href)}">
-      <span class="product-mark" data-product-id="${esc(appId)}" aria-hidden="true">${esc(label.slice(0,1).toUpperCase())}</span>
+      ${productMark(appId)}
       <span>${esc(label)}</span><span class="ui-chev" aria-hidden="true"></span></a>`;
   }).join("");
   const launch = `<section class="launcher"><header><h2>Connected products</h2>
     <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
     ${apps ? `<div class="app-strip">${apps}</div>` : emptyState("No products connected to " + current.name + " yet.",
       primaryLink("Explore products", linkTo("products")))}</section>`;
+  const manager = current.role === "owner" || current.role === "admin";
   const stats = kpis([
     { label:"Members", value:String(current.members), note:"People with access", href:workspace },
     { label:"Active agents", value:String(current.agents), note:"Review access", href:linkTo("agents") },
@@ -102,10 +108,15 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     (options.cloud ? row({ title:"Agent Cloud", metaHtml:["Review runs, cost and evaluation results."], href:"/dashboard?org=" + org }) : "") +
     row({ title:"Approvals", metaHtml:["Review requests before agents take action."], href:linkTo("approvals") }) +
     row({ title:"Activity", metaHtml:["Inspect recent calls and workspace changes."], href:linkTo("activity") }) +
-    row({ title:"AI clients", metaHtml:["Choose a workspace and set permissions."], href:"/mcp-keys?org=" + org })
+    row({ title:"AI clients", metaHtml:["Create a key with permissions for " + esc(current.name) + "."], href:"/mcp-keys?org=" + org }) +
+    (options.messaging ? row({ title:"Messaging", metaHtml:["Choose the agent that receives your texts or Slack messages."], href:"/messaging" }) : "") +
+    (options.connections ? row({ title:"Connections", metaHtml:["Link services and review who can use them."], href:workspace + "/connections" }) : "")
   ) });
   const manage = panel({ id:"manage", label:"Access and security", bodyHtml:rows(
-    row({ title:"People and teams", metaHtml:[esc(current.name)], href:workspace }) +
+    row({ title:current.personal ? "Workspace settings" : "People and teams", metaHtml:[esc(current.name)], href:workspace }) +
+    (options.wallet && manager ? row({ title:"Wallet and spending limits", href:workspace + "/wallet" }) : "") +
+    (options.cards && (current.personal || manager) ? row({ title:"Cards and grants", href:current.personal ? "/cards" : workspace + "/cards" }) : "") +
+    (manager ? row({ title:"Audit log", metaHtml:["Review changes to access and permissions."], href:workspace + "/audit" }) : "") +
     row({ title:"Two-step verification", valueHtml:stateWord(user.twoFactorEnabled ? "On" : "Off", user.twoFactorEnabled ? "good" : "neutral"),
       metaHtml:[user.twoFactorEnabled ? "Manage account security." : "Protect your account with an authenticator."], href:"/account" }) +
     (owner ? row({ title:"Platform administration", href:"/admin", metaHtml:["Manage account access."] }) : "")

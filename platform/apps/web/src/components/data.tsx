@@ -1,40 +1,20 @@
-// The data pieces Admetos's dashboards need and Podium has no counterpart for: a stat tile, a ticked meter,
-// weekly bars, a row menu, a dense table with its listing state, filter and footer, and a record's facts. Each
-// is drawn with Podium's tokens and composed from Podium's primitives where one exists: a section is Podium's
-// Panel (components/page.tsx), a state is a Badge, tabs are Segmented, a search is an Input, a filter is a
-// secondary Button (components/ui.tsx). Screens compose these and never restyle them by hand.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
 import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
+import { TextField } from "../apollo";
 import { PageHeader } from "./page";
 import { Badge, Button, cx, inputCls, useCrumb } from "./ui";
 
-/**
- * A section of a page: Podium's Panel (a soft frame with a quiet label, holding a card), with a count line beside
- * the label and the actions at its right end. `flush` gives the card's body to a table or a list, edge to edge.
- */
 export function Section({ title, meta, actions, children, flush, className = "", id }: { title: ReactNode; meta?: ReactNode; actions?: ReactNode; children: ReactNode; flush?: boolean; className?: string; id?: string }) {
   const h = useId();
   return (
-    <section className={cx("rounded-[20px] border border-border bg-subtle p-1.5", className)} aria-labelledby={h} id={id}>
-      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1.5 px-3.5 pt-1 pb-1.5">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <h2 id={h} className="min-w-0 truncate text-[14px] font-normal text-muted-foreground">
-            {title}
-          </h2>
-          {meta ? <span className="tabular min-w-0 truncate text-[13px] text-faint max-sm:hidden">{meta}</span> : null}
-        </div>
-        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">{actions}</div> : null}
-      </div>
-      <div className={cx("overflow-hidden rounded-[14px] bg-card shadow-[0_0_0_0.5px_rgb(0_0_0/0.06),0_1px_2px_rgb(0_0_0/0.04)] dark:shadow-[inset_0_0_0_1px_hsl(var(--border))]", !flush && "px-5 py-4")}>{children}</div>
+    <section className={cx("aui-section", className)} aria-labelledby={h} id={id}>
+      <header><h2 id={h}>{title}</h2>{meta && <span>{meta}</span>}{actions && <div>{actions}</div>}</header>
+      <div className={cx("aui-box",!flush && "aui-content")}>{children}</div>
     </section>
   );
 }
 
-/**
- * A page's header: Podium's 52px view header, drawn above the card's scroll (components/page.tsx). `back` is the
- * way up, shown before the title; `sub` is one quiet line beside it; the actions sit at the right end.
- */
 export function PageHead({ title, sub, actions, crumb, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; crumb?: string; back?: ReactNode }) {
   useCrumb(crumb ?? (typeof title === "string" ? title : null));
   return (
@@ -118,8 +98,7 @@ export function StatusChip({ state }: { state: LiveWork["state"] }) {
 export function SearchField({ value, onChange, label, placeholder, className = "" }: { value: string; onChange: (v: string) => void; label: string; placeholder?: string; className?: string }) {
   return (
     <label className={cx("relative flex h-8 min-w-0 items-center", className)}>
-      <Search size={16} className="pointer-events-none absolute left-3 text-faint" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={cx(inputCls, "h-8 rounded-full py-0 pl-9 text-[13px]")} />
+      <TextField type="search" size="sm" prefix={<Search size={16}/>} value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className="w-full"/>
     </label>
   );
 }

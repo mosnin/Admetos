@@ -234,10 +234,7 @@ main>details[open]>summary:after{content:"−"}
 .launch:hover,.product:hover{text-decoration:none;box-shadow:0 0 0 1px var(--aui-border-strong),var(--aui-shadow-popover)}
 .launch>span:last-child,.product-go{color:var(--aui-muted)}
 .product{align-items:start;min-height:170px;grid-template-rows:1fr auto}
-.product-mark{display:grid;place-items:center;flex:none;width:40px;height:40px;font-weight:600;font-size:19px;color:var(--aui-on-primary);background:var(--aui-primary);border-radius:var(--aui-radius);letter-spacing:-.035em}
-:is([data-product=orbit],[data-product=cadre],[data-product=poggle],[data-product=stored]) .product-mark,.product-mark:is([data-product-id=orbit],[data-product-id=cadre],[data-product-id=poggle],[data-product-id=stored]){color:var(--aui-info);background:var(--aui-info-soft)}
-:is([data-product=scalar],[data-product=glove],[data-product=clusters],[data-product=marketer]) .product-mark,.product-mark:is([data-product-id=scalar],[data-product-id=glove],[data-product-id=clusters],[data-product-id=marketer]){color:var(--aui-success);background:var(--aui-success-soft)}
-:is([data-product=podium],[data-product=chippi],[data-product=overkill]) .product-mark{color:var(--aui-warning);background:var(--aui-warning-soft)}
+.product-mark{display:block;flex:none;width:40px;height:40px}
 .product-info{display:grid;gap:5px}
 .product-info strong{font-size:15px;letter-spacing:-.02em}
 .product-info span,.product-meta{font-size:13px;color:var(--aui-support);font-weight:400}

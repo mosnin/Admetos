@@ -17,7 +17,7 @@ import { Add, Bot, ChevronDown, ChevronLeft, Code, Copy, Document, Drive as Driv
 import { type Column, DataTable, Facts, FilterMenu, Menu, type MenuItem, PageHead, RowMenu, type RowProps, SearchField, Section, StatTile, TableFoot, TickMeter, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Avatar, Button, cx, Empty, ERROR_COPY, inputCls, Modal, Segmented } from "../components/ui";
+import { Avatar, Button, buttonCls, cx, Empty, ERROR_COPY, inputCls, Modal, Segmented } from "../components/ui";
 import { useClient, useResource } from "../lib/data";
 import { Orb } from "../components/agent";
 import { appName, bytes, left, now, stamp } from "../lib/format";
@@ -1132,9 +1132,9 @@ export function shareLabel(s: DriveShareView, names?: ReadonlyMap<string, string
 /** The workspace's people and agents by id, as the share sheet's pickers list them, to name who a share is with. */
 function useShareNames(): ReadonlyMap<string, string> {
   const members = useResource("members", (c) => c.members());
-  const agents = useResource("agents", (c) => c.agents());
+  const setup = useResource("setup", (c) => c.setup());
   const people = members.status === "ready" ? members.data.members : null;
-  const bots = agents.status === "ready" ? agents.data : null;
+  const bots = useMemo(() => setup.data?.agent ? [setup.data.agent] : [], [setup.data?.agent]);
   return useMemo(() => new Map([...(people ?? []).map((m) => [m.id, m.name] as const), ...(bots ?? []).map((a) => [a.id, a.name] as const)]), [people, bots]);
 }
 
@@ -1349,7 +1349,7 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const isFile = item.kind !== "folder";
   const detail = useResource(isFile ? `drive:file-shares:${item.id}` : `drive:folder-shares:${item.id}`, (c) => (isFile ? c.driveFile(item.id).then((d) => d.shares) : c.driveFolderShares(item.id)));
   const members = useResource("members", (c) => c.members());
-  const agents = useResource("agents", (c) => c.agents());
+  const setup = useResource("setup", (c) => c.setup());
   // A person is the usual one to share with, as an editor: the sheet opens on them, ready to type a name.
   const [to, setTo] = useState<ShareTo>(solo ? (isFile ? "link" : "agent") : "person");
   const [who, setWho] = useState("");
@@ -1366,8 +1366,8 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
   const [added, setAdded] = useState<DriveShareView[]>([]);
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people = members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
-  const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
-  const choices = to === "person" ? people : to === "agent" ? bots : null;
+  const firstAgent = setup.data?.agent;
+  const choices = to === "person" ? people : null;
   // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
   const picked = people?.find((p) => p.value === who)?.label ?? null;
@@ -1463,6 +1463,14 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
                 ))}
               </div>
             ) : null}
+          </div>
+        ) : to === "agent" && firstAgent ? (
+          <div className="drive-recipient">
+            <button type="button" aria-pressed={who === firstAgent.id} onClick={() => setWho(who === firstAgent.id ? "" : firstAgent.id)}
+              className={buttonCls(who === firstAgent.id ? "primary" : "secondary","sm")}>
+              <Orb agent={firstAgent} size={20}/>{firstAgent.name}
+            </button>
+            <input aria-label="Agent ID" placeholder="Enter an agent ID" className={inputCls} value={who} onChange={e => setWho(e.target.value)}/>
           </div>
         ) : to === "person" || to === "agent" ? (
           choices && choices.length ? (
@@ -1581,8 +1589,8 @@ function ShareSheet({ item, solo, workspace, editLinks, manager, onEditLinks, on
 }
 
 function Author({ d }: { d: DriveItem }) {
-  const agents = useResource("agents", (c) => c.agents());
-  const agent = d.by.kind === "agent" && agents.status === "ready" ? agents.data.find((a) => a.name === d.by.name) : undefined;
+  const setup = useResource("setup", (c) => c.setup());
+  const agent = d.by.kind === "agent" && setup.data?.agent?.name === d.by.name ? setup.data?.agent : undefined;
   return (
     <span className="inline-flex max-w-full min-w-0 items-center gap-2">
       {d.by.kind === "user" ? (

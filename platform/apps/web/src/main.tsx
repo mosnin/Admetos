@@ -11,18 +11,13 @@ import { collabClient, httpTransport, probeCollab } from "./client/collab";
 import { liveFeed, sseConnector, workerStreamUrl } from "./client/collab-live";
 import { composeClient } from "./client/port";
 import { memoryFeed, streamFeed } from "./client/realtime";
-import { TunedTokens } from "./components/tuned-tokens";
 import { CollabRoot } from "./lib/collab";
 import { DataProvider } from "./lib/data";
 import { pinClock } from "./lib/format";
-import { startSquircles } from "./lib/squircles";
 import { applyTheme } from "./lib/theme";
-import { TuningRoot } from "./lib/tuning";
 import "./styles.css";
-import "./lib/feedback/floor.css";
 
 applyTheme();
-startSquircles();
 
 // Previews only (dev, or a `vite build --mode fixtures` screenshot build; never a production build):
 // `?scenario=` picks the fixtures, `&fail` shows every error state, `&pending` shows what production shows
@@ -69,10 +64,7 @@ const connectCollab = scenario
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <TunedTokens />
-    {/* The live tuning panel in development; nothing at all in a build (lib/tuning). */}
-    <TuningRoot />
-    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
+    <BrowserRouter basename={location.pathname.startsWith("/r/") ? "/" : import.meta.env.BASE_URL.replace(/\/$/, "") || "/"}>
       <DataProvider client={client} feed={feed}>
         <CollabRoot connect={connectCollab}>
           <App />

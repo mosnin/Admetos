@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { ClientError } from "../client/port";
+import { Upload, Folder } from "../apollo";
 import { BrandLogo } from "../components/brand-logo";
 import { Section, TickMeter } from "../components/data";
 import { Load } from "../components/load";
@@ -101,7 +102,9 @@ export function RequestPage() {
         add(e.dataTransfer.files);
       }}
     >
-      <BrandLogo brand="admetos" size={28} />
+      <header className="flex items-center gap-2 text-[17px] font-semibold tracking-tight">
+        <BrandLogo brand="admetos" size={28} /> Admetos Drive
+      </header>
       {request.status === "error" && request.error.code === "not_found" ? (
         <Empty title="This link no longer works" />
       ) : (
@@ -109,7 +112,8 @@ export function RequestPage() {
           {(r) => (
             <>
               <div className="flex flex-col gap-1.5">
-                <h1 className="t-heading">{r.folder}</h1>
+                <span className="flex items-center gap-1.5 text-[13px] text-muted-foreground"><Folder size={15}/>{r.edit ? "New version" : "File request"}</span>
+                <h1 className="text-[28px] font-medium leading-tight tracking-tight wrap-anywhere">{r.folder}</h1>
                 {r.note ? (
                   <p className="text-[0.8125rem] text-muted-foreground">
                     {r.note}
@@ -120,6 +124,7 @@ export function RequestPage() {
                 className="flex flex-col items-center gap-3 rounded-[14px] border border-dashed border-border bg-card px-6 py-10 text-center data-[active]:border-accent data-[active]:bg-accent/5"
                 data-active={dragging || undefined}
               >
+                <Upload size={27} className="mb-2 text-muted-foreground"/>
                 <Button
                   variant="primary"
                   onClick={() => picker.current?.click()}
@@ -129,6 +134,9 @@ export function RequestPage() {
                 <span className="t-meta text-faint">
                   {dragging ? "Drop to send" : "or drop them here"}
                 </span>
+                <p className="max-w-[36ch] text-[13px] text-muted-foreground">
+                  {r.edit ? "Uploading replaces the current version of this file." : "Your files will send immediately. This link only lets you upload."}
+                </p>
                 <input
                   ref={picker}
                   type="file"
@@ -141,7 +149,7 @@ export function RequestPage() {
                 />
               </div>
               {rows.length ? (
-                <Section title="Sent" flush>
+                <Section title="Transfers" meta={rows.filter(row=>row.state==="sent").length + " of " + rows.length + " sent"} flush>
                   <ul className="divide-y divide-border">
                     {rows.map((row) => (
                       <li
@@ -154,7 +162,7 @@ export function RequestPage() {
                           </span>
                           <span
                             className={`t-meta block ${row.state === "failed" || row.state === "blocked" ? "text-destructive" : "text-faint"}`}
-                            role={row.state === "failed" ? "alert" : undefined}
+                            role={row.state === "failed" || row.state === "blocked" ? "alert" : row.state === "sent" ? "status" : undefined}
                           >
                             {row.state === "failed"
                               ? row.error

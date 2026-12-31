@@ -337,18 +337,6 @@ importers:
       '@number-flow/react':
         specifier: 0.6.0
         version: 0.6.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      distortion-waves:
-        specifier: 0.1.0
-        version: 0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      figma-squircle:
-        specifier: ^1.1.0
-        version: 1.1.0
-      jiggicons:
-        specifier: 0.1.3
-        version: 0.1.3
-      jiggicons-react:
-        specifier: 0.1.2
-        version: 0.1.2(react@19.3.1)
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -364,9 +352,6 @@ importers:
       react-router:
         specifier: ^7.9.0
         version: 7.18.7(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
-      web-haptics:
-        specifier: 0.0.6
-        version: 0.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
@@ -383,9 +368,6 @@ importers:
       '@vitejs/plugin-react':
         specifier: ^5.0.0
         version: 5.2.0(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
-      dialkit:
-        specifier: 3.0.1
-        version: 3.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1))
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
@@ -1965,39 +1947,6 @@ packages:
   devtools-protocol@0.0.1182435:
     resolution: {integrity: sha512-EmlkWb62wSbQNE1gRZZsi4KZYRaF5Skpp183LhRU7+sadKR06O1dHCjZmFSEG6Kv7P6S/UYLxcY3NlYwqKM99w==}
 
-  dialkit@3.0.1:
-    resolution: {integrity: sha512-8SI/3C00eBHDQ6n6xLBGB56+BU45bB2Cr1qIY3tqvLpHqVt/y5Ra7AgPegJozRmunMDoRb0/6DhhKptZQZgl1A==}
-    hasBin: true
-    peerDependencies:
-      lit: '>=3.0.0'
-      react: '>=18.0.0'
-      react-dom: '>=18.0.0'
-      solid-js: '>=1.6.0'
-      svelte: '>=5.8.0'
-      vite: ^5.4.12 || >=6.0.9
-      vue: '>=3.3.0'
-    peerDependenciesMeta:
-      lit:
-        optional: true
-      react:
-        optional: true
-      react-dom:
-        optional: true
-      solid-js:
-        optional: true
-      svelte:
-        optional: true
-      vite:
-        optional: true
-      vue:
-        optional: true
-
-  distortion-waves@0.1.0:
-    resolution: {integrity: sha512-Y+UgvTq+KtvPOp26piB940ikKKWIf3MOMA8PoaFrSwOskbCDjNSwWW8vo0x6UvB2a9IjNGLBgu+f9+ORm0/sYg==}
-    peerDependencies:
-      react: '>=18.0.0'
-      react-dom: '>=18.0.0'
-
   dotenv@16.3.1:
     resolution: {integrity: sha512-IPzF4w4/Rd94bA9imS68tZBaYyBWSCE47V1RGuMrB94iyTOIEwRmVL2x/4An+6mETpLrKJ5hQkB8W4kFAadeIQ==}
     engines: {node: '>=12'}
@@ -2115,9 +2064,6 @@ packages:
     peerDependenciesMeta:
       picomatch:
         optional: true
-
-  figma-squircle@1.1.0:
-    resolution: {integrity: sha512-3aa6bOurrsybsuYo1TMRuasBpXgVjgnmOUtZ40il6e1dJF2lhTRq89z7oy1uzKDspbH3630rLZD2UvJqXDiktA==}
 
   file-uri-to-path@1.0.0:
     resolution: {integrity: sha512-0Zt+s3L7Vf1biwWZ29aARiVYLx7iMGnEUl9x33fbB/j3jR81u/O2LbqK+Bm1CDSNDKVtJ/YjwY7TUd5SkeLQLw==}
@@ -2250,16 +2196,6 @@ packages:
 
   isomorphic.js@0.2.5:
     resolution: {integrity: sha512-PIeMbHqMt4DnUP3MA/Flc0HElYjMXArsw1qwJZcm9sqR8mq3l8NYizFMty0pWwE/tzIGH3EKK5+jes5mAr85yw==}
-
-  jiggicons-react@0.1.2:
-    resolution: {integrity: sha512-dyosf5iv6f6wF5+au88h10Sbovf8u9dSkjUAEqKBGPJA56i0EfDKPL19utio2Y7ZZdHy9il8mPFnnhXUFR4SlQ==}
-    peerDependencies:
-      react: '>=18'
-
-  jiggicons@0.1.3:
-    resolution: {integrity: sha512-priIWa8yJGuXBDgEvxkkJmsdtCMRTbH+ca9C/TBW/NpXHvM3i2A/z7nhmUFVYxcez2gYv+tEW9RzS4DvyYgk5g==}
-    engines: {node: '>=18'}
-    hasBin: true
 
   jiti@2.7.0:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
@@ -2984,23 +2920,6 @@ packages:
       happy-dom:
         optional: true
       jsdom:
-        optional: true
-
-  web-haptics@0.0.6:
-    resolution: {integrity: sha512-eCzcf1LDi20+Fr0x9V3OkX92k0gxEQXaHajmhXHitsnk6SxPeshv8TBtBRqxyst8HI1uf2FyFVE7QS3jo1gkrw==}
-    peerDependencies:
-      react: '>=18'
-      react-dom: '>=18'
-      svelte: '>=4'
-      vue: '>=3'
-    peerDependenciesMeta:
-      react:
-        optional: true
-      react-dom:
-        optional: true
-      svelte:
-        optional: true
-      vue:
         optional: true
 
   web-streams-polyfill@4.0.0-beta.3:
@@ -4295,17 +4214,6 @@ snapshots:
 
   devtools-protocol@0.0.1182435: {}
 
-  dialkit@3.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vite@7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)):
-    optionalDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-      vite: 7.3.8(@types/node@26.6.11)(jiti@2.7.0)(lightningcss@1.33.0)(yaml@2.9.1)
-
-  distortion-waves@0.1.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    dependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
-
   dotenv@16.3.1: {}
 
   dunder-proto@1.0.1:
@@ -4454,8 +4362,6 @@ snapshots:
     optionalDependencies:
       picomatch: 4.0.7
 
-  figma-squircle@1.1.0: {}
-
   file-uri-to-path@1.0.0: {}
 
   finalhandler@2.1.1:
@@ -4577,13 +4483,6 @@ snapshots:
   isexe@2.0.0: {}
 
   isomorphic.js@0.2.5: {}
-
-  jiggicons-react@0.1.2(react@19.3.1):
-    dependencies:
-      jiggicons: 0.1.3
-      react: 19.3.1
-
-  jiggicons@0.1.3: {}
 
   jiti@2.7.0: {}
 
@@ -5331,11 +5230,6 @@ snapshots:
     transitivePeerDependencies:
       - msw
     optional: true
-
-  web-haptics@0.0.6(react-dom@19.3.1(react@19.3.1))(react@19.3.1):
-    optionalDependencies:
-      react: 19.3.1
-      react-dom: 19.3.1(react@19.3.1)
 
   web-streams-polyfill@4.0.0-beta.3: {}
 

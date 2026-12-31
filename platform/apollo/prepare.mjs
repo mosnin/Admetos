@@ -28,7 +28,10 @@ const icons = `Activity Archive ArrowDown ArrowDownToLine ArrowLeft ArrowLeftRig
 const components = `
   export { Avatar, AvatarGroup } from "@orbit/core/screens/avatar-clean";
   export { Badge } from "@orbit/core/screens/badge-clean";
+  export { CommandMenu } from "@orbit/core/screens/command-menu-clean";
   export { Checkbox } from "@orbit/core/screens/checkbox-clean";
+  export { IconButton } from "@orbit/core/screens/icon-button-clean";
+  export { TextField } from "@orbit/core/screens/text-field-clean";
   export { EmptyState } from "@orbit/core/screens/empty-state-clean";
   export { SegmentedControl } from "@orbit/core/screens/segmented-control-clean";
   export { Select } from "@orbit/core/screens/select-clean";
@@ -51,6 +54,15 @@ const apollo = {
       ({path:join(orbit,"src/icons/svg.generated.tsx")}));
     build.onLoad({filter:/svg\.generated\.tsx$/}, async ({path}) => ({
       contents:(await readFile(path,"utf8")).replaceAll("= jiggicon(", "= /* @__PURE__ */ jiggicon("), loader:"tsx"
+    }));
+    // The command palette searches real activity. The gallery's assistant action
+    // has no service in Admetos, so bind its search row to the active feed.
+    build.onLoad({filter:/\/screens\/command-menu-clean\.tsx$/}, async ({path}) => ({
+      contents:(await readFile(path,"utf8"))
+        .replace("Ask assistant about", "Search activity for")
+        .replace("Asked the assistant about", "Searching activity for")
+        .replace("label: \"Assistant\"", "label: \"Workspace activity\""),
+      loader:"tsx"
     }));
     // We use the named, embeddable screen controls. Exclude the gallery's default wrapper.
     build.onLoad({filter:/\/screens\/empty-state-clean\.tsx$/}, async ({path}) => ({

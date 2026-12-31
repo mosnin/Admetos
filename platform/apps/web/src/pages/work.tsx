@@ -1,8 +1,6 @@
-// Screen: a person asks "what are my agents doing across my products, and how is it going?". Primary: open
-// the piece of work that needs them. The records are one table (state tabs, search, product, agent, date);
-// under it, the activity feed says who did what, day by day.
 import { useMemo, useState } from "react";
-import { dashboardPilot } from "../lib/dashboard";
+import { workspacePage } from "../lib/dashboard";
+import { useShell } from "../shell";
 import { Link, useSearchParams } from "react-router";
 import type { WorkFilter } from "../client/port";
 import type { Agent, LiveWork, WorkItem } from "../client/types";
@@ -12,7 +10,6 @@ import { FilterMenu, PageHead, SearchField, Section, Sparkbars, StatTile, TickMe
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
 import { buttonCls, Empty, Segmented } from "../components/ui";
-import { WorkTable } from "../components/work-table";
 import { useClient, useResource } from "../lib/data";
 import { appName, money, now, sentence } from "../lib/format";
 import { EmptyNote } from "../components/page";
@@ -55,120 +52,12 @@ export function workSummary(list: LiveWork[]): string {
 }
 
 export function WorkPage() {
-  const records = useResource("records", (c) => c.records());
-  const agents = useResource("agents", (c) => c.agents());
-  const waiting = records.status === "ready" ? records.data.filter((w) => w.state === "waiting").length : 0;
-  return (
-    <div className="panel-scroll">
-      <div className="page">
-        <PageHead
-          title="Work"
-          sub={records.status === "ready" && records.data.length ? workSummary(records.data) : " "}
-          actions={
-            waiting ? (
-              <Link to="/governance" className={buttonCls("primary", "sm")}>
-                Review {waiting} waiting
-              </Link>
-            ) : null
-          }
-        />
-        {dashboardPilot && records.status === "error" && records.error.code === "pending"
-          ? <Activity agents={agents.status === "ready" ? agents.data : []} />
-          : <Load r={records} rows={8}>
-          {(list) =>
-            list.length ? (
-              <>
-                <WorkKpis list={list} />
-                <Records list={list} />
-                <Activity agents={agents.status === "ready" ? agents.data : []} />
-              </>
-            ) : (
-              <Empty title="No work yet">What your agents do in any product shows up here as it happens: deals, pull requests, calls, tasks.</Empty>
-            )
-          }
-        </Load>}
-      </div>
-    </div>
-  );
-}
-
-function WorkKpis({ list }: { list: LiveWork[] }) {
-  const running = list.filter((w) => w.state === "running" || w.state === "queued");
-  const stepsDone = running.reduce((n, w) => n + (w.steps?.done ?? 0), 0);
-  const stepsAll = running.reduce((n, w) => n + (w.steps?.total ?? 0), 0);
-  const waiting = list.filter((w) => w.state === "waiting");
-  const oldest = [...waiting].sort((a, b) => Date.parse(a.updatedAt) - Date.parse(b.updatedAt))[0];
-  const week = list.filter((w) => Date.parse(w.updatedAt) >= now() - WEEK);
-  const finished = week.filter((w) => w.state === "succeeded" || w.state === "failed");
-  const done = finished.filter((w) => w.state === "succeeded").length;
-  const perDay = Array.from({ length: 7 }, (_, i) => {
-    const end = now() - (6 - i) * 86_400_000;
-    const day = week.filter((w) => w.state === "succeeded" && Date.parse(w.updatedAt) <= end && Date.parse(w.updatedAt) > end - 86_400_000).length;
-    return day;
-  });
-  const top = Math.max(1, ...perDay);
-  const spent = week.reduce((n, w) => n + w.spendMicros, 0);
-  const priciest = [...week].sort((a, b) => b.spendMicros - a.spendMicros)[0];
-  return (
-    <div className="kpis">
-      <StatTile
-        icon={Play}
-        label="Running now"
-        value={<LiveNumber value={running.length} />}
-        meter={stepsAll ? <TickMeter value={stepsDone} max={stepsAll} label="Steps done across running work" tone="accent" /> : null}
-        foot={stepsAll ? `${stepsDone} of ${stepsAll} declared steps done` : "Nothing declared its steps"}
-      />
-      <StatTile
-        icon={Hourglass}
-        label="Waiting on you"
-        tone={waiting.length ? "attention" : undefined}
-        value={<LiveNumber value={waiting.length} />}
-        foot={oldest ? `Oldest: ${oldest.title}` : "Nothing is held"}
-        href={waiting.length ? "/governance" : undefined}
-      />
-      <StatTile
-        icon={CheckCircle}
-        label="Done this week"
-        value={
-          <>
-            <LiveNumber value={done} />
-            {finished.length ? <span className="st-of"> of {finished.length} finished</span> : null}
-          </>
-        }
-        meter={<Sparkbars values={perDay.map((d) => d / top)} label={`Work done per day: ${perDay.join(", ")}`} />}
-        foot={finished.length - done ? `${finished.length - done} failed` : "None failed"}
-      />
-      <StatTile
-        icon={Wallet}
-        label="Spent this week"
-        value={<LiveNumber value={spent / 1_000_000} format={{ style: "currency", currency: "USD" }} />}
-        foot={priciest && priciest.spendMicros ? `Most on ${priciest.title}, ${money(priciest.spendMicros)}` : "No spend this week"}
-      />
-    </div>
-  );
-}
-
-function Records({ list }: { list: LiveWork[] }) {
-  const [app, setApp] = useState("any");
-  const [agent, setAgent] = useState("any");
-  const apps = useMemo(() => [...new Set(list.map((w) => w.app))].sort((a, b) => appName(a).localeCompare(appName(b))), [list]);
-  const agents = useMemo(() => [...new Map(list.map((w) => [w.agent.id, w.agent.name])).entries()].sort((a, b) => a[1].localeCompare(b[1])), [list]);
-  const narrowed = useMemo(() => list.filter((w) => (app === "any" || w.app === app) && (agent === "any" || w.agent.id === agent)), [list, app, agent]);
-  return (
-    <WorkTable
-      work={narrowed}
-      title="All work"
-      size={12}
-      initialDays={30}
-      empty={app !== "any" || agent !== "any" ? "No work here with these filters." : undefined}
-      filters={
-        <>
-          <FilterMenu label="Product" value={app} options={[{ value: "any", label: "Every product" }, ...apps.map((a) => ({ value: a, label: appName(a) }))]} onChange={setApp} />
-          <FilterMenu label="Agent" value={agent} options={[{ value: "any", label: "Every agent" }, ...agents.map(([id, name]) => ({ value: id, label: name }))]} onChange={setAgent} />
-        </>
-      }
-    />
-  );
+  const { viewer } = useShell();
+  return <div className="panel-scroll"><div className="page">
+    <PageHead title="Activity" sub="Events from connected products"
+      actions={viewer && <a className={buttonCls("secondary","sm")} href={workspacePage(viewer.workspace.slug,"activity")}>Workspace activity</a>}/>
+    <Activity />
+  </div></div>;
 }
 
 const FEEDS: { value: WorkFilter; label: string }[] = [
@@ -178,7 +67,7 @@ const FEEDS: { value: WorkFilter; label: string }[] = [
 ];
 
 /** Who did what across products, day by day, with more on request (the activity API pages by cursor). */
-function Activity({ agents }: { agents: Agent[] }) {
+function Activity() {
   const client = useClient();
   const [filter, setFilter] = useState<WorkFilter>("everything");
   const [params] = useSearchParams();
@@ -190,7 +79,7 @@ function Activity({ agents }: { agents: Agent[] }) {
   const [more, setMore] = useState<{ key: string; items: WorkItem[]; next: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const byName = useMemo(() => new Map(agents.map((a) => [a.name, a])), [agents]);
+  const byName = useMemo(() => new Map<string, Agent>(), []);
   const loadMore = async (next: string) => {
     setBusy(true);
     setFailed(false);
@@ -204,9 +93,9 @@ function Activity({ agents }: { agents: Agent[] }) {
     }
   };
   return (
-    <Section title="Activity" meta={dashboardPilot ? "Connected products" : "Who did what, across every product"} flush>
+    <Section title="Activity" meta="Connected products" flush>
       <div className="tbar">
-        <Segmented label="Whose activity" value={filter} onChange={setFilter} options={dashboardPilot ? FEEDS.filter((f) => f.value !== "mine") : FEEDS} />
+        <Segmented label="Whose activity" value={filter} onChange={setFilter} options={FEEDS.filter((f) => f.value !== "mine")} />
         <div className="tbar-r">
           <SearchField label="Search activity" value={q} onChange={setQ} className="w-44 max-md:w-full" />
         </div>
@@ -234,7 +123,7 @@ function Activity({ agents }: { agents: Agent[] }) {
                   ))}
                 </div>
               ) : (
-                <EmptyNote>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : dashboardPilot ? "No matching product activity has been reported." : "Nothing has happened yet."}</EmptyNote>
+                <EmptyNote>{needle ? `Nothing matches “${q}”.` : filter === "mine" ? "You have not changed anything yet." : "No matching product activity has been reported."}</EmptyNote>
               )}
               <div className="tfoot">
                 <span className="t-meta tabular text-faint">

@@ -1,10 +1,3 @@
-import { floorArt } from "../../../../packages/site-kit/src/gradient-floor";
-import { animateFloor } from "../lib/feedback/floor";
-// Setup (/welcome): one question per screen, then the dashboard. Name the workspace, turn on products, make the
-// first agent, connect an AI client, invite people, read back what was done. The frame, the step motion, the
-// progress bar and focus handling are Podium's onboarding (apps/web/src/pages/Welcome.tsx and components/steps.tsx
-// there, our own code); the questions, the data and the save are Admetos's (lib/onboarding/*).
-// It saves once, at the end, through the client port (setup / saveSetup), which Accounts serves (ADR 0051).
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import claudeMark from "@admetos/site-kit/marks/claude.svg?url";
@@ -14,7 +7,6 @@ import type { AiClient, SetupLedgerEntry, SetupState } from "../client/types";
 import { Orb, ORB_CHOICES } from "../components/agent";
 import { BrandLogo } from "../components/brand-logo";
 import { ArrowRight, Check, ChevronLeft, Copy } from "../components/icons";
-import { leaveSetup } from "../lib/feedback/react";
 import { Choice, StepHead, StepProgress, Steps } from "../components/steps";
 import { Button, cx, Empty, ErrorText, Field, FieldGroup, Input } from "../components/ui";
 import { intentKey, useClient, useResource } from "../lib/data";
@@ -58,29 +50,13 @@ export function WelcomePage() {
   return <Flow state={setup.data} personal={viewer.status === "ready" ? viewer.data.workspace.personal : true} onSaved={setup.set} />;
 }
 
-/** Podium's onboarding frame: the canvas, one card, the mark and name, and Back on the right. */
-function Frame({ back, children }: { back?: () => void; children: React.ReactNode }) {
-  const floor = useRef<HTMLDivElement>(null);
-  useEffect(() => floor.current ? animateFloor(floor.current) : undefined, []);
-  return (
-    <main className="min-h-dvh bg-canvas p-2">
-      <div className="ad-setup flex min-h-[calc(100dvh-1rem)] flex-col rounded-[20px] bg-background px-6 py-8 shadow-panel sm:px-10">
-        <div className="ui-gf" aria-hidden="true" ref={floor} dangerouslySetInnerHTML={{__html:floorArt()}} />
-        <header className="mx-auto flex h-8 w-full max-w-160 items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BrandLogo brand="admetos" size={28} />
-            <span className="text-[17px] font-semibold tracking-tight">Admetos</span>
-          </div>
-          {back ? (
-            <button type="button" onClick={back} className="press -mr-2 flex items-center gap-1 rounded-lg px-2 py-1 text-[14px] text-muted-foreground hover:text-foreground">
-              <ChevronLeft className="size-4" /> Back
-            </button>
-          ) : null}
-        </header>
-        {children}
-      </div>
-    </main>
-  );
+function Frame({back,children}:{back?:()=>void;children:React.ReactNode}) {
+  return <main className="setup-layout">
+    <header><Link to="/"><BrandLogo brand="admetos" size={28}/>Admetos</Link>
+      {back ? <button type="button" onClick={back}><ChevronLeft size={16}/>Back</button> : <Link to="/">Back to workspace</Link>}
+    </header>
+    {children}
+  </main>;
 }
 
 function Flow({ state, personal, onSaved }: { state: SetupState; personal: boolean; onSaved: (s: SetupState) => void }) {
@@ -135,10 +111,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
       setBusy(false);
     }
   };
-  const finish = (event: React.MouseEvent<HTMLButtonElement>) => {
-    leaveSetup(event.currentTarget);
-    navigate("/");
-  };
+  const finish = () => navigate("/", {replace:true});
   const toggleProduct = (id: string) => patch({ products: draft.products.includes(id) ? draft.products.filter((p) => p !== id) : [...draft.products, id] });
   const submit = (fn: () => void) => (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -215,7 +188,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
                           aria-label={`Colour ${c.index + 1}`}
                           onClick={() => patch({ orb: c.index })}
                           className={cx(
-                            "press grid aspect-square place-items-center rounded-[14px] border transition-colors duration-[var(--duration-quick)]",
+                            "press grid aspect-square place-items-center rounded-[14px] border transition-colors duration-[var(--orbit-pace)]",
                             draft.orb === c.index ? "border-foreground bg-subtle" : "border-border bg-card hover:bg-subtle",
                           )}
                         >
@@ -310,7 +283,7 @@ function Flow({ state, personal, onSaved }: { state: SetupState; personal: boole
   );
 }
 
-/** The agent the workspace already has, as Podium's onboarding introduces one: its face, its name, one line. */
+/** The existing agent remains attached to this workspace. */
 function AgentCard({ agent }: { agent: NonNullable<SetupState["agent"]> }) {
   return (
     <div className="flex items-center gap-4 rounded-[20px] border border-border bg-card p-5">
