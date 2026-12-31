@@ -1,1 +1,9 @@
-{ "extends": "../../tsconfig.base.json", "compilerOptions": { "types": ["@cloudflare/workers-types"] }, "include": ["src", "test","processor/worker.ts","scanner/worker.ts","speech/worker.ts","vision/worker.ts"] }
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types"],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true
+  },
+  "include": ["src", "test", "processor/worker.ts", "scanner/worker.ts", "speech/worker.ts", "vision/worker.ts"]
+}

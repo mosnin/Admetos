@@ -243,7 +243,7 @@ export function createApp(deps: Deps) {
   }
 
   /** Bytes out: the stored type only for types a browser shows safely; everything else downloads, sandboxed. */
-  function serve(c: Context, r: { file: { name: string }; object: { body: ReadableStream<Uint8Array>; size: number }; mediaType: string; bytes: number }, range: { offset: number; length: number } | null, opts: { download?: boolean; cache: string }) {
+  function serve(r: { file: { name: string }; object: { body: ReadableStream<Uint8Array>; size: number }; mediaType: string; bytes: number }, range: { offset: number; length: number } | null, opts: { download?: boolean; cache: string }) {
     return contentResponse(r, range, { ...opts, cors: CORS });
   }
 
@@ -516,7 +516,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
       const meta = await getFile(d, p, id);
       const range = parseRange(c.req.header("range"), meta.file.bytes);
       const r = await readContent(d, p, id, range ? { range } : {});
-      return serve(c, r, range, { download: c.req.query("download") === "1", cache: "private, no-store" });
+      return serve(r, range, { download: c.req.query("download") === "1", cache: "private, no-store" });
     } catch (err) {
       return failed(c, err);
     }
@@ -574,7 +574,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
       const r = range ? await readSigned(d, c.req.param("file"), c.req.param("version"), exp, c.req.query("d") ?? "i", c.req.query("sig") ?? "", range) : first;
       if (range) await first.object.body.cancel();
       // A version's bytes never change, so the browser may keep them for as long as the URL lives.
-      return serve(c, r, range, { download: r.download, cache: `private, max-age=${Math.max(0, exp - Math.floor(d.now() / 1000))}` });
+      return serve(r, range, { download: r.download, cache: `private, max-age=${Math.max(0, exp - Math.floor(d.now() / 1000))}` });
     } catch (err) {
       return failed(c, err);
     }
@@ -711,7 +711,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
     if (limited) return limited;
     try {
       const r = await readLink(d, c.req.param("token"));
-      return serve(c, r, null, { cache: "private, no-store" });
+      return serve(r, null, { cache: "private, no-store" });
     } catch (err) {
       return failed(c, err);
     }

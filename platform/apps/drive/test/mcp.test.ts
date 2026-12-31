@@ -5,7 +5,7 @@ import { checkManifest } from "@admetos/sdk/manifest";
 import { runConformance, TEST_AGENT, TEST_ORG } from "@admetos/conformance";
 import { createFolder, getFile, memoryFiles, writeFile } from "../src/drive.js";
 import { parseRange } from "../src/app.js";
-import { ADA, AGENT, appP, BOB, http, ORG, OTHER_AGENT, person, text, world } from "./harness.js";
+import { ADA, AGENT, appP, BOB, http, OTHER_AGENT, person, text, world } from "./harness.js";
 
 const manifest = JSON.parse(readFileSync(new URL("../admetos.app.json", import.meta.url), "utf8")) as unknown;
 

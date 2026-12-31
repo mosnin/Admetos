@@ -175,7 +175,7 @@ describe("Folder upload recovery", () => {
     }
   });
   it("keeps a reservation after forgetting a folder but rejects new files and removes the private map at expiry", async () => {
-    const { owner, d, drop, list, dir, file, id, send, usageRow, member, raw } = await setup();
+    const { owner, drop, list, dir, file, id, send, usageRow, member, raw } = await setup();
     const root = await dir(owner, drop);
     await file(owner, drop, 0, root.id);
     const forget = { op: "forgetFolderTransfer" as const, id, revision: 1 };

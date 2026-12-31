@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { FilesContext, HoldCommand, HoldReplies, HoldItem, HoldIndex, HoldCase } from "@admetos/contracts";
-import { DriveError, type Drive } from "./core/context.js";
+import type { Drive } from "./core/context.js";
 import { actorOf, type Person } from "./core/identity.js";
 import { auditStmt } from "./core/journal.js";
 import { changed, day, denied, enabled, hour, iso, lookup, missing, views, type Hold } from "./preservation-access.js";
