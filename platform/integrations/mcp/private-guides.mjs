@@ -28,7 +28,7 @@ async function readPinned(bytes, limit, expected) {
   return value;
 }
 
-export { MAX_FILE, MAX_GUIDES, MAX_SET, canonical, digest, ensure, fail, format, pin, selected, valid };
+export { MAX_FILE, MAX_GUIDES, MAX_SET, canonical, digest, ensure, fail, format, pin, readPinned, selected, valid };
 
 export async function readSingle(bytes, expected, app) {
   return verifyFile(await readPinned(bytes, MAX_FILE, expected), app);

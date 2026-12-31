@@ -120,6 +120,8 @@ For --stage-mcp, --compose-mcp or --upgrade-mcp replace --out <new-file> with
 --check <candidate> --expect <proposal-id> to reproduce the reviewed
 change from the current registry and the product evidence without writing.
 Take the proposal id from a separate controlled record.
+For --compose-mcp only, append --guide-targets <new-file> to a check to
+export the verified guide targets and report their independent file digest.
 
 --mcp reads only local JSON files. It checks the enterprise manifest,
 optionally compares the combined product listing and a previous manifest,

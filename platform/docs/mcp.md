@@ -300,6 +300,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1856–D1863](adr/0249-mcp-record-snapshot.md) | Which checks keep a single record release safe across changes to a grant, a product record or a claim receipt? | [Snapshot model](testing/mcp-evidence.md#record-snapshot-safety) |
 | [D1864–D1873](adr/0250-mcp-candor-ticket-ownership.md) | How can Candor retain its organization invariant while keeping each ticket unique across the entire product? | [Migration and checks](testing/mcp-evidence.md#organization-scoped-claims) |
 | [D1874–D1891](adr/0251-mcp-service-review-limits.md) | How can a release span more services than a user's permission list? | [Versions and scope](specs/mcp-service-composition.md#choose-the-service-pin-version), [target](runbooks/mcp-owner-targets.md#size-a-private-release) and [checks](testing/mcp-evidence.md#expanded-private-service-review) |
+| [D1892–D1905](adr/0252-mcp-deployment-guides.md) | How can a release team distribute only the right agent guides for a checked deployment? | [Export targets](specs/mcp-service-composition.md#export-checked-guide-targets), [package a selection](../integrations/mcp/README.md#select-guides-from-a-checked-deployment) and [checks](testing/mcp-evidence.md#deployment-bound-guide-selection) |
 
 ## Limits that affect a rollout
 

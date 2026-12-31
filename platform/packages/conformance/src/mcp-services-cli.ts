@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { opendir, realpath, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
 import { distinctJson, localBytes } from "./mcp-files.js";
@@ -39,7 +40,9 @@ async function loadReviews(root: string, pins: McpServiceDeploymentPins) {
 
 export async function compose(args: string[], io: CliIo, usage: string) {
   const check = args[6] === "--check";
-  const flags = ["--compose-mcp", "--registry", "--reviews", ...(check ? ["--check", "--expect"] : ["--out"])];
+  const guides = check && args[10] === "--guide-targets";
+  const flags = ["--compose-mcp", "--registry", "--reviews", ...(check ? ["--check", "--expect"] : ["--out"]),
+    ...(guides ? ["--guide-targets"] : [])];
   if (args.length !== flags.length * 2 || flags.some((flag, i) =>
     args[2 * i] !== flag || !args[2 * i + 1] || args[2 * i + 1]!.startsWith("-"))) {
     io.err(usage);
@@ -52,6 +55,12 @@ export async function compose(args: string[], io: CliIo, usage: string) {
       return 1;
     }
     const root = resolve(args[5]!);
+    async function output(file: string, text: string) {
+      const destination = resolve(file);
+      const parent = dirname(destination);
+      if (parent === root || parent.startsWith(root + sep) || await realpath(parent) !== parent) throw Error();
+      await writeFile(destination, text, { flag: "wx", mode: 0o600 });
+    }
     const inputs = {
       registry: await json(args[3]!, MCP_REGISTRY_BYTES),
       reviews: await loadReviews(root, pins.data),
@@ -60,18 +69,22 @@ export async function compose(args: string[], io: CliIo, usage: string) {
       const result = await verifyMcpServiceDeployment(pins.data, {
         ...inputs, candidate: await json(args[7]!, MCP_REGISTRY_BYTES), expect: args[9]!,
       });
+      if (guides && result.ok) {
+        const text = JSON.stringify(result.guideTargets) + "\n";
+        const guideTargetsDigest = "sha256:" + createHash("sha256").update(text).digest("hex");
+        await output(args[11]!, text);
+        io.out(JSON.stringify({ ...result.report, guideTargetsDigest }, null, 2));
+        return 0;
+      }
       io.out(JSON.stringify(result.ok ? result.report : result, null, 2));
       return result.ok ? 0 : 1;
     }
-    const destination = resolve(args[7]!);
-    const parent = dirname(destination);
-    if (parent === root || parent.startsWith(root + sep) || await realpath(parent) !== parent) throw Error();
     const result = await composeMcpServiceDeployment(pins.data, inputs);
     if (!result.ok) {
       io.out(JSON.stringify(result, null, 2));
       return 1;
     }
-    await writeFile(destination, JSON.stringify(result.candidate, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+    await output(args[7]!, JSON.stringify(result.candidate, null, 2) + "\n");
     io.out(JSON.stringify(result.report, null, 2));
     return 0;
   } catch {

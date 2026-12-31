@@ -261,6 +261,33 @@ Keep outputs inside the approved organization. For hosts without a plugin loader
 
 See [release decisions](../../docs/adr/0225-mcp-client-guides.md) and [coverage](../../docs/testing/mcp-evidence.md#private-client-guides).
 
+### Select guides from a checked deployment
+
+Use this optional operator step when every service in one [checked proposal](../../docs/specs/mcp-service-composition.md#export-checked-guide-targets) has a reviewed private guide. Keep the catalog and target file restricted to the release team. Together they reveal the entire stage. Continue to use the direct selection above for individually reviewed guides.
+
+1. Check the complete proposal against the approved base. Reproduce `targets.json` with `--guide-targets`. Set `TARGETS_DIGEST` from an independent check. Verify the release IDs and review each workflow against the corresponding manifest. An unchanged tool listing or binding can accompany a new release.
+2. Use the `target` array, `SOURCE` and `WORK` from **Private product guides**. Give one independently approved file pin per target with `--guide`. The example assumes a two-app proposal. Use a private directory with no concurrent writers.
+3. Reproduce the printed `expected` value independently. Deliver it to the release operator as `CATALOG_DIGEST` through authenticated change control. Verify the target, decision and file pins again before distribution.
+
+```sh
+node client-guide-catalog.mjs "${target[@]}" --source "$SOURCE" \
+  --targets "$WORK/targets.json" --expect-targets "$TARGETS_DIGEST" \
+  --guide "notes=$NOTES_DIGEST" --guide "tasks=$TASKS_DIGEST" \
+  --out "$WORK/catalog.json"
+```
+
+The catalog contains file pins and review IDs for all 1–64 services in the checked stage. It binds one address, workspace, issuer and tool surface. It contains no skill text. The builder checks the registered binding, listing and counts against each guide, including the one principal per tool rule. Both new files have a 64 KiB ceiling. They use the same canonical encoding and single-link regular file rules as the guides.
+
+Select 1–12 products with repeated `--select`. Only selected guide files need to be present for this step. Direct pins and catalog selection cannot be mixed.
+
+```sh
+node client-guides.mjs "${target[@]}" --source "$SOURCE" \
+  --catalog "$WORK/catalog.json" --expect-catalog "$CATALOG_DIGEST" \
+  --select notes --out "$WORK/selected.json"
+```
+
+This produces the same `selected.json` and `expected` as the direct example. Follow **Use the offline builder** or **Use the command line** above with that selection. Share only what the intended recipients need. Never include the operator inventory in the kit. There is no network lookup, expiry or revocation inside a local guide. On a release or policy change, check live access, withdraw obsolete kits and reproduce the proposal, catalog and selected files. See [decisions](../../docs/adr/0252-mcp-deployment-guides.md).
+
 ### Install skills separately
 
 For a skills-aware host with a direct MCP server entry, choose a trusted local skills directory. Run from `platform`. Each directory contains a single `SKILL.md`. The public plugins carry the seven shared skills and any selected product guides. The two engineering skills belong with maintainers.

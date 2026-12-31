@@ -154,6 +154,8 @@ admetos-conformance --compose-mcp pins.json --registry definitions.json \
 
 The first command produces a candidate and reports a new combined proposal ID for separate review. The second reproduces the decision without writing. `McpServicePins`, `composeMcpServices(pins, {registry, reviews})` and `verifyMcpServices(pins, {registry, reviews, candidate, expect})` expose the JSON checks in code. Each review is `{manifest, listing}`. Keep the generated read list for human selection. No credential is created.
 
+For a private guide catalog append `--guide-targets targets.json` to the second command. Use a new file in a trusted directory outside the reviews. On success the report adds `guideTargetsDigest` over the exact file including a final newline. Reproduce that fingerprint independently. `verifyMcpServiceDeployment` returns the in-memory `guideTargets` for both service pin versions. It lists each checked release, registered binding, tool count and listing digest. Keep this inventory restricted to the release team. A local guide still requires separate human review and a file pin.
+
 ### Upgrade a reviewed release
 
 Keep the staged `release.releaseId` in a controlled release record. The id binds the complete source manifest, registration, listing and operator entry. An existing release can be checked with `recordMcpRelease(manifest, {listing, registry})`. Obtain `APPROVED_RELEASE_ID` from the independently approved prior deployment.

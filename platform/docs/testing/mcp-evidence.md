@@ -2811,3 +2811,13 @@ Seven independent local workspaces passed the expanded exercise. Each added prod
 | 72 | 6 | 35 | 143 | 174 | 103 | 102 |
 
 Across the seven runs the issuer debited 411 numbered tickets. All 446 call receipts matched the policy and audit records. One product in each run lost access during its final query. Those seven results remained withheld. A held, unspent review of the same pair stopped before policy or debit. The paired Drive operation remained available until the held key was revoked. A separate packing calculation matched all seven client request counts, including 143 at 72 products. No test here estimates production latency or examines a real customer's data.
+
+## Deployment bound guide selection
+
+From `platform` run `pnpm mcp:verify:services` and `node --test integrations/mcp/test/client-guide-catalog.test.mjs integrations/mcp/test/client-guides.test.mjs`. Use `pnpm mcp:clients:test` for the bundle and reference gates.
+
+- The controller compares projected release IDs and listing digests after reversing review order at every deployment size from 1 to 64. A separate two-product case compares one- and two-tool listings, exact CLI bytes, output permissions, duplicate exports, linked paths and failure before export on a changed candidate or proposal.
+- Independent static fixtures cover sizes 1, 12, 13, 24, 25, 60, 61 and 64. The tests remove every unselected guide, rebuild a selection in two orders, compare it byte for byte with direct file pins and check for unselected IDs and operator digests. Both counts and budgets are tested, including 65 tools spread over 64 services.
+- Negative controls cover missing members, altered registration and listing, changed role counts, unexpected fields, wrong pins, noncanonical bytes, duplicate keys, destination changes and selected files that change after catalog creation. The CLI case rechecks exclusive private writes and diagnostics.
+
+A match links a reviewed client file to a reproduced catalog and checked listing. It cannot attest that a guide is safe, that a reviewer acted independently, that a private service was installed or that the intended user still has access.

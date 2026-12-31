@@ -143,6 +143,7 @@ async function reproduce(input: unknown, options: McpServiceInputs, schema: type
     const readLists = pages.map(rows => formatMcpReadList({ principal: "person", rows }));
     return {
       ok: true as const, candidate: candidate.data, readLists, format: pins.data.format,
+      listings: drafts.map(draft => draft.release.listingDigest),
       common: { profile: "fixed-person-reads" as const, baseDigest, candidateDigest: hashes.candidateDigest, services: members },
     };
   } catch {
@@ -170,7 +171,10 @@ export async function composeMcpServices(input: unknown, options: McpServiceInpu
  * independent input for review. Nothing in the result issues a grant. */
 export async function composeMcpServiceDeployment(input: unknown, options: McpServiceInputs) {
   const prepared = await reproduce(input, options, McpServiceDeploymentPins);
-  if (!prepared.ok) return prepared;
+  return prepared.ok ? deployment(prepared) : prepared;
+}
+
+async function deployment(prepared: Prepared) {
   if (prepared.format === "admetos.mcp-service-pins/v1") return singleList(prepared);
   const { candidate, common, readLists } = prepared;
   const report = await withProposalId({
@@ -183,12 +187,14 @@ type Verification = McpServiceInputs & { candidate: unknown; expect: string };
 
 /** The combined id must come from a separate review of this exact set.
  * Per-app pins do not authorize a subset or superset. */
-async function verify(input: unknown, options: Verification, compose: typeof composeMcpServiceDeployment) {
+async function verify(input: unknown, options: Verification, schema: typeof McpServicePins | typeof McpServiceDeploymentPins) {
   if (!digest.safeParse(options.expect).success) return reject("Supply the independent combined proposal id.");
   const { expect } = options;
   const candidate = McpDefinitionPolicy.safeParse(options.candidate);
   if (!candidate.success) return reject("Supply the complete candidate registry.");
-  const result = await compose(input, options);
+  const prepared = await reproduce(input, options, schema);
+  if (!prepared.ok) return prepared;
+  const result = await deployment(prepared);
   if (!result.ok) return result;
   const { proposalId, services, baseDigest, candidateDigest } = result.report;
   if (proposalId !== expect || await mcpDigest(candidate.data) !== candidateDigest) {
@@ -198,6 +204,15 @@ async function verify(input: unknown, options: Verification, compose: typeof com
     ? "admetos.mcp-service-check/v1" as const : "admetos.mcp-service-check/v2" as const;
   return {
     ok: true as const,
+    // Every field comes from the same immutable staging pass. Never reread
+    // owner files or copy publisher-supplied instructions into this index.
+    guideTargets: {
+      format: "admetos.mcp-guide-targets/v1" as const, proposalId, candidateDigest,
+      products: services.map(({ app, releaseId, registeredBinding, toolCount }, i) => ({
+        app, releaseId, registeredBinding, listingDigest: prepared.listings[i]!, tools: toolCount,
+      })),
+      ...offline,
+    },
     report: {
       format, proposalId, baseDigest, candidateDigest,
       services, reproduced: true as const, ...offline,
@@ -206,11 +221,11 @@ async function verify(input: unknown, options: Verification, compose: typeof com
 }
 
 export async function verifyMcpServices(input: unknown, options: Verification) {
-  const result = await verify(input, options, composeMcpServices);
+  const result = await verify(input, options, McpServicePins);
   if (!result.ok) return result;
-  return { ...result, report: { ...result.report, format: "admetos.mcp-service-check/v1" as const } };
+  return { ok: true as const, report: { ...result.report, format: "admetos.mcp-service-check/v1" as const } };
 }
 
 export function verifyMcpServiceDeployment(input: unknown, options: Verification) {
-  return verify(input, options, composeMcpServiceDeployment);
+  return verify(input, options, McpServiceDeploymentPins);
 }

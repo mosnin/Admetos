@@ -85,6 +85,21 @@ Require exit zero and `reproduced: true`. Exit 1 indicates a failed review. Exit
 
 Library callers with already parsed, private JSON inputs can use `McpServicePins.parse(pins)`, `composeMcpServices(pins, {registry, reviews})` and `verifyMcpServices(pins, {registry, reviews, candidate, expect})` from `@admetos/conformance`. These APIs preserve the original one-list contract. For a release controller handling both versions use `McpServiceDeploymentPins`, `composeMcpServiceDeployment` and `verifyMcpServiceDeployment` with the same arguments. Branch on the report format before consuming lists. The successful check emits `admetos.mcp-service-check/v1` or `admetos.mcp-service-check/v2`. Each review is exactly `{manifest, listing}`. Check `ok` before reading `report`. Reproduce the CLI's byte, duplicate-member and input-isolation checks at your own ingress.
 
+### Export checked guide targets
+
+To prepare an optional private client catalog, add one output to the verification step. Use a new private file outside `reviews` in a directory that only the release team can change. Keep the candidate and the evidence read-only.
+
+```sh
+umask 077
+admetos-conformance --compose-mcp pins.json --registry current.json \
+  --reviews reviews --check combined.json --expect "$REVIEWED_SET_ID" \
+  --guide-targets targets.json
+```
+
+After exit zero, require `reproduced: true` and a `guideTargetsDigest` in the report. The digest covers the exact UTF-8 bytes of `targets.json` including one final newline. Reproduce it in a separate trusted checkout with the original controlled proposal ID. The CLI never overwrites a file. Discard output from any failed or interrupted run.
+
+The library returns `guideTargets` on a successful `verifyMcpServiceDeployment`. Its format is `admetos.mcp-guide-targets/v1`. It carries the proposal and candidate digests, one sorted row per service with `app`, `releaseId`, `registeredBinding`, `listingDigest` and `tools`, and three false flags for runtime verification, approval and application. The rows describe only additions in this stage. Reproduce separate stages separately. The verifier extracts no instructions. See [selecting guides](../../integrations/mcp/README.md#select-guides-from-a-checked-deployment) for the next review.
+
 ## 4. Review deployment and user permissions
 
 For generated D1 records, the [target compiler](../runbooks/mcp-record-targets.md) reproduces this exact set against the intended deployment base.

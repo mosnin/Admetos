@@ -69,6 +69,7 @@ it("combines only the named services, retains the base order and independently r
       .map(name => ({ name, scopes: ["context:read"] })),
   });
   const check = { ...args, candidate, expect: report.proposalId };
+  expect(await verifyMcpServices(args.pins, check)).not.toHaveProperty("guideTargets");
   expect(await verifyMcpServices(args.pins, check)).toMatchObject({ ok: true, report: {
     reproduced: true, approved: false, applied: false, runtimeChecked: false,
   } });
@@ -213,7 +214,7 @@ it("only consumes isolated fixed export files and verifies without writing or tr
   const [root, base, plan, candidate] = ["reviews", "current.json", "pins.json", "combined.json"].map(n => join(dir, n)) as [string, string, string, string];
   const command = ["--compose-mcp", plan, "--registry", base, "--reviews", root];
   const create = [...command, "--out", candidate];
-  const args = await inputs([product("book"), product("apple")]);
+  const args = await inputs([product("book", 2), product("apple")]);
   const malformed = join(root, "apple", "tools-list.json");
   try {
     await mkdir(root);
@@ -266,6 +267,7 @@ it("only consumes isolated fixed export files and verifies without writing or tr
     expect(await runCli(create, io)).toBe(0);
     const report = JSON.parse(messages.at(-1)!);
     expect(report.approved).toBe(false);
+    expect(report).not.toHaveProperty("guideTargetsDigest");
     expect((await stat(candidate)).mode & 0o777).toBe(0o600);
     const data = await readFile(candidate, "utf8");
     expect(await runCli(create, io)).toBe(2);
@@ -273,8 +275,44 @@ it("only consumes isolated fixed export files and verifies without writing or tr
     expect(await runCli(check, io)).toBe(0);
     expect(JSON.parse(messages.at(-1)!)).toMatchObject({ reproduced: true, approved: false, applied: false });
     expect(await readFile(candidate, "utf8")).toBe(data);
+    const verified = JSON.parse(messages.at(-1)!);
+    expect(verified).not.toHaveProperty("guideTargetsDigest");
+    const targetPath = join(dir, "targets.json");
+    const exportGuides = ["--guide-targets", targetPath];
+    const viaLink = join(dir, "via-link");
+    await symlink(dir, viaLink);
+    for (const blocked of [
+      [...create.slice(0, -1), targetPath, ...exportGuides], [...check, "--guide-targets"],
+      [...check, ...exportGuides, ...exportGuides], [...check, "--guide-targets", join(root, "apple", "targets.json")],
+      [...check, "--guide-targets", join(viaLink, "targets.json")], [...check.slice(0, -1), baseDigest, ...exportGuides],
+    ]) {
+      expect(await runCli(blocked, io)).not.toBe(0);
+      expect(await readdir(dir)).not.toContain("targets.json");
+      expect(await readdir(join(root, "apple"))).not.toContain("targets.json");
+    }
+    const exportCheck = [...check, ...exportGuides];
+    expect(await runCli(exportCheck, io)).toBe(0);
+    const text = await readFile(targetPath, "utf8");
+    expect((await stat(targetPath)).mode & 0o777).toBe(0o600);
+    expect(JSON.parse(messages.at(-1)!)).toEqual({
+      ...verified, guideTargetsDigest: "sha256:" + createHash("sha256").update(text).digest("hex"),
+    });
+    const products = [];
+    for (const { app, releaseId, registeredBinding, toolCount } of report.services) {
+      const { listing } = args.reviews.find(row => row.manifest.id === app)!;
+      products.push({ app, releaseId, registeredBinding, listingDigest: await mcpDigest(listing.tools), tools: toolCount });
+    }
+    expect(text).toBe(JSON.stringify({
+      format: "admetos.mcp-guide-targets/v1", proposalId: report.proposalId, candidateDigest: report.candidateDigest,
+      products, runtimeChecked: false, approved: false, applied: false,
+    }) + "\n");
+    expect(await runCli(exportCheck, io)).toBe(2);
+    expect(await readFile(targetPath, "utf8")).toBe(text);
+    await rm(targetPath);
     await writeFile(candidate, JSON.stringify(registry));
     expect(await runCli(check, io)).toBe(1);
+    expect(await runCli(exportCheck, io)).toBe(1);
+    expect(await readdir(dir)).not.toContain("targets.json");
     expect(messages.join(" ")).not.toContain("untrusted replacement");
     expect(messages.join(" ")).not.toContain("untrusted owner report");
   } finally {
@@ -389,6 +427,14 @@ it("keeps each service whole and every review bounded across deployment sizes", 
       proposalId: report.proposalId, format: "admetos.mcp-service-check/v" + (single ? 1 : 2),
       reproduced: true, approved: false, applied: false, runtimeChecked: false,
     } });
+    if (!verified.ok) throw Error(verified.problems[0]);
+    const listingDigest = await mcpDigest(reviews[0]!.listing.tools);
+    expect(verified.guideTargets).toStrictEqual({
+      format: "admetos.mcp-guide-targets/v1", proposalId: report.proposalId, candidateDigest: report.candidateDigest,
+      products: report.services.map(({ app, registeredBinding, releaseId }) =>
+        ({ app, releaseId, registeredBinding, listingDigest, tools: 1 })),
+      runtimeChecked: false, approved: false, applied: false,
+    });
     observed.push({ apps: n, lists: parsed.map(p => p.rows.length), positions });
   }
   expect(McpServiceDeploymentPins.safeParse({ ...all.pins, format: extended }).success).toBe(false);
