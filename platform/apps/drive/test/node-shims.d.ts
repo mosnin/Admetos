@@ -16,5 +16,5 @@ declare module "node:sqlite" {
 declare module "node:fs" {
   export function existsSync(path: URL | string): boolean;
   export function readFileSync(path: URL | string, encoding: "utf8"): string;
-  export function readdirSync(path: URL | string, options?: { recursive: boolean }): string[];
+  export function readdirSync(path: URL | string, options?: { recursive: boolean; encoding?: "utf8" }): string[];
 }

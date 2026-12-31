@@ -1,56 +1,12 @@
-import { readdirSync, readFileSync } from "node:fs";
-import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { assertAcyclic, moduleGraph } from "../../../e2e/files/module-graph.js";
 
-// Include type-only edges and lazy loads. A service interface that imports a
-// feature's implementation can invert the dependency even if esbuild erases it.
-function dependencies() {
-  const root = new URL("../src/", import.meta.url);
-  const graph = new Map<string, Set<string>>();
-  for (const path of readdirSync(root, { recursive: true })) {
-    if (!path.endsWith(".ts")) continue;
-    const name = path.replaceAll("\\", "/").slice(0, -3);
-    const file = new URL(path, root);
-    const source = ts.createSourceFile(path, readFileSync(file, "utf8"), ts.ScriptTarget.Latest);
-    const edges = new Set<string>();
-    const visit = (node: ts.Node) => {
-      if (ts.isStringLiteral(node) && node.text.startsWith(".")) {
-        const url = new URL(node.text, file);
-        if (!url.href.startsWith(root.href)) throw new Error(`Unexpected dependency outside Files: ${name} → ${node.text}`);
-        edges.add(url.href.slice(root.href.length).replace(/\.(js|ts)$/, ""));
-      }
-    };
-    function walk(n: ts.Node) {
-      if (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) {
-        if (n.moduleSpecifier) visit(n.moduleSpecifier);
-      } else if (ts.isImportTypeNode(n) && ts.isLiteralTypeNode(n.argument)) visit(n.argument.literal);
-      else if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments[0]) visit(n.arguments[0]);
-      ts.forEachChild(n, walk);
-    }
-    walk(source);
-    graph.set(name, edges);
-  }
-  return graph;
-}
-
-const graph = dependencies();
+const graph = moduleGraph(new URL("../src/", import.meta.url));
 const edges = [...graph].flatMap(([from, dependencies]) => [...dependencies].map((to) => ({ from, to })));
 
 describe("Files dependency direction", () => {
   it("resolves every local edge without a cycle, including indirect imports", () => {
-    const path: string[] = [];
-    const done = new Set<string>();
-    function visit(name: string) {
-      if (done.has(name)) return;
-      const imports = graph.get(name);
-      if (!imports) throw new Error(`Missing local module: ${[...path, name].join(" → ")}`);
-      if (path.includes(name)) throw new Error(`Circular dependency: ${[...path.slice(path.indexOf(name)), name].join(" → ")}`);
-      path.push(name);
-      for (const dependency of imports) visit(dependency);
-      path.pop();
-      done.add(name);
-    }
-    for (const name of graph.keys()) visit(name);
+    assertAcyclic(graph);
   });
 
   it("keeps the integration facade out of production imports", () => {
