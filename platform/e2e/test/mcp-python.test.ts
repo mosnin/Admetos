@@ -23,6 +23,7 @@ import { memoryOperations } from "@admetos/mcp/src/operations.js";
 import { memoryPolicy } from "@admetos/mcp/src/policy.js";
 import { productRoutes } from "@admetos/mcp/src/routes.js";
 import { oauthHost } from "../workerd/oauth.js";
+import { pythonFixture } from "../../packages/conformance/test/python-fixture.js";
 import { issueFixedReads } from "./mcp-fixed-read-fixture.js";
 
 const python = process.env.MCP_PYTHON;
@@ -32,12 +33,23 @@ type Json = Record<string, unknown>;
 
 // The subprocess is just the test transport. ASGI sees an ordinary HTTPS
 // request. Only ephemeral, synthetic credentials cross the private pipe.
+// Reuse an interpreter for the primary server, never an authorization
+// result. The fixture builds a fresh product for each input line. Durable
+// replay checks below always start an independent process.
+type PythonReply = { status: number; body: string; headers: Record<string, string>; reads: number; lookups: number; joined: number };
+
 function asgi(data: Json) {
   if (!isAbsolute(python!)) throw Error("Supply the absolute test interpreter");
   const proc = spawnSync(python!, ["-I", "-B", host], {
-    env: {}, encoding: "utf8", input: JSON.stringify(data), timeout: 5000, maxBuffer: 5 * 1024 * 1024,
+    // Include cold interpreter startup and whole batches (512 credentials
+    // or a ledger replay). The ASGI request still has its own deadline.
+    env: {}, encoding: "utf8", input: JSON.stringify(data), timeout: 15_000, maxBuffer: 5 * 1024 * 1024,
   });
-  if (proc.status !== 0) throw Error("Python fixture failed");
+  if (proc.status !== 0) {
+    // Never print a child request, credential or traceback.
+    const code = (proc.error as NodeJS.ErrnoException | undefined)?.code ?? proc.signal ?? proc.status;
+    throw Error("Python fixture failed (" + code + ")");
+  }
   return JSON.parse(proc.stdout);
 }
 
@@ -75,6 +87,7 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
   const temp = mkdtempSync(join(tmpdir(), "admetos-py-redemption-"));
   const primary = join(temp, "product.sqlite");
   const db = new DatabaseSync(primary);
+  const worker = pythonFixture<PythonReply>(python!, host);
   try {
     db.exec(MCP_READ_REDEMPTIONS_SQL);
     const acme = await org(env, "acme");
@@ -103,7 +116,7 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
       const data = {
         method: request.method, url: request.url, headers: Object.fromEntries(request.headers), body: await request.text(),
       };
-      const response = asgi({ ...fixture, request: data });
+      const response = await worker.request({ ...fixture, request: data });
       if (localBinding) {
         expect(response.joined).toBe(Number(request.headers.get("mcp-method") === "tools/call"));
         joined += response.joined;
@@ -155,7 +168,7 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
           { ...data, body: JSON.stringify({ ...message, params: { ...message.params, arguments: { record: "other" } } }) },
           { ...data, headers: { ...data.headers, "admetos-receipt-id": "changed" } },
         ]) {
-          const rejected = asgi({ ...fixture, request: copy });
+          const rejected = await worker.request({ ...fixture, request: copy });
           expect({ status: rejected.status, lookups: rejected.lookups, reads: rejected.reads })
             .toEqual({ status: 401, lookups: 0, reads: 0 });
           denials++;
@@ -336,9 +349,11 @@ async function run(guarded?: "fixed-single-use", localBinding = false) {
       reads, fixedCalls, lookups, signedLists: exposed.length, vectors: vectors.length, bindingDenials: denials, recordDenials: 2, revocations: 1, protocol, approved: false,
     }));
   } finally {
-    db.close();
-    rmSync(temp, { recursive: true, force: true });
-    env.sqlite.close();
+    try { await worker.close(); } finally {
+      db.close();
+      rmSync(temp, { recursive: true, force: true });
+      env.sqlite.close();
+    }
   }
 }
 
@@ -408,7 +423,7 @@ it.skipIf(!python).each([false, true])("agrees on signed credentials, arguments 
   if (process.env.MCP_EVIDENCE === "1") console.log((consent ? "MCP_PYTHON_OAUTH " : "MCP_PYTHON_POLICY ") + JSON.stringify({
     cases: observations.length, allowed: observations.split("1").length - 1, digest: await mcpDigest(observations),
   }));
-}, 60_000);
+}, 120_000);
 
 it.skipIf(!python)("denies every spent ticket across a rolling Node and Python deployment", async () => {
   const dir = mkdtempSync(join(tmpdir(), "admetos-shared-redemptions-"));

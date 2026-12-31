@@ -6,6 +6,8 @@ Use this guide when a product already has its own workspace, actor identities, r
 
 The [D1 starter](mcp-worker-starter.md) shares this record query and adds a pinned issuer, private Worker and ticket ledger. Use `--init-mcp-local` below for a Node SQLite project.
 
+For PostgreSQL, [generate Node and Python implementations](mcp-postgres-read.md) with a shared identity mapping and durable ledger. The generated reader can execute only three fixed database functions.
+
 With the [matching packages](../../packages/conformance/README.md) available and Node 22.13 or later, use a new directory.
 
 ```sh

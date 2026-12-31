@@ -162,6 +162,12 @@ Review the HTML, JavaScript, [ticket projection](../../apps/mcp/src/view-tickets
 
 If a renderer fails, set `MCP_SEARCH_VIEW` to `off`, deploy and refresh the host's tool cache. Old UI resource URIs will stop resolving. A host can retain prior results, so follow ordinary incident and revocation procedures for data disclosures. The view has no independent session to revoke.
 
+## PostgreSQL read products
+
+For a [generated PostgreSQL read](../specs/mcp-postgres-read.md), assign a product owner and a database owner. Before staging, compare the Node and Python release digests independently and inspect the migration history against the deployed schema. Verify the read owner, ledger owner, grant publisher, two application roles and denial of all unintended direct grants. Avoid inherited memberships and table ownership on service roles.
+
+Run the mixed-primary fixture on a disposable cluster. Require the expected public listing, one claim winner, no reuse of spent tickets, and no document after withdrawal and restoration during a claim. Verify fresh membership with the real product's lifecycle publisher. Load-test the published joins under realistic skew. Reserve connections for rollout overlap and operational recovery. Keep approved binaries, receipt state, grant revisions and the ledger intact during rollback. Disable routing on any uncertainty about the current writer, access watermark or durability.
+
 ## Rate counter rollout
 
 Use the [persistent admission rule](../specs/mcp-gateway.md#persistent-balances). Keep the original `RATE_LIMITER` binding, class `RateLimitCounter`, SQLite migration `v1` and namespace identity for all replicas in one environment. No D1 or new Durable Object migration is required for this change. Keep staging separate. Run `pnpm mcp:verify:quota` and `pnpm mcp:workerd` before a canary.

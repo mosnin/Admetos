@@ -265,4 +265,11 @@ async def run(data):
 
 
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(run(json.loads(sys.stdin.buffer.read(4 * 1024 * 1024))))))
+    limit = 4 * 1024 * 1024
+    if sys.argv[1:] == ["--requests"]:
+        while line := sys.stdin.buffer.readline(limit + 1):
+            if len(line) > limit or not line.endswith(b"\n"):
+                raise SystemExit(2)
+            print(json.dumps(asyncio.run(run(json.loads(line)))), flush=True)
+    else:
+        print(json.dumps(asyncio.run(run(json.loads(sys.stdin.buffer.read(limit))))))

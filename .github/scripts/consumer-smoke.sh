@@ -207,6 +207,13 @@ node --test starter/product.test.mjs
 npx --no-install admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot
 if node -e 'const [major,minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || major === 22 && minor >= 13 ? 0 : 1)'
 then
+  npx --no-install admetos-conformance --init-mcp-postgres notebooks --origin https://notebooks.example.org \
+    --issuer https://accounts.example.org --out pg-pilot
+  node --test pg-pilot/product.test.mjs
+  node pg-pilot/export.mjs pg-review
+  npx --no-install admetos-conformance --mcp pg-review/admetos.app.json --listing pg-review/tools-list.json
+  test -s pg-review/postgres-review.json
+  test -s pg-pilot/record_store.py
   node --test local-pilot/product.test.mjs
   node local-pilot/export.mjs local-review
   npx --no-install admetos-conformance --mcp local-review/admetos.app.json --listing local-review/tools-list.json

@@ -38,6 +38,7 @@ One workspace address connects an AI host to the products installed there. Accou
 | Read a guide from a host without a plugin | [MCP resources and prompts](specs/mcp-gateway.md#agent-guides-and-prompts) |
 | Operate the system as an agent | [Setup](../integrations/mcp/skills/admetos-setup/SKILL.md), [discover](../integrations/mcp/skills/admetos-discover/SKILL.md), [context](../integrations/mcp/skills/admetos-context/SKILL.md), [operate](../integrations/mcp/skills/admetos-operate/SKILL.md), [change](../integrations/mcp/skills/admetos-change/SKILL.md), [recover](../integrations/mcp/skills/admetos-recover/SKILL.md) |
 | Add a Python product read | [ASGI guide](../integrations/mcp/python/README.md) and [typed example](../integrations/mcp/python/examples/notes.py) or [product accounts](../integrations/mcp/python/README.md#bind-product-accounts) |
+| Share one PostgreSQL read across Python and Node | [Generate and review both servers](specs/mcp-postgres-read.md) and [rehearse the migration](testing/mcp-evidence.md#generated-postgresql-product) |
 | Add a private Worker with D1 | [Generate, test and review a ticketed read](specs/mcp-worker-starter.md) |
 | Add an app or change its authority | [Product guide](specs/mcp-product-guide.md), [engineering skill](../integrations/mcp/engineering/admetos-onboard/SKILL.md) and [manifest contract](specs/app-manifest.md) |
 | Review several private services against one base | [Composition guide](specs/mcp-service-composition.md) and [finite checks](testing/mcp-evidence.md#private-service-composition) |
@@ -295,6 +296,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1816–D1828](adr/0245-mcp-sqlite-claims.md) | How do simultaneous Python reads share SQLite commits safely? | [Writer contract](../integrations/mcp/python/README.md#handle-sqlite-bursts), [model](../specs/tla/README.md#mcpwriter) and [paired timings](testing/mcp-evidence.md#sqlite-writer-queue) |
 | [D1829–D1835](adr/0246-mcp-permission-review-cost.md) | How much work does a permission edit require when a large workspace is paused? | [Cost and correctness](testing/mcp-evidence.md#permission-review-cost) |
 | [D1836–D1843](adr/0247-mcp-record-lookups.md) | How can a product check one assignment without sharing the entire request or fetching content early? | [Exact record reads](specs/mcp-local.md#look-up-one-record-by-id) |
+| [D1844–D1855](adr/0248-mcp-postgres-starter.md) | How can two product runtimes use one least-privilege record policy and ticket ledger? | [PostgreSQL starter](specs/mcp-postgres-read.md) |
 
 ## Limits that affect a rollout
 

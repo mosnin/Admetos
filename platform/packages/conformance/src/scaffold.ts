@@ -1,13 +1,13 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { isReservedAppId, MCP_STATELESS_VERSION, McpDestination, Slug } from "@admetos/contracts";
-import { MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
+import { MCP_POSTGRES_READ_REDEMPTIONS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 import { checkWebhookEndpoint } from "@admetos/sdk/ssrf";
 
 /** A starter is a private project. No network calls, module execution,
  * installs, git writes or overwrites. Its only example tool is a read. */
 export async function scaffoldMcp(id: string, origin: string, directory: string,
-  local: boolean | { workerIssuer: string } = false) {
+  local: boolean | { workerIssuer: string } | { postgresIssuer: string } = false) {
   if (!Slug.safeParse(id).success || isReservedAppId(id, false)) throw new Error("Choose a non-reserved app id");
   const base = new URL(origin);
   if (base.origin !== origin || !McpDestination.safeParse(origin + "/mcp").success ||
@@ -18,23 +18,38 @@ export async function scaffoldMcp(id: string, origin: string, directory: string,
   const app = id.split("-").filter(Boolean).map(v => v[0]!.toUpperCase() + v.slice(1)).join(" ");
   if (local) {
     const files = new Map<string, string>();
-    const worker = typeof local === "object";
-    const source = worker ? "worker-read" : "local-read";
+    const hosted = typeof local === "object";
+    const postgres = hosted && "postgresIssuer" in local;
+    const worker = hosted && !postgres;
+    const source = postgres ? "postgres_read" : worker ? "worker-read" : "local-read";
     const template = (folder: string, file: string) =>
       readFile(new URL("../templates/" + folder + "/" + file, import.meta.url), "utf8");
     for (const file of ["README.md", "product.mjs", "product.test.mjs"]) {
       files.set(file, await template(source, file === "product.test.mjs" ? "checks.mjs" : file));
     }
-    for (const file of ["export.mjs", "records.mjs"]) files.set(file, await template("local-read", file));
-    const schema = await template("local-read", "schema.sql");
-    if (worker) {
-      const issuer = local.workerIssuer;
+    files.set("export.mjs", await template(postgres ? source : "local-read", "export.mjs"));
+    if (hosted) {
+      const issuer = postgres ? local.postgresIssuer : local.workerIssuer;
       const url = new URL(issuer);
       if (url.origin !== issuer || issuer === origin || url.port || base.port ||
           !McpDestination.safeParse(issuer + "/mcp").success || !checkWebhookEndpoint(issuer + "/mcp").ok) {
         throw Error("Use a distinct canonical public HTTPS issuer");
       }
-      const pin = JSON.stringify(issuer);
+    }
+    if (!postgres) files.set("records.mjs", await template("local-read", "records.mjs"));
+    if (postgres) {
+      files.set("service.json", JSON.stringify({ issuer: local.postgresIssuer, appId: id, url: origin + "/mcp" }, null, 2) + "\n");
+      for (const name of ["store.mjs", "record_store.py", "product.py", "check.py", "__init__.py"]) {
+        files.set(name, await template(source, name));
+      }
+      for (const name of ["01-links", "02-product", "03-api", "05-grants"]) {
+        const sql = await template(source, name + ".sql");
+        files.set("migrations/" + name + ".sql", sql.replaceAll("__APP__", id));
+      }
+      files.set("migrations/04-tickets.sql", MCP_POSTGRES_READ_REDEMPTIONS_SQL + "\n");
+    } else if (worker) {
+      const schema = await template("local-read", "schema.sql");
+      const pin = JSON.stringify(local.workerIssuer);
       files.set("issuer.mjs", "export const issuer = " + pin + ";\n");
       files.set("worker.mjs", await template(source, "worker.mjs"));
       files.set("wrangler.toml", `name = "admetos-${id}-mcp"
@@ -58,10 +73,11 @@ migrations_dir = "migrations"
       files.set("migrations/0001_records.sql", schema + "\n" + await template(source, "guard.sql"));
       files.set("migrations/0002_redemptions.sql", MCP_READ_REDEMPTIONS_SQL + "\n");
     } else {
+      const schema = await template("local-read", "schema.sql");
       files.set("schema.sql", "PRAGMA foreign_keys = ON;\nPRAGMA recursive_triggers = ON;\n" + schema);
     }
     files.set("package.json", JSON.stringify({
-      name: id + (worker ? "-mcp-worker" : "-mcp-local"), private: true, type: "module", engines: { node: ">=22.13" },
+      name: id + (postgres ? "-mcp-postgres" : worker ? "-mcp-worker" : "-mcp-local"), private: true, type: "module", engines: { node: ">=22.13" },
       scripts: { test: "node --test product.test.mjs", "mcp:export": "node export.mjs" },
       dependencies: { "@admetos/sdk": version, "@admetos/contracts": version, zod: "^4.6.7" },
       devDependencies: { "@admetos/conformance": version },
@@ -70,17 +86,17 @@ migrations_dir = "migrations"
       manifestVersion: 1, id, name: app, homepage: origin, description: "Workspace records in " + app + ".",
       publisher: { name: app, url: origin },
       auth: {
-        scopes: ["openid", "context:read"], ...(!worker && { agents: { scopes: ["context:read"] } }),
+        scopes: ["openid", "context:read"], ...(!hosted && { agents: { scopes: ["context:read"] } }),
         redirectUris: [origin + "/callback"], backchannelLogoutUri: origin + "/logout",
       },
       mcp: { url: origin + "/mcp", protocolVersion: MCP_STATELESS_VERSION, tools: [{
         name: "get_record", effect: "read", output: "untrusted",
-        ...(worker && { readTicket: "fixed-single-use" }),
-        access: { scopes: ["context:read"], principals: worker ? ["person"] : ["person", "agent"] },
+        ...(hosted && { readTicket: "fixed-single-use" }),
+        access: { scopes: ["context:read"], principals: hosted ? ["person"] : ["person", "agent"] },
       }] },
     }, null, 2) + "\n");
     await mkdir(target, { mode: 0o700 });
-    if (worker) await mkdir(resolve(target, "migrations"), { mode: 0o700 });
+    if (hosted) await mkdir(resolve(target, "migrations"), { mode: 0o700 });
     for (const [name, text] of files) {
       await writeFile(resolve(target, name), text, { flag: "wx", mode: 0o600 });
     }

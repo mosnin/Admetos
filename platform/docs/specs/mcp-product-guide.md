@@ -96,6 +96,8 @@ Compare `explicitUntrusted` in the two reports. It records only the selected rea
 
 If your product maintains its own tenant, actor and record permissions, use the [local adapter](mcp-local.md) with `defineMcpLocalRead` and `createMcpReadAdapter`. Keep one exact, current link per issuer, app, organization, caller kind, subject and client. Check the local record before execution and again in the query that returns data. Use `admetos-conformance --init-mcp-local notebooks --origin https://notebooks.example.org --out local-pilot` for a tested SQLite example. The source projection must come from authorized storage. Never forward a gateway token to a legacy service.
 
+For a product on PostgreSQL, [generate and compare two compatible read servers](mcp-postgres-read.md) with `--init-mcp-postgres`. Adapt the views to the native membership and ownership tables. The first release requires a person, a fixed input and one ticket.
+
 ### Bind a reviewed read
 
 For an existing TypeScript service, keep the implementation next to its product logic. The owner records access in the worksheet. The handler supplies schemas and code. Use the exact local name as the key, including dots. Choose a separate route for the original broad service.

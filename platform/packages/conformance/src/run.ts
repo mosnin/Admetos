@@ -22,6 +22,7 @@ import { checkManifest, fetchManifest, type ManifestResult } from "@admetos/sdk"
 
 export const USAGE = `usage: admetos-conformance [<manifest>]
        admetos-conformance --init-mcp-local <id> --origin <https-origin> --out <new-directory>
+       admetos-conformance --init-mcp-postgres <id> --origin <https-origin> --issuer <https-origin> --out <new-directory>
        admetos-conformance --init-mcp-worker <id> --origin <https-origin> --issuer <https-origin> --out <new-directory>
        admetos-conformance --init-mcp <id> --origin <https-origin> --out <new-directory>
        admetos-conformance --guide-mcp <file> --listing <file> --instructions <workflow.md> --out <new-file>
@@ -84,6 +85,7 @@ Replace --out <new-file> with --check <file> --expect <review-id> to
 reproduce the exact bytes and compare an independent review id.
 
 --init-mcp-local writes a read-only adapter with disposable SQLite tests.
+--init-mcp-postgres writes a person-only, ticketed PostgreSQL starter for Node and Python.
 --init-mcp-worker writes a private, ticketed person read with D1 and local tests.
 --init-mcp-store writes command and single-use read stores for an existing product.
 Review the schema and permissions. No deployment or connection is made.
@@ -510,12 +512,14 @@ export async function runCli(args: string[], io: CliIo): Promise<number> {
       return 2;
     }
   }
-  if (args[0] === "--init-mcp-worker") {
+  if (args[0] === "--init-mcp-worker" || args[0] === "--init-mcp-postgres") {
     if (args.length !== 8 || args[2] !== "--origin" || args[4] !== "--issuer" ||
         args[6] !== "--out" || args[7]!.startsWith("-")) { io.err(USAGE); return 2; }
     try {
-      await scaffoldMcp(args[1]!, args[3]!, args[7]!, { workerIssuer: args[5]! });
-      io.out("Created the private MCP Worker starter for " + args[1]);
+      const postgres = args[0] === "--init-mcp-postgres";
+      await scaffoldMcp(args[1]!, args[3]!, args[7]!, postgres
+        ? { postgresIssuer: args[5]! } : { workerIssuer: args[5]! });
+      io.out("Created the private MCP " + (postgres ? "PostgreSQL" : "Worker") + " starter for " + args[1]);
       return 0;
     } catch {
       io.err("Use a non-reserved slug, separate public HTTPS origins and a new writable directory.");
