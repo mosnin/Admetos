@@ -19,7 +19,7 @@ exec bwrap --unshare-all --new-session --die-with-parent --clearenv --cap-drop A
     --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/bin /bin \
     --dev /dev --proc /proc --tmpfs /tmp --tmpfs /home --dir /etc \
     --ro-bind /etc/ld.so.cache /etc/ld.so.cache \
-    --ro-bind "$node" /node --ro-bind "$home/../sdk/src/status.rs" /status.rs --ro-bind "$home/../bridge" /consumer/bridge \
+    --ro-bind "$node" /node --ro-bind "$home/../sdk/src/status/reserved-apps.v1.json" /reserved.json --ro-bind "$home/../bridge" /consumer/bridge \
     --ro-bind "$consumer/node_modules" /consumer/node_modules \
     --ro-bind "$project/package.json" /consumer/package.json \
     --ro-bind "$project/src/contract.ts" /consumer/contract.ts \

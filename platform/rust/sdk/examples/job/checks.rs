@@ -28,6 +28,20 @@ fn exact_public_pin_and_explicit_agent_opt_in() {
 }
 
 #[test]
+fn product_ids_respect_exact_platform_reservations() {
+    let ids: [&str; 14] =
+        serde_json::from_str(include_str!("../../src/status/reserved-apps.v1.json")).unwrap();
+    for id in ids {
+        let mut job = JOBS;
+        job.id = id;
+        assert!(job.propose().is_err());
+        let sibling = format!("{id}-desk");
+        job.id = &sibling;
+        assert!(job.propose().is_ok());
+    }
+}
+
+#[test]
 fn public_labels_are_bounded_and_origins_are_names() {
     for bad in [
         "https://",

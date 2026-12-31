@@ -14,24 +14,9 @@ use std::collections::BTreeSet;
 const SCHEMA: &str = "https://json-schema.org/draft/2020-12/schema";
 const URN: &str =
     r"^urn:admetos:([a-z][a-z0-9-]{0,38}[a-z0-9]):([a-z][a-z0-9_]{0,39}):([A-Za-z0-9._~-]{1,128})$";
-// Snapshots of public v1 contracts. The platform remains authoritative.
-// checks/desk.mjs compares these against the installed packages.
-const RESERVED: [&str; 14] = [
-    "accounts",
-    "admetos",
-    "agents",
-    "billing",
-    "console",
-    "edge",
-    "events",
-    "mcp",
-    "research",
-    "connections",
-    "cards",
-    "messaging",
-    "drive",
-    "collab",
-];
+// Use the same reviewed bytes at compile time and in both language checks.
+// The platform registry remains authoritative.
+const RESERVED: [&str; 14] = include!("reserved-apps.v1.json");
 const NOTICE: [&str; 8] = [
     "organization.deleted",
     "installation.removed",
