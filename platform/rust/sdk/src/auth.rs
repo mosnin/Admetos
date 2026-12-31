@@ -26,6 +26,7 @@ use std::{
 
 mod checkpoint;
 mod logout;
+pub(crate) mod window;
 pub use logout::{LOGOUT_EVENT, LOGOUT_LIFETIME, Logout};
 
 enum Purpose {
@@ -373,6 +374,15 @@ pub struct Verifier {
 }
 
 impl Verifier {
+    // Hosts may restrict either audience further. Never bind a verifier
+    // whose acceptance rules extend beyond the reviewed declaration.
+    pub(crate) fn within(&self, app: &str, people: Scopes, agents: Scopes) -> bool {
+        let resource = &self.resource;
+        resource.id == app
+            && resource.people.intersection(people) == resource.people
+            && resource.agents.intersection(agents) == resource.agents
+    }
+
     /// Construct from an issuer pinned in deployment configuration, never from a bearer.
     /// Use [ACCOUNTS] or an equivalent trusted HTTPS origin with a lowercase host.
     /// The observation time is when the host retrieved this exact set, in Unix seconds.

@@ -10,7 +10,7 @@ use admetos_sdk::{
     status::{Authority, Row, Source},
 };
 use serde_json::json;
-use std::cell::Cell;
+use std::{cell::Cell, sync::Arc};
 
 pub const ORG: &str = "org_test0001";
 pub const ISSUER: &str = "https://accounts.example.invalid";
@@ -25,7 +25,8 @@ pub fn target() -> Address<'static> {
 }
 
 pub struct Desk {
-    pub verifier: Verifier,
+    pub verifier: Arc<Verifier>,
+    assigned: Address<'static>,
     pub installation: Snapshot,
     pub grant: Grant,
     generation: u64,
@@ -42,6 +43,11 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(verifier: Verifier, now: u64) -> Self {
+        Self::assigned(Arc::new(verifier), now, target())
+    }
+
+    pub fn assigned(verifier: Arc<Verifier>, now: u64, assigned: Address<'static>) -> Self {
+        assert_eq!(assigned.workspace().as_str(), ORG);
         let at = now * 1000;
         // Simulate separate observations from the installation and product stores.
         let installation = json!({
@@ -52,6 +58,7 @@ impl Desk {
         });
         Self {
             verifier,
+            assigned,
             installation: Snapshot::decode(&serde_json::to_vec(&installation).unwrap()).unwrap(),
             grant: Grant::new(LIFETIME, 1).unwrap(),
             generation: 1,
@@ -63,7 +70,7 @@ impl Desk {
             live: Cell::new(true),
             reads: Cell::new(0),
             record: Some(Row {
-                address: target(),
+                address: assigned,
                 installation_id: LIFETIME,
                 state: "running",
                 version: 14,
@@ -89,7 +96,10 @@ impl Controls for Desk {
         }
     }
     fn allows(&self, r: &Request<'_>) -> Result<(), Refused> {
-        if r.rule().effect == Effect::Read && r.rule().tool == "status" && r.address() == target() {
+        if r.rule().effect == Effect::Read
+            && r.rule().tool == "status"
+            && r.address() == self.assigned
+        {
             Ok(())
         } else {
             Err(Refused)
@@ -159,7 +169,7 @@ impl Source for Desk {
         address: Address<'_>,
         installation_id: &str,
     ) -> Result<Option<Row<'_>>, Refused> {
-        if address != target() || installation_id != LIFETIME {
+        if address != self.assigned || installation_id != LIFETIME {
             return Err(Refused);
         }
         self.reads.set(self.reads.get() + 1);

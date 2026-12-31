@@ -19,9 +19,13 @@ use super::{
     Session, Stage,
 };
 use crate::{
-    admission::{Gate, Identified},
-    auth::Verifier,
-    wire::{MAX_BYTES, MAX_INTEGER, exact, parse},
+    admission::{Gate, Identified, Permit},
+    auth::{
+        Verifier,
+        window::{StartError, Window},
+    },
+    geometry::Address,
+    wire::{MAX_BYTES, exact, parse},
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -267,7 +271,20 @@ impl<'a> Server<'a> {
         clock: impl Fn() -> Result<u64, Refused>,
         host: &mut impl Endpoint,
     ) -> Response {
-        match self.dispatch(request, verifier, clock, host) {
+        self.handle_at(request, verifier, clock, host, None)
+    }
+
+    // A status service reads current record policy even for discovery.
+    // Give it one host assignment for every owner-touching message.
+    pub(crate) fn handle_at(
+        &self,
+        request: Incoming<'_>,
+        verifier: &Verifier,
+        clock: impl Fn() -> Result<u64, Refused>,
+        host: &mut impl Endpoint,
+        assigned: Option<Address<'_>>,
+    ) -> Response {
+        match self.dispatch(request, verifier, clock, host, assigned) {
             Ok(Some(body)) => Response { status: 200, body },
             Ok(None) => Response::empty(202),
             Err(status) => Response::empty(status),
@@ -279,17 +296,18 @@ impl<'a> Server<'a> {
         verifier: &Verifier,
         clock: impl Fn() -> Result<u64, Refused>,
         host: &mut impl Endpoint,
+        assigned: Option<Address<'_>>,
     ) -> Result<Option<Vec<u8>>, u16> {
         if request.path_and_query != self.path {
             return Err(404);
         }
         let pending = self.gate.prepare().map_err(|_| 429u16)?;
         let checked = headers(&request)?;
-        let now = || clock().ok().filter(|&t| t <= MAX_INTEGER).ok_or(503u16);
-        let start = now()?;
-        let p = verifier
-            .verify(checked.token, start / 1000)
-            .map_err(|_| 401u16)?;
+        let (mut window, p) =
+            Window::open(verifier, clock, checked.token).map_err(|why| match why {
+                StartError::Token => 401u16,
+                StartError::Clock => 503u16,
+            })?;
         let mut channel = Session::new(self.catalog, self.profile, &p).map_err(|_| 403u16)?;
         let slot = pending.identify(p.workspace()).map_err(|_| 429u16)?;
         let msg = parse(request.body).map_err(|_| 400u16)?;
@@ -305,32 +323,39 @@ impl<'a> Server<'a> {
         };
         let mut bound = Bound {
             slot: Some(slot),
+            assigned,
             host,
         };
-        let before = now()?;
-        if before < start || !verifier.current(&p, before / 1000) {
-            return Err(503);
-        }
+        window.confirm(&p).map_err(|_| 503u16)?;
         let result = channel
             .message(&p, &msg, &mut bound, stage)
             .map_err(|_| 503u16)?;
-        let after = now()?;
-        if after < before || !verifier.current(&p, after / 1000) {
-            return Err(503);
-        }
+        window.confirm(&p).map_err(|_| 503u16)?;
         Ok(result)
     }
 }
 
-// A control request consumes the workspace charge. A tool request must
-// additionally reserve its actual cell before any work at the owner.
+// Generic control messages consume only the workspace budget. In an
+// assigned service, visibility also consults the owner of one record.
+// A request can reach that owner at most once.
 struct Bound<'a, 'b, E> {
     slot: Option<Identified<'a>>,
+    assigned: Option<Address<'a>>,
     host: &'b mut E,
 }
-impl<E: Endpoint> Bound<'_, '_, E> {
-    fn execute_once(&mut self, call: Call<'_>, attempt: Option<&str>) -> Result<Output, Failure> {
-        let address = call.request().address();
+impl<'a, E: Endpoint> Bound<'a, '_, E> {
+    fn reserve<'s>(&mut self, address: Address<'s>) -> Result<Permit<'s>, Failure>
+    where
+        'a: 's,
+    {
+        if let Some(assigned) = self.assigned {
+            if assigned.workspace() != address.workspace() {
+                return Err(Failure::Forbidden);
+            }
+            if assigned != address {
+                return Err(Failure::InvalidArgument);
+            }
+        }
         let charge = self
             .slot
             .take()
@@ -340,6 +365,11 @@ impl<E: Endpoint> Bound<'_, '_, E> {
         if charge.route().address() != address {
             return Err(Failure::Forbidden);
         }
+        Ok(charge)
+    }
+
+    fn execute_once(&mut self, call: Call<'_>, attempt: Option<&str>) -> Result<Output, Failure> {
+        let _permit = self.reserve(call.request().address())?;
         match attempt {
             Some(id) => self.host.execute_bound_read(call, id),
             None => self.host.execute(call),
@@ -352,6 +382,13 @@ impl<E: Endpoint> Endpoint for Bound<'_, '_, E> {
         p: &Principal,
         tools: &[Handler<'_>],
     ) -> Result<BTreeSet<String>, Refused> {
+        let _permit = match self.assigned {
+            Some(key) if key.workspace().as_str() == p.workspace() => {
+                Some(self.reserve(key).map_err(|_| Refused)?)
+            }
+            Some(_) => return Err(Refused),
+            None => None,
+        };
         self.host.visible(p, tools)
     }
     fn execute(&mut self, call: Call<'_>) -> Result<Output, Failure> {

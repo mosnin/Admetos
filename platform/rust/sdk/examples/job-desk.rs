@@ -7,6 +7,8 @@ mod desk;
 mod local;
 #[path = "job/definition.rs"]
 mod product;
+#[path = "job/tokens.rs"]
+mod tokens;
 
 use admetos_sdk::{
     auth::{Principal, Verifier},
@@ -14,8 +16,8 @@ use admetos_sdk::{
     status::App,
     wire::parse,
 };
-use desk::{AGENT, Desk, ORG, URN, target};
-use product::{ID, JOBS, PIN};
+use desk::{Desk, URN, target};
+use product::{JOBS, PIN};
 use serde_json::{Value, json};
 
 const NOW: u64 = 1_800_000_000;
@@ -23,29 +25,16 @@ const NOW: u64 = 1_800_000_000;
 fn setup(app: &App<'_>) -> (Desk, Principal, Principal) {
     // Test identities only. Bind credentials at a trusted sign-in, separately
     // from processing a tool request. Agent admission is a separate decision.
-    let keys = local::Local::fresh("conformance");
+    let credentials = tokens::issue(NOW);
     let verifier = Verifier::new(
         desk::ISSUER,
         app.catalog().resource().unwrap(),
-        &serde_json::to_vec(&keys.keys()).unwrap(),
+        &credentials.public_keys,
         NOW,
     )
     .unwrap();
-    let login = |mut claims: Value| {
-        claims["org"]["id"] = json!(ORG);
-        claims["aud"] = json!(format!("urn:admetos:app:{ID}"));
-        claims["scope"] = json!("context:read");
-        verifier.verify(&keys.sign(&claims), NOW).unwrap()
-    };
-    let mut user = local::person(NOW, "demo-session");
-    user["app"] = json!(ID);
-    user["org"]["teams"] = json!([]);
-    let person = login(user);
-    let mut bot = local::agent(NOW);
-    bot["client_id"] = json!("govern");
-    bot["sub"] = json!(format!("agent:{AGENT}"));
-    bot["agent"]["id"] = json!(AGENT);
-    let agent = login(bot);
+    let person = verifier.verify(&credentials.person, NOW).unwrap();
+    let agent = verifier.verify(&credentials.agent, NOW).unwrap();
     let mut store = Desk::new(verifier, NOW);
     store.person = Some(person.binding());
     (store, person, agent)

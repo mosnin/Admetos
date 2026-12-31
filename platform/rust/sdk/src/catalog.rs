@@ -261,6 +261,10 @@ impl<'a> Catalog<'a> {
         }
     }
 
+    pub(crate) fn accepts_verifier(&self, verifier: &crate::auth::Verifier) -> bool {
+        verifier.within(self.app, self.people, self.agents)
+    }
+
     /// Static eligibility only. Require a fresh authority check before any
     /// discovery result, record read, operation replay or effect.
     pub fn select(&self, p: &Principal, name: &str) -> Option<Handler<'a>> {
