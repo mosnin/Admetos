@@ -1,8 +1,5 @@
-// "Get started": the sidebar row that stays until setup is done, its progress ring, and the list it opens.
-// Ported from Podium's components/intro.tsx (our own code); the steps are setup's (lib/onboarding/steps.ts)
-// and each opens that step of the setup flow.
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import type { RefObject } from "react";
+import { Popover } from "../../.apollo/build/controls";
 import { Link } from "react-router";
 import type { SetupState } from "../client/types";
 import { SETUP_STEPS, stepsDone } from "../lib/onboarding/steps";
@@ -22,29 +19,19 @@ export function ProgressRing({ value, total }: { value: number; total: number })
 }
 
 /** The Get started list, beside its row (under it on a phone). */
-export function GettingStarted({ anchor, setup, onClose }: { anchor: HTMLElement | null; setup: SetupState; onClose: () => void }) {
+export function GettingStarted({ anchor, setup, onClose }: { anchor: RefObject<HTMLElement | null>; setup: SetupState; onClose: () => void }) {
   const done = stepsDone(setup);
   const count = SETUP_STEPS.filter((s) => done[s.id]).length;
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!anchor) return;
-    const r = anchor.getBoundingClientRect();
-    setPos(window.innerWidth < 768 ? { left: r.left, top: r.bottom + 8 } : { left: r.right + 18, top: r.top - 8 });
-  }, [anchor]);
-  useEffect(() => {
-    const onDown = (e: PointerEvent) => !ref.current?.contains(e.target as Node) && !anchor?.contains(e.target as Node) && onClose();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    window.addEventListener("pointerdown", onDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [onClose, anchor]);
-  if (!pos) return null;
-  return createPortal(
-    <div ref={ref} role="dialog" aria-label="Get started" className="t-pop fixed z-50 w-70 rounded-xl bg-card p-2 shadow-float" style={{ left: pos.left, top: pos.top, ["--origin" as string]: "top left" }}>
+  return (
+    <Popover
+      open
+      anchor={anchor}
+      onClose={onClose}
+      aria-label="Get started"
+      side={window.matchMedia("(max-width: 767px)").matches ? "bottom" : "right"}
+      width={288}
+      offset={10}
+    >
       <div className="flex items-center gap-2 px-2 py-1.5 text-[13px] font-medium">
         Get started
         <span className="ml-auto text-xs font-normal text-muted-foreground tabular">
@@ -61,7 +48,6 @@ export function GettingStarted({ anchor, setup, onClose }: { anchor: HTMLElement
           </li>
         ))}
       </ol>
-    </div>,
-    document.body,
+    </Popover>
   );
 }

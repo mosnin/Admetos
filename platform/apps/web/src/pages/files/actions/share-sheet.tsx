@@ -313,7 +313,7 @@ export function ShareSheet({
           </>
         ) : (
           <>
-            {isFile && item.app === "drive" && !limited && <ConnectedApps file={item.id} />}
+            {isFile && item.app === "drive" && !limited && <ConnectedApps file={item.id} refresh={onChange} />}
             {!isFile && !external && !limited && !teamInternal && item.app === "drive" && !item.sharedSpace && rules.data?.canShare && (
               <div>
                 <InlineAction type="button" className="files-link" onClick={() => reviewLinks(true)}>

@@ -347,21 +347,36 @@
 .deck-layouts button:hover .deck-stage {
   outline: 2px solid var(--primary);
 }
-dialog.deck-screen[open] {
-  max-width: none;
-  max-height: none;
+dialog.deck-screen.ui-dlgc {
+  padding: 0;
+  --projector: var(--color-orbit-950);
+  background: var(--projector);
+}
+dialog.deck-screen > .ui-dlgc__panel {
   width: 100vw;
   height: 100dvh;
-  position: fixed;
-  inset: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: #060609;
-  color: #fff;
+  max-width: none;
+  max-height: none;
+  background: var(--projector);
+  color: white;
+  box-shadow: none;
+  border-radius: 0;
+}
+dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__head {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+dialog.deck-screen > .ui-dlgc__panel > .ui-dlgc__body {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 0;
+  color: inherit;
   overflow: hidden;
 }
 .deck-projector {
@@ -388,11 +403,11 @@ dialog.deck-screen[open] {
   white-space: nowrap;
 }
 .deck-screen button {
-  background: #20212a;
+  background: color-mix(in srgb, white 14%, transparent);
   color: #fff;
 }
 .deck-screen button:is(:hover, :focus-visible) {
-  background: #343747;
+  background: color-mix(in srgb, white 22%, transparent);
 }
 @media (max-width: 1000px) {
   .deck-strip {

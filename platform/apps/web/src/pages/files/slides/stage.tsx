@@ -1,3 +1,4 @@
+import { Dialog, ChevronLeft, ChevronRight } from "../../../../.apollo/build/controls";
 import { RowAction } from "../../../components/actions";
 import type { MatchLink } from "../section-toolbar";
 import { PositionLink } from "../position-link";
@@ -208,15 +209,8 @@ export function Filmstrip({ deck, index, go, hints = false }: { deck: Deck; inde
 
 export function Slideshow({ deck, initial, close }: { deck: Deck; initial: number; close: (page: number) => void }) {
   const [index, show] = useState(initial);
-  const host = useRef<HTMLDialogElement>(null),
-    stage = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const go = (n: number) => show(Math.min(deck.slides.length - 1, Math.max(0, n)));
-  useEffect(() => {
-    const dialog = host.current!;
-    dialog.showModal();
-    stage.current?.focus();
-    return () => dialog.close();
-  }, []);
   const exit = () => {
     if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
     close(index);
@@ -224,14 +218,13 @@ export function Slideshow({ deck, initial, close }: { deck: Deck; initial: numbe
   const [black, hide] = useState(false);
   const touch = useRef<number | null>(null);
   return (
-    <dialog
-      ref={host}
+    <Dialog
+      open
+      title="Present slides"
+      initialFocus={stage}
+      closeButton={false}
       className="deck-screen"
-      aria-label="Present slides"
-      onCancel={(e) => {
-        e.preventDefault();
-        exit();
-      }}
+      onOpenChange={(shown) => { if (!shown) exit(); }}
       onKeyDown={(e) => {
         if (e.target instanceof HTMLButtonElement && [" ", "Enter"].includes(e.key)) return;
         if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -274,13 +267,13 @@ export function Slideshow({ deck, initial, close }: { deck: Deck; initial: numbe
       </div>
       <nav aria-label="Slide controls">
         <RowAction type="button" disabled={!index} onClick={() => go(index - 1)} aria-label="Previous slide">
-          ‹
+          <ChevronLeft size={16} aria-hidden />
         </RowAction>
         <span>
           {index + 1} / {deck.slides.length}
         </span>
         <RowAction type="button" disabled={index === deck.slides.length - 1} onClick={() => go(index + 1)} aria-label="Next slide">
-          ›
+          <ChevronRight size={16} aria-hidden />
         </RowAction>
         <RowAction type="button" aria-pressed={black} onClick={() => hide(!black)}>
           {black ? "Show" : "Blank"}
@@ -299,7 +292,7 @@ export function Slideshow({ deck, initial, close }: { deck: Deck; initial: numbe
           End show
         </RowAction>
       </nav>
-    </dialog>
+    </Dialog>
   );
 }
 const visible = new WeakMap<HTMLElement, Slide>();

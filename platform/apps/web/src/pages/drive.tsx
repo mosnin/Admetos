@@ -345,7 +345,7 @@ function Files() {
             />
           )}
         </div>
-        {connected && <ConnectedApps close={() => manageApps(false)} />}
+        {connected && <ConnectedApps close={() => manageApps(false)} refresh={refresh} />}
         {recognition&&<RecognitionSettings close={()=>configureRecognition(false)}/>}
         {org.panel==="dataRules"&&<DataRules close={()=>org.show(undefined)} refresh={refresh}/>}
         {org.teamMove&&<Suspense fallback={<p role="status">Opening team transfer…</p>}><TeamMove key={org.teamMove.id} item={org.teamMove}/></Suspense>}

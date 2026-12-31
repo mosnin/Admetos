@@ -287,7 +287,7 @@ function GetStarted({ setup }: { setup: SetupState }) {
           {count} of {SETUP_STEPS.length}
         </span>
       </RowAction>
-      {open ? <GettingStarted anchor={ref.current} setup={setup} onClose={() => setOpen(false)} /> : null}
+      {open ? <GettingStarted anchor={ref} setup={setup} onClose={() => setOpen(false)} /> : null}
     </div>
   );
 }

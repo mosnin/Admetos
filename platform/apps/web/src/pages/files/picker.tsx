@@ -498,9 +498,9 @@ function AppFields({grant}:{grant:string}){
   </InlineAction>{show&&<OwnerFields grant={grant}/>}</div>;
 }
 
-export function ConnectedApps({ close, file }: { close?: () => void; file?: string }) {
+export function ConnectedApps({ close, file, refresh }: { close?: () => void; file?: string; refresh: () => void }) {
   const client = useClient();
-  const list = useResource("files:connected:" + (file ?? "all"), (c) => c.files({ op: "apps", ...(file ? { file } : {}) }));
+  const list = useResource("files:connected:" + (file ?? "all"), (c) => c.files({ op: "apps", ...(file ? { file } : {}) }), "fresh");
   const [selected, prompt] = useState<FileReference>(),
     [error, report] = useState(""),
     [busy, wait] = useState(false);
@@ -512,6 +512,7 @@ export function ConnectedApps({ close, file }: { close?: () => void; file?: stri
       await client.files({ op: "disconnect", id: selected.grant.id });
       list.reload();
       prompt(undefined);
+      refresh();
     } catch {
       report("Couldn’t revoke access. Refresh and try again.");
     } finally {
