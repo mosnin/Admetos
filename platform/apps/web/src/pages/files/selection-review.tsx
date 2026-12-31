@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FilesSelection } from "@admetos/contracts";
 import { ClientError, type DriveAt } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal, Select } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { displayBytes, format } from "./formats";
 import { useOrganizer } from "./organizer";
@@ -238,15 +238,10 @@ export function SelectionReview({ at, loaded, total, label, narrowOnly, close, p
             )}
             <div className="files-select-list" ref={top} aria-label="Matching items" role="group" aria-busy={!!busy}>
               {rows.map((item) => (
-                <label key={item.id}>
-                  <input
-                    type="checkbox"
-                    checked={!excluded.has(item.id)}
+                <CheckField key={item.id} checked={!excluded.has(item.id)}
                     disabled={!!busy}
                     onChange={() => flip(item.id)}
-                    aria-label={"Include " + item.name}
-                  />
-                  <SymbolIcon name={item.kind === "folder" ? "folder" : "file"} size={17} />
+                    aria-label={"Include " + item.name} label={<><SymbolIcon name={item.kind === "folder" ? "folder" : "file"} size={17} />
                   <span>
                     <strong dir="auto" title={item.name}>
                       {item.name}
@@ -256,21 +251,20 @@ export function SelectionReview({ at, loaded, total, label, narrowOnly, close, p
                       {item.readOnly ? " · View only" : ""}
                     </small>
                   </span>
-                  {item.sizeBytes != null && <small>{displayBytes(item.sizeBytes)}</small>}
-                </label>
+                  {item.sizeBytes != null && <small>{displayBytes(item.sizeBytes)}</small>}</>} />
               ))}
             </div>
             <div className="files-select-pager">
               <Button size="sm" onClick={() => go(page - 1)} disabled={!!busy || page === 0}>
                 Previous
               </Button>
-              <select aria-label="Selection page" value={page} disabled={!!busy} onChange={(e) => go(Number(e.target.value))}>
+              <Select aria-label="Selection page" value={page} disabled={!!busy} onValueChange={(nextValue) => go(Number(nextValue))}>
                 {Array.from({ length: set.pages }, (_, n) => (
                   <option key={n} value={n}>
                     Page {count(n + 1)} of {count(set.pages)}
                   </option>
                 ))}
-              </select>
+              </Select>
               <Button size="sm" onClick={() => go(page + 1)} disabled={!!busy || page + 1 >= set.pages}>
                 Next
               </Button>

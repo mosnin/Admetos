@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import type { DeviceCommand, FileDevicePolicy, FileDevices, DeviceScope } from "@admetos/contracts";
-import { Button, Input, Modal, Select } from "../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useOfflineFiles } from "../../components/offline-provider";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
@@ -210,7 +210,7 @@ export default function Devices({ close, refresh, desktop }: { close: () => void
                         </label>
                         <label>
                           Approve for
-                          <Select value={hours} onChange={(e) => duration(Number(e.target.value) as Duration)}>
+                          <Select value={hours} onValueChange={(nextValue) => duration(Number(nextValue) as Duration)}>
                             <option value={1}>1 hour</option>
                             <option value={8}>8 hours</option>
                             <option value={24}>24 hours</option>
@@ -239,9 +239,9 @@ export default function Devices({ close, refresh, desktop }: { close: () => void
                     <Select
                       disabled={busy}
                       value={draft.exports}
-                      onChange={(e) => {
+                      onValueChange={(nextValue) => {
                         confirm(false);
-                        set({ ...draft, exports: e.target.value as DeviceScope });
+                        set({ ...draft, exports: nextValue as DeviceScope });
                       }}
                     >
                       {choices}
@@ -256,52 +256,37 @@ export default function Devices({ close, refresh, desktop }: { close: () => void
                     <Select
                       disabled={busy || draft.exports === "none"}
                       value={draft.offline}
-                      onChange={(e) => {
+                      onValueChange={(nextValue) => {
                         confirm(false);
-                        set({ ...draft, offline: e.target.value as DeviceScope });
+                        set({ ...draft, offline: nextValue as DeviceScope });
                       }}
                     >
                       {choices}
                     </Select>
                   </label>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={draft.transfers}
+                  <CheckField checked={draft.transfers}
                       disabled={busy}
                       onChange={(e) => {
                         confirm(false);
                         set({ ...draft, transfers: e.target.checked });
-                      }}
-                    />
-                    Allow reviewed transfers between Admetos accounts
-                  </label>
+                      }} label="Allow reviewed transfers between Admetos accounts" />
                   <p>
                     Access requires permission in both accounts. Offline access also requires access to the original. Previously downloaded files
                     cannot be recalled. Disconnected tabs check when they reconnect or their local grant expires.
                   </p>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={draft.encrypted}
+                  <CheckField checked={draft.encrypted}
                       disabled={busy}
                       onChange={(e) => {
                         confirm(false);
                         set({ ...draft, encrypted: e.target.checked });
-                      }}
-                    />
-                    Allow age-encrypted uploads
-                  </label>
+                      }} label="Allow age-encrypted uploads" />
                   <p>
                     Files can check the encrypted envelope only. The contents remain hidden from inspection, text search and policy matching.
                     Existing files stay available. Other encrypted formats have separate handling.
                   </p>
                   {dirty && (
                     <>
-                      <label>
-                        <input type="checkbox" checked={confirmed} onChange={(e) => confirm(e.target.checked)} />
-                        Apply to everyone in this workspace and clear existing session approvals
-                      </label>
+                      <CheckField checked={confirmed} onChange={(e) => confirm(e.target.checked)} label="Apply to everyone in this workspace and clear existing session approvals" />
                       <Button
                         variant="primary"
                         loading={busy}

@@ -232,7 +232,7 @@ export function toDriveShare(s: DriveShare, workspace: { id: string; name: strin
  * here now; last activity comes through only where Accounts gave it (owners and admins), and invitations
  * become invited rows.
  */
-export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Member[]; teams: Team[] } {
+export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Member[]; teams: Team[]; agents?: WorkspaceMembers["agents"] } {
   const members: Member[] = w.members.map((m) => ({
     id: m.userId,
     name: m.name || m.email,
@@ -243,7 +243,7 @@ export function toMembers(w: WorkspaceMembers, viewerId: string): { members: Mem
     ...(m.lastActiveAt !== undefined ? { lastSeenAt: m.lastActiveAt } : {}),
   }));
   for (const i of w.invitations ?? []) members.push({ id: i.id, name: i.email, email: i.email, role: i.role, teams: [], online: false, lastSeenAt: null, invited: true });
-  return { members, teams: w.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })) };
+  return { members, ...(w.agents ? { agents: w.agents } : {}), teams: w.teams.map((t) => ({ id: t.id, name: t.name, members: t.members })) };
 }
 
 export function toDriveDetail(f: DriveFile & { libraryRole?:import("@admetos/contracts").FileLibraryRole;delivery?:import("@admetos/contracts").DeliveryFlags;external?:DriveFileDetail["external"];writable?: boolean; versions: { id: string; version: number; bytes: number; mediaType?: string; createdAt: string; editor?:import("@admetos/contracts").FileVersionInfo["editor"]; note?:import("@admetos/contracts").FileVersionInfo["note"]; retained?:import("@admetos/contracts").FileVersionInfo["retained"]; removable?:boolean }[]; shares: DriveShare[] }, viewer: { id: string; name: string }, workspace: { id: string; name: string }, people: PeopleNames = null): DriveFileDetail {

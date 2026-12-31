@@ -2,7 +2,7 @@ import type { DriveItem } from "../../../client/types";
 import type { Icon } from "../../../components/icons";
 import { useState, useRef, useEffect } from "react";
 import { validName } from "./naming";
-import { cx, inputCls } from "../../../components/ui";
+import { InputField, cx, inputCls } from "../../../components/ui";
 
 /**
  * A name edited where it is shown: the stem selected (everything for a folder) so typing replaces it and the
@@ -35,7 +35,7 @@ export function NameEdit({ d, icon: I, onDone }: { d: DriveItem; icon: Icon; onD
       <span className="file-tile rounded-lg" data-kind={d.kind}>
         <I size={16} />
       </span>
-      <input
+      <InputField
         className={cx(inputCls, "min-w-0 flex-1")}
         ref={input}
         value={name}

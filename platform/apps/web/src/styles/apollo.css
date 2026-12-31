@@ -87,3 +87,70 @@ a.apollo-size-sm { height: 2rem; font-size: .75rem; }
 @media(max-width:640px) {
   .workspace-search.ui-dlgc { padding: max(10px,env(safe-area-inset-top)) 10px; }
 }
+
+/* Forms embedded in dialogs, toolbars, table cells and document editors. */
+[data-orbit-workspace], dialog, [popover] {
+  --aui-font:var(--ui-font);
+  --aui-text:var(--foreground);
+  --aui-ink:var(--foreground);
+  --aui-primary:var(--foreground);
+  --aui-on-primary:var(--background);
+  --aui-muted:var(--muted-foreground);
+  --aui-border:var(--border);
+  --aui-border-strong:var(--border-strong);
+  --aui-surface:var(--background);
+  --aui-danger:var(--destructive);
+  --aui-focus:var(--primary);
+  --aui-radius:var(--ui-radius);
+}
+.apollo-input, .apollo-textarea {
+  font-family:var(--ui-font);
+  background:var(--background);
+  border-color:var(--border);
+  border-radius:var(--ui-radius);
+  color:var(--foreground);
+}
+.apollo-input:focus-visible, .apollo-textarea:focus-visible {
+  outline:2px solid var(--primary);
+  outline-offset:1px;
+}
+.files-search .apollo-input, .files-search .apollo-input:focus-visible {
+  padding:0;
+  border:0;
+  border-radius:0;
+  outline:0;
+  background:none;
+  box-shadow:none;
+}
+.ui-chkc .ui-chkc__row {
+  display:flex;
+  min-width:0;
+  gap:10px;
+  text-align:start;
+  margin:0;
+  padding:0;
+}
+.ui-chkc .ui-chkc__control {flex:none;}
+.ui-chkc .ui-chkc__control > input.ui-chkc__input {
+  position:absolute;
+  width:calc(100% + 12px);
+  height:calc(100% + 12px);
+  inset:-6px;
+  margin:0;
+  padding:0;
+  opacity:0;
+  cursor:pointer;
+}
+.ui-chkc .ui-chkc__input:disabled { cursor:default; }
+.ui-chkc .ui-chkc__label { min-width:0; overflow-wrap:anywhere; line-height:1.5; }
+.check-group {display:flex; align-items:center; gap:8px; min-width:0;}
+.apollo-choice {max-width:100%; min-width:0;}
+.apollo-choice .ui-selc__trigger {min-height:32px; font-family:var(--ui-font);}
+.apollo-choice .ui-selc__value {min-width:0; text-overflow:ellipsis; white-space:nowrap;}
+.apollo-choice .ui-selc__list {max-width:calc(100vw - 16px);}
+.apollo-menu {display:inline-flex; min-width:0; max-width:100%;}
+.files-form-stack [role="radio"]:not(.files-spacing *) {
+  flex:none; width:16px; height:16px; padding:0;
+  border-radius:50%; border:1px solid var(--border-strong); color:var(--foreground);
+}
+.files-form-stack [role="radio"][data-state="checked"] {border-color:var(--primary);color:var(--primary);}

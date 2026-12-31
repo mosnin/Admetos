@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import { Button, Input, Modal } from "../../../components/ui";
+import { Button, CheckField, Input, Modal } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
 import { useShell } from "../../../shell";
 import { ClientError } from "../../../client/port";
@@ -337,10 +337,7 @@ export default function Encryption({ cloud, close, saved }: Props) {
                 the name, size and activity. The contents stay hidden from scanners, search and connected apps.
               </p>
               {mode === "rotate" && <p>The original stays available. Changing keys here won’t revoke earlier copies.</p>}
-              <label className="files-protected-confirm">
-                <input type="checkbox" checked={confirmed} disabled={busy} onChange={(e) => confirm(e.target.checked)} />
-                I’ve checked the keys and understand that Admetos can’t recover the contents.
-              </label>
+              <CheckField className="files-protected-confirm" checked={confirmed} disabled={busy} onChange={(e) => confirm(e.target.checked)} label="I’ve checked the keys and understand that Admetos can’t recover the contents." />
             </>
           ) : (
             <>

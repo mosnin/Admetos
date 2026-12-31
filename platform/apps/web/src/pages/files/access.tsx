@@ -2,7 +2,7 @@ import { personalReaders, workspaceAudience } from "../../lib/files-destination"
 import { useState } from "react";
 import type { DriveRole, FileAccess, FileAccessSource } from "@admetos/contracts";
 import type { DriveItem, DriveShareView } from "../../client/types";
-import { Button, inputCls } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { cap, formatGrantTime, remainingAccess, roleNames as labels, roleRank as order } from "./access-time";
 import { useExpiry, ExpiryField } from "./expiry-field";
@@ -244,11 +244,11 @@ export function Grant({
         <div className="files-change">
           <label>
             Direct role
-            <select className={inputCls} value={role} onChange={(e) => setRole(e.target.value as DriveRole)}>
+            <Select value={role} onValueChange={(nextValue) => setRole(nextValue as DriveRole)}>
               <option value="viewer">Viewer</option>
               <option value="commenter">Commenter</option>
               <option value="editor">Editor</option>
-            </select>
+            </Select>
           </label>
           <ExpiryField label="Change expiration" state={expiration} original={s.expiresAt} />
           {after && order[after] > order[role] && <span>Other access still applies.</span>}

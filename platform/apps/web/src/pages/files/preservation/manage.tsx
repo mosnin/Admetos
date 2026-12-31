@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { HoldCase, HoldRights, HoldTerm } from "@admetos/contracts";
-import { Button, Select } from "../../../components/ui";
+import { Button, CheckField, Select } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
 import { Term, useCases, stamp } from "./tools";
 type Hours = 1 | 8 | 24;
@@ -53,8 +53,8 @@ export function Permissions({ hold }: { hold: HoldCase }) {
               Reviewer
               <Select
                 value={user}
-                onChange={(e) => {
-                  choose(e.target.value);
+                onValueChange={(nextValue) => {
+                  choose(nextValue);
                   accept(false);
                 }}
               >
@@ -70,8 +70,8 @@ export function Permissions({ hold }: { hold: HoldCase }) {
               Access length
               <Select
                 value={hours}
-                onChange={(e) => {
-                  duration(Number(e.target.value) as Hours);
+                onValueChange={(nextValue) => {
+                  duration(Number(nextValue) as Hours);
                   accept(false);
                 }}
               >
@@ -81,46 +81,26 @@ export function Permissions({ hold }: { hold: HoldCase }) {
               </Select>
             </label>
           </div>
-          <label className="files-case-line">
-            <input
-              type="checkbox"
-              checked={review}
+          <CheckField className="files-case-line" checked={review}
               onChange={(e) => {
                 read(e.target.checked);
                 if (!e.target.checked) allow(false);
                 accept(false);
-              }}
-            />
-            Search held versions and available text
-          </label>
-          <label className="files-case-line">
-            <input
-              type="checkbox"
-              disabled={!review}
+              }} label="Search held versions and available text" />
+          <CheckField className="files-case-line" disabled={!review}
               checked={download}
               onChange={(e) => {
                 allow(e.target.checked);
                 accept(false);
-              }}
-            />
-            Export original bytes and manifest
-          </label>
-          <label className="files-case-line">
-            <input
-              type="checkbox"
-              checked={audit}
+              }} label="Export original bytes and manifest" />
+          <CheckField className="files-case-line" checked={audit}
               onChange={(e) => {
                 log(e.target.checked);
                 accept(false);
-              }}
-            />
-            Read case activity
-          </label>
+              }} label="Read case activity" />
           {download && (
-            <label className="files-case-line">
-              <input type="checkbox" checked={consent} onChange={(e) => accept(e.target.checked)} />I authorize local copies. Revocation cannot
-              recall saved exports.
-            </label>
+            <CheckField className="files-case-line" checked={consent} onChange={(e) => accept(e.target.checked)} label={<>I authorize local copies. Revocation cannot
+              recall saved exports.</>} />
           )}
           <Button
             disabled={busy || !user || (!review && !audit) || (download && !consent)}

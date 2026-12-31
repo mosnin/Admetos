@@ -289,7 +289,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
               {events.length > 1 && (
                 <label>
                   Meeting
-                  <Select value={position} onChange={(e) => void useMeeting(events, Number(e.target.value))}>
+                  <Select value={position} onValueChange={(nextValue) => void useMeeting(events, Number(nextValue))}>
                     {events.map((m, i) => (
                       <option value={i} key={i}>
                         {m.title} {m.start}
@@ -329,7 +329,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                       <Select
                         aria-label={"Include " + p.item.name + " as"}
                         value={p.copy ? "copy" : "link"}
-                        onChange={(e) => select(picked.map((t) => (t === p ? { ...p, copy: e.target.value === "copy" } : t)))}
+                        onValueChange={(nextValue) => select(picked.map((t) => (t === p ? { ...p, copy: nextValue === "copy" } : t)))}
                       >
                         <option value="link">Live link</option>
                         <option value="copy">Copy</option>
@@ -349,7 +349,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                 <>
                   <div className="files-project-tools">
                     <h3>People · {people.length} of 12</h3>
-                    <Select aria-label="Folder access ends" value={days} onChange={(e) => expire(Number(e.target.value) as Project["days"])}>
+                    <Select aria-label="Folder access ends" value={days} onValueChange={(nextValue) => expire(Number(nextValue) as Project["days"])}>
                       <option value="7">In 7 days</option>
                       <option value="30">In 30 days</option>
                       <option value="0">No expiry</option>
@@ -369,7 +369,7 @@ export default function MeetingProject({ close, open }: { close: () => void; ope
                           <Select
                             aria-label={"Role for " + names.get(p.userId)}
                             value={p.role}
-                            onChange={(e) => invite(people.map((t) => (t === p ? { ...p, role: e.target.value as Person["role"] } : t)))}
+                            onValueChange={(nextValue) => invite(people.map((t) => (t === p ? { ...p, role: nextValue as Person["role"] } : t)))}
                           >
                             {Object.entries(roles).map(([v, k]) => (
                               <option key={v} value={v}>

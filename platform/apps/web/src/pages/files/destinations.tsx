@@ -1,3 +1,4 @@
+import { InputField } from "../../components/ui";
 import { useEffect, useState } from "react";
 import type { DriveItem, DriveSpaceChoice } from "../../client/types";
 import { useResource } from "../../lib/data";
@@ -51,7 +52,7 @@ export function Destinations({
     <div className="files-destinations">
       <label>
         <SymbolIcon name="search" size={16} />
-        <input
+        <InputField
           type="search"
           value={input}
           maxLength={160}

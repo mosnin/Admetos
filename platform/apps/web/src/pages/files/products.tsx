@@ -565,7 +565,7 @@ function ShareRequest({ source, info, offer, complete }: WindowTask & { offer: E
                     disabled={busy}
                     value={r.role}
                     aria-label={"Role for " + name}
-                    onChange={(e) => change(recipients.map((x) => (x === r ? { ...r, role: e.target.value as ProductRecipient["role"] } : x)))}
+                    onValueChange={(nextValue) => change(recipients.map((x) => (x === r ? { ...r, role: nextValue as ProductRecipient["role"] } : x)))}
                   >
                     <option value="viewer">Viewer</option>
                     <option value="commenter">Commenter</option>

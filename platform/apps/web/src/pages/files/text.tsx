@@ -6,7 +6,7 @@ import VectorImage from "./vector-image";
 import { sourcePosition } from "./citation";
 import { useSearchParams } from "react-router";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button } from "../../components/ui";
+import { Button, CheckField } from "../../components/ui";
 import type { Token, Tokens } from "marked";
 import type { Fragment as Piece } from "./text.worker";
 import type { OfflineFiles } from "../../lib/offline-files";
@@ -55,7 +55,7 @@ function prose(tokens: Token[], depth = 0, links = true): ReactNode {
           <List key={i}>
             {list.items.map((item, index) => (
               <li key={index}>
-                {item.task && <input type="checkbox" checked={item.checked} readOnly />} {nested(item.tokens)}
+                {item.task && <CheckField checked={item.checked} readOnly />} {nested(item.tokens)}
               </li>
             ))}
           </List>

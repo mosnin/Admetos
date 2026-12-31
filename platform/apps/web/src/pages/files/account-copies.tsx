@@ -317,8 +317,8 @@ export default function AccountCopies({ file, close, devices, refresh }: Props) 
                   Destination
                   <Select
                     value={place}
-                    onChange={(e) => {
-                      pick(e.target.value);
+                    onValueChange={(nextValue) => {
+                      pick(nextValue);
                       fail("");
                     }}
                   >

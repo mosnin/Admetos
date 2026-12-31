@@ -6,7 +6,7 @@ import type { FilesPolicy, FilesInvite, SharedTarget } from "@admetos/contracts"
 import { SymbolIcon } from "./symbol";
 import { issuerHint, names, GuestNotes } from "./invitations";
 import { type Job, Decision } from "./access-decision";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import { failed } from "./actions/feedback";
 import type { DriveUsageView } from "../../client/types";
 import { useCommentAlerts, CommentAlerts } from "./activity";
@@ -67,10 +67,7 @@ export function SharingPolicy({ close }: { close: () => void }) {
         {fields
           .filter((f) => !f.hide)
           .map((f) => (
-            <label key={f.key}>
-              <input type="checkbox" checked={value[f.key]} onChange={(e) => set({ ...patch, [f.key]: e.target.checked })} />
-              {f.label}
-            </label>
+            <CheckField key={f.key} checked={value[f.key]} onChange={(e) => set({ ...patch, [f.key]: e.target.checked })} label={<>{f.label}</>} />
           ))}
         {value.visitorCodes && value.external && (
           <p>

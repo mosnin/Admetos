@@ -7,7 +7,7 @@ import { useCollab, useMentionable, useThreads } from "../lib/collab";
 import { useOnline } from "../lib/data";
 import { relative, short } from "../lib/format";
 import { Face } from "./collab";
-import { Button, cx } from "./ui";
+import { Button, TextControl, cx } from "./ui";
 
 import {useFileReview} from "../lib/file-review";
 import { commentParts, DiscussionError } from "../pages/files/comment-links";
@@ -330,7 +330,7 @@ function Composer({
           {label}
         </label>
         <div className="relative min-w-0 flex-1">
-          <textarea
+          <TextControl
             ref={ref}
             id={id}
             rows={1}

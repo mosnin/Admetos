@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, ERROR_COPY, Modal, inputCls } from "../../components/ui";
+import { Button, ERROR_COPY, InputField, Modal, TextControl, inputCls } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { useClient } from "../../lib/data";
@@ -225,7 +225,7 @@ function PlainEditor({
         {replacing ? (
           <h2>{name}</h2>
         ) : (
-          <input
+          <InputField
             className={inputCls + " files-name"}
             autoFocus
             aria-label="File name"
@@ -337,7 +337,7 @@ function PlainEditor({
         ) : preview ? (
           <TextView text={text} ext="md" markdown />
         ) : (
-          <textarea
+          <TextControl
             ref={field}
             className="files-editor"
             data-mode={draft.mode}

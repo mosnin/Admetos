@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DriveRole, SharePeopleReplies, SharePeopleCommand, SharePersonResult } from "@admetos/contracts";
 import type { DriveItem, Member, Team } from "../../client/types";
 import { ClientError } from "../../client/port";
-import { Avatar, Button, Modal, Select, Textarea } from "../../components/ui";
+import { Avatar, Button, CheckField, Modal, Select, Textarea } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { PersonPicker } from "./people";
@@ -244,8 +244,8 @@ export default function SharePeople({ item, directory, initial, close, refresh }
                 <Select
                   aria-label="Access for everyone selected"
                   value={chosen.every((c) => c.role === chosen[0]!.role) ? chosen[0]!.role : ""}
-                  onChange={(e) => {
-                    const next = e.target.value as DriveRole;
+                  onValueChange={(nextValue) => {
+                    const next = nextValue as DriveRole;
                     setRole(next);
                     change(chosen.map((c) => ({ ...c, role: next })));
                   }}
@@ -281,9 +281,8 @@ export default function SharePeople({ item, directory, initial, close, refresh }
                         <Select
                           aria-label={"Access for " + title(m)}
                           value={level}
-                          onChange={(e) =>
-                            change(chosen.map((c) => (c.member.id === m.id ? { ...c, role: e.target.value as DriveRole } : c)))
-                          }
+                          onValueChange={(nextValue) =>
+                            change(chosen.map((c) => (c.member.id === m.id ? { ...c, role: nextValue as DriveRole } : c)))}
                         >
                           {options}
                         </Select>
@@ -305,10 +304,7 @@ export default function SharePeople({ item, directory, initial, close, refresh }
         {!review ? (
           <div className="files-many-settings" inert={busy}>
             <ExpiryField state={expiry} />
-            <label>
-              <input type="checkbox" checked={notify} onChange={(e) => sendNote(e.target.checked)} />
-              Notify new recipients in their Files inbox
-            </label>
+            <CheckField checked={notify} onChange={(e) => sendNote(e.target.checked)} label="Notify new recipients in their Files inbox" />
             {notify && (
               <label>
                 Message (optional)

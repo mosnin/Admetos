@@ -1,3 +1,4 @@
+import { Select } from "../../components/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   defaultKeymap,
@@ -237,12 +238,12 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
     >
       <div className="files-code-tools" role="group" aria-label="Code tools">
         {rename ? (
-          <select
+          <Select
             aria-label="Language and file extension"
             disabled={busy}
             value={language?.title ?? ""}
-            onChange={(e) => {
-              const chosen = languages.find((l) => l.title === e.currentTarget.value);
+            onValueChange={(nextValue) => {
+              const chosen = languages.find((l) => l.title === nextValue);
               if (chosen) rename(changeLanguage(name, chosen));
             }}
           >
@@ -256,7 +257,7 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
                 {l.title} (.{l.extensions[0]})
               </option>
             ))}
-          </select>
+          </Select>
         ) : (
           <strong>{language?.title ?? "Source"}</strong>
         )}
@@ -293,11 +294,11 @@ export default function SourceEditor({ name, rename, text, change, busy, focus, 
       <div className="files-code-tools files-code-status">
         <span>{info ? "Ln " + info.line + ", Col " + info.column : "Opening…"}</span>
         <span className="files-code-eol">{layout.label}</span>
-        <select aria-label="Indentation" value={spacing} onChange={(e) => setSpacing(e.currentTarget.value)}>
+        <Select aria-label="Indentation" value={spacing} onValueChange={(nextValue) => setSpacing(nextValue)}>
           <option value="2">2 spaces</option>
           <option value="4">4 spaces</option>
           <option value="tabs">Tabs</option>
-        </select>
+        </Select>
         <button type="button" disabled={busy} onClick={() => command(indentLess)}>
           Outdent
         </button>

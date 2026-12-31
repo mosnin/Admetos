@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Input, Select } from "../../../components/ui";
+import { Button, CheckField, Input, Select } from "../../../components/ui";
 import {
   columnTitle,
   dataRows,
@@ -241,10 +241,7 @@ export function SidePanel({
           >
             Rename sheet
           </Button>
-          <label className="book-check">
-            <input type="checkbox" checked={sheet.freeze} onChange={() => update({ freeze: !sheet.freeze })} />
-            Freeze first row
-          </label>
+          <CheckField className="book-check" checked={sheet.freeze} onChange={() => update({ freeze: !sheet.freeze })} label="Freeze first row" />
           <Button
             disabled={book.tabs.length >= MAX_TABS}
             onClick={() =>
@@ -277,8 +274,8 @@ export function SidePanel({
             Column
             <Select
               value={target}
-              onChange={(e) => {
-                const n = Number(e.target.value),
+              onValueChange={(nextValue) => {
+                const n = Number(nextValue),
                   prev = sheet.rules.find((r) => r.column === n);
                 column(n);
                 limitTo(prev?.kind ?? "whole");
@@ -290,7 +287,7 @@ export function SidePanel({
           </label>
           <label>
             Accept
-            <Select value={limit} onChange={(e) => limitTo(e.target.value as typeof limit)}>
+            <Select value={limit} onValueChange={(nextValue) => limitTo(nextValue as typeof limit)}>
               <option value="whole">Whole number</option>
               <option value="positive">Zero or greater</option>
               <option value="percent">0% to 100%</option>
@@ -319,7 +316,7 @@ export function SidePanel({
               </label>
               <label>
                 Chart type
-                <Select value={style} onChange={(e) => theme(e.target.value as typeof style)}>
+                <Select value={style} onValueChange={(nextValue) => theme(nextValue as typeof style)}>
                   <option value="column">Columns</option>
                   <option value="line">Line</option>
                   <option value="pie">Pie</option>
@@ -334,14 +331,14 @@ export function SidePanel({
           )}
           <label>
             {kind === "Chart" ? "Labels" : "Group rows by"}
-            <Select value={labels} onChange={(e) => group(Number(e.target.value))}>
+            <Select value={labels} onValueChange={(nextValue) => group(Number(nextValue))}>
               {columns}
             </Select>
           </label>
           {kind === "Pivot" && (
             <label>
               Across columns
-              <Select value={across} onChange={(e) => setAcross(Number(e.target.value))}>
+              <Select value={across} onValueChange={(nextValue) => setAcross(Number(nextValue))}>
                 <option value="-1">No column grouping</option>
                 {columns}
               </Select>
@@ -349,7 +346,7 @@ export function SidePanel({
           )}
           <label>
             Values
-            <Select value={values} onChange={(e) => pick(Number(e.target.value))}>
+            <Select value={values} onValueChange={(nextValue) => pick(Number(nextValue))}>
               {columns}
             </Select>
           </label>
@@ -357,7 +354,7 @@ export function SidePanel({
             <>
               <label>
                 Summarize by
-                <Select value={metric} onChange={(e) => select(e.target.value as typeof metric)}>
+                <Select value={metric} onValueChange={(nextValue) => select(nextValue as typeof metric)}>
                   <option value="sum">Sum</option>
                   <option value="average">Average</option>
                   <option value="count">Count nonempty</option>

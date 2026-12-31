@@ -106,7 +106,7 @@ export interface AdmetosClient {
   revokeMandate(id: string, idempotencyKey: string): Promise<Mandate>;
   policies(): Promise<Policy[]>;
   audit(cursor?: string): Promise<Page<AuditEntry>>;
-  members(): Promise<{ members: Member[]; teams: Team[] }>;
+  members(): Promise<{ members: Member[]; teams: Team[]; agents?: { id: string; name: string }[] }>;
   /** One folder (the root when none) of the workspace's shared space or the viewer's private one, or the trash. */
   files<T extends FilesCommand>(input:T, signal?: AbortSignal):Promise<FilesReplies[T["op"]]>;
   drive(at?: DriveAt): Promise<DriveFolderView>;

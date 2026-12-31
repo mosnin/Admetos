@@ -1,13 +1,10 @@
-// The data pieces Admetos's dashboards need and Podium has no counterpart for: a stat tile, a ticked meter,
-// weekly bars, a row menu, a dense table with its listing state, filter and footer, and a record's facts. Each
-// is drawn with Podium's tokens and composed from Podium's primitives where one exists: a section is Podium's
-// Panel (components/page.tsx), a state is a Badge, tabs are Segmented, a search is an Input, a filter is a
-// secondary Button (components/ui.tsx). Screens compose these and never restyle them by hand.
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+// Product-specific data views use the same Apollo controls as the Files workspace.
+import { DropdownMenu, type DropdownMenuItem } from "../../.apollo/build/controls";
+import { type ReactNode, useId, useRef, useState } from "react";
 import type { LiveWork } from "../client/types";
 import { ChevronDown, ChevronLeft, ChevronRight, CheckCircle, Clock, ErrorCircle, Hourglass, type Icon, More, Play, Search, Stopped } from "./icons";
 import { PageHeader } from "./page";
-import { Badge, Button, cx, inputCls, useCrumb } from "./ui";
+import { Badge, Button, InputField, cx, inputCls, useCrumb } from "./ui";
 
 /**
  * A section of a page: Podium's Panel (a soft frame with a quiet label, holding a card), with a count line beside
@@ -119,7 +116,7 @@ export function SearchField({ value, onChange, label, placeholder, className = "
   return (
     <label className={cx("relative flex h-8 min-w-0 items-center", className)}>
       <Search size={16} className="pointer-events-none absolute left-3 text-faint" />
-      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={cx(inputCls, "h-8 rounded-full py-0 pl-9 text-[13px]")} />
+      <InputField type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-label={label} placeholder={placeholder ?? label} className={cx(inputCls, "h-8 rounded-full py-0 pl-9 text-[13px]")} />
     </label>
   );
 }
@@ -152,166 +149,35 @@ export function frameOf(el: HTMLElement): { top: number; left: number } {
   return { top: 0, left: 0 };
 }
 
-/** Room kept between a menu and the edge of the viewport, and between a menu and its trigger. */
-const MENU_EDGE = 8;
-const MENU_GAP = 6;
+export function actionItems(items: MenuItem[]): DropdownMenuItem[] {
+  return items.map(({ label, checked, separator, danger, items, href, onSelect }) => ({
+    label,
+    checked,
+    type: checked === undefined ? undefined : "radio",
+    divider: separator,
+    danger,
+    ...(items?.length ? { submenu: actionItems(items) } : {}),
+    onSelect: href ? () => window.location.assign(href) : onSelect,
+  }));
+}
 
-/**
- * A menu anchored to its trigger: opens from it, closes on Escape and outside click, returns focus. It is placed in
- * the viewport rather than in its container, so a sheet or a scrolling list never cuts it off: it opens upward when
- * there is more room above, is held inside the viewport sideways, and scrolls within itself when even the larger
- * side is too short, so every item can be reached.
- */
-export function Menu({ trigger, items, label, align = "end", beside = false }: { trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode; items: MenuItem[]; label: string; align?: "start" | "end"; beside?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [sub, setSub] = useState<MenuItem | null>(null);
-  const [up, setUp] = useState(false);
-  const btn = useRef<HTMLButtonElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  const shown = sub?.items ?? items;
-  useEffect(() => {
-    if (!open) {
-      setSub(null);
-      setUp(false);
-      return;
-    }
-    const close = (e: Event) => {
-      if (e instanceof KeyboardEvent && e.key !== "Escape") return;
-      if (e instanceof PointerEvent && (box.current?.contains(e.target as Node) || btn.current?.contains(e.target as Node))) return;
-      setOpen(false);
-      if (e instanceof KeyboardEvent) {
-        // Escape closes the menu alone, not a sheet the menu sits in (a dialog cancels on the same key).
-        e.preventDefault();
-        btn.current?.focus();
-      }
-    };
-    document.addEventListener("keydown", close);
-    document.addEventListener("pointerdown", close);
-    return () => {
-      document.removeEventListener("keydown", close);
-      document.removeEventListener("pointerdown", close);
-    };
-  }, [open]);
-  useLayoutEffect(() => {
-    if (!open || !box.current || !btn.current) return;
-    // Measured from the trigger, so a menu that grows (its "More" list) is placed again from the same point.
-    const place = (e?: Event) => {
-      const el = box.current;
-      if (e?.target instanceof Node && el?.contains(e.target)) return;
-      const anchor = btn.current?.getBoundingClientRect();
-      if (!el || !anchor) return;
-      el.style.maxHeight = "";
-      const height = el.scrollHeight;
-      const width = el.offsetWidth;
-      // Beside its trigger (a row's menu): it opens to the left of the column of row buttons, level with the row, so
-      // it never covers the next rows' buttons. Where there is no room on the left it opens below, as any menu does.
-      const sideLeft = anchor.left - MENU_GAP - width;
-      if (beside && sideLeft >= MENU_EDGE) {
-        const frame = frameOf(el);
-        const room = window.innerHeight - 2 * MENU_EDGE;
-        const top = Math.max(MENU_EDGE, Math.min(anchor.top, window.innerHeight - MENU_EDGE - Math.min(height, room)));
-        el.style.maxHeight = height > room ? `${room}px` : "";
-        el.style.top = `${top - frame.top}px`;
-        el.style.left = `${sideLeft - frame.left}px`;
-        setUp(false);
-        return;
-      }
-      const below = window.innerHeight - anchor.bottom - MENU_GAP - MENU_EDGE;
-      const above = anchor.top - MENU_GAP - MENU_EDGE;
-      const opensUp = height > below && above > below;
-      const room = Math.max(0, opensUp ? above : below);
-      const shown = Math.min(height, room);
-      const left = Math.min(Math.max(MENU_EDGE, align === "end" ? anchor.right - width : anchor.left), window.innerWidth - MENU_EDGE - width);
-      const top = opensUp ? anchor.top - MENU_GAP - shown : anchor.bottom + MENU_GAP;
-      // An ancestor that is a containing block for fixed elements (a transform, a filter) moves the frame of reference.
-      const frame = frameOf(el);
-      el.style.maxHeight = height > room ? `${room}px` : "";
-      el.style.top = `${top - frame.top}px`;
-      el.style.left = `${left - frame.left}px`;
-      setUp(opensUp);
-    };
-    place();
-    (box.current.querySelector("[role=menuitem], [role=menuitemradio]") as HTMLElement | null)?.focus({ preventScroll: true });
-    // The trigger moves when what holds it scrolls or the viewport changes: the menu follows it.
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-  }, [open, sub, align]);
+export function Menu({ trigger, items, label, align = "end", beside = false }: {
+  trigger: (p: { open: boolean; toggle: () => void; ref: React.Ref<HTMLButtonElement> }) => ReactNode;
+  items: MenuItem[];
+  label: string;
+  align?: "start" | "end";
+  beside?: boolean;
+}) {
+  const ref = useRef<HTMLButtonElement>(null);
   return (
-    <span className="relative inline-flex min-w-0">
-      {trigger({ open, toggle: () => setOpen((o) => !o), ref: btn })}
-      {open ? (
-        <div
-          ref={box}
-          role="menu"
-          aria-label={sub ? sub.label : label}
-          className="menu t-pop rounded-xl"
-          data-align={align}
-          data-up={up || undefined}
-          style={{ ["--origin" as string]: `${up ? "bottom" : "top"} ${align === "end" ? "right" : "left"}` }}
-          onKeyDown={(e) => {
-            // Arrows walk the items (wrapping), Home and End jump; Right opens a sub-list, Left goes back.
-            const all = [...(box.current?.querySelectorAll<HTMLElement>("[role=menuitem], [role=menuitemradio]") ?? [])];
-            const at = all.indexOf(document.activeElement as HTMLElement);
-            const to = (i: number) => {
-              e.preventDefault();
-              all[(i + all.length) % all.length]?.focus();
-            };
-            if (e.key === "ArrowDown") to(at + 1);
-            else if (e.key === "ArrowUp") to(at < 0 ? -1 : at - 1);
-            else if (e.key === "Home") to(0);
-            else if (e.key === "End") to(-1);
-            else if (e.key === "ArrowLeft" && sub) {
-              e.preventDefault();
-              setSub(null);
-            } else if (e.key === "ArrowRight" && at >= 0 && all[at]!.getAttribute("aria-haspopup")) {
-              e.preventDefault();
-              all[at]!.click();
-            }
-          }}
-        >
-          {sub ? (
-            <button type="button" role="menuitem" className="menu-i hit rounded-lg text-muted-foreground" onClick={() => setSub(null)}>
-              <ChevronLeft size={14} />
-              Back
-            </button>
-          ) : null}
-          {shown.map((it) => {
-            const role = it.checked === undefined ? "menuitem" : "menuitemradio";
-            const cls = `menu-i hit rounded-lg${it.danger ? " text-destructive" : ""}`;
-            const rule = it.separator ? <div key={`${it.label}-rule`} role="separator" className="menu-sep" /> : null;
-            const item = it.href ? (
-              <a key={it.label} role={role} aria-checked={it.checked} className={cls} href={it.href} onClick={() => setOpen(false)}>
-                {it.label}
-              </a>
-            ) : (
-              <button
-                key={it.label}
-                role={role}
-                aria-checked={it.checked}
-                aria-haspopup={it.items ? "menu" : undefined}
-                type="button"
-                className={cls}
-                onClick={() => {
-                  if (it.items) return setSub(it);
-                  setOpen(false);
-                  it.onSelect?.();
-                  btn.current?.focus();
-                }}
-              >
-                {it.label}
-                {it.checked ? <span className="ml-auto text-faint">Selected</span> : null}
-                {it.items ? <ChevronRight size={14} className="ml-auto text-faint" /> : null}
-              </button>
-            );
-            return rule ? [rule, item] : item;
-          })}
-        </div>
-      ) : null}
-    </span>
+    <DropdownMenu
+      aria-label={label}
+      items={actionItems(items)}
+      align={align}
+      className="apollo-menu"
+      width={beside ? 228 : 248}
+      trigger={({ open, toggle }) => trigger({ open, toggle, ref })}
+    />
   );
 }
 

@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import type { DocumentRecord } from "@admetos/contracts";
 import { useShell } from "../../lib/shell-context";
 import { useResource } from "../../lib/data";
-import { Button, inputCls } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import "./records.css";
 
 export const labels: Record<DocumentRecord["state"], string> = {
@@ -46,19 +46,18 @@ export function RecordQueue({ compact = false }: { compact?: boolean }) {
           <span>{count} waiting</span>
         ) : (
           <>
-            <select
-              className={inputCls}
+            <Select
               aria-label="Record view"
               value={view}
-              onChange={(e) => {
-                set(e.target.value as Tab);
+              onValueChange={(nextValue) => {
+                set(nextValue as Tab);
                 move([]);
               }}
             >
               <option value="mine">Waiting for me</option>
               <option value="sent">Requested by me</option>
               <option value="closed">Answered or closed</option>
-            </select>
+            </Select>
             <Button variant="ghost" size="sm" onClick={r.reload}>
               Refresh
             </Button>

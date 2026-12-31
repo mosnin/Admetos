@@ -1,5 +1,5 @@
 import { type RefObject, useEffect, useMemo, useState } from "react";
-import { Button, Input } from "../../components/ui";
+import { Button, CheckField, Input } from "../../components/ui";
 import { batchLimit, sourceFiles, type SourceEntry, type SourceFile } from "../../lib/file-drop";
 import { displayBytes, isValidName } from "../../lib/file-format";
 import { raster } from "./raster-header";
@@ -131,11 +131,8 @@ export function usePastedSelection(entries: SourceEntry[], pasted: boolean) {
             {entries.slice(0, limit).map(
               ({ file }, i) =>
                 file && (
-                  <label key={i}>
-                    <input type="checkbox" checked={!skipped.has(i)} onChange={() => toggle(i)} />
-                    <bdi>{file.name}</bdi>
-                    <small>{displayBytes(file.size)}</small>
-                  </label>
+                  <CheckField key={i} checked={!skipped.has(i)} onChange={() => toggle(i)} label={<><bdi>{file.name}</bdi>
+                    <small>{displayBytes(file.size)}</small></>} />
                 ),
             )}
             {limit < entries.length && (

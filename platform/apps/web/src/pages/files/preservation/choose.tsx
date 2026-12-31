@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { HoldCase, HoldItem, HoldPreview, HoldTerm } from "@admetos/contracts";
-import { Button, Input } from "../../../components/ui";
+import { Button, CheckField, Input } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
 import { displayBytes } from "../formats";
 import { Pages, stamp, Term, useCases } from "./tools";
@@ -96,10 +96,7 @@ export function Choose({ base }: { base: HoldCase | undefined }) {
           This hold survives member departure. If the workspace closes, the service keeps protected originals outside the live library until the
           term ends. Early release requires another manager’s approval.
         </p>
-        <label className="files-case-line">
-          <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
-          I’m authorized to preserve these files for the stated term.
-        </label>
+        <CheckField className="files-case-line" checked={checked} onChange={(e) => check(e.target.checked)} label="I’m authorized to preserve these files for the stated term." />
         <div className="files-case-bar">
           <Button disabled={busy} onClick={() => show(undefined)}>
             Edit selection
@@ -148,16 +145,10 @@ export function Choose({ base }: { base: HoldCase | undefined }) {
       <p>Choose up to 100 shared workspace or team files at a time. Private files, app attachments and limited folders are excluded.</p>
       <div className="files-case-scroll">
         {list.map((r) => (
-          <label key={r.id} className="files-case-item">
-            <input
-              type="checkbox"
-              aria-label={"Preserve " + r.name}
+          <CheckField key={r.id} className="files-case-item" aria-label={"Preserve " + r.name}
               checked={selected.has(r.id)}
               disabled={busy || (!selected.has(r.id) && selected.size >= 100)}
-              onChange={(e) => toggle(r.id, e.target.checked)}
-            />
-            {row(r)}
-          </label>
+              onChange={(e) => toggle(r.id, e.target.checked)} label={<>{row(r)}</>} />
         ))}
         {!list.length && !busy && <p>No eligible files found.</p>}
       </div>

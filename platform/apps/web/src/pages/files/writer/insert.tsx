@@ -178,7 +178,7 @@ export function AddToDocument({ kind, state, finish }: Props) {
             </label>
             <label>
               Width
-              <Select value={percent} onChange={(e) => size(Number(e.target.value))}>
+              <Select value={percent} onValueChange={(nextValue) => size(Number(nextValue))}>
                 {[25, 50, 75, 100].map((v) => (
                   <option key={v} value={v}>
                     {v}% of the page

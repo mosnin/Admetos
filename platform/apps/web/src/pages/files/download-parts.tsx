@@ -2,7 +2,7 @@ import { type DownloadRequest, partUrl } from "./actions/requests";
 import { useClient } from "../../lib/data";
 import { useState, useEffect, useMemo } from "react";
 import { ClientError } from "../../client/port";
-import { Modal, Button } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { stamp } from "../../lib/format";
 
@@ -94,10 +94,10 @@ export function ArchiveDownload({ request, close }: { request: DownloadRequest; 
         <div className="files-export-row">
           <label>
             ZIP part size
-            <select
+            <Select
               value={size}
-              onChange={(e) => {
-                limit(Number(e.target.value) as Size);
+              onValueChange={(nextValue) => {
+                limit(Number(nextValue) as Size);
                 refresh(retry + 1);
               }}
             >
@@ -105,7 +105,7 @@ export function ArchiveDownload({ request, close }: { request: DownloadRequest; 
               <option value={512}>512 MiB</option>
               <option value={1024}>1 GiB</option>
               <option value={2048}>2 GiB</option>
-            </select>
+            </Select>
           </label>
           <button className="files-link" onClick={() => refresh(retry + 1)}>
             Refresh plan

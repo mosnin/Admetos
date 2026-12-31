@@ -175,8 +175,8 @@ export default function NotebookView({
         <Select
           aria-label="Cell type"
           value={kind}
-          onChange={(e) => {
-            choose(e.target.value);
+          onValueChange={(nextValue) => {
+            choose(nextValue);
             turn(0);
           }}
         >

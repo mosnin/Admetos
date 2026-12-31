@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { getDocument, GlobalWorkerOptions, PDFWorker, TextLayer, type PDFDocumentProxy, type PDFPageProxy } from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { Button, Input } from "../../components/ui";
+import { Button, Input, InputField } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
 import type { MatchLink } from "./section-toolbar";
@@ -628,7 +628,7 @@ export default function Pdf({
             <span className="sr-only" aria-live="polite">
               Page {page} of {doc.numPages}
             </span>
-            <input
+            <InputField
               aria-label="Page number"
               inputMode="numeric"
               maxLength={6}

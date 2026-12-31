@@ -157,6 +157,8 @@ export const WorkspaceMember = z.object({
 export type WorkspaceMember = z.infer<typeof WorkspaceMember>;
 
 export const WorkspaceMembers = z.object({
+  /** Name choices for the signed-in Admetos sharing dialog only. */
+  agents: z.array(z.object({ id: z.string(), name: z.string() })).optional(),
   members: z.array(WorkspaceMember),
   teams: z.array(z.object({ id: z.string(), name: z.string(), members: z.number().int().min(0) })),
   /** Invitations not yet accepted. Owners and admins only. */

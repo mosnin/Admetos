@@ -3178,7 +3178,18 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     try {
       const { db, caller } = await setupAs(c);
       const org = { id: caller.org.id, personal: isPersonal(caller.org.metadata) };
-      return c.json(await workspaceMembers(db, auth.security.db, org, caller.role), 200, { "cache-control": "no-store" });
+      const directory = await workspaceMembers(db, auth.security.db, org, caller.role);
+      // Only the first-party account UI can request the same agent names shown on
+      // its dashboard. A delegated token or a connected product gets members only.
+      if (c.req.query("include") === "agents" && caller.webClientId) {
+        const app = await appForClient(auth, caller.webClientId);
+        if (app?.metadata.firstParty && app.metadata.appId === WEB_APP) {
+          directory.agents = (await listOrgAgents(db, org.id))
+            .filter(agent => !agent.revoked)
+            .map(({ agentId, name }) => ({ id: agentId, name }));
+        }
+      }
+      return c.json(directory, 200, { "cache-control": "no-store" });
     } catch (err) {
       return setupRefusal(c, err);
     }

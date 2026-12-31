@@ -4,7 +4,7 @@ import type { DocumentRecord, RecordChallenge } from "@admetos/contracts";
 import type { DriveFileDetail } from "../../client/types";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, TextControl, inputCls } from "../../components/ui";
 import { dateText, labels, recordEvent } from "./record-queue";
 import { toggleDigest } from "../../components/file-digest";
 import "./records.css";
@@ -304,22 +304,16 @@ function Request({
           <>
             <label>
               Recipients · {picked.length} of 10
-              <input type="search" className={inputCls} placeholder="Find a member" value={q} onChange={(e) => filter(e.target.value)} />
+              <InputField type="search" className={inputCls} placeholder="Find a member" value={q} onChange={(e) => filter(e.target.value)} />
             </label>
             <div className="files-record-roster">
               {choices.map((p) => (
-                <label key={p.id}>
-                  <input
-                    type="checkbox"
-                    checked={picked.includes(p.id)}
+                <CheckField key={p.id} checked={picked.includes(p.id)}
                     disabled={!picked.includes(p.id) && picked.length === 10}
-                    onChange={(e) => select(e.target.checked ? [...picked, p.id] : picked.filter((id) => id !== p.id))}
-                  />
-                  <span>
+                    onChange={(e) => select(e.target.checked ? [...picked, p.id] : picked.filter((id) => id !== p.id))} label={<><span>
                     {p.name}
                     <small>{p.email}</small>
-                  </span>
-                </label>
+                  </span></>} />
               ))}
               {!choices.length && <p>{error ? "Couldn’t load workspace members." : "No matching members."}</p>}
             </div>
@@ -328,11 +322,11 @@ function Request({
         )}
         <label>
           Due by
-          <input className={inputCls} type="datetime-local" value={due} onChange={(e) => choose(e.target.value)} />
+          <InputField className={inputCls} type="datetime-local" value={due} onChange={(e) => choose(e.target.value)} />
         </label>
         <label>
           Message (optional)
-          <textarea className={inputCls} rows={2} maxLength={500} value={note} onChange={(e) => write(e.target.value)} />
+          <TextControl className={inputCls} rows={2} maxLength={500} value={note} onChange={(e) => write(e.target.value)} />
         </label>
         <p>
           {kind === "signature"
@@ -503,7 +497,7 @@ function Answer({ record, close, onDone }: FormProps & { record: DocumentRecord 
                     </details>
                     <label>
                       Type your full name
-                      <input
+                      <InputField
                         autoComplete="off"
                         className={inputCls}
                         maxLength={120}
@@ -523,10 +517,7 @@ function Answer({ record, close, onDone }: FormProps & { record: DocumentRecord 
                 the file does not confirm reading.
               </p>
             )}
-            <label>
-              <input type="checkbox" checked={agree} onChange={(e) => agreeTo(e.target.checked)} />
-              {challenge.statement}
-            </label>
+            <CheckField checked={agree} onChange={(e) => agreeTo(e.target.checked)} label={<>{challenge.statement}</>} />
             <p>Confirm by {dateText(challenge.expires)} or reopen the request.</p>
           </>
         ) : null}

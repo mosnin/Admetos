@@ -7,7 +7,7 @@ import type { DropReplies } from "@admetos/contracts";
 import { type Check, type Choice, type Group, type Review, key, top, bytes, inspect, estimate, resolveIntake } from "./intake-plan";
 import type { DriveUsageView } from "../../client/types";
 import type { useUploads } from "../../components/file-transfers";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import { incrementalCost, dollars } from "./pricing";
 import { useClient } from "../../lib/data";
 import { checkSources, type SourceEntry } from "../../lib/file-drop";
@@ -239,18 +239,17 @@ export function useIntake(uploads: ReturnType<typeof useUploads>, onError: (m: s
                   <small>Couldn’t verify sharing for replacement. Keep a separate copy or skip this file.</small>
                 )}
               </span>
-              <select
-                className={inputCls}
+              <Select
                 aria-label={"Action for " + c.name}
                 value={choices[c.key] ?? "keep"}
-                onChange={(e) => setChoices({ ...choices, [c.key]: e.target.value as Choice })}
+                onValueChange={(nextValue) => setChoices({ ...choices, [c.key]: nextValue as Choice })}
               >
                 <option value="keep">Keep both</option>
                 {!c.directory && c.existing?.versionId && c.existing.matches === 1 && (!head.target.drop || c.existing.audience) && (
                   <option value="replace">Replace as new version</option>
                 )}
                 <option value="skip">Skip</option>
-              </select>
+              </Select>
             </label>
           ))}
           {conflicts.length > 0 && (

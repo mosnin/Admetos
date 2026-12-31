@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import type { SpeechLanguage, CaptionTrack } from "@admetos/contracts";
-import { Button, Input } from "../../components/ui";
+import { Button, CheckField, Input, Select, TextControl } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import { duration } from "./comment-position";
 import { importLimit, parseVtt, writeVtt, vttLanguage } from "./captions";
@@ -119,7 +119,7 @@ function TrackEdit({
       </label>
       <label>
         WebVTT text
-        <textarea
+        <TextControl
           aria-label="WebVTT text"
           rows={8}
           maxLength={importLimit}
@@ -212,19 +212,17 @@ function Speech({
       <p>You’ll review an unsaved draft. Saved captions are searchable and visible to people who can open this version.</p>
       <label>
         Spoken language
-        <select value={language} disabled={busy} onChange={(e) => pick(e.target.value as SpeechLanguage)}>
+        <Select value={language} disabled={busy} onValueChange={(nextValue) => pick(nextValue as SpeechLanguage)}>
           {languages.map((l) => (
             <option key={l} value={l}>
               {languageName(l)}
             </option>
           ))}
-        </select>
+        </Select>
       </label>
       {exists && <p>There’s already a track in this language. Choose another or edit the existing captions.</p>}
-      <label className="files-speech-consent">
-        <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => accept(e.target.checked)} />I have permission to
-        transcribe this recording.
-      </label>
+      <CheckField className="files-speech-consent" checked={consent} disabled={busy} onChange={(e) => accept(e.target.checked)} label={<>I have permission to
+        transcribe this recording.</>} />
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Listening for speech… You can discard the result while processing finishes.</p>}
       <div className="files-player-actions">
@@ -335,13 +333,13 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
           {selected ? (
             <div className="files-transcript-head">
               {tracks.length > 1 ? (
-                <select aria-label="Transcript language" value={selected.language} onChange={(e) => select(e.target.value)}>
+                <Select aria-label="Transcript language" value={selected.language} onValueChange={(nextValue) => select(nextValue)}>
                   {tracks.map((t) => (
                     <option key={t.language} value={t.language}>
                       {t.label} · {t.language}
                     </option>
                   ))}
-                </select>
+                </Select>
               ) : (
                 <b>
                   {selected.label} · {selected.language}
@@ -362,9 +360,7 @@ export function Transcript({ tracks, choice, select, ms, seek, close, publish, r
                 {term ? (
                   <span role="status">{matches.length} matching lines</span>
                 ) : (
-                  <label>
-                    <input type="checkbox" checked={follow} onChange={(e) => keep(e.target.checked)} /> Follow playback
-                  </label>
+                  <CheckField checked={follow} onChange={(e) => keep(e.target.checked)} label="Follow playback" />
                 )}
                 {exportSource && selected.stamp && (
                   <ExportPreview

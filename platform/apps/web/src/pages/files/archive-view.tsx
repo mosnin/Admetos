@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { downloadLocal, needsInlineMedia } from "./local-media";
 import { useClient } from "../../lib/data";
 import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./unpack";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { browseArchive } from "./browse-archive";
 import { archiveNotice, transferableMember, type BrowsableArchive as Archive } from "./archive";
@@ -368,7 +368,7 @@ export function ArchiveView({
         </strong>
         <label className="files-zip-search">
           <SymbolIcon name="search" size={15} />
-          <input
+          <InputField
             type="search"
             aria-label={"Search in " + label}
             placeholder={"Search in " + label}
@@ -378,17 +378,17 @@ export function ArchiveView({
             onChange={(e) => go({ query: e.target.value })}
           />
         </label>
-        <select
+        <Select
           aria-label={label === "Attachments" ? "Sort attachments" : "Sort archive"}
           value={sort}
           disabled={busy}
-          onChange={(e) => go({ sort: e.target.value as Sort })}
+          onValueChange={(nextValue) => go({ sort: nextValue as Sort })}
         >
           <option value="name">Name A–Z</option>
           <option value="reverse">Name Z–A</option>
           <option value="largest">Largest first</option>
           <option value="smallest">Smallest first</option>
-        </select>
+        </Select>
         {destination && archive.entries.size > 0 && (!!selected.size || (!at && !query.trim())) && (
           <div className="files-zip-actions">
             {!!selected.size && (
@@ -475,13 +475,10 @@ export function ArchiveView({
               <li key={path}>
                 <div className="files-zip-name">
                   {destination && (
-                    <input
-                      type="checkbox"
-                      aria-label={"Select " + label}
+                    <CheckField aria-label={"Select " + label}
                       disabled={busy || !!issue}
                       checked={selected.has(path)}
-                      onChange={() => select(path)}
-                    />
+                      onChange={() => select(path)} />
                   )}
                   {!issue && (canPreview || folder) ? (
                     <button

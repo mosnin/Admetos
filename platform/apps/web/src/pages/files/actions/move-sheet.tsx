@@ -5,7 +5,7 @@ import { useState } from "react";
 import { spaceOptions, driveKey } from "./locations";
 import { isValidName } from "../formats";
 import { ClientError } from "../../../client/port";
-import { ERROR_COPY, Modal, Button, inputCls } from "../../../components/ui";
+import { Button, ERROR_COPY, InputField, Modal, Select, inputCls } from "../../../components/ui";
 import { usePages } from "../paging";
 import { Destinations } from "../destinations";
 import { Load } from "../../../components/load";
@@ -135,12 +135,12 @@ export function MoveSheet({
         {wantsSpaces && (
           <label className="block text-[13px] mb-3">
             {verb === "Add shortcut" ? "Shortcut location" : "Copy to"}
-            <select
-              className={inputCls + " mt-1"}
+            <Select
+              className="mt-1"
               value={space}
               disabled={saving}
-              onChange={(e) => {
-                setSpace(e.target.value as DriveSpaceChoice);
+              onValueChange={(nextValue) => {
+                setSpace(nextValue as DriveSpaceChoice);
                 setAt(null);
                 setFolderName(undefined);
                 setCreateError("");
@@ -151,7 +151,7 @@ export function MoveSheet({
                   {c.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
         )}
         {verb === "Add shortcut" && <p className="t-meta mb-3">Shortcuts are only visible to you. They never grant access.</p>}
@@ -240,7 +240,7 @@ export function MoveSheet({
               void newFolder();
             }}
           >
-            <input
+            <InputField
               autoFocus
               aria-label="New folder name"
               maxLength={255}

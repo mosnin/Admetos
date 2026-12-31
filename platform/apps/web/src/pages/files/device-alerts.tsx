@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, CheckField } from "../../components/ui";
 import type { FilePushDevice, FilePushTopics } from "../../client/port";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
@@ -212,10 +212,7 @@ function Subscription({ device, update }: { device: FilePushDevice; update: (val
     }
   };
   const check = (k: keyof Omit<FilePushTopics, "zone">, label: string) => (
-    <label>
-      <input type="checkbox" checked={settings[k]} onChange={(e) => save({ ...settings, [k]: e.target.checked })} />
-      {label}
-    </label>
+    <CheckField checked={settings[k]} onChange={(e) => save({ ...settings, [k]: e.target.checked })} label={<>{label}</>} />
   );
   const available = device.available && supported();
   return (

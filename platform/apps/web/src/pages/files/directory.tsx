@@ -12,7 +12,7 @@ import type { DriveAt } from "../../client/port";
 import type { DriveFolderView, DriveItem, DrivePlace, DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { Add, Folder, Upload } from "../../components/icons";
 import { Load } from "../../components/load";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, InputField, Modal, inputCls } from "../../components/ui";
 import { useClient, type Resource } from "../../lib/data";
 import { appName, now } from "../../lib/format";
 import { useShell } from "../../shell";
@@ -513,7 +513,7 @@ function CreateButtons({ input, go, choose:picker, chooseFolder, commands, here,
           <div className="files-form-stack">
             <label>
               Folder name
-              <input
+              <InputField
                 className={inputCls}
                 autoFocus
                 aria-label="Limited folder name"

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FileOperation, RecoveryPreview, RecoveryIssue, RecoveryProgress } from "@admetos/contracts";
-import { Modal, Button } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { useShell } from "../../shell";
@@ -252,7 +252,7 @@ export function RestoreHistory({ files, close, refresh }: Props) {
             ) : (
               <label>
                 Look in
-                <select value={space} onChange={(e) => chooseSpace(e.target.value)} disabled={busy}>
+                <Select value={space} onValueChange={(nextValue) => chooseSpace(nextValue)} disabled={busy}>
                   {org.spaces
                     .filter((s) => !org.personal || s.value === "workspace")
                     .map((s) => (
@@ -260,12 +260,12 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                         {org.spaceName(s.value)}
                       </option>
                     ))}
-                </select>
+                </Select>
               </label>
             )}
             <label>
               As of ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-              <input
+              <InputField
                 type="datetime-local"
                 aria-label="Restore as of"
                 step="0.001"
@@ -287,12 +287,12 @@ export function RestoreHistory({ files, close, refresh }: Props) {
             {alternatives.length > 1 && (
               <label>
                 <span id="files-recovery-twice">This time occurs twice. Choose which one to use.</span>
-                <select
+                <Select
                   required
                   aria-label="Restore time offset"
                   value={selected ?? ""}
                   disabled={busy}
-                  onChange={(e) => setWhen({ ...when, choice: e.currentTarget.value })}
+                  onValueChange={(nextValue) => setWhen({ ...when, choice: nextValue })}
                 >
                   <option value="">Choose a time</option>
                   {alternatives.map((iso, index) => (
@@ -300,7 +300,7 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                       {occurrence(iso, index)}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
             {timeError && (
@@ -367,20 +367,14 @@ export function RestoreHistory({ files, close, refresh }: Props) {
                 <ul className="files-rewind-rows">
                   {plan.items.map((row) => (
                     <li key={row.id}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          disabled={!!row.issue || busy}
+                      <CheckField disabled={!!row.issue || busy}
                           checked={chosen.includes(row.id)}
-                          onChange={(e) => select(e.target.checked ? [...chosen, row.id] : chosen.filter((id) => id !== row.id))}
-                        />
-                        <span>
+                          onChange={(e) => select(e.target.checked ? [...chosen, row.id] : chosen.filter((id) => id !== row.id))} label={<><span>
                           {row.name}
                           <small>
                             Current v{row.current} · {displayBytes(row.currentBytes)}
                           </small>
-                        </span>
-                      </label>
+                        </span></>} />
                       {row.issue ? (
                         <small>{copy[row.issue]}</small>
                       ) : (

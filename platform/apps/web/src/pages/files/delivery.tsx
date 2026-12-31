@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DeliveryAction, DeliveryFlags, DeliveryRule } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
-import { Button, Input, Modal, Select } from "../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { failed } from "./actions/feedback";
 import { useOrganizer } from "./organizer";
@@ -30,15 +30,9 @@ function Controls({ value, set, all = false }: { value: DeliveryAction[]; set: (
     <fieldset className="files-rule-actions">
       <legend>Restrict these actions</legend>
       {(all ? every : features).map((a) => (
-        <label key={a}>
-          <input
-            type="checkbox"
-            disabled={includes(a)}
+        <CheckField key={a} disabled={includes(a)}
             checked={includes(a) || value.includes(a)}
-            onChange={(e) => set(e.target.checked ? [...value, a] : value.filter((i) => i !== a))}
-          />
-          {names[a]}
-        </label>
+            onChange={(e) => set(e.target.checked ? [...value, a] : value.filter((i) => i !== a))} label={<>{names[a]}</>} />
       ))}
     </fieldset>
   );
@@ -84,8 +78,8 @@ export function DeliveryControls({ item, refresh }: { item: DriveItem; refresh: 
           Apply to
           <Select
             value={scope ?? current.scope}
-            onChange={(e) => {
-              choose(e.target.value as typeof current.scope);
+            onValueChange={(nextValue) => {
+              choose(nextValue as typeof current.scope);
               tell("");
             }}
           >
@@ -292,8 +286,8 @@ export function DataRules({ close, refresh }: { close: () => void; refresh: () =
               Scope
               <Select
                 value={label}
-                onChange={(e) => {
-                  choose(e.target.value);
+                onValueChange={(nextValue) => {
+                  choose(nextValue);
                   pick("");
                   confirm(false);
                 }}
@@ -311,8 +305,8 @@ export function DataRules({ close, refresh }: { close: () => void; refresh: () =
                 Label value
                 <Select
                   value={value}
-                  onChange={(e) => {
-                    pick(e.target.value);
+                  onValueChange={(nextValue) => {
+                    pick(nextValue);
                     confirm(false);
                   }}
                 >
@@ -335,8 +329,8 @@ export function DataRules({ close, refresh }: { close: () => void; refresh: () =
               Mode
               <Select
                 value={mode}
-                onChange={(e) => {
-                  select(e.target.value as typeof mode);
+                onValueChange={(nextValue) => {
+                  select(nextValue as typeof mode);
                   confirm(false);
                 }}
               >
@@ -349,10 +343,7 @@ export function DataRules({ close, refresh }: { close: () => void; refresh: () =
               action. Browser print and clipboard controls are best effort.
             </p>
             {mode === "block" && (
-              <label className="files-review-tools">
-                <input type="checkbox" checked={checked} onChange={(e) => confirm(e.target.checked)} />
-                This affects current access, including managers and connected apps.
-              </label>
+              <CheckField className="files-review-tools" checked={checked} onChange={(e) => confirm(e.target.checked)} label="This affects current access, including managers and connected apps." />
             )}
           </>
         ) : removing ? (
@@ -375,7 +366,7 @@ export function DataRules({ close, refresh }: { close: () => void; refresh: () =
             </label>
             <label>
               Hours
-              <Select value={hours} onChange={(e) => duration(Number(e.target.value))}>
+              <Select value={hours} onValueChange={(nextValue) => duration(Number(nextValue))}>
                 {[1, 4, 8, 24].map((n) => (
                   <option key={n}>{n}</option>
                 ))}

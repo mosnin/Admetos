@@ -2,7 +2,7 @@ import type { Coeditor } from "@admetos/contracts";
 import { StructuredEditor } from "../coedit/structure";
 import { peerColor } from "../coedit/channel";
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Input, Modal } from "../../../components/ui";
+import { Button, Input, InputField, Modal, Select, TextControl } from "../../../components/ui";
 import { preparePicture } from "../native-picture";
 import { NativeFrame, InvalidSource, type EditorProps } from "../native-editor";
 import { Stage, Slideshow, Filmstrip, describe } from "./stage";
@@ -251,11 +251,11 @@ function Compose(props: EditorProps & { start: Deck }) {
             <i />
             <label>
               Theme{" "}
-              <select value={slide.theme} aria-label="Theme" onChange={(e) => modify({ theme: e.target.value as Theme })}>
+              <Select value={slide.theme} aria-label="Theme" onValueChange={(nextValue) => modify({ theme: nextValue as Theme })}>
                 {Object.keys(themes).map((t) => (
                   <option key={t}>{t}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             {icon(
               "Apply theme to all slides",
@@ -283,7 +283,7 @@ function Compose(props: EditorProps & { start: Deck }) {
               {notes && (
                 <label className="deck-speaker">
                   <span>Speaker notes · Included in the file</span>
-                  <textarea
+                  <TextControl
                     aria-label="Speaker notes"
                     rows={3}
                     maxLength={8000}
@@ -299,14 +299,14 @@ function Compose(props: EditorProps & { start: Deck }) {
                 <header>Format{icon("Close format panel", "×", () => panel(false))}</header>
                 <label>
                   Object
-                  <select aria-label="Object" value={layer} onChange={(e) => select(Number(e.target.value))}>
+                  <Select aria-label="Object" value={layer} onValueChange={(nextValue) => select(Number(nextValue))}>
                     <option value={-1}>Select an object</option>
                     {slide.layers.map((b, i) => (
                       <option key={i} value={i}>
                         {i + 1} · {describe(b, i)}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 {active ? (
                   <>
@@ -314,7 +314,7 @@ function Compose(props: EditorProps & { start: Deck }) {
                       <>
                         <label>
                           Text
-                          <textarea
+                          <TextControl
                             ref={text}
                             value={active.text}
                             aria-label="Object text"
@@ -325,29 +325,29 @@ function Compose(props: EditorProps & { start: Deck }) {
                           />
                         </label>
                         <div className="deck-line">
-                          <select
+                          <Select
                             aria-label="Typeface"
                             value={active.font}
-                            onChange={(e) => edit({ font: e.target.value as TextLayer["font"] })}
+                            onValueChange={(nextValue) => edit({ font: nextValue as TextLayer["font"] })}
                           >
                             {fonts.map((v) => (
                               <option key={v}>{v}</option>
                             ))}
-                          </select>
+                          </Select>
                           <BoundNumber label="Size" value={active.size} lower={11} upper={156} set={(v) => edit({ size: v })} />
                         </div>
                         <div className="deck-line">
                           {icon("Bold", <strong>B</strong>, () => edit({ bold: !active.bold }), false, active.bold)}
                           {icon("Italic", <em>I</em>, () => edit({ italic: !active.italic }), false, active.italic)}
-                          <select
+                          <Select
                             aria-label="Align"
                             value={active.align}
-                            onChange={(e) => edit({ align: e.target.value as TextLayer["align"] })}
+                            onValueChange={(nextValue) => edit({ align: nextValue as TextLayer["align"] })}
                           >
                             <option value="left">Left</option>
                             <option value="center">Center</option>
                             <option value="right">Right</option>
-                          </select>
+                          </Select>
                         </div>
                       </>
                     )}
@@ -373,7 +373,7 @@ function Compose(props: EditorProps & { start: Deck }) {
                             style={{ backgroundColor: color(slide.theme, k) }}
                           />
                         ))}
-                        <input
+                        <InputField
                           aria-label="Custom color"
                           type="color"
                           value={color(slide.theme, active.color)}
@@ -482,7 +482,7 @@ function BoundNumber({
   return (
     <label>
       {label}
-      <input
+      <InputField
         type="number"
         min={lower}
         max={upper}

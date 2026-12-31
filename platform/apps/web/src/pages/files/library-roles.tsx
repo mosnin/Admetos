@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { FileLibraryRole, LibraryMemberRole } from "@admetos/contracts";
 import { libraryRoles, libraryCapabilities } from "./team-rights";
 import type { Member } from "../../client/types";
-import { Button, Modal } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { failed } from "./actions/feedback";
@@ -134,12 +134,12 @@ function Members({ team, people, refresh }: { team: string; people: Member[]; re
                   {isManager ? (
                     <span>Workspace manager</span>
                   ) : (
-                    <select
+                    <Select
                       disabled={!person || busy || (!!draft && !current)}
                       aria-label={"Role for " + person?.name}
                       value={current ? role : row.role}
-                      onChange={(e) => {
-                        const next = libraryRoles.find((r) => r === e.target.value);
+                      onValueChange={(nextValue) => {
+                        const next = libraryRoles.find((r) => r === nextValue);
                         if (!next) return;
                         say("");
                         tell("");
@@ -151,7 +151,7 @@ function Members({ team, people, refresh }: { team: string; people: Member[]; re
                           {names[r]}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   )}
                 </div>
               );
@@ -249,13 +249,13 @@ export function TeamRoles({ initial, close, refresh }: { initial?: string; close
           <>
             <label>
               Team library
-              <select value={team} onChange={(e) => pick(e.target.value)}>
+              <Select value={team} onValueChange={(nextValue) => pick(nextValue)}>
                 {teams.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <Members key={team} team={team} people={members} refresh={refresh} />
           </>

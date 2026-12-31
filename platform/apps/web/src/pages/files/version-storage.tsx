@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { VersionStorage } from "@admetos/contracts";
 import type { DriveFileDetail } from "../../client/types";
-import { Button, Modal } from "../../components/ui";
+import { Button, InputField, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
@@ -120,7 +120,7 @@ export function StorageAndRetention({ id, version, close, refresh }: { id: strin
           <>
             <label>
               Keep this version
-              <select aria-label="Keep this version" value={term} onChange={(e) => period(e.target.value)}>
+              <Select aria-label="Keep this version" value={term} onValueChange={(nextValue) => period(nextValue)}>
                 {term === "keep" && <option value="keep">Choose a new period</option>}
                 <option value="">Until released</option>
                 {[7, 30, 90, 365].map((n) => (
@@ -128,11 +128,11 @@ export function StorageAndRetention({ id, version, close, refresh }: { id: strin
                     {n} days from today
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               Reason visible in history
-              <input value={reason} placeholder="For example, approved budget" maxLength={200} onChange={(e) => describe(e.target.value)} />
+              <InputField value={reason} placeholder="For example, approved budget" maxLength={200} onChange={(e) => describe(e.target.value)} />
             </label>
             <p>
               Retained versions count toward storage. When time runs out, the normal version limit applies again. Deleting the entire file

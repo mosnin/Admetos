@@ -3,7 +3,7 @@ import type { DriveRole, FileMeetingLookup } from "@admetos/contracts";
 import type { DriveItem, DriveShareView } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
-import { Modal, inputCls, Button } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, TextControl, inputCls } from "../../components/ui";
 import { useOrganizer } from "./organizer";
 import { AccessLine } from "./access";
 import { calendarLimit, invitationPicker, memberFor, readCalendar, type Meeting } from "./calendar";
@@ -263,13 +263,13 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
               {events.length > 1 ? (
                 <label>
                   Meeting
-                  <select className={inputCls} value={position} onChange={(e) => reset(Number(e.target.value))}>
+                  <Select value={position} onValueChange={(nextValue) => reset(Number(nextValue))}>
                     {events.map((v, i) => (
                       <option value={i} key={i}>
                         {v.title} {v.start}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
               ) : (
                 <h3>
@@ -281,7 +281,7 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                 each email address before sharing.
               </p>
               {event.attendees.length > 8 && (
-                <input
+                <InputField
                   type="search"
                   className={inputCls}
                   placeholder="Find attendees"
@@ -299,30 +299,23 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                     const r = selected.find((v) => v.email === email);
                     return (
                       <li key={email} data-outside={!m}>
-                        <label>
-                          <input
-                            type="checkbox"
-                            aria-label={"Select " + email}
+                        <CheckField aria-label={"Select " + email}
                             checked={!!r}
                             disabled={!!blocked || (!r && selected.length >= 20)}
                             onChange={(e) =>
                               e.target.checked ? set((current) => [...current, { email, user: m?.id, role: "viewer" }]) : toggled(email)
-                            }
-                          />
-                          <span>
+                            } label={<><span>
                             <bdi>{m?.name || email}</bdi>
                             <small>
                               {m ? personCard(m, org.data?.teams ?? []) : "Outside the verified directory"}
                               {blocked ? " · " + blocked : ""}
                             </small>
-                          </span>
-                        </label>
+                          </span></>} />
                         {r && (
-                          <select
-                            className={inputCls}
+                          <Select
                             aria-label={"Role for " + email}
                             value={r.role}
-                            onChange={(e) => toggled(email, { ...r, role: e.target.value as DriveRole })}
+                            onValueChange={(nextValue) => toggled(email, { ...r, role: nextValue as DriveRole })}
                           >
                             {Object.entries(roles)
                               .filter(([role]) => role !== "editor" || m || policy.data?.externalEdits)
@@ -331,7 +324,7 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
                                   {name}
                                 </option>
                               ))}
-                          </select>
+                          </Select>
                         )}
                       </li>
                     );
@@ -341,17 +334,17 @@ export default function Attendees({ item, shares, internalOnly, canInvite, close
               {visible.length > 100 && <p>Showing the first 100. Filter by name or email to see more.</p>}
               <label>
                 Access duration
-                <select className={inputCls} value={days} onChange={(e) => expire(e.target.value)}>
+                <Select value={days} onValueChange={(nextValue) => expire(nextValue)}>
                   {[1, 7, 30, 90].map((n) => (
                     <option key={n} value={n}>
                       {n} {n === 1 ? "day" : "days"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <label>
                 Message for each person
-                <textarea rows={2} value={note} className={inputCls} maxLength={500} onChange={(e) => write(e.target.value)} />
+                <TextControl rows={2} value={note} className={inputCls} maxLength={500} onChange={(e) => write(e.target.value)} />
               </label>
             </>
           )}

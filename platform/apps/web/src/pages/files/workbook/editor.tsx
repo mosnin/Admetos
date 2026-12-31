@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import type { Coeditor } from "@admetos/contracts";
 import { StructuredEditor } from "../coedit/structure";
 import { peerColor } from "../coedit/channel";
-import { Button } from "../../../components/ui";
+import { Button, InputField, Select } from "../../../components/ui";
 import { NativeFrame, InvalidSource, type EditorProps } from "../native-editor";
 import { columnLabel, delimitedText, readDelimited } from "../table";
 import { SidePanel, Plot, type Panel } from "./analysis";
@@ -389,7 +389,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             ))}
             <label className="book-color">
               Text
-              <input
+              <InputField
                 type="color"
                 aria-label="Text color"
                 value={selected.ink ?? "#243245"}
@@ -398,34 +398,34 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             </label>
             <label className="book-color">
               Fill
-              <input
+              <InputField
                 type="color"
                 aria-label="Cell fill"
                 value={selected.fill ?? "#ffffff"}
                 onChange={(e) => patch({ fill: e.target.value })}
               />
             </label>
-            <select
+            <Select
               aria-label="Number format"
               value={selected.format ?? "general"}
-              onChange={(e) => patch({ format: e.target.value as Cell["format"] })}
+              onValueChange={(nextValue) => patch({ format: nextValue as Cell["format"] })}
             >
               {Object.keys(formats).map((k) => (
                 <option value={k} key={k}>
                   {themes[k as keyof typeof themes]}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Align"
               value={selected.align ?? ""}
-              onChange={(e) => patch({ align: (e.target.value || undefined) as Cell["align"] })}
+              onValueChange={(nextValue) => patch({ align: (nextValue || undefined) as Cell["align"] })}
             >
               <option value="">Align</option>
               <option value="left">Left</option>
               <option value="center">Center</option>
               <option value="right">Right</option>
-            </select>
+            </Select>
             <span className="book-line" />
             <Button
               size="sm"
@@ -446,7 +446,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             ))}
           </div>
           <div className="book-formula">
-            <input
+            <InputField
               aria-label="Go to cell"
               value={jump || rangeLabel}
               onFocus={(e) => e.target.select()}
@@ -466,7 +466,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
             <button aria-label="Edit formula" title="Formula bar" onClick={() => formula.current?.focus()}>
               ƒx
             </button>
-            <input
+            <InputField
               ref={formula}
               aria-label="Formula bar"
               placeholder="Enter a value or formula"
@@ -476,15 +476,15 @@ function WorkbookView(props: EditorProps & { start: Book }) {
               onKeyDown={(e) => move(e, r, c, true)}
             />
             {rule && (
-              <select aria-label="Choose from list" value={reading[key]?.text ?? ""} onChange={(e) => enter(literal(e.target.value))}>
+              <Select aria-label="Choose from list" value={reading[key]?.text ?? ""} onValueChange={(nextValue) => enter(literal(nextValue))}>
                 <option value="">Choose…</option>
                 {rule.choices.map((v) => (
                   <option key={v}>{v}</option>
                 ))}
-              </select>
+              </Select>
             )}
             {find && (
-              <input
+              <InputField
                 type="search"
                 className="book-filter"
                 autoFocus
@@ -625,7 +625,7 @@ function WorkbookView(props: EditorProps & { start: Book }) {
                             }}
                           >
                             {active && typing ? (
-                              <input
+                              <InputField
                                 autoFocus
                                 aria-label={"Edit " + cellName(y, x)}
                                 value={selected.input}

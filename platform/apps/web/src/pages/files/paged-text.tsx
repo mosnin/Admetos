@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, InputField } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { useClient } from "../../lib/data";
 import { displayBytes } from "./formats";
@@ -125,7 +125,7 @@ export default function PagedText({ item, at, data, folderToken, link }: Props) 
             >
               <label>
                 Section{" "}
-                <input
+                <InputField
                   type="number"
                   aria-label="Text section"
                   min={1}

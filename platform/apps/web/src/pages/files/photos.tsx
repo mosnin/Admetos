@@ -1,3 +1,4 @@
+import { Select } from "../../components/ui";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { DriveItem } from "../../client/types";
 import { useClient, useResource } from "../../lib/data";
@@ -344,13 +345,13 @@ export default function PhotoShow({ reel, close, open, tick, thumbnails }: Props
                 }}
               />
               <label>
-                <select value={interval} aria-label="Time per photo" onChange={(e) => delay(Number(e.target.value))}>
+                <Select value={interval} aria-label="Time per photo" onValueChange={(nextValue) => delay(Number(nextValue))}>
                   {options.map((n) => (
                     <option key={n} value={n}>
                       {n} s
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <Control name="Loop slideshow" icon="loop" active={loop} run={() => repeat(!loop)} />
             </div>

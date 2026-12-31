@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import type { HeldSubmission } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { displayBytes } from "./formats";
 
@@ -171,10 +171,7 @@ export function RecognitionSettings({ close }: { close: () => void }) {
         ) : (
           <>
             <p>Find words inside images and scanned PDFs. Editors can request recognition from a file’s Details panel.</p>
-            <label>
-              <input type="checkbox" disabled={!current.available || busy} checked={automatic} onChange={(e) => choose(e.target.checked)} />
-              Automatically recognize new uploads in this workspace
-            </label>
+            <CheckField disabled={!current.available || busy} checked={automatic} onChange={(e) => choose(e.target.checked)} label="Automatically recognize new uploads in this workspace" />
             <p>
               The private service reads supported images and up to eight PDF pages. Each file can be up to 20 MiB. Recognition works best
               with clear English text.

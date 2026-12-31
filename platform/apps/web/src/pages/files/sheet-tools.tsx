@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { Button, inputCls, Modal } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select } from "../../components/ui";
 import { cellPosition, columnLabel, findCells, sortedRows, type Worksheet, type CellPosition } from "./table";
 
 export function SheetFind({
@@ -40,7 +40,7 @@ export function SheetFind({
         }
       }}
     >
-      <input
+      <InputField
         aria-label="Find in workbook"
         placeholder="Find in workbook"
         autoFocus
@@ -79,7 +79,7 @@ export function SheetFind({
           }
         }}
       >
-        <input
+        <InputField
           aria-label="Cell address"
           placeholder="A1"
           maxLength={8}
@@ -138,26 +138,23 @@ export function SortRows({
         <p>Move whole rows together across every page of this sheet.</p>
         <label className="grid gap-1">
           Sort by column
-          <select className={inputCls} value={column} onChange={(e) => select(+e.target.value)}>
+          <Select value={column} onValueChange={(nextValue) => select(+nextValue)}>
             {Array.from({ length: columns }, (_, i) => (
               <option key={i} value={i}>
                 {columnLabel(i)}
                 {header && rows[0]?.[i] ? " · " + rows[0][i]!.slice(0, 42) : ""}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <label className="grid gap-1">
           Order
-          <select className={inputCls} value={ascending ? "asc" : "desc"} onChange={(e) => direction(e.target.value === "asc")}>
+          <Select value={ascending ? "asc" : "desc"} onValueChange={(nextValue) => direction(nextValue === "asc")}>
             <option value="asc">Ascending</option>
             <option value="desc">Descending</option>
-          </select>
+          </Select>
         </label>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={header} onChange={(e) => keepHeader(e.target.checked)} />
-          Keep the first row as a header
-        </label>
+        <CheckField className="flex items-center gap-2" checked={header} onChange={(e) => keepHeader(e.target.checked)} label="Keep the first row as a header" />
       </div>
     </Modal>
   );

@@ -2,7 +2,7 @@ import { Changes } from "./save-audience";
 import { useState } from "react";
 import type { FilesLabel, LabelIdea, MoveIdea } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select } from "../../components/ui";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { useOrganizer } from "./organizer";
@@ -47,12 +47,12 @@ function ReviewLine({
   return (
     <li className="files-plan-row" data-picked={picked} data-skip={row.skip}>
       <header>
-        <label>
+        <div className="check-group">
           {!outcome && !row.skip && (
-            <input aria-label={"Include " + item.name} type="checkbox" checked={picked} disabled={disabled} onChange={pick} />
+            <CheckField aria-label={"Include " + item.name} checked={picked} disabled={disabled} onChange={pick} />
           )}
           <b dir="auto">{item.name}</b>
-        </label>
+        </div>
         {outcome ? (
           <strong data-success={outcome.ok}>{outcome.message}</strong>
         ) : confidence ? (
@@ -81,12 +81,12 @@ function ReviewLine({
             {label.name} · {tag.previous ?? "Unlabeled"}
             {tag.protected ? " · Managed by an administrator" : ""}
           </p>
-          <select
+          <Select
             aria-label={"Decision for " + item.name}
             disabled={disabled}
             value={choice}
-            onChange={(e) => {
-              select(e.target.value);
+            onValueChange={(nextValue) => {
+              select(nextValue);
               if (!picked) pick();
             }}
           >
@@ -101,7 +101,7 @@ function ReviewLine({
               ))}
             <option value="dismiss">Dismiss for me · False positive</option>
             <option value="appeal">Request manager review</option>
-          </select>
+          </Select>
         </>
       )}
     </li>
@@ -336,7 +336,7 @@ export function PlanActions({ items, c }: { items: DriveItem[]; c: Commands }) {
           <>
             <label>
               What would you like to do with {items.length === 1 ? "this file" : items.length + " files"}?
-              <input
+              <InputField
                 type="text"
                 aria-label="File action"
                 autoFocus
@@ -377,13 +377,13 @@ export function PlanActions({ items, c }: { items: DriveItem[]; c: Commands }) {
                 {labels.length ? (
                   <label>
                     Label to review
-                    <select value={labelId} onChange={(e) => select(e.target.value)}>
+                    <Select value={labelId} onValueChange={(nextValue) => select(nextValue)}>
                       {labels.map((l) => (
                         <option key={l.id} value={l.id}>
                           {l.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 ) : (
                   <p>{org.manager ? "Create a label in Files settings first." : "Ask a manager to set up workspace labels."}</p>

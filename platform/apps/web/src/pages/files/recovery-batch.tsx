@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ClientError } from "../../client/port";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { type matchTransfers, recoverySummary } from "../../lib/transfer-matches";
 import { displayBytes } from "./formats";
@@ -175,15 +175,12 @@ export function RecoveryBatch({ plan: { rows, ignored, more }, workspace, resume
               : (result?.failed.get(t.id) ?? (active?.id === t.id ? "Checking…" : busy ? "Waiting" : "Not resumed"));
             return (
               <li key={t.id}>
-                <label>
+                <div className="check-group">
                   {!busy && !done && (
-                    <input
-                      type="checkbox"
-                      disabled={!file}
+                    <CheckField disabled={!file}
                       checked={selection.has(t.id)}
                       aria-label={"Resume " + t.name}
-                      onChange={() => toggle(t.id)}
-                    />
+                      onChange={() => toggle(t.id)} />
                   )}
                   <span>
                     <strong dir="auto">{file?.webkitRelativePath || t.name}</strong>
@@ -207,7 +204,7 @@ export function RecoveryBatch({ plan: { rows, ignored, more }, workspace, resume
                       </>
                     )}
                   </span>
-                </label>
+                </div>
               </li>
             );
           })}

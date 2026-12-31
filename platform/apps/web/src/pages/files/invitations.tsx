@@ -6,7 +6,7 @@ import { useExpiry, ExpiryField } from "./expiry-field";
 import { failed } from "./actions/feedback";
 import { issuerHint, RoleChoice } from "./access-decision";
 import { formatGrantTime } from "./access-time";
-import { Button } from "../../components/ui";
+import { Button, CheckField, InputField, TextControl } from "../../components/ui";
 import { stamp } from "../../lib/format";
 
 export const names = { viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
@@ -113,7 +113,7 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
             <>
               <label>
                 {visitor ? "Invited email address" : "Admetos account email"}
-                <input
+                <InputField
                   autoFocus
                   aria-label={visitor ? "Invited email address" : "Admetos account email"}
                   type="email"
@@ -130,14 +130,11 @@ export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boo
                 <ExpiryField label="Invitation expiry" state={until} required />
               </div>
               {canVisit && (
-                <label>
-                  <input type="checkbox" checked={codes} onChange={(e) => toggleCodes(e.target.checked)} />
-                  Allow guest access by email code
-                </label>
+                <CheckField checked={codes} onChange={(e) => toggleCodes(e.target.checked)} label="Allow guest access by email code" />
               )}
               <label>
                 Message (optional)
-                <textarea aria-label="Invitation message" maxLength={500} rows={2} value={note} onChange={(e) => message(e.target.value)} />
+                <TextControl aria-label="Invitation message" maxLength={500} rows={2} value={note} onChange={(e) => message(e.target.value)} />
               </label>
               {visitor ? (
                 <p>
@@ -256,7 +253,7 @@ function InviteRow({
             Guest access by email code until {formatGrantTime(grant.visitor.expiresAt)}
             {grant.visitor.verifiedAt ? " · Last verified " + formatGrantTime(grant.visitor.verifiedAt) : ""}
           </p>
-          <input readOnly aria-label={"Guest link for " + grant.email} value={grant.visitor.url} onFocus={(e) => e.currentTarget.select()} />
+          <InputField readOnly aria-label={"Guest link for " + grant.email} value={grant.visitor.url} onFocus={(e) => e.currentTarget.select()} />
           <div className="files-form-footer">
             <Button
               size="sm"
@@ -375,7 +372,7 @@ export function GuestNotes({ file, version, id, writable }: { file: string; vers
       </div>
       {resource.error && <p role="alert">Review unavailable. Refresh to check access.</p>}
       {writable && !resource.error && (
-        <textarea
+        <TextControl
           rows={3}
           maxLength={4000}
           aria-label="Review note"

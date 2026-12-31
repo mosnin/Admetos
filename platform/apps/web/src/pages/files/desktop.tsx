@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DesktopAction, DesktopConnection, DesktopStatus, DesktopSummary } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
-import { Button, Input, Modal, Select } from "../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { SymbolIcon } from "./symbol";
@@ -255,17 +255,15 @@ export default function Desktop({ folder, close }: { folder: Folder | null; clos
                   </label>
                   <label>
                     Access for
-                    <Select value={hours} onChange={(e) => duration(Number(e.currentTarget.value) as 1 | 8 | 24)}>
+                    <Select value={hours} onValueChange={(nextValue) => duration(Number(nextValue) as 1 | 8 | 24)}>
                       <option value={1}>1 hour</option>
                       <option value={8}>8 hours</option>
                       <option value={24}>24 hours</option>
                     </Select>
                   </label>
                 </div>
-                <label>
-                  <input type="checkbox" checked={confirmed} onChange={(e) => agree(e.currentTarget.checked)} />I trust this computer. It can
-                  keep copies after I disconnect.
-                </label>
+                <CheckField checked={confirmed} onChange={(e) => agree(e.currentTarget.checked)} label={<>I trust this computer. It can
+                  keep copies after I disconnect.</>} />
                 <Button disabled={prevent || !confirmed || !label.trim()} variant="primary" onClick={authorize}>
                   Create temporary password
                 </Button>

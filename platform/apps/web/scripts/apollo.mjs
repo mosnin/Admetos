@@ -33,7 +33,7 @@ function exportDesign() {
     }
     const snapshot = run("git", ["-C", git, "archive", revision, "--",
       "packages/orbit/src", "packages/orbit/screens", "packages/orbit/bencho-pro",
-      "packages/orbit/bencho", "apps/orbit/src/styles/globals.css", "apps/orbit/public/fonts"]);
+      "packages/orbit/bencho", "packages/ui/src/components/ui/radio-group.tsx", "packages/ui/src/lib/utils.ts", "apps/orbit/src/styles/globals.css", "apps/orbit/public/fonts"]);
     run("tar", ["-xf", "-", "-C", root], { input: snapshot });
   } finally {
     if (remote) rmSync(git, { recursive: true });
@@ -45,6 +45,12 @@ exportDesign();
 // separate Material UI compatibility package into the production bundle.
 const icons = join(orbit, "src/icons/index.ts");
 write(icons, read(icons).split("\n").filter(line => !line.includes("mui.generated")).join("\n"));
+
+// Resolve the design workspace's aliases inside the local build snapshot.
+const radio = join(root, "packages/ui/src/components/ui/radio-group.tsx");
+write(radio, read(radio)
+  .replace("'@orbit/core/icons'", "'../../../../orbit/src/icons/index'")
+  .replace("'@/lib/utils'", "'../../lib/utils'"));
 
 // The two supplied transfer primitives take a file and a percentage. Keep the
 // demo, its timer, placeholder files and 5 MB limit out of the application.

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { Zoom } from "./zoom";
 import { SectionFind, useTextFind } from "./section-toolbar";
@@ -94,13 +94,13 @@ function Publication({ book, item }: { book: Book; item?: DriveItem }) {
             <Button size="sm" aria-label="Previous chapter" disabled={current === 0} onClick={() => go(current - 1)}>
               Previous
             </Button>
-            <select aria-label="Chapter" value={current} onChange={(e) => go(Number(e.currentTarget.value))}>
+            <Select aria-label="Chapter" value={current} onValueChange={(nextValue) => go(Number(nextValue))}>
               {chapters.map((ch, i) => (
                 <option key={i} value={i}>
                   {i + 1 + ". " + (ch.title || "Chapter " + (i + 1))}
                 </option>
               ))}
-            </select>
+            </Select>
             <Button size="sm" aria-label="Next chapter" disabled={current + 1 === chapters.length} onClick={() => go(current + 1)}>
               Next
             </Button>

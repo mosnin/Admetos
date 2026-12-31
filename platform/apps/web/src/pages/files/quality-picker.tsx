@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { displayBytes } from "./formats";
 import { useRendition } from "./rendition";
@@ -21,7 +21,7 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
   const [active, setActive] = useState<ProxySource>();
   const [renewing, renew] = useState(false);
   const [offered, offer] = useState(false);
-  const menu = useRef<HTMLSelectElement>(null);
+  const menu = useRef<HTMLButtonElement>(null);
   const selected = active?.url ?? src;
   const stream = useStream(media, selected);
   const playing = active?.format ?? "original";
@@ -101,19 +101,19 @@ export function useSelectedStream(media: HTMLMediaElement | null, src: string, i
   const quality = visible ? (
     <label className="files-quality">
       <span>Quality</span>
-      <select
+      <Select
         ref={menu}
         aria-label="Video quality"
         title="Auto lowers quality to save data during slow playback. Smaller copies require a supported video up to 4 minutes."
         disabled={stream.offline}
         value={choice}
-        onChange={(event) => choose(event.currentTarget.value as Quality)}
+        onValueChange={(nextValue) => choose(nextValue as Quality)}
       >
         <option value="original">Original</option>
         <option value="auto">{choice === "auto" ? "Auto · " + qualityName[playing] : "Auto · Save data"}</option>
         <option value="mobile">Up to 480p</option>
         <option value="compact">Up to 240p</option>
-      </select>
+      </Select>
     </label>
   ) : null;
   const status =

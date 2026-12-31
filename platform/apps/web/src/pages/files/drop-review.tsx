@@ -1,10 +1,11 @@
+import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { personalReaders, rootName, personalRoot } from "../../lib/files-destination";
 import { useMemo, useState } from "react";
 import type { DriveUsageView } from "../../client/types";
 import { folderRoot } from "../../lib/folder-transfer";
 import { folderPlan } from "../../lib/folder-plan";
 import type { DropReplies } from "@admetos/contracts";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import type { UploadTarget } from "../../lib/upload";
 import type { SourceEntry } from "../../lib/file-drop";
 import { displayBytes } from "./formats";
@@ -93,25 +94,23 @@ export function DropReview({
           </div>
         )}
         {recoverRoot && (
-          <label className="files-tree-option">
-            <input type="checkbox" checked={recover} onChange={(e) => remember(e.target.checked)} aria-label="Allow folder recovery" />
-            <span>
+          <CheckField className="files-tree-option" checked={recover} onChange={(e) => remember(e.target.checked)} aria-label="Allow folder recovery" label={<><span>
               <strong>Resume this folder after a restart</strong>
               <span>
                 Files keeps the folder name, progress and a fingerprint for up to 24 hours. Choose the folder again on this device to
                 continue.
               </span>
-            </span>
-          </label>
+            </span></>} />
         )}
         <fieldset>
           <legend>
             {privateRoot ? "Destination in " : "Choose a destination in "}
             <bdi>{workspace}</bdi>
           </legend>
+          <RadioGroup name="drop-area" aria-label="Upload destination" value={here ? "here" : "private"} onValueChange={v => switchTo(v === "here")}>
           {result ? (
             <label data-chosen={here}>
-              {!privateRoot && <input type="radio" name="drop-area" value="here" checked={here} onChange={() => switchTo(true)} />}
+              {!privateRoot && <RadioGroupItem value="here" />}
               <span>
                 <strong dir="auto">{label}</strong>
                 <NewFileAudience result={result} workspace={workspace} />
@@ -122,13 +121,14 @@ export function DropReview({
           )}
           {!privateRoot && (
             <label data-chosen={!here}>
-              <input type="radio" name="drop-area" value="private" checked={!here} onChange={() => switchTo(false)} />
+              <RadioGroupItem value="private" />
               <span>
                 <strong>{privateName}</strong>
                 <span>{personal ? personalReaders + " can open new files." : "Only you can open new files unless you share them."}</span>
               </span>
             </label>
           )}
+          </RadioGroup>
         </fieldset>
         {plan.deepest > 0 && (
           <div className="files-folder-plan">
@@ -168,9 +168,10 @@ export function DropReview({
                     </Button>
                   )}
                 </details>
+                <RadioGroup name="paths" aria-label="Long paths" value={mode ?? ""} onValueChange={v => pick(v as "split" | "skip")}>
                 {plan.split && (
                   <label data-chosen={mode === "split"}>
-                    <input type="radio" name="paths" value="split" checked={mode === "split"} onChange={() => pick("split")} />
+                    <RadioGroupItem value="split" />
                     <span>
                       <strong>Split into shorter paths</strong>
                       <span>Keep all files. Create {count(plan.splitFolders!, "folder")} using the new paths shown above.</span>
@@ -179,7 +180,7 @@ export function DropReview({
                 )}
                 {!!plan.fits.length && (
                   <label data-chosen={mode === "skip"}>
-                    <input type="radio" name="paths" value="skip" checked={mode === "skip"} onChange={() => pick("skip")} />
+                    <RadioGroupItem value="skip" />
                     <span>
                       <strong>Skip {count(plan.changes.length, "path")}</strong>
                       <span>
@@ -188,6 +189,7 @@ export function DropReview({
                     </span>
                   </label>
                 )}
+                </RadioGroup>
               </fieldset>
             )}
             {storage && (

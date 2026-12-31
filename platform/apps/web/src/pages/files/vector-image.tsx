@@ -1,3 +1,4 @@
+import { Select } from "../../components/ui";
 import { useEffect, useState } from "react";
 import type { OfflineFiles } from "../../lib/offline-files";
 import type { Diagram } from "./static-vector";
@@ -47,19 +48,19 @@ export default function VectorImage({ svg, offline }: { svg: string; offline?: O
   return (
     <section className="files-vector" aria-label="Static SVG preview">
       <div className="files-reader-tools">
-        <select aria-label="Drawing zoom" value={zoom} onChange={(e) => resize(Number(e.target.value))}>
+        <Select aria-label="Drawing zoom" value={zoom} onValueChange={(nextValue) => resize(Number(nextValue))}>
           <option value={0}>Fit to window</option>
           {[50, 100, 150, 200, 400].map((n) => (
             <option key={n} value={n}>
               {n}%
             </option>
           ))}
-        </select>
-        <select aria-label="Drawing background" value={paper} onChange={(e) => change(e.target.value)}>
+        </Select>
+        <Select aria-label="Drawing background" value={paper} onValueChange={(nextValue) => change(nextValue)}>
           <option value="white">White</option>
           <option value="dark">Dark</option>
           <option value="check">Checkerboard</option>
-        </select>
+        </Select>
         <span role="status">{diagram.incomplete ? "Some features were omitted. " : ""}Static drawing · no scripts or linked images</span>
       </div>
       <div className="files-vector-stage" role="region" aria-label="Drawing" tabIndex={0} data-background={paper}>

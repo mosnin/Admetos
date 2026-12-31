@@ -1,3 +1,4 @@
+import { InputField, Select } from "../../../components/ui";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { DocumentEditor } from "../coedit/document";
 import { NodeSelection, TextSelection, type Command, type EditorState } from "prosemirror-state";
@@ -172,18 +173,18 @@ function Compose(props: EditorProps & { start: Doc }) {
             {bar("Outline", <SymbolIcon name="nav" size={16} />, () => route("outline"), side === "outline")}
             {bar("Find and replace", <SymbolIcon name="search" size={16} />, () => route("find"), side === "find")}
             <i />
-            <select value={scale} aria-label="Zoom" onChange={(e) => zoom(Number(e.target.value))}>
+            <Select value={scale} aria-label="Zoom" onValueChange={(nextValue) => zoom(Number(nextValue))}>
               {[75, 85, 100, 115, 125, 150, 175, 200].map((v) => (
                 <option key={v} value={v}>
                   {v}%
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Paragraph style"
               value={style}
-              onChange={(e) => {
-                const value = e.target.value;
+              onValueChange={(nextValue) => {
+                const value = nextValue;
                 run(
                   setBlockType(value.startsWith("h") ? paper.nodes.heading! : paper.nodes[value]!, {
                     align: block?.attrs.align ?? "left",
@@ -197,16 +198,16 @@ function Compose(props: EditorProps & { start: Doc }) {
               <option value="h2">Heading 2</option>
               <option value="h3">Heading 3</option>
               <option value="quote">Quote</option>
-            </select>
+            </Select>
             <i />
             {marks.map(([name, label, icon]) =>
               bar(label, icon, () => run(toggleMark(paper.marks[name]!)), textStyle(name), false, "writer-" + name),
             )}
-            <select
+            <Select
               className="writer-ink"
               aria-label="Text color"
               value={paper.marks.color!.isInSet(active)?.attrs.ink ?? ""}
-              onChange={(e) => run(setColor(e.target.value))}
+              onValueChange={(nextValue) => run(setColor(nextValue))}
             >
               <option value="">Color</option>
               {palette.map((color, i) => (
@@ -214,17 +215,17 @@ function Compose(props: EditorProps & { start: Doc }) {
                   {colors[i]}
                 </option>
               ))}
-            </select>
-            <select
+            </Select>
+            <Select
               aria-label="Text alignment"
               value={figure?.attrs.align ?? block?.attrs.align ?? "left"}
-              onChange={(e) => run(alignText(e.target.value))}
+              onValueChange={(nextValue) => run(alignText(nextValue))}
             >
               <option value="left">Left</option>
               <option value="center">Center</option>
               <option value="right">Right</option>
               {!figure && <option value="justify">Justify</option>}
-            </select>
+            </Select>
             {bar("Bulleted list", <SymbolIcon name="list" size={17} />, () => run(list("bullet_list")))}
             {bar("Numbered list", "1.", () => run(list("ordered_list")))}
             <i />
@@ -263,21 +264,20 @@ function Compose(props: EditorProps & { start: Doc }) {
             <div className="writer-bar writer-aux">
               <label>
                 Picture size{" "}
-                <select
+                <Select
                   value={figure.attrs.size}
-                  onChange={(e) =>
+                  onValueChange={(nextValue) =>
                     run((s, d) => {
-                      d?.(s.tr.setNodeMarkup(s.selection.from, undefined, { ...figure.attrs, size: Number(e.target.value) }));
+                      d?.(s.tr.setNodeMarkup(s.selection.from, undefined, { ...figure.attrs, size: Number(nextValue) }));
                       return true;
-                    })
-                  }
+                    })}
                 >
                   {[25, 50, 75, 100].map((v) => (
                     <option value={v} key={v}>
                       {v}%
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
               <span>{figure.attrs.alt}</span>
             </div>
@@ -302,7 +302,7 @@ function Compose(props: EditorProps & { start: Doc }) {
             {side === "find" && (
               <aside>
                 <header>Find and replace{bar("Close find", "×", () => route("find"))}</header>
-                <input
+                <InputField
                   autoFocus
                   aria-label="Find text"
                   value={query}
@@ -325,7 +325,7 @@ function Compose(props: EditorProps & { start: Doc }) {
                   {bar("Previous match", "Previous", () => findNext(-1), undefined, !matches.length)}
                   {bar("Next match", "Next", () => findNext(1), undefined, !matches.length)}
                 </div>
-                <input
+                <InputField
                   aria-label="Replacement"
                   value={replacement}
                   placeholder="Replace with"

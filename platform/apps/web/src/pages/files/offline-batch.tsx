@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, CheckField, Input, Modal } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { type OfflineFiles, type OfflineState, offlineLimits } from "../../lib/offline-files";
 import {
@@ -306,15 +306,10 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
                 >
                   {visible.slice(0, shown).map(({ item, path, reason }) => (
                     <li key={item.id}>
-                      <label>
-                        <input
-                          type="checkbox"
-                          aria-label={"Prepare " + item.name}
+                      <CheckField aria-label={"Prepare " + item.name}
                           checked={!reason && selected.has(item.id)}
                           disabled={busy || !!reason}
-                          onChange={() => toggle(item.id)}
-                        />
-                        <span>
+                          onChange={() => toggle(item.id)} label={<><span>
                           <strong>
                             <bdi>{item.name}</bdi>
                           </strong>
@@ -327,8 +322,7 @@ export function OfflineBatch({ manager, status, selection, workspace, close, vie
                             {item.sizeBytes != null && displayBytes(item.sizeBytes)}
                             {reason ? " · " + reason : offlineDownloadOnly(item) ? " · Download only" : ""}
                           </small>
-                        </span>
-                      </label>
+                        </span></>} />
                     </li>
                   ))}
                   {!visible.length && (

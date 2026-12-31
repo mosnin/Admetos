@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, InputField } from "../../components/ui";
 import { linkPath } from "./attachments";
 import type { SourcePosition } from "./citation";
 import type { MatchLink } from "./section-toolbar";
@@ -73,7 +73,7 @@ export function PositionLink({ link, kind, target }: Props) {
           }}
         >
           <span>Copy link · {result.label} · Access is unchanged</span>
-          <input
+          <InputField
             key={result.manual}
             readOnly
             aria-label={"Link to this " + kind}

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { ExitRow, HandoffOffer, HandoffSummary } from "@admetos/contracts";
-import { Button, Input, Modal, Select } from "../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import { useShell } from "../../shell";
@@ -119,8 +119,8 @@ export function OfferHandoff({ id, close, completed }: { id: string; close: () =
               New manager
               <Select
                 value={recipient}
-                onChange={(e) => {
-                  choose(e.target.value);
+                onValueChange={(nextValue) => {
+                  choose(nextValue);
                   accept(false);
                 }}
               >
@@ -138,8 +138,8 @@ export function OfferHandoff({ id, close, completed }: { id: string; close: () =
                 Keep access after acceptance
                 <Select
                   value={former}
-                  onChange={(e) => {
-                    retain(e.target.value as HandoffOffer["former"]);
+                  onValueChange={(nextValue) => {
+                    retain(nextValue as HandoffOffer["former"]);
                     accept(false);
                   }}
                 >
@@ -152,23 +152,14 @@ export function OfferHandoff({ id, close, completed }: { id: string; close: () =
               </label>
             )}
             {plan.links > 0 && (
-              <label className="handoff-check">
-                <input
-                  type="checkbox"
-                  checked={keepLinks}
+              <CheckField className="handoff-check" checked={keepLinks}
                   onChange={(e) => {
                     keep(e.target.checked);
                     accept(false);
-                  }}
-                />
-                Keep public file view links active
-              </label>
+                  }} label="Keep public file view links active" />
             )}
             <Scope offer={plan} keep={keepLinks} />
-            <label className="handoff-check">
-              <input type="checkbox" disabled={!person} checked={checked} onChange={(e) => accept(e.target.checked)} />
-              I’ve reviewed who will have access.
-            </label>
+            <CheckField className="handoff-check" disabled={!person} checked={checked} onChange={(e) => accept(e.target.checked)} label="I’ve reviewed who will have access." />
             <p>The invitation shows the item name and totals in Files. Nothing moves until the recipient accepts within seven days.</p>
           </>
         ) : source.error ? (
@@ -440,14 +431,8 @@ function ExitDetail({ row, back, refresh }: { row: ExitRow; back: () => void; re
       ) : (
         <>
           {duties.map((d, i) => (
-            <label className="handoff-check" key={i}>
-              <input
-                type="checkbox"
-                checked={checked.includes(i)}
-                onChange={(e) => tick(e.target.checked ? [...checked, i] : checked.filter((n) => n !== i))}
-              />
-              {d}
-            </label>
+            <CheckField className="handoff-check" key={i} checked={checked.includes(i)}
+                onChange={(e) => tick(e.target.checked ? [...checked, i] : checked.filter((n) => n !== i))} label={<>{d}</>} />
           ))}
           <label>
             Outcome for workspace managers

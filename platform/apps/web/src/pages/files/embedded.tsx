@@ -340,7 +340,7 @@ function EmbeddedBrowser(props: Options) {
             </label>
           )}
           <div className="embed-toolbar">
-            <Select aria-label="Look in" value={space} onChange={(e) => visit({ space: e.target.value as Location })}>
+            <Select aria-label="Look in" value={space} onValueChange={(nextValue) => visit({ space: nextValue as Location })}>
               {places.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.name}
@@ -596,7 +596,7 @@ export function ReviewAudience({
                     disabled={busy}
                     aria-label={"Access for " + item.name}
                     value={changes[raw] ?? ""}
-                    onChange={(e) => change({ ...changes, [raw]: e.target.value as Resolution })}
+                    onValueChange={(nextValue) => change({ ...changes, [raw]: nextValue as Resolution })}
                   >
                     <option disabled value="">
                       Choose access…

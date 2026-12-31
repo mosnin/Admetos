@@ -1,6 +1,6 @@
 import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../components/ui";
 import { Folder, Upload } from "../../components/icons";
 import { useShell } from "../../lib/shell-context";
 import { useClient } from "../../lib/data";
@@ -70,18 +70,18 @@ function Results({ plan, prefs }: { plan: ImportPlan; prefs: Preferences }) {
             show(40);
           }}
         />
-        <select
+        <Select
           value={tab}
           aria-label="Filter import results"
-          onChange={(e) => {
-            filter(e.target.value as Tab);
+          onValueChange={(nextValue) => {
+            filter(nextValue as Tab);
             show(40);
           }}
         >
           <option value="all">All items</option>
           <option value="attention">Needs review</option>
           <option value="copies">Matches & renames</option>
-        </select>
+        </Select>
       </div>
       <ul className="files-import-rows" aria-label="Export entries">
         {rows.slice(0, max).map((row, i) => {
@@ -451,30 +451,15 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
                       </p>
                     )}
                     {plan.rows.some((r) => r.known) && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={prefs.skipKnown}
-                          onChange={(e) => update({ ...prefs, skipKnown: e.target.checked })}
-                        />
-                        Skip files with matching content already in Files
-                      </label>
+                      <CheckField checked={prefs.skipKnown}
+                          onChange={(e) => update({ ...prefs, skipKnown: e.target.checked })} label="Skip files with matching content already in Files" />
                     )}
                     {!!plan.ignoredAccounts && (
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={prefs.includeOthers}
-                          onChange={(e) => update({ ...prefs, includeOthers: e.target.checked })}
-                        />
-                        Include files marked as owned by {plan.ignoredAccounts} other account{plan.ignoredAccounts === 1 ? "" : "s"}
-                      </label>
+                      <CheckField checked={prefs.includeOthers}
+                          onChange={(e) => update({ ...prefs, includeOthers: e.target.checked })} label={<>Include files marked as owned by {plan.ignoredAccounts} other account{plan.ignoredAccounts === 1 ? "" : "s"}</>} />
                     )}
                     {plan.rows.some((r) => r.target) && (
-                      <label>
-                        <input type="checkbox" checked={prefs.links} onChange={(e) => update({ ...prefs, links: e.target.checked })} />
-                        Rebuild shortcuts to verified copies for me
-                      </label>
+                      <CheckField checked={prefs.links} onChange={(e) => update({ ...prefs, links: e.target.checked })} label="Rebuild shortcuts to verified copies for me" />
                     )}
                     <p>
                       Owner information is an unverified hint. Only copy files you have the right to keep.{" "}

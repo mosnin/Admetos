@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, Select, TextControl } from "../../components/ui";
 import type { MatchLink } from "./section-toolbar";
 import { PositionLink } from "./position-link";
 import { useFileMatchLocation, useFileReview } from "../../lib/file-review";
@@ -210,13 +210,13 @@ export function SheetGrid({
     <div className="files-reader">
       <div className="files-reader-tools">
         {sheets.length > 1 && (
-          <select
+          <Select
             aria-label="Worksheet"
             value={tab}
-            onChange={(e) => {
+            onValueChange={(nextValue) => {
               clear();
               changeView(undefined);
-              setTab(Number(e.target.value));
+              setTab(Number(nextValue));
               setPage(0);
               setBlock(0);
               setCurrent([0, 0]);
@@ -230,7 +230,7 @@ export function SheetGrid({
                 {s.name}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         <span className={onChange ? "tabular files-grid-wide" : "tabular"}>
           {rows.length.toLocaleString()} {rows.length === 1 ? "row" : "rows"} × {columns.toLocaleString()}{" "}
@@ -338,13 +338,13 @@ export function SheetGrid({
           </div>
         )}
         {blocks > 1 && (
-          <select
+          <Select
             aria-label="Columns"
             value={block}
-            onChange={(e) => {
+            onValueChange={(nextValue) => {
               clear();
-              setCurrent([row, Number(e.target.value) * columnsPerPage]);
-              setBlock(Number(e.target.value));
+              setCurrent([row, Number(nextValue) * columnsPerPage]);
+              setBlock(Number(nextValue));
               area.current?.scrollTo(0, 0);
             }}
           >
@@ -353,7 +353,7 @@ export function SheetGrid({
                 {columnLabel(i * columnsPerPage)}–{columnLabel(Math.min((i + 1) * columnsPerPage, columns) - 1)}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         {link && !onChange && !!rows.length && (
           <PositionLink
@@ -553,7 +553,7 @@ export function SheetGrid({
                         title={value}
                       >
                         {onChange ? (
-                          <textarea
+                          <TextControl
                             rows={1}
                             aria-label={name}
                             data-cell={y + "-" + x}

@@ -1,0 +1,25 @@
+.share-file-name,
+.share-restrictions > summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .625rem;
+}
+.share-file-name span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.share-file-name > :first-child { flex-shrink: 0; }
+.share-choice { display: grid; gap: .45rem; grid-template-columns: minmax(0,1fr); }
+.share-choice > span, .share-restrictions summary { font-size: .8125rem; font-weight: var(--workspace-medium); }
+.share-choice > div { max-width: 100%; overflow-x: auto; }
+.files-share .share-alternate { width: 100%; justify-content: flex-start; gap: .5rem; }
+.files-share .share-source + .share-source { margin-block-start: -.5rem; }
+.share-audience { font-size: .8125rem; color: var(--muted-foreground); text-wrap: pretty; margin-block-start: -.5rem; }
+.share-restrictions { border-top: var(--orbit-hairline) solid var(--border); padding-block-start: .875rem; }
+.share-restrictions > summary { list-style: none; cursor: pointer; padding-block: .125rem; }
+.share-restrictions > summary::-webkit-details-marker { display: none; }
+.share-restrictions > summary > :last-child { margin-inline-start: auto; }
+.share-restrictions[open] > summary > :last-child { transform: rotate(180deg); }
+.share-restrictions[open] > summary, .share-restrictions .share-editors { margin-block-end: .875rem; }
+@media (max-width: 480px) {
+  .files-share .share-alternate { font-size: .75rem; height: auto; min-height: 2.25rem; white-space: normal; text-align: start; }
+  .share-choice [role="tab"] { padding-inline: .25rem; font-size: .75rem; }
+}

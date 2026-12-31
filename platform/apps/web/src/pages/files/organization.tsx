@@ -3,7 +3,7 @@ import { lazy, Suspense, useState } from "react";
 import { useOrganizer, type Selection, forGroups } from "./organizer";
 import { AppearanceDialog } from "./appearance";
 import { WorkspaceChooser } from "./workspaces";
-import { Modal, Button } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, TextControl } from "../../components/ui";
 import type { FilesSettings } from "@admetos/contracts";
 import { useClient } from "../../lib/data";
 import { failed } from "./actions/feedback";
@@ -106,10 +106,10 @@ export function OrganizationDialogs({ current }: { current?: string }) {
           <div className="files-form-stack">
             <label>
               When I open Files
-              <select
+              <Select
                 aria-label="When I open Files"
                 value={settings.start}
-                onChange={(e) => save({ start: e.target.value as FilesSettings["start"] })}
+                onValueChange={(nextValue) => save({ start: nextValue as FilesSettings["start"] })}
               >
                 <option value="overview">Home</option>
                 <option value="workspace">{personal ? "My files" : workspace + " workspace"}</option>
@@ -117,27 +117,23 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 <option value="starred">Starred</option>
                 <option value="shared">Shared with me</option>
                 <option value="recent">Recent</option>
-              </select>
+              </Select>
             </label>
             <label>
               List spacing
-              <select value={settings.density} onChange={(e) => save({ density: e.target.value as FilesSettings["density"] })}>
+              <Select value={settings.density} onValueChange={(nextValue) => save({ density: nextValue as FilesSettings["density"] })}>
                 <option value="compact">Compact</option>
                 <option value="comfortable">Comfortable</option>
                 <option value="spacious">Spacious</option>
-              </select>
+              </Select>
             </label>
             <button className="files-link" type="button" onClick={() => show("appearance")}>
               View options
             </button>
-            <label>
-              <input type="checkbox" checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} /> Show
-              suggestions on Home
-            </label>
-            <label>
-              <input type="checkbox" checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} /> Show locations on
-              larger screens
-            </label>
+            <CheckField checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} label={<>Show
+              suggestions on Home</>} />
+            <CheckField checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} label={<>Show locations on
+              larger screens</>} />
             <button
               className="files-link"
               onClick={() => {
@@ -258,7 +254,7 @@ function CollectionForm({ close, current }: { close: () => void; current?: strin
           <>
             <label>
               Name
-              <input type="text" autoFocus required maxLength={80} value={name} onChange={(e) => set(e.target.value)} />
+              <InputField type="text" autoFocus required maxLength={80} value={name} onChange={(e) => set(e.target.value)} />
             </label>
             <p>Only you can see this collection. Adding items here keeps their location and sharing permissions.</p>
           </>
@@ -353,11 +349,11 @@ function LabelForm({ close }: { close: () => void }) {
         ))}
         <label>
           Label name
-          <input type="text" maxLength={60} placeholder="Status" required value={name} onChange={(e) => set(e.target.value)} />
+          <InputField type="text" maxLength={60} placeholder="Status" required value={name} onChange={(e) => set(e.target.value)} />
         </label>
         <label>
           Allowed values, one per line
-          <textarea
+          <TextControl
             rows={4}
             required
             placeholder={"Draft\nIn review\nApproved"}
@@ -437,19 +433,19 @@ function OrganizeSelection({ selection, close }: { selection: Selection; close: 
           <>
             <label>
               Collection
-              <select aria-label="Collection" value={id} onChange={(e) => setId(e.target.value)}>
+              <Select aria-label="Collection" value={id} onValueChange={(nextValue) => setId(nextValue)}>
                 {profile.collections.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
                 ))}
                 <option value="">New collection…</option>
-              </select>
+              </Select>
             </label>
             {!id && (
               <label>
                 Collection name
-                <input type="text" autoFocus required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
+                <InputField type="text" autoFocus required value={name} maxLength={80} onChange={(e) => setName(e.target.value)} />
               </label>
             )}
             <p>The originals stay in place. Your collections are personal.</p>
@@ -458,11 +454,11 @@ function OrganizeSelection({ selection, close }: { selection: Selection; close: 
           <>
             <label>
               Label
-              <select
+              <Select
                 aria-label="Label"
                 value={id}
-                onChange={(e) => {
-                  setId(e.target.value);
+                onValueChange={(nextValue) => {
+                  setId(nextValue);
                   setValue("");
                 }}
               >
@@ -471,16 +467,16 @@ function OrganizeSelection({ selection, close }: { selection: Selection; close: 
                     {l.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               Value
-              <select aria-label="Value" value={value} onChange={(e) => setValue(e.target.value)}>
+              <Select aria-label="Value" value={value} onValueChange={(nextValue) => setValue(nextValue)}>
                 <option value="">Remove label</option>
                 {label?.choices.map((v) => (
                   <option key={v}>{v}</option>
                 ))}
-              </select>
+              </Select>
             </label>
             <p>Everyone with access will see this change. View-only items will be skipped.</p>
           </>

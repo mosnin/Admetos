@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Who } from "../../client/collab";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { mayAllowEditLinks, ShareSheet } from "./actions/share-sheet";
@@ -183,16 +183,10 @@ function ReviewLinks({ files, onChange, close, plan, post }: Props & { plan: Rev
                     <strong>{item.name}</strong>
                     <small>v{result.version}</small>
                   </div>
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={pin}
+                  <CheckField checked={pin}
                       disabled={busy}
-                      onChange={(e) => onChange(files.map((f) => (f === entry ? { ...f, pin: e.target.checked } : f)))}
-                    />
-                    Link this version of <span className="sr-only">{item.name}</span>
-                    <span aria-hidden="true">the file</span>
-                  </label>
+                      onChange={(e) => onChange(files.map((f) => (f === entry ? { ...f, pin: e.target.checked } : f)))} label={<>Link this version of <span className="sr-only">{item.name}</span>
+                    <span aria-hidden="true">the file</span></>} />
                   <small>{pin ? "Opens only this revision while it remains in history." : "The link follows future versions."}</small>
                   {check.people.map(({ who, room }, n) => {
                     const access = result.access[n];

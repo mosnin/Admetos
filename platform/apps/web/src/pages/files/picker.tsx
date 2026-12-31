@@ -1,12 +1,14 @@
+import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useState } from "react";
 import {matchesPicker,validatePickerRules} from "@admetos/sdk/files";
 import type {PickConstraints, FileRecipient, FilesPickerAnswer, PickedFile, FileReference} from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { displayBytes } from "./formats";
+import { FileArt, FolderArt } from "../../components/file-art";
 import { SymbolIcon } from "./symbol";
 
 type Intent = { handoff?:true; target: FileRecipient; request: string; rules?: PickConstraints; multiple?: true; suggest?: string[] };
@@ -331,7 +333,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
     target && show && choices.length ? (
       <Modal
         open
-        title={title + (grant || copy || multi ? " for " : " in ") + target.name + "?"}
+        title={grant ? "Allow " + target.name + " to access " + (multi ? choices.length + " files?" : "this file?") : title + (copy || multi ? " to " : " in ") + target.name + "?"}
         onClose={() => {
           if (!busy && !result) review(false);
         }}
@@ -388,6 +390,7 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
           {choices.map(({ item, tracking, action, days }, i) => (
             <section key={item.id}>
               <div className="files-picker-line">
+                {folder ? <FolderArt /> : <FileArt name={item.name} size={32} />}
                 <b dir="auto">{item.name}</b>
                 {!folder && <span>{displayBytes(item.sizeBytes ?? 0)}</span>}
                 {multi && !result && (
@@ -412,25 +415,17 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
                   <>
                     <fieldset className="files-choice" disabled={busy}>
                       <legend>When the original changes</legend>
+                      <RadioGroup aria-label="When the original changes" disabled={busy} name={"reference" + i} value={tracking}
+                        onValueChange={v => change(i, { tracking: v as "latest" | "keep" })}>
                       <label>
-                        <input
-                          type="radio"
-                          name={"reference" + i}
-                          checked={tracking === "latest"}
-                          onChange={() => change(i, { tracking: "latest" })}
-                        />{" "}
+                        <RadioGroupItem value="latest" />{" "}
                         Follow latest
                       </label>
                       <label>
-                        <input
-                          type="radio"
-                          name={"reference" + i}
-                          checked={tracking === "keep"}
-                          disabled={item.readOnly || action === "edit"}
-                          onChange={() => change(i, { tracking: "keep" })}
-                        />{" "}
+                        <RadioGroupItem value="keep" disabled={item.readOnly || action === "edit"} />{" "}
                         Keep this version
                       </label>
+                      </RadioGroup>
                       {item.readOnly ? (
                         <small>Only editors can keep versions.</small>
                       ) : (
@@ -443,30 +438,28 @@ export function useFilePicker(query: URLSearchParams, workspace: string) {
                       <div className="files-picker-line">
                         <label>
                           Access
-                          <select
-                            className={inputCls}
+                          <Select
                             value={action}
                             disabled={busy}
-                            onChange={(e) => change(i, e.target.value === "edit" ? { action: "edit", tracking: "latest" } : { action: "read" })}
+                            onValueChange={(nextValue) => change(i, nextValue === "edit" ? { action: "edit", tracking: "latest" } : { action: "read" })}
                           >
                             <option value="read">Read only</option>
                             <option value="edit">Read and save changes</option>
-                          </select>
+                          </Select>
                         </label>
                         <label>
                           Expires
-                          <select
-                            className={inputCls}
+                          <Select
                             value={days}
                             disabled={busy}
-                            onChange={(e) => change(i, { days: Number(e.target.value) })}
+                            onValueChange={(nextValue) => change(i, { days: Number(nextValue) })}
                           >
                             {[1, 7, 30, 90].map((n) => (
                               <option key={n} value={n}>
                                 {n === 1 ? "1 day" : n + " days"}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         </label>
                       </div>
                     )}

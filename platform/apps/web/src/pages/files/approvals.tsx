@@ -4,7 +4,7 @@ import { useResource, useClient } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import { stamp } from "../../lib/format";
 import { useShell } from "../../shell";
-import { Button } from "../../components/ui";
+import { Button, CheckField, InputField, Select, TextControl } from "../../components/ui";
 import { outcomes } from "./approval-queue";
 import { failed } from "./actions/feedback";
 import { SymbolIcon } from "./symbol";
@@ -95,7 +95,7 @@ function Ballot({
       </ul>
       {row.mayVote && active === row.version && (
         <>
-          <textarea
+          <TextControl
             maxLength={1000}
             value={text}
             rows={2}
@@ -340,19 +340,13 @@ export function RevisionPanel({ id, active, version, personal, modified, control
             <p>Everyone selected must approve v{version}. Changing the file ends this request. This version stays in history until released.</p>
             <label>
               Reviewers ({selected.length}/10)
-              <input type="search" value={needle} onChange={(e) => filter(e.target.value)} placeholder="Find a member" />
+              <InputField type="search" value={needle} onChange={(e) => filter(e.target.value)} placeholder="Find a member" />
             </label>
             <div className="files-approval-roster">
               {matched.map((m) => (
-                <label key={m.id}>
-                  <input
-                    type="checkbox"
-                    checked={selected.includes(m.id)}
+                <CheckField key={m.id} checked={selected.includes(m.id)}
                     disabled={selected.length === 10 && !selected.includes(m.id)}
-                    onChange={(e) => choose(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))}
-                  />
-                  {m.name}
-                </label>
+                    onChange={(e) => choose(e.target.checked ? [...selected, m.id] : selected.filter((id) => id !== m.id))} label={<>{m.name}</>} />
               ))}
               {!matched.length && (
                 <small>
@@ -362,11 +356,11 @@ export function RevisionPanel({ id, active, version, personal, modified, control
             </div>
             <label>
               Due ({Intl.DateTimeFormat().resolvedOptions().timeZone})
-              <input type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} />
+              <InputField type="datetime-local" required value={due} onChange={(e) => setDue(e.target.value)} />
             </label>
             <label>
               Message
-              <textarea
+              <TextControl
                 rows={2}
                 maxLength={1000}
                 value={note}
@@ -403,18 +397,18 @@ export function RevisionPanel({ id, active, version, personal, modified, control
             {mode === "checkout" && (
               <label>
                 Release automatically
-                <select value={hours} onChange={(e) => duration(Number(e.target.value))}>
+                <Select value={hours} onValueChange={(nextValue) => duration(Number(nextValue))}>
                   {[1, 4, 8, 24, 48, 72].map((h) => (
                     <option key={h} value={h}>
                       {h} {h === 1 ? "hour" : "hours"}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             )}
             <label>
               Reason visible to readers
-              <textarea rows={2} required maxLength={250} value={note} onChange={(e) => write(e.target.value)} />
+              <TextControl rows={2} required maxLength={250} value={note} onChange={(e) => write(e.target.value)} />
             </label>
             <div className="files-approval-actions">
               <Button size="sm" type="button" onClick={() => begin("")}>

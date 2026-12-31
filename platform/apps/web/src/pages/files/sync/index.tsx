@@ -3,7 +3,7 @@ import type { FolderPair, FolderPeers, SyncGuard } from "@admetos/contracts";
 import { useClient } from "../../../lib/data";
 import type { DriveSpaceChoice } from "../../../client/types";
 import { useShell } from "../../../shell";
-import { Button, Modal, Input, Select } from "../../../components/ui";
+import { Button, CheckField, Input, Modal, Select } from "../../../components/ui";
 import { SymbolIcon } from "../symbol";
 import { supported, pickFolder } from "./disk";
 import { parseExclusions, type Mode, type Movement } from "./plan";
@@ -400,10 +400,10 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
                     <Select
                       value={pair?.id ?? ""}
                       disabled={busy}
-                      onChange={(e) => {
+                      onValueChange={(nextValue) => {
                         reset();
                         select(undefined);
-                        connect(peers.pairs.find((p) => p.id === e.target.value));
+                        connect(peers.pairs.find((p) => p.id === nextValue));
                         title("");
                       }}
                     >
@@ -445,8 +445,8 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
                       Direction
                       <Select
                         value={mode}
-                        onChange={(e) => {
-                          send(e.target.value as Mode);
+                        onValueChange={(nextValue) => {
+                          send(nextValue as Mode);
                           select(undefined);
                         }}
                         disabled={busy}
@@ -468,10 +468,7 @@ export default function FolderSync({ root, name, space, close, recover, refresh 
                       {disk ? "Choose a different folder" : "Choose device folder"}
                     </Button>
                     {pair && <p>Choose the same folder as before, or start a new pairing. Your browser asks for access when needed.</p>}
-                    <label>
-                      <input checked={monitor} type="checkbox" onChange={(e) => watch(e.target.checked)} />
-                      After sync, check for changes every minute while this window is visible
-                    </label>
+                    <CheckField checked={monitor} onChange={(e) => watch(e.target.checked)} label="After sync, check for changes every minute while this window is visible" />
                     <p>
                       Every transfer needs your review. Closing releases folder access in Files. Copies saved on your computer remain after
                       sign-out. Files remembers matched cloud versions for 90 days after use.

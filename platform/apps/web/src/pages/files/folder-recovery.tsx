@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { FolderTransfer, FolderTransferReview } from "@admetos/contracts";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal } from "../../components/ui";
 import { useTransferQueue } from "../../components/file-transfers";
 import type { DriveSpaceChoice, DriveUsageView } from "../../client/types";
 import { ClientError } from "../../client/port";
@@ -424,9 +424,7 @@ function Continuation({ row, forget, workspace, close }: ReviewProps) {
                         const t = pending.pending[i]?.transfer;
                         return (
                           <li key={i}>
-                            <label>
-                              <input type="checkbox" checked={!excluded.has(s)} disabled={busy} onChange={() => toggle(s)} />
-                              <span>
+                            <CheckField checked={!excluded.has(s)} disabled={busy} onChange={() => toggle(s)} label={<><span>
                                 <bdi>{entryName(s)}</bdi>
                                 <small>
                                   {t
@@ -435,8 +433,7 @@ function Continuation({ row, forget, workspace, close }: ReviewProps) {
                                       ? "Waiting · " + displayBytes(s.file.size)
                                       : "Empty folder"}
                                 </small>
-                              </span>
-                            </label>
+                              </span></>} />
                           </li>
                         );
                       })}

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AssistReplies } from "@admetos/contracts";
-import { Button, Modal } from "../../components/ui";
+import { Button, Modal, Select } from "../../components/ui";
 import { useClient, useOnline } from "../../lib/data";
 import { ClientError } from "../../client/port";
 import { useOrganizer } from "./organizer";
@@ -217,10 +217,10 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                 <>
                   <label>
                     Workspace label
-                    <select
+                    <Select
                       value={label}
-                      onChange={(e) => {
-                        select(e.target.value);
+                      onValueChange={(nextValue) => {
+                        select(nextValue);
                         choose("");
                       }}
                     >
@@ -229,18 +229,18 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                           {l.name}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                   <label>
                     Suggested value
-                    <select value={value} onChange={(e) => choose(e.target.value)}>
+                    <Select value={value} onValueChange={(nextValue) => choose(nextValue)}>
                       <option value="">Choose a value</option>
                       {definition?.choices.map((v) => (
                         <option key={v} value={v}>
                           {v}
                         </option>
                       ))}
-                    </select>
+                    </Select>
                   </label>
                 </>
               ) : (
@@ -312,17 +312,17 @@ export function LabelChecks({ openFile, notice }: { openFile: (id: string) => vo
                           </Button>
                         ) : (
                           <>
-                            <select
+                            <Select
                               aria-label={"Label for " + row.name}
                               value={choices[row.version] ?? watch.value}
-                              onChange={(e) => pick({ ...choices, [row.version]: e.target.value })}
+                              onValueChange={(nextValue) => pick({ ...choices, [row.version]: nextValue })}
                             >
                               {definition?.choices.map((v) => (
                                 <option key={v} value={v}>
                                   {v}
                                 </option>
                               ))}
-                            </select>
+                            </Select>
                             <Button size="sm" disabled={busy || !definition} onClick={() => decide(row, "apply")}>
                               Apply label
                             </Button>

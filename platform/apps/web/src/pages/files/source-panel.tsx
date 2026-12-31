@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { type EditorView, Decoration } from "@codemirror/view";
 import { StateEffect } from "@codemirror/state";
-import { Button } from "../../components/ui";
+import { Button, InputField } from "../../components/ui";
 import { limits } from "./formats";
 import { type Span, codeMatches, nextHit, changeFits } from "./source-tools";
 
@@ -85,7 +85,7 @@ export function CodeFind({
       }}
     >
       <div>
-        <input
+        <InputField
           autoFocus
           maxLength={256}
           onFocus={(e) => e.currentTarget.select()}
@@ -123,7 +123,7 @@ export function CodeFind({
         </button>
       </div>
       <div>
-        <input
+        <InputField
           maxLength={1024}
           aria-label="Replacement"
           placeholder="Replace with"
@@ -186,7 +186,7 @@ export function CodeLine({ view, close }: PanelProps) {
       }}
     >
       <div>
-        <input
+        <InputField
           aria-label="Line number"
           autoFocus
           type="text"

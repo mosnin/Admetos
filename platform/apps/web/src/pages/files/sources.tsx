@@ -5,7 +5,7 @@ import { useClient } from "../../lib/data";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { citationRefs, excerptNote, citation } from "./excerpts";
 import { ClientError } from "../../client/port";
-import { Button, Modal, Input } from "../../components/ui";
+import { Button, CheckField, Input, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { SymbolIcon } from "./symbol";
 import { SaveToFiles, ChooseFromFiles } from "./embedded";
@@ -691,18 +691,13 @@ export function Inquiry({
           />
         )}
         {!highlights && topic && (
-          <label className="files-inquiry-topic">
-            <input
-              type="checkbox"
-              checked={keep && !scan}
+          <CheckField className="files-inquiry-topic" checked={keep && !scan}
               disabled={reading || !!scan}
               aria-label="Keep previous topic"
               onChange={(e) => {
                 reset();
                 include(e.target.checked);
-              }}
-            />
-            <span>
+              }} label={<><span>
               {scan ? (
                 "A new media check uses the current question only."
               ) : (
@@ -710,8 +705,7 @@ export function Inquiry({
                   Require a keyword from “<bdi>{topic}</bdi>” in the same passage.
                 </>
               )}
-            </span>
-          </label>
+            </span></>} />
         )}
         {!highlights && history.length > 0 && (
           <details className="files-inquiry-history">
@@ -781,19 +775,13 @@ export function Inquiry({
               </p>
             )}
             {media.map((item) => (
-              <label key={item.id}>
-                <input
-                  type="checkbox"
-                  checked={selection === item.versionId}
+              <CheckField key={item.id} checked={selection === item.versionId}
                   onChange={(e) => {
                     consent(e.target.checked ? item.versionId! : "");
                     reset();
-                  }}
-                />
-                <span>
+                  }} label={<><span>
                   {item.name} · {displayBytes(item.sizeBytes!)}
-                </span>
-              </label>
+                </span></>} />
             ))}
           </fieldset>
         )}

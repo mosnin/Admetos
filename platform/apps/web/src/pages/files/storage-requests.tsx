@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { CapacityCommand, StorageNeed, StorageRequest } from "@admetos/contracts";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, Input, Modal, Select } from "../../components/ui";
 import type { DriveUsageView } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { useClient, useResource } from "../../lib/data";
@@ -314,13 +314,13 @@ function Capacity({ usage, reload, close }: Props & { close: () => void }) {
                     {value && !valid && <p role="alert">Choose a total above the current limit and within the workspace maximum.</p>}
                     <label>
                       What is the space for?
-                      <select value={reason} onChange={(e) => select(e.target.value as StorageNeed)} disabled={busy}>
+                      <Select value={reason} onValueChange={(nextValue) => select(nextValue as StorageNeed)} disabled={busy}>
                         {Object.entries(reasons).map(([k, text]) => (
                           <option key={k} value={k}>
                             {text}
                           </option>
                         ))}
-                      </select>
+                      </Select>
                     </label>
                     {valid && <Compare usage={usage} prior={data.current} wanted={bytes} />}
                     <p>

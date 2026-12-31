@@ -5,7 +5,7 @@ import { useClient, useOnline, useResource } from "../../lib/data";
 import { useCollab, useThreads } from "../../lib/collab";
 import { useShell } from "../../lib/shell-context";
 import { stamp } from "../../lib/format";
-import { Button, inputCls } from "../../components/ui";
+import { Button, TextControl, inputCls } from "../../components/ui";
 import { Sheet } from "../../components/sheet";
 import { Decision, type Job } from "./access-decision";
 import { SymbolIcon } from "./symbol";
@@ -164,7 +164,7 @@ function InlineThread({ alert, refresh, failed }: { failed: (s: string) => void;
       ) : comments.length ? (
         <label>
           Reply on this file
-          <textarea className={inputCls} rows={3} maxLength={4000} value={body} disabled={busy} onChange={(e) => write(e.target.value)} />
+          <TextControl className={inputCls} rows={3} maxLength={4000} value={body} disabled={busy} onChange={(e) => write(e.target.value)} />
           <small>Everyone who can open the file can read your reply.</small>
         </label>
       ) : null}

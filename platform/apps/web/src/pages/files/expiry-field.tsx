@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { inputCls } from "../../components/ui";
+import { InputField, Select, inputCls } from "../../components/ui";
 import { occurrence } from "./local-time";
 import { localMinute, possibleTimes } from "./access-time";
 
@@ -46,7 +46,7 @@ export function ExpiryField({
     <div className="files-expiration">
       <label>
         Expires{required ? "" : " (optional)"} · {zone}
-        <input
+        <InputField
           className={inputCls}
           type="datetime-local"
           required={required}
@@ -59,11 +59,10 @@ export function ExpiryField({
       {state.values.length > 1 && (
         <label>
           That time occurs twice
-          <select
-            className={inputCls}
+          <Select
             aria-label="Time offset"
             value={state.value ?? ""}
-            onChange={(e) => state.choose(e.currentTarget.value)}
+            onValueChange={(nextValue) => state.choose(nextValue)}
           >
             <option value="">Choose a time</option>
             {state.values.map((v, index) => (
@@ -71,7 +70,7 @@ export function ExpiryField({
                 {occurrence(v, index)}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
       )}
       {state.date && !required && (

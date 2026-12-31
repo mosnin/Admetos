@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { TeamMoveReview } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, Modal, Select } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { displayBytes } from "./formats";
 import { useOrganizer } from "./organizer";
@@ -221,14 +221,13 @@ export default function TeamMove({ item }: { item: DriveItem }) {
       <div className="files-team-move">
         <label className="team-move-team">
           Team library
-          <select
-            className={inputCls}
+          <Select
             disabled={busy}
             value={team}
-            onChange={(e) => {
+            onValueChange={(nextValue) => {
               review(undefined);
               agree(false);
-              choose(e.target.value);
+              choose(nextValue);
             }}
           >
             <option value="">Choose a team</option>
@@ -237,7 +236,7 @@ export default function TeamMove({ item }: { item: DriveItem }) {
                 {t.name}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         {!chosen && !error && (
           <p>
@@ -250,10 +249,7 @@ export default function TeamMove({ item }: { item: DriveItem }) {
           <>
             <Summary plan={visible} name={chosen.name} />
             {visible.fits && (
-              <label className="team-move-approval">
-                <input type="checkbox" checked={consent} disabled={busy} onChange={(e) => agree(e.target.checked)} />
-                <span>I understand the access changes. This move can’t be undone.</span>
-              </label>
+              <CheckField className="team-move-approval" checked={consent} disabled={busy} onChange={(e) => agree(e.target.checked)} label={<><span>I understand the access changes. This move can’t be undone.</span></>} />
             )}
           </>
         )}

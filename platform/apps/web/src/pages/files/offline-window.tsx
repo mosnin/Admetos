@@ -3,7 +3,7 @@ import { personalAudience } from "../../lib/files-destination";
 import { useEffect, useRef, useState } from "react";
 import { type OfflineFiles, type OfflineItem, type OfflineState, offlineLimits } from "../../lib/offline-files";
 import { ClientError } from "../../client/port";
-import { Button, Modal } from "../../components/ui";
+import { Button, Modal, TextControl } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { FilesWindow } from "./window";
 import { OfflineEditor } from "./offline-edit";
@@ -290,7 +290,7 @@ export default function OfflineWindow({ manager, state, row, step, close, refres
           )}
           <div className="files-stage files-offline-stage">
             {edit !== undefined ? (
-              <textarea
+              <TextControl
                 ref={input}
                 aria-label="Offline text"
                 value={edit}

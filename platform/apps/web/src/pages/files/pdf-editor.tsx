@@ -1,6 +1,7 @@
+import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
-import { Button, Input, Modal, ERROR_COPY } from "../../components/ui";
+import { Button, ERROR_COPY, Input, InputField, Modal, Select } from "../../components/ui";
 import type { DriveItem } from "../../client/types";
 import { ClientError } from "../../client/port";
 import { useClient } from "../../lib/data";
@@ -287,17 +288,17 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                     </button>
                   ))}
                 </div>
-                <select
+                <Select
                   aria-label="Stroke width"
                   disabled={!editing || tool === "Highlight"}
                   value={weight}
-                  onChange={(e) => size(Number(e.target.value))}
+                  onValueChange={(nextValue) => size(Number(nextValue))}
                 >
                   <option value={1}>Fine</option>
                   <option value={2}>Medium</option>
                   <option value={4}>Bold</option>
                   <option value={6}>Heavy</option>
-                </select>
+                </Select>
               </div>
               <div role="group" aria-label="History">
                 <button type="button" aria-label="Undo" title="Undo" disabled={!history.past.length} onClick={() => change("undo")}>
@@ -319,7 +320,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                 >
                   ‹
                 </Button>
-                <input
+                <InputField
                   aria-label="Page number"
                   key={page}
                   type="text"
@@ -384,11 +385,11 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                     (!dirty ? "Draw on the page to begin." : marks.length + (marks.length === 1 ? " unsaved mark" : " unsaved marks"))}
               </span>
               {!!pages.length && (
-                <select
+                <Select
                   aria-label="Pages with marks"
                   value={pages.includes(page) ? page : ""}
-                  onChange={(e) => {
-                    if (e.target.value) navigate(Number(e.target.value));
+                  onValueChange={(nextValue) => {
+                    if (nextValue) navigate(Number(nextValue));
                   }}
                 >
                   <option value="" disabled>
@@ -399,7 +400,7 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                       Page {n} · {marks.filter((m) => m.page === n).length}
                     </option>
                   ))}
-                </select>
+                </Select>
               )}
               <span>Marks are removable. They cannot hide private information.</span>
             </div>
@@ -460,8 +461,9 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
                 {marks.length} {marks.length === 1 ? "mark" : "marks"} · {pages.length === 1 ? "Page" : "Pages"} {pages.join(", ")}
               </strong>
               <p>Readers can remove these annotations. The underlying text, form answers and links remain in the PDF.</p>
+              <RadioGroup name="save-pdf" aria-label="Save annotations" value={copy ? "private" : "version"} onValueChange={v => separate(v === "private")}>
               <label className="files-draw-choice">
-                <input type="radio" checked={!copy} disabled={stale} onChange={() => separate(false)} name="save-pdf" /> New version of{" "}
+                <RadioGroupItem value="version" disabled={stale} /> New version of{" "}
                 {item.name}
               </label>
               {!copy && (
@@ -472,9 +474,10 @@ export default function PdfEditor({ item, page: initial, turn: angle, canCopy, p
               )}
               {canCopy && (
                 <label className="files-draw-choice">
-                  <input type="radio" checked={copy} onChange={() => separate(true)} name="save-pdf" /> Private copy in {destination}
+                  <RadioGroupItem value="private" /> Private copy in {destination}
                 </label>
               )}
+              </RadioGroup>
               {copy && (
                 <>
                   <Input aria-label="Copy name" value={name} onChange={(e) => rename(e.target.value)} />

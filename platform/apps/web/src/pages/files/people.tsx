@@ -1,7 +1,7 @@
 import { useId, useState, useRef, useEffect } from "react";
 import type { Member, Team } from "../../client/types";
 import { FilterMenu } from "../../components/data";
-import { Avatar, inputCls } from "../../components/ui";
+import { Avatar, InputField, inputCls } from "../../components/ui";
 import { useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 
@@ -70,7 +70,7 @@ export function PersonPicker({
   return (
     <div className="files-person-finder">
       <div>
-        <input
+        <InputField
           className={inputCls}
           ref={input}
           value={find}

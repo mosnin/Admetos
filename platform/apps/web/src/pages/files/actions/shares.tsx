@@ -9,7 +9,7 @@ function useShareNames(): ReadonlyMap<string, string> {
   const members = useResource("members", (c) => c.members());
   const agents = useResource("agents", (c) => c.agents());
   const people = members.status === "ready" ? members.data.members : null;
-  const bots = agents.status === "ready" ? agents.data : null;
+  const bots = members.data?.agents ?? (agents.status === "ready" ? agents.data : null);
   return useMemo(
     () =>
       new Map([

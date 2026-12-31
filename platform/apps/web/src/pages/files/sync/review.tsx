@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Button, Input, Select } from "../../../components/ui";
+import { Button, CheckField, Input, Select } from "../../../components/ui";
 import { displayBytes } from "../formats";
 import { SymbolIcon } from "../symbol";
 import { dollars, incrementalCost } from "../pricing";
@@ -91,10 +91,8 @@ export function Review({ data, choices, set, manual, now, review, check, confirm
             </p>
           )}
           {!!total.updates && <p>New cloud versions use additional storage. You can restore earlier versions in Files.</p>}
-          <label>
-            <input type="checkbox" checked={confirm} onChange={(e) => check(e.target.checked)} />I reviewed the changes and who can open these
-            files.
-          </label>
+          <CheckField checked={confirm} onChange={(e) => check(e.target.checked)} label={<>I reviewed the changes and who can open these
+            files.</>} />
         </div>
       ) : (
         <>
@@ -116,8 +114,8 @@ export function Review({ data, choices, set, manual, now, review, check, confirm
             <Select
               aria-label="Show sync items"
               value={filter}
-              onChange={(e) => {
-                show(e.target.value);
+              onValueChange={(nextValue) => {
+                show(nextValue);
                 go(0);
               }}
             >
@@ -182,9 +180,9 @@ export function Review({ data, choices, set, manual, now, review, check, confirm
                 <Select
                   aria-label={"Action for " + row.path}
                   value={move ?? ""}
-                  onChange={(e) => {
+                  onValueChange={(nextValue) => {
                     const next = new Map(choices);
-                    if (e.target.value) next.set(row.key, e.target.value as Movement);
+                    if (nextValue) next.set(row.key, nextValue as Movement);
                     else next.delete(row.key);
                     set(next);
                   }}

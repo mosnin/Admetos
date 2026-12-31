@@ -2,7 +2,7 @@ import { DeviceAlerts } from "./device-alerts";
 import { useShell } from "../../lib/shell-context";
 import { useState } from "react";
 import type { DigestSettings, FileDigest } from "@admetos/contracts";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, Modal, Select } from "../../components/ui";
 import { toggleDigest } from "../../components/file-digest";
 import { useClient, useResource, useOnline } from "../../lib/data";
 const local = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -19,13 +19,13 @@ const defaults = (): DigestSettings => ({
 const Hour = ({ label, hour, set }: { label: string; hour: number; set: (h: number) => void }) => (
   <label>
     {label}
-    <select aria-label={label} className={inputCls} value={hour} onChange={(e) => set(Number(e.target.value))}>
+    <Select aria-label={label}  value={hour} onValueChange={(nextValue) => set(Number(nextValue))}>
       {Array.from({ length: 24 }, (_, h) => (
         <option value={h} key={h}>
           {String(h).padStart(2, "0")}:00
         </option>
       ))}
-    </select>
+    </Select>
   </label>
 );
 export function DigestOptions() {
@@ -95,61 +95,42 @@ function Edit({ initial, close }: { initial: FileDigest; close: () => void }) {
     >
       <div className="file-digest-options">
         <DeviceAlerts />
-        <label>
-          <input type="checkbox" checked={enabled} onChange={(e) => enable(e.target.checked)} />
-          Group updates into a Files digest
-        </label>
+        <CheckField checked={enabled} onChange={(e) => enable(e.target.checked)} label="Group updates into a Files digest" />
         <p>The digest appears under the Admetos bell in this workspace when you’re active. Your Files inbox always shows current activity.</p>
         {enabled && (
           <>
             <fieldset aria-label="Include in my digest">
-              <label>
-                <input checked={cfg.shares} type="checkbox" onChange={(e) => set({ shares: e.target.checked })} />
-                Shares and invitations
-              </label>
-              <label>
-                <input checked={cfg.requests} type="checkbox" onChange={(e) => set({ requests: e.target.checked })} />
-                Access requests and decisions
-              </label>
-              <label>
-                <input checked={cfg.reviews} type="checkbox" onChange={(e) => set({ reviews: e.target.checked })} />
-                Review notes, approvals and document requests
-              </label>
+              <CheckField checked={cfg.shares} onChange={(e) => set({ shares: e.target.checked })} label="Shares and invitations" />
+              <CheckField checked={cfg.requests} onChange={(e) => set({ requests: e.target.checked })} label="Access requests and decisions" />
+              <CheckField checked={cfg.reviews} onChange={(e) => set({ reviews: e.target.checked })} label="Review notes, approvals and document requests" />
               {viewer?.workspace.role !== "member" && (
-                <label>
-                  <input type="checkbox" checked={!!cfg.storage} onChange={(e) => set({ storage: e.target.checked })} />
-                  Storage budget alerts
-                </label>
+                <CheckField checked={!!cfg.storage} onChange={(e) => set({ storage: e.target.checked })} label="Storage budget alerts" />
               )}
             </fieldset>
             <div className="file-digest-pair">
               <label>
                 Frequency
-                <select
-                  className={inputCls}
+                <Select
                   aria-label="Frequency"
                   value={cfg.frequency}
-                  onChange={(e) => set({ frequency: e.target.value as DigestSettings["frequency"] })}
+                  onValueChange={(nextValue) => set({ frequency: nextValue as DigestSettings["frequency"] })}
                 >
                   <option value="hourly">Hourly</option>
                   <option value="daily">Daily</option>
                   <option value="weekly">Mondays</option>
-                </select>
+                </Select>
               </label>
               {cfg.frequency !== "hourly" && <Hour label="After" hour={cfg.hour} set={(hour) => set({ hour })} />}
             </div>
             <label>
               Time zone
-              <select aria-label="Time zone" className={inputCls} value={cfg.zone} onChange={(e) => set({ zone: e.target.value })}>
+              <Select aria-label="Time zone" value={cfg.zone} onValueChange={(nextValue) => set({ zone: nextValue })}>
                 {[...zones].map((z) => (
                   <option key={z}>{z}</option>
                 ))}
-              </select>
+              </Select>
             </label>
-            <label>
-              <input checked={!!quiet} type="checkbox" onChange={(e) => set({ quiet: e.target.checked ? defaultHours : null })} />
-              Pause delivery during quiet hours
-            </label>
+            <CheckField checked={!!quiet} onChange={(e) => set({ quiet: e.target.checked ? defaultHours : null })} label="Pause delivery during quiet hours" />
             {quiet && (
               <div className="file-digest-pair">
                 <Hour label="From" hour={quiet.from} set={(from) => set({ quiet: { ...quiet, from } })} />

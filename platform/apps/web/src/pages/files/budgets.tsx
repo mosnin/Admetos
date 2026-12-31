@@ -1,6 +1,6 @@
 import type { StorageBudget } from "@admetos/contracts";
 import { useState } from "react";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, Input, Modal, Select } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../lib/shell-context";
 import { displayBytes, MiB } from "./formats";
@@ -117,10 +117,10 @@ function BudgetEditor({
         </label>
         <label>
           Unit
-          <select value={scale} onChange={(e) => choose(Number(e.currentTarget.value))}>
+          <Select value={scale} onValueChange={(nextValue) => choose(Number(nextValue))}>
             <option value={GiB}>GiB</option>
             <option value={MiB}>MiB</option>
-          </select>
+          </Select>
         </label>
         <label>
           Alert at (%)

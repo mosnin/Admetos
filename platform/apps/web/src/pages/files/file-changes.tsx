@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { linkPath } from "./attachments";
 import { useShell } from "../../lib/shell-context";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, TextControl } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { ClientError } from "../../client/port";
@@ -70,7 +70,7 @@ export function ChangeNote({ file, version, close, refresh }: { file: string; ve
       <div className="files-change-note">
         <label>
           What changed?
-          <textarea rows={4} value={value} maxLength={400} onChange={(e) => edit(e.target.value)} />
+          <TextControl rows={4} value={value} maxLength={400} onChange={(e) => edit(e.target.value)} />
         </label>
         <p>Readers with version history can see this note.</p>
         {error && <p role="alert">{error}</p>}
@@ -120,20 +120,13 @@ function DifferenceView({ data, pair }: { data: Difference; pair?: ComparedPair 
             <strong>
               {data.added} added · {data.removed} removed
             </strong>
-            <label>
-              <input
-                type="checkbox"
-                checked={all}
+            <CheckField checked={all}
                 onChange={(e) => {
                   showAll(e.target.checked);
                   go(0);
-                }}
-              />{" "}
-              Show all lines
-            </label>
-            <label>
-              <input type="checkbox" checked={endings} onChange={(e) => showEndings(e.target.checked)} /> Line endings
-            </label>
+                }} label={<>{" "}
+              Show all lines</>} />
+            <CheckField checked={endings} onChange={(e) => showEndings(e.target.checked)} label="Line endings" />
           </>
         ) : (
           <>
@@ -141,7 +134,7 @@ function DifferenceView({ data, pair }: { data: Difference; pair?: ComparedPair 
               {data.count.toLocaleString()} {data.count === 1 ? "change" : "changes"}
               {data.count > 5000 ? " · showing first 5,000" : ""}
             </strong>
-            <input
+            <InputField
               aria-label="Find changed cells"
               type="search"
               value={query}
@@ -275,14 +268,14 @@ export function CompareVersions({ file, active, close }: { file: DriveFileDetail
   const select = (label: string, value: string, change: (v: string) => void) => (
     <label>
       {label}
-      <select value={value} onChange={(e) => change(e.target.value)}>
+      <Select value={value} onValueChange={(nextValue) => change(nextValue)}>
         {versions.map((v) => (
           <option key={v.id} value={v.id}>
             v{v.version} · {stamp(v.at)}
             {v.editor ? " · " + v.editor : ""}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   const doc = format(file.item).reader === "office";
@@ -495,14 +488,14 @@ function SuggestDocument({
           {items.length > 0 && (
             <label>
               Suggestion
-              <select value={selection} onChange={(e) => go(e.target.value)}>
+              <Select value={selection} onValueChange={(nextValue) => go(nextValue)}>
                 {canSuggest && <option value="">New edit</option>}
                 {items.map((s) => (
                   <option key={s.id} value={s.id}>
                     {author(s)} · {stamp(s.created)} · {decisionNames[s.state]}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
           )}
           {selected && (
@@ -528,7 +521,7 @@ function SuggestDocument({
             {!selected && canSuggest && (
               <label className="files-proposal-compose">
                 Edit the text below to suggest a change
-                <textarea spellCheck aria-label="Proposed text" value={text} onChange={(e) => write(e.target.value)} disabled={busy} />
+                <TextControl spellCheck aria-label="Proposed text" value={text} onChange={(e) => write(e.target.value)} disabled={busy} />
               </label>
             )}
             {selected?.comment && <p className="files-compare-hint">{selected.comment}</p>}
@@ -543,7 +536,7 @@ function SuggestDocument({
               <div className="files-compare-bar">
                 <label>
                   Reason{" "}
-                  <input type="text" maxLength={400} value={comment} onChange={(e) => message(e.target.value)} placeholder="Optional" />
+                  <InputField type="text" maxLength={400} value={comment} onChange={(e) => message(e.target.value)} placeholder="Optional" />
                 </label>
                 <small>
                   {tooLarge ? "Suggest a smaller change, up to 3,000 characters." : "Only an editor can apply this suggestion."}

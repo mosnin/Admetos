@@ -1,6 +1,7 @@
+import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useState } from "react";
 import type { FilesAppearance, FilesColumn, FilesSettings } from "@admetos/contracts";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal, Select } from "../../components/ui";
 import "./appearance.css";
 
 export const defaultAppearance: FilesAppearance = {
@@ -70,10 +71,10 @@ export function AppearanceDialog({ settings, save, close, workspace }: Props) {
         </div>
         <fieldset>
           <legend>Spacing</legend>
-          <div className="files-spacing">
+          <RadioGroup aria-label="Spacing" className="files-spacing" name="spacing" value={density} onValueChange={v => space(v as typeof density)}>
             {(["compact", "comfortable", "spacious"] as const).map((key) => (
               <label key={key} data-spacing={key}>
-                <input type="radio" name="spacing" value={key} checked={density === key} onChange={() => space(key)} />
+                <RadioGroupItem value={key} aria-label={key} />
                 <span aria-hidden>
                   <i />
                   <i />
@@ -82,7 +83,7 @@ export function AppearanceDialog({ settings, save, close, workspace }: Props) {
                 {key[0]!.toUpperCase() + key.slice(1)}
               </label>
             ))}
-          </div>
+          </RadioGroup>
         </fieldset>
         <fieldset>
           <legend>List columns</legend>
@@ -90,10 +91,10 @@ export function AppearanceDialog({ settings, save, close, workspace }: Props) {
             {columns.map((value, index) => (
               <label key={index}>
                 <span>{["First", "Second", "Third"][index]}</span>
-                <select
+                <Select
                   aria-label={["First", "Second", "Third"][index] + " column after Name"}
                   value={value}
-                  onChange={(e) => setColumns(position(columns, index, e.target.value as Choice))}
+                  onValueChange={(nextValue) => setColumns(position(columns, index, nextValue as Choice))}
                 >
                   <option value="">None</option>
                   {Object.entries(labels).map(([key, label]) => (
@@ -101,25 +102,19 @@ export function AppearanceDialog({ settings, save, close, workspace }: Props) {
                       {label}
                     </option>
                   ))}
-                </select>
+                </Select>
               </label>
             ))}
           </div>
           <p>Name stays first. On narrow screens, the leftmost columns take priority.</p>
         </fieldset>
         <div className="files-view-switches">
-          <label>
-            <input type="checkbox" checked={!mixed} onChange={(e) => mix(!e.target.checked)} />
-            <span>
+          <CheckField checked={!mixed} onChange={(e) => mix(!e.target.checked)} label={<><span>
               Show folders first<small>Turn off to sort folders and files together.</small>
-            </span>
-          </label>
-          <label>
-            <input type="checkbox" checked={!iconsOnly} onChange={(e) => icons(!e.target.checked)} />
-            <span>
+            </span></>} />
+          <CheckField checked={!iconsOnly} onChange={(e) => icons(!e.target.checked)} label={<><span>
               Show content previews<small>Thumbnails, text samples and search excerpts while browsing.</small>
-            </span>
-          </label>
+            </span></>} />
         </div>
       </div>
     </Modal>

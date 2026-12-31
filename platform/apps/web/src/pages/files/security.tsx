@@ -202,12 +202,12 @@ function Register({ manager, who, workspace, changed }: People & { changed: () =
       </p>
       <div className="files-review-tools">
         {manager && (
-          <Select aria-label="Register scope" value={scope} onChange={(e) => set(e.target.value as typeof scope)}>
+          <Select aria-label="Register scope" value={scope} onValueChange={(nextValue) => set(nextValue as typeof scope)}>
             <option value="workspace">Workspace</option>
             <option value="mine">Created by me</option>
           </Select>
         )}
-        <Select aria-label="Access type" value={channel ?? ""} onChange={(e) => pick((e.target.value as ExposureChannel) || undefined)}>
+        <Select aria-label="Access type" value={channel ?? ""} onValueChange={(nextValue) => pick((nextValue as ExposureChannel) || undefined)}>
           <option value="">All access types</option>
           {Object.entries(audience).map(([k, t]) => (
             <option key={k} value={k}>

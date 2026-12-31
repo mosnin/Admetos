@@ -1,3 +1,4 @@
+import { InputField } from "../../components/ui";
 import { useEffect, useId, useRef, useState } from "react";
 import { parseSearch, searchText, types } from "../../lib/files-search";
 import { AdvancedSearch, memberNames, useMembers } from "./find";
@@ -126,7 +127,7 @@ export function FileSearch({ value, onSearch }: { value: string; onSearch: (q: s
         }}
       >
         <SymbolIcon name="search" size={20} />
-        <input
+        <InputField
           type="search"
           aria-label="Search in Files"
           placeholder={

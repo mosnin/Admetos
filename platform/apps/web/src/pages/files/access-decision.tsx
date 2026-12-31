@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { DriveRole, FilesInbox } from "@admetos/contracts";
 import { useClient, useOnline } from "../../lib/data";
 import { stamp } from "../../lib/format";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 const names = { viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
 export const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
 
@@ -22,11 +22,11 @@ export function RoleChoice({
   return (
     <label>
       Role
-      <select aria-label={label} value={role} onChange={(e) => set(e.target.value as DriveRole)}>
+      <Select aria-label={label} value={role} onValueChange={(nextValue) => set(nextValue as DriveRole)}>
         <option value="viewer">Can view</option>
         {comment && <option value="commenter">Can comment</option>}
         {edit && <option value="editor">Can edit</option>}
-      </select>
+      </Select>
     </label>
   );
 }

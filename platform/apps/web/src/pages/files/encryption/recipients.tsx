@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button } from "../../../components/ui";
+import { Button, CheckField, TextControl } from "../../../components/ui";
 import { download } from "./local-view";
 import { fingerprint, LocalError, newKey, publicFor } from "./transport";
 
@@ -20,7 +20,7 @@ function PublicKey({ label, value, disabled, set }: { label: string; value: stri
   return (
     <label>
       {label}
-      <textarea
+      <TextControl
         rows={2}
         disabled={disabled}
         value={value}
@@ -140,18 +140,12 @@ export default function Recipients({ run, busy, recipient, set, recovery, backup
       )}
       {recipient && (
         <>
-          <label className="files-protected-confirm">
-            <input
-              type="checkbox"
-              disabled={busy}
+          <CheckField className="files-protected-confirm" disabled={busy}
               checked={recovery}
               onChange={(e) => {
                 recover(e.target.checked);
                 second("");
-              }}
-            />
-            Add a second key for recovery
-          </label>
+              }} label="Add a second key for recovery" />
           {recovery && (
             <>
               <PublicKey label="Recovery public key" value={backup} disabled={busy} set={second} />

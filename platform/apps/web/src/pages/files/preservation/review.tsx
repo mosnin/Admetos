@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { HoldCase, HoldEvents, HoldExport, HoldResults, HeldVersion } from "@admetos/contracts";
-import { Button, Input, Select } from "../../../components/ui";
+import { Button, CheckField, Input, Select } from "../../../components/ui";
 import { useClient } from "../../../lib/data";
 import { displayBytes } from "../formats";
 import { Pages, stamp, useCases } from "./tools";
@@ -202,16 +202,13 @@ export function Evidence({ hold }: { hold: HoldCase }) {
             Search
           </Button>
         </div>
-        <label className="files-case-line">
-          <input type="checkbox" checked={q.body} onChange={(e) => set({ ...q, body: e.target.checked })} />
-          Also search available text
-        </label>
+        <CheckField className="files-case-line" checked={q.body} onChange={(e) => set({ ...q, body: e.target.checked })} label="Also search available text" />
         <details>
           <summary>Contributor and dates</summary>
           <div className="files-case-fields">
             <label>
               Contributor
-              <Select value={q.by} onChange={(e) => set({ ...q, by: e.target.value })}>
+              <Select value={q.by} onValueChange={(nextValue) => set({ ...q, by: nextValue })}>
                 <option value="">Anyone</option>
                 {people.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -244,13 +241,10 @@ export function Evidence({ hold }: { hold: HoldCase }) {
               {found.rows.map((v) => (
                 <div className="files-case-item" key={v.id}>
                   {hold.can.download && (
-                    <input
-                      type="checkbox"
-                      checked={items.has(v.id)}
+                    <CheckField checked={items.has(v.id)}
                       disabled={busy || (!items.has(v.id) && items.size >= 20)}
                       aria-label={"Export " + v.name + " version " + v.version}
-                      onChange={(e) => toggle(v, e.target.checked)}
-                    />
+                      onChange={(e) => toggle(v, e.target.checked)} />
                   )}
                   <div>
                     <strong>

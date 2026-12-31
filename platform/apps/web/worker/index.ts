@@ -265,7 +265,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   }
   // Accounts' members, asked at most once per request and only by a route that needs them.
   let members: Promise<WorkspaceMembers | Response> | undefined;
-  const membersNow = () => (members ??= workspaceMembers(env, vault, record.org?.id));
+  const membersNow = () => (members ??= workspaceMembers(env, vault, record.org?.id, p === "/api/members"));
   const people = async () => {
     const m = await membersNow();
     return m instanceof Response ? null : peopleNames(m);
@@ -482,10 +482,10 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
  * The workspace's people and teams from Accounts, as this person may see them (ADR 0042, 0051). Errors are
  * the closed set, as a Response; a caller that only wants names (Drive's shares) treats any of them as "not known".
  */
-async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | undefined): Promise<WorkspaceMembers | Response> {
+async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | undefined, includeAgents = false): Promise<WorkspaceMembers | Response> {
   if (!orgId) return json({ error: "not_found" }, 404);
   try {
-    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts, env.ACCOUNTS);
+    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members${includeAgents ? "?include=agents" : ""}`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     if (r instanceof Response) return r;
     const parsed = WorkspaceMembers.safeParse(r);
     return parsed.success ? parsed.data : json({ error: "unavailable" }, 503);

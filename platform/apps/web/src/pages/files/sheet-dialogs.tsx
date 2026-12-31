@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, inputCls } from "../../components/ui";
 import { columnLabel } from "./table";
 import { type Point, type Rule, type SheetView, emptyRule, hasInput, numeric, readRange, tests, validRule, viewRows } from "./sheet-view";
 
@@ -50,38 +50,35 @@ export function FilterRows({ rows, columns, column, initial, close, apply }: Fil
     >
       <div className="files-filter-rows">
         <p>Only your preview changes. Comments stay with their original cells. Editing and exports use the full sheet.</p>
-        <label>
-          <input type="checkbox" checked={view.header} onChange={(e) => set({ ...view, header: e.currentTarget.checked })} /> Keep the first
-          row as a header
-        </label>
+        <CheckField checked={view.header} onChange={(e) => set({ ...view, header: e.currentTarget.checked })} label={<>Keep the first
+          row as a header</>} />
         <div className="files-filter-order">
           <label>
             Sort by
-            <select
+            <Select
               value={view.order?.column ?? ""}
-              onChange={(e) =>
+              onValueChange={(nextValue) =>
                 set({
                   ...view,
-                  order: e.currentTarget.value
-                    ? { column: Number(e.currentTarget.value), ascending: view.order?.ascending ?? true }
+                  order: nextValue
+                    ? { column: Number(nextValue), ascending: view.order?.ascending ?? true }
                     : undefined,
-                })
-              }
+                })}
             >
               <option value="">Original order</option>
               {labels}
-            </select>
+            </Select>
           </label>
           {view.order && (
             <label>
               Direction
-              <select
+              <Select
                 value={view.order.ascending ? "up" : "down"}
-                onChange={(e) => set({ ...view, order: { column: view.order!.column, ascending: e.currentTarget.value === "up" } })}
+                onValueChange={(nextValue) => set({ ...view, order: { column: view.order!.column, ascending: nextValue === "up" } })}
               >
                 <option value="up">Ascending</option>
                 <option value="down">Descending</option>
-              </select>
+              </Select>
             </label>
           )}
         </div>
@@ -91,26 +88,26 @@ export function FilterRows({ rows, columns, column, initial, close, apply }: Fil
           const bad = numeric(rule.op) && !validRule(rule);
           return (
             <div key={i} className="files-filter-rule" role="group" aria-label={"Condition " + id}>
-              <select
+              <Select
                 aria-label={"Column " + id}
                 value={rule.column}
-                onChange={(e) => update(i, { column: Number(e.currentTarget.value) })}
+                onValueChange={(nextValue) => update(i, { column: Number(nextValue) })}
               >
                 {labels}
-              </select>
-              <select
+              </Select>
+              <Select
                 aria-label={"Comparison " + id}
                 value={rule.op}
-                onChange={(e) => update(i, { op: e.currentTarget.value as Rule["op"] })}
+                onValueChange={(nextValue) => update(i, { op: nextValue as Rule["op"] })}
               >
                 {Object.entries(tests).map(([op, label]) => (
                   <option key={op} value={op}>
                     {label}
                   </option>
                 ))}
-              </select>
+              </Select>
               {hasInput(rule.op) && (
-                <input
+                <InputField
                   className={inputCls}
                   aria-label={"Value " + id}
                   placeholder={numeric(rule.op) ? "Number" : "Filter text"}
@@ -187,7 +184,7 @@ export function SelectCells({ current, filtered, order, width, total, select, cl
       <div className="files-select-cells">
         <label>
           Cell or range
-          <input
+          <InputField
             className={inputCls}
             autoFocus
             maxLength={32}

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { FileTask, FileWorkView } from "@admetos/contracts";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, InputField, Modal, Select, inputCls } from "../../components/ui";
 import { useClient, useOnline, useResource } from "../../lib/data";
 import { useCollab } from "../../lib/collab";
 import { taskLabels } from "../../lib/files-search";
@@ -173,7 +173,7 @@ function AssignmentForm({
             <p>This comment will appear in the person’s Work and Files inbox. Resolving the thread completes the assignment.</p>
             <label>
               Assign to
-              <select className={inputCls} value={who} onChange={(e) => choose(e.target.value)}>
+              <Select value={who} onValueChange={(nextValue) => choose(nextValue)}>
                 <option value="">Choose a member</option>
                 {viewer && <option value={viewer.person.id}>Me</option>}
                 {others.map((m) => (
@@ -182,7 +182,7 @@ function AssignmentForm({
                     {m.email ? " · " + m.email : ""}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             {who && (
               <p role="status">
@@ -197,7 +197,7 @@ function AssignmentForm({
             )}
             <label>
               Due date (UTC)
-              <input type="date" className={inputCls} value={day} onChange={(e) => due(e.target.value)} />
+              <InputField type="date" className={inputCls} value={day} onChange={(e) => due(e.target.value)} />
             </label>
           </>
         )}
@@ -249,12 +249,11 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
         <h3>File assignments{count ? " (" + count + (more ? "+" : "") + ")" : ""}</h3>
         {!compact && (
           <div>
-            <select
+            <Select
               aria-label="Assignment view"
               value={view}
-              className={inputCls}
-              onChange={(e) => {
-                set(e.target.value as FileWorkView);
+              onValueChange={(nextValue) => {
+                set(nextValue as FileWorkView);
                 move([]);
                 report("");
               }}
@@ -264,7 +263,7 @@ export function FileAssignments({ compact = false, work = false }: { compact?: b
                   {name}
                 </option>
               ))}
-            </select>
+            </Select>
             <button type="button" onClick={page.reload}>
               Refresh
             </button>

@@ -19,7 +19,7 @@ export function Term({ days, change }: { days: HoldTerm; change: (v: HoldTerm) =
   return (
     <label>
       Hold for
-      <Select value={days} onChange={(e) => change(Number(e.target.value) as HoldTerm)}>
+      <Select value={days} onValueChange={(nextValue) => change(Number(nextValue) as HoldTerm)}>
         {[30, 90, 365].map((n) => (
           <option value={n} key={n}>
             {n} days

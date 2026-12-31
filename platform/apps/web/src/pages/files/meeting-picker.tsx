@@ -4,7 +4,7 @@ import { ClientError } from "../../client/port";
 import { useClient, useResource, useOnline } from "../../lib/data";
 import { accountsUrl } from "../../lib/links";
 import { useShell } from "../../shell";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, InputField, Modal, Select, inputCls } from "../../components/ui";
 import type { Meeting } from "./calendar";
 
 type DayList = Extract<FileMeetingReply, { kind: "meetings" }>;
@@ -129,12 +129,11 @@ export default function MeetingPicker({ close, choose }: Props) {
           <>
             <label>
               Google Calendar
-              <select
-                className={inputCls}
+              <Select
                 value={current?.id ?? ""}
                 disabled={busy}
-                onChange={(e) => {
-                  select(e.target.value);
+                onValueChange={(nextValue) => {
+                  select(nextValue);
                   clear();
                 }}
               >
@@ -144,11 +143,11 @@ export default function MeetingPicker({ close, choose }: Props) {
                     {c.account || c.label + " · " + (i + 1)}
                   </option>
                 ))}
-              </select>
+              </Select>
             </label>
             <label>
               Meeting date
-              <input
+              <InputField
                 className={inputCls}
                 type="date"
                 disabled={busy}

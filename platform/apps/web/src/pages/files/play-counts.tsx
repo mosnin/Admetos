@@ -123,7 +123,7 @@ export function PlayCounts({ id, version, played }: { id: string; version: strin
                   <p>When enabled, signed-in viewers can opt in each day. New versions start with counts off.</p>
                   <label>
                     Keep play counts
-                    <Select value={days} disabled={busy} onChange={(e) => choose(Number(e.target.value) as Days)}>
+                    <Select value={days} disabled={busy} onValueChange={(nextValue) => choose(Number(nextValue) as Days)}>
                       <option value={0}>Off</option>
                       <option value={7}>7 days</option>
                       <option value={30}>30 days</option>

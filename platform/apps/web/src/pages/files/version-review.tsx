@@ -83,7 +83,7 @@ export function VersionReview({ tick, open, close }: { tick: number; open: OpenV
             if (!e.target.value) apply("", filter);
           }}
         />
-        <Select aria-label="Version retention" value={filter} onChange={(e) => apply(term, e.target.value as Filter)}>
+        <Select aria-label="Version retention" value={filter} onValueChange={(nextValue) => apply(term, nextValue as Filter)}>
           <option value="all">All older versions</option>
           <option value="ordinary">Not kept</option>
           <option value="kept">Kept or held for undo</option>

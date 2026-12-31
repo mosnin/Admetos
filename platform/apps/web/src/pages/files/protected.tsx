@@ -5,7 +5,7 @@ import { useClient } from "../../lib/data";
 import { FileReview } from "../../lib/file-review";
 import { uploadFile } from "../../lib/upload";
 import { useShell } from "../../shell";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, CheckField, Input, Modal } from "../../components/ui";
 import { linkPath } from "./attachments";
 import { SaveToFiles } from "./embedded";
 import { displayBytes, extension, limits, isValidName } from "./formats";
@@ -241,10 +241,8 @@ export default function ProtectedOffice({ source, close, saved }: Props) {
                 Hidden sheets, notes and other parts of the original are included.
               </p>
               <p role={storage && !storage.allowed ? "alert" : "status"}>{storage?.summary ?? "Checking storage…"}</p>
-              <label className="files-protected-confirm">
-                <input type="checkbox" checked={confirmed} disabled={busy} onChange={(e) => confirm(e.target.checked)} />I want to save a
-                separate copy without password protection.
-              </label>
+              <CheckField className="files-protected-confirm" checked={confirmed} disabled={busy} onChange={(e) => confirm(e.target.checked)} label={<>I want to save a
+                separate copy without password protection.</>} />
             </>
           ) : preview ? (
             <>

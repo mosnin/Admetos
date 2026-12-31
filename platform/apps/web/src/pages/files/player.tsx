@@ -3,7 +3,7 @@ import { sourcePosition } from "./citation";
 import { SourceFrame } from "./source-region";
 import { useSearchParams } from "react-router";
 import type { CaptionTrack } from "@admetos/contracts";
-import { Button } from "../../components/ui";
+import { Button, Select } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import type { DriveItem } from "../../client/types";
 import { useFileReview } from "../../lib/file-review";
@@ -392,11 +392,11 @@ export default function Player({
         >
           <SkipIcon />
         </Button>
-        <select
+        <Select
           aria-label="Playback speed"
           value={stream.rate}
-          onChange={(e) => {
-            stream.setRate(Number(e.target.value));
+          onValueChange={(nextValue) => {
+            stream.setRate(Number(nextValue));
           }}
         >
           {[0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map((s) => (
@@ -404,7 +404,7 @@ export default function Player({
               {s}×
             </option>
           ))}
-        </select>
+        </Select>
         {quality}
         {video && Number.isFinite(total) && total > 0.01 && (
           <Button size="sm" aria-pressed={scenes} onClick={() => sample(!scenes)}>
@@ -412,14 +412,14 @@ export default function Player({
           </Button>
         )}
         {captioned && (
-          <select aria-label="Captions" value={language} onChange={(e) => select(e.target.value)}>
+          <Select aria-label="Captions" value={language} onValueChange={(nextValue) => select(nextValue)}>
             <option value="">Captions off</option>
             {tracks?.map((t) => (
               <option key={t.language} value={t.language}>
                 {t.label} · {t.language}
               </option>
             ))}
-          </select>
+          </Select>
         )}
         {personal && trackError && (
           <Button size="sm" onClick={() => retry(attempt + 1)}>

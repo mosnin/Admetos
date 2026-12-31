@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FilesFilters } from "@admetos/contracts";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, inputCls } from "../../components/ui";
 import { creators, locations, parseSearch, searchText, sharingPaths, taskLabels, types, validDay } from "../../lib/files-search";
 import { useResource } from "../../lib/data";
 import { useOrganizer } from "./organizer";
@@ -55,13 +55,12 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
   ) => (
     <label>
       {label}
-      <select
-        className={inputCls}
+      <Select
         value={filters[key] ?? ""}
-        onChange={(e) =>
+        onValueChange={(nextValue) =>
           set({
             ...filters,
-            ...(key === "in" && e.target.value === "trash" ? { sharedBy: undefined, recipient: undefined, via: undefined } : {}),
+            ...(key === "in" && nextValue === "trash" ? { sharedBy: undefined, recipient: undefined, via: undefined } : {}),
             ...(key === "creator"
               ? { by: undefined }
               : key === "by"
@@ -69,9 +68,8 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
                 : key === "label"
                   ? { value: undefined }
                   : {}),
-            [key]: e.target.value || undefined,
-          })
-        }
+            [key]: nextValue || undefined,
+          })}
       >
         <option value="">{blank}</option>
         {Object.entries(options).map(([value, title]) => (
@@ -79,7 +77,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
             {title}
           </option>
         ))}
-      </select>
+      </Select>
     </label>
   );
   return (
@@ -118,7 +116,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
       >
         <label className="files-wide">
           Words or file name
-          <input autoFocus value={words} className={inputCls} maxLength={200} onChange={(e) => setWords(e.target.value)} />
+          <InputField autoFocus value={words} className={inputCls} maxLength={200} onChange={(e) => setWords(e.target.value)} />
         </label>
         {choice("type", "File type", types)}
         {profile.labels.length > 0 && choice("label", "Workspace label", Object.fromEntries(profile.labels.map((l) => [l.id, l.name])))}
@@ -131,7 +129,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         {(assignments.count > 0 || filters.tasks) && choice("tasks", "File assignments", taskLabels)}
         <label>
           Extension
-          <input
+          <InputField
             placeholder="e.g. csv"
             className={inputCls}
             value={filters.extension ?? ""}
@@ -167,7 +165,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         )}
         <label>
           {trash ? "Trashed from" : "Modified from"}
-          <input
+          <InputField
             type="date"
             className={inputCls}
             value={filters.after ?? ""}
@@ -176,7 +174,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         <label>
           Through
-          <input
+          <InputField
             type="date"
             className={inputCls}
             value={filters.before ?? ""}
@@ -185,7 +183,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         <label>
           Minimum size (MiB)
-          <input
+          <InputField
             inputMode="numeric"
             className={inputCls}
             value={min}
@@ -196,7 +194,7 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         <label>
           Maximum size (MiB)
-          <input
+          <InputField
             inputMode="numeric"
             className={inputCls}
             value={max}
@@ -207,22 +205,13 @@ export function AdvancedSearch({ value, apply, close }: SearchProps) {
         </label>
         <label className="files-wide">
           Exclude words
-          <input className={inputCls} value={except} placeholder="draft obsolete" onChange={(e) => setExcept(e.target.value)} />
+          <InputField className={inputCls} value={except} placeholder="draft obsolete" onChange={(e) => setExcept(e.target.value)} />
         </label>
         <div className="files-advanced-checks">
-          <label>
-            <input
-              type="checkbox"
-              disabled={trash}
+          <CheckField disabled={trash}
               checked={trash || !!filters.nameOnly}
-              onChange={(e) => set({ ...filters, nameOnly: e.target.checked })}
-            />
-            Names only
-          </label>
-          <label>
-            <input type="checkbox" checked={!!filters.starred} onChange={(e) => set({ ...filters, starred: e.target.checked })} />
-            Starred only
-          </label>
+              onChange={(e) => set({ ...filters, nameOnly: e.target.checked })} label="Names only" />
+          <CheckField checked={!!filters.starred} onChange={(e) => set({ ...filters, starred: e.target.checked })} label="Starred only" />
         </div>
         <p className="files-wide text-muted-foreground">
           {trash

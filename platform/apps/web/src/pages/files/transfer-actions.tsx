@@ -5,7 +5,7 @@ import type { Commands } from "./actions/use-commands";
 import { useState, useRef, useLayoutEffect, useEffect } from "react";
 import { ClientError } from "../../client/port";
 import { audienceCount, NewFileAudience, Changes } from "./save-audience";
-import { Button, Modal } from "../../components/ui";
+import { Button, CheckField, Modal, Select } from "../../components/ui";
 import { SymbolIcon } from "./symbol";
 import type { Delivery, Role } from "./actions/requests";
 import { useClient, useResource } from "../../lib/data";
@@ -362,22 +362,22 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
               <>
                 <label>
                   Share with
-                  <select disabled={busy || done} aria-label="Share with" value={member} onChange={(e) => person(e.target.value)}>
+                  <Select disabled={busy || done} aria-label="Share with" value={member} onValueChange={(nextValue) => person(nextValue)}>
                     <option value="">Choose a workspace member</option>
                     {people.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.name || m.email} · {m.email}
                       </option>
                     ))}
-                  </select>
+                  </Select>
                 </label>
                 <label>
                   Role
-                  <select disabled={busy || done} aria-label="Role" value={role} onChange={(e) => level(e.target.value as Role)}>
+                  <Select disabled={busy || done} aria-label="Role" value={role} onValueChange={(nextValue) => level(nextValue as Role)}>
                     <option value="viewer">Can view</option>
                     <option value="commenter">Can comment</option>
                     <option value="editor">Can edit</option>
-                  </select>
+                  </Select>
                 </label>
                 <p>Sharing a folder includes its contents. Existing access is preserved.</p>
               </>
@@ -387,10 +387,8 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
           <div>
             <b>Destination · {request.name}</b>
             {request.kind === "shortcut" && !personal && (to?.folder || to?.space !== "private") && (
-              <label className="files-shortcut-choice">
-                <input type="checkbox" disabled={busy || done} checked={folderWide} onChange={(e) => publish(e.currentTarget.checked)} />{" "}
-                Show shortcuts to others in this location
-              </label>
+              <CheckField className="files-shortcut-choice" disabled={busy || done} checked={folderWide} onChange={(e) => publish(e.currentTarget.checked)} label={<>{" "}
+                Show shortcuts to others in this location</>} />
             )}
             {request.kind === "copy" ? (
               <p className="files-copy-review">
@@ -432,9 +430,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
                 return (
                   <li key={item.id}>
                     {!done && (
-                      <input
-                        type="checkbox"
-                        aria-label={"Include " + item.name}
+                      <CheckField aria-label={"Include " + item.name}
                         checked={!ignore}
                         disabled={!!reason || busy}
                         onChange={(e) => {
@@ -442,8 +438,7 @@ export function ReviewDelivery({ request, commands }: { request: Delivery; comma
                           if (e.target.checked) next.delete(item.id);
                           else next.add(item.id);
                           exclude(next);
-                        }}
-                      />
+                        }} />
                     )}
                     <div>
                       <span dir="auto">{item.name}</span>

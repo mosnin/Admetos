@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { DriveRole } from "@admetos/contracts";
 import { useClient } from "../../lib/data";
-import { Button } from "../../components/ui";
+import { Button, TextControl } from "../../components/ui";
 import { useOrganizer } from "./organizer";
 import { issuerHint, RoleChoice } from "./access-decision";
 import { failed } from "./actions/feedback";
@@ -30,7 +30,7 @@ export function AskForAccess({ id, refresh }: { id: string; refresh: () => void 
             <RoleChoice role={role} set={level} edit label="Requested access" />
             <label>
               Message (optional)
-              <textarea rows={2} maxLength={500} value={note} onChange={(e) => set(e.target.value)} />
+              <TextControl rows={2} maxLength={500} value={note} onChange={(e) => set(e.target.value)} />
             </label>
             <p>Your verified email will be visible to the people who can approve access.</p>
             <Button

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DriveItem } from "../../client/types";
-import { Button } from "../../components/ui";
+import { Button, TextControl } from "../../components/ui";
 import { useClient, useResource } from "../../lib/data";
 import { useShell } from "../../shell";
 import { stamp } from "../../lib/format";
@@ -196,7 +196,7 @@ function Information({
             <label>
               Description
               {data.meta.writable ? (
-                <textarea
+                <TextControl
                   aria-label="Description"
                   rows={3}
                   maxLength={2000}

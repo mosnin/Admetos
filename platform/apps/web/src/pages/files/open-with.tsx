@@ -196,7 +196,7 @@ function Confirm({ item, opener, close, changed, opened }: Request) {
                   ) : (
                     <label>
                       Allow access for
-                      <Select value={days} onChange={(e) => duration(e.target.value === "7" ? 7 : 1)} disabled={busy}>
+                      <Select value={days} onValueChange={(nextValue) => duration(nextValue === "7" ? 7 : 1)} disabled={busy}>
                         <option value="1">1 day</option>
                         <option value="7">7 days</option>
                       </Select>

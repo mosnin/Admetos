@@ -1,6 +1,6 @@
 import { personalReaders } from "../../lib/files-destination";
 import { useEffect, useRef, useState, type ChangeEvent, type PointerEvent } from "react";
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, CheckField, Input, InputField, Modal } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DrivePlace } from "../../client/types";
 import { useClient } from "../../lib/data";
@@ -132,7 +132,7 @@ function CropView({ page, onChange, disabled }: { page: ScanPage; onChange: (fie
             return (
               <label key={side}>
                 {side} · {value}%
-                <input
+                <InputField
                   type="range"
                   aria-label={"Crop " + side}
                   min={0}
@@ -376,10 +376,8 @@ export default function Capture({ destination, label, audience, ocr, review, clo
           <Input aria-label="PDF name" value={name} maxLength={251} disabled={busy} onChange={(e) => rename(e.target.value)} />
         </label>
         {ocr ? (
-          <label>
-            <input type="checkbox" disabled={busy} checked={searchable} onChange={(e) => recognize(e.target.checked)} /> Recognize English
-            text with the private OCR service
-          </label>
+          <CheckField disabled={busy} checked={searchable} onChange={(e) => recognize(e.target.checked)} label={<>Recognize English
+            text with the private OCR service</>} />
         ) : (
           <p>Image PDF · Text recognition is unavailable in this workspace.</p>
         )}
@@ -393,10 +391,8 @@ export default function Capture({ destination, label, audience, ocr, review, clo
               : audience}
           </p>
           {privateOption && (
-            <label>
-              <input type="checkbox" checked={privateSave} disabled={busy} onChange={(e) => protect(e.target.checked)} />{" "}
-              {viewer?.workspace.personal ? "Save at the top of My files" : "Save privately at the top of my files"}
-            </label>
+            <CheckField checked={privateSave} disabled={busy} onChange={(e) => protect(e.target.checked)} label={<>{" "}
+              {viewer?.workspace.personal ? "Save at the top of My files" : "Save privately at the top of my files"}</>} />
           )}
         </div>
         {error && (

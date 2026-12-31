@@ -1,5 +1,5 @@
 import { useDeferredValue, useMemo, useState } from "react";
-import { Button, Modal, inputCls } from "../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, inputCls } from "../../components/ui";
 import { changes, editRange, type RangeEdit } from "./sheet-edit";
 import { readRange, rectangle, type Point } from "./sheet-view";
 import { columnLabel } from "./table";
@@ -86,7 +86,7 @@ export function EditCells({
         <div className="files-filter-order">
           <label>
             Cell or range
-            <input
+            <InputField
               autoFocus
               className={inputCls}
               maxLength={32}
@@ -103,19 +103,19 @@ export function EditCells({
         </div>
         <label>
           Action
-          <select value={mode} onChange={(e) => set({ ...draft, mode: e.currentTarget.value as RangeEdit["mode"] })}>
+          <Select value={mode} onValueChange={(nextValue) => set({ ...draft, mode: nextValue as RangeEdit["mode"] })}>
             {Object.entries(changes).map(([id, label]) => (
               <option value={id} key={id}>
                 {label}
               </option>
             ))}
-          </select>
+          </Select>
         </label>
         <p>{description}</p>
         {mode === "replace" && (
           <label>
             Find text
-            <input
+            <InputField
               className={inputCls}
               value={draft.needle}
               maxLength={512}
@@ -126,7 +126,7 @@ export function EditCells({
         {(mode === "value" || mode === "replace") && (
           <label>
             {mode === "value" ? "Value" : "Replace with"}
-            <input
+            <InputField
               className={inputCls}
               value={draft.value}
               maxLength={2048}
@@ -135,10 +135,8 @@ export function EditCells({
           </label>
         )}
         {mode === "replace" && (
-          <label>
-            <input type="checkbox" checked={draft.whole} onChange={(e) => set({ ...draft, whole: e.currentTarget.checked })} /> Match entire
-            cell
-          </label>
+          <CheckField checked={draft.whole} onChange={(e) => set({ ...draft, whole: e.currentTarget.checked })} label={<>Match entire
+            cell</>} />
         )}
         <div role="status">
           {pending
@@ -195,12 +193,12 @@ export function EditTools({
           {label}
         </Button>
       ))}
-      <select
+      <Select
         aria-label="Rows and columns"
         className="files-grid-compact"
         value=""
-        onChange={(e) => {
-          const key = e.currentTarget.value;
+        onValueChange={(nextValue) => {
+          const key = nextValue;
           if (key === "") return;
           const action = actions[Number(key)];
           if (action && !action.disabled) action.run();
@@ -214,7 +212,7 @@ export function EditTools({
             {mobile ?? label}
           </option>
         ))}
-      </select>
+      </Select>
     </>
   );
 }

@@ -1,7 +1,7 @@
 import { lazy, useState, useRef, useEffect, Suspense } from "react";
 import { useClient, useResource } from "../../../lib/data";
 import { failed } from "./feedback";
-import { Modal, Button, Segmented, inputCls, cx } from "../../../components/ui";
+import { Button, CheckField, InputField, Modal, Select, TextControl, cx, inputCls } from "../../../components/ui";
 import type { DriveItem, DriveShareView, DriveGranteeInput } from "../../../client/types";
 import { useExpiry, ExpiryField } from "../expiry-field";
 import { baseAudience, AccessLine } from "../access";
@@ -10,7 +10,9 @@ import { Shares } from "./shares";
 import { ConnectedApps } from "../picker";
 import { InviteAccounts } from "../invitations";
 import { PersonPicker } from "../people";
-import { FilterMenu } from "../../../components/data";
+import { FileArt, FolderArt } from "../../../components/file-art";
+import { Calendar, ChevronDown, Mail, ShieldCheck, SegmentedControl } from "../../../../.apollo/build/controls";
+import "./share-sheet.css";
 import { Copy } from "../../../components/icons";
 
 const Attendees = lazy(() => import("../attendees"));
@@ -29,6 +31,20 @@ const REQUEST_DAYS = ["1", "7", "30"] as const;
 export { mayAllowEditLinks } from "./people";
 
 // Turning edit links off ends every edit link in the workspace, and turning them back on brings none back, so it is said before it is done.
+function ShareChoice<T extends string>({label,value,options,onChange}: {
+  label: string;
+  value: T;
+  options: {value: T; label: string}[];
+  onChange: (value:T) => void;
+}) {
+  return (
+    <div className="share-choice">
+      <span>{label}</span>
+      <SegmentedControl fullWidth size="md" aria-label={label} variant="tray" value={value} options={options} onChange={onChange} />
+    </div>
+  );
+}
+
 export function EndEditLinksSheet({
   workspace,
   count,
@@ -160,10 +176,10 @@ export function ShareSheet({
   // An invited person has no account yet, so nothing can be shared with them until they join.
   const people =
     members.status === "ready" ? members.data.members.filter((m) => !m.invited).map((m) => ({ value: m.id, label: m.name })) : null;
-  const bots = agents.status === "ready" ? agents.data.map((a) => ({ value: a.id, label: a.name })) : null;
+  const bots = (members.data?.agents ?? agents.data)?.map(a => ({ value: a.id, label: a.name })) ?? null;
   const groups = (members.data?.teams ?? []).map((t) => ({ value: t.id, label: `${t.name} (${t.members})` }));
   const choices = to === "team" ? groups : to === "person" ? people : to === "agent" ? bots : null;
-  // While the list of people loads, the field is already there to type into; only a list that failed asks for an id.
+  // The picker can take a name while the directory loads.
   const finding = to === "person" && members.status !== "error" && (people === null || people.length > 0);
   const picked = people?.find((p) => p.value === who)?.label ?? null;
   const [note, setNote] = useState("");
@@ -197,13 +213,13 @@ export function ShareSheet({
     (to === "link" && audience.includes("download"));
   const existing =
     (to === "person" || to === "agent" || to === "team") && !!who && detail.data?.some((x) => x.kind === to && x.ref === who);
-  const verified = !recipient || !who || (to !== "person" && to !== "agent") || choices?.some((choice) => choice.value === who);
+  const verified = !who || !["person", "agent", "team"].includes(to) || choices?.some((choice) => choice.value === who);
   const ready =
     verified &&
     !invalidCaps &&
     !expiry.error &&
     !existing &&
-    !readOnly &&
+    rules.data?.canShare === true &&
     !rules.error &&
     !prevented &&
     !blocked &&
@@ -262,13 +278,13 @@ export function ShareSheet({
     <Modal
       open
       onClose={onClose}
-      title={`Share ${item.name}`}
+      title={<span className="share-file-name">{isFile ? <FileArt name={item.name} size={28} /> : <FolderArt />}<span>Share <bdi>{item.name}</bdi></span></span>}
       footer={
         <>
           <Button onClick={onClose}>Done</Button>
           {!external && !issued && !readOnly && !pauseGrants && (
             <Button variant="primary" disabled={!ready || busy} onClick={() => void share()}>
-              Share
+              {to === "request" ? "Create upload link" : to === "link" ? "Create link" : "Share"}
             </Button>
           )}
         </>
@@ -287,21 +303,6 @@ export function ShareSheet({
               Retry
             </button>
           </p>
-        )}
-        {rules.data?.manager && !limited && !rules.data.inherited && (
-          <label className="flex gap-2 items-center t-meta">
-            <input type="checkbox" checked={!rules.data.locked} onChange={(e) => void changeRules(e.currentTarget.checked)} />
-            Allow editors to change sharing{isFile ? "" : " in this folder and its contents"}
-          </label>
-        )}
-        {rules.data?.manager && item.app === "drive" && (
-          <DeliveryControls
-            item={item}
-            refresh={() => {
-              rules.reload();
-              onChange();
-            }}
-          />
         )}
         {rules.data?.inherited && <p className="files-notice">A parent folder limits changes to managers.</p>}
         {readOnly ? (
@@ -335,8 +336,9 @@ export function ShareSheet({
               </Suspense>
             )}
             {!teamInternal && item.app === "drive" && !limited && (
-              <div>
-                <button type="button" className="files-link" onClick={() => outside(!external)}>
+              <div className="share-source">
+                <Button size="sm" className="share-alternate" onClick={() => outside(!external)}>
+                  <Mail size={16} />
                   {external
                     ? "‹ Other sharing options"
                     : pauseInvites
@@ -344,19 +346,19 @@ export function ShareSheet({
                       : isFile && visitPolicy.data?.visitorCodes
                         ? "Invite an account or guest by email"
                         : "Invite an Admetos account by email"}
-                </button>
+                </Button>
               </div>
             )}
             {!external && !pauseGrants && item.app === "drive" && (!solo || !pauseInvites) && (
-              <div>
-                <button
-                  type="button"
-                  className="files-link"
+              <div className="share-source">
+                <Button
+                  size="sm"
+                  className="share-alternate"
                   disabled={!rules.data?.canShare || !!rules.error}
                   onClick={() => attend(true)}
                 >
-                  Share with meeting attendees
-                </button>
+                  <Calendar size={16} /> Share with meeting attendees
+                </Button>
               </div>
             )}
             {many && members.data && (
@@ -405,7 +407,7 @@ export function ShareSheet({
               <p className="files-notice">Workspace rules prevent new access. You can still remove existing access.</p>
             ) : (
               <>
-                <Segmented
+                <ShareChoice
                   label="Share with"
                   value={to === "request" ? "link" : to}
                   onChange={(v) => {
@@ -452,32 +454,26 @@ export function ShareSheet({
                       )}
                   </>
                 ) : to === "person" || to === "agent" || to === "team" ? (
-                  choices && choices.length ? (
-                    <FilterMenu
-                      label={to === "team" ? "Team" : to === "person" ? "Person" : "Agent"}
+                  choices?.length ? (
+                    <Select
+                      aria-label={to === "team" ? "Team" : to === "person" ? "Person" : "Agent"}
                       value={who}
-                      onChange={setWho}
-                      options={[
-                        { value: "", label: to === "team" ? "Choose a team" : to === "person" ? "Choose a person" : "Choose an agent" },
-                        ...choices,
-                      ]}
-                    />
+                      onValueChange={setWho}
+                    >
+                      <option value="">{to === "team" ? "Choose a team" : to === "person" ? "Choose a person" : "Choose an agent"}</option>
+                      {choices.map(choice => <option value={choice.value} key={choice.value}>{choice.label}</option>)}
+                    </Select>
+                  ) : members.status === "loading" ? (
+                    <p role="status">Loading workspace directory…</p>
+                  ) : members.error || !choices ? (
+                    <p className="files-notice">The directory is unavailable. <Button size="sm" onClick={members.reload}>Retry</Button></p>
                   ) : (
-                    <label className="flex flex-col gap-1.5">
-                      <span className="t-meta text-faint">{to === "person" ? "Person id" : "Agent id"}</span>
-                      <input
-                        className={inputCls}
-                        value={who}
-                        onChange={(e) => setWho(e.target.value)}
-                        placeholder={to === "agent" ? "agt_" : ""}
-                        autoComplete="off"
-                      />
-                    </label>
+                    <p className="files-notice">{to === "agent" ? "No active agents in this workspace." : to === "team" ? "No teams in this workspace." : "No other members in this workspace."}</p>
                   )
                 ) : null}
                 {!isFile && (to === "link" || to === "request") && (
                   <>
-                    <Segmented
+                    <ShareChoice
                       label="Link access"
                       value={to}
                       onChange={(mode) => {
@@ -500,7 +496,7 @@ export function ShareSheet({
                 )}
                 {to === "link" && isFile ? (
                   // An edit link (ADR 0053 decision 24) lasts a week at most.
-                  <Segmented
+                  <ShareChoice
                     label="Access"
                     value={role}
                     onChange={(v) => {
@@ -514,6 +510,11 @@ export function ShareSheet({
                     ]}
                   />
                 ) : null}
+                {to === "link" && isFile && !blocked && (
+                  <p className="share-audience">
+                    Anyone with the link can {role === "editor" ? "edit" : "view and download"} this file for {days === "1" ? "1 day" : days + " days"}.
+                  </p>
+                )}
                 {blocked ? (
                   // Whether links may allow editing at all is the workspace's choice, so it is asked about the workspace, by name.
                   manager ? (
@@ -546,7 +547,7 @@ export function ShareSheet({
                   )
                 ) : null}
                 {to === "link" || to === "request" ? (
-                  <Segmented
+                  <ShareChoice
                     label="Link lasts"
                     value={days}
                     onChange={(v) => {
@@ -561,7 +562,7 @@ export function ShareSheet({
                     ).map((d) => ({ value: d, label: d === "1" ? "1 day" : `${d} days` }))}
                   />
                 ) : (
-                  <Segmented
+                  <ShareChoice
                     label="Access"
                     value={role}
                     onChange={setRole}
@@ -594,13 +595,11 @@ export function ShareSheet({
                     <ExpiryField state={expiry} />
                     {to === "person" && (
                       <>
-                        <label>
-                          <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} /> Notify in Files inbox
-                        </label>
+                        <CheckField checked={notify} onChange={(e) => setNotify(e.target.checked)} label="Notify in Files inbox" />
                         {notify && (
                           <label>
                             Message (optional)
-                            <textarea
+                            <TextControl
                               rows={2}
                               aria-label="Share message"
                               maxLength={500}
@@ -619,7 +618,7 @@ export function ShareSheet({
                       <legend className="mb-2 t-meta font-medium">Upload limits for this link</legend>
                       <label className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <span className="t-meta text-faint">Files</span>
-                        <input
+                        <InputField
                           type="number"
                           inputMode="numeric"
                           aria-label="Maximum files"
@@ -633,7 +632,7 @@ export function ShareSheet({
                       </label>
                       <label className="flex min-w-0 flex-1 flex-col gap-1.5">
                         <span className="t-meta text-faint">Total MiB</span>
-                        <input
+                        <InputField
                           type="number"
                           inputMode="numeric"
                           aria-label="Total upload limit in MiB"
@@ -653,7 +652,7 @@ export function ShareSheet({
                     )}
                     <label className="flex flex-col gap-1.5">
                       <span className="t-meta text-faint">Note</span>
-                      <input
+                      <InputField
                         className={inputCls}
                         value={note}
                         onChange={(e) => {
@@ -670,7 +669,7 @@ export function ShareSheet({
                   <div className="flex flex-col gap-1.5">
                     <span className="t-meta text-faint">Copy it now. It is not shown again.</span>
                     <div className="flex items-center gap-2">
-                      <input
+                      <InputField
                         className={cx(inputCls, "min-w-0 flex-1")}
                         ref={linkField}
                         readOnly
@@ -722,6 +721,23 @@ export function ShareSheet({
               </div>
             ) : null}
           </>
+        )}
+        {rules.data?.manager && (item.app === "drive" || (!limited && !rules.data.inherited)) && (
+          <details className="share-restrictions">
+            <summary><ShieldCheck size={16} />Sharing settings<ChevronDown size={14} /></summary>
+            {rules.data?.manager && !limited && !rules.data.inherited && (
+              <CheckField className="share-editors" checked={!rules.data.locked} onChange={(e) => void changeRules(e.currentTarget.checked)} label={<>Allow editors to change sharing{isFile ? "" : " in this folder and its contents"}</>} />
+            )}
+            {rules.data?.manager && item.app === "drive" && (
+              <DeliveryControls
+                item={item}
+                refresh={() => {
+                  rules.reload();
+                  onChange();
+                }}
+              />
+            )}
+          </details>
         )}
       </div>
     </Modal>

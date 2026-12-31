@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Button, Input, Modal, ERROR_COPY } from "../../components/ui";
+import { Button, CheckField, ERROR_COPY, Input, InputField, Modal, Select, TextControl } from "../../components/ui";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { useClient } from "../../lib/data";
@@ -30,29 +30,26 @@ function Control({ field, value, edit, disabled }: { field: PartField; value: st
     );
   if (field.kind === "choice")
     return (
-      <select {...attrs} onChange={(e) => edit(e.target.value)}>
+      <Select {...attrs} onValueChange={(nextValue) => edit(nextValue)}>
         {!field.choices?.some((c) => c.value === field.value) && <option value={field.value}>Select…</option>}
         {field.choices?.map((c, i) => (
           <option key={i} value={c.value}>
             {c.label}
           </option>
         ))}
-      </select>
+      </Select>
     );
   if (field.kind === "boolean")
     return (
-      <input
-        type="checkbox"
-        disabled={disabled}
+      <CheckField disabled={disabled}
         aria-label={field.label}
         checked={value === "1"}
-        onChange={(e) => edit(e.target.checked ? "1" : "0")}
-      />
+        onChange={(e) => edit(e.target.checked ? "1" : "0")} />
     );
   if (field.kind === "number")
-    return <input {...attrs} inputMode="decimal" type="text" maxLength={64} onChange={(e) => edit(e.target.value)} />;
+    return <InputField {...attrs} inputMode="decimal" type="text" maxLength={64} onChange={(e) => edit(e.target.value)} />;
   return (
-    <textarea
+    <TextControl
       {...attrs}
       rows={1}
       dir="auto"
@@ -270,11 +267,11 @@ export default function StructuredEditor({ item, personal, review, close, saved,
           </header>
           <div className="files-reader-tools files-field-tools">
             {groups.length > 1 && (
-              <select
+              <Select
                 aria-label="Section"
                 value={group}
-                onChange={(e) => {
-                  select(e.target.value);
+                onValueChange={(nextValue) => {
+                  select(nextValue);
                   restrict(false);
                   more(100);
                   filter("");
@@ -283,7 +280,7 @@ export default function StructuredEditor({ item, personal, review, close, saved,
                 {groups.map((g) => (
                   <option key={g}>{g}</option>
                 ))}
-              </select>
+              </Select>
             )}
             <Input
               type="search"

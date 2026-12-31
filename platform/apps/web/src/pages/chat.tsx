@@ -11,7 +11,7 @@ import { Agents, ArrowUp, Chat as ChatIcon, ChevronLeft, Hourglass, Play } from 
 import { type Column, DataTable, Facts, FilterMenu, PageHead, RowMenu, SearchField, Section, StatTile, TableFoot, useListing } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
-import { Badge, Button, buttonCls, Empty, Segmented } from "../components/ui";
+import { Badge, Button, Empty, Segmented, Select, TextControl, buttonCls } from "../components/ui";
 import { intentKey, useClient, useOnline, useResource } from "../lib/data";
 import { money, relative, short } from "../lib/format";
 import { domainCard } from "../lib/genui";
@@ -259,10 +259,10 @@ function Conversation({ id }: { id: string }) {
             <form onSubmit={(e:FormEvent)=>{ e.preventDefault(); void send() }} className="chat-composer chrome-glass">
               {picked.map(f=><div className="embed-draft" key={f.item.id}>
                 <SymbolIcon name="file" size={16}/><span>{f.item.name}</span>
-                <select disabled={sending} aria-label={"Version for "+f.item.name} value={f.pin?"keep":"latest"} onChange={e=>attach(picked.map(x=>x===f?{...x,pin:e.target.value==="keep"}:x))}>
+                <Select disabled={sending} aria-label={"Version for "+f.item.name} value={f.pin?"keep":"latest"} onValueChange={(nextValue) =>attach(picked.map(x=>x===f?{...x,pin:nextValue==="keep"}:x))}>
                   <option value="latest">Latest version</option>
                   {!f.item.readOnly&&f.item.versionId&&<option value="keep">Keep this version</option>}
-                </select>
+                </Select>
                 <button type="button" disabled={sending} aria-label={"Remove "+f.item.name} onClick={()=>attach(picked.filter(x=>x!==f))}><SymbolIcon name="close" size={15}/></button>
               </div>)}
               <div className="flex items-end gap-2">
@@ -270,7 +270,7 @@ function Conversation({ id }: { id: string }) {
                   Message
                 </label>
                 {filesReady&&<Button type="button" size="icon" variant="ghost" aria-label="Choose from Files" title="Choose from Files" disabled={!online||sending} onClick={()=>choose(true)}><SymbolIcon name="folder" size={20}/></Button>}
-                <textarea
+                <TextControl
                   disabled={sending}
                   id="composer"
                   rows={1}

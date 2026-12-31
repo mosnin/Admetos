@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Button } from "../../components/ui";
+import { Button, CheckField, InputField } from "../../components/ui";
 import { accessLost } from "./read-access";
 import { linkPath, type FileLink } from "./attachments";
 import { displayBytes } from "./formats";
@@ -72,7 +72,7 @@ function MatchCopy({ link, hit }: { link: MatchLink; hit: FoundText }) {
     return (
       <label>
         Copy link
-        <input autoFocus readOnly aria-label="Link to match" value={href} onFocus={(e) => e.currentTarget.select()} />
+        <InputField autoFocus readOnly aria-label="Link to match" value={href} onFocus={(e) => e.currentTarget.select()} />
       </label>
     );
   return (
@@ -208,7 +208,7 @@ export function SectionFind({ size, read, link, onLost, onHit, close }: Props) {
   return (
     <div className="files-reader-tools files-section-find" role="search" aria-label="Find in file">
       <div className="files-find-entry">
-        <input
+        <InputField
           type="search"
           ref={field}
           value={query}
@@ -256,10 +256,7 @@ export function SectionFind({ size, read, link, onLost, onHit, close }: Props) {
         </Button>
       </div>
       {size > passSize && !limit && !done && !invalid && (
-        <label>
-          <input type="checkbox" checked={full} disabled={running} onChange={(e) => complete(e.target.checked)} />
-          Read through end ({displayBytes(size)})
-        </label>
+        <CheckField checked={full} disabled={running} onChange={(e) => complete(e.target.checked)} label={<>Read through end ({displayBytes(size)})</>} />
       )}
       <span role="status" aria-atomic="true">
         {[result, note].filter(Boolean).join(" · ")}

@@ -1,3 +1,4 @@
+import { RadioGroup, RadioGroupItem } from "../../../.apollo/build/controls";
 import { useState } from "react";
 import type { InboxReplies } from "@admetos/contracts";
 import { Button, Modal } from "../../components/ui";
@@ -86,15 +87,17 @@ export function InvitationSafety({
             )}
             <fieldset disabled={busy}>
               <legend className="sr-only">Choose what to do</legend>
+              <RadioGroup aria-label="Choose what to do" name={"invitation-safety-" + id} disabled={busy} value={option ?? ""} onValueChange={v => set(v as Action)}>
               {options.map((key) => (
                 <label key={key}>
-                  <input type="radio" checked={option === key} name={"invitation-safety-" + id} onChange={() => set(key)} />
+                  <RadioGroupItem value={key} />
                   <span>
                     <strong>{choices[key][0]}</strong>
                     <small>{choices[key][1]}</small>
                   </span>
                 </label>
               ))}
+              </RadioGroup>
             </fieldset>
             {error && <p role="alert">{error}</p>}
           </div>
