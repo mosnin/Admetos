@@ -9,8 +9,6 @@ import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
 import { productPage } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
-import { platformStyle } from "./platform-style.js";
-import { geist } from "./geist.js";
 import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
 import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
@@ -651,9 +649,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
 
   app.get("/healthz", (c) => c.text("ok"));
-  app.get("/assets/platform.css", () => new Response(platformStyle, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }));
-  app.get("/assets/geist-latin.woff2", () => new Response(Uint8Array.from(atob(geist), c => c.charCodeAt(0)), { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } }));
-
   app.post("/logout", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const result = await callAuth(c, "/sign-out", {});
@@ -1425,12 +1420,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   async function overview(c: Context) {
-    const user = await verifiedUser(c, c.req.path);
+    const user = await verifiedUser(c, c.req.path + new URL(c.req.url).search);
     if (user instanceof Response) return user;
     if(options.companyHome && /^\/dashboard\/?$/.test(c.req.path) && c.req.query("view")!=="directory")return companyPage();
     return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
       create: c.req.path === "/dashboard/new",
       directoryOnly: c.req.path === "/dashboard/workspaces",
+      selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" ? c.req.query("org") : undefined,
+      cloud: options.companyHome,
     });
   }
   if(options.companyHome){
@@ -2011,7 +2008,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), { create: true, failed: true, values: f });
       return renderAccount(c, errorMessage(created.json), 400);
     }
-    if (f.from === "dashboard") return seeOther("/dashboard#workspaces", created.cookies);
+    if (f.from === "dashboard") return seeOther("/dashboard?org=" + encodeURIComponent(slug), created.cookies);
     return seeOther(`/orgs/${encodeURIComponent(slug)}`, created.cookies);
   });
 
@@ -2030,19 +2027,20 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- MCP access keys (access-keys.ts, ADR 0059): for AI clients that take only a pasted key
 
-  async function renderAccessKeys(user: { id: string }, extra: { minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
+  async function renderAccessKeys(user: { id: string }, extra: { selected?: string | undefined; minted?: { key: string; name: string; slug: string }; error?: string } = {}, status = 200) {
     const db = (await auth.$context).adapter;
     const workspaces = [];
     for (const o of await listUserOrgs(db, user.id)) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
+    if (extra.selected !== undefined && !workspaces.some(w => w.slug === extra.selected)) return forbiddenPage(NOT_MEMBER);
     return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {
-    const user = await verifiedUser(c, "/mcp-keys");
+    const user = await verifiedUser(c, "/mcp-keys" + new URL(c.req.url).search);
     if (user instanceof Response) return user;
-    return renderAccessKeys(user);
+    return renderAccessKeys(user, { selected: c.req.query("org") });
   });
 
   // The key is in this response's body only: never in a URL, a redirect or a log.
@@ -2066,9 +2064,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         days: Number(one("days")),
         ip: ipOf(c),
       });
-      return renderAccessKeys(user, { minted: { key, name: record.name, slug: org.slug } });
+      return renderAccessKeys(user, { selected: org.slug, minted: { key, name: record.name, slug: org.slug } });
     } catch (err) {
-      if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { error: err.message }, 400);
+      if (err instanceof AccessKeyRefused) return renderAccessKeys(user, { selected: org?.slug, error: err.message }, 400);
       throw err;
     }
   });

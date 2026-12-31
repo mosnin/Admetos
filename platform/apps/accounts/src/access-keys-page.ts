@@ -46,6 +46,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
 export function accessKeysPage(
   opts: {
     keys: AccessKey[];
+    selected?: string | undefined;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
     minted?: { key: string; name: string; slug: string };
@@ -75,10 +76,10 @@ ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
     bodyHtml: opts.keys.length ? rows(opts.keys.map((k) => keyRow(k, byId, now)).join(""), "Access keys") : emptyState("No keys yet."),
   });
 
-  const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${i === 0 ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
+  const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${(opts.selected ? w.slug === opts.selected : i === 0) ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
   const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} days</option>`).join("");
   const preset = (value: string, title: string, meta: string, checked = false) =>
-    `<li><label class="ui-choice ui-consent rounded-control" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
+    `<li><label class="ui-choice ui-consent" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
   const presets = [
     preset("read", "Read", `${ACCESS_KEY_PRESETS.read.length} permissions. Nothing that writes or spends.`, true),
     preset("readwrite", "Read and write", "Also writes context and files, publishes events and sends texts."),
@@ -89,7 +90,7 @@ ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
     const spends = ACCESS_KEY_SPEND_SCOPES.includes(s);
     const checked = (ACCESS_KEY_PRESETS.read as readonly string[]).includes(s) ? " checked" : "";
     const word = spends ? ` ${stateWord("Spends money", "warn")}` : "";
-    return `<li><label class="ui-choice ui-consent rounded-control" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
+    return `<li><label class="ui-choice ui-consent" data-control for="${id}"><input type="checkbox" id="${id}" name="scope" value="${esc(s)}"${checked}><span class="ui-row-main"><span class="ui-row-title">${esc(SCOPES[s])}${word}</span><span class="ui-row-meta"><code>${esc(s)}</code></span></span></label></li>`;
   }).join("");
   const form = panel({
     id: "create",
@@ -109,18 +110,18 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
     view({
       title: "Access keys",
       answer: live ? `${live} live` : "For AI clients that take a pasted key",
-      back: { href: "/", label: "Your account" },
+      back: opts.selected ? { href: "/dashboard/agents?org=" + encodeURIComponent(opts.selected), label: "Agents" } : { href: "/account", label: "Your account" },
       stack: true,
       bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
     }),
     status,
-    { layout: "console", head: `<script src="/assets/access-keys.js" defer></script>` },
+    { layout: "console", current:"key", ...(opts.selected ? {workspace:opts.selected} : {}), head: `<script src="/assets/access-keys.js" defer></script>` },
   );
 }
 
 /** A read-only value with a Copy button; the button appears only once the script can copy. */
 function copyField(id: string, label: string, value: string): string {
-  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn rounded-control" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
 }
 
 /**
@@ -139,7 +140,10 @@ export const ACCESS_KEYS_SCRIPT = `(() => {
         await navigator.clipboard.writeText(field.value);
       } catch {
         field.select();
-        document.execCommand("copy");
+        if (!document.execCommand("copy")) {
+          b.textContent = "Select and copy";
+          return;
+        }
       }
       b.textContent = "Copied";
       b.dataset.copied = "";

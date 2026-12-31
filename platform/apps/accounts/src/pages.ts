@@ -1,22 +1,11 @@
-import { floorArt } from "../../../packages/site-kit/src/gradient-floor.js";
-import { navigation, navigationStyle } from "./navigation.js";
-import { edges, edgeStyle } from "./edges.js";
+import { navigation } from "./navigation.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
 import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
 import { brandLogo } from "./brand-logo.js";
 
-/**
- * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
- * stylesheets and optional same-origin enhancements.
- *
- * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
- * `.ac-main` and `main`. Auth adds `.ac-art` and `header.ac-top` with `.ac-brand`.
- * The console shares the dashboard sidebar. Both layouts load the public base
- * layer first so the component styles can override it.
- */
-
+/** Accounts owns the form and the destination. All enhancements are optional. */
 export function esc(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
@@ -40,31 +29,16 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
   return page(title, body, status, { ...step, head: check.head, csp: `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self' ${from}; frame-src ${from}; base-uri 'none'; frame-ancestors 'none'` });
 }
 
-/**
- * The signed-in pages also run the squircle engine (/assets/squircles.js, STANDARD.md section 6): Chromium draws the
- * corner natively, Safari and Firefox get it painted as an SVG through border-image, which is a data: image. With
- * scripts off the corners stay the tier's plain round ones.
- */
-export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
+export const CONSOLE_ASSET_SOURCES = ASSET_SOURCES;
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
-export const FEEDBACK = '<script type="module" src="/assets/feedback.js"></script>';
-const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
-/** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
-const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
-
-/** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
-
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css">`;
-/**
- * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
- * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
- * focus; squircles.js draws the corners. With scripts off every step still works and reads the same.
- */
-const AUTH_STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/auth.css">`;
-const AUTH_SCRIPTS = `<script src="/assets/auth.js"></script>${SQUIRCLES}`;
-/** Styles, fonts and images from this origin (images also as data:, for the squircle paint path). */
-const AUTH_ASSET_SOURCES = CONSOLE_ASSET_SOURCES;
+export const ACCOUNT_HEAD = `<meta name="color-scheme" content="light dark">
+<link rel="icon" href="/brand-mark-96.png">
+<link rel="stylesheet" href="/assets/apollo.css">
+<link rel="stylesheet" href="/assets/account.css">
+<script defer src="/assets/account.js"></script>`;
+const TABS_SCRIPT = '<script src="/assets/tabs.js" defer></script>';
+const AUTH_ASSET_SOURCES = ASSET_SOURCES;
 const AUTH_CSP = `default-src 'none'; ${AUTH_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
 const BRAND = `<a class="ac-brand" href="/"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>`;
 
@@ -81,24 +55,18 @@ export interface AuthFrame {
 /** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
 export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
 
-/**
- * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
- * the Admetos apps. Podium's floating call card, its back sheet, shadow, rise and badges, holding the real apps
- * instead of a call. When an app asked for the sign-in, its tile is the one ringed; an app that is not one of the
- * six takes the first place. Nothing in it is a person, a number or a logo.
- */
-function art(app: string | undefined): string {
-  const asked = app?.trim();
-  const known = asked ? ART_APPS.find((a) => a.toLowerCase() === asked.toLowerCase()) : undefined;
-  const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
-  const tiles = apps
-    .map((name) => {
-      const slug = name === "Fabric1" ? "pipes" : ART_APPS.find((a) => a === name)?.toLowerCase();
-      const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
-      return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
-    })
-    .join("");
-  return `<div class="ac-art rounded-sheet" aria-hidden="true"><canvas class="ac-shader"></canvas><div class="ac-art-in"><div class="ac-card-wrap"><div class="ac-card-back"></div><div class="ac-card"><div class="ac-card-head"><span>Your Admetos account</span><span class="ac-card-state">Signed in</span></div><ul class="ac-apps">${tiles}</ul></div><span class="ac-badge ac-badge-you">You</span><span class="ac-badge ac-badge-agents">Your agents</span></div><p>One account for every Admetos app.</p></div></div>`;
+/** One composition for sign-in, one-time codes, consent and recovery. */
+function identity(app?: string): string {
+  const destination = app?.trim();
+  return `<aside class="identity" aria-label="Admetos account">
+    <div class="identity-drawing" aria-hidden="true">
+      <img src="/brand-mark-96.png" alt="" width="96" height="96">
+      <canvas data-orbit-bencho="particles" width="480" height="400"></canvas>
+    </div>
+    <div class="identity-copy"><p>${destination ? "Continue to " + esc(destination) : "One Admetos account"}</p>
+      <span>${destination ? "Choose the workspace and review access before continuing." :
+        "Your products, your team and your agents. You decide who can act."}</span></div>
+  </aside>`;
 }
 
 function stepBar(step: { at: number; of: number } | undefined): string {
@@ -122,20 +90,28 @@ export function securityHeaders(csp = CSP, body = "") {
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string } & AuthFrame = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string; current?: string } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
-    const entrance = /action="\/(?:login(?:\/[^"]*)?|welcome|verify|two-factor)"/.test(body);
-    const light = entrance ? '<link rel="stylesheet" href="/assets/floor.css"><script src="/assets/floor.js" defer></script>' : "";
-    const floor = entrance ? `<div class="ui-gf" aria-hidden="true">${floorArt()}</div>` : "";
-    const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${light}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet">${floor}<div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
+    const html = `<!doctype html><html lang="en"><head>${meta}${ACCOUNT_HEAD}
+      <link rel="stylesheet" href="/assets/identity.css">
+      <script defer src="/assets/identity.js"></script>${opts.head ?? ""}</head>
+      <body class="ac" data-layout="auth">
+        <header class="ac-top">${BRAND}${back}</header>
+        <div class="ac-shell">
+          <div class="ac-main"><main>${stepBar(opts.step)}${body}</main></div>
+          ${identity(opts.app)}
+        </div>
+      </body></html>`;
     return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${edgeStyle}${navigationStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}">${navigation(opts.workspace ? "team" : "", opts.owner, false, opts.workspace)}<div class="ac-shell"><div class="ac-main"><main>${body}</main></div></div>${edges}</body></html>`;
+  const head = `${ACCOUNT_HEAD}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${head}</head><body class="ac" data-layout="console">
+    <a class="skip" href="#main">Skip to content</a>
+    ${navigation(opts.current ?? (opts.workspace ? "team" : "person"), opts.owner, true, opts.workspace)}
+    <main id="main">${body}</main></body></html>`;
   return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
@@ -190,7 +166,7 @@ function scopeList(scope: string | null | undefined): string {
   return `<div class="ui-sheet">${groups
     .map(
       (g) =>
-        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows rounded-surface" role="list">${g.here
+        `<section aria-label="${esc(g.label)}"><h3 class="ui-sec-h">${esc(g.label)}</h3><ul class="ui-rows" role="list">${g.here
           .map((s) => consentRow({ title: SCOPES[s], ...("weight" in g && g.weight && s !== "wallet:read" ? { weight: g.weight } : {}) }))
           .join("")}</ul></section>`,
     )
@@ -214,7 +190,7 @@ function loginHref(r: Resume): string {
 }
 
 function codeInput(id: string, name: string, label: string, err?: string): string {
-  return `<p><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
+  return `<p class="code-entry" data-orbit-bencho="one-time-code"><label for="${id}">${label}</label><br><input id="${id}" name="${name}" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6"${invalid(err)} required></p>`;
 }
 
 /** Email first: one field. What happens next is the same whether or not the address has an account. */
@@ -229,15 +205,19 @@ export function loginPage(
   },
   status = 200,
 ): Response {
+  const password = new URLSearchParams();
+  if (opts.oauthQuery) password.set("oauth_query", opts.oauthQuery);
+  else if (opts.next) password.set("next", opts.next);
   return checkedPage(
     "Sign in with Admetos",
-    `<h1>Welcome to Admetos</h1>
-<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}One email signs you in or creates your account.</p>
+    `<h1>Sign in to Admetos</h1>
+<p>${opts.appName ? `Continue to ${esc(opts.appName)}. ` : ""}Use your email to sign in or create an account.</p>
 <form method="post" action="/login">${resumeFields(opts)}
 <p><label for="email">Email</label><br><input id="email" name="email" type="email" autocomplete="email" placeholder="you@company.com" value="${esc(opts.email ?? "")}"${invalid(opts.emailValid ? undefined : opts.error)} required></p>
 ${opts.humanCheck?.body ?? ""}${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>${opts.google ? `
-<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}`,
+<form method="post" action="/login/google">${resumeFields(opts)}<button type="submit">Continue with Google</button></form>` : ""}
+<p class="auth-alternative"><a href="/login/password${password.size ? "?" + esc(password.toString()) : ""}">Use your password</a></p>`,
     status,
     opts.humanCheck,
     { step: { at: 0, of: 2 }, app: opts.appName },
@@ -316,7 +296,7 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
-    { step: { at: 2, of: 3 }, head: FEEDBACK },
+    { step: { at: 2, of: 3 } },
   );
 }
 
@@ -465,20 +445,6 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
     `<h1>${esc(opts.name)}</h1>
 <p>${esc(opts.email)}</p>
 ${error(opts.error)}${notice(opts.notice)}
-<section hidden id="feedback" aria-label="Sound and touch">
-<h2>Sound and touch</h2>
-<div class="feedback-card">
-<div><span>Interface sounds</span><button type="button" role="switch" aria-label="Interface sounds" data-setting="sound" aria-checked="true">On</button></div>
-<div><span>Volume</span><div class="level"><button type="button" aria-label="Volume down" data-setting="down">−</button><output aria-label="Volume"></output><button type="button" aria-label="Volume up" data-setting="up">+</button></div></div>
-<div><span>Mobile haptics<small>On supported touch devices</small></span><button type="button" role="switch" aria-label="Mobile haptics" data-setting="touch" aria-checked="true">On</button></div>
-<details><summary>Preview sounds</summary><div class="samples">${[
-  ["clothTouch","Cloth Touch"],["ripple","Ripple"],["trashDrop","Trash Drop"],["sunrise","Sunrise"],
-  ["deepThink","Deep Think"],["checkout01","Checkout 01"],["checkout02","Checkout 02"],["tapePeel","Tape Peel"],
-].map(([key,label])=>`<button type="button" data-sample="${key}">${label}</button>`).join("")}</div></details>
-<div><span>Dashboard entrance</span><a data-preview href="/dashboard">Preview wave</a></div>
-</div>
-<small data-preference-note>Preferences stay in this browser.</small>
-</section>
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
 <details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
@@ -496,7 +462,7 @@ ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents
 <details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
 ${signOut()}`,
     status,
-    { layout: "console", owner: opts.platformOwner, head: '<link rel="stylesheet" href="/assets/feedback.css">' },
+    { layout: "console", owner: opts.platformOwner },
   );
 }
 
@@ -617,14 +583,14 @@ function membersTable(o: {
     `<th scope="row"><span class="ac-person"><span class="ac-avatar" aria-hidden="true">${esc(initials(name, email))}</span><span>${esc(name || email)}${sub ? `<small>${sub}</small>` : name ? `<small>${esc(email)}</small>` : ""}</span></span></th>`;
   const rows = o.members.map((m) => {
     const role = m.editable
-      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ui-btn rounded-control ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
+      ? `<form method="post" action="${o.base}/members/role">${hidden("member", m.id)}${roleSelect(o.assignable, m.role, ` aria-label="Role of ${esc(m.email)}" data-autosubmit`)}<button type="submit" class="ui-btn ac-nojs" aria-label="Save role of ${esc(m.email)}">Save</button></form>`
       : `<span>${ROLE_LABEL[m.role]}</span>`;
     const teams = o.teamsOf.get(m.userId) ?? [];
     const approves = o.showTeams ? `<td data-label="Approves for">${teams.length ? `<span class="ac-chips">${teams.sort((a, b) => a.localeCompare(b)).map((t) => `<span class="ac-chip" title="${esc(t)}">${esc(t)}</span>`).join("")}</span>` : `<span aria-label="None">-</span>`}</td>` : "";
     const facts = o.manager
       ? `<td data-label="Two-step">${m.twoFactor ? stateWord("On", "good") : stateWord("Off", "bad")}</td><td data-label="Active">${m.lastActive ? daysAgo(m.lastActive, o.now) : `<span aria-label="Never">-</span>`}</td><td class="ac-act">${
           m.editable
-            ? `<details class="ac-menu"><summary class="ui-btn rounded-control" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
+            ? `<details class="ac-menu"><summary class="ui-btn" aria-label="More for ${esc(m.email)}">More</summary><form method="post" action="${o.base}/members/remove">${hidden("member", m.id)}${button("Remove from workspace", `data-destructive aria-label="Remove ${esc(m.email)}"`)}</form></details>`
             : ""
         }</td>`
       : "";
@@ -1181,10 +1147,10 @@ export function installPage(
 ): Response {
   const app = hidden("app", opts.appId);
   // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
-  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices rounded-surface" role="list">${opts.orgs
+  const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices" role="list">${opts.orgs
     .map(
       (o, i) =>
-        `<li><label class="ui-choice ui-consent rounded-control" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
+        `<li><label class="ui-choice ui-consent" data-control><input type="radio" name="organizationId" value="${esc(o.id)}"${i === 0 ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${workspaceName(o)}</span></span></label></li>`,
     )
     .join("")}</ul></fieldset>`;
   return page(
@@ -1375,7 +1341,7 @@ export function auditPage(opts: { org: { slug: string; name: string }; entries: 
     [{ label: "All", href: `${base}/audit`, current: !opts.kind }, ...AUDIT_KINDS.map((k) => ({ label: k.label, href: `${base}/audit?kind=${k.id}`, current: opts.kind === k.id }))],
     "Show",
   );
-  const older = opts.next ? `<p class="ui-more"><a class="ui-btn rounded-control" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
+  const older = opts.next ? `<p class="ui-more"><a class="ui-btn" href="${esc(base)}/audit?before=${opts.next}${opts.kind ? `&amp;kind=${opts.kind}` : ""}">Older</a></p>` : "";
   return page(
     `${opts.org.name} audit`,
     view({

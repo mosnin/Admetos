@@ -64,7 +64,8 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     if (read && /^\/dashboard\/(?:new|workspaces|agents|activity|approvals|products(?:\/[a-z0-9_-]+)?)$/.test(p)) {
       return env.ACCOUNTS.fetch(request);
     }
-    if (read && p === "/dashboard/overview") {
+    if (read && (p === "/dashboard/overview" || ((p === "/dashboard" || p === "/dashboard/") &&
+        (url.searchParams.has("org") || url.searchParams.get("view") === "directory")))) {
       url.pathname = "/dashboard";
       return env.ACCOUNTS.fetch(new Request(url.href, request));
     }

@@ -58,7 +58,7 @@ export async function missionPage(
   }
   const page = (title:string, description:string, body:string, actionHtml="", toolsHtml="") =>
     shell(title,view({title,answer:space.name+" · "+description,wide:true,stack:true,actionHtml,toolsHtml,bodyHtml:picker+body}),
-      {current:tab,owner,org:space.slug});
+      {current:tab,owner,org:space.slug,orgName:space.name});
   if (tab === "approvals") return page("Approvals","Open a request to check its impact and review it in Govern.",inbox(waiting));
   if (tab === "activity") {
     const ledger = log ? panel({id:"ledger",label:"Workspace changes",note:"UTC",
@@ -91,7 +91,7 @@ export async function missionPage(
       valueHtml:a.revoked ? stateWord("Revoked","bad") : stateWord("Active","good")});
   }).join("");
   const fleet = panel({id:"fleet",label:"Agent access",bodyHtml:roster ? rows(roster) :
-    emptyState(agents.length ? "No agents match this filter." : "No agents registered in this workspace.",agents.length ? "" : primaryLink("Connect an AI client","/mcp-keys")),
+    emptyState(agents.length ? "No agents match this filter." : "No agents registered in this workspace.",agents.length ? "" : primaryLink("Connect an AI client","/mcp-keys" + query)),
     footHtml:manager ? `<a href="${workspace}/autonomy">View autonomy report</a>` : ""});
   const stats = focus && report?.agents.find(a=>a.agentId===focus.agentId);
   const totals = stats ? kpis((["calls","records","sends","deletes"] as const).map(key=>({

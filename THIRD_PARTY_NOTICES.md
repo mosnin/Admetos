@@ -16,3 +16,9 @@ Copyright 2026 Firecrawl
 
 This product includes software developed at Firecrawl.
 ```
+
+## Apollo Design and Bencho
+
+Admetos adapts the Orbit tokens from Apollo Design revision `00bdc7e274839dd0cff95ba7bc5956a25bcf8652` for native browser controls, account pages and product surfaces. See [Apache License 2.0](platform/licenses/Apollo-Apache-2.0.txt).
+
+The free Bencho components adapted for Admetos include Particles and One Time Code. Copyright 2026 Lorenzo Cabra. See [MIT license](platform/licenses/Bencho-MIT.txt). This permission covers the free blocks. Separately licensed Apollo assets and components remain in the private checkout.

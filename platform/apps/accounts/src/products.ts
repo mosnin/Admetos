@@ -1,3 +1,4 @@
+import { orbit, orbitLinks } from "./orbit.js";
 import registry from "../../../packages/site-kit/ecosystem.json";
 import { shell } from "./dashboard.js";
 import type { Db } from "./org.js";
@@ -20,9 +21,30 @@ export const catalog = [
   ...registry.brands.filter(b => b.id !== "admetos").map(b => ({
     ...b, name:b.id === "overkill" ? "Heat Ray" : b.id === "pipes" ? "Fabric1" : b.name,
   })),
+  ...(registry.brands.some(b => b.id === orbit.id) ? [] : [orbit]),
   { id:"poggle", name:"Poggle", tagline:"Verify agent runs and review the evidence behind them.", category:"Infrastructure", domain:null },
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },
 ];
+
+/** Only an installed first-party Scalar can receive a workspace hint. The
+ * destination is the published Scalar web origin, independent of metadata.
+ * Scalar verifies the signed organization claim at the OAuth callback. */
+async function scalarLinks(db:Db, space:WorkspaceView["space"], installed:boolean) {
+  const client = installed ? await findApp(db,"scalar") : undefined;
+  const launchable = client?.firstParty && client.mcpUrl === "https://www.tryscalar.xyz/api/mcp/mcp" &&
+    /^[A-Za-z0-9_-]{1,128}$/.test(space.id);
+  const entry = (redirect_url:string) => "https://www.tryscalar.xyz/api/auth/admetos/login?" +
+    new URLSearchParams({org_hint:space.id,redirect_url});
+  const launch = launchable ? primaryLink("Open Sales desk",entry("/sales")) : "";
+  const agent = launchable ? row({
+    title:"Review agent access", href:entry("/settings?tab=agent"),
+    metaHtml:["Workspace keys, permissions and call history"],
+  }) : "";
+  const details = panel({id:"sales",label:"Scalar",bodyHtml:rows(agent + row({
+    title:"Scalar documentation", href:"https://docs.admetos.si/#product/scalar",
+  }))});
+  return {launch,details};
+}
 
 export async function productPage({ db, space, owner, manager, picker, hasPoggle, signInSetup }: WorkspaceView, id?:string, category?:string) {
   const installed = await listInstallations(db,space.id);
@@ -32,21 +54,24 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const back = base + "?org=" + org;
   const accessLabel = manager ? "Manage access" : "View access";
   const manage = "/orgs/" + org + "#apps";
-  const options = { owner, current:"products", org:space.slug };
+  const options = { owner, current:"products", org:space.slug, orgName:space.name };
   if (id) {
     const product = catalog.find(p => p.id === id);
     if (!product) return shell("Products",emptyState("Product not found",primaryLink("All products",back)),{ ...options, status:404 });
     const install = active.get(id);
+    const scalar = id === "scalar" ? await scalarLinks(db,space,!!install) : undefined;
+    const research = id === orbit.id ? await orbitLinks(db, space.id, !!install) : undefined;
+    const launch = research?.launch || scalar?.launch;
     const registered = !install && manager ? await findApp(db,id) : undefined;
     const connection = row({
       title:space.name, valueHtml:stateWord(install ? "Connected" : "Not connected",install ? "good" : "neutral"),
-      metaHtml:[install ? "Review the permissions granted in this workspace." :
+      metaHtml:[launch ? accessLabel : install ? "Review the permissions granted in this workspace." :
         registered ? "Review the permissions this product requests before connecting." :
         manager ? "Installation is unavailable until the product is registered." : "A workspace administrator manages product access."],
       ...(install ? { href:manage } : registered ? { href:"/install?app=" + encodeURIComponent(id) + "&org=" + org } : {}),
     });
     const scopeList = install?.scopes.map(scope => row({ title:scope })).join("");
-    const links = (id === "poggle" && hasPoggle ? row({
+    const links = (launch ? row({title:accessLabel,href:manage}) : "") + (id === "poggle" && hasPoggle ? row({
       title:"Open build context", href:base + "/poggle?org=" + org + "&view=context",
       metaHtml:["Search your private snapshot or download it for Poggle. Live verification is separate."],
     }) : "") + (product.domain ? row({title:"Visit " + product.name, href:"https://" + product.domain, metaHtml:[esc(product.domain)]}) : "") +
@@ -55,8 +80,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
       row({title:"Review approvals",href:"/dashboard/approvals?org="+org});
     return shell(product.name,view({
       title:product.name, answer:product.tagline, back:{label:"Products",href:back}, wide:true, stack:true,
-      actionHtml:install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : "",
+      actionHtml:launch || (install ? primaryLink(accessLabel,manage) : registered ? primaryLink("Review installation","/install?app="+encodeURIComponent(id)+"&org="+org) : ""),
       bodyHtml:picker + panel({id:"access",label:"Workspace access",bodyHtml:rows(connection)}) +
+        (research?.panel ?? "") + (scalar?.details ?? "") +
         (scopeList ? panel({id:"permissions",label:"Granted permissions",bodyHtml:rows(scopeList)}) : "") +
         panel({id:"links",label:"Explore",bodyHtml:rows(links)}),
     }),options);
@@ -65,7 +91,9 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
   const categories = ["All","Workspaces","Applications","Infrastructure","Connected"];
   const selected = categories.find(c => c.toLowerCase() === category) ?? "All";
   const matches = (p: typeof catalog[number]) => selected === "All" || (selected === "Connected" ? active.has(p.id) : p.category === selected);
-  const cards = catalog.filter(matches).map(p => `<a class="product" href="${base}/${esc(p.id)}?org=${org}">
+  const cards = catalog.filter(matches)
+    .sort((a, b) => Number(active.has(b.id)) - Number(active.has(a.id)) || a.name.localeCompare(b.name))
+    .map(p => `<a class="product" data-installed="${active.has(p.id)}" data-product="${esc(p.id)}" href="${base}/${esc(p.id)}?org=${org}">
     <span class="product-mark" data-kind="${esc(p.category)}" aria-hidden="true">${esc(p.name.slice(0,1))}</span>
     <span class="product-info"><strong>${esc(p.name)}</strong><span>${esc(p.tagline)}</span></span>
     <span class="product-go" aria-hidden="true"><svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="m6 3 5 5-5 5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
@@ -75,7 +103,7 @@ export async function productPage({ db, space, owner, manager, picker, hasPoggle
     panel({id:"other",label:"Other connected apps",bodyHtml:rows(other.map(i=>row({title:i.appId,href:manage})).join(""))}) : "";
   return shell("Products",view({title:"Products",wide:true,stack:true,answer:space.name + " · " + installed.length + " connected",
     actionHtml:primaryLink(accessLabel,manage),
-    bodyHtml:picker + segmented(categories.map(label=>({label,href:back+"&category="+label.toLowerCase(),current:label===selected})),"Product categories") +
-      (cards ? `<div class="product-grid">${cards}</div>` : extras ? "" : emptyState("No products connected yet",primaryLink("Browse all products",back))) + extras,
+    bodyHtml:picker + '<div class="catalog-filters">' + segmented(categories.map(label=>({label,href:back+"&category="+label.toLowerCase(),current:label===selected})),"Product categories") + `<label class="product-search" hidden>Find a product<input type="search" placeholder="Search products" autocomplete="off" aria-controls="product-list"></label></div>` +
+      (cards ? `<div class="product-grid" id="product-list">${cards}</div><p class="product-results" role="status" hidden></p>` : extras ? "" : emptyState("No products connected yet",primaryLink("Browse all products",back))) + extras,
   }),options);
 }

@@ -1,25 +1,21 @@
-import { navigationStyle, navigation, link } from "./navigation.js";
-import { edges, edgeStyle } from "./edges.js";
+import { navigation, link } from "./navigation.js";
+import { MemberRole } from "@admetos/contracts";
+import { catalog } from "./products.js";
 import { sql } from "kysely";
 import type { Sql } from "./limits.js";
-import { esc, FEEDBACK, securityHeaders } from "./pages.js";
+import { esc, ACCOUNT_HEAD, securityHeaders } from "./pages.js";
 import { button, emptyState, formRow, input, kpis, panel, primaryLink, row, rows, stateWord, view } from "./ui.js";
 
-export function shell(title: string, body: string, opts: { org?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
+export function shell(title: string, body: string, opts: { org?: string; orgName?: string; current?: string; overview?: boolean; admin?: boolean; owner?: boolean; status?: number } = {}) {
   const admin = !!opts.admin;
-  const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org);
+  const nav = navigation(admin ? "shield" : opts.current ?? "overview", admin || opts.owner, true, opts.org, opts.orgName);
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>${esc(title)} · Admetos</title><link rel="icon" href="/brand-mark-96.png">
-    <link rel="stylesheet" href="/assets/console.css"><link rel="stylesheet" href="/assets/platform.css">${edgeStyle}${navigationStyle}${opts.overview ? '<link rel="stylesheet" href="/assets/floor.css">' : ""}${FEEDBACK}</head>
-    <body class="ac platform"${opts.overview ? " data-overview" : ""}><a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
+    <title>${esc(title)} · Admetos</title>${ACCOUNT_HEAD}</head>
+    <body class="ac" data-layout="console"${opts.overview ? " data-overview" : ""}>
+    <a class="skip" href="#main">Skip to content</a>${nav}<main id="main">
     <div class="bar"><span>${admin ? "Administration" : "Workspace"} <b>/</b> ${esc(title)}</span>${link("person","/account","Account")}</div>
-    ${body}</main>${edges}</body></html>`;
-  // Distortion Waves measures its DOM snapshot inside a hidden frame.
-  // Allow only its exact "display:none" attribute on the overview.
-  const media = opts.overview
-    ? "img-src 'self' data:; connect-src 'self'; style-src-attr 'unsafe-hashes' 'sha256-aqNNdDLnnrDOnTNdkJpYlAxKVJtLt9CtFLklmInuUAE=';"
-    : "img-src 'self';";
-  const policy = "default-src 'none'; script-src 'self'; " + media + " style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
+    ${body}</main></body></html>`;
+  const policy = "default-src 'none'; script-src 'self'; img-src 'self'; style-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
   return new Response(html, { status: opts.status ?? 200, headers: securityHeaders(policy, html) });
 }
 
@@ -31,12 +27,14 @@ type DashboardOptions = {
   failed?: boolean;
   values?: Record<string, string>;
   directoryOnly?: boolean;
+  selected?: string | undefined;
+  cloud?: boolean | undefined;
 };
 
 export async function dashboard(db: Sql, user: User, owner: boolean, options: DashboardOptions = {}) {
   const { create = false, failed = false, values, directoryOnly = false } = options;
   // Authorize each aggregate through the signed in person's membership.
-  const { rows: spaces } = await sql<Space>`
+  const { rows: memberships } = await sql<Space>`
     select o.name, o.slug, m.role,
       case when json_valid(o.metadata) then json_extract(o.metadata,'$.personal') else 0 end as personal,
       (select count(*) from member n where n.organizationId=o.id) as members,
@@ -44,43 +42,79 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
       (select count(*) from agentPrincipal a where a.organizationId=o.id and a.status='active') as agents
     from member m join organization o on o.id=m.organizationId where m.userId=${user.id}
     order by personal desc, o.createdAt desc, o.id`.execute(db);
-  const sum = (key: "apps" | "agents") => spaces.reduce((total,s) => total + s[key], 0);
-  const hasTeam = spaces.some(s => !s.personal);
-  const cards = kpis([
-    { label: "Workspaces", value: String(spaces.length), note: hasTeam ? "Personal and shared" : "Personal", href: "/dashboard/workspaces" },
-    { label: "Connected apps", value: String(sum("apps")), note: "Active installations", href: "/dashboard/products" },
-    { label: "Active agents", value: String(sum("agents")), note: "Across workspaces", href: "/dashboard/agents" },
-    { label: "Two step verification", value: user.twoFactorEnabled ? "On" : "Off", note: "Account protection", href: owner ? "/admin" : "/account" },
-  ]);
+  const spaces = memberships.filter(s => MemberRole.safeParse(s.role).success);
+  const current = options.selected === undefined ? spaces[0] : spaces.find(s => s.slug === options.selected);
+  if (options.selected !== undefined && !current) {
+    return shell("Choose a workspace", emptyState("This workspace is unavailable.", primaryLink("Your workspaces", "/dashboard/workspaces")), { owner, status:403 });
+  }
   const createPath = "/dashboard/new";
   const add = panel({ id: "create", label: "Create a shared workspace",
     bodyHtml: (failed ? '<p role="alert">We could not create this workspace. Check the name and try another handle.</p>' : "") +
       formRow({ action: "/orgs", hiddenHtml: '<input type="hidden" name="from" value="dashboard">',
         fieldsHtml: input({ id: "name", label: "Organization name", attrs: `name="name" required maxlength="100" placeholder="Admetos" value="${esc(values?.name ?? "")}"` }) +
           input({ id: "slug", label: "Handle", attrs: `name="slug" required pattern="[a-z][a-z0-9\\-]*[a-z0-9]" minlength="2" maxlength="40" autocapitalize="none" placeholder="admetos" value="${esc(values?.slug ?? "")}"` }),
-        buttonHtml: button("Create workspace","data-primary") }), footHtml: '<a href="/dashboard" data-cue="sunrise">Cancel</a>' });
+        buttonHtml: button("Create workspace","data-primary") }), footHtml: '<a href="/dashboard/workspaces">Cancel</a>' });
   const directory = spaces.map(space => {
     const path = "/orgs/" + encodeURIComponent(space.slug);
-    return row({ title: space.name, href: path,
+    return row({ title: space.name, href: "/dashboard?org=" + encodeURIComponent(space.slug),
       metaHtml: [space.personal ? "Personal" : "Shared", space.members + (space.members === 1 ? " member" : " members"),
         space.apps + (space.apps === 1 ? " app" : " apps"), space.agents + (space.agents === 1 ? " agent" : " agents")],
-      valueHtml: stateWord(space.role, "accent"), actionsHtml: /(^|,)(owner|admin)(,|$)/.test(space.role) ? `<a href="${path}/audit">Audit log</a>` : "" });
+      valueHtml: stateWord(space.role, "accent"), actionsHtml: `<a href="${path}">Members</a>` + (["owner","admin"].includes(space.role) ? `<a href="${path}/audit">Audit log</a>` : "") });
   }).join("");
-  const next = !hasTeam ? row({ title: "Create a shared workspace", href: createPath, metaHtml: ["Invite your team and decide which apps they can use."] }) : "";
-  const protect = user.twoFactorEnabled ? "" : row({ title: "Set up Google Authenticator", href: owner ? "/admin" : "/account",
-    metaHtml: [owner ? "Required before you can manage users or register apps." : "Protect access to your account."] });
-  const connect = row({ title: "Connect an AI client", href: "/mcp-keys", metaHtml: ["Choose a workspace and limit what the client can do."] });
-  const details = panel({ id: "workspaces", label: "Your workspaces", note: String(spaces.length),
-    bodyHtml: directory ? rows(directory) : emptyState("Create your first workspace.") });
-  if (directoryOnly) return shell("Workspaces", view({ title:"Workspaces", wide:true, stack:true,
-    answer:"Open a workspace to manage people, teams and connected products.",
-    actionHtml:primaryLink("+ New workspace", createPath), bodyHtml: details,
-  }), { owner, current:"team" });
-  const admin = owner ? row({ title: "Platform administration", href: "/admin", metaHtml: ["Find an account, review access or register an app."] }) : "";
-  const more = panel({ id: "next", label: "Quick actions", bodyHtml: rows(row({ title: "Browse products", href: "/dashboard/products", metaHtml: ["Explore the catalog and review workspace access."] }) + protect + next + connect + admin) });
-  return shell("Overview", view({ title: "Overview", wide: true, stack: true,
-    answer: "Manage your workspaces, connect applications and give agents access to the tools they need.",
-    actionHtml: create ? "" : primaryLink("+ New workspace", createPath), toolsHtml: cards,
-    bodyHtml: (create ? add : "") + details + more,
-  }), { owner, overview: !create, status: failed ? 400 : 200 });
+  const details = panel({ id:"workspaces", label:"Your workspaces", note:String(spaces.length),
+    bodyHtml:directory ? rows(directory) : emptyState("Create your first workspace.") });
+  if (create || directoryOnly || !current) {
+    return shell(create ? "New workspace" : "Workspaces", view({
+      title:create ? "New workspace" : "Workspaces", stack:true,
+      answer:create ? "Give your team a place to share products and invite people." : "Choose a workspace to see its apps and agents.",
+      actionHtml:create ? "" : primaryLink("New workspace", createPath),
+      bodyHtml:create ? add : details,
+    }), { owner, current:"team", status:failed ? 400 : 200 });
+  }
+  const org = encodeURIComponent(current.slug);
+  const linkTo = (path: string) => `/dashboard/${path}?org=${org}`;
+  const workspace = "/orgs/" + org;
+  // Read only active installation names, through the person's current membership.
+  const { rows: recent } = await sql<{ appId: string }>`
+    select i.appId from appInstallation i
+    join organization o on i.organizationId=o.id
+    join member m on m.organizationId=o.id
+    where o.slug=${current.slug} and m.userId=${user.id} and m.role=${current.role} and i.status='active'
+    order by i.appId limit 8`.execute(db);
+  const apps = recent.map(({appId}) => {
+    const product = catalog.find(item => item.id === appId);
+    const href = product ? linkTo("products/" + encodeURIComponent(product.id)) : workspace + "#apps";
+    const label = product?.name ?? appId;
+    return `<a class="launch" href="${esc(href)}">
+      <span class="product-mark" data-product-id="${esc(appId)}" aria-hidden="true">${esc(label.slice(0,1).toUpperCase())}</span>
+      <span>${esc(label)}</span><span class="ui-chev" aria-hidden="true"></span></a>`;
+  }).join("");
+  const launch = `<section class="launcher"><header><h2>Connected products</h2>
+    <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
+    ${apps ? `<div class="app-strip">${apps}</div>` : emptyState("No products connected to " + current.name + " yet.",
+      primaryLink("Explore products", linkTo("products")))}</section>`;
+  const stats = kpis([
+    { label:"Members", value:String(current.members), note:"People with access", href:workspace },
+    { label:"Active agents", value:String(current.agents), note:"Review access", href:linkTo("agents") },
+    { label:"Connected apps", value:String(current.apps), note:"See permissions", href:linkTo("products") + "&category=connected" },
+  ]);
+  const actions = panel({ id:"work", label:"Workspace activity", bodyHtml:rows(
+    (options.cloud ? row({ title:"Agent Cloud", metaHtml:["Review runs, cost and evaluation results."], href:"/dashboard?org=" + org }) : "") +
+    row({ title:"Approvals", metaHtml:["Review requests before agents take action."], href:linkTo("approvals") }) +
+    row({ title:"Activity", metaHtml:["Inspect recent calls and workspace changes."], href:linkTo("activity") }) +
+    row({ title:"AI clients", metaHtml:["Choose a workspace and set permissions."], href:"/mcp-keys?org=" + org })
+  ) });
+  const manage = panel({ id:"manage", label:"Access and security", bodyHtml:rows(
+    row({ title:"People and teams", metaHtml:[esc(current.name)], href:workspace }) +
+    row({ title:"Two-step verification", valueHtml:stateWord(user.twoFactorEnabled ? "On" : "Off", user.twoFactorEnabled ? "good" : "neutral"),
+      metaHtml:[user.twoFactorEnabled ? "Manage account security." : "Protect your account with an authenticator."], href:"/account" }) +
+    (owner ? row({ title:"Platform administration", href:"/admin", metaHtml:["Manage account access."] }) : "")
+  ) });
+  return shell("Overview", view({
+    title:current.name,
+    answer:(current.personal ? "Personal workspace" : "Shared workspace") + " · " + current.role,
+    actionHtml:primaryLink(spaces.length > 1 ? "Switch workspace" : "New workspace", spaces.length > 1 ? "/dashboard/workspaces" : createPath),
+    wide:true, stack:true,
+    bodyHtml:launch + stats + `<div class="mission">${actions}${manage}</div>`,
+  }), { owner, overview:true, org:current.slug, orgName:current.name });
 }

@@ -135,15 +135,15 @@ async function main() {
     assert(account.body.includes('href="/dashboard"'));
     const dashboard = await request("/dashboard");
     assert.equal(dashboard.status, 200);
-    assert(dashboard.body.includes("Create a shared workspace"));
+    assert(dashboard.body.includes('href="/dashboard/new"'));
     assert(!dashboard.body.includes('href="/admin"'));
     assert.equal((await request("/admin")).status, 404);
-    assert.equal((await request("/assets/platform.css")).status, 200);
+    assert.equal((await request("/assets/apollo.css")).status, 200);
     assert.equal((await request("/login")).loc, "/dashboard");
     const org = await request("/orgs", { name: "Pilot Workspace", slug: "pilot-workspace" }, account);
     assert.equal(org.loc, "/orgs/pilot-workspace");
     assert.equal((await request(org.loc)).status, 200);
-    assert((await request("/dashboard")).body.includes("Pilot Workspace"));
+    assert((await request("/dashboard/workspaces")).body.includes("Pilot Workspace"));
     assert([403, 404].includes((await request("/operator/apps")).status));
     assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM user").first()).n, 1);
     console.log("PASS local signup, dashboard, organization creation and operator separation");

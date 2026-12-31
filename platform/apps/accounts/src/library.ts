@@ -60,7 +60,7 @@ export async function libraryView(lib:Library,org:string,params:URLSearchParams)
   const body=p.body.split("\n").map(s=>s.trim()).filter(Boolean).map(s=>/^#{1,5} /.test(s)?"<h3>"+esc(s.replace(/^#+ /,""))+"</h3>":"<p dir='auto'>"+esc(s)+"</p>").join("");
   return shell("Poggle",view({title:p.title,answer:p.space+" · Revision "+p.version+" · "+p.updated.slice(0,10),back:id==="start"?{label:"All Spaces",href:base}:{label:p.space,href:target(p.space)},wide:true,stack:true,actionHtml:source,
    bodyHtml:checkpoints(await lib.recent(id))+(related.length?panel({id:"related",label:"Related pages",bodyHtml:rows(related.map(x=>row({title:x.title,href:link(x.id)})).join(""))}):"")+
-    '<article class="ui-card rounded-surface poggle-body">'+body+'</article>'}),opts);
+    '<article class="ui-card poggle-body">'+body+'</article>'}),opts);
  }
  const all=await lib.spaces(),count=all.reduce((s,p)=>s+p.pages,0);
  const form='<form method="get" action="'+path+'" class="ui-form-row" role="search"><input type="hidden" name="view" value="context"><input type="hidden" name="org" value="'+esc(org)+'"><input type="hidden" name="space" value="'+esc(space)+'">'+input({id:"q",label:"Search",attrs:'type="search" name="q" maxlength="100" placeholder="Find a plan, decision or result" value="'+esc(q)+'"'})+button("Search")+'</form>';
@@ -77,5 +77,5 @@ export async function libraryView(lib:Library,org:string,params:URLSearchParams)
    if(groupItems.length)content+=panel({id:name.toLowerCase(),label:name,note:String(groupItems.length),bodyHtml:rows(groupItems.map(x=>row({title:x.space,href:target(x.space),metaHtml:[x.pages+" pages",esc(x.updated.slice(0,10))]})).join(""))});
   }
  }
- return shell("Poggle",view({title:space||"Build context",answer:space?String(all.find(s=>s.space===space)?.pages??0)+" pages":all.length+" Spaces · "+count+" pages · Private snapshot",stack:true,wide:true,back:space||q?{label:"All Spaces",href:base}:{label:"Poggle",href:home},actionHtml:primaryLink("Download box",home+"&view=export"),bodyHtml:'<div class="ui-card rounded-surface">'+form+'</div>'+content}),opts);
+ return shell("Poggle",view({title:space||"Build context",answer:space?String(all.find(s=>s.space===space)?.pages??0)+" pages":all.length+" Spaces · "+count+" pages · Private snapshot",stack:true,wide:true,back:space||q?{label:"All Spaces",href:base}:{label:"Poggle",href:home},actionHtml:primaryLink("Download box",home+"&view=export"),bodyHtml:'<div class="ui-card">'+form+'</div>'+content}),opts);
 }

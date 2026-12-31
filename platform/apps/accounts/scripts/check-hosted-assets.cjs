@@ -15,7 +15,7 @@ async function check(){
   });
   const mime={woff2:"font/woff2",png:"image/png",css:"text/css",js:"text/javascript"};
   try{
-    const required=["base.css","auth.css","console.css","auth.js","squircles.js","tabs.js","fonts/inter-latin-opsz.woff2","floor.js","floor.css","navigation.css","signup-wave.js","progressive-blur.css","feedback.css","feedback.js"].map(k=>"/assets/"+k);
+    const required=["apollo.css","account.css","account.js","identity.css","identity.js","tabs.js","fonts/inter-latin-opsz.woff2"].map(k=>"/assets/"+k);
     required.push("/brand-mark-96.png");
     for(const path of required){
       const url="https://example.test"+path+"?v=check";
