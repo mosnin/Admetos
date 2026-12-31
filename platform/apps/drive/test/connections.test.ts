@@ -379,10 +379,19 @@ describe("Selection properties", () => {
     for (const fields of [
       [input.fields[0]!, input.fields[0]!],
       [{ ...input.fields[0]!, key: "_private" }],
-      Array.from({ length: 9 }, (_, i) => ({ ...input.fields[0]!, key: "x" + i, value: "湖".repeat(255) })),
     ]) {
       await expect(app.setSelectionProperties(id, { ...input, fields })).rejects.toMatchObject({ status: 400 });
     }
+    // Count encoded bytes at both boundaries. Six fields reach the 4 KiB
+    // schema check. Nine overflow the 6 KiB request before JSON parsing.
+    const fields = Array.from({ length: 9 }, (_, i) => ({ ...input.fields[0]!, key: "x" + i, value: "湖".repeat(255) }));
+    const compact = { ...input, fields: fields.slice(0, 6) };
+    const bytes = (v: unknown) => new TextEncoder().encode(JSON.stringify(v)).length;
+    expect(bytes(compact.fields)).toBeGreaterThan(4096);
+    expect(bytes(compact)).toBeLessThan(6144);
+    await expect(app.setSelectionProperties(id, compact)).rejects.toMatchObject({ status: 400 });
+    expect(bytes({ ...input, fields })).toBeGreaterThan(6144);
+    await expect(app.setSelectionProperties(id, { ...input, fields })).rejects.toMatchObject({ status: 413 });
     const results = await Promise.allSettled([
       app.setSelectionProperties(id, input),
       app.setSelectionProperties(id, { ...input, fields: [input.fields[1]!] }),
