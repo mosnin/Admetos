@@ -118,6 +118,8 @@ The member sharing check in `e2e/files/share-people.mjs` uses three local accoun
 
 ## Focused and regression tests
 
+Run `pnpm audit --prod --audit-level high` from `platform/`. The HTML, SVG and email readers use parse5 8.1.1 for GHSA-wp8c-jm64-5g84. The browser presentation exporter uses PptxGenJS 4.0.1, which declares image-size 1.x even though its browser build disables that dependency. The root pnpm override for this version selects image-size 2.0.3 for GHSA-5p2g-fcmc-qvqq and GHSA-w3rx-r6r6-pgpr. When upgrading PptxGenJS, review the override and check the exported slides and embedded images again.
+
 ```sh
 pnpm --filter @admetos/drive test
 pnpm --filter @admetos/web test

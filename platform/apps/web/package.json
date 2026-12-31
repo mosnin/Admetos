@@ -48,7 +48,7 @@
     "motion": "^12.43.0",
     "ooxml-encryption": "1.0.0",
     "papaparse": "5.7.2",
-    "parse5": "8.0.0",
+    "parse5": "8.1.1",
     "pdfjs-dist": "6.5.438",
     "postal-mime": "4.3.1",
     "pptxgenjs": "4.0.1",
