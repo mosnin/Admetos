@@ -2,7 +2,8 @@ import type { DriveItem, DriveShareView } from "../../../client/types";
 import { appName } from "../../../lib/format";
 
 export const authorOf = (d: DriveItem) =>
-  d.by.name ?? (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : d.by.kind === "link" ? "Upload link" : "A teammate");
+  d.by.name ??
+  (d.by.kind === "agent" ? "An agent" : d.by.kind === "app" ? appName(d.app) : d.by.kind === "link" ? "Upload link" : "A teammate");
 
 /** People whose name matches what was typed: names starting with it first, then any word starting with it, then any containing it. */
 export function matchPeople<T extends { label: string }>(people: T[], q: string): T[] {

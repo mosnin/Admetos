@@ -80,16 +80,18 @@ export function MoveSheet({
   const { resource: r, more, loading, error } = usePages("move:" + driveKey(where), where);
   // Copying a folder: how much it holds, counted by planning the copy. That stores a plan, which changes no file
   // and is swept when it expires; nothing is made until the copy.
-  const counted = useResource(verb === "Copy" && item.kind === "folder" ? `drive:copy-count:${item.id}:${space}` : "drive:copy-count:none", (c) =>
-    verb === "Copy" && item.kind === "folder"
-      ? c.drivePlanCopy(item.id, { space, folder: space === origin && !ownCopy ? start : null })
-      : Promise.resolve(null),
+  const counted = useResource(
+    verb === "Copy" && item.kind === "folder" ? `drive:copy-count:${item.id}:${space}` : "drive:copy-count:none",
+    (c) =>
+      verb === "Copy" && item.kind === "folder"
+        ? c.drivePlanCopy(item.id, { space, folder: space === origin && !ownCopy ? start : null })
+        : Promise.resolve(null),
   );
   const plan: DriveCopyPlan | null = counted.status === "ready" ? counted.data : null;
   const v = r.status === "ready" ? r.data : null;
   const up = v?.path.at(-1)?.id ?? null;
-  const excluded=!!at&&(exclude?.includes(at)||v?.path.some(f=>exclude?.includes(f.id)));
-  const valid=!!v&&v.writable!==false&&!excluded&&(v.folder?.id??null)===at;
+  const excluded = !!at && (exclude?.includes(at) || v?.path.some((f) => exclude?.includes(f.id)));
+  const valid = !!v && v.writable !== false && !excluded && (v.folder?.id ?? null) === at;
   return (
     <Modal
       open
@@ -125,10 +127,14 @@ export function MoveSheet({
       }
     >
       <div>
-        {onTeam && <button className="files-link mb-3" disabled={saving} onClick={onTeam}>Move to team library…</button>}
+        {onTeam && (
+          <button className="files-link mb-3" disabled={saving} onClick={onTeam}>
+            Move to team library…
+          </button>
+        )}
         {wantsSpaces && (
           <label className="block text-[13px] mb-3">
-            {verb==="Add shortcut"?"Shortcut location":"Copy to"}
+            {verb === "Add shortcut" ? "Shortcut location" : "Copy to"}
             <select
               className={inputCls + " mt-1"}
               value={space}
@@ -148,19 +154,45 @@ export function MoveSheet({
             </select>
           </label>
         )}
-        {verb==="Add shortcut"&&<p className="t-meta mb-3">Shortcuts are only visible to you. They never grant access.</p>}
-        {wantsSpaces && verb==="Copy"&&space !== "private" && (
+        {verb === "Add shortcut" && <p className="t-meta mb-3">Shortcuts are only visible to you. They never grant access.</p>}
+        {wantsSpaces && verb === "Copy" && space !== "private" && (
           <p className="t-meta mb-3 text-muted-foreground">
             {space === "workspace" ? "Everyone in the workspace can see this copy." : "Members of this team can see the copy."}
           </p>
         )}
-        <Destinations origin={origin} across={copying} exclude={exclude??[]} disabled={saving} select={d=>{setSpace(d.space??origin);setAt(d.id);setFolderName(undefined);setCreateError("")}}/>
-        {excluded&&<p role="alert" className="text-destructive mb-2">Choose a folder outside the selected items.</p>}
-        {verb!=="Add shortcut"&&at&&<p className="t-meta mb-2 text-muted-foreground">Anyone with access to the destination folder may see these items.</p>}
-        {v?.path.length?<nav className="files-move-path" aria-label="Destination path">
-          <button type="button" disabled={saving} onClick={()=>setAt(null)}>{rootName}</button>
-          {v.path.map(f=><button type="button" key={f.id} disabled={saving} onClick={()=>setAt(f.id)}> / {f.name}</button>)}
-        </nav>:null}
+        <Destinations
+          origin={origin}
+          across={copying}
+          exclude={exclude ?? []}
+          disabled={saving}
+          select={(d) => {
+            setSpace(d.space ?? origin);
+            setAt(d.id);
+            setFolderName(undefined);
+            setCreateError("");
+          }}
+        />
+        {excluded && (
+          <p role="alert" className="text-destructive mb-2">
+            Choose a folder outside the selected items.
+          </p>
+        )}
+        {verb !== "Add shortcut" && at && (
+          <p className="t-meta mb-2 text-muted-foreground">Anyone with access to the destination folder may see these items.</p>
+        )}
+        {v?.path.length ? (
+          <nav className="files-move-path" aria-label="Destination path">
+            <button type="button" disabled={saving} onClick={() => setAt(null)}>
+              {rootName}
+            </button>
+            {v.path.map((f) => (
+              <button type="button" key={f.id} disabled={saving} onClick={() => setAt(f.id)}>
+                {" "}
+                / {f.name}
+              </button>
+            ))}
+          </nav>
+        ) : null}
         {counted.status === "error" && (
           <p className="text-destructive" role="alert">
             Couldn’t count this folder. Check your access and its size.

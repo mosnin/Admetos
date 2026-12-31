@@ -2,7 +2,7 @@ import type { DriveItem } from "../../client/types";
 import { useOrganizer } from "./organizer";
 import { SymbolIcon } from "./symbol";
 
-export function Place({ d,inRow,full }: { d: DriveItem;inRow?:boolean;full?:boolean }) {
+export function Place({ d, inRow, full }: { d: DriveItem; inRow?: boolean; full?: boolean }) {
   const { rootName, locate } = useOrganizer();
   const text = d.restrictedParent ? "Shared item" : (d.parentName ?? rootName(d));
   const label = d.parentName && !d.restrictedParent ? rootName(d) + " / " + d.parentName : text;
@@ -10,7 +10,7 @@ export function Place({ d,inRow,full }: { d: DriveItem;inRow?:boolean;full?:bool
     <button
       type="button"
       title={label}
-      tabIndex={inRow?-1:undefined}
+      tabIndex={inRow ? -1 : undefined}
       aria-label={"Show location of " + d.name + " in " + label}
       className="files-place"
       disabled={!!d.restrictedParent}

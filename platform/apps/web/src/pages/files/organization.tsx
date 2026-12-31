@@ -13,13 +13,13 @@ import { failed } from "./actions/feedback";
 export { useOrganization, type Organization, Organizer, useOrganizer, forGroups } from "./organizer";
 export { Place } from "./place";
 
-const Preservation=lazy(()=>import("./preservation"));
+const Preservation = lazy(() => import("./preservation"));
 
-const AccountCopies=lazy(()=>import("./account-copies"));
+const AccountCopies = lazy(() => import("./account-copies"));
 
-const Desktop=lazy(()=>import("./desktop"));
+const Desktop = lazy(() => import("./desktop"));
 
-const FolderSync=lazy(()=>import("./sync"));
+const FolderSync = lazy(() => import("./sync"));
 
 const shortcuts = [
   ["/", "Search in Files"],
@@ -43,7 +43,27 @@ const shortcuts = [
 ];
 
 export function OrganizationDialogs({ current }: { current?: string }) {
-  const { panel, show, selection, select, group, editGroup, settings, save, personal, workspace, dismiss, manager,commands,desktop,showDesktop,syncRoot,syncFolder,accountCopies,copySource } = useOrganizer();
+  const {
+    panel,
+    show,
+    selection,
+    select,
+    group,
+    editGroup,
+    settings,
+    save,
+    personal,
+    workspace,
+    dismiss,
+    manager,
+    commands,
+    desktop,
+    showDesktop,
+    syncRoot,
+    syncFolder,
+    accountCopies,
+    copySource,
+  } = useOrganizer();
   const close = () => {
     show(undefined);
     editGroup(undefined);
@@ -51,8 +71,8 @@ export function OrganizationDialogs({ current }: { current?: string }) {
   };
   return (
     <>
-      {panel === "appearance" && <AppearanceDialog settings={settings} save={save} workspace={workspace} close={close}/>}
-      {panel === "workspaces" && <WorkspaceChooser close={close}/>}
+      {panel === "appearance" && <AppearanceDialog settings={settings} save={save} workspace={workspace} close={close} />}
+      {panel === "workspaces" && <WorkspaceChooser close={close} />}
       {panel === "keys" && (
         <Modal open title="Keyboard shortcuts" onClose={close}>
           <dl className="files-key-guide">
@@ -93,10 +113,12 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 <option value="spacious">Spacious</option>
               </select>
             </label>
-            <button className="files-link" type="button" onClick={()=>show("appearance")}>View options</button>
+            <button className="files-link" type="button" onClick={() => show("appearance")}>
+              View options
+            </button>
             <label>
-              <input type="checkbox" checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} /> Show suggestions
-              on Home
+              <input type="checkbox" checked={settings.suggestions} onChange={(e) => save({ suggestions: e.target.checked })} /> Show
+              suggestions on Home
             </label>
             <label>
               <input type="checkbox" checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} /> Show locations on larger
@@ -116,9 +138,23 @@ export function OrganizationDialogs({ current }: { current?: string }) {
                 Manage workspace labels
               </button>
             )}
-            <button className="files-link" onClick={()=>{close();accountCopies(null)}}>Account copies</button>
-            <button className="files-link" onClick={()=>show("devices")}>Devices and transfers</button>
-            {!personal&&<button className="files-link" onClick={()=>show("teamRoles")}>Team library roles</button>}
+            <button
+              className="files-link"
+              onClick={() => {
+                close();
+                accountCopies(null);
+              }}
+            >
+              Account copies
+            </button>
+            <button className="files-link" onClick={() => show("devices")}>
+              Devices and transfers
+            </button>
+            {!personal && (
+              <button className="files-link" onClick={() => show("teamRoles")}>
+                Team library roles
+              </button>
+            )}
             <p>Saved for your account in {workspace}. Files uses the Admetos appearance setting.</p>
             <div className="files-form-footer">
               <Button variant="primary" onClick={close}>
@@ -129,12 +165,45 @@ export function OrganizationDialogs({ current }: { current?: string }) {
         </Modal>
       )}
       {(group || panel === "addGroup") && <CollectionForm close={close} current={current} />}
-      {panel==="preservation"&&manager&&!personal&&<Suspense fallback={<p role="status">Loading preservation…</p>}><Preservation close={close} refresh={commands.refresh}/></Suspense>}
-      {panel==="devices"&&<Devices close={close} desktop={()=>{close();showDesktop(null)}} refresh={commands.refresh}/>}
-      {desktop!==undefined&&<Suspense fallback={<p role="status">Opening desktop connections…</p>}><Desktop folder={desktop} close={()=>showDesktop(undefined)}/></Suspense>}
-      {copySource!==undefined&&<Suspense fallback={<p role="status">Opening account copies…</p>}><AccountCopies file={copySource} close={()=>accountCopies(undefined)} refresh={commands.refresh} devices={()=>{accountCopies(undefined);show("devices")}}/></Suspense>}
-      {syncRoot&&<Suspense fallback={<p role="status">Opening folder sync…</p>}><FolderSync {...syncRoot} close={()=>syncFolder(undefined)} refresh={commands.refresh} recover={commands.showRestore}/></Suspense>}
-      {panel === "teamRoles"&&!personal&&<TeamRoles close={close} refresh={commands.refresh}/>}
+      {panel === "preservation" && manager && !personal && (
+        <Suspense fallback={<p role="status">Loading preservation…</p>}>
+          <Preservation close={close} refresh={commands.refresh} />
+        </Suspense>
+      )}
+      {panel === "devices" && (
+        <Devices
+          close={close}
+          desktop={() => {
+            close();
+            showDesktop(null);
+          }}
+          refresh={commands.refresh}
+        />
+      )}
+      {desktop !== undefined && (
+        <Suspense fallback={<p role="status">Opening desktop connections…</p>}>
+          <Desktop folder={desktop} close={() => showDesktop(undefined)} />
+        </Suspense>
+      )}
+      {copySource !== undefined && (
+        <Suspense fallback={<p role="status">Opening account copies…</p>}>
+          <AccountCopies
+            file={copySource}
+            close={() => accountCopies(undefined)}
+            refresh={commands.refresh}
+            devices={() => {
+              accountCopies(undefined);
+              show("devices");
+            }}
+          />
+        </Suspense>
+      )}
+      {syncRoot && (
+        <Suspense fallback={<p role="status">Opening folder sync…</p>}>
+          <FolderSync {...syncRoot} close={() => syncFolder(undefined)} refresh={commands.refresh} recover={commands.showRestore} />
+        </Suspense>
+      )}
+      {panel === "teamRoles" && !personal && <TeamRoles close={close} refresh={commands.refresh} />}
       {panel === "classification" && manager && <ClassificationReview close={close} />}
       {panel === "manageLabels" && manager && <LabelForm close={close} />}
       {selection && <OrganizeSelection selection={selection} close={close} />}
@@ -231,7 +300,9 @@ function LabelForm({ close }: { close: () => void }) {
         }}
       >
         <p>Everyone in this workspace can see the labels. Editors can apply one value per label to items they can edit.</p>
-        <button type="button" className="files-link" onClick={()=>show("classification")}>Review label requests</button>
+        <button type="button" className="files-link" onClick={() => show("classification")}>
+          Review label requests
+        </button>
         {profile.labels.map((label) => (
           <div className="files-label-line" key={label.id}>
             <div>

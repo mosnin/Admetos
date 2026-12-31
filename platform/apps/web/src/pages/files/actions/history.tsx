@@ -23,9 +23,9 @@ export function History({ target }: { target: string }) {
 // Each action in plain words, given what it was done to ("Reports", or "this folder" on the item's own history).
 // An action with no phrase here is not shown at all, so an internal name never reaches the page.
 const ACTION_WORD: Record<string, (it: string | null) => string> = {
-  "library.transferred": it => "moved " + (it || "this item") + " into a team library",
-  "file.described": it=>it?"updated the description of "+it:"updated the description",
-  "file.labeled":it=>it?"changed labels on "+it:"changed a label",
+  "library.transferred": (it) => "moved " + (it || "this item") + " into a team library",
+  "file.described": (it) => (it ? "updated the description of " + it : "updated the description"),
+  "file.labeled": (it) => (it ? "changed labels on " + it : "changed a label"),
   "file.created": (it) => (it ? `added ${it}` : "added it"),
   "file.versioned": (it) => (it ? `added a version of ${it}` : "added a version"),
   "file.copied": (it) => (it ? `made ${it} as a copy` : "made it as a copy"),
@@ -88,7 +88,8 @@ function Activity({ target }: { target: string | null }) {
   const client = useClient();
   const r = useResource(`drive:activity:${target ?? "all"}`, (c) => c.driveActivity(target));
   const [more, setMore] = useState<{ items: DriveActivityRow[]; cursor: string | null } | null>(null);
-  if (r.status === "error" && r.error.code === "forbidden") return <EmptyNote>Only owners and admins see the workspace's activity.</EmptyNote>;
+  if (r.status === "error" && r.error.code === "forbidden")
+    return <EmptyNote>Only owners and admins see the workspace's activity.</EmptyNote>;
   return (
     <div>
       {target ? <h3 className="t-meta mb-1.5 text-faint">Activity</h3> : null}

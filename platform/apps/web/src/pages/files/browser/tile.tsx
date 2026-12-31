@@ -27,20 +27,23 @@ function VideoStill({ src, fallback }: { src: string; fallback: () => void }) {
   );
 }
 
-export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large?: boolean;iconsOnly?:boolean }) {
+export function Tile({ d, large = false, iconsOnly = false }: { d: DriveItem; large?: boolean; iconsOnly?: boolean }) {
   const client = useClient();
   const { kind, label, reader } = format(d);
   const [failed, setFailed] = useState(false);
-  useEffect(()=>setFailed(false),[d.id,d.versionId,d.thumbnail]);
+  useEffect(() => setFailed(false), [d.id, d.versionId, d.thumbnail]);
   const Icon = icons[kind as keyof typeof icons];
   // A full page reduced to the size of a row can be entirely white.
   // Reserve those covers for cards. Skip the thumbnail request as well.
   if (!large && (kind === "document" || kind === "sheet" || kind === "slides"))
     return <GridFormat kind={kind} label={label} reader={reader} compact />;
   const image =
-    !iconsOnly && !d.trashedAt && !failed && ((d.thumbnail && (large || kind === "image" || kind === "video")) ||
-      (kind==="image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
-  if (image){
+    !iconsOnly &&
+    !d.trashedAt &&
+    !failed &&
+    ((d.thumbnail && (large || kind === "image" || kind === "video")) ||
+      (kind === "image" && d.sizeBytes != null && d.sizeBytes <= 3 * MiB && large && !!d.versionId));
+  if (image) {
     const picture = (
       <img
         className="files-thumb"
@@ -48,10 +51,10 @@ export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large
         alt=""
         decoding="async"
         loading="lazy"
-        onLoad={({currentTarget: img})=>{
+        onLoad={({ currentTarget: img }) => {
           // Keep the whole frame for panoramas, tall scans and wide receipts.
-          const ratio=img.naturalWidth/img.naturalHeight;
-          img.toggleAttribute("data-fit",kind==="image"&&(ratio>=2 || ratio<0.85));
+          const ratio = img.naturalWidth / img.naturalHeight;
+          img.toggleAttribute("data-fit", kind === "image" && (ratio >= 2 || ratio < 0.85));
         }}
         onError={() => setFailed(true)}
         src={
@@ -61,13 +64,20 @@ export function Tile({ d, large = false,iconsOnly=false }: { d: DriveItem; large
         }
       />
     );
-    if (large && kind==="video")return <span className="files-video-still" aria-hidden="true">{picture}<span className="files-play"/></span>;
+    if (large && kind === "video")
+      return (
+        <span className="files-video-still" aria-hidden="true">
+          {picture}
+          <span className="files-play" />
+        </span>
+      );
     return picture;
   }
   if (large && !d.trashedAt && !iconsOnly) {
     if (kind === "video" && !failed && d.mediaType?.startsWith("video/") && d.versionId && (d.sizeBytes ?? Infinity) <= 32 * MiB)
       return <VideoStill src={client.driveContentUrl(d.id, { version: d.versionId })} fallback={() => setFailed(true)} />;
-    if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind)) return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
+    if (d.sample?.trim() && ["code", "document", "sheet", "pdf", "slides"].includes(kind))
+      return <TextSample reader={reader} text={d.sample} kind={kind} label={label} />;
   }
   return (
     <span className="files-type" aria-hidden="true" data-kind={kind} data-large={large} style={{ color: folderColor(d) }}>

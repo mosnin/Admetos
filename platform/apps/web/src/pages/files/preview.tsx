@@ -38,7 +38,7 @@ const Message = lazy(() => import("./message"));
 
 const Player = lazy(() => import("./player"));
 
-const ProtectedOffice=lazy(()=>import("./protected"));
+const ProtectedOffice = lazy(() => import("./protected"));
 
 const Pdf = lazy(() => import("./pdf"));
 
@@ -62,12 +62,26 @@ class ReaderBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
 }
 
-function Picture({ src, name, item, personal, canReadText, convert }: { src: string; name: string; item: DriveItem; personal:boolean;canReadText:boolean; convert:boolean }) {
+function Picture({
+  src,
+  name,
+  item,
+  personal,
+  canReadText,
+  convert,
+}: {
+  src: string;
+  name: string;
+  item: DriveItem;
+  personal: boolean;
+  canReadText: boolean;
+  convert: boolean;
+}) {
   const [params] = useSearchParams();
-  const {area}=sourcePosition(params, personal ? item.versionId : undefined) ?? {};
-  const [cited,highlight]=useState(!!area);
+  const { area } = sourcePosition(params, personal ? item.versionId : undefined) ?? {};
+  const [cited, highlight] = useState(!!area);
   const [plain, showText] = useState(false);
-  const words = useRecognizedPages(item, canReadText && !!item.sizeBytes && item.sizeBytes<=20*1024*1024).pages[1];
+  const words = useRecognizedPages(item, canReadText && !!item.sizeBytes && item.sizeBytes <= 20 * 1024 * 1024).pages[1];
   const [failed, setFailed] = useState(false);
   const design = item.mediaType === designType;
   const unavailable = failed || (design && (!convert || (item.sizeBytes ?? Infinity) > 24 * MiB));
@@ -77,7 +91,10 @@ function Picture({ src, name, item, personal, canReadText, convert }: { src: str
   const review = useFileReview();
   const [marking, mark] = useState(false);
   useEffect(() => {
-    if (review?.target?.region) {showText(false);setRotation(review.target.region.rotation);}
+    if (review?.target?.region) {
+      showText(false);
+      setRotation(review.target.region.rotation);
+    }
   }, [review?.target]);
   const [natural, setNatural] = useState({ w: 0, h: 0, converted: false });
   const [frame, setFrame] = useState<HTMLDivElement | null>(null);
@@ -95,9 +112,11 @@ function Picture({ src, name, item, personal, canReadText, convert }: { src: str
   if (unavailable)
     return (
       <div className="files-message">
-        <p role="alert">{design
-          ? "The PSD composite is unavailable. Download the original to open it in a design app."
-          : "This browser can’t display the file. Download it to open on your device."}</p>
+        <p role="alert">
+          {design
+            ? "The PSD composite is unavailable. Download the original to open it in a design app."
+            : "This browser can’t display the file. Download it to open on your device."}
+        </p>
         {personal && <FormatsButton focus={family(item)} />}
       </div>
     );
@@ -105,45 +124,81 @@ function Picture({ src, name, item, personal, canReadText, convert }: { src: str
   return (
     <div className="files-reader">
       <div className="files-reader-tools">
-        {words && <Button size="sm" aria-pressed={plain} onClick={()=>{showText(!plain);mark(false);}}>{plain?"Image":"Read text"}</Button>}
-        {(!plain||!words)&&<>
-        {!natural.w && <span role="status">Opening image…</span>}
-        {natural.converted && <span>{label}</span>}
-        {natural.w > 0 && (
-          <span className="tabular">
-            {natural.w} × {natural.h}
-          </span>
+        {words && (
+          <Button
+            size="sm"
+            aria-pressed={plain}
+            onClick={() => {
+              showText(!plain);
+              mark(false);
+            }}
+          >
+            {plain ? "Image" : "Read text"}
+          </Button>
         )}
-        {area && <Button size="sm" aria-pressed={cited && !rotation} onClick={()=>{highlight(rotation !== 0 || !cited);setRotation(0)}}>Cited region</Button>}
-        <Zoom value={zoom} onChange={setZoom} />
-        <RegionAction active={marking} set={mark} />
-        {marking && <span>Drag to mark an area</span>}
-        <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
-          Rotate
-        </Button>
-        </>}
+        {(!plain || !words) && (
+          <>
+            {!natural.w && <span role="status">Opening image…</span>}
+            {natural.converted && <span>{label}</span>}
+            {natural.w > 0 && (
+              <span className="tabular">
+                {natural.w} × {natural.h}
+              </span>
+            )}
+            {area && (
+              <Button
+                size="sm"
+                aria-pressed={cited && !rotation}
+                onClick={() => {
+                  highlight(rotation !== 0 || !cited);
+                  setRotation(0);
+                }}
+              >
+                Cited region
+              </Button>
+            )}
+            <Zoom value={zoom} onChange={setZoom} />
+            <RegionAction active={marking} set={mark} />
+            {marking && <span>Drag to mark an area</span>}
+            <Button size="sm" variant="ghost" onClick={() => setRotation((rotation + 90) % 360)}>
+              Rotate
+            </Button>
+          </>
+        )}
       </div>
-      {plain && words ? <div className="files-reader-body"><PageText text={words} recognized/></div> : <div className="files-media files-reader-body" ref={setFrame}>
-        <div
-          style={{ width: w * scale, height: h * scale }}
-          className="files-picture"
-          onDoubleClick={() => !marking && setZoom(zoom === 1 ? 2 : 1)}
-        >
-          <StoredPhoto
-            key={item.versionId ?? item.id}
-            source={src}
-            item={convert ? item : undefined}
-            unavailable={() => setFailed(true)}
-            aria-label={name}
-            alt={name}
-            draggable={false}
-            style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
-            onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight, converted: !!e.currentTarget.dataset.converted })}
-          />
-          {area && cited && !rotation && !marking && !review?.target && <SourceRegion area={area}/>}
-          <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
+      {plain && words ? (
+        <div className="files-reader-body">
+          <PageText text={words} recognized />
         </div>
-      </div>}
+      ) : (
+        <div className="files-media files-reader-body" ref={setFrame}>
+          <div
+            style={{ width: w * scale, height: h * scale }}
+            className="files-picture"
+            onDoubleClick={() => !marking && setZoom(zoom === 1 ? 2 : 1)}
+          >
+            <StoredPhoto
+              key={item.versionId ?? item.id}
+              source={src}
+              item={convert ? item : undefined}
+              unavailable={() => setFailed(true)}
+              aria-label={name}
+              alt={name}
+              draggable={false}
+              style={{ width: natural.w * scale, height: natural.h * scale, transform: "rotate(" + rotation + "deg)" }}
+              onLoad={(e) =>
+                setNatural({
+                  w: e.currentTarget.naturalWidth,
+                  h: e.currentTarget.naturalHeight,
+                  converted: !!e.currentTarget.dataset.converted,
+                })
+              }
+            />
+            {area && cited && !rotation && !marking && !review?.target && <SourceRegion area={area} />}
+            <RegionOverlay rotation={rotation} active={marking} finish={() => mark(false)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -170,7 +225,7 @@ async function decodeDocument(
   mediaType?: string,
   offline?: import("../../lib/offline-files").OfflineFiles,
 ): Promise<Opened> {
-  if (reader === "epub") return { kind: "epub", source: await (await import("./epub-reader")).readBook(bytes,signal,offline) };
+  if (reader === "epub") return { kind: "epub", source: await (await import("./epub-reader")).readBook(bytes, signal, offline) };
   if (reader === "iwork") return { kind: "iwork", preview: await (await import("./iwork")).readIwork(bytes, signal) };
   if (reader === "message") {
     const { readMessage, attachmentArchive } = await import("./message-reader");
@@ -208,27 +263,43 @@ interface Props {
 }
 
 function positionLink({ item, workspace, personal, allowCopy, folderToken, local }: Props): MatchLink | undefined {
-  if (!workspace || !personal || allowCopy === false || folderToken || local || item.app !== "drive" || !item.versionId || item.trashedAt) return;
+  if (!workspace || !personal || allowCopy === false || folderToken || local || item.app !== "drive" || !item.versionId || item.trashedAt)
+    return;
   return { id: item.id, version: item.versionId, workspace };
 }
 
 /** Only buffer bounded documents. Images, audio and video stream directly.
  * The outer viewer keys this component by version, cancelling stale reads. */
 function PreviewBody(props: Props) {
-  const { item, local, onEdit, allowCopy = true, onFill, onMarkup, onExtract, destination, folderToken, refresh, personal = false, photoFallback = personal } = props;
+  const {
+    item,
+    local,
+    onEdit,
+    allowCopy = true,
+    onFill,
+    onMarkup,
+    onExtract,
+    destination,
+    folderToken,
+    refresh,
+    personal = false,
+    photoFallback = personal,
+  } = props;
   const client = useClient();
   const { reader } = format(item);
   const ext = extension(item.name);
   const archiveCap = reader === "zip" ? streamLimit(item.name) : undefined;
   const max = archiveCap ?? ((reader === "zip" || reader === "iwork") && !item.versionId ? 64 * MiB : limits[reader]);
-  const lost = archiveCap ? "Access to this " + streamType(item.name) + " has changed. Check your permissions and reopen the file." : lostArchive;
+  const lost = archiveCap
+    ? "Access to this " + streamType(item.name) + " has changed. Check your permissions and reopen the file."
+    : lostArchive;
   const size = item.sizeBytes ?? 0;
-  const onlinePdf = reader==="pdf" && !local && !!item.versionId && size>limits.pdf!;
-  const pdfPages = onlinePdf && size<=pdfViewLimit;
-  const [query]=useSearchParams();
-  const at=sourcePosition(query, item.versionId);
+  const onlinePdf = reader === "pdf" && !local && !!item.versionId && size > limits.pdf!;
+  const pdfPages = onlinePdf && size <= pdfViewLimit;
+  const [query] = useSearchParams();
+  const at = sourcePosition(query, item.versionId);
   const matchLink = positionLink(props);
-  const paged = !!max && ["text","code","markdown","table"].includes(reader) && (size > max || (reader==="table" && !!at?.bytes));
+  const paged = !!max && ["text", "code", "markdown", "table"].includes(reader) && (size > max || (reader === "table" && !!at?.bytes));
   const [opened, setOpened] = useState<Opened>();
   const [unlock, ask] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -250,12 +321,20 @@ function PreviewBody(props: Props) {
       if (reader === "iwork" && !local && item.versionId && size > 8 * MiB) {
         const version = item.versionId;
         const { readIwork } = await import("./iwork");
-        const preview = await readIwork({
-          size,
-          read: (offset, length, request) => client.driveRead(item.id, {
-            version, folderToken, limit: length, signal: request ?? signal, range: { offset, length, total: size },
-          }),
-        }, signal);
+        const preview = await readIwork(
+          {
+            size,
+            read: (offset, length, request) =>
+              client.driveRead(item.id, {
+                version,
+                folderToken,
+                limit: length,
+                signal: request ?? signal,
+                range: { offset, length, total: size },
+              }),
+          },
+          signal,
+        );
         return { kind: "iwork", preview };
       }
       if (reader === "zip") {
@@ -264,19 +343,30 @@ function PreviewBody(props: Props) {
         signal.throwIfAborted();
         try {
           if (!archiveCap && !local && version && size > 8 * MiB) {
-            archive = await zip.openRangedArchive({
-              size,
-              read: (offset, length, request) => client.driveRead(item.id, {
-                version, folderToken, previewActor:destination?.member?.actor, limit: length, signal:request??signal, range: {offset,length,total:size},
-              }),
-            }, signal);
+            archive = await zip.openRangedArchive(
+              {
+                size,
+                read: (offset, length, request) =>
+                  client.driveRead(item.id, {
+                    version,
+                    folderToken,
+                    previewActor: destination?.member?.actor,
+                    limit: length,
+                    signal: request ?? signal,
+                    range: { offset, length, total: size },
+                  }),
+              },
+              signal,
+            );
           } else {
-            const data = local?.data ?? await client.driveRead(item.id, {folderToken,version,limit:archiveCap ?? (version ? 8 * MiB : 64 * MiB),signal});
+            const data =
+              local?.data ??
+              (await client.driveRead(item.id, { folderToken, version, limit: archiveCap ?? (version ? 8 * MiB : 64 * MiB), signal }));
             signal.throwIfAborted();
             archive = await (await import("./browse-archive")).browseArchive(item.name, data, signal, 0, local?.manager);
           }
         } catch (error) {
-          return { kind: "error", message: accessLost(error) ? lost : zip.archiveNotice(error) ?? unable };
+          return { kind: "error", message: accessLost(error) ? lost : (zip.archiveNotice(error) ?? unable) };
         }
         if (signal.aborted) await archive.close();
         return { kind: "zip", archive };
@@ -284,8 +374,8 @@ function PreviewBody(props: Props) {
       const limit = reader === "iwork" && item.versionId ? 8 * MiB : max!;
       const bytes = local?.data ?? (await client.driveRead(item.id, { folderToken, version: item.versionId, limit, signal }));
       signal.throwIfAborted();
-      if (reader === "office" && personal && !folderToken && protectedOffice(item.name,bytes)) return {kind:"protected",bytes};
-      return decodeDocument(bytes,reader,ext,signal,item.mediaType,local?.manager);
+      if (reader === "office" && personal && !folderToken && protectedOffice(item.name, bytes)) return { kind: "protected", bytes };
+      return decodeDocument(bytes, reader, ext, signal, item.mediaType, local?.manager);
     }
     void read().then(
       (data) => {
@@ -303,15 +393,49 @@ function PreviewBody(props: Props) {
       controller.abort();
       void archive?.close();
     };
-  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged, destination?.member?.actor.person, destination?.member?.actor.workspace]);
-  if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
-  if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal} link={matchLink}/>;
+  }, [
+    client,
+    local?.data,
+    folderToken,
+    item.id,
+    item.versionId,
+    item.name,
+    item.mediaType,
+    personal,
+    ext,
+    reader,
+    max,
+    size,
+    retry,
+    paged,
+    destination?.member?.actor.person,
+    destination?.member?.actor.workspace,
+  ]);
+  if (paged)
+    return (
+      <PagedText
+        link={matchLink}
+        key={item.versionId + ":" + at?.bytes?.offset}
+        at={at}
+        data={local?.data}
+        folderToken={folderToken}
+        item={item}
+      />
+    );
+  if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal} link={matchLink} />;
   if (reader === "image" || reader === "audio" || reader === "video") {
     // A disconnected read must never switch to a remote revision.
     const src = local ? local.media : client.driveContentUrl(item.id, { folderToken, version: item.versionId });
     if (!src) return <p className="files-message">Download the saved copy to open it on your device.</p>;
     return reader === "image" ? (
-      <Picture convert={!local && !folderToken && photoFallback} canReadText={personal && !local && allowCopy} personal={personal} src={src} name={item.name} item={item} />
+      <Picture
+        convert={!local && !folderToken && photoFallback}
+        canReadText={personal && !local && allowCopy}
+        personal={personal}
+        src={src}
+        name={item.name}
+        item={item}
+      />
     ) : (
       <Player
         item={item}
@@ -328,14 +452,23 @@ function PreviewBody(props: Props) {
   if (!max || size > max)
     return (
       <div className="files-message files-fallback">
-        <p>{max ? "The preview limit for this format is " + displayBytes(onlinePdf?pdfViewLimit:max) + ". Download the full file to open it." : unable}</p>
+        <p>
+          {max
+            ? "The preview limit for this format is " + displayBytes(onlinePdf ? pdfViewLimit : max) + ". Download the full file to open it."
+            : unable}
+        </p>
         {guide}
       </div>
     );
   if (!opened) return loading;
-  if(opened.kind==="protected") return <div className="files-message"><p>This file may be password protected.</p>
-    <Button onClick={()=>ask(true)}>Open on this device</Button>
-    {unlock&&<ProtectedOffice source={{name:item.name,bytes:opened.bytes}} close={()=>ask(false)} />}</div>;
+  if (opened.kind === "protected")
+    return (
+      <div className="files-message">
+        <p>This file may be password protected.</p>
+        <Button onClick={() => ask(true)}>Open on this device</Button>
+        {unlock && <ProtectedOffice source={{ name: item.name, bytes: opened.bytes }} close={() => ask(false)} />}
+      </div>
+    );
   if (opened.kind === "error")
     return (
       <div className="files-message">
@@ -378,11 +511,13 @@ function PreviewBody(props: Props) {
       <ArchiveView
         archive={opened.archive}
         offline={local?.manager}
-        origin={local ? undefined : {item,folderToken}}
-        expired={() => setOpened({
-          kind: "error",
-          message: opened.kind === "message" ? "Access to this message has changed. Check your permissions and reopen the file." : lost,
-        })}
+        origin={local ? undefined : { item, folderToken }}
+        expired={() =>
+          setOpened({
+            kind: "error",
+            message: opened.kind === "message" ? "Access to this message has changed. Check your permissions and reopen the file." : lost,
+          })
+        }
         save={onExtract}
         name={item.name}
         destination={destination}
@@ -440,7 +575,17 @@ function PreviewBody(props: Props) {
           />
         </>
       ) : (
-        <TextView offline={local?.manager} link={matchLink} allowCopy={allowCopy} version={personal ? item.versionId : undefined} action={action} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+        <TextView
+          offline={local?.manager}
+          link={matchLink}
+          allowCopy={allowCopy}
+          version={personal ? item.versionId : undefined}
+          action={action}
+          text={opened.text}
+          code={opened.kind === "code"}
+          markdown={opened.kind === "markdown"}
+          ext={ext}
+        />
       )}
     </div>
   );
@@ -450,7 +595,7 @@ function OfficePreview(props: Props) {
   const { item } = props;
   const kind = format(item).kind;
   const review = useFileReview();
-  const [pages, select] = useState((kind !== "sheet" && item.textLocation?.kind!=="paragraph") || format(item).reader === "download");
+  const [pages, select] = useState((kind !== "sheet" && item.textLocation?.kind !== "paragraph") || format(item).reader === "download");
   const { state, source, retry } = useRendition(item, "paper", pages);
   useEffect(() => {
     // Only following an existing thread can switch readers. Rechecking an
@@ -526,13 +671,13 @@ export function Preview(props: Props) {
   return (
     <ReaderBoundary key={props.item.versionId ?? props.item.id}>
       <FileMatchLocation.Provider value={props.item.textLocation}>
-      <Suspense fallback={loading}>
-        {props.personal && props.item.versionId && /^(docx|xlsx|pptx|odt|ods|odp|doc|ppt|xls|rtf)$/.test(extension(props.item.name)) ? (
-          <OfficePreview {...props} />
-        ) : (
-          <PreviewBody {...props} />
-        )}
-      </Suspense>
+        <Suspense fallback={loading}>
+          {props.personal && props.item.versionId && /^(docx|xlsx|pptx|odt|ods|odp|doc|ppt|xls|rtf)$/.test(extension(props.item.name)) ? (
+            <OfficePreview {...props} />
+          ) : (
+            <PreviewBody {...props} />
+          )}
+        </Suspense>
       </FileMatchLocation.Provider>
     </ReaderBoundary>
   );
@@ -596,13 +741,15 @@ function ArchiveContent({
         return;
       }
       let url: string | undefined;
-      void needsInlineMedia(!!offline).then((inline) => {
-        if (signal.aborted) return;
-        url = localMedia(bytes, media[ext]!, inline);
-        show({ kind: "media", url });
-      }).catch(() => {
-        if (!signal.aborted) fail();
-      });
+      void needsInlineMedia(!!offline)
+        .then((inline) => {
+          if (signal.aborted) return;
+          url = localMedia(bytes, media[ext]!, inline);
+          show({ kind: "media", url });
+        })
+        .catch(() => {
+          if (!signal.aborted) fail();
+        });
       return () => {
         controller.abort();
         releaseLocal(url);
@@ -638,9 +785,7 @@ function ArchiveContent({
         </div>
       );
     return (
-      <div className="files-zip-media">
-        {reader === "audio" ? <audio {...attrs} controls /> : <video {...attrs} controls playsInline />}
-      </div>
+      <div className="files-zip-media">{reader === "audio" ? <audio {...attrs} controls /> : <video {...attrs} controls playsInline />}</div>
     );
   }
   if (opened.kind === "epub") return <Epub source={opened.source} />;
@@ -649,10 +794,18 @@ function ArchiveContent({
   if (opened.kind === "message") return <Message message={opened.message} />;
   if (opened.kind === "office") return <DocumentView item={item} doc={opened.doc} allowCopy={allowCopy} />;
   if (opened.kind === "pdf") return <Pdf bytes={opened.bytes} offline={offline} />;
-  if (opened.kind === "table") return <SheetGrid allowCopy={allowCopy} sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
+  if (opened.kind === "table")
+    return <SheetGrid allowCopy={allowCopy} sheets={[{ name, rows: opened.table.rows, truncated: opened.table.truncated }]} />;
   if (opened.kind === "code" || opened.kind === "text" || opened.kind === "markdown")
     return (
-      <TextView offline={offline} allowCopy={allowCopy} text={opened.text} code={opened.kind === "code"} markdown={opened.kind === "markdown"} ext={ext} />
+      <TextView
+        offline={offline}
+        allowCopy={allowCopy}
+        text={opened.text}
+        code={opened.kind === "code"}
+        markdown={opened.kind === "markdown"}
+        ext={ext}
+      />
     );
   return (
     <p className="files-message" role="status">

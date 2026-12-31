@@ -29,7 +29,7 @@ export function useCommands(refresh: () => void, picker = false) {
   };
   const clipboard = useFilesClipboard(picker ? undefined : viewer?.filesContext, client, refresh);
   const [downloadRequest, showDownload] = useState<DownloadRequest>();
-  const [planned,planActions]=useState<DriveItem[]>();
+  const [planned, planActions] = useState<DriveItem[]>();
   const [inquiry, ask] = useState<InquiryInput>();
   const [restoreFiles, showRestore] = useState<string[]>();
   const [delivery, setDelivery] = useState<Delivery>();
@@ -61,7 +61,7 @@ export function useCommands(refresh: () => void, picker = false) {
       const result = await client.driveApplyPlan(plan);
       if (result.skipped) setError(result.skipped + " changed items were left alone.");
     };
-  const rememberDestination = (id:string) => setRecent((r) => withRecent(r,id));
+  const rememberDestination = (id: string) => setRecent((r) => withRecent(r, id));
   const change = (op: "trash" | "restore", items: DriveItem[]) =>
     act(op === "trash" ? "Moving to trash" : "Restoring", async () => {
       // The Drive journal handles file batches, with one guarded inverse plan.
@@ -108,8 +108,7 @@ export function useCommands(refresh: () => void, picker = false) {
         setError("Nothing changed. Check access and the destination, then try again.");
         return;
       }
-      const text =
-        op === "trash" ? "Moved" + label + " to trash" : "Restored" + label;
+      const text = op === "trash" ? "Moved" + label + " to trash" : "Restored" + label;
       setStatus({
         text: text + (skipped ? " · " + skipped + " skipped" : ""),
         undo: async () => {
@@ -128,12 +127,13 @@ export function useCommands(refresh: () => void, picker = false) {
   const preference = (op: "star" | "unstar" | "forget", items: DriveItem[]) =>
     act("Updating your files", async () => {
       let missed = 0;
-      if(items.length>1 && op!=="forget"){
-        for(let i=0;i<items.length;i+=100){
-          const result=await client.files({op:"setStars",starred:op==="star",ids:items.slice(i,i+100).map(d=>d.id)});
-          missed+=result.skipped;
+      if (items.length > 1 && op !== "forget") {
+        for (let i = 0; i < items.length; i += 100) {
+          const result = await client.files({ op: "setStars", starred: op === "star", ids: items.slice(i, i + 100).map((d) => d.id) });
+          missed += result.skipped;
         }
-      }else for (let start = 0; start < items.length; start += 4) {
+      } else
+        for (let start = 0; start < items.length; start += 4) {
           const results = await Promise.allSettled(items.slice(start, start + 4).map((d) => client.drivePreference(d.id, op)));
           missed += results.filter((r) => r.status === "rejected").length;
         }
@@ -246,7 +246,8 @@ export function useCommands(refresh: () => void, picker = false) {
     showDownload,
     downloadRequest,
     showRestore,
-    planned, planActions,
+    planned,
+    planActions,
     inquiry,
     ask,
     ...clipboard,

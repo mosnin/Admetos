@@ -19,17 +19,7 @@ const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
 
-export function InviteAccounts({
-  item,
-  folder,
-  refresh,
-  paused,
-}: {
-  paused?: boolean;
-  item: string;
-  folder: boolean;
-  refresh: () => void;
-}) {
+export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boolean; item: string; folder: boolean; refresh: () => void }) {
   const { inbox, policy, manager } = useOrganizer();
   const grants = useResource("files:invitations:" + item, (c) => c.files({ op: "invitations", id: item }));
   const settings = policy.data;
@@ -266,12 +256,7 @@ function InviteRow({
             Guest access by email code until {formatGrantTime(grant.visitor.expiresAt)}
             {grant.visitor.verifiedAt ? " · Last verified " + formatGrantTime(grant.visitor.verifiedAt) : ""}
           </p>
-          <input
-            readOnly
-            aria-label={"Guest link for " + grant.email}
-            value={grant.visitor.url}
-            onFocus={(e) => e.currentTarget.select()}
-          />
+          <input readOnly aria-label={"Guest link for " + grant.email} value={grant.visitor.url} onFocus={(e) => e.currentTarget.select()} />
           <div className="files-form-footer">
             <Button
               size="sm"
@@ -319,9 +304,7 @@ function InviteRow({
           <RoleChoice role={role} set={level} label="New invitation role" edit={!!policy.data?.externalEdits} />
           <ExpiryField label="Change invitation expiration" state={until} required />
           <p>
-            {role === "editor"
-              ? "This permits file replacements and uses your account’s storage."
-              : "Changes apply to this invitation only."}
+            {role === "editor" ? "This permits file replacements and uses your account’s storage." : "Changes apply to this invitation only."}
           </p>
           {grant.visitor && <p>Changing the role or expiry also ends email code access.</p>}
           <Button disabled={!until.value || !!until.error} onClick={() => void change()}>

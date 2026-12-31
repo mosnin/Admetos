@@ -19,7 +19,8 @@ export function focusRow(id: string, frames = 60, from?: "resume" | "inspect"): 
   requestAnimationFrame(() => {
     const escaped = CSS.escape(id);
     const origin = from && document.querySelector<HTMLElement>(`[data-${from}="${escaped}"]`);
-    const el = origin ?? document.querySelector<HTMLElement>(`[data-item="${escaped}"],[data-current-folder="${escaped}"] .files-folder-actions`);
+    const el =
+      origin ?? document.querySelector<HTMLElement>(`[data-item="${escaped}"],[data-current-folder="${escaped}"] .files-folder-actions`);
     if (el) el.focus();
     else if (frames > 0) focusRow(id, frames - 1, from);
   });

@@ -38,10 +38,15 @@ export type { Action, View } from "./browser/model";
 export { Tile } from "./browser/tile";
 export { Options, Filter } from "./browser/filters";
 
-function MatchExcerpt({text,query}:{text:string;query?:string}){
-  const words=query?.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.slice(0,8);
-  if(!words?.length)return text;
-  return text.split(/([\p{L}\p{N}]+)/gu).map((part,i)=>i%2&&words.some(w=>part.toLowerCase().startsWith(w))?<mark key={i}>{part}</mark>:part);
+function MatchExcerpt({ text, query }: { text: string; query?: string }) {
+  const words = query
+    ?.toLowerCase()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.slice(0, 8);
+  if (!words?.length) return text;
+  return text
+    .split(/([\p{L}\p{N}]+)/gu)
+    .map((part, i) => (i % 2 && words.some((w) => part.toLowerCase().startsWith(w)) ? <mark key={i}>{part}</mark> : part));
 }
 
 interface Props {
@@ -49,11 +54,11 @@ interface Props {
   controls: BrowseControls;
   total?: number;
   at: DriveAt;
-  scopeLabel:string;
+  scopeLabel: string;
   collecting: boolean;
   choose?: import("./picker").Choose;
   chooseFolder?: import("./picker").Choose;
-  multiple?:boolean;
+  multiple?: boolean;
   pickerPlan?: import("./picker").PickerPlan;
   items: DriveItem[];
   view: View;
@@ -93,15 +98,15 @@ export function Browser(props: Props) {
   const client = useClient();
   const org = useOrganizer();
   useEffect(() => org.drag.end, [org.drag.end]);
-  const offline=useOfflinePanel();
+  const offline = useOfflinePanel();
   const trash = view === "trash" || props.controls.trashSearch;
-  const restricted=useRestrictions(items,org.tick,trash);
-  const pickItem = trash ? undefined : props.choose ?? props.chooseFolder;
+  const restricted = useRestrictions(items, org.tick, trash);
+  const pickItem = trash ? undefined : (props.choose ?? props.chooseFolder);
   const picking = !!pickItem && !!props.pickerPlan;
   const singlePick = picking && !props.multiple;
   const appBlocked = (item: DriveItem) => !!restricted[item.id]?.denied.includes("apps");
   const canPick = (item: DriveItem) => picking && !appBlocked(item) && !!props.pickerPlan?.([item]).additions.length;
-  const exposures=useExposures(items,org.tick,trash || !!props.choose || !!props.chooseFolder);
+  const exposures = useExposures(items, org.tick, trash || !!props.choose || !!props.chooseFolder);
   const locations = view !== "home" && view !== "apps";
   const removeRefs = async (items: DriveItem[]) => {
     if (!props.collection) return;
@@ -122,9 +127,9 @@ export function Browser(props: Props) {
     authors,
   } = props.controls;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [review,showReview]=useState(false);
-  const [frozen,freeze]=useState<DriveItem[]>();
-  const checkedAt=useRef(org.tick);
+  const [review, showReview] = useState(false);
+  const [frozen, freeze] = useState<DriveItem[]>();
+  const checkedAt = useRef(org.tick);
   const typed = useRef({ time: 0, text: "" });
   const [focus, setFocus] = useState<string>();
   const anchor = useRef<string | null>(null);
@@ -143,30 +148,39 @@ export function Browser(props: Props) {
   useEffect(() => {
     clear();
   }, [kind, author, product, days, label, labelValue]);
-  useEffect(()=>{
-    if(frozen && checkedAt.current!==org.tick) clear();
-  },[org.tick,frozen]);
+  useEffect(() => {
+    if (frozen && checkedAt.current !== org.tick) clear();
+  }, [org.tick, frozen]);
   const all = items;
-  const inspectHere=(d:DriveItem,preview=false)=>org.inspect(d,false,
-    d.kind==="folder"||trash ? []:all.filter(item=>item.kind!=="folder"&&!item.trashedAt),
-    preview?"preview":"");
-  const inspected=org.details?.id;
-  const previewing=!!inspected&&org.inspectorTab==="preview";
-  useEffect(()=>{
-    if(previewing)document.querySelector(".files-entry[data-inspected=true]")?.scrollIntoView({block:"nearest"});
-  },[inspected,previewing]);
-  const appearance=org.settings.appearance??defaultAppearance;
-  const {columns,mixed}=appearance;
-  const {iconsOnly}=org;
-  const ctx:ColumnContext={columns,locations,products:view==="apps",time:trash?"Trashed":view==="recent"&&sort==="default"&&!columns.includes("opened")?"Last opened":"Modified"};
+  const inspectHere = (d: DriveItem, preview = false) =>
+    org.inspect(
+      d,
+      false,
+      d.kind === "folder" || trash ? [] : all.filter((item) => item.kind !== "folder" && !item.trashedAt),
+      preview ? "preview" : "",
+    );
+  const inspected = org.details?.id;
+  const previewing = !!inspected && org.inspectorTab === "preview";
+  useEffect(() => {
+    if (previewing) document.querySelector(".files-entry[data-inspected=true]")?.scrollIntoView({ block: "nearest" });
+  }, [inspected, previewing]);
+  const appearance = org.settings.appearance ?? defaultAppearance;
+  const { columns, mixed } = appearance;
+  const { iconsOnly } = org;
+  const ctx: ColumnContext = {
+    columns,
+    locations,
+    products: view === "apps",
+    time: trash ? "Trashed" : view === "recent" && sort === "default" && !columns.includes("opened") ? "Last opened" : "Modified",
+  };
   const shown = [...all];
-  if (!mixed && layout === "grid" && view!=="search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
+  if (!mixed && layout === "grid" && view !== "search") shown.sort((a, b) => Number(b.kind === "folder") - Number(a.kind === "folder"));
   const rows = draft ? [draft, ...shown] : shown;
   const folderRows = rows.filter((d) => d.kind === "folder");
   const fileRows = rows.filter((d) => d.kind !== "folder");
-  const grouped = !mixed && view!=="search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
-  const loadedIds=new Set(shown.map(d=>d.id));
-  const candidates=frozen?[...shown,...frozen.filter(d=>!loadedIds.has(d.id))]:shown;
+  const grouped = !mixed && view !== "search" && layout === "grid" && folderRows.length > 0 && fileRows.length > 0;
+  const loadedIds = new Set(shown.map((d) => d.id));
+  const candidates = frozen ? [...shown, ...frozen.filter((d) => !loadedIds.has(d.id))] : shown;
   const chosen = candidates.filter((d) => selected.has(d.id));
   const [announcement, announce] = useState("");
   const lastCount = useRef(0);
@@ -198,14 +212,14 @@ export function Browser(props: Props) {
       panel.style.removeProperty("--files-action-height");
     };
   }, [anyone]);
-  const canArrange = chosen.every((d) => allowed(d,"arrange"));
-  const canRemove=chosen.every(d=>allowed(d,"remove"));
-  const canShare=chosen.every(d=>allowed(d,"share"));
+  const canArrange = chosen.every((d) => allowed(d, "arrange"));
+  const canRemove = chosen.every((d) => allowed(d, "remove"));
+  const canShare = chosen.every((d) => allowed(d, "share"));
   const sameSpace = chosen.every(
     (d) => !d.sharedSpace && (d.space || d.app === "drive") && d.space === chosen[0]?.space && d.app === chosen[0]?.app,
   );
-  const everyone = chosen.length > 0 && shown.every(d=>selected.has(d.id)) &&
-    (!props.more || !!frozen && chosen.length===props.total);
+  const everyone =
+    chosen.length > 0 && shown.every((d) => selected.has(d.id)) && (!props.more || (!!frozen && chosen.length === props.total));
   const select = (ids: string[]) => setSelected(new Set(ids));
   const toggle = (d: DriveItem, range = false) => {
     if (singlePick) {
@@ -231,8 +245,8 @@ export function Browser(props: Props) {
     }
     select([...next]);
   };
-  const touch=useTouchSelection(toggle,anyone);
-  const {root,tabStop}=useRowFocus(shown,focus);
+  const touch = useTouchSelection(toggle, anyone);
+  const { root, tabStop } = useRowFocus(shown, focus);
   const startBox = useBoxSelection(shown, selected, singlePick || busy || !!editing || !!draft || review, (next, keep, edge) => {
     if (!next.size) return clear();
     if (!keep) freeze(undefined);
@@ -240,29 +254,33 @@ export function Browser(props: Props) {
     rangeBase.current = undefined;
     setSelected(next);
   });
-  const pick = (entries:DriveItem[],fromServer:boolean)=>{
+  const pick = (entries: DriveItem[], fromServer: boolean) => {
     showReview(false);
     anchor.current = null;
     rangeBase.current = undefined;
-    checkedAt.current=org.tick;
-    freeze(fromServer?entries:undefined);
-    select(entries.map(d=>d.id));
+    checkedAt.current = org.tick;
+    freeze(fromServer ? entries : undefined);
+    select(entries.map((d) => d.id));
   };
   const selectAll = () => {
     if (singlePick) return;
     if (everyone) return clear();
     if (props.more) showReview(true);
-    else pick(shown,false);
+    else pick(shown, false);
   };
   const scopeDetails = [
     props.scopeLabel,
-    kind && (names[kind as keyof typeof names]??kind),
-    author && (authors.find(a=>a.value===author)?.label??author),
+    kind && (names[kind as keyof typeof names] ?? kind),
+    author && (authors.find((a) => a.value === author)?.label ?? author),
     product && appName(product),
-    days && timeFilters.find(t=>t.value===days)?.label,
-    label && [org.profile.labels.find(l=>l.id===label)?.name,labelValue].filter(Boolean).join(" / "),
-  ].filter(Boolean).join(" · ");
-  const selectHint = props.more?"Choose the "+shown.length+" loaded items or review all "+(props.total?.toLocaleString()??"")+" matches":"Select all "+shown.length+" items";
+    days && timeFilters.find((t) => t.value === days)?.label,
+    label && [org.profile.labels.find((l) => l.id === label)?.name, labelValue].filter(Boolean).join(" / "),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const selectHint = props.more
+    ? "Choose the " + shown.length + " loaded items or review all " + (props.total?.toLocaleString() ?? "") + " matches"
+    : "Select all " + shown.length + " items";
 
   const batch = (action: Action) => {
     if (!busy && anyone) {
@@ -281,8 +299,11 @@ export function Browser(props: Props) {
       toggle(d);
       return;
     }
-    if (offline&&!offline.online&&offline.has(d.id)&&!details){offline.view(d.id);return;}
-    if(previewing)org.inspect(undefined);
+    if (offline && !offline.online && offline.has(d.id) && !details) {
+      offline.view(d.id);
+      return;
+    }
+    if (previewing) org.inspect(undefined);
     onOpen(
       d,
       all.filter((i) => i.kind !== "folder"),
@@ -297,56 +318,84 @@ export function Browser(props: Props) {
       ...opts,
     });
     if (trash)
-      return mayPurge(d) ? [...(allowed(d,"remove")?[action("Restore", "restore")]:[]), action("Delete forever", "purge", { danger: true, separator: true })] : [{label:"View details",onSelect:()=>inspectHere(d)}];
+      return mayPurge(d)
+        ? [
+            ...(allowed(d, "remove") ? [action("Restore", "restore")] : []),
+            action("Delete forever", "purge", { danger: true, separator: true }),
+          ]
+        : [{ label: "View details", onSelect: () => inspectHere(d) }];
     const list: MenuItem[] = [{ label: folder ? "Open folder" : "Preview", onSelect: () => open(d) }];
     if (org.workspaceId && !props.choose && !props.chooseFolder) {
       const href = folder
-        ? "/files?" + new URLSearchParams({ workspace: org.workspaceId, folder: d.id, ...(d.space ? {space:d.space} : {}) })
+        ? "/files?" + new URLSearchParams({ workspace: org.workspaceId, folder: d.id, ...(d.space ? { space: d.space } : {}) })
         : linkPath({ workspace: org.workspaceId, id: d.id, version: d.versionId });
       list.push({ label: "Open in new tab", href, newTab: true });
     }
-    if (props.chooseFolder && folder && canPick(d)) list.unshift({label:"Choose folder",onSelect:()=>props.chooseFolder?.(d)});
+    if (props.chooseFolder && folder && canPick(d)) list.unshift({ label: "Choose folder", onSelect: () => props.chooseFolder?.(d) });
     if (props.choose && !folder && canPick(d)) list.unshift({ label: "Choose file", onSelect: () => props.choose?.(d) });
     list.push({ label: "View details", onSelect: () => inspectHere(d) });
-    if(!folder&&d.versionId&&!props.choose&&!props.chooseFolder)
-      list.push({label:"Preview beside list",onSelect:()=>inspectHere(d,true)});
+    if (!folder && d.versionId && !props.choose && !props.chooseFolder)
+      list.push({ label: "Preview beside list", onSelect: () => inspectHere(d, true) });
     if (folder) list.push(action("Search in folder", "within"));
     if (picking) {
       if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
       return list;
     }
-    if(!folder && !props.choose && d.versionId && d.app==="drive")list.push(action("Ask about this file","ask"));
-    if(!folder && !props.choose && !props.chooseFolder && d.versionId && d.app==="drive")list.push(action("Plan file actions…","plan"));
+    if (!folder && !props.choose && d.versionId && d.app === "drive") list.push(action("Ask about this file", "ask"));
+    if (!folder && !props.choose && !props.chooseFolder && d.versionId && d.app === "drive") list.push(action("Plan file actions…", "plan"));
     if (!folder) list.push({ label: "File details and versions", onSelect: () => open(d, true) });
     if (view !== "home" && !d.restrictedParent && (d.folder || d.space)) list.push(action("Show file location", "location"));
-    const blocked=restricted[d.id]?.denied??[];
-    if(folder && offline && d.app==="drive" && !d.limited && !props.choose && !props.chooseFolder && !blocked.includes("offline"))
-      list.push({label:"Make available offline",onSelect:()=>offline.batch([d])});
-    if(folder&&!d.limited&&d.space&&!d.sharedSpace&&!props.choose&&!props.chooseFolder&&!blocked.includes("offline")){
-      list.push({label:"Sync folder",onSelect:()=>org.syncFolder({root:d.id,name:d.name,space:d.space!})});
-      if(!blocked.includes("external"))list.push({label:"Connect to computer",onSelect:()=>org.showDesktop({root:d.id,name:d.name})});
+    const blocked = restricted[d.id]?.denied ?? [];
+    if (folder && offline && d.app === "drive" && !d.limited && !props.choose && !props.chooseFolder && !blocked.includes("offline"))
+      list.push({ label: "Make available offline", onSelect: () => offline.batch([d]) });
+    if (folder && !d.limited && d.space && !d.sharedSpace && !props.choose && !props.chooseFolder && !blocked.includes("offline")) {
+      list.push({ label: "Sync folder", onSelect: () => org.syncFolder({ root: d.id, name: d.name, space: d.space! }) });
+      if (!blocked.includes("external"))
+        list.push({ label: "Connect to computer", onSelect: () => org.showDesktop({ root: d.id, name: d.name }) });
     }
-    if(blocked.length)list.push({label:"View restrictions",onSelect:()=>folder?inspectHere(d):open(d,true)});
-    if(!blocked.includes("download"))list.push(folder?action("Download as ZIP","download"):{label:"Download",href:client.driveContentUrl(d.id,{version:d.versionId,download:true})});
-    if(!blocked.includes("offline")&&!folder && !props.choose && offline && d.versionId && d.app==="drive" && !d.limited)list.push({label:offline.has(d.id)?"Manage offline copy":"Make available offline",onSelect:()=>offline.open(offline.has(d.id)?undefined:d)});
-    if (exposures[d.id]?.length && allowed(d,"share")) list.push(action("Manage external access","share"));
-    if(!props.choose&&!props.chooseFolder&&org.canTransfer(d)&&!blocked.includes("share"))list.push({label:"Move to team library…",onSelect:()=>org.transfer(d)});
-    if(!d.readOnly&&d.space==="private"&&!d.limited&&!d.sharedSpace&&!props.personal&&!props.choose&&!props.chooseFolder)list.push({label:"Hand over management",onSelect:()=>org.offer(d.id)});
-    if (allowed(d,"share")) list.push(action("Share", "share", { separator: true }));
+    if (blocked.length) list.push({ label: "View restrictions", onSelect: () => (folder ? inspectHere(d) : open(d, true)) });
+    if (!blocked.includes("download"))
+      list.push(
+        folder
+          ? action("Download as ZIP", "download")
+          : { label: "Download", href: client.driveContentUrl(d.id, { version: d.versionId, download: true }) },
+      );
+    if (!blocked.includes("offline") && !folder && !props.choose && offline && d.versionId && d.app === "drive" && !d.limited)
+      list.push({
+        label: offline.has(d.id) ? "Manage offline copy" : "Make available offline",
+        onSelect: () => offline.open(offline.has(d.id) ? undefined : d),
+      });
+    if (exposures[d.id]?.length && allowed(d, "share")) list.push(action("Manage external access", "share"));
+    if (!props.choose && !props.chooseFolder && org.canTransfer(d) && !blocked.includes("share"))
+      list.push({ label: "Move to team library…", onSelect: () => org.transfer(d) });
+    if (!d.readOnly && d.space === "private" && !d.limited && !d.sharedSpace && !props.personal && !props.choose && !props.chooseFolder)
+      list.push({ label: "Hand over management", onSelect: () => org.offer(d.id) });
+    if (allowed(d, "share")) list.push(action("Share", "share", { separator: true }));
     list.push(action("Copy link", "link"), action(d.starred ? "Remove from starred" : "Add to starred", d.starred ? "unstar" : "star"));
     list.push({ label: "Add to collection", onSelect: () => org.select({ action: "collect", items: [d] }) });
     list.push(action("Add shortcut…", "shortcut"));
-    if(!blocked.includes("copy"))list.push(action("Copy", "clipboard"));
-    if(!folder&&d.versionId&&d.space&&(d.space==="private"||org.manager)&&!d.sharedSpace&&!d.limited&&!d.restrictedParent&&!d.readOnly
-      &&!props.choose&&!props.chooseFolder&&!blocked.some(r=>r==="external"||r==="download"||r==="copy"))
-      list.push({label:"Copy to another account…",onSelect:()=>org.accountCopies(d)});
-    if (allowed(d,"arrange") && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
+    if (!blocked.includes("copy")) list.push(action("Copy", "clipboard"));
+    if (
+      !folder &&
+      d.versionId &&
+      d.space &&
+      (d.space === "private" || org.manager) &&
+      !d.sharedSpace &&
+      !d.limited &&
+      !d.restrictedParent &&
+      !d.readOnly &&
+      !props.choose &&
+      !props.chooseFolder &&
+      !blocked.some((r) => r === "external" || r === "download" || r === "copy")
+    )
+      list.push({ label: "Copy to another account…", onSelect: () => org.accountCopies(d) });
+    if (allowed(d, "arrange") && !d.sharedSpace && d.space) list.push(action("Cut", "cut"));
     if (props.collection) list.push({ label: "Remove from collection", onSelect: () => void removeRefs([d]) });
     if (org.profile.labels.length && !d.readOnly)
       list.push({ label: "Apply label", onSelect: () => org.select({ action: "label", items: [d] }) });
     if (folder) list.push(action("Folder color…", "color"));
     if (view === "recent") list.push(action("Remove from recent", "forget"));
-    if (allowed(d,"arrange")) {
+    if (allowed(d, "arrange")) {
       list.push(action("Rename", "rename", { separator: true }));
       if (!d.sharedSpace && (d.app === "drive" || d.space)) {
         const destinations = folders.filter((f) => f.id !== d.id && f.id !== d.folder && f.space === d.space).slice(0, 6);
@@ -363,14 +412,17 @@ export function Browser(props: Props) {
         );
       }
     }
-    if(!blocked.includes("copy"))list.push(action("Make a copy…", "copy"));
-    if (allowed(d,"remove")) list.push(action("Move to trash", "trash", { separator: true, danger: true }));
+    if (!blocked.includes("copy")) list.push(action("Make a copy…", "copy"));
+    if (allowed(d, "remove")) list.push(action("Move to trash", "trash", { separator: true, danger: true }));
     return list;
   };
   const choose = (e: MouseEvent, d: DriveItem) => {
-    if(touch.click(e,d)){e.preventDefault();return}
+    if (touch.click(e, d)) {
+      e.preventDefault();
+      return;
+    }
     if (e.shiftKey || e.ctrlKey || e.metaKey) toggle(d, e.shiftKey);
-    else if (previewing && e.detail===1 && !trash && d.kind!=="folder" && d.versionId)inspectHere(d,true);
+    else if (previewing && e.detail === 1 && !trash && d.kind !== "folder" && d.versionId) inspectHere(d, true);
     else open(d);
   };
   const row = (d: DriveItem) => {
@@ -380,10 +432,11 @@ export function Browser(props: Props) {
     const isDraft = d.id === NEW_FOLDER;
     const writing = editing === d.id;
     const canDrop = isFolder && !trash && !picking && !writing && !d.readOnly;
-    const receiver = canDrop && d.space && !d.sharedSpace && d.app === "drive"
-      ? org.drag.target({ folder: d.id, space: d.space, name: d.name, parents: d.folder ? [d.folder] : [], limited: !!d.limited })
-      : undefined;
-    const date = d.trashedAt ?? (ctx.time==="Last opened" ? d.openedAt : undefined) ?? d.updatedAt;
+    const receiver =
+      canDrop && d.space && !d.sharedSpace && d.app === "drive"
+        ? org.drag.target({ folder: d.id, space: d.space, name: d.name, parents: d.folder ? [d.folder] : [], limited: !!d.limited })
+        : undefined;
+    const date = d.trashedAt ?? (ctx.time === "Last opened" ? d.openedAt : undefined) ?? d.updatedAt;
     const title = (d.starred ? "Unstar " : "Star ") + d.name;
     return (
       <li
@@ -392,7 +445,7 @@ export function Browser(props: Props) {
         onFocusCapture={() => setFocus(d.id)}
         data-kind={format(d).kind}
         data-selected={marked}
-        data-inspected={inspected===d.id}
+        data-inspected={inspected === d.id}
         data-cut={org.commands.clip?.cut && org.commands.clip.items.some((f) => f.id === d.id)}
         data-target={over === d.id}
         data-editing={writing}
@@ -400,9 +453,12 @@ export function Browser(props: Props) {
         onContextMenu={(e) => {
           if (writing || (e.target as Element).closest("[role=menu]")) return;
           e.preventDefault();
-          if(touch.context(d))return;
-          const trigger=e.currentTarget.querySelector<HTMLButtonElement>(".files-more");
-          if(trigger){if(e.clientX||e.clientY)trigger.dataset.menuPoint=e.clientX+","+e.clientY;trigger.click()}
+          if (touch.context(d)) return;
+          const trigger = e.currentTarget.querySelector<HTMLButtonElement>(".files-more");
+          if (trigger) {
+            if (e.clientX || e.clientY) trigger.dataset.menuPoint = e.clientX + "," + e.clientY;
+            trigger.click();
+          }
         }}
         onDragStart={(e) => {
           if ((e.target as Element).closest("[role=menu]")) {
@@ -410,7 +466,7 @@ export function Browser(props: Props) {
             return;
           }
           const sources = marked ? chosen : [d];
-          org.drag.begin(e, sources, !sources.some(item => restricted[item.id]?.denied.includes("copy")), clear);
+          org.drag.begin(e, sources, !sources.some((item) => restricted[item.id]?.denied.includes("copy")), clear);
         }}
         onDragEnd={() => {
           org.drag.end();
@@ -467,99 +523,162 @@ export function Browser(props: Props) {
             />
           )}
         </label>
-        {layout==="grid"&&!isFolder&&!writing&&<GridFormat {...format(d)}/>}
+        {layout === "grid" && !isFolder && !writing && <GridFormat {...format(d)} />}
         {writing ? (
           <div className="files-renaming">
             <NameEdit d={d} icon={isFolder ? Folder : Book} onDone={(name) => onName(d, name)} />
           </div>
         ) : (
           <div className="files-name-wrap">
-            <span hidden id={"row-hint-"+d.id}>{format(d).label} · {stamp(date)}{d.sizeBytes!=null?" · "+displayBytes(d.sizeBytes):""}{d.commentOnly?" · Can comment":d.readOnly?" · View only":""}. Space to {marked?"deselect":"select"}, Shift F10 for actions.</span>
+            <span hidden id={"row-hint-" + d.id}>
+              {format(d).label} · {stamp(date)}
+              {d.sizeBytes != null ? " · " + displayBytes(d.sizeBytes) : ""}
+              {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}. Space to {marked ? "deselect" : "select"}, Shift F10 for
+              actions.
+            </span>
             <span className="files-emblem">
               <Tile key={d.versionId} d={d} large={card} iconsOnly={iconsOnly} />
             </span>
             <span className="files-filename">
-                <button
-                  type="button"
-                  className="files-name-cell"
-                  data-item={d.id}
-                  onTouchStart={()=>touch.touched(d)}
-                  onPointerDown={(e)=>touch.down(e,d)}
-                  onPointerMove={touch.move}
-                  onPointerUp={touch.cancel}
-                  onPointerLeave={touch.cancel}
-                  onPointerCancel={touch.cancel}
-                  tabIndex={d.id===tabStop?0:-1}
-                  aria-keyshortcuts="Space Enter Alt+Enter Shift+F10"
-                  aria-pressed={marked}
-                  aria-current={inspected===d.id?"true":undefined}
-                  title={d.name}
-                  dir="auto" aria-label={d.name}
-                  aria-describedby={"row-hint-"+d.id+(exposures[d.id]?" access-"+d.id:"")}
-                  onClick={(e) => choose(e, d)}
-                  onKeyDown={(e) => {
-                    touch.reset();
-                    if(e.key.toLowerCase()==="p"&&e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey&&!props.choose&&!props.chooseFolder&&d.kind!=="folder"&&!trash&&d.versionId){
-                      e.preventDefault();inspectHere(d,true);return;
-                    }
-                    if(e.key==="Enter"&&e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();inspectHere(d);return}
-                    if (e.key === " " && !e.ctrlKey && !e.metaKey) {
-                      e.preventDefault();
-                      toggle(d, e.shiftKey);
-                    }
-                    if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
-                      e.preventDefault();
-                      e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
-                    }
-                    if (e.key === "F2" && allowed(d,"arrange") && !trash && !picking) {
-                      e.preventDefault();
-                      onAction("rename", [d]);
-                    }
-                    if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && allowed(d,"remove") && !trash && !picking) {
-                      e.preventDefault();
-                      if (marked && canRemove) batch("trash");
-                      else if (!marked) onAction("trash", [d]);
-                    }
-                  }}
-                >
-                   {d.name}</button>
-              {d.limited==="root"&&<small className="files-limited-label">Limited</small>}
+              <button
+                type="button"
+                className="files-name-cell"
+                data-item={d.id}
+                onTouchStart={() => touch.touched(d)}
+                onPointerDown={(e) => touch.down(e, d)}
+                onPointerMove={touch.move}
+                onPointerUp={touch.cancel}
+                onPointerLeave={touch.cancel}
+                onPointerCancel={touch.cancel}
+                tabIndex={d.id === tabStop ? 0 : -1}
+                aria-keyshortcuts="Space Enter Alt+Enter Shift+F10"
+                aria-pressed={marked}
+                aria-current={inspected === d.id ? "true" : undefined}
+                title={d.name}
+                dir="auto"
+                aria-label={d.name}
+                aria-describedby={"row-hint-" + d.id + (exposures[d.id] ? " access-" + d.id : "")}
+                onClick={(e) => choose(e, d)}
+                onKeyDown={(e) => {
+                  touch.reset();
+                  if (
+                    e.key.toLowerCase() === "p" &&
+                    e.altKey &&
+                    !e.metaKey &&
+                    !e.ctrlKey &&
+                    !e.shiftKey &&
+                    !props.choose &&
+                    !props.chooseFolder &&
+                    d.kind !== "folder" &&
+                    !trash &&
+                    d.versionId
+                  ) {
+                    e.preventDefault();
+                    inspectHere(d, true);
+                    return;
+                  }
+                  if (e.key === "Enter" && e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+                    e.preventDefault();
+                    inspectHere(d);
+                    return;
+                  }
+                  if (e.key === " " && !e.ctrlKey && !e.metaKey) {
+                    e.preventDefault();
+                    toggle(d, e.shiftKey);
+                  }
+                  if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {
+                    e.preventDefault();
+                    e.currentTarget.closest("li")?.querySelector<HTMLButtonElement>(".files-more")?.click();
+                  }
+                  if (e.key === "F2" && allowed(d, "arrange") && !trash && !picking) {
+                    e.preventDefault();
+                    onAction("rename", [d]);
+                  }
+                  if ((e.key === "Delete" || (e.metaKey && e.key === "Backspace")) && allowed(d, "remove") && !trash && !picking) {
+                    e.preventDefault();
+                    if (marked && canRemove) batch("trash");
+                    else if (!marked) onAction("trash", [d]);
+                  }
+                }}
+              >
+                {d.name}
+              </button>
+              {d.limited === "root" && <small className="files-limited-label">Limited</small>}
               {!!d.labels?.length && <em className="files-row-tags">{d.labels.map((l) => l.name + " · " + l.value).join("  /  ")}</em>}
               {!iconsOnly && (d.match || d.snippet) && (
                 <em className="files-match" data-located={!!d.textLocation} dir="auto" title={d.snippet}>
-                  {d.match && <span className="files-reason">{d.textLocation?<bdi>{textLocationLabel(d.textLocation)}</bdi>:d.match}{d.snippet?" · ":""}</span>}
-                  {d.snippet&&<MatchExcerpt text={d.snippet} query={props.at.query}/>}
+                  {d.match && (
+                    <span className="files-reason">
+                      {d.textLocation ? <bdi>{textLocationLabel(d.textLocation)}</bdi> : d.match}
+                      {d.snippet ? " · " : ""}
+                    </span>
+                  )}
+                  {d.snippet && <MatchExcerpt text={d.snippet} query={props.at.query} />}
                 </em>
               )}
               <small>
-                {layout==="grid"&&!isFolder ? stamp(date)+(d.sizeBytes==null?"":" · "+displayBytes(d.sizeBytes)) : format(d).label+" · "+stamp(date)}
+                {layout === "grid" && !isFolder
+                  ? stamp(date) + (d.sizeBytes == null ? "" : " · " + displayBytes(d.sizeBytes))
+                  : format(d).label + " · " + stamp(date)}
                 {d.commentOnly ? " · Can comment" : d.readOnly ? " · View only" : ""}
               </small>
-              {locations && (layout==="grid" || !columns.includes("context")) && <span className="files-auxiliary-location"><Place d={d} inRow /></span>}
+              {locations && (layout === "grid" || !columns.includes("context")) && (
+                <span className="files-auxiliary-location">
+                  <Place d={d} inRow />
+                </span>
+              )}
             </span>
-            {!!restricted[d.id]?.denied.length&&<span className="files-exposure" title="Some actions are restricted"><SymbolIcon name="lock" size={14}/></span>}
-            <Exposure rows={exposures[d.id]} id={d.id}/>
-            {offline?.has(d.id)&&<span className="files-saved-icon" title="Available offline in this tab"><SymbolIcon name="offline" size={15}/></span>}
+            {!!restricted[d.id]?.denied.length && (
+              <span className="files-exposure" title="Some actions are restricted">
+                <SymbolIcon name="lock" size={14} />
+              </span>
+            )}
+            <Exposure rows={exposures[d.id]} id={d.id} />
+            {offline?.has(d.id) && (
+              <span className="files-saved-icon" title="Available offline in this tab">
+                <SymbolIcon name="offline" size={15} />
+              </span>
+            )}
             {d.readOnly && <span className="files-view-only">{d.commentOnly ? "Can comment" : "View only"}</span>}
           </div>
         )}
         {!isDraft && (
           <>
-            {layout==="list" && <ItemColumns d={d} ctx={ctx} date={date} rootName={org.rootName}/>}
+            {layout === "list" && <ItemColumns d={d} ctx={ctx} date={date} rootName={org.rootName} />}
             <div className="files-entry-actions">
               {/* Compact folders have no separate toolbar track. Keep the whole
                   label clickable and offer these actions in the folder menu. */}
               {!trash && (layout === "list" || card) && (
                 <div className="files-quick">
-                  {!picking && allowed(d,"share") && (
-                    <button tabIndex={-1} className="files-glyph" aria-label={"Share " + d.name} title="Share" onClick={() => onAction("share", [d])}>
+                  {!picking && allowed(d, "share") && (
+                    <button
+                      tabIndex={-1}
+                      className="files-glyph"
+                      aria-label={"Share " + d.name}
+                      title="Share"
+                      onClick={() => onAction("share", [d])}
+                    >
                       <SymbolIcon name="person" size={16} />
                     </button>
                   )}
-                  {!picking && <button tabIndex={-1} className="files-glyph" aria-label={"Copy link to " + d.name} title="Copy link" onClick={() => onAction("link", [d])}>
-                    <SymbolIcon name="link" size={16} />
-                  </button>}
-                  <button tabIndex={-1} className="files-glyph" aria-label={"Inspect " + d.name} title="View details" onClick={() => inspectHere(d)}>
+                  {!picking && (
+                    <button
+                      tabIndex={-1}
+                      className="files-glyph"
+                      aria-label={"Copy link to " + d.name}
+                      title="Copy link"
+                      onClick={() => onAction("link", [d])}
+                    >
+                      <SymbolIcon name="link" size={16} />
+                    </button>
+                  )}
+                  <button
+                    tabIndex={-1}
+                    className="files-glyph"
+                    aria-label={"Inspect " + d.name}
+                    title="View details"
+                    onClick={() => inspectHere(d)}
+                  >
                     <SymbolIcon name="info" size={16} />
                   </button>
                 </div>
@@ -589,7 +708,8 @@ export function Browser(props: Props) {
   return (
     <section
       className="files-browser"
-      ref={root} tabIndex={-1}
+      ref={root}
+      tabIndex={-1}
       aria-label="File browser"
       onPointerDown={startBox}
       data-layout={layout}
@@ -604,7 +724,7 @@ export function Browser(props: Props) {
           if (!items.length) return;
           e.preventDefault();
           const cut = e.key.toLowerCase() === "x";
-          if (cut && items.some((d) => !allowed(d,"arrange") || !d.space || d.sharedSpace)) {
+          if (cut && items.some((d) => !allowed(d, "arrange") || !d.space || d.sharedSpace)) {
             org.commands.setError("Cut requires permission to move every item. You can copy this selection.");
             return;
           }
@@ -651,7 +771,7 @@ export function Browser(props: Props) {
             e.preventDefault();
             const el = buttons[next]!;
             el.focus();
-            if (e.shiftKey && (key.startsWith("Arrow") || key==="Home" || key==="End")) {
+            if (e.shiftKey && (key.startsWith("Arrow") || key === "Home" || key === "End")) {
               if (!shown.some((d) => d.id === anchor.current)) {
                 anchor.current = buttons[i]!.dataset.item!;
                 rangeBase.current = undefined;
@@ -678,11 +798,21 @@ export function Browser(props: Props) {
         }
       }}
     >
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</span>
-      {review&&<SelectionReview
-        at={props.at} label={scopeDetails} loaded={shown} total={props.total}
-        narrowOnly={!!props.choose||!!props.chooseFolder} close={()=>showReview(false)} reset={clear} pick={pick}
-      />}
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </span>
+      {review && (
+        <SelectionReview
+          at={props.at}
+          label={scopeDetails}
+          loaded={shown}
+          total={props.total}
+          narrowOnly={!!props.choose || !!props.chooseFolder}
+          close={() => showReview(false)}
+          reset={clear}
+          pick={pick}
+        />
+      )}
       <div ref={selectionTools} className="files-tools" data-active={anyone}>
         {anyone ? (
           <div className="files-bulk" data-picker={picking} role="group" aria-label="Selection actions">
@@ -690,8 +820,14 @@ export function Browser(props: Props) {
               ×
             </button>
             {picking && props.pickerPlan ? (
-              <PickerSelection items={chosen} folder={!!props.chooseFolder} plan={props.pickerPlan}
-                open={open} choose={pickItem} blocked={appBlocked}/>
+              <PickerSelection
+                items={chosen}
+                folder={!!props.chooseFolder}
+                plan={props.pickerPlan}
+                open={open}
+                choose={pickItem}
+                blocked={appBlocked}
+              />
             ) : (
               <>
                 <span className="files-selected-count">{chosen.length} selected</span>
@@ -702,20 +838,45 @@ export function Browser(props: Props) {
                 )}
                 {!trash && (
                   <>
-                    <Button variant="ghost" className="files-selected-action files-selected-star" size="sm" disabled={busy} onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}>
-                      <SymbolIcon name="star" size={18}/><span>{chosen.every((d) => d.starred) ? "Unstar" : "Star"}</span>
+                    <Button
+                      variant="ghost"
+                      className="files-selected-action files-selected-star"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => batch(chosen.every((d) => d.starred) ? "unstar" : "star")}
+                    >
+                      <SymbolIcon name="star" size={18} />
+                      <span>{chosen.every((d) => d.starred) ? "Unstar" : "Star"}</span>
                     </Button>
                     <Options
                       label="Organize"
                       items={[
-                        ...(!props.choose&&!props.chooseFolder&&chosen.length<=20 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Plan file actions…",onSelect:()=>batch("plan")}]:[]),
-                        ...(!props.choose && chosen.length<=10 && chosen.every(d=>d.versionId&&d.app==="drive")?[{label:"Ask about selection",onSelect:()=>batch("ask")}]:[]),
-                        ...(!props.choose && !props.chooseFolder && offline && chosen.some(d=>d.app==="drive"&&!d.limited&&!restricted[d.id]?.denied.includes("offline")) ? [{label:"Make available offline",onSelect:()=>offline.batch(chosen)}] : []),
+                        ...(!props.choose &&
+                        !props.chooseFolder &&
+                        chosen.length <= 20 &&
+                        chosen.every((d) => d.versionId && d.app === "drive")
+                          ? [{ label: "Plan file actions…", onSelect: () => batch("plan") }]
+                          : []),
+                        ...(!props.choose && chosen.length <= 10 && chosen.every((d) => d.versionId && d.app === "drive")
+                          ? [{ label: "Ask about selection", onSelect: () => batch("ask") }]
+                          : []),
+                        ...(!props.choose &&
+                        !props.chooseFolder &&
+                        offline &&
+                        chosen.some((d) => d.app === "drive" && !d.limited && !restricted[d.id]?.denied.includes("offline"))
+                          ? [{ label: "Make available offline", onSelect: () => offline.batch(chosen) }]
+                          : []),
                         { label: "Add to collection", onSelect: () => org.select({ action: "collect", items: chosen }) },
                         { label: "Add shortcut…", onSelect: () => batch("shortcut") },
-                        ...(chosen.length<=250&&!chosen.some(i=>restricted[i.id]?.denied.includes("download"))?[{label:"Download options",onSelect:()=>org.commands.showDownload({ids:chosen.map(item=>item.id)})}]:[]),
-                        ...(!chosen.some(i=>restricted[i.id]?.denied.includes("copy"))?[{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]:[]),
-                        ...(chosen.length<=100&&chosen.every(item=>item.kind!=="folder")?[{label:"Restore by time",onSelect:()=>org.commands.showRestore(chosen.map(item=>item.id))}]:[]),
+                        ...(chosen.length <= 250 && !chosen.some((i) => restricted[i.id]?.denied.includes("download"))
+                          ? [{ label: "Download options", onSelect: () => org.commands.showDownload({ ids: chosen.map((item) => item.id) }) }]
+                          : []),
+                        ...(!chosen.some((i) => restricted[i.id]?.denied.includes("copy"))
+                          ? [{ label: "Copy to clipboard", onSelect: () => batch("clipboard") }]
+                          : []),
+                        ...(chosen.length <= 100 && chosen.every((item) => item.kind !== "folder")
+                          ? [{ label: "Restore by time", onSelect: () => org.commands.showRestore(chosen.map((item) => item.id)) }]
+                          : []),
                         ...(sameSpace && canArrange ? [{ label: "Cut", onSelect: () => batch("cut") }] : []),
                         ...(props.collection ? [{ label: "Remove from collection", onSelect: () => void removeRefs(chosen) }] : []),
                         ...(org.profile.labels.length
@@ -728,33 +889,66 @@ export function Browser(props: Props) {
                       Organize
                     </Options>
                     {chosen.length > 0 && (
-                      <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("copy"))} onClick={() => batch("copy")}>
-                        <SymbolIcon name="copy" size={18}/><span>Copy</span>
+                      <Button
+                        variant="ghost"
+                        className="files-selected-action"
+                        size="sm"
+                        disabled={busy || chosen.some((i) => restricted[i.id]?.denied.includes("copy"))}
+                        onClick={() => batch("copy")}
+                      >
+                        <SymbolIcon name="copy" size={18} />
+                        <span>Copy</span>
                       </Button>
                     )}
                     {canArrange && sameSpace && (
                       <Button variant="ghost" className="files-selected-action" size="sm" disabled={busy} onClick={() => batch("move")}>
-                        <SymbolIcon name="move" size={18}/><span>Move</span>
+                        <SymbolIcon name="move" size={18} />
+                        <span>Move</span>
                       </Button>
                     )}
-                    {(canShare && (chosen.length === 1 || !props.personal)) && (
+                    {canShare && (chosen.length === 1 || !props.personal) && (
                       <Button variant="ghost" className="files-selected-action" size="sm" onClick={() => batch("share")}>
-                        <SymbolIcon name="person" size={18}/><span>Share</span>
+                        <SymbolIcon name="person" size={18} />
+                        <span>Share</span>
                       </Button>
                     )}
-                    <Button size="sm" variant="ghost" className="files-selected-action" disabled={busy||chosen.some(i=>restricted[i.id]?.denied.includes("download"))} onClick={() => batch("download")}>
-                      <SymbolIcon name="download" size={18}/><span>Download</span>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="files-selected-action"
+                      disabled={busy || chosen.some((i) => restricted[i.id]?.denied.includes("download"))}
+                      onClick={() => batch("download")}
+                    >
+                      <SymbolIcon name="download" size={18} />
+                      <span>Download</span>
                     </Button>
                   </>
                 )}
                 {canRemove && (
-                  <Button size="sm" className="files-selected-action" aria-label={trash?"Restore":"Move to trash"} variant="ghost" disabled={busy} onClick={() => batch(trash ? "restore" : "trash")}>
-                    <SymbolIcon name={trash?"restore":"bin"} size={18}/><span>{trash ? "Restore" : <><span className="files-long-trash">Move to </span>trash</>}</span>
+                  <Button
+                    size="sm"
+                    className="files-selected-action"
+                    aria-label={trash ? "Restore" : "Move to trash"}
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => batch(trash ? "restore" : "trash")}
+                  >
+                    <SymbolIcon name={trash ? "restore" : "bin"} size={18} />
+                    <span>
+                      {trash ? (
+                        "Restore"
+                      ) : (
+                        <>
+                          <span className="files-long-trash">Move to </span>trash
+                        </>
+                      )}
+                    </span>
                   </Button>
                 )}
                 {trash && chosen.every(mayPurge) && (
                   <Button size="sm" className="files-selected-action" variant="ghost" disabled={busy} onClick={() => batch("purge")}>
-                    <SymbolIcon name="bin" size={18}/><span>Delete forever</span>
+                    <SymbolIcon name="bin" size={18} />
+                    <span>Delete forever</span>
                   </Button>
                 )}
               </>
@@ -810,16 +1004,23 @@ export function Browser(props: Props) {
               <Options
                 label="Sort files"
                 items={Object.entries(sortLabels).map(([key, label]) => ({
-                  label: (view==="search"&&key==="default"?"Relevance":label) + arrow(key as SortKey),
+                  label: (view === "search" && key === "default" ? "Relevance" : label) + arrow(key as SortKey),
                   checked: key === sort,
                   onSelect: () => order(key as SortKey),
                 }))}
                 buttonClass="files-sort"
               >
-                {sort === "default" ? (view==="search"?"Relevance":"Sort") : sortLabels[sort] + arrow(sort)}
+                {sort === "default" ? (view === "search" ? "Relevance" : "Sort") : sortLabels[sort] + arrow(sort)}
               </Options>
-              <button className="files-glyph files-view-button" type="button" title="View options" aria-label="View options" aria-haspopup="dialog" onClick={()=>org.show("appearance")}>
-                <SymbolIcon name="columns" size={17}/>
+              <button
+                className="files-glyph files-view-button"
+                type="button"
+                title="View options"
+                aria-label="View options"
+                aria-haspopup="dialog"
+                onClick={() => org.show("appearance")}
+              >
+                <SymbolIcon name="columns" size={17} />
               </button>
               <div className="files-toggle" role="group" aria-label="Layout">
                 <button aria-label="List" aria-pressed={layout === "list"} onClick={() => display.change({ layout: "list" })}>
@@ -843,19 +1044,23 @@ export function Browser(props: Props) {
       {rows.length > 0 ? (
         <>
           <div className="files-columns" data-single-picker={singlePick}>
-            {singlePick ? <span aria-hidden /> : <label className="files-check">
-              <input
-                type="checkbox"
-                aria-label="Select all"
-                aria-description={selectHint}
-                title={selectHint}
-                checked={everyone}
-                onChange={selectAll}
-                ref={(el) => {
-                  if (el) el.indeterminate = anyone && !everyone;
-                }}
-              />
-            </label>}
+            {singlePick ? (
+              <span aria-hidden />
+            ) : (
+              <label className="files-check">
+                <input
+                  type="checkbox"
+                  aria-label="Select all"
+                  aria-description={selectHint}
+                  title={selectHint}
+                  checked={everyone}
+                  onChange={selectAll}
+                  ref={(el) => {
+                    if (el) el.indeterminate = anyone && !everyone;
+                  }}
+                />
+              </label>
+            )}
             {layout === "list" ? (
               <button className="files-name-heading" onClick={() => order("name")}>
                 Name{arrow("name")}
@@ -865,7 +1070,7 @@ export function Browser(props: Props) {
                 {everyone ? "Clear selection" : "Select all"}
               </button>
             )}
-            {layout==="list" && <ColumnTitles ctx={ctx} arrow={arrow} order={order}/>}
+            {layout === "list" && <ColumnTitles ctx={ctx} arrow={arrow} order={order} />}
           </div>
           {grouped ? (
             <>

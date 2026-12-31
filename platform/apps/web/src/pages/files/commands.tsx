@@ -50,7 +50,14 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
           exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
           onClose={() => setMoving(undefined)}
           onFolder={c.refresh}
-          onTeam={!moving.copy&&!moving.shortcut&&moving.items.length===1&&org.canTransfer(first)?()=>{setMoving(undefined);org.transfer(first)}:undefined}
+          onTeam={
+            !moving.copy && !moving.shortcut && moving.items.length === 1 && org.canTransfer(first)
+              ? () => {
+                  setMoving(undefined);
+                  org.transfer(first);
+                }
+              : undefined
+          }
           onMove={async (folder, name, space) => {
             c.setDelivery({
               kind: moving.shortcut ? "shortcut" : moving.copy ? "copy" : "move",
@@ -77,12 +84,14 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
           <div className="space-y-3 text-[13px]">
             <p>
               Delete{" "}
-              <strong className="break-words">{purge.items.length === 1 ? purge.items[0]?.name : purge.items.length + " selected items"}</strong>{" "}
+              <strong className="break-words">
+                {purge.items.length === 1 ? purge.items[0]?.name : purge.items.length + " selected items"}
+              </strong>{" "}
               permanently?
             </p>
             <p>
-              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""} will
-              be deleted. This cannot be undone.
+              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""}{" "}
+              will be deleted. This cannot be undone.
             </p>
             {purge.lastCopy && <p>There are no other visible copies in Files.</p>}
           </div>

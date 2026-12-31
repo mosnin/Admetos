@@ -19,7 +19,7 @@ export function Options({
   beside?: boolean;
   buttonClass?: string;
 }) {
-  if(label!=="Sort files")return <FileMenu {...{children,label,items,align,beside,buttonClass}}/>;
+  if (label !== "Sort files") return <FileMenu {...{ children, label, items, align, beside, buttonClass }} />;
   return (
     <Menu
       label={label}
@@ -32,7 +32,7 @@ export function Options({
           ref={ref}
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={label+" · "+items.find(i=>i.checked)?.label}
+          aria-label={label + " · " + items.find((i) => i.checked)?.label}
           title={label}
           className={buttonClass ?? "files-glyph files-more"}
           onClick={toggle}
@@ -46,7 +46,13 @@ export function Options({
 
 type Choice = { value: string; label: string };
 
-export function Filter({ label, value, onChange, options, heading }: {
+export function Filter({
+  label,
+  value,
+  onChange,
+  options,
+  heading,
+}: {
   label: string;
   value: string;
   onChange: (v: string) => void;
@@ -55,7 +61,11 @@ export function Filter({ label, value, onChange, options, heading }: {
 }) {
   const text = options.find((o) => o.value === value)?.label ?? label;
   return (
-    <label className={heading ? "files-space-trigger" : "files-select"} data-active={!!value} title={heading ? "Change space · " + text : undefined}>
+    <label
+      className={heading ? "files-space-trigger" : "files-select"}
+      data-active={!!value}
+      title={heading ? "Change space · " + text : undefined}
+    >
       {heading ? <SymbolIcon name="down" size={18} /> : <span>{text}</span>}
       <select aria-label={label} value={value} onChange={(e) => onChange(e.currentTarget.value)}>
         {options.map((o) => (

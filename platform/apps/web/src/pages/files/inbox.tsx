@@ -96,10 +96,7 @@ export function SharingPolicy({ close }: { close: () => void }) {
   const value = { ...current, ...patch };
   const stopVisits = !!current.visitorCodes && (!value.visitorCodes || !value.external);
   const restrict =
-    stopVisits ||
-    (current.links && !value.links) ||
-    (current.external && !value.external) ||
-    (current.externalEdits && !value.externalEdits);
+    stopVisits || (current.links && !value.links) || (current.external && !value.external) || (current.externalEdits && !value.externalEdits);
   const fields: { key: keyof FilesPolicy; label: string; hide?: boolean }[] = [
     { key: "external", label: "Allow verified accounts outside this workspace" },
     { key: "externalEdits", label: "Allow invited editors to upload replacements", hide: !value.external },
@@ -234,12 +231,24 @@ function InvitationFolder({ invite, close, open }: { invite: FilesInvite; close:
 }
 
 export function Inbox({ open, shared = false, storage }: { open: Reader; shared?: boolean; storage?: DriveUsageView }) {
-  const { records,policy,assignments,inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
+  const { records, policy, assignments, inbox, awaiting, handoffs, personal, workspace, visit, manager, show, commands } = useOrganizer();
   const client = useClient();
-  const alerts=useCommentAlerts(!shared);
-  const [params]=useSearchParams();
-  const focus=params.get("activity");
-  const [page, choose] = useState<"records" | "comments" | "attention" | "reviews" | "sent" | "spam" | "blocked" | "approvals" | "handoffs" | "assignments">(focus==="spam"?"spam":focus==="records"?"records":focus==="comments"?"comments":focus==="approvals"&&!personal?"approvals":"attention");
+  const alerts = useCommentAlerts(!shared);
+  const [params] = useSearchParams();
+  const focus = params.get("activity");
+  const [page, choose] = useState<
+    "records" | "comments" | "attention" | "reviews" | "sent" | "spam" | "blocked" | "approvals" | "handoffs" | "assignments"
+  >(
+    focus === "spam"
+      ? "spam"
+      : focus === "records"
+        ? "records"
+        : focus === "comments"
+          ? "comments"
+          : focus === "approvals" && !personal
+            ? "approvals"
+            : "attention",
+  );
   const [thread, follow] = useState("");
   const [invite, explore] = useState<FilesInvite>();
   const [busy, wait] = useState(false),
@@ -276,12 +285,23 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
     const strip = tabs.current;
     const selected = strip?.querySelector<HTMLElement>("button[aria-pressed=true]");
     if (!strip || !selected) return;
-    const box = strip.getBoundingClientRect(), tab = selected.getBoundingClientRect();
+    const box = strip.getBoundingClientRect(),
+      tab = selected.getBoundingClientRect();
     if (tab.left < box.left || tab.right > box.right) strip.scrollLeft += (tab.left + tab.right - box.left - box.right) / 2;
   }, [page, shared]);
   const accepted = data?.incoming.filter((a) => a.state === "accepted") ?? [];
   if (shared && !accepted.length && !result) return null;
-  const noWaiting = !storage?.storageRequests && !records.count&&!alerts.unread&&!assignments.count&&!handoffs.data?.incoming && !awaiting && !pending.length && !data?.requests.length && !data?.notices.length && !unseen;
+  const noWaiting =
+    !storage?.storageRequests &&
+    !records.count &&
+    !alerts.unread &&
+    !assignments.count &&
+    !handoffs.data?.incoming &&
+    !awaiting &&
+    !pending.length &&
+    !data?.requests.length &&
+    !data?.notices.length &&
+    !unseen;
   return (
     <section className="files-inbox" aria-label={shared ? "Accepted invitations" : "Files inbox"} aria-busy={busy}>
       {!shared && (
@@ -290,9 +310,16 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
             <div className="files-title">
               <h2>Files inbox</h2>
             </div>
-            <div className="flex flex-wrap items-center gap-2"><DigestOptions/>{manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}</div>
+            <div className="flex flex-wrap items-center gap-2">
+              <DigestOptions />
+              {manager && <Button onClick={() => show("policy")}>Sharing policy</Button>}
+            </div>
           </div>
-          {focus==="expired"&&<p className="files-notice" role="status">That notification expired or belongs to another sign-in. You’re viewing your current inbox.</p>}
+          {focus === "expired" && (
+            <p className="files-notice" role="status">
+              That notification expired or belongs to another sign-in. You’re viewing your current inbox.
+            </p>
+          )}
           <div className="files-inbox-tabs" ref={tabs}>
             <button aria-pressed={page === "attention"} onClick={() => choose("attention")}>
               Needs attention
@@ -307,16 +334,28 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
                 Handoffs{handoffs.data?.incoming ? " (" + handoffs.data.incoming + ")" : ""}
               </button>
             )}
-            <button aria-pressed={page==="records"} onClick={()=>choose("records")}>Reading &amp; signatures{records.count?" ("+records.count+")":""}</button>
-            {alerts.on&&<button aria-pressed={page==="comments"} onClick={()=>choose("comments")}>Comments{alerts.unread?" ("+alerts.unread+")":""}</button>}
-            {assignments.on&&<button aria-pressed={page==="assignments"} onClick={()=>choose("assignments")}>Assignments{assignments.count?" ("+assignments.count+(assignments.more?"+":"")+")":""}</button>}
+            <button aria-pressed={page === "records"} onClick={() => choose("records")}>
+              Reading &amp; signatures{records.count ? " (" + records.count + ")" : ""}
+            </button>
+            {alerts.on && (
+              <button aria-pressed={page === "comments"} onClick={() => choose("comments")}>
+                Comments{alerts.unread ? " (" + alerts.unread + ")" : ""}
+              </button>
+            )}
+            {assignments.on && (
+              <button aria-pressed={page === "assignments"} onClick={() => choose("assignments")}>
+                Assignments{assignments.count ? " (" + assignments.count + (assignments.more ? "+" : "") + ")" : ""}
+              </button>
+            )}
             <button aria-pressed={page === "reviews"} onClick={() => choose("reviews")}>
               Reviews{unseen ? " (" + unseen + ")" : ""}
             </button>
             <button aria-pressed={page === "sent"} onClick={() => choose("sent")}>
               Sent
             </button>
-            <button aria-pressed={page === "spam"} onClick={() => choose("spam")}>Spam</button>
+            <button aria-pressed={page === "spam"} onClick={() => choose("spam")}>
+              Spam
+            </button>
             <button aria-pressed={page === "blocked"} onClick={() => choose("blocked")}>
               Blocked
             </button>
@@ -337,19 +376,42 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
           {error}
         </p>
       )}
-      {result && <p className="files-notice" role="status">
-        {result === "spam" ? "Moved to spam." : result === "restore" ? "Restored to your inbox. Review it before accepting." :
-          result === "report" ? "Reported and blocked." : result === "block" ? "Sender blocked." : "Invitation deleted."}{" "}
-        {result === "spam" && (shared ? <a className="files-link" href="/files?view=inbox&activity=spam">View spam</a> :
-          <button className="files-link" onClick={() => choose("spam")}>View spam</button>)}
-        {result === "restore" && <button className="files-link" onClick={() => choose("attention")}>Review invitations</button>}
-      </p>}
+      {result && (
+        <p className="files-notice" role="status">
+          {result === "spam"
+            ? "Moved to spam."
+            : result === "restore"
+              ? "Restored to your inbox. Review it before accepting."
+              : result === "report"
+                ? "Reported and blocked."
+                : result === "block"
+                  ? "Sender blocked."
+                  : "Invitation deleted."}{" "}
+          {result === "spam" &&
+            (shared ? (
+              <a className="files-link" href="/files?view=inbox&activity=spam">
+                View spam
+              </a>
+            ) : (
+              <button className="files-link" onClick={() => choose("spam")}>
+                View spam
+              </button>
+            ))}
+          {result === "restore" && (
+            <button className="files-link" onClick={() => choose("attention")}>
+              Review invitations
+            </button>
+          )}
+        </p>
+      )}
       {!shared && page === "spam" && data?.verified && <SpamList done={changed} />}
       {!shared && !personal && (page === "attention" || page === "handoffs") && <HandoffQueue incomingOnly={page === "attention"} />}
-      {!shared&&(page==="comments"||page==="attention")&&<CommentAlerts alerts={alerts} compact={page==="attention"} showAll={()=>choose("comments")}/>}
-      {!shared&&(page==="records"||page==="attention"&&!!records.count)&&<RecordQueue compact={page==="attention"}/>}
-      {!shared&&page==="assignments"&&<FileAssignments/>}
-      {!shared&&page==="attention"&&!!assignments.count&&<FileAssignments compact/>}
+      {!shared && (page === "comments" || page === "attention") && (
+        <CommentAlerts alerts={alerts} compact={page === "attention"} showAll={() => choose("comments")} />
+      )}
+      {!shared && (page === "records" || (page === "attention" && !!records.count)) && <RecordQueue compact={page === "attention"} />}
+      {!shared && page === "assignments" && <FileAssignments />}
+      {!shared && page === "attention" && !!assignments.count && <FileAssignments compact />}
       {!shared && page === "approvals" && <ApprovalQueue />}
       {!shared && page === "attention" && !!awaiting && <ApprovalQueue compact />}
       {data && (
@@ -396,7 +458,7 @@ export function Inbox({ open, shared = false, storage }: { open: Reader; shared?
             <>
               {noWaiting && <p className="files-notice">You’re caught up. Invitations and access requests will appear here.</p>}
               <ul className="files-inbox-list">
-                {storage && <CapacityLink usage={storage} reload={commands.refresh} inbox/>}
+                {storage && <CapacityLink usage={storage} reload={commands.refresh} inbox />}
                 {data.requests.map((request) => (
                   <Decision key={request.id} request={request} edit={!!policy.data?.externalEdits} run={run} />
                 ))}

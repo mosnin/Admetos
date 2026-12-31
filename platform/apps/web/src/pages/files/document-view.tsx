@@ -77,11 +77,7 @@ export function DocumentView({
   if (doc.nativeDeck) return <DeckReader deck={doc.nativeDeck} link={link} />;
   const lines = () =>
     doc.blocks.flatMap((block) =>
-      block.kind === "break"
-        ? [""]
-        : block.kind === "table"
-          ? block.rows.map((r) => r.join("\t"))
-          : [block.runs.map((r) => r.text).join("")],
+      block.kind === "break" ? [""] : block.kind === "table" ? block.rows.map((r) => r.join("\t")) : [block.runs.map((r) => r.text).join("")],
     );
   return (
     <div className="files-reader">

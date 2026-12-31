@@ -20,7 +20,22 @@ const defaultProfile: FilesProfile = {
   labels: [],
 };
 
-type Panel = "appearance" | "labelWatch" | "workspaces" | "preservation" | "devices" | "teamRoles" | "classification" | "dataRules" | "exits" | "accessReview" | "policy" | "options" | "keys" | "addGroup" | "manageLabels";
+type Panel =
+  | "appearance"
+  | "labelWatch"
+  | "workspaces"
+  | "preservation"
+  | "devices"
+  | "teamRoles"
+  | "classification"
+  | "dataRules"
+  | "exits"
+  | "accessReview"
+  | "policy"
+  | "options"
+  | "keys"
+  | "addGroup"
+  | "manageLabels";
 
 export type Selection = { action: "collect" | "label"; items: DriveItem[] };
 
@@ -37,21 +52,29 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const spaces = spaceOptions(members.data ?? null, viewer?.person.id);
   const { settings: preferences } = useViewChoices();
   const source = useResource("files:profile", (c) => preferences.load(() => c.files({ op: "profile" })));
-  const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }),"fresh");
+  const inbox = useResource("files:inbox", (c) => c.files({ op: "inbox" }), "fresh");
   const policy = useResource("files:policy", (c) => c.files({ op: "policy" }));
-  const [teamMove,transfer]=useState<DriveItem>();
-  const destinations=(members.data?.teams??[]).filter(t=>manager||spaces.some(s=>s.value==="team:"+t.id)).sort((a,b)=>a.name.localeCompare(b.name));
-  const canTransfer=(d:DriveItem)=>!!destinations.length&&!personal&&!d.readOnly&&!d.sharedSpace&&d.space==="private"&&!d.trashedAt&&!d.limited;
-  const [handoff,offer]=useState<string>();
-  const handoffs=useResource("files:handoffs",c=>personal?Promise.resolve(null):c.files({op:"handoffs"}),"fresh");
-  const approvals = useResource("files:approval-count", (c) =>
-    personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" }),
-  "fresh");
+  const [teamMove, transfer] = useState<DriveItem>();
+  const destinations = (members.data?.teams ?? [])
+    .filter((t) => manager || spaces.some((s) => s.value === "team:" + t.id))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const canTransfer = (d: DriveItem) =>
+    !!destinations.length && !personal && !d.readOnly && !d.sharedSpace && d.space === "private" && !d.trashedAt && !d.limited;
+  const [handoff, offer] = useState<string>();
+  const handoffs = useResource("files:handoffs", (c) => (personal ? Promise.resolve(null) : c.files({ op: "handoffs" })), "fresh");
+  const approvals = useResource(
+    "files:approval-count",
+    (c) => (personal ? Promise.resolve(null) : c.files({ op: "approvalQueue", view: "mine" })),
+    "fresh",
+  );
   const awaiting = approvals.error ? 0 : (approvals.data?.items.length ?? 0);
-  const records=useRecordsPage();
-  const assignments=useTaskList();
+  const records = useRecordsPage();
+  const assignments = useTaskList();
   const pending =
-    assignments.count+records.count+(handoffs.data?.incoming??0)+awaiting +
+    assignments.count +
+    records.count +
+    (handoffs.data?.incoming ?? 0) +
+    awaiting +
     (inbox.data?.incoming.filter((a) => a.state === "pending").length ?? 0) +
     (inbox.data?.requests.length ?? 0) +
     (inbox.data?.notices.length ?? 0) +
@@ -73,26 +96,29 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
       window.removeEventListener("files:refresh-activity", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [inbox.reload, policy.reload, approvals.reload,handoffs.reload]);
+  }, [inbox.reload, policy.reload, approvals.reload, handoffs.reload]);
   useEffect(() => {
-    if (tick){ approvals.reload();handoffs.reload() }
-  }, [tick, approvals.reload,handoffs.reload]);
+    if (tick) {
+      approvals.reload();
+      handoffs.reload();
+    }
+  }, [tick, approvals.reload, handoffs.reload]);
   const profile = source.data ?? defaultProfile;
   const [panel, show] = useState<Panel>();
-  const [copySource,accountCopies]=useState<DriveItem|null>();
-  const [desktop,showDesktop]=useState<{root:string;name:string}|null>();
-  const [syncRoot,syncFolder]=useState<{root:string;name:string;space:DriveSpaceChoice}>();
+  const [copySource, accountCopies] = useState<DriveItem | null>();
+  const [desktop, showDesktop] = useState<{ root: string; name: string } | null>();
+  const [syncRoot, syncFolder] = useState<{ root: string; name: string; space: DriveSpaceChoice }>();
   const [selection, select] = useState<Selection>();
   const [details, setDetails] = useState<DriveItem>();
-  const [neighbors,order]=useState<DriveItem[]>([]);
-  const [inspectorTab,showInspectorTab]=useState<"details"|"activity"|"preview">("details");
-  const [sidePreview,side]=useState<""|"preview"|"previous"|"next">("");
+  const [neighbors, order] = useState<DriveItem[]>([]);
+  const [inspectorTab, showInspectorTab] = useState<"details" | "activity" | "preview">("details");
+  const [sidePreview, side] = useState<"" | "preview" | "previous" | "next">("");
   const fromSuggestion = useRef(false);
-  const inspect = (item?: DriveItem, suggested = false, files?:DriveItem[], mode:typeof sidePreview="") => {
+  const inspect = (item?: DriveItem, suggested = false, files?: DriveItem[], mode: typeof sidePreview = "") => {
     fromSuggestion.current = suggested;
-    order(files??[]);
+    order(files ?? []);
     side(mode);
-    showInspectorTab(mode?"preview":"details");
+    showInspectorTab(mode ? "preview" : "details");
     setDetails(item);
   };
   const [drawer, openDrawer] = useState(false);
@@ -102,10 +128,12 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
   const save = (change: Partial<FilesSettings>) => {
     const next = { ...settings, ...change };
     setOptimistic(next);
-    void preferences.save(() => client.files({ op: "profile", settings: next })).then(source.set, (err: unknown) => {
-      commands.setError(failed(err, "Saving preferences"));
-      setOptimistic((s) => (s === next ? undefined : s));
-    });
+    void preferences
+      .save(() => client.files({ op: "profile", settings: next }))
+      .then(source.set, (err: unknown) => {
+        commands.setError(failed(err, "Saving preferences"));
+        setOptimistic((s) => (s === next ? undefined : s));
+      });
   };
   const visit = (to: Destination) => {
     openDrawer(false);
@@ -119,7 +147,7 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
         : workspace
       : space === "private"
         ? "Only me"
-        : (spaces.find((s) => s.value === space)?.label ?? destinations.find(t=>"team:"+t.id===space)?.name ?? "Team files");
+        : (spaces.find((s) => s.value === space)?.label ?? destinations.find((t) => "team:" + t.id === space)?.name ?? "Team files");
   const rootName = (d: DriveItem) => (d.sharedSpace ? "Shared with me" : d.space ? spaceName(d.space) : appName(d.app));
   const locate = (d: DriveItem) =>
     d.restrictedParent
@@ -168,13 +196,21 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     return () => window.removeEventListener("keydown", shortcut);
   }, [details?.id]);
   return {
-    records,assignments,inbox,handoffs,handoff,offer,
-    teamMove,transfer,destinations,canTransfer,
+    records,
+    assignments,
+    inbox,
+    handoffs,
+    handoff,
+    offer,
+    teamMove,
+    transfer,
+    destinations,
+    canTransfer,
     awaiting,
     policy,
     pending,
     manager,
-    hasTeams:!!members.data?.teams.length,
+    hasTeams: !!members.data?.teams.length,
     members,
     personal,
     workspace,
@@ -191,8 +227,17 @@ export function useOrganization(go: (to: Destination) => void, commands: Command
     selection,
     show,
     panel,
-    desktop,showDesktop,syncRoot,syncFolder,accountCopies,copySource,
-    inspect,neighbors,sidePreview,inspectorTab,showInspectorTab,
+    desktop,
+    showDesktop,
+    syncRoot,
+    syncFolder,
+    accountCopies,
+    copySource,
+    inspect,
+    neighbors,
+    sidePreview,
+    inspectorTab,
+    showInspectorTab,
     details,
     drawer,
     openDrawer,
