@@ -11,7 +11,7 @@ import { Orb, StateBar } from "../components/agent";
 import { ApprovalCard, ApprovalSheet } from "../components/approval";
 import { FeedRow } from "../components/feed";
 import { WorkTable } from "../components/work-table";
-import { Agents, ArrowRight, Billing, CheckCircle, Connections, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
+import { Agents, ArrowRight, Billing, CheckCircle, Connections, Drive, Governance, TrendDown, TrendUp, Wallet, Warning } from "../components/icons";
 import { PageHead, Section, Sparkbars, StatTile, TickMeter } from "../components/data";
 import { LiveNumber } from "../components/live-number";
 import { Load } from "../components/load";
@@ -110,6 +110,14 @@ function WorkspaceHome({ slug, name }: { slug: string; name: string }) {
           <a className={buttonCls("secondary", "sm")} href="/dashboard/overview">Account overview</a>
         }>
           <ol className="setup grid-cols-1">
+            <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
+              <Drive size={16} />
+              <span className="min-w-0 flex-1">
+                <span className="cell-t">Files</span>
+                <span className="cell-s">Documents, folders and shared files in {name}</span>
+              </span>
+              <Link to="/files" className={buttonCls("primary", "sm", "max-sm:w-full")}>Open Files</Link>
+            </li>
             <li className="setup-r min-w-0 rounded-xl max-sm:flex-wrap">
               <Connections size={16} />
               <span className="min-w-0 flex-1">

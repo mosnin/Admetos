@@ -13,8 +13,9 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*", "/auth/*", "/r/*", "/files-readers/*"]
 
 [vars]
-ISSUER = "https://accounts.admetos.org"
-APP_ORIGIN = "https://app.admetos.org"
+ISSUER = "https://admetos.si"
+APP_ORIGIN = "https://admetos.si"
+DASHBOARD_BASE = "/dashboard"
 CLIENT_ID = "REPLACE_WITH_CLIENT_ID"
 EVENTS_URL = "https://events.admetos.org"
 BILLING_URL = "https://billing.admetos.org"
@@ -28,6 +29,15 @@ class_name = "SessionVault"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SessionVault"]
+
+# The same-origin dashboard talks to Accounts and Events over service bindings.
+[[services]]
+binding = "ACCOUNTS"
+service = "admetos-accounts"
+
+[[services]]
+binding = "EVENTS"
+service = "admetos-events"
 
 # Admetos Files (apps/drive, ADR 0053) uses this RPC entrypoint to read the
 # workspace's files as the signed-in person. Without this binding /api/drive answers pending.

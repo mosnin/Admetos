@@ -3,7 +3,7 @@
   "manifestVersion": 1,
   "id": "admetos",
   "name": "Admetos",
-  "description": "Your agents, your work across every Admetos product, and what agents may do and spend, in one place.",
+  "description": "Your files, agents and work across connected Admetos products, with one account and workspace.",
   "homepage": "https://admetos.si/dashboard",
   "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
   "auth": {

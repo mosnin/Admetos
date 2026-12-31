@@ -7,6 +7,7 @@ const icons = {
   key: '<path d="M8.25 7.75 L3.75 12 L8.25 16.25"/><path d="M15.75 7.75 L20.25 12 L15.75 16.25"/><path d="M13.25 4.75 L10.75 19.25"/>',
   person: '<circle cx="12" cy="8" r="3.75" /><path d="M4.75 20.25 Q4.75 14.25 12 14.25 Q19.25 14.25 19.25 20.25 Z"/>',
   shield: '<rect x="4.75" y="10.25" width="14.5" height="10" rx="2" /><path d="M12 14.25 V16.25"/><path d="M8 10.25 V7.75 A4 4 0 0 1 16 7.75 V10.25"/>',
+  files: '<path d="M3 7a3 3 0 0 1 3-3h4l3 3h5a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3ZM3 10h18"/>',
   products: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
   agents: '<path d="M12 7V3m-2 0h4M3 12H1m22 0h-2"/><rect x="3" y="7" width="18" height="13" rx="4"/><path d="M9 12v3m6-3v3"/>',
   approvals: '<rect x="3" y="3" width="18" height="18" rx="5"/><path d="m7 12 3.5 3.5L17 9"/>',
@@ -34,6 +35,7 @@ export function navigation(current = "", owner = false, signOut = false, org?: s
       <div role="navigation" aria-label="Main">
         <span>Workspace</span>
         ${item("overview","/dashboard","Overview")}
+        ${item("files","/dashboard/files","Files")}
         ${item("products","/dashboard/products","Products")}
         ${item("team","/dashboard/workspaces","Workspaces")}
         <span>Operations</span>

@@ -5,6 +5,8 @@ export interface Apex {
   ASSETS: Fetcher;
   WEB?: Fetcher;
   DASHBOARD_READY?: string;
+  /** Release only the signed-in library while the Accounts dashboard remains primary. */
+  FILES_READY?: string;
 }
 const origin = "https://admetos.si";
 const closed = (code: number) => new Response(null, { status: code, headers: { "Cache-Control": "no-store" } });
@@ -12,7 +14,7 @@ const go = (target: string, status = 302) =>
   new Response(null, { status, headers: { Location: target, "Cache-Control": "no-store" } });
 
 const site = /^\/(?:$|_astro\/|index\.(?:html|md)$|(?:favicon-64|admetos-mark-96|apple-touch-icon)\.png$|(?:about|agents|changelog|contact|learn|legal|product|products|solutions|security)(?:\/|$))/;
-const web = /^\/(?:api|auth|dashboard|r)(?:\/|$)/;
+const web = /^\/(?:api|auth|dashboard|r|files-readers|files-notifications)(?:\/|$)/;
 
 export async function dispatch(request: Request, env: Apex): Promise<Response> {
   const url = new URL(request.url);
@@ -25,13 +27,21 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
     return go(url.href, 308);
   }
   const p = url.pathname;
+  // Stable file links also serve installed products, notifications and existing bookmarks.
+  // A new document gets the dashboard base. OAuth and public requests keep their own paths.
+  if (/^\/(?:files|drive)\/?$/.test(p)) {
+    return read ? go("/dashboard/files" + url.search) : closed(405);
+  }
+  if (read && /^\/l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a)[\w.~-]+$/i.test(p)) {
+    return go("/dashboard" + p + url.search);
+  }
   if (p === "/helpcenter" || p === "/helpcenter/") return read ? go("https://help.admetos.si/", 308) : closed(405);
   if (p === "/app") return read ? go("/dashboard") : closed(405);
   if (p === "/orgs" && read) return go("/dashboard/workspaces");
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
   // Even asset-like paths below /admin belong exclusively to Accounts.
   if (p === "/admin" || p.startsWith("/admin/")) return env.ACCOUNTS.fetch(request);
-  if (p === "/.well-known/admetos-app.json" || site.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p)) {
+  if (!web.test(p) && (p === "/.well-known/admetos-app.json" || site.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p))) {
     if (!read) return closed(405);
     // Never forward an Accounts session, query or OAuth response to marketing.
     const asset = new Request(origin + p, { method: request.method });
@@ -68,17 +78,32 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       url.pathname = "/dashboard";
       return env.ACCOUNTS.fetch(new Request(url.href, request));
     }
-    if (env.DASHBOARD_READY !== "true" || !env.WEB) {
+    const filesRoute = /^\/dashboard\/(?:files$|drive$|assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|l\/urn(?::|%3a)admetos(?::|%3a)drive(?::|%3a)(file|folder)(?::|%3a))/i.test(p)
+      || /^\/(?:auth|r|files-readers|files-notifications)(?:\/|$)/.test(p)
+      || /^\/api\/(?:drive|files-desktop|requests|session|members|setup|connections|collab|realtime)(?:\/|$)/.test(p);
+    const enabled = env.DASHBOARD_READY === "true" || (env.FILES_READY === "true" && filesRoute);
+    if (!enabled || !env.WEB) {
       if (read && (p === "/dashboard" || p === "/dashboard/")) return env.ACCOUNTS.fetch(request);
+      if (read && (p === "/dashboard/files" || p === "/dashboard/drive")) {
+        return new Response("Files is not available yet. Return to your Admetos dashboard.", {
+          status: 503, headers: { "cache-control": "no-store", "retry-after": "300", "content-type": "text/plain; charset=utf-8" },
+        });
+      }
       if (read && (p === "/auth/login" || p.startsWith("/dashboard/"))) return go("/dashboard");
       return closed(503);
+    }
+    if (p.startsWith("/files-notifications/") || p.startsWith("/files-readers/")) {
+      if (!read) return closed(405);
+      return env.WEB.fetch(new Request(origin + p, { method: request.method }));
     }
     // A Vite build mounted under /dashboard keeps its own /welcome and assets.
     if (p === "/dashboard" || p.startsWith("/dashboard/")) {
       if (!read) return closed(405);
       const suffix = p.slice("/dashboard".length);
       if (suffix.startsWith("//")) return closed(400);
-      if (/^\/(assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      if (suffix.startsWith("/r/")) return go(suffix + url.search);
+      if (suffix === "/drive") return go("/dashboard/files" + url.search);
+      if (/^\/(assets\/|admetos\.webmanifest$|files-(?:archive-notices|mail-license)\.txt$|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

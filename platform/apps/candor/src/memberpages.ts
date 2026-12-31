@@ -586,7 +586,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const member=c.get("member"),p=member.principal;
     if(!isAdmin(p))return refusal(c,{code:"forbidden",message:"Only a workspace manager can add evidence."},"/app/evidence");
     const state=crypto.randomUUID();
-    const target=new URL("/files","https://app.admetos.org");
+    const target=new URL("/dashboard/files","https://admetos.si");
     target.search=new URLSearchParams({app:"candor",origin:new URL(deps.publicUrl).origin,workspace:p.org,request:state,pick:"copy",handoff:"candor-evidence"}).toString();
     return seeOther(target.href,{"set-cookie":flowCookie(await flowValue(state,member)),"referrer-policy":"no-referrer"});
   });

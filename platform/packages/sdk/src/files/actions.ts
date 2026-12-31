@@ -1,5 +1,5 @@
 import type { FileReference } from "@admetos/contracts";
-import { defaultApp, id, origin, validReference } from "./references.js";
+import { defaultApp, filesPage, id, origin, validReference } from "./references.js";
 import { filesWindow } from "./window.js";
 
 /** Browser actions initiated by a registered drive:app installation. File
@@ -80,7 +80,7 @@ function productWindow(
   const request = crypto.randomUUID();
   const site = origin(options.webOrigin ?? defaultApp);
   const params = { ...mode, app, workspace, request };
-  const url = new URL("/files", site);
+  const url = filesPage(site);
   url.search = new URLSearchParams({ ...params, origin: origin(window.location.origin) }).toString();
   type Result = FilesShareResult | FileReference | null;
   const cancel = mode.product === "create" ? null : "canceled";

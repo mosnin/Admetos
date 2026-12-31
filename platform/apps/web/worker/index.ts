@@ -124,7 +124,10 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
   // A switch always starts at the new workspace root. Never carry an
   // object, pending action or old org hint across the choice.
   const switching = url.searchParams.get("switch") === "1";
-  const flow = { verifier, state, nonce, returnTo: (env.DASHBOARD_BASE || "") + (switching ? "/" : returnPath(url.searchParams.get("return_to"))) };
+  const base = env.DASHBOARD_BASE || "";
+  const destination = switching ? "/" : returnPath(url.searchParams.get("return_to"));
+  const returnTo = base && destination.startsWith(base + "/") ? destination : base + destination;
+  const flow = { verifier, state, nonce, returnTo };
   const to = new URL(meta.authorization_endpoint);
   to.search = new URLSearchParams({
     response_type: "code",

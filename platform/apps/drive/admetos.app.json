@@ -4,7 +4,7 @@
   "id": "drive",
   "name": "Files",
   "description": "Store, preview and share files across your Admetos account and connected products.",
-  "homepage": "https://app.admetos.org/files",
+  "homepage": "https://admetos.si/dashboard/files",
   "publisher": {
     "name": "Admetos",
     "url": "https://admetos.org",
@@ -417,13 +417,13 @@
     {
       "kind": "file",
       "is": "file",
-      "url": "https://app.admetos.org/files?item=urn:admetos:drive:file:{id}",
+      "url": "https://admetos.si/dashboard/files?item=urn:admetos:drive:file:{id}",
       "description": "A file kept in Admetos Files"
     },
     {
       "kind": "folder",
       "is": "document",
-      "url": "https://app.admetos.org/files?folder={id}",
+      "url": "https://admetos.si/dashboard/files?folder={id}",
       "description": "A folder of files"
     }
   ],

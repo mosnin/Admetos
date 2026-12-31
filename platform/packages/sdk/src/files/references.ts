@@ -1,6 +1,12 @@
 import type { FileReference, FolderReference } from "@admetos/contracts";
 
-export const defaultApp = "https://app.admetos.org";
+export const defaultApp = "https://admetos.si";
+
+/** The public deployment shares the Accounts host. Custom deployments may use a dedicated host. */
+export function filesPage(site: string) {
+  const base = origin(site);
+  return new URL(base === defaultApp ? "/dashboard/files" : "/files", base);
+}
 export const fileId = /^fil_[a-zA-Z0-9]{16,40}$/;
 export const folderId = /^fld_[a-zA-Z0-9]{16,40}$/;
 export const grantId = /^fga_[a-z0-9]{32}$/;
@@ -29,7 +35,7 @@ export function filesUrl(
   webOrigin = defaultApp,
 ): string {
   const urn = typeof reference === "string" ? reference : reference.urn;
-  const url = new URL("/files", origin(webOrigin));
+  const url = filesPage(webOrigin);
   if (urn.startsWith("urn:admetos:drive:folder:") || urn.startsWith("fld_")) url.searchParams.set("folder", id(urn, "folder"));
   else url.searchParams.set("item", "urn:admetos:drive:file:" + id(urn, "file"));
   if (typeof reference !== "string" && reference.workspace) url.searchParams.set("workspace", reference.workspace);
@@ -66,7 +72,7 @@ export function filesReferenceUrl(urn: string, workspace: string, webOrigin = de
     !/^org_[a-zA-Z0-9_-]{1,100}$/.test(workspace)
   )
     throw new TypeError("Supply an Admetos record URN and workspace");
-  const url = new URL("/files", origin(webOrigin));
+  const url = filesPage(webOrigin);
   url.search = new URLSearchParams({ reference: urn, workspace }).toString();
   return url.href;
 }

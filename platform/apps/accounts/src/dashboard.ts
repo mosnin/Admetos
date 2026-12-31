@@ -77,7 +77,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     actionHtml:primaryLink("+ New workspace", createPath), bodyHtml: details,
   }), { owner, current:"team" });
   const admin = owner ? row({ title: "Platform administration", href: "/admin", metaHtml: ["Find an account, review access or register an app."] }) : "";
-  const more = panel({ id: "next", label: "Quick actions", bodyHtml: rows(row({ title: "Browse products", href: "/dashboard/products", metaHtml: ["Explore the catalog and review workspace access."] }) + protect + next + connect + admin) });
+  const more = panel({ id: "next", label: "Quick actions", bodyHtml: rows(row({ title: "Open Files", href: "/dashboard/files", metaHtml: ["Documents, folders and shared files"] }) + row({ title: "Browse products", href: "/dashboard/products", metaHtml: ["Explore the catalog and review workspace access."] }) + protect + next + connect + admin) });
   return shell("Overview", view({ title: "Overview", wide: true, stack: true,
     answer: "Manage your workspaces, connect applications and give agents access to the tools they need.",
     actionHtml: create ? "" : primaryLink("+ New workspace", createPath), toolsHtml: cards,

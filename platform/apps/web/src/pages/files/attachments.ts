@@ -27,7 +27,7 @@ export function parseLink(input: string, origin: string, current: string): FileL
   } catch {
     return null;
   }
-  if (url.origin !== origin || url.pathname !== "/files" || url.username || url.password || url.hash) return null;
+  if (url.origin !== origin || !["/files", "/dashboard/files", "/drive", "/dashboard/drive"].includes(url.pathname) || url.username || url.password || url.hash) return null;
   const params = url.searchParams;
   for (const k of params.keys())
     if (!["item", "version", "workspace", "space", "folder", "view", ...sourceKeys].includes(k) || params.getAll(k).length !== 1)
@@ -44,7 +44,7 @@ export type Attachment = { item: DriveItem; pin: boolean };
 export type DraftRef = FileLink & { raw: string; pin?: string };
 export function draftRefs(text: string, picked: Attachment[], origin: string, workspace: string) {
   const files = new Map<string, DraftRef>();
-  for (const [raw] of text.matchAll(/(?:https?:\/\/[^\s<>()]+|(?<!\S)\/files\?[^\s<>()]+)/gi)) {
+  for (const [raw] of text.matchAll(/(?:https?:\/\/[^\s<>()]+|(?<!\S)\/(?:dashboard\/)?(?:files|drive)\?[^\s<>()]+)/gi)) {
     const cleaned = raw.replace(/[.,;!?]+$/, "");
     const f = parseLink(cleaned, origin, workspace);
     if (f) files.set(cleaned, { ...f, raw: cleaned });
@@ -131,7 +131,7 @@ export async function sendWithFiles<T>(
     }
     // Keep inline punctuation and avoid replacing the prefix of a second link.
     const used = new Set<string>();
-    let body = text.replace(/(?:https?:\/\/[^\s<>()]+|(?<!\S)\/files\?[^\s<>()]+)/gi, (s) => {
+    let body = text.replace(/(?:https?:\/\/[^\s<>()]+|(?<!\S)\/(?:dashboard\/)?(?:files|drive)\?[^\s<>()]+)/gi, (s) => {
       const raw = s.replace(/[.,;!?]+$/, "");
       used.add(raw);
       return (updates.get(raw) ?? raw) + s.slice(raw.length);

@@ -263,7 +263,9 @@ export async function verifyTarget({ stage, deep = false, env = process.env, tra
     service(web, "FILES_IDENTITY", "admetos-accounts", "FilesIdentity");
     service(web, "COLLAB", "admetos-collab", "CollabService");
     plain(web, "CLIENT_ID", env.FILES_WEB_CLIENT_ID);
-    plain(web, "APP_ORIGIN", "https://app.admetos.org");
+    plain(web, "APP_ORIGIN", "https://admetos.si");
+    plain(web, "DASHBOARD_BASE", "/dashboard");
+    for (const worker of [web, accounts, drive]) plain(worker, "ISSUER", "https://admetos.si");
     secret(web, "CLIENT_SECRET");
     secret(web, "SESSION_KEY");
     if (env.FILES_VERIFY_PUSH === "1" || web.bindings.some((b) => b.name.startsWith("FILES_PUSH_"))) {

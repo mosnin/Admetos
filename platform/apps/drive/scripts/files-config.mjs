@@ -259,7 +259,15 @@ async function run() {
     console.log("Local " + stage + " identifiers are available. No config files written.");
     return;
   }
-  const template = (app) => readFileSync(source(app), "utf8");
+  // Only the production Files release targets the same-origin dashboard.
+  // Keep preview and the general portfolio's application templates independent.
+  const template = (app) => {
+    const config = readFileSync(source(app), "utf8");
+    if (preview) return config;
+    const launch = config.replace(/^ISSUER = "https:\/\/accounts\.admetos\.org"$/m, 'ISSUER = "https://admetos.si"');
+    if (app === "web") return launch + '\n[build]\ncommand = "pnpm run build:dashboard"\n';
+    return launch;
+  };
   const entries = [["drive", withLocation(withInspection(substituteDatabase(template("drive"), store, filesId), bindings),store,preview,review)]];
   if (!preview) {
     entries.push(["accounts", substituteDatabase(template("accounts"), "admetos-accounts", accountsId)]);

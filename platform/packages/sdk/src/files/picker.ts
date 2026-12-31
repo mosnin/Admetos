@@ -1,5 +1,5 @@
 import type { FileRecipient, FileReference, FolderReference, PickConstraints } from "@admetos/contracts";
-import { defaultApp, fileId, folderId, grantId, id, origin, validReference } from "./references.js";
+import { defaultApp, filesPage, fileId, folderId, grantId, id, origin, validReference } from "./references.js";
 import { filesWindow } from "./window.js";
 
 // This browser entry also runs as a standalone ES module in products
@@ -18,7 +18,7 @@ export function validatePickerRules(input: PickConstraints) {
     (!Array.isArray(input.accept) ||
       !input.accept.length ||
       input.accept.length > 32 ||
-      [...input.accept].some
+      [...input.accept].some(
         (t) => typeof t !== "string" || t.length > 100 || !/^(?:\.[a-zA-Z0-9_-]{1,24}|[a-zA-Z0-9.+-]+\/(?:\*|[a-zA-Z0-9.+-]+))$/.test(t),
       ))
   )
@@ -91,7 +91,7 @@ async function openPicker(options: PickerOptions, kind: "file" | "folder" | "fil
   )
     throw new TypeError("Invalid Files picker options");
   const request = crypto.randomUUID();
-  const url = new URL("/files", webOrigin);
+  const url = filesPage(webOrigin);
   url.search = new URLSearchParams({ pick: mode, app, workspace, request, origin: recipient }).toString();
   if (kind === "files") url.searchParams.set("multiple", "1");
   if (options.rules || kind !== "file" || mode === "grant") url.searchParams.set("rules", JSON.stringify(rules));
