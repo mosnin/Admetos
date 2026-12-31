@@ -1613,6 +1613,69 @@ test("personal tickets clear prior guide choices and download only the selected 
   });
 });
 
+test("private inputs clear on navigation even if the browser has already switched back", {
+  skip: process.env.MCP_BROWSER_TEST !== "1",
+}, async t => {
+  await visitToolkit(t, async ({ page }) => {
+    await page.click('a[href="#tools"]');
+    await page.waitForSelector("#tools");
+    const documents = await page.evaluate(async () => {
+      const link = hash => document.querySelector('nav a[href="#' + hash + '"]');
+      const fields = ["read-argument-json", "saved-digest", "digest-before", "digest-after"].map(id => document.getElementById(id));
+      for (const field of fields) field.value = "example";
+      const active = link("tools");
+      active.click();
+      const other = link("decisions");
+      // Dispatch a modified activation without actually opening another tab.
+      const stop = event => event.preventDefault();
+      window.addEventListener("click", stop, { once: true });
+      other.dispatchEvent(new MouseEvent("click", { button: 0, ctrlKey: true, bubbles: true, cancelable: true }));
+      const retained = fields.every(input => input.value === "example");
+      const arrived = new Promise(resolve => window.addEventListener("hashchange", resolve, { once: true }));
+      other.querySelector("span").click();
+      const erased = fields.every(input => !input.value);
+      await arrived;
+      return { retained, erased };
+    });
+    assert.deepEqual(documents, { retained: true, erased: true });
+
+    await page.click('a[href="#onboard"]');
+    await page.click("#source-comparison > summary");
+    for (const part of ["earlier", "later"]) {
+      await page.fill("#" + part + "-pin", "sha256:" + "1".repeat(64));
+      await page.setInputFiles("#" + part + "-manifest", {
+        name: "manifest.json", mimeType: "application/json", buffer: Buffer.from("{}"),
+      });
+    }
+    await page.evaluate(() => {
+      const file = document.getElementById("earlier-manifest").files[0];
+      const read = file.arrayBuffer.bind(file);
+      file.arrayBuffer = () => new Promise(resolve => { window.finishComparison = () => resolve(read()); });
+    });
+    await page.click("#source-run");
+    assert.ok(await page.isDisabled("#source-run"));
+    await page.evaluate(async () => {
+      // No clicks. The first queued hashchange must see that we left, even
+      // though location.hash and the visible section are already back.
+      const both = new Promise(resolve => window.addEventListener("hashchange", () => {
+        window.addEventListener("hashchange", resolve, { once: true });
+      }, { once: true }));
+      location.hash = "#decisions";
+      location.hash = "#onboard";
+      await both;
+      window.finishComparison();
+      delete window.finishComparison;
+    });
+    for (const part of ["earlier", "later"]) {
+      assert.equal(await page.inputValue("#" + part + "-pin"), "");
+      assert.equal(await page.inputValue("#" + part + "-manifest"), "");
+    }
+    assert.equal(await page.locator("#source-comparison").evaluate(panel => panel.open), false);
+    assert.ok(await page.isHidden("#source-report") && await page.isDisabled("#source-save"));
+    assert.equal(await page.textContent("#source-status"), "");
+  });
+});
+
 test("two pinned product revisions compare locally and open a fresh worksheet", {
   skip: process.env.MCP_BROWSER_TEST !== "1",
 }, async t => {

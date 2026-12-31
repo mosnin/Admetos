@@ -4,7 +4,7 @@ import {
   MCP_FIXED_INPUT_TOOLS, parseMcpReadInputs, MCP_TICKET_PLAN_MIN, MCP_TICKET_PLAN_LIMIT,
 } from "../../../packages/contracts/src/index.ts";
 import { readCoverage } from "./coverage.mjs";
-import { download } from "./files.mjs";
+import { clearOnNavigation, download } from "./files.mjs";
 import { workflows } from "../workflows.mjs";
 
 // Keep the caller checklists in this page's memory. No client, workspace,
@@ -289,8 +289,7 @@ export function startReadBuilder({ byId, element, fill, toolName, tools }) {
   privateJson.addEventListener("input", updateInputs);
   byId("argument-reset").addEventListener("click", resetInputs);
   editor.addEventListener("toggle", () => editor.open && !editor.hidden ? resetInputs() : clearInputs());
-  window.addEventListener("pagehide", clearInputs);
-  window.addEventListener("hashchange", clearInputs);
+  clearOnNavigation(clearInputs);
 
   function renderPlan() {
     const rows = [...selections.get(actor.value).values()].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);

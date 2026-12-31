@@ -1,6 +1,6 @@
 import { compareMcpSources, MCP_SOURCE_BYTES } from "../../../packages/conformance/src/mcp-sources.ts";
 import { distinctJson } from "../../../packages/conformance/src/mcp-json.ts";
-import { download, encode, readBytes } from "./files.mjs";
+import { clearOnNavigation, download, encode, readBytes } from "./files.mjs";
 
 const pageSize = 20;
 const kind = { added: "Added", removed: "Removed", modified: "Modified" };
@@ -143,8 +143,7 @@ export function startSourceCheck({ byId, fill, element, start }) {
     clear();
     panel.open = false;
   }
-  window.addEventListener("pagehide", leave);
-  window.addEventListener("hashchange", () => { if (byId("onboard").hidden) leave(); });
+  clearOnNavigation(leave);
   clear();
   return hidden => {
     clear();

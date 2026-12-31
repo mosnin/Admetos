@@ -1,5 +1,6 @@
 import { MCP_SELECTION_REASONS } from "../../../packages/contracts/src/index.ts";
 import { verifyMcpOAuthTicketReceipt, compareMcpReceipts, verifyMcpAgentReceipts, verifyMcpReceipt, MCP_RECEIPT_BYTES } from "../../../packages/conformance/src/mcp-receipts.ts";
+import { clearOnNavigation } from "./files.mjs";
 
 function minimum(limit) {
   if (!limit) return "no added minimum";
@@ -117,8 +118,7 @@ function startSingle({ byId, element, fill }) {
   });
   byId("clear-saved").addEventListener("click", clear);
   panel.addEventListener("toggle", () => { if (!panel.open) clear(); });
-  window.addEventListener("pagehide", clear);
-  window.addEventListener("hashchange", clear);
+  clearOnNavigation(clear);
 
   function show(result) {
     status.dataset.result = result.ok ? "verified" : "failed";
@@ -293,8 +293,7 @@ export function startReceiptReview({ byId, element, fill }) {
   }
   byId("clear-files").addEventListener("click", clear);
   panel.addEventListener("toggle", () => { if (!panel.open) clear(); });
-  window.addEventListener("pagehide", clear);
-  window.addEventListener("hashchange", clear);
+  clearOnNavigation(clear);
 
   function show({ before, after, relation, skippedRevisions, mayExpand, mayReduce, underlying, changeInputs, agentCredentials, ticketRules }) {
     status.dataset.result = "verified";
