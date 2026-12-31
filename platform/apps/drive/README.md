@@ -24,6 +24,7 @@ This command uses disposable accounts, local Workers and local D1 and R2 storage
 | Trace a request | [Web Worker](../web/worker/drive.ts), [Files Worker](src/index.ts), [HTTP routes](src/app.ts) |
 | Review storage and access | [Service](src/drive.ts), [R2 adapter](src/blob.ts), [D1 migrations](migrations/), [sharing](../../docs/specs/files-sharing.md) |
 | Exercise changes | [Service tests](test/), [browser scenarios](../../e2e/files/), [acceptance commands](../../docs/testing/files.md) |
+| Review coverage | [Google Drive comparison and release checks](../../docs/testing/files-coverage.md) |
 
 ## Before connecting a real account
 
