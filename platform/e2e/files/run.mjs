@@ -255,6 +255,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/budgets.mjs");
   await run(process.execPath, "e2e/files/team-move.mjs");
   await run(process.execPath, "e2e/files/imports.mjs");
+  if (verifyLargeTransfer) await run(process.execPath, "e2e/files/import-stream.mjs");
   await run(process.execPath, "e2e/files/time-recovery.mjs");
   await run(process.execPath, "e2e/files/recovery-clock.mjs");
   await run(process.execPath, "e2e/files/archive-parts.mjs");

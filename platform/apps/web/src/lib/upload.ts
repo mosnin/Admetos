@@ -1,4 +1,4 @@
-// One file into Drive through the client port: begin, send each 8 MiB part (three at a time, each retried
+// One file into Drive through the client port: begin, send each 8 MiB part (up to three at a time, each retried
 // when the network or Drive blinks), then finish. A part sent again replaces itself, so a failed upload
 // resumes from its handle by asking which parts Drive already holds and sending only the rest; one Drive
 // finished already (its answer lost) is finished again, which answers the same file.
@@ -44,6 +44,7 @@ export interface UploadOptions {
 }
 
 const PARALLEL = 3;
+const PART_BYTES = 8 * 1024 ** 2;
 const TRIES = 4;
 const RETRYABLE = new Set(["offline", "unavailable"]);
 const stopped = () => new DOMException("The upload was cancelled.", "AbortError");
@@ -73,9 +74,19 @@ interface Transfer<T> {
   abort(handle: string): Promise<void>;
 }
 
+/** A reviewed multipart source that must be read in order, e.g. one
+ * compressed archive member. Resolve only after validating the full
+ * stream, including any trailing checksum. Wait for each write. */
+export interface SequentialUpload {
+  name: string;
+  type: string;
+  size: number;
+  streamParts: (partBytes: number, write: (part: Blob) => Promise<void>) => Promise<void>;
+}
+
 export async function uploadFile(
   client: AdmetosClient,
-  file: Blob & { name: string },
+  file: (Blob & { name: string }) | SequentialUpload,
   target: UploadTarget,
   opts: UploadOptions = {},
 ): Promise<DriveItem> {
@@ -133,10 +144,17 @@ export class PrivateIdentityError extends ClientError {
   }
 }
 
-async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise<T> {
+async function send<T>(t: Transfer<T>, file: Blob | SequentialUpload, opts: UploadOptions): Promise<T> {
+  if ("streamParts" in file && (!Number.isSafeInteger(file.size) || file.size <= PART_BYTES))
+    throw new Error("A sequential source must be a multipart upload.");
   // Catch an accidental drag of the downloaded age-keygen identity, including
   // after a rename. The encrypted uploader uses its own ciphertext stream.
-  if (file.size >= 70 && file.size <= 8192 && /^AGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{50,100}\s*$/m.test(await file.text()))
+  if (
+    !("streamParts" in file) &&
+    file.size >= 70 &&
+    file.size <= 8192 &&
+    /^AGE-SECRET-KEY-(?:PQ-)?1[A-Z0-9]{50,100}\s*$/m.test(await file.text())
+  )
     throw new PrivateIdentityError();
   const sleep = opts.sleep ?? pause;
   const ticket = opts.handle ? null : opts.startIntent ? await retried(() => t.start(), opts.signal, sleep) : await t.start();
@@ -149,7 +167,7 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
   }
   opts.onHandle?.(handle);
   if (ticket?.expiresAt) opts.onExpiry?.(ticket.expiresAt);
-  const partBytes = ticket?.partBytes ?? 8 * 1024 * 1024;
+  const partBytes = ticket?.partBytes ?? PART_BYTES;
   const parts = ticket?.parts ?? Math.max(1, Math.ceil(file.size / partBytes));
   const status = opts.handle ? await retried(() => t.status(handle), opts.signal, sleep) : null;
   if (status?.expiresAt) opts.onExpiry?.(status.expiresAt);
@@ -160,6 +178,13 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
     return retried(() => t.finish(handle), opts.signal, sleep);
   }
   const held = new Set(status?.received ?? []);
+  if (
+    "streamParts" in file &&
+    (partBytes !== PART_BYTES ||
+      parts !== Math.ceil(file.size / PART_BYTES) ||
+      [...held].some((n) => !Number.isInteger(n) || n < 1 || n > parts))
+  )
+    throw new Error("The upload details do not match the reviewed file.");
   const size = (n: number) => Math.min(partBytes, file.size - (n - 1) * partBytes);
   let sent = [...held].reduce((s, n) => s + Math.max(0, size(n)), 0);
   const transmitting = new Map<number, number>();
@@ -170,48 +195,63 @@ async function send<T>(t: Transfer<T>, file: Blob, opts: UploadOptions): Promise
     );
   report();
   opts.onProgress?.(sent);
-  const queue = Array.from({ length: parts }, (_, i) => i + 1).filter((n) => !held.has(n));
-  // Before exposing Resume, drain parts already in flight. Otherwise an old
-  // attempt could report progress or write a part after the new status read.
-  let failure: { error: unknown } | undefined;
-  const worker = async () => {
-    while (!failure && queue.length) {
-      const part = queue.shift()!;
-      try {
-        const bytes = file.slice((part - 1) * partBytes, part * partBytes);
-        await retried(
-          async () => {
-            // Failed attempts contribute nothing to the next try. Late
-            // progress from an earlier request must not inflate the total.
-            let live = true;
-            const loaded = (n: number) => {
-              if (!live || !Number.isFinite(n)) return;
-              transmitting.set(part, Math.min(bytes.size, Math.max(0, n)));
-              report();
-            };
-            try {
-              await t.part(handle, part, bytes, opts.onSending ? loaded : undefined);
-            } catch (e) {
-              if (transmitting.delete(part)) report();
-              throw e;
-            } finally {
-              live = false;
-            }
-          },
-          opts.signal,
-          sleep,
-        );
-        transmitting.delete(part);
-        sent += size(part);
-        report();
-        opts.onProgress?.(sent);
-      } catch (error) {
-        failure ??= { error };
-      }
-    }
+  const sendPart = async (part: number, bytes: Blob) => {
+    await retried(
+      async () => {
+        // Failed attempts contribute nothing to the next try. Late
+        // progress from an earlier request must not inflate the total.
+        let live = true;
+        const loaded = (n: number) => {
+          if (!live || !Number.isFinite(n)) return;
+          transmitting.set(part, Math.min(bytes.size, Math.max(0, n)));
+          report();
+        };
+        try {
+          await t.part(handle, part, bytes, opts.onSending ? loaded : undefined);
+        } catch (e) {
+          if (transmitting.delete(part)) report();
+          throw e;
+        } finally {
+          live = false;
+        }
+      },
+      opts.signal,
+      sleep,
+    );
+    transmitting.delete(part);
+    sent += size(part);
+    report();
+    opts.onProgress?.(sent);
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
-  if (failure) throw failure.error;
+  if ("streamParts" in file) {
+    // A decoder cannot seek over a received part. Read and validate it
+    // again locally, skipping the network request for that part only.
+    let seen = 0;
+    await file.streamParts(partBytes, async (bytes) => {
+      if (opts.signal?.aborted) throw stopped();
+      const n = ++seen;
+      if (n > parts || bytes.size !== size(n)) throw new Error("Unexpected upload part.");
+      if (!held.has(n)) await sendPart(n, bytes);
+    });
+    if (seen !== parts || sent !== file.size) throw new Error("Incomplete upload.");
+  } else {
+    const queue = Array.from({ length: parts }, (_, i) => i + 1).filter((n) => !held.has(n));
+    // Before exposing Resume, drain parts already in flight. Otherwise an old
+    // attempt could report progress or write a part after the new status read.
+    let failure: { error: unknown } | undefined;
+    const worker = async () => {
+      while (!failure && queue.length) {
+        const part = queue.shift()!;
+        try {
+          await sendPart(part, file.slice((part - 1) * partBytes, part * partBytes));
+        } catch (error) {
+          failure ??= { error };
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, queue.length) }, worker));
+    if (failure) throw failure.error;
+  }
   if (opts.signal?.aborted) throw stopped();
   return retried(() => t.finish(handle), opts.signal, sleep);
 }

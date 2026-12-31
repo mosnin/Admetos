@@ -3,6 +3,7 @@ import type { AdmetosClient, FilesActor } from "../../client/port";
 import type { DriveUsageView } from "../../client/types";
 import { MiB, isValidName } from "./formats";
 import { fileDigests, MAX_INPUTS, type InputEntry, type InputSet } from "./import-reader";
+import { reviewMember } from "./import-stream";
 
 export type Verdict = ImportVerdict | "ready" | "skipped" | "failed" | "linked";
 export type ImportRow = {
@@ -13,6 +14,7 @@ export type ImportRow = {
   format: string;
   digest?: string;
   storageDigest?: string;
+  partDigests?: readonly string[];
   known?: boolean;
   same?: string;
   foreign?: boolean;
@@ -227,14 +229,24 @@ export async function reviewExport(
       }
       continue;
     }
-    if (!entry.open || entry.bytes > (usage.maxFileBytes ?? 5 * 1024 ** 3)) {
+    if ((!entry.open && !entry.stream) || entry.bytes > (usage.maxFileBytes ?? 5 * 1024 ** 3)) {
       skip(row, "Exceeds this account’s upload limit");
       continue;
     }
     try {
-      const file = await entry.open(signal);
-      if (file.size !== entry.bytes) throw new Error();
-      const { source: digest, storage } = await fileDigests(file, signal);
+      let hashes: { source: string; storage: string };
+      if (entry.stream) {
+        const checked = await reviewMember(entry.stream, entry.bytes, signal, (count) =>
+          feedback("Checking ZIP entry " + (i + 1) + " of " + rows.length, count, entry.bytes),
+        );
+        row.partDigests = checked.parts;
+        hashes = checked;
+      } else {
+        const file = await entry.open!(signal);
+        if (file.size !== entry.bytes) throw new Error();
+        hashes = await fileDigests(file, signal);
+      }
+      const { source: digest, storage } = hashes;
       if (meta.checksum && meta.checksum !== digest) {
         skip(row, "Source checksum mismatch");
         continue;

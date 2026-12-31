@@ -387,8 +387,8 @@ export default function Imports({ close, open }: { close: () => void; open: (id:
               onChange={(e) => pick(e.currentTarget, "check")}
             />
             <p>
-              Review up to 2,000 items and 8 GiB at a time. Extract ZIP entries over 96 MiB first. Files reads paths and contents locally,
-              then compares checksums with your own files. Nothing is uploaded until you choose Start import.
+              Review up to 2,000 items and 8 GiB at a time. Files reads ZIP entries in parts up to your account’s upload limit.
+              It compares sizes and checksums with your library. File contents stay on this device until you choose Start import.
             </p>
             <details>
               <summary>Export types and optional metadata</summary>

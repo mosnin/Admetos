@@ -13,7 +13,8 @@ Use **Files → New → Import from Drive** in the Admetos workspace that should
 ## Limits and special cases
 
 - Each batch accepts up to 2,000 source entries, up to 2,000 nested folders and 8 GiB of uncompressed data. Respect the account’s current storage, pricing and scanning ceilings.
-- Each ZIP member is capped at 96 MiB to bound browser memory. For larger files, use the extracted folder option, which hashes originals in 8 MiB chunks. The web uploader can copy individual files within the current per-file limit.
+- A single file can be up to 5 GiB, subject to the current upload limit. The managed scanner defaults to 512 MiB. Files checks the limit before expanding a large ZIP entry. You can import large files directly from the ZIP.
+- For entries larger than 8 MiB, Files reviews one 8 MiB part at a time. It checks the whole file and the ZIP checksum before offering to import it. During transfer it checks each part against the review and checks the ZIP checksum again before publishing. After a pause, decompression starts from the beginning, but only missing parts are sent. Keep the original ZIP available until the transfer finishes.
 - Encrypted entries, symbolic links, unsafe paths, missing local targets and checksum mismatches are excluded. A structurally unsafe archive can stop the whole review. Empty directory entries from ZIPs are preserved. A browser’s folder picker generally provides only files and their paths.
 - Paths are normalized to Unicode NFC. Rename folders that differ only by case before importing. Multiple archives can contain the same folder. The importer merges these paths within the new private copy only.
 - Personal accounts import into **My files**. Team members import into **Only me**. Export owner hints can be missing or wrong. A different address starts excluded. Opt in only for material you have permission to keep. Use Files sharing after import to establish a new audience.

@@ -14,6 +14,7 @@ import {
   type Feedback,
 } from "./import-plan";
 import { fingerprint, importType } from "./import-reader";
+import { checkedMember, ChangedMember } from "./import-stream";
 
 type Folder = { receipt: ImportItem; state: ImportVerdict; path: string };
 export type ImportRun = {
@@ -82,6 +83,7 @@ export async function reconcile(client: AdmetosClient, plan: ImportPlan, run: Im
   }
 }
 function uploadIssue(e: unknown) {
+  if (e instanceof ChangedMember) return "The source changed after review";
   if (e instanceof ClientError) {
     switch (e.code) {
       case "blocked":
@@ -153,13 +155,15 @@ export async function transferExport(client: AdmetosClient, plan: ImportPlan, ru
     const name = leaf(row.path),
       parent = destination.receipt.id;
     try {
-      const raw = await row.source.open!(signal);
-      if (raw.size !== row.source.bytes || (await fingerprint(raw, signal)) !== row.digest) {
-        row.state = "failed";
-        row.reason = "The source changed after review";
-        continue;
+      let file: File | ReturnType<typeof checkedMember>;
+      if (row.source.stream) {
+        if (!row.partDigests) throw new ChangedMember();
+        file = checkedMember(name, importType(name), row.source.bytes, row.source.stream, row.partDigests, signal);
+      } else {
+        const raw = await row.source.open!(signal);
+        if (raw.size !== row.source.bytes || (await fingerprint(raw, signal)) !== row.digest) throw new ChangedMember();
+        file = new File([raw], name, { type: raw.type || importType(name), lastModified: raw.lastModified });
       }
-      const file = new File([raw], name, { type: raw.type || importType(name), lastModified: raw.lastModified });
       signal.throwIfAborted();
       const result = await uploadFile(
         client,
@@ -174,7 +178,7 @@ export async function transferExport(client: AdmetosClient, plan: ImportPlan, ru
       );
       run.handles.delete(row);
       if (!result.versionId) throw new Error("No receipt");
-      row.saved = { name, id: result.id, parent, version: result.versionId, sha256: row.storageDigest!, bytes: raw.size };
+      row.saved = { name, id: result.id, parent, version: result.versionId, sha256: row.storageDigest!, bytes: file.size };
       row.state = "pending";
       row.reason = undefined;
     } catch (e) {

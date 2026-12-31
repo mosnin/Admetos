@@ -1,13 +1,21 @@
 import { BlobReader, ZipReader } from "@zip.js/zip.js/index-native.js";
-import { streamDigests } from "./storage-digest";
+import { streamDigests, partBytes } from "./storage-digest";
+import type { ReadMember } from "./import-stream";
 import { MiB, isValidName } from "./formats";
 import { savedPart } from "../../lib/transfer-folder";
 
-export type InputEntry = { path: string; folder: boolean; bytes: number; issue?: string; open?: (signal: AbortSignal) => Promise<File> };
+export type InputEntry = {
+  path: string;
+  folder: boolean;
+  bytes: number;
+  issue?: string;
+  open?: (signal: AbortSignal) => Promise<File>;
+  stream?: ReadMember;
+};
 export type InputSet = { entries: InputEntry[]; close: () => Promise<void>; outside: number };
 export const MAX_INPUTS = 2000;
 export const MAX_TOTAL = 8 * 1024 ** 3;
-export const zipMemberBytes = 96 * MiB;
+export const zipMemberBytes = 640 * partBytes;
 const maxNames = 2 * MiB;
 const unsupported = "Choose a Google Takeout ZIP with a Drive directory or select the extracted Drive folder.";
 const invalid = "This batch is too large. Choose up to 2,000 items and 8 GiB of extracted data.";
@@ -18,9 +26,12 @@ export function pathIssue(path: string, folder = false) {
   if (parts.some(savedPart)) return "Saved download progress";
 
   if (parts.some((s) => !isValidName(s) || s !== s.trim() || blocked.test(s) || s.includes(":"))) return "Unsafe or ambiguous path";
-  const extra=parts.length-(folder?30:31);
-  if(extra>0)return "Path too deep. Choose Exported folder at least "+extra+(extra===1?" level":" levels")+" deeper in the extracted tree.";
-  if(path.length>2000)return "Path too long. Select a subfolder or shorten names to fit 2,000 characters.";
+  const extra = parts.length - (folder ? 30 : 31);
+  if (extra > 0)
+    return (
+      "Path too deep. Choose Exported folder at least " + extra + (extra === 1 ? " level" : " levels") + " deeper in the extracted tree."
+    );
+  if (path.length > 2000) return "Path too long. Select a subfolder or shorten names to fit 2,000 characters.";
   if (parts.some((s) => /^(__MACOSX|\.DS_Store|desktop\.ini|Thumbs\.db)$/i.test(s))) return "System metadata";
   return "";
 }
@@ -58,7 +69,7 @@ export function importType(name: string) {
 // Reuse the same whole-file and multipart verification used in Files details.
 export async function fileDigests(blob: Blob, signal: AbortSignal) {
   signal.throwIfAborted();
-  return streamDigests(blob.stream(),blob.size,signal);
+  return streamDigests(blob.stream(), blob.size, signal);
 }
 
 export async function fingerprint(blob: Blob, signal: AbortSignal) {
@@ -125,11 +136,34 @@ export async function readExport(files: File[], mode: "archive" | "folder", sign
               : !Number.isSafeInteger(size) || size < 0
                 ? "Invalid length"
                 : size > zipMemberBytes
-                  ? "Over 96 MiB in a ZIP. Extract and import the folder."
+                  ? "Over the 5 GiB file limit."
                   : "";
           const bytes = Number.isSafeInteger(size) && size >= 0 ? size : 0;
           if (entry.directory || issue) {
             add({ path, folder: entry.directory, bytes, issue });
+            continue;
+          }
+          if (bytes > partBytes) {
+            // Keep a handle to the entry, not a decompressed Blob. Check
+            // the CRC on every pass. Drain any pending network write on
+            // cancellation before another attempt checks the upload.
+            const stream: ReadMember = async (s, consume) => {
+              s.throwIfAborted();
+              let pending: Promise<void> | undefined;
+              const out = new WritableStream<Uint8Array>({
+                write(chunk) {
+                  s.throwIfAborted();
+                  pending = consume(chunk);
+                  return pending;
+                },
+              });
+              try {
+                await entry.getData(out, { signal: s, checkCrc32: true });
+              } finally {
+                await pending;
+              }
+            };
+            add({ path, folder: false, bytes, stream });
             continue;
           }
           add({
