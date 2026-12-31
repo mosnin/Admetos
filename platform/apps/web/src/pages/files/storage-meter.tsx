@@ -81,3 +81,42 @@ export function StorageBalance({ usage, details, reload }: { usage: DriveUsageVi
     </>
   );
 }
+
+export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
+  const balance = usage && allocation(usage);
+  const alerts = (usage?.budgetAlerts ?? 0) + (usage?.storageRequests ?? 0);
+  return (
+    <div className="files-storage">
+      <span>
+        <button
+          type="button"
+          onClick={open}
+          className="files-storage-link"
+          aria-description={balance ? balance.text + (alerts ? " · " + alerts + " alerts" : "") : undefined}
+        >
+          Storage
+        </button>
+        {alerts > 0 ? (
+          <span className="files-budget-badge" aria-hidden>
+            {alerts}
+          </span>
+        ) : null}
+      </span>
+      {usage && balance && (
+        <>
+          <span className="tabular">
+            {displayBytes(usage.bytes)}
+            <span className="files-limit"> of {displayBytes(usage.quota)}</span>
+          </span>
+          <StorageMeter value={balance} />
+          {usage.freeBytes != null && (
+            <small>
+              {displayBytes(usage.freeBytes)} included ·{" "}
+              {usage.reservedBytes ? displayBytes(usage.reservedBytes) + " reserved" : displayBytes(balance.available) + " available"}
+            </small>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

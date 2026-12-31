@@ -7,7 +7,7 @@ import { stamp } from "../../lib/format";
 import { SymbolIcon, type Glyph } from "./symbol";
 import { useOrganizer } from "./organizer";
 import { Place } from "./place";
-import { StorageButton } from "./storage";
+import { StorageButton } from "./storage-meter";
 import type { View } from "./browser/model";
 import { Tile } from "./browser/tile";
 import {OfflineButton} from "./offline";

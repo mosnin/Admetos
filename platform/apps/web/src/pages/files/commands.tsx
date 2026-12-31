@@ -1,18 +1,36 @@
+import { deferredView } from "./deferred";
 import type { Commands } from "./actions/use-commands";
 import { useOrganizer } from "./organizer";
 import { useClient } from "../../lib/data";
 import { useState, useEffect } from "react";
 import { ArchiveDownload } from "./download-parts";
 import { ReviewDelivery } from "./transfer-actions";
-import { PlanActions } from "./assist";
-import { Inquiry } from "./sources";
-import { RestoreHistory } from "./restore-history";
 import { ColorDialog } from "./display";
-import { MoveSheet } from "./actions/move-sheet";
 import { moveFrom } from "./actions/locations";
 import { Modal, Button } from "../../components/ui";
 
 export { useCommands, type Commands } from "./actions/use-commands";
+
+const Inquiry = deferredView(
+  "Ask Files",
+  () => import("./sources").then((m) => m.Inquiry),
+  (props) => props.close(),
+);
+const PlanActions = deferredView(
+  "file actions",
+  () => import("./assist").then((m) => m.PlanActions),
+  (props) => props.c.planActions(undefined),
+);
+const RestoreHistory = deferredView(
+  "version history",
+  () => import("./restore-history").then((m) => m.RestoreHistory),
+  (props) => props.close(),
+);
+const MoveSheet = deferredView(
+  "destinations",
+  () => import("./actions/move-sheet").then((m) => m.MoveSheet),
+  (props) => props.onClose(),
+);
 
 export function CommandDialogs({ commands: c }: { commands: Commands }) {
   const org = useOrganizer();
@@ -44,7 +62,9 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
       )}
       {moving && first && (
         <MoveSheet
-          item={moving.items.length > 1 ? { ...first, kind: "other", name: moving.items.length + " items", id: "bulk:" + first.id } : first}
+          item={
+            moving.items.length > 1 ? { ...first, kind: "other", name: moving.items.length + " items", id: "bulk:" + first.id } : first
+          }
           verb={moving.shortcut ? "Add shortcut" : moving.copy ? "Copy" : "Move"}
           {...moveFrom(first, moving.here)}
           exclude={moving.items.filter((i) => i.kind === "folder").map((i) => i.id)}
@@ -90,8 +110,9 @@ export function CommandDialogs({ commands: c }: { commands: Commands }) {
               permanently?
             </p>
             <p>
-              All saved versions{purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""}{" "}
-              will be deleted. This cannot be undone.
+              All saved versions
+              {purge.items.some((d) => d.kind === "folder") ? " and the contents moved to trash with these folders" : ""} will be deleted.
+              This cannot be undone.
             </p>
             {purge.lastCopy && <p>There are no other visible copies in Files.</p>}
           </div>

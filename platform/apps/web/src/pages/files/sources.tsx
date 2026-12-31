@@ -1,6 +1,6 @@
 import type { FilesReplies, CitedFile } from "@admetos/contracts";
 import type { DriveItem } from "../../client/types";
-import { useShell } from "../../shell";
+import { useFilesIdentity } from "./identity";
 import { useClient } from "../../lib/data";
 import { useState, useRef, useCallback, useEffect } from "react";
 import { citationRefs, excerptNote, citation } from "./excerpts";
@@ -13,8 +13,6 @@ import { CompareSources } from "./compare-sources";
 import { locationLabel as position } from "./citation";
 import type { InquiryInput } from "./actions/requests";
 import { useNavigate } from "react-router";
-import { linkPath } from "./attachments";
-import { CompareVisit } from "./compare-visit";
 
 import "./sources.css";
 
@@ -24,18 +22,9 @@ type Answer = FilesReplies["evidence"] & { changed?: true };
 
 type Request = { topic?: string; items: DriveItem[]; question: string; highlights: boolean; visual?: DriveItem; objects?: true };
 
-function useIdentity() {
-  const { viewer } = useShell();
-  return {
-    person: viewer?.person.id ?? "",
-    workspace: viewer?.workspace.id ?? "",
-    actor: [viewer?.person.id, viewer?.workspace.id].join("/"),
-  };
-}
-
 function useEvidence() {
   const client = useClient(),
-    { actor, person, workspace } = useIdentity();
+    { actor, person, workspace } = useFilesIdentity();
   const [reading, wait] = useState(false),
     [error, fail] = useState("");
   const [answer, set] = useState<Answer>();
@@ -254,7 +243,7 @@ function Evidence({
       wait(false);
     }
   };
-  const { workspace } = useIdentity();
+  const { workspace } = useFilesIdentity();
   const result = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = result.current;
@@ -331,8 +320,9 @@ function Evidence({
               {s.visual.objects
                 ? s.visual.unavailable
                   ? "Object detection was unavailable. Only existing text and captions were checked."
-                  : (s.visual.video ? "Checked " + s.visual.samples + " sampled frames. Other frames may differ." : "Checked one image.") +
-                    " Detections can be wrong or incomplete."
+                  : (s.visual.video
+                      ? "Checked " + s.visual.samples + " sampled frames. Other frames may differ."
+                      : "Checked one image.") + " Detections can be wrong or incomplete."
                 : s.visual.unavailable
                   ? "Couldn’t check visible text. Only existing text and captions were available."
                   : (s.visual.video
@@ -426,7 +416,7 @@ type Handoff = {
 let handoff: Handoff | undefined;
 
 export function AskFiles() {
-  const { actor } = useIdentity();
+  const { actor } = useFilesIdentity();
   const [initial, set] = useState<InquiryInput>();
   const [omitted, warn] = useState(false);
   const client = useClient();
@@ -482,7 +472,7 @@ export function Inquiry({
   chat?: boolean;
   omitted?: boolean;
 }) {
-  const { actor } = useIdentity(),
+  const { actor } = useFilesIdentity(),
     nav = useNavigate();
   const [items, select] = useState(initial.items),
     [choosing, choose] = useState(false);
@@ -855,15 +845,19 @@ export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; qu
         <div>
           <strong>Ask Files</strong>
           <p>
-            Find exact passages in {candidates.length > 10 ? "the first 10" : chosen.length} {chosen.length === 1 ? "result" : "results"} ·
-            No model charge
+            Find exact passages in {candidates.length > 10 ? "the first 10" : chosen.length} {chosen.length === 1 ? "result" : "results"}{" "}
+            · No model charge
           </p>
         </div>
         <div>
           <Button variant="ghost" size="sm" onClick={() => ask({ items: chosen, question })}>
             Review sources
           </Button>
-          <Button size="sm" loading={reading} onClick={() => (answer ? reset() : void run({ items: chosen, question, highlights: false }))}>
+          <Button
+            size="sm"
+            loading={reading}
+            onClick={() => (answer ? reset() : void run({ items: chosen, question, highlights: false }))}
+          >
             {answer ? "Hide answer" : "Find an answer"}
           </Button>
         </div>
@@ -874,90 +868,4 @@ export function SearchAnswers({ items, question, ask }: { items: DriveItem[]; qu
   );
 }
 
-type Changes = FilesReplies["catchUp"];
-
-export function CatchUp({ tick }: { tick: number }) {
-  const [page, set] = useState<Changes>(),
-    [busy, wait] = useState(false),
-    [failed, fail] = useState(false);
-  const { workspace, actor } = useIdentity(),
-    client = useClient();
-  const seq = useRef(0);
-  async function read(older?: Changes) {
-    const n = ++seq.current;
-    wait(true);
-    fail(false);
-    try {
-      let offset = older?.next;
-      let r: Changes,
-        remaining = 5;
-      do {
-        r = await client.files({ op: "catchUp", offset });
-        if (seq.current !== n) return;
-        offset = r.next;
-      } while (!r.items.length && offset !== undefined && --remaining > 0);
-      set({ items: [...(older?.items ?? []), ...r.items.filter((item) => !older?.items.some((i) => i.id === item.id))], next: r.next });
-    } catch {
-      if (seq.current === n && older) fail(true);
-    } finally {
-      if (seq.current === n) wait(false);
-    }
-  }
-  useEffect(() => {
-    set(undefined);
-    void read();
-    const focus = () => {
-      set(undefined);
-      if (!document.hidden) void read();
-      else seq.current++;
-    };
-    document.addEventListener("visibilitychange", focus);
-    return () => {
-      document.removeEventListener("visibilitychange", focus);
-      seq.current++;
-    };
-  }, [actor, client, tick]);
-  if (!page || (!page.items.length && page.next === undefined)) return null;
-  return (
-    <details className="files-catch-up">
-      <summary>
-        Changed since you last opened{" "}
-        {page.items.length > 0 && (
-          <span>
-            {page.items.length}
-            {page.next !== undefined ? "+" : ""}
-          </span>
-        )}
-      </summary>
-      <div>
-        {page.items.map((i) => {
-          const count = i.number - i.seenNumber;
-          return (
-            <article key={i.id}>
-              <div>
-                <a href={linkPath({ id: i.id, version: i.version, workspace })}>{i.name}</a>
-                <p>
-                  {count} new {count === 1 ? "version" : "versions"} since {new Date(i.opened).toLocaleDateString()} · v{i.seenNumber} → v
-                  {i.number}
-                </p>
-                {i.note && <blockquote>{i.note}</blockquote>}
-              </div>
-              {i.seenVersion && (
-                <div className="files-change-actions">
-                  <a href={linkPath({ id: i.id, version: i.seenVersion, workspace })}>Previous v{i.seenNumber}</a>
-                  <CompareVisit change={i} key={i.seenVersion + i.version} />
-                </div>
-              )}
-            </article>
-          );
-        })}
-        {failed && <p role="alert">Couldn’t check for more changes.</p>}
-        {page.next !== undefined && (
-          <Button size="sm" loading={busy} onClick={() => void read(page)}>
-            Check more files
-          </Button>
-        )}
-      </div>
-    </details>
-  );
-}
+export { CatchUp } from "./catch-up";

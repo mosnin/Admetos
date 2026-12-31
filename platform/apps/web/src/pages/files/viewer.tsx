@@ -24,7 +24,7 @@ import type { Draft } from "./draft";
 import { displayBytes, extension, fileLink, format } from "./formats";
 import type { ArchiveDestination } from "./unpack";
 import { Preview } from "./preview";
-import { AskForAccess } from "./inbox";
+import { AskForAccess } from "./request-access";
 import { GuestNotes } from "./invitations";
 import { IndexDetails } from "./inspection";
 import { FileIntegrity } from "./verify-file";

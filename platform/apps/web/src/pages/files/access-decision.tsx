@@ -4,6 +4,8 @@ import { useClient, useOnline } from "../../lib/data";
 import { stamp } from "../../lib/format";
 import { Button } from "../../components/ui";
 const names = { viewer: "Can view", commenter: "Can comment", editor: "Can edit" };
+export const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
+
 export function RoleChoice({
   role,
   set,

@@ -1,6 +1,7 @@
 // Files lives in the signed-in Admetos shell. "drive" remains the established
 // service, manifest, scope and URN namespace for existing apps and links.
 
+import { deferredView } from "./files/deferred";
 import { lazy, Suspense, useEffect, useState, useRef } from "react";
 import { useShell } from "../shell";
 import { useSearchParams, useLocation, useNavigate } from "react-router";
@@ -8,7 +9,7 @@ import { useFilesTab, ClosedWorkspace, WorkspaceMismatch } from "./files/workspa
 import { PageHead, type MenuItem } from "../components/data";
 import { ResourceScope, useResource } from "../lib/data";
 import { PreviewSession } from "./files/guide";
-import { mayAllowEditLinks, ShareSheet, EndEditLinksSheet } from "./files/actions/share-sheet";
+import { mayAllowEditLinks } from "./files/actions/people";
 import { useFilePicker, ConnectedApps } from "./files/picker";
 import { useCommands } from "./files/actions/use-commands";
 import { useOrganization, Organizer } from "./files/organizer";
@@ -29,17 +30,13 @@ import { Options } from "./files/browser/filters";
 import { Navigation, NavigationToggle } from "./files/navigation";
 import { FileSearch } from "./files/search-box";
 import { QueryChips } from "./files/find";
-import { Inbox, SharingPolicy } from "./files/inbox";
 import { LabelChecks } from "./files/label-checks";
 import { Directory } from "./files/directory";
-import { Inspector } from "./files/inspector";
 import { RecognitionSettings } from "./files/inspection";
 import { DataRules } from "./files/delivery";
-import { OfferHandoff, ExitBoard } from "./files/handoff";
 import { SecurityReview } from "./files/security";
 import { OrganizationDialogs } from "./files/organization";
 import { CommandDialogs } from "./files/commands";
-import { Viewer } from "./files/viewer";
 import { Modal, Button } from "../components/ui";
 import { LinkedItems, LinkRecord } from "./files/linked";
 import { ActivitySheet } from "./files/actions/history";
@@ -54,7 +51,16 @@ export { driveKey, moveFrom, recentFirst, spaceFrom, spaceOptions, withRecent } 
 export { fileSubject } from "./files/actions/thread";
 export { finishEdit, freshFolderName, validName } from "./files/actions/naming";
 export { matchPeople, shareLabel } from "./files/actions/people";
-export { mayAllowEditLinks } from "./files/actions/share-sheet";
+export { mayAllowEditLinks } from "./files/actions/people";
+
+const Viewer = deferredView("file preview", () => import("./files/viewer").then((m) => m.Viewer), (props) => props.onClose());
+const Inspector = deferredView("file details", () => import("./files/inspector").then((m) => m.Inspector));
+const Inbox = deferredView("inbox", () => import("./files/inbox").then((m) => m.Inbox));
+const SharingPolicy = deferredView("sharing policy", () => import("./files/inbox").then((m) => m.SharingPolicy), (props) => props.close());
+const ShareSheet = deferredView("sharing settings", () => import("./files/actions/share-sheet").then((m) => m.ShareSheet), (props) => props.onClose());
+const EndEditLinksSheet = deferredView("edit links", () => import("./files/actions/share-sheet").then((m) => m.EndEditLinksSheet), (props) => props.onClose());
+const OfferHandoff = deferredView("handoff", () => import("./files/handoff").then((m) => m.OfferHandoff), (props) => props.close());
+const ExitBoard = deferredView("account transfers", () => import("./files/handoff").then((m) => m.ExitBoard), (props) => props.close());
 
 const StructuredEditor=lazy(()=>import("./files/structured-editor"));
 

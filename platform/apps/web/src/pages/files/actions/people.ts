@@ -30,3 +30,8 @@ export function shareLabel(s: DriveShareView, names?: ReadonlyMap<string, string
   if (s.kind === "workspace") return s.name ? `Everyone in ${s.name}` : "Another workspace";
   return s.name ?? (s.ref ? names?.get(s.ref) : undefined) ?? (s.kind === "agent" ? "An agent" : "Someone");
 }
+
+/** The workspace owner and administrators can change the edit-link policy. */
+export function mayAllowEditLinks(role: string | undefined): boolean {
+  return role === "owner" || role === "admin";
+}

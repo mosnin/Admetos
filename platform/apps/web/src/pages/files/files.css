@@ -9,6 +9,20 @@
   --file-code: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
   container: files / inline-size;
 }
+.files-opening {
+  position: fixed;
+  inset: auto auto 1rem 50%;
+  translate: -50% 0;
+  z-index: 5;
+  max-width: calc(100% - 2rem);
+  padding: .5rem .875rem;
+  border: var(--file-hair);
+  border-radius: .75rem;
+  background: var(--file-paper);
+  box-shadow: 0 2px 8px rgb(0 0 0 / .1);
+  font-size: .875rem;
+  pointer-events: none;
+}
 /* A newly enabled action must immediately have its full contrast. Keep
    press feedback without fading through the disabled opacity. */
 .files-panel button.press {

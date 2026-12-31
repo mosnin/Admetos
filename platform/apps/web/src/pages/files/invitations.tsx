@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import type { DriveRole, FilesInvite } from "@admetos/contracts";
 import { useExpiry, ExpiryField } from "./expiry-field";
 import { failed } from "./actions/feedback";
-import { RoleChoice } from "./access-decision";
+import { issuerHint, RoleChoice } from "./access-decision";
 import { formatGrantTime } from "./access-time";
 import { Button } from "../../components/ui";
 import { stamp } from "../../lib/format";
@@ -17,7 +17,7 @@ const expires = (days: number) => new Date(Date.now() + day * days - 1000).toISO
 
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-export const issuerHint = "Sign in again with a verified Admetos email to use account invitations.";
+export { issuerHint } from "./access-decision";
 
 export function InviteAccounts({ item, folder, refresh, paused }: { paused?: boolean; item: string; folder: boolean; refresh: () => void }) {
   const { inbox, policy, manager } = useOrganizer();

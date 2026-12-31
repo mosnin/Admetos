@@ -26,14 +26,7 @@ const UploadLinks = lazy(() => import("../upload-links").then((m) => ({ default:
 
 const REQUEST_DAYS = ["1", "7", "30"] as const;
 
-/**
- * Share one file or folder: with a person, an agent, everyone in the workspace, or anyone holding a link. A
- * folder can grant read-only access or collect uploads privately with a separate file request.
- */
-/** Who answers whether the workspace's links may edit: its owners and admins, as Drive's `setEditLinks` asks, a personal workspace's owner included. */
-export function mayAllowEditLinks(role: string | undefined): boolean {
-  return role === "owner" || role === "admin";
-}
+export { mayAllowEditLinks } from "./people";
 
 // Turning edit links off ends every edit link in the workspace, and turning them back on brings none back, so it is said before it is done.
 export function EndEditLinksSheet({
@@ -84,6 +77,7 @@ export function EndEditLinksSheet({
   );
 }
 
+/** Share an item with an account, a group, the workspace or a link. */
 export function ShareSheet({
   item,
   recipient,
@@ -201,7 +195,8 @@ export function ShareSheet({
     (to === "agent" && audience.includes("apps")) ||
     ((to === "link" || to === "request") && pauseInvites) ||
     (to === "link" && audience.includes("download"));
-  const existing = (to === "person" || to === "agent" || to === "team") && !!who && detail.data?.some((x) => x.kind === to && x.ref === who);
+  const existing =
+    (to === "person" || to === "agent" || to === "team") && !!who && detail.data?.some((x) => x.kind === to && x.ref === who);
   const verified = !recipient || !who || (to !== "person" && to !== "agent") || choices?.some((choice) => choice.value === who);
   const ready =
     verified &&
@@ -354,7 +349,12 @@ export function ShareSheet({
             )}
             {!external && !pauseGrants && item.app === "drive" && (!solo || !pauseInvites) && (
               <div>
-                <button type="button" className="files-link" disabled={!rules.data?.canShare || !!rules.error} onClick={() => attend(true)}>
+                <button
+                  type="button"
+                  className="files-link"
+                  disabled={!rules.data?.canShare || !!rules.error}
+                  onClick={() => attend(true)}
+                >
                   Share with meeting attendees
                 </button>
               </div>

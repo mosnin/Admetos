@@ -1,17 +1,31 @@
+import { deferredView } from "./deferred";
 import { lazy, Suspense, useState } from "react";
 import { useOrganizer, type Selection, forGroups } from "./organizer";
 import { AppearanceDialog } from "./appearance";
 import { WorkspaceChooser } from "./workspaces";
 import { Modal, Button } from "../../components/ui";
 import type { FilesSettings } from "@admetos/contracts";
-import Devices from "./devices";
-import { TeamRoles } from "./library-roles";
-import { ClassificationReview } from "./assist";
 import { useClient } from "../../lib/data";
 import { failed } from "./actions/feedback";
 
 export { useOrganization, type Organization, Organizer, useOrganizer, forGroups } from "./organizer";
 export { Place } from "./place";
+
+const Devices = deferredView(
+  "devices",
+  () => import("./devices").then((m) => m.default),
+  (props) => props.close(),
+);
+const TeamRoles = deferredView(
+  "team access",
+  () => import("./library-roles").then((m) => m.TeamRoles),
+  (props) => props.close(),
+);
+const ClassificationReview = deferredView(
+  "label review",
+  () => import("./assist").then((m) => m.ClassificationReview),
+  (props) => props.close(),
+);
 
 const Preservation = lazy(() => import("./preservation"));
 
@@ -121,8 +135,8 @@ export function OrganizationDialogs({ current }: { current?: string }) {
               suggestions on Home
             </label>
             <label>
-              <input type="checkbox" checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} /> Show locations on larger
-              screens
+              <input type="checkbox" checked={settings.rail} onChange={(e) => save({ rail: e.target.checked })} /> Show locations on
+              larger screens
             </label>
             <button
               className="files-link"
@@ -343,7 +357,13 @@ function LabelForm({ close }: { close: () => void }) {
         </label>
         <label>
           Allowed values, one per line
-          <textarea rows={4} required placeholder={"Draft\nIn review\nApproved"} value={values} onChange={(e) => choices(e.target.value)} />
+          <textarea
+            rows={4}
+            required
+            placeholder={"Draft\nIn review\nApproved"}
+            value={values}
+            onChange={(e) => choices(e.target.value)}
+          />
         </label>
         {error && <p role="alert">{error}</p>}
         <div className="files-form-footer">

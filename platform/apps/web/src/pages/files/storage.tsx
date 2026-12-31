@@ -11,47 +11,9 @@ import { CapacityLink } from "./storage-requests";
 import { CostSheet, CostComparison } from "./costs";
 import { GiB, dailyMicros, dollars } from "./pricing";
 
-import { allocation } from "./storage-allocation";
-import { StorageBalance, StorageMeter } from "./storage-meter";
+import { StorageBalance } from "./storage-meter";
 
-export function StorageButton({ usage, open }: { usage?: DriveUsageView; open: () => void }) {
-  const balance = usage && allocation(usage);
-  const alerts = (usage?.budgetAlerts ?? 0) + (usage?.storageRequests ?? 0);
-  return (
-    <div className="files-storage">
-      <span>
-        <button
-          type="button"
-          onClick={open}
-          className="files-storage-link"
-          aria-description={balance ? balance.text + (alerts ? " · " + alerts + " alerts" : "") : undefined}
-        >
-          Storage
-        </button>
-        {alerts > 0 ? (
-          <span className="files-budget-badge" aria-hidden>
-            {alerts}
-          </span>
-        ) : null}
-      </span>
-      {usage && balance && (
-        <>
-          <span className="tabular">
-            {displayBytes(usage.bytes)}
-            <span className="files-limit"> of {displayBytes(usage.quota)}</span>
-          </span>
-          <StorageMeter value={balance} />
-          {usage.freeBytes != null && (
-            <small>
-              {displayBytes(usage.freeBytes)} included ·{" "}
-              {usage.reservedBytes ? displayBytes(usage.reservedBytes) + " reserved" : displayBytes(balance.available) + " available"}
-            </small>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
+export { StorageButton } from "./storage-meter";
 
 export function StorageLocation({usage}:{usage:DriveUsageView}) {
   const location=usage.storageLocation;

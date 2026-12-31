@@ -1,10 +1,10 @@
 import { useClient, useResource } from "../../lib/data";
 import { useOrganizer } from "./organizer";
 import { useState, useRef, useEffect } from "react";
-import type { DriveRole, FilesPolicy, FilesInvite, SharedTarget } from "@admetos/contracts";
+import type { FilesPolicy, FilesInvite, SharedTarget } from "@admetos/contracts";
 import { SymbolIcon } from "./symbol";
 import { issuerHint, names, GuestNotes } from "./invitations";
-import { RoleChoice, type Job, Decision } from "./access-decision";
+import { type Job, Decision } from "./access-decision";
 import { Button, Modal } from "../../components/ui";
 import { failed } from "./actions/feedback";
 import type { DriveUsageView } from "../../client/types";
@@ -23,59 +23,7 @@ export { InviteAccounts, GuestNotes } from "./invitations";
 
 const dated = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function AskForAccess({ id, refresh }: { id: string; refresh: () => void }) {
-  const client = useClient();
-  const { inbox } = useOrganizer();
-  const [role, level] = useState<DriveRole>("viewer"),
-    [note, set] = useState(""),
-    [success, sent] = useState(false),
-    [warning, report] = useState("");
-  const [busy, wait] = useState(false);
-  return (
-    <div className="files-access-blocked">
-      <div className="files-form-stack">
-        <SymbolIcon name="lock" size={32} />
-        <h2>Item unavailable</h2>
-        <p>Check the link or switch to an account with access.</p>
-        {success ? (
-          <p role="status">If the item is available for sharing, a manager will see your request. Check the Files inbox for a reply.</p>
-        ) : !inbox.data?.verified ? (
-          <p>{issuerHint}</p>
-        ) : (
-          <>
-            <RoleChoice role={role} set={level} edit label="Requested access" />
-            <label>
-              Message (optional)
-              <textarea rows={2} maxLength={500} value={note} onChange={(e) => set(e.target.value)} />
-            </label>
-            <p>Your verified email will be visible to the people who can approve access.</p>
-            <Button
-              disabled={busy}
-              loading={busy}
-              variant="primary"
-              onClick={async () => {
-                wait(true);
-                try {
-                  await client.files({ op: "askAccess", id, role, note });
-                  sent(true);
-                  report("");
-                } catch (e) {
-                  report(failed(e, "Requesting access"));
-                } finally {
-                  wait(false);
-                }
-              }}
-            >
-              Request access
-            </Button>
-          </>
-        )}
-        {!!warning && <p role="alert">{warning}</p>}
-        <Button onClick={refresh}>Check access</Button>
-      </div>
-    </div>
-  );
-}
+export { AskForAccess } from "./request-access";
 
 type Reader = (file: string) => void;
 
@@ -96,7 +44,10 @@ export function SharingPolicy({ close }: { close: () => void }) {
   const value = { ...current, ...patch };
   const stopVisits = !!current.visitorCodes && (!value.visitorCodes || !value.external);
   const restrict =
-    stopVisits || (current.links && !value.links) || (current.external && !value.external) || (current.externalEdits && !value.externalEdits);
+    stopVisits ||
+    (current.links && !value.links) ||
+    (current.external && !value.external) ||
+    (current.externalEdits && !value.externalEdits);
   const fields: { key: keyof FilesPolicy; label: string; hide?: boolean }[] = [
     { key: "external", label: "Allow verified accounts outside this workspace" },
     { key: "externalEdits", label: "Allow invited editors to upload replacements", hide: !value.external },
