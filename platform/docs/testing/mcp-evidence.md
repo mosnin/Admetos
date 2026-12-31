@@ -1,6 +1,6 @@
 # Evidence for the global MCP candidate
 
-**Local engineering evidence, 27–28 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
+**Local engineering evidence, 27–31 December 2026.** These checks exercise the Admetos code and controlled dependencies. They do not attest to any live tenant, production geography, marketplace review, regulatory certification or universal optimality. For acceptance criteria see [verification](mcp.md) and the [operator runbook](../runbooks/mcp.md).
 
 The [guarded group](#guarded-read-groups) and [reviewed change](#reviewed-change-admission) each add one core entry. Earlier measurements retain the list sizes from their revision. The current gateway has twelve core tools. In the active Worker fixture the owner sees 67 names and the agent sees 60. The narrow key sees thirteen before revocation and twelve after. The separate product-handler fixture lists 61 for the agent.
 
@@ -177,6 +177,20 @@ MCP_EVIDENCE=1 pnpm --filter @admetos/contracts exec vitest run test/mcp-compari
 The separate `MCP_COMPARISON` vector gives the possible expansion bit for each mask from 0 to 2,047. Its 11 fields start with enrollment at the low bit and end with specialists at the high bit. Its SHA-256 after `json.dumps(record, sort_keys=True).encode()` was `8cee128bcb864c241aeebab10b24dafa062ff3d00f5c7a8459fe94b5e7ba852f`. All changes in this fixture add at least one possibility, even if the new choice replaces an old one.
 
 Pro independently fitted the observations in both orders. Each of the 11 single-field omissions merged requests with different answers, which also rules out any smaller subset. The decision and information models separately enumerated the 256 cases on the first eight axes and 64 on the enrollment, time and four client axes with other values fixed. Each required the whole corresponding input set. Delaying any of those inputs until after commitment failed the same check. These finite exercises check the model in [0119](../adr/0119-mcp-permission-comparison.md). They do not predict the outcome of any particular application call.
+
+## Source checkpoints
+
+The local benchmark logs predate publication. Their commit IDs changed when commit metadata was normalized. Each pair below has an identical Git tree. Use the **checkout** column in a full clone of this branch. Keep the original IDs in the [read](mcp-read-trials.json) and [consent](mcp-consent-trials.json) records so stored measurements remain byte-for-byte reproducible.
+
+| Experiment | Recorded prefix | Checkout | Git tree |
+| --- | --- | --- | --- |
+| Exact reads | `2dd22ae` | `2e08b83b8632` | `15317bf71fdbcfa7fd2a905a92d57fd5c6eb68cc` |
+| Selected discovery | `00d1373` | `2a5cec8908b1` | `7b85b0d9cd430a6fef43e76104047100e6c27aec` |
+| Key recheck | `7db3d20` | `2117dad29a0f` | `ab6da282699ec1f5e8b4bff33270b573cdc15483` |
+| Consent baseline | `b703dc3` | `6069f148ba03` | `eda0ee1778b8144ad1e0d3660fcc1c29a34f4c17` |
+| Concurrent listings | `061a772` | `ed84ea7137da` | `bf1e49756ac246cb3ed76e007ac79fc3d5171e0e` |
+
+For example, check the concurrent listing baseline with `git rev-parse 'ed84ea7137da^{tree}'` before creating a separate detached worktree. Compare the result with the table. Run historical code only in an isolated environment with reviewed dependencies, synthetic data and no production credentials. Replaying the stored samples with the current report commands does not require executing earlier code. Equal trees establish source identity. Timings vary with load and runtime.
 
 ## Measurements
 
@@ -942,7 +956,7 @@ The [script-free Chromium test](../../e2e/test/mcp-permissions-browser.test.ts) 
 
 ## Exact read checks
 
-28 December 2026. Original checkpoint `2dd22ae`. See [selected discovery](#selected-discovery) for the later scope restriction and provider freshness measurements. At the original checkpoint compare one [exact read check](../specs/mcp-gateway.md#check-exact-product-reads) against six parallel `admetos_describe` calls with `pnpm mcp:bench:checks`. The [fixture](../../e2e/test/mcp-products.test.ts) uses an agent with six installed products and a synthetic Linear grant. The requests cover Cards, Drive, Candor, Connections, Messaging and Collab. Both paths must return identical input and output schemas, required scopes, eligible audiences, trust, credential flag and sensitive areas. The exact check omits descriptive prose. These are inspection results from real local handlers, without business operations, network transit or remote D1.
+28 December 2026. Original checkpoint `2e08b83b8632`. See [selected discovery](#selected-discovery) for the later scope restriction and provider freshness measurements. At the original checkpoint compare one [exact read check](../specs/mcp-gateway.md#check-exact-product-reads) against six parallel `admetos_describe` calls with `pnpm mcp:bench:checks`. The [fixture](../../e2e/test/mcp-products.test.ts) uses an agent with six installed products and a synthetic Linear grant. The requests cover Cards, Drive, Candor, Connections, Messaging and Collab. Both paths must return identical input and output schemas, required scopes, eligible audiences, trust, credential flag and sensitive areas. The exact check omits descriptive prose. These are inspection results from real local handlers, without business operations, network transit or remote D1.
 
 | Metadata | Requests | Median (ms) | p95 (ms) | Directory / exchange calls | Product lists |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -1001,7 +1015,7 @@ The 85.6% reduction concerns the internal list response bodies. It excludes toke
 
 ### Five paired discovery runs
 
-Implementation `00d1373`, 28 December 2026, Linux x64, Node 24.22.3. The [raw timing file](mcp-read-trials.json) and [replay](../../apps/mcp/bench/read-checks.mjs) cover **all five** local test processes after the complete selection check was added. For each setting, each process used four fresh cohorts, two isolated gateway caches per cohort and 13 paired rounds. The fixture alternated the first strategy and discarded only the three warm-up rounds per cohort. It retained 200 pairs per setting. One path inspected six descriptions in parallel. The other checked the same six read projections in one host request. A repeated provider check refreshed the account link on both paths. The static fixture used `research_get_task` in place of the Linear read.
+Implementation `2a5cec8908b1`, 28 December 2026, Linux x64, Node 24.22.3. The [raw timing file](mcp-read-trials.json) and [replay](../../apps/mcp/bench/read-checks.mjs) cover **all five** local test processes after the complete selection check was added. For each setting, each process used four fresh cohorts, two isolated gateway caches per cohort and 13 paired rounds. The fixture alternated the first strategy and discarded only the three warm-up rounds per cohort. It retained 200 pairs per setting. One path inspected six descriptions in parallel. The other checked the same six read projections in one host request. A repeated provider check refreshed the account link on both paths. The static fixture used `research_get_task` in place of the Linear read.
 
 | Product mix | Gateway cache | Separate p50 / p95 / p99 in ms | Grouped p50 / p95 / p99 in ms | Faster grouped pairs | Faster grouped when first / second |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -1424,7 +1438,7 @@ Positive paired differences mean longer redemption with arguments pinned. Timing
 
 Restricted redemption was slower in 583 of 960 measured pairs. In `compare` mode all six median differences were positive. The ordinary fixed key can use a previous scalar comparison, while the restricted path deliberately reads the table anew. Tail measurements varied. These samples cover key redemption, exclude downstream work, and carry no deployment latency guarantee.
 
-A separate local development comparison placed Accounts from `7db3d20` and the revised compiled Accounts against the same D1, holding the recheck mode constant and swapping the two code slots. Two passes per mode used 24 warm-ups, 256 stable pairs and 128 pairs with a workspace rename between pairs. For ordinary keys the median paired differences were +0.109 ms stable and −0.042 ms renamed in `read`, −0.034 ms stable and +0.062 ms renamed in `compare`. Stable `compare` p95 increased from 17.353 to 18.418 ms. There was no consistent speedup. Remeasure before inferring production capacity.
+A separate local development comparison placed Accounts from `2117dad29a0f` and the revised compiled Accounts against the same D1, holding the recheck mode constant and swapping the two code slots. Two passes per mode used 24 warm-ups, 256 stable pairs and 128 pairs with a workspace rename between pairs. For ordinary keys the median paired differences were +0.109 ms stable and −0.042 ms renamed in `read`, −0.034 ms stable and +0.062 ms renamed in `compare`. Stable `compare` p95 increased from 17.353 to 18.418 ms. There was no consistent speedup. Remeasure before inferring production capacity.
 
 ## First OAuth read selection
 
@@ -1453,7 +1467,7 @@ Run `pnpm mcp:schema:test`. Seven [checks](../../integrations/mcp/test/schema_te
 
 [ADR 0172](../adr/0172-mcp-approval-work.md) keeps a single SQLite statement. `pnpm mcp:bench:consent` runs the [current Accounts fixture](../../apps/accounts/test/mcp-consent-load.test.ts) with 24 warm-up pairs and 160 measured pairs in each case. The first OAuth grant retains an original read approval. A separate, later consent explicitly follows the current client settings. The changed case edits those settings to inherit and therefore offers an additional tool to the later grant. Compare the **same kind of grant** across revisions.
 
-For the 28 December 2026 comparison, run `pnpm mcp:bench:consent:report` to validate the [paired observations](mcp-consent-trials.json) and reproduce every count, byte size and nearest-rank quantile. The [report code](../../apps/accounts/bench/consent.mjs) requires all 32 cells. Four fresh Node 24.22.3 processes used SQLite in memory. Each process loaded both Accounts implementations against the very same identities, clock and database. The baseline is `b703dc3`. For each implementation the file records SHA-256 over concatenated bytes of `apps/accounts/src/{mcp.ts,mcp-identity.ts,mcp-boundaries.ts}` in that order, without separators.
+For the 28 December 2026 comparison, run `pnpm mcp:bench:consent:report` to validate the [paired observations](mcp-consent-trials.json) and reproduce every count, byte size and nearest-rank quantile. The [report code](../../apps/accounts/bench/consent.mjs) requires all 32 cells. Four fresh Node 24.22.3 processes used SQLite in memory. Each process loaded both Accounts implementations against the very same identities, clock and database. The two [source checkpoints](#source-checkpoints) are `6069f148ba03` for the baseline and `5b91fbba5029` for the revised implementation. For each implementation the file records SHA-256 over concatenated bytes of `apps/accounts/src/{mcp.ts,mcp-identity.ts,mcp-boundaries.ts}` in that order, without separators.
 
 Each cell rotates four sequences, offset by the process index. Read each four-digit order from left to right. `0` and `1` denote ordinary before and after, `2` and `3` limited before and after. The orders `0132`, `1203`, `2310` and `3021` balance positions and immediate predecessors within each block. Discard 48 blocks per cell and time 240 more. Each saved row is in numeric treatment order regardless of execution order. Measure `resolveAuthority` through product filtering, excluding token verification, login, instrumentation, network, D1 transport and product execution.
 
@@ -2397,7 +2411,7 @@ Each row covers 18 paired bursts per revision. The first two numeric pairs compa
 
 The scheduled early path won 72 of 108 pairs by this measure with a median saving of 24,628 µs. Its pooled individual p95 was 601,570 µs against 544,813 µs for ordinary discovery. For six-name OAuth inspections even the paired median favored ordinary discovery. An independent replay grouped pairs by run, identity, size and first replica, giving 36 cells of three bursts per revision. Ordinary discovery tied or used fewer signatures in every cell. Neither path minimized the median, p95 or maximum in every cell on either build. Withholding any one of the 36 cells prevented selection for all eight comparisons. Do not infer an end-to-end service objective or a fleet-wide latency gain from these measurements.
 
-Review [the raw counts and timings](mcp-burst-trials.json) with `pnpm mcp:bench:bursts:report`. To regenerate, run `pnpm mcp:bench:bursts` three times on revision `061a772` and three times with scheduling. Keep the same Node version, local configuration and resources. Save complete logs, including the companion test. Run `node apps/mcp/bench/bursts.mjs before1 before2 before3 after1 after2 after3` with those paths in order. The [importer](../../apps/mcp/bench/bursts.mjs) checks both formats, success footers, trial ordering, counts, bounds and duplicate timing traces. A log alone cannot prove the binary or machine used.
+Review [the raw counts and timings](mcp-burst-trials.json) with `pnpm mcp:bench:bursts:report`. To regenerate, run `pnpm mcp:bench:bursts` three times on `ed84ea7137da` and three times on `1c0ce5aa0c16` with scheduling. See [source checkpoints](#source-checkpoints) before replaying either revision. Keep the same Node version, local configuration and resources. Save complete logs, including the companion test. Run `node apps/mcp/bench/bursts.mjs before1 before2 before3 after1 after2 after3` with those paths in order. The [importer](../../apps/mcp/bench/bursts.mjs) checks both formats, success footers, trial ordering, counts, bounds and duplicate timing traces. A log alone cannot prove the binary or machine used.
 
 ## Local skill selections
 
