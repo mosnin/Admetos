@@ -1,4 +1,4 @@
-"""Read-only check of a prepared Cargo directory source for Admetos Rust 0.1.0-preview.1.
+"""Read-only check of a prepared Cargo directory source for Admetos Rust 0.1.0-preview.2.
 
 Use Python 3.11+ on a trusted, static Linux filesystem. Authenticate this script
 and the SDK independently. The program reads the two lockfiles and a local copy
@@ -15,8 +15,8 @@ import tomllib
 
 RUST = Path(__file__).resolve().parents[2] / "rust"
 LOCKS = {
-    "Cargo.lock": ("0c3dc5c546aa2e58dc79f6b14debbb2f84fa9c68b9d2073bb45d3d2aa3f57be6", 72),
-    "starter/Cargo.lock": ("598e62465226b4212712c23c10a35d7d8adb5cb05f66acdbe4368097ffe76709", 54),
+    "Cargo.lock": ("b4a5891f1930ffebbd644bfbeb36c75483ffa271d1e6642e3b6bede4e823f3d9", 72),
+    "starter/Cargo.lock": ("276029eddcb2c5b9c76cc91c72af584844d4015055964a8f509b93815d715c24", 54),
 }
 # Digest of each complete, sorted file list, including Cargo's own metadata.
 TREES = {

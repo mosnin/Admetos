@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "admetos-geometry"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "admetos-sdk"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "admetos-geometry",
  "base64",
@@ -226,7 +226,7 @@ dependencies = [
 
 [[package]]
 name = "field-notes-host"
-version = "0.1.0-preview.1"
+version = "0.1.0-preview.2"
 dependencies = [
  "admetos-sdk",
  "base64",

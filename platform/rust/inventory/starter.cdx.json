@@ -2,7 +2,7 @@
   "bomFormat": "CycloneDX",
   "components": [
     {
-      "bom-ref": "local/admetos-geometry@0.1.0-preview.1",
+      "bom-ref": "local/admetos-geometry@0.1.0-preview.2",
       "name": "admetos-geometry",
       "properties": [
         {
@@ -19,7 +19,7 @@
         }
       ],
       "type": "library",
-      "version": "0.1.0-preview.1"
+      "version": "0.1.0-preview.2"
     },
     {
       "bom-ref": "local/admetos-job-desk@0.1.0",
@@ -42,7 +42,7 @@
       "version": "0.1.0"
     },
     {
-      "bom-ref": "local/admetos-sdk@0.1.0-preview.1",
+      "bom-ref": "local/admetos-sdk@0.1.0-preview.2",
       "name": "admetos-sdk",
       "properties": [
         {
@@ -59,7 +59,7 @@
         }
       ],
       "type": "library",
-      "version": "0.1.0-preview.1"
+      "version": "0.1.0-preview.2"
     },
     {
       "bom-ref": "pkg:cargo/autocfg@1.5.2",
@@ -2015,17 +2015,17 @@
     },
     {
       "dependsOn": [],
-      "ref": "local/admetos-geometry@0.1.0-preview.1"
+      "ref": "local/admetos-geometry@0.1.0-preview.2"
     },
     {
       "dependsOn": [
-        "local/admetos-sdk@0.1.0-preview.1"
+        "local/admetos-sdk@0.1.0-preview.2"
       ],
       "ref": "local/admetos-job-desk@0.1.0"
     },
     {
       "dependsOn": [
-        "local/admetos-geometry@0.1.0-preview.1",
+        "local/admetos-geometry@0.1.0-preview.2",
         "pkg:cargo/base64@0.23.1",
         "pkg:cargo/getrandom@0.4.4",
         "pkg:cargo/hmac@0.13.0",
@@ -2037,7 +2037,7 @@
         "pkg:cargo/time@0.3.55",
         "pkg:cargo/zeroize@1.9.2"
       ],
-      "ref": "local/admetos-sdk@0.1.0-preview.1"
+      "ref": "local/admetos-sdk@0.1.0-preview.2"
     },
     {
       "dependsOn": [],
@@ -2403,11 +2403,11 @@
         },
         {
           "name": "admetos:cargo:lock-sha256",
-          "value": "598e62465226b4212712c23c10a35d7d8adb5cb05f66acdbe4368097ffe76709"
+          "value": "276029eddcb2c5b9c76cc91c72af584844d4015055964a8f509b93815d715c24"
         }
       ],
       "type": "application",
-      "version": "0.1.0-preview.1"
+      "version": "0.1.0-preview.2"
     }
   },
   "specVersion": "1.6",
