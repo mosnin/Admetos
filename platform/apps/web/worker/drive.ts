@@ -2,7 +2,8 @@
 // the signed-in person, so no token reaches the browser and the page talks only to this origin. Upload parts
 // pass through here too: the page sends each 8 MiB part to /api, and this Worker hands it to Drive with the
 // upload's credential, which stays sealed inside an opaque handle bound to the person who started it.
-import { DRIVE_REQUEST, renditionFormat, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
+import { readBodyBytes, readBodyJson } from "@admetos/sdk/body";
+import { DRIVE_PART_BYTES, DRIVE_UPLOAD_TTL_SECONDS, DRIVE_REQUEST, renditionFormat, DropApproval, FilesSelectionInput, SyncUpload, viewerMediaType, FileCreationApproval, ArchivePart, PickerSelection,matchesPicker,type FileReference,type GrantedFile,type DriveFile,type PickedFile,FilesCommand, FilesBrowseInput, TeamId, type DriveCaller, type DriveGrantee, type DriveResult, type DriveService, type FileRecipient, type FilesPickerAnswer, type DriveShare, type DriveSpace, type FilesView, type FilesDisplay, type FolderColor } from "@admetos/contracts";
 import type { DriveActivityRow, DriveFolderView, DriveGranteeInput, DriveOpener, DriveUploadState, DriveUploadTicket } from "../src/client/types";
 import { open, seal, sealKey, sha256url } from "./seal";
 import { clipboardView, readClipboard } from "./files-clipboard";
@@ -10,10 +11,6 @@ import { parseSearch } from "../src/lib/files-search";
 import { driveCallerOf, type PeopleNames, folderLocation, toDriveDetail, toDriveFileItem, toDriveFolderItem, toDriveItems, toDriveShare } from "./shapes";
 import type { SessionRecord } from "./vault";
 
-/** Drive's part size (DRIVE_PART_BYTES); a body over it is refused before it is read. */
-const PART_BYTES = 8 * 1024 * 1024;
-/** An upload ticket lives 24 hours in Drive (DRIVE_UPLOAD_TTL_SECONDS); its handle no longer. */
-const HANDLE_TTL_S = 24 * 3600;
 const LINK_DAYS = [1, 7, 30, 90];
 /** A file request ends within 30 days (DRIVE_REQUEST.maxDays). */
 const REQUEST_DAYS = [1, 7, 30];
@@ -59,15 +56,20 @@ function spaceOf(choice: unknown, c: DriveCaller): DriveSpace {
 const idOk = (id: string | undefined, prefix?: string): id is string => !!id && ID.test(id) && (!prefix || id.startsWith(prefix));
 const str = (v: unknown, max = 255) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
 
-async function body(req: Request): Promise<Record<string, unknown> | null> {
-  if (Number(req.headers.get("content-length") ?? "0") > 16_000) return null;
-  const v = (await req.json().catch(() => null)) as unknown;
-  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+function badBody(error: "invalid" | "too_large") {
+  return json({ error }, error === "too_large" ? 413 : 400);
+}
+
+async function body(req: Request): Promise<Record<string, unknown> | Response> {
+  const result = await readBodyJson(req, 16_000);
+  if (!result.ok) return badBody(result.error);
+  const v = result.value;
+  return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : badBody("invalid");
 }
 
 /** The handle the page names an upload by: the upload's id and credential, sealed and bound to this person. */
 async function sealHandle(secret: string, sub: string, upload: { id: string; token: string }): Promise<string> {
-  return seal(await sealKey(secret), `drive-upload:${sub}`, upload, HANDLE_TTL_S);
+  return seal(await sealKey(secret), `drive-upload:${sub}`, upload, DRIVE_UPLOAD_TTL_SECONDS);
 }
 async function openHandle(secret: string, sub: string, handle: string): Promise<{ id: string; token: string } | null> {
   if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(handle) || handle.length > 1024) return null;
@@ -146,8 +148,9 @@ export async function driveApi(
       let selection:FilesSelectionInput|undefined;
       let pasted: Awaited<ReturnType<typeof readClipboard>> = null;
       if (selecting) {
-        if (Number(req.headers.get("content-length")??"0")>256000) return json({error:"too_large"},413);
-        const raw = await req.json().catch(() => null);
+        const input = await readBodyJson(req, 256_000);
+        if (!input.ok) return badBody(input.error);
+        const raw = input.value;
         if (raw && typeof raw === "object" && "op" in raw && raw.op === "paste") {
           pasted = await readClipboard(raw, sessionKey, c.filesSession);
           if (!pasted) return json({ error: "conflict" }, 409);
@@ -349,9 +352,9 @@ export async function driveApi(
     const n=Number(req.headers.get("content-length"));
     if(req.headers.get("x-files-person")!==c.userId||req.headers.get("x-files-workspace")!==c.orgId)return json({error:"forbidden"},403);
     if(req.headers.get("content-type")!=="application/pdf"||!Number.isSafeInteger(n)||n<=0||n>12*1024**2)return json({error:"too_large"},413);
-    const input=new Uint8Array(await req.arrayBuffer());
-    if(input.byteLength!==n)return json({error:"invalid"},400);
-    const result=await drive.searchablePdf(c,input);
+    const input = await readBodyBytes(req, 12 * 1024 ** 2);
+    if (!input.ok) return badBody(input.error);
+    const result = await drive.searchablePdf(c, input.value);
     if(!result.ok)return result.code==="blocked"?json({error:"blocked"},451):answer(result,()=>null);
     return new Response(result.value.slice(),{headers:{"content-type":"application/pdf","content-length":String(result.value.length),"content-disposition":"attachment","cache-control":"no-store","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; sandbox"}});
   }
@@ -361,10 +364,9 @@ export async function driveApi(
     if (u instanceof Response) return u;
     const n = Number(seg[3]);
     if (!u || !Number.isInteger(n) || n < 1) return json({ error: "not_found" }, 404);
-    if (Number(req.headers.get("content-length") ?? "0") > PART_BYTES) return json({ error: "too_large" }, 413);
-    const bytes = new Uint8Array(await req.arrayBuffer());
-    if (bytes.length > PART_BYTES) return json({ error: "too_large" }, 413);
-    return answer(await drive.putPart(u.id, u.token, n, bytes), (r) => ({ n: r.n }));
+    const part = await readBodyBytes(req, DRIVE_PART_BYTES);
+    if (!part.ok) return badBody(part.error);
+    return answer(await drive.putPart(u.id, u.token, n, part.value), (r) => ({ n: r.n }));
   }
   if (seg[0] === "uploads" && seg.length === 3 && (seg[2] === "complete" || seg[2] === "abort")) {
     const u = await signedUpload(seg[1]!);
@@ -382,12 +384,14 @@ export async function driveApi(
     const len=Number(req.headers.get("content-length"));
     const max=seg[0]==="coedit"?13*1024*1024:seg[0]==="drafts"?16*1024*1024:seg[0]==="live"?1024*1024:320*1024;
     if(!Number.isSafeInteger(len)||len<=0||len>max)return json({error:"too_large"},413);
-    const action=FilesCommand.safeParse(await req.json().catch(()=>null));
+    const input = await readBodyJson(req, max);
+    if (!input.ok) return badBody(input.error);
+    const action = FilesCommand.safeParse(input.value);
     if(!action.success||action.data.op!==(seg[0]==="coedit"?"coSync":seg[0]==="drafts"?"saveDraft":seg[0]==="live"?"liveSync":"updateTrack"))return json({error:"invalid"},400);
     return answer(await drive.command(c,action.data),v=>v);
   }
   const b = await body(req);
-  if (!b) return json({ error: "invalid" }, 400);
+  if (b instanceof Response) return b;
 
   if (seg[0]==="actions" && seg.length===1) {
     const parsed=FilesCommand.safeParse(b);
@@ -712,7 +716,7 @@ export async function driveApi(
 
 /** The handle a request's holder names an upload by: sealed and bound to that one request, never to a person. */
 async function sealRequestHandle(secret: string, token: string, upload: { id: string; token: string }): Promise<string> {
-  return seal(await sealKey(secret), `drive-request:${await sha256url(token)}`, upload, HANDLE_TTL_S);
+  return seal(await sealKey(secret), `drive-request:${await sha256url(token)}`, upload, DRIVE_UPLOAD_TTL_SECONDS);
 }
 async function openRequestHandle(secret: string, token: string, handle: string): Promise<{ id: string; token: string } | null> {
   if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(handle) || handle.length > 1024) return null;
@@ -771,10 +775,9 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
     const u = await openRequestHandle(sessionKey, token, seg[2]!);
     const n = Number(seg[4]);
     if (!u || !Number.isInteger(n) || n < 1) return gone();
-    if (Number(req.headers.get("content-length") ?? "0") > PART_BYTES) return out(json({ error: "too_large" }, 413));
-    const bytes = new Uint8Array(await req.arrayBuffer());
-    if (bytes.length > PART_BYTES) return out(json({ error: "too_large" }, 413));
-    return out(answer(await drive.requestPutPart(at, u.id, u.token, n, bytes), (r) => ({ n: r.n })));
+    const part = await readBodyBytes(req, DRIVE_PART_BYTES);
+    if (!part.ok) return out(badBody(part.error));
+    return out(answer(await drive.requestPutPart(at, u.id, u.token, n, part.value), (r) => ({ n: r.n })));
   }
   if (seg[1] === "uploads" && seg.length === 4 && (seg[3] === "complete" || seg[3] === "abort")) {
     const u = await openRequestHandle(sessionKey, token, seg[2]!);
@@ -784,9 +787,10 @@ export async function requestApi(req: Request, drive: DriveService | undefined, 
   }
   if (seg[1] === "uploads" && seg.length === 2) {
     const b = await body(req);
-    const name = b ? str(b.name) : null;
-    const bytes = b?.bytes;
-    if (!b || !name || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return out(json({ error: "invalid" }, 400));
+    if (b instanceof Response) return out(b);
+    const name = str(b.name);
+    const bytes = b.bytes;
+    if (!name || typeof bytes !== "number" || !Number.isSafeInteger(bytes) || bytes < 0) return out(json({ error: "invalid" }, 400));
     const mediaType = typeof b.mediaType === "string" && b.mediaType ? { mediaType: b.mediaType.slice(0, 100) } : {};
     const r = edit ? await drive.startEditUpload(at, { bytes, ...mediaType }) : await drive.startRequestUpload(at, { name, bytes, ...mediaType });
     if (!r.ok) return out(answer(r, () => null));

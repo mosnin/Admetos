@@ -13,6 +13,12 @@ The [contract](../../packages/contracts/src/drive.ts) defines 8 MiB parts, a max
 - `file` points at the current `file_version`. A version ID and object key can differ after a retry, copy, deduplication or restore. Always resolve the key through the version row.
 - One live version per physical object carries `counted=1`. A shared object stays while another version reads it. A preservation archive can retain an original after its last live reference leaves.
 
+## Bound each request
+
+Both the [Web Worker](../../apps/web/worker/drive.ts) and the [Files HTTP API](../../apps/drive/src/app.ts) use the [shared byte reader](../../packages/sdk/src/body.ts) before a part can change the upload. It checks the declared length, counts actual bytes and cancels at the first overflowing chunk. JSON limits apply to the UTF-8 bytes on the wire. The 8 MiB part ceiling also applies to uploads via a file request. A missing length cannot bypass it. The editor and OCR routes additionally require a positive declared length.
+
+A `413` at this boundary leaves an existing part receipt alone. Retry the expected part size from the upload ticket. A length mismatch, interrupted stream, invalid UTF-8 or malformed JSON is invalid input. An empty optional body on the signed URL endpoint is still accepted. The [HTTP tests](../../apps/drive/test/request-bodies.test.ts) check the state before and after a retry. The [Web tests](../../apps/web/test/worker-drive.test.ts) verify that a rejected body never reaches the service binding.
+
 ## Transfer states
 
 ```mermaid

@@ -1,3 +1,4 @@
+import { readBodyBytes } from "@admetos/sdk/body";
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { z } from "zod";
 import { currentActor } from "./current.js";
@@ -41,30 +42,10 @@ function newCode() {
 }
 
 async function parameters(req: Request) {
-  if (
-    !/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("content-type") ?? "") ||
-    Number(req.headers.get("content-length")) > 2048
-  )
-    return;
-  const reader = req.body?.getReader();
-  if (!reader) return;
-  const data = new Uint8Array(2048);
-  let size = 0;
-  try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      if (size + chunk.value.length > data.length) {
-        await reader.cancel();
-        return;
-      }
-      data.set(chunk.value, size);
-      size += chunk.value.length;
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  const values = new URLSearchParams(new TextDecoder().decode(data.subarray(0, size)));
+  if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers.get("content-type") ?? "")) return;
+  const result = await readBodyBytes(req, 2048);
+  if (!result.ok || !result.value.length) return;
+  const values = new URLSearchParams(new TextDecoder().decode(result.value));
   for (const key of values.keys()) if (!["action", "email", "code"].includes(key) || values.getAll(key).length !== 1) return;
   return values;
 }

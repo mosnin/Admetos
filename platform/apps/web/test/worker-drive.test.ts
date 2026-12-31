@@ -3,6 +3,7 @@
 // handle bound to the person), and Drive's refusals reach the page as the app's closed set of codes.
 import type { DriveFile, DriveFolder, DriveResult, DriveService } from "@admetos/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { streamed } from "../../../e2e/files/streamed-body.js";
 import worker, { type Env, SESSION_COOKIE } from "../worker/index";
 import { seal, sealKey } from "../worker/seal";
 import { FORMER_MEMBER, toDriveDetail, toDriveItems, toDriveShare } from "../worker/shapes";
@@ -100,7 +101,7 @@ async function harness(drive: DriveService, r: SessionRecord = record) {
     const text = await res.text();
     return { status: res.status, body: text ? (JSON.parse(text) as Record<string, unknown>) : null, headers: res.headers };
   };
-  return { call, env };
+  return { call, env, cookie };
 }
 
 const CALLER = { filesSession:expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
@@ -370,6 +371,39 @@ describe("/api/drive", () => {
     expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(503);
     status = { status: "aborted", parts: 2, received: [], expiresAt: at };
     expect((await call("GET", `/api/drive/uploads/${handle}`)).status).toBe(409);
+  });
+
+  it("cancels oversized streamed actions, selections and parts before calling the service", async () => {
+    const { calls, DRIVE } = setup();
+    const { call, env, cookie } = await harness(DRIVE);
+    const handle = (await call("POST", "/api/drive/uploads", { name: "a", bytes: 1, folder: null })).body!.handle;
+    const routes = [
+      ["folders", 16_000],
+      ["selection", 256_000],
+      [`uploads/${handle}/parts/1`, 8 * 1024 * 1024],
+    ] as const;
+    for (const [path, limit] of routes) {
+      const input = streamed([new Uint8Array(limit), Uint8Array.of(1), Uint8Array.of(2)], { cookie, origin: ORIGIN });
+      const response = await worker.fetch(new Request(`${ORIGIN}/api/drive/${path}`, input.init), env);
+      expect(response.status, path).toBe(413);
+      expect(await response.json()).toEqual({ error: "too_large" });
+      expect(input.reads()).toBe(2);
+      expect(input.cancel).toHaveBeenCalledOnce();
+    }
+    expect(calls.map((c) => c.method)).toEqual(["startUpload"]);
+    expect((await call("POST", `/api/drive/uploads/${handle}/parts/1`, Uint8Array.of(1))).status).toBe(200);
+  });
+
+  it("refuses truncated and misdeclared editor writes before the service binding", async () => {
+    const { calls, DRIVE } = setup();
+    const { env, cookie } = await harness(DRIVE);
+    for (const length of ["1", "9"]) {
+      const input = streamed([new TextEncoder().encode("{}")], { cookie, origin: ORIGIN, "content-length": length });
+      const response = await worker.fetch(new Request(ORIGIN + "/api/drive/drafts", input.init), env);
+      expect(response.status).toBe(400);
+      if (length === "1") expect(input.cancel).toHaveBeenCalledOnce();
+    }
+    expect(calls).toEqual([]);
   });
 
   it("refuses a part larger than Drive's part size before it reaches Drive", async () => {
@@ -659,6 +693,24 @@ describe("file requests (ADR 0053 decision 18)", () => {
     expect((await call("POST",path,{days:7,...caps})).status).toBe(200);
     expect(calls.filter(c=>c.method==="requestFiles")).toHaveLength(1);
     expect(calls.at(-1)).toMatchObject({method:"requestFiles", args:[CALLER,FOLDER,caps]});
+  });
+
+  it("cancels streamed file requests without disclosing the upload credential", async () => {
+    const { calls, DRIVE } = setup(holder);
+    const { env } = await harness(DRIVE);
+    const prefix = `/api/requests/${TOKEN}/uploads`;
+    const start = await anon(env)("POST", prefix, { name: "a.txt", bytes: 2 });
+    const path = `${prefix}/${start.body!.handle}/parts/1`;
+    const input = streamed([new Uint8Array(8 * 1024 * 1024 + 1), Uint8Array.of(1)], {
+      origin: ORIGIN, "cf-connecting-ip": "203.0.113.9",
+    });
+    const response = await worker.fetch(new Request(ORIGIN + path, input.init), env);
+    expect(response.status).toBe(413);
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(await response.json()).toEqual({ error: "too_large" });
+    expect(input.cancel).toHaveBeenCalledOnce();
+    expect(calls.map((c) => c.method)).toEqual(["startRequestUpload"]);
+    expect((await anon(env)("POST", path, Uint8Array.of(1, 2))).status).toBe(200);
   });
 
   it("serves the holder without a session, through a handle bound to the request, and nothing else", async () => {

@@ -55,6 +55,7 @@ node e2e/files/health.mjs
 | Change under review | Failure the focused suite reproduces |
 | --- | --- |
 | [Service boundaries](../design/files.md) | Import cycles, feature imports in core or access, publication reached from an unexpected caller, missing engineering links and mismatched team roles |
+| [Request bodies](../design/files-uploads.md#bound-each-request) | Byte overflow without a length header, oversized multibyte input, early cancellation, existing part preserved and valid retry |
 | [Reservation and storage](../design/files-uploads.md#1-reserve-once) | Lost D1 reply before or after commit, abandoned multipart handle, late single-part PUT, missing object, incorrect ETag and interrupted R2 metadata read |
 | [Inspection and publication](../design/files-uploads.md#3-claim-completion-and-inspect) | Stale scan result, incomplete manifest, changed destination and overlapping replacements that race with indexing or event creation |
 | [Retention and cleanup](../design/files-uploads.md#5-finish-derived-work) | Lost pruning work, concurrent manual deletion, failed object and index cleanup, an old receipt acknowledging a newer request, retries during a second cron invocation |

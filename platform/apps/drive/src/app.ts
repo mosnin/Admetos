@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { routePath } from "hono/route";
 import { fileDiagnostic } from "./diagnostics.js";
 import { DRIVE_APP_SCOPE, DRIVE_INDEX_TEXT_BYTES, DRIVE_PART_BYTES, DriveFileId, DriveFolderId, DriveVersionId, DriveName, DriveSpace, TeamId, isAgentToken, parseScopes, parseUrn, type AccessTokenClaims, type AgentTokenClaims } from "@admetos/contracts";
+import { readBodyBytes, readBodyJson } from "@admetos/sdk/body";
 import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, setLogFields } from "@admetos/sdk/trace";
@@ -225,15 +226,16 @@ export function createApp(deps: Deps) {
     return p;
   }
 
-  async function json(c: Context, max = MAX_JSON): Promise<unknown> {
-    if (Number(c.req.header("content-length") ?? "0") > max) throw new DriveError("too_large", "Body too large");
-    const text = await c.req.text();
-    if (text.length > max) throw new DriveError("too_large", "Body too large");
-    try {
-      return JSON.parse(text);
-    } catch {
-      throw new DriveError("invalid", "Send JSON");
-    }
+  async function json(c: Context, max = MAX_JSON, allowEmpty = false): Promise<unknown> {
+    const result = await readBodyJson(c.req.raw, max, { allowEmpty });
+    if (!result.ok) throw new DriveError(result.error, result.error === "too_large" ? "Body too large" : "Send JSON");
+    return result.value;
+  }
+
+  async function part(c: Context) {
+    const result = await readBodyBytes(c.req.raw, DRIVE_PART_BYTES);
+    if (!result.ok) throw new DriveError(result.error, result.error === "too_large" ? "A part is at most 8 MiB" : "Invalid part body");
+    return result.value;
   }
 
   function failed(c: Context, err: unknown) {
@@ -357,10 +359,8 @@ export function createApp(deps: Deps) {
     if (limited) return limited;
     const token = uploadToken(c);
     if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
-    if (Number(c.req.header("content-length") ?? "0") > DRIVE_PART_BYTES) return c.json({ error: "too_large", message: "A part is at most 8 MiB" }, 413);
     try {
-      const bytes = new Uint8Array(await c.req.arrayBuffer());
-      if (bytes.length > DRIVE_PART_BYTES) throw new DriveError("too_large", "A part is at most 8 MiB");
+      const bytes = await part(c);
       return c.json(await putPart(d, c.req.param("id"), token, Number(c.req.param("n")), bytes));
     } catch (err) {
       return failed(c, err);
@@ -540,7 +540,7 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
     const p = await caller(c);
     if (p instanceof Response) return p;
     try {
-      const body = (await json(c).catch(() => ({}))) as { download?: unknown };
+      const body = (await json(c, MAX_JSON, true)) as { download?: unknown } | null;
       c.header("cache-control", "no-store");
       return c.json(await signedUrl(d, p, idFrom(c.req.param("id")) ?? "", { download: body?.download === true }));
     } catch (err) {
@@ -650,10 +650,8 @@ bytes: u.bytes, reservedBytes: u.reservedBytes, quota: u.quota, maxFileBytes: u.
     if (limited) return limited;
     const token = uploadToken(c);
     if (!token) return c.json({ error: "not_found", message: "No such upload" }, 404);
-    if (Number(c.req.header("content-length") ?? "0") > DRIVE_PART_BYTES) return c.json({ error: "too_large", message: "A part is at most 8 MiB" }, 413);
     try {
-      const bytes = new Uint8Array(await c.req.arrayBuffer());
-      if (bytes.length > DRIVE_PART_BYTES) throw new DriveError("too_large", "A part is at most 8 MiB");
+      const bytes = await part(c);
       return c.json(await requestPutPart(d, c.req.param("token"), c.req.param("id"), token, Number(c.req.param("n")), bytes));
     } catch (err) {
       return failed(c, err);
