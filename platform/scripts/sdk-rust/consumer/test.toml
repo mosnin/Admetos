@@ -1,0 +1,27 @@
+[package]
+name = "admetos-queue-check"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.89"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[[test]]
+name = "queue"
+path = "queue.rs"
+
+# All registry crates already occur in the starter lock. Only the test
+# harness imports the synthetic issuer, token and in-memory owner fixtures.
+[dev-dependencies]
+admetos-job-desk = { version = "=0.1.0", path = "../queue-watch" }
+admetos-sdk = { version = "=0.1.0-preview.2", path = "../preview/platform/rust/sdk" }
+base64 = { version = "0.23.1", default-features = false, features = ["std"] }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa", "getrandom"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+zeroize = "1.9"
+
+[lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"

@@ -97,6 +97,8 @@ jobs:
           cargo fetch --manifest-path rust/starter/Cargo.toml --locked
       - name: Check layers, applications, contracts, targets and tutorial offline
         run: bash scripts/sdk-rust/review.sh --targets
+      - name: Exercise the documented Rust product from an independent consumer
+        run: python3 -IBS scripts/sdk-rust/consumer/check.py .
 
   models:
     name: TLA+ models (TLC)
