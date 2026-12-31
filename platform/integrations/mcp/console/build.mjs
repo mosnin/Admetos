@@ -106,6 +106,14 @@ export async function consoleHtml(options = {}) {
   const [data, notices, zip, bundled, theme, sheet, markup] = await Promise.all([
     consoleData(options), licenses(), text(require.resolve("jszip/dist/jszip.min.js")),
     build({ entryPoints: [fileURLToPath(local("page.mjs"))], platform: "browser", format: "iife", target: "es2022",
+      // The public site installs with npm, while the platform uses pnpm.
+      // Resolve the same four source entries without needing workspace symlinks.
+      alias: {
+        "@admetos/contracts": fileURLToPath(local("../../../packages/contracts/src/index.ts")),
+        "@admetos/sdk/manifest": fileURLToPath(local("../../../packages/sdk/src/manifest.ts")),
+        "@admetos/sdk/ssrf": fileURLToPath(local("../../../packages/sdk/src/ssrf.ts")),
+        "@admetos/sdk/mcp-wire": fileURLToPath(local("../../../packages/sdk/src/mcp-wire.ts")),
+      },
       plugins: [pinsOnly], bundle: true, write: false, legalComments: "inline", minify: true, charset: "utf8" }),
     text(local("../../../apps/accounts/public/assets/apollo.css")), text(local("page.css")), text(local("index.html")),
   ]);
