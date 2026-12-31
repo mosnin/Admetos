@@ -120,7 +120,7 @@ Open **New → Supported formats** for the capabilities currently available. Fil
 | Word and related documents | Text and tables, document editor, headings, lists, images, page breaks and DOCX output. | Reader up to 24 MiB. Optional page layout. |
 | Excel and related workbooks | Worksheets, cached values, cell search and CSV export. Native workbooks support formulas, charts, validation and summary tables. | Reader up to 24 MiB. Grid limits also apply. |
 | PowerPoint and related slides | Slide text, presentation mode, speaker notes, editable shapes, images and PPTX output. | Reader up to 24 MiB. Optional page layout. |
-| ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per member. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
+| ZIP | Browse, sort, search, inspect two nested archive levels, download a member or extract selected paths to a new private folder. | 5 GiB with versioned range access, up to 10,000 entries, 8 MiB of directory data and 24 MiB per in-memory preview. Save larger eligible entries individually up to the upload limit. Extract up to 100 files, 200 folders and 64 MiB of expanded content per batch. |
 | TAR and gzip | Browse, search and extract regular files and folders. Inspect a ZIP inside a TAR or a TAR inside a ZIP. | TAR up to 64 MiB. TGZ, TAR.GZ or GZ up to 32 MiB compressed and 64 MiB expanded. |
 | 7Z, RAR, XZ and bzip2 | Browse, search and extract supported entries. Split volumes and protected archives may require another app. | 24 MiB compressed, 64 MiB expanded, 10,000 entries. |
 
@@ -179,7 +179,13 @@ Files loads archives above 8 MiB in parts. It requests the directory first and r
 
 **Extract selected** preserves folders, including empty ones. The review shows the expanded size and destination before any upload. **Stop extraction** cancels preparation and keeps your selection. Once uploads have started, use the transfer controls. ZIPs inside the archive stay compressed when extracted.
 
-Very long directories, unsupported compression, encrypted entries, unsafe names, duplicate paths and oversized members may require the original ZIP. Files checks the checksum and expanded length before giving you an entry. The reader limits compressed data to 32 MiB per member and 80 MiB per extraction, in addition to the expanded limits above.
+**Save to Files** can copy one large ZIP entry without downloading the full archive. Open the ZIP in the signed-in panel, find a file larger than 24 MiB and review the proposed name, destination, available space and cost. In a team workspace the destination is **Only me**. In a personal account it is **My files**. Choose a different name if one is already taken. Keep the preview open until the copy is ready, then choose **Open file** or **Back to ZIP**.
+
+The browser reads the selected entry in parts. Files checks the expanded length, checksum and your current permission to copy before sending the last part, then rechecks access before completing the upload. The copy goes through the normal inspection process. **Stop saving** cancels a transfer before finalization. A new attempt starts from the beginning. A failed cancellation can leave a reservation until cleanup.
+
+This option covers single regular stored or deflated entries in the original ZIP, including files inside its folders. The expanded size may be at most 256 times the compressed size and must fit the current upload limit, up to 5 GiB. It requires a signed-in viewer who may download and copy. A public link, offline preview or archive nested inside another archive does not offer a large copy.
+
+Very long directories, unsupported compression, encrypted entries, unsafe names, duplicate paths and oversized members may require the original ZIP. Ordinary in-memory previews and batch extractions limit compressed data to 32 MiB per member and 80 MiB per extraction, in addition to the expanded limits above.
 
 ### Open TAR and gzip files
 

@@ -9,7 +9,7 @@ export class ChangedMember extends Error {}
 /** Group variable-sized decoder output into exact R2 upload parts. Back
  * pressure reaches the ZIP reader while a part is being acknowledged.
  * The scratch space belongs only to this single walk of the entry. */
-async function walk(
+export async function walkMember(
   read: ReadMember,
   size: number,
   signal: AbortSignal,
@@ -55,7 +55,7 @@ export async function reviewMember(read: ReadMember, size: number, signal: Abort
     storage = sha256.create();
   let last = performance.now();
   try {
-    await walk(read, size, signal, async (bytes, _index, count) => {
+    await walkMember(read, size, signal, async (bytes, _index, count) => {
       for (let start = 0; start < bytes.length; start += 262144) {
         signal.throwIfAborted();
         original.update(bytes.subarray(start, start + 262144));
@@ -92,7 +92,7 @@ export function checkedMember(
     size,
     async streamParts(length, write) {
       if (length !== partBytes || parts.length !== Math.ceil(size / partBytes)) throw new ChangedMember();
-      await walk(read, size, signal, async (bytes, index) => {
+      await walkMember(read, size, signal, async (bytes, index) => {
         if (bytesToHex(await digest(bytes)) !== parts[index]) throw new ChangedMember();
         signal.throwIfAborted();
         // Blob snapshots these bytes before the buffer is reused.

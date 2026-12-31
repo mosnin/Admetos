@@ -277,6 +277,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/tar.mjs");
   await run(process.execPath, "e2e/files/packed.mjs");
   await run(process.execPath, "e2e/files/zip-parts.mjs");
+  if (verifyLargeTransfer) await run(process.execPath, "e2e/files/zip-member.mjs");
   await run(process.execPath, "e2e/files/photos.mjs");
   await run(process.execPath, "e2e/files/storage-meter.mjs");
   await run(process.execPath, "e2e/files/costs.mjs");

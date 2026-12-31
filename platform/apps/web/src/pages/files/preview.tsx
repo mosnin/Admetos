@@ -431,7 +431,7 @@ function PreviewBody(props: Props) {
             archive = await zip.openRangedArchive({
               size,
               read: (offset, length, request) => client.driveRead(item.id, {
-                version, folderToken, limit: length, signal:request??signal, range: {offset,length,total:size},
+                version, folderToken, previewActor:destination?.member?.actor, limit: length, signal:request??signal, range: {offset,length,total:size},
               }),
             }, signal);
           } else {
@@ -467,7 +467,7 @@ function PreviewBody(props: Props) {
       controller.abort();
       void archive?.close();
     };
-  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged]);
+  }, [client, local?.data, folderToken, item.id, item.versionId, item.name, item.mediaType, personal, ext, reader, max, size, retry, paged, destination?.member?.actor.person, destination?.member?.actor.workspace]);
   if (paged) return <PagedText link={matchLink} key={item.versionId+":"+at?.bytes?.offset} at={at} data={local?.data} folderToken={folderToken} item={item}/>;
   if (pdfPages) return <PagedPdf item={item} folderToken={folderToken} personal={personal} link={matchLink}/>;
   if (reader === "image" || reader === "audio" || reader === "video") {

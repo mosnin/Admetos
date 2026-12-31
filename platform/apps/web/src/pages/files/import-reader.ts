@@ -1,6 +1,7 @@
 import { BlobReader, ZipReader } from "@zip.js/zip.js/index-native.js";
 import { streamDigests, partBytes } from "./storage-digest";
 import type { ReadMember } from "./import-stream";
+import { readZipEntry } from "./zip-stream";
 import { MiB, isValidName } from "./formats";
 import { savedPart } from "../../lib/transfer-folder";
 
@@ -144,26 +145,7 @@ export async function readExport(files: File[], mode: "archive" | "folder", sign
             continue;
           }
           if (bytes > partBytes) {
-            // Keep a handle to the entry, not a decompressed Blob. Check
-            // the CRC on every pass. Drain any pending network write on
-            // cancellation before another attempt checks the upload.
-            const stream: ReadMember = async (s, consume) => {
-              s.throwIfAborted();
-              let pending: Promise<void> | undefined;
-              const out = new WritableStream<Uint8Array>({
-                write(chunk) {
-                  s.throwIfAborted();
-                  pending = consume(chunk);
-                  return pending;
-                },
-              });
-              try {
-                await entry.getData(out, { signal: s, checkCrc32: true });
-              } finally {
-                await pending;
-              }
-            };
-            add({ path, folder: false, bytes, stream });
+            add({ path, folder: false, bytes, stream: readZipEntry(entry) });
             continue;
           }
           add({

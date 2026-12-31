@@ -183,4 +183,32 @@ describe("Resumable, checked downloads", () => {
       await expect(client.driveRead(target.id, { ...opts, ...extra })).rejects.toMatchObject({ code: "invalid" });
     expect(fetcher).toHaveBeenCalledOnce();
   });
+  it("pins an online preview to the same session without granting a download or mixing in a public link", async () => {
+    const fetcher = vi.fn(
+      async (_url: string, _opts: RequestInit) =>
+        new Response(new Uint8Array(2), { status: 206, headers: { "content-range": "bytes 5-6/10" } }),
+    );
+    const client = httpClient(fetcher as unknown as typeof fetch);
+    const opts: ReadOptions = { version: "v1", previewActor: actor, range: { offset: 5, length: 2, total: 10 }, limit: 2 };
+    await client.driveRead(target.id, opts);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect(url).toBe("/api/drive/files/file/content?v=v1");
+    expect(init).toMatchObject({
+      credentials: "same-origin",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "x-files-person": "person", "x-files-workspace": "team", Range: "bytes=5-6" },
+    });
+    for (const extra of [
+      { folderToken: "x" },
+      { range: undefined },
+      { version: undefined },
+      { offline: true },
+      { download: true },
+      { offline: true, download: true, actor },
+      { previewActor: { workspace: "", person: "person" } },
+    ])
+      await expect(client.driveRead(target.id, { ...opts, ...extra })).rejects.toMatchObject({ code: "invalid" });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
 });

@@ -10,6 +10,9 @@ import { MiB } from "./formats";
 import { ArchiveProblem, safePath } from "./archive-path";
 export { safePath } from "./archive-path";
 import { ZipRanges, ZipReadError, maxPacked, type ZipSource } from "./archive-range";
+import { savedPart } from "../../lib/transfer-folder";
+import { readZipEntry } from "./zip-stream";
+import type { ReadMember } from "./import-stream";
 
 const ENTRY_LIMIT = 10_000;
 export const memberLimit = 24 * MiB;
@@ -35,7 +38,7 @@ export type ListedEntry = Pick<
   blocked?: string;
 };
 export const supportedEntry = (entry: ListedEntry) => entry.compressionMethod === undefined || methods.has(entry.compressionMethod);
-export function entryIssue(path: string, entry?: ListedEntry, duplicates?: ReadonlySet<string>) {
+function unsafeEntry(path: string, entry?: ListedEntry, duplicates?: ReadonlySet<string>) {
   if (duplicates?.has(path)) return "Duplicate path";
   if (!safePath(path)) return "Unsupported path";
   if (!entry) return;
@@ -44,8 +47,29 @@ export function entryIssue(path: string, entry?: ListedEntry, duplicates?: Reado
   if (entry.encrypted) return "Encrypted";
   if (entry.directory) return;
   if (!supportedEntry(entry)) return "Unsupported compression";
-  if (!Number.isSafeInteger(entry.uncompressedSize) || entry.uncompressedSize < 0) return "Invalid size";
+  if (
+    !Number.isSafeInteger(entry.uncompressedSize) ||
+    entry.uncompressedSize < 0 ||
+    !Number.isSafeInteger(entry.compressedSize) ||
+    entry.compressedSize < 0
+  )
+    return "Invalid size";
+}
+export function entryIssue(path: string, entry?: ListedEntry, duplicates?: ReadonlySet<string>) {
+  const issue = unsafeEntry(path, entry, duplicates);
+  if (issue || !entry || entry.directory) return issue;
   if (entry.uncompressedSize > memberLimit || entry.compressedSize > maxPacked) return "Download the ZIP to extract";
+}
+
+// Streaming is only offered for a single regular stored or deflated ZIP
+// member, never for individual reads made by a document parser. Retain a
+// separate expansion limit even if there is plenty of space in the account.
+export function transferableMember(path: string, entry?: ListedEntry, duplicates?: ReadonlySet<string>) {
+  if (!entry || entry.filename !== path || entry.directory || unsafeEntry(path, entry, duplicates)) return false;
+  const { uncompressedSize: size, compressedSize: packed, compressionMethod: method } = entry;
+  if (size <= memberLimit || size > 5 * 1024 * MiB || packed <= 0 || packed > 5 * 1024 * MiB || size > 256 * packed) return false;
+  if (method !== 8 && (method !== 0 || size !== packed)) return false;
+  return !path.split("/").some((p) => p !== p.trim() || savedPart(p) || /[\u200b\ufeff]/u.test(p));
 }
 /** Names are a directory listing only. Opening a ZIP never extracts its members.
  * Refuse unsafe paths, encrypted members and oversized output on individual reads. */
@@ -125,10 +149,25 @@ async function inspect(source: Uint8ArrayReader | ZipRanges, signal?: AbortSigna
     if (position !== result.length) throw new Error("Archive size mismatch");
     return result;
   };
+  const stream =
+    (name: string): ReadMember =>
+    async (task, consume) => {
+      const entry = entries.get(name);
+      if (!browse || !entry || entry.directory || !transferableMember(name, entry, duplicates))
+        throw new ZipReadError("Member unavailable.");
+      const request = signal && AbortSignal.any ? AbortSignal.any([task, signal]) : task;
+      request.throwIfAborted();
+      signal?.throwIfAborted();
+      const run = () => readZipEntry(entry)(request, consume);
+      if (remote) await remote.extract(run, request, entry.compressedSize);
+      else await run();
+      signal?.throwIfAborted();
+    };
   return {
     entries,
     duplicates,
     ranged: !!remote,
+    ...(browse ? { stream } : {}),
     read: (name: string, limit?: number, task?: AbortSignal) => {
       const request = signal && task && AbortSignal.any ? AbortSignal.any([task, signal]) : (task ?? signal);
       const run = () => inflate(name, limit, request);

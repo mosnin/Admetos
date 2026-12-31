@@ -4,6 +4,7 @@ import { memberLimit, safePath, supportedEntry, type BrowsableArchive as Archive
 import { isValidName, MiB } from "./formats";
 
 export interface ArchiveDestination {
+  member?: import("./archive-stream").MemberTarget;
   label: string;
   save: (contents: SourceEntry[]) => void;
 }

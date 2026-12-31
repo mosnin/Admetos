@@ -122,9 +122,13 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     driveRead: async (id, opts) => {
       const range = opts.range;
       const end = range ? range.offset + range.length - 1 : 0;
-      const actor = opts.actor;
-      if (actor && (!range || !actor.person || !actor.workspace || !opts.download || !opts.offline || opts.folderToken || opts.rendition))
+      // Single-version preview reads can pin a viewer without turning the
+      // request into an offline download. Keep each intent unambiguous.
+      const actor = opts.previewActor ?? opts.actor;
+      if (actor && (!range || !actor.person || !actor.workspace || opts.folderToken || opts.rendition))
         throw new ClientError("invalid");
+      if (opts.actor && (!opts.download || !opts.offline || opts.previewActor)) throw new ClientError("invalid");
+      if (opts.previewActor && (opts.download || opts.offline)) throw new ClientError("invalid");
       if (range && (!opts.version || ![range.offset,range.length,range.total,end].every(Number.isSafeInteger)
         || range.offset<0 || range.length<1 || range.length>opts.limit || end>=range.total))
         throw new ClientError("invalid");

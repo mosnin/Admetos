@@ -90,7 +90,8 @@ try {
   await open(page);
   const directory = dataRead("owner");
   assert(directory > 0 && directory < 100 * 1024);
-  await stage(page).getByText("Download the ZIP to extract", { exact: true }).waitFor();
+  const large = stage(page).locator("li").filter({ hasText: "Large.bin" });
+  await b(large, "Save to Files").waitFor();
   assert.equal(await b(stage(page), "Large.bin").count(), 0);
   assert(await stage(page).getByRole("checkbox", { name: "Select Large.bin", exact: true }).isDisabled());
   await inspect(page, "directory");
@@ -123,6 +124,8 @@ try {
   await b(guest, file.name).click();
   await wait(guest);
   assert.equal(await b(stage(guest), "Extract all").count(), 0);
+  await stage(guest).getByText("Download the ZIP to extract", { exact: true }).waitFor();
+  assert.equal(await b(stage(guest), "Save to Files").count(), 0);
   await inspect(guest, "phone");
   await click(guest, "Appendix.zip");
   await click(guest, "Visit.txt");

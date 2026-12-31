@@ -424,6 +424,15 @@ function Files() {
             details={params.has("details")}
             destination={{
               label: personal ? "My files" : "Only me",
+              member: viewer && !picker.choose ? {
+                workspace: viewer.workspace.name,
+                actor: {workspace:viewer.workspace.id,person:viewer.person.id},
+                space: personal ? "workspace" : "private",
+                saved: (entry) => {
+                  refresh();
+                  if (entry) preview(entry);
+                },
+              } : undefined,
               save: (sources) => {
                 const space = personal ? "workspace" : "private";
                 // The archive dialog already reviewed every path and the private root.

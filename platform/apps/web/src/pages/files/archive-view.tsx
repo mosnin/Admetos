@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { downloadLocal, needsInlineMedia } from "./local-media";
 import { useClient } from "../../lib/data";
 import { planUnpack, unpack, type ArchiveDestination, type UnpackPlan } from "./unpack";
 import { Button, Modal } from "../../components/ui";
 import { displayBytes } from "./formats";
 import { browseArchive } from "./browse-archive";
-import { archiveNotice, type BrowsableArchive as Archive } from "./archive";
+import { archiveNotice, transferableMember, type BrowsableArchive as Archive } from "./archive";
+import SaveArchiveMember from "./archive-save";
 import type { DriveItem } from "../../client/types";
 import { accessLost } from "./read-access";
 import { checkArchive } from "./archive-access";
@@ -37,11 +38,13 @@ export function ArchiveView({
   preview: (name: string, data: ArrayBuffer) => ReactNode;
 }) {
   const client = useClient();
+  const entryIds = useId();
   const authorize = async (copy: boolean, signal: AbortSignal) => {
     if (origin) await checkArchive(client, origin.item, copy, origin.folderToken, signal);
     signal.throwIfAborted();
   };
   const [plan, setPlan] = useState<UnpackPlan>();
+  const [largePath, transferOne] = useState<string>();
   const [count, setCount] = useState(0);
   const [stack, update] = useState<Level[]>([]);
   const readers = useRef(new Set<Archive>());
@@ -308,6 +311,18 @@ export function ArchiveView({
   }
   return (
     <div className="files-reader files-zip">
+      {largePath && origin && destination?.member && !origin.folderToken && archive === root && save && (
+        <SaveArchiveMember
+          key={largePath}
+          source={{ archive, item: origin.item, path: largePath }}
+          target={destination.member}
+          close={() => {
+            focus(largePath);
+            transferOne(undefined);
+          }}
+          expired={expired}
+        />
+      )}
       {plan && (
         <Modal
           title={selected.size ? "Extract selected items?" : "Extract all files?"}
@@ -434,13 +449,25 @@ export function ArchiveView({
       </div>
       <div className="files-reader-body" ref={list}>
         <ul className="files-archive">
-          {visible.map((row) => {
+          {visible.map((row, index) => {
+            const entryId = entryIds + "-" + index;
             const { path, relative, type, issue, folder, canPreview, why, size } = row;
+            const canStream =
+              save &&
+              destination?.member &&
+              origin &&
+              !origin.folderToken &&
+              !offline &&
+              archive === root &&
+              archive.stream &&
+              transferableMember(path, archive.entries.get(path), archive.duplicates);
             const label = folder ? relative.slice(0, -1) || "/" : relative;
             const info = (
               <>
                 {folder ? <SymbolIcon name="folder" /> : <GridFormat {...type} />}
-                <bdi dir="auto">{label}</bdi>
+                <bdi id={entryId} dir="auto">
+                  {label}
+                </bdi>
                 {folder && <span aria-hidden>›</span>}
               </>
             );
@@ -470,7 +497,22 @@ export function ArchiveView({
                     <span>{info}</span>
                   )}
                 </div>
-                {issue ? (
+                {canStream ? (
+                  <>
+                    <small className="tabular">{displayBytes(size)}</small>
+                    <div className="files-zip-actions">
+                      <Button
+                        size="sm"
+                        aria-describedby={entryId}
+                        data-archive-path={path}
+                        disabled={busy}
+                        onClick={() => transferOne(path)}
+                      >
+                        Save to Files
+                      </Button>
+                    </div>
+                  </>
+                ) : issue ? (
                   <small>{issue}</small>
                 ) : (
                   !folder && (
@@ -478,11 +520,11 @@ export function ArchiveView({
                       {why && <small>{why}</small>}
                       <small className="tabular">{displayBytes(size)}</small>
                       <div className="files-zip-actions">
-                        <Button size="sm" disabled={busy} onClick={() => void read(row, "download")}>
+                        <Button size="sm" aria-describedby={entryId} disabled={busy} onClick={() => void read(row, "download")}>
                           Download
                         </Button>
                         {save && (
-                          <Button size="sm" disabled={busy} onClick={() => void read(row, "save")}>
+                          <Button size="sm" aria-describedby={entryId} disabled={busy} onClick={() => void read(row, "save")}>
                             Save to Files
                           </Button>
                         )}

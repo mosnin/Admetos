@@ -184,7 +184,7 @@ export function fileSupport({ renderer, ocr }: Pick<DriveUsageView, "renderer" |
       "ZIP",
       "Browse up to 5 GiB, 10,000 entries and an 8 MiB directory. Open files up to 24 MiB and two nested ZIP levels. Larger archives load in parts.",
       names,
-      "Extract selected files and folders to a private location",
+      "Extract selected paths privately. Save one larger stored or deflated entry to Files up to your upload limit.",
       "Original · Eligible entries up to 24 MiB",
     ),
     other: legend(
