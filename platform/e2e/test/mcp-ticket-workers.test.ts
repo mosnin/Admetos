@@ -57,6 +57,11 @@ for (const required of [false, true]) it.skipIf(!bundles)(
     const together = await accounts.prepare(`select count(*) as n from auditLog where action='token.exchanged'
       and outcome='success' and json_type(detail,'$.issueTogether')='true'`).first();
     expect(together).toEqual({ n: required ? 9 : 0 });
+    const candor = await stack.db("candor");
+    const scoped = await candor.prepare(`select count(*) as total,
+      count(distinct ticket) as unique_tickets, sum(org_id = ?) as matched
+      from admetos_mcp_read_redemptions`).bind(tokens.orgId).first();
+    expect(scoped).toEqual({ total: 4, unique_tickets: 4, matched: 4 });
     expect(stack.unexpected).toEqual([]);
   } finally { await close(); }
 }, 120_000);

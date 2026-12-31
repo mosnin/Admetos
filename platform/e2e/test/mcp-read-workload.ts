@@ -123,7 +123,7 @@ export async function readWorkload(bundles: string, cohorts: number, compare?: "
       readList: "admetos.read-list/v1 agent\n" + rows, fetch: (address, init) => stack.send("accounts", String(address), init),
     })).access_token;
     const pool = three ? await stack.fixedRead(w.member.browser, w.slug, list, 3, readInputs) : undefined;
-    return { url, proofs, key, oauth, agent, pool };
+    return { url, proofs, key, oauth, agent, pool, orgId: w.id };
   }
   async function planActors(i: number) {
     const w = workspaces[i]!;

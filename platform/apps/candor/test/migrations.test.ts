@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { d1McpOrgReadRedemptions, pruneMcpReadRedemptions } from "@admetos/sdk/mcp";
 import { testD1 } from "./d1.js";
 
 /**
@@ -10,6 +11,7 @@ import { testD1 } from "./d1.js";
 const TABLES = [
   "access_requests",
   "admetos_mcp_commands",
+  "admetos_mcp_read_redemptions",
   "answer_versions",
   "answers",
   "changesets",
@@ -186,4 +188,25 @@ describe("append-only tables", () => {
     raw.prepare("INSERT INTO disclosure_log (org_id, seq, prev_hash, hash, entry_json, at) VALUES ('org_a', 2, 'h1', 'h2', '{}', ?)").run(AT);
     expect((raw.prepare("SELECT count(*) AS n FROM disclosure_log").get() as { n: number }).n).toBe(2);
   });
+});
+
+it("keeps one durable ticket per digest across organizations and bounds cleanup while idle", async () => {
+  const { raw, d1 } = schema();
+  const key = (n: number) => "sha256:" + n.toString(16).padStart(64, "0");
+  const now = Math.floor(Date.now() / 1000);
+  const a = d1McpOrgReadRedemptions(d1, "org_12345678");
+  const b = d1McpOrgReadRedemptions(d1, "org_87654321");
+  try {
+    expect(await a.redeem(key(1), now + 60)).toBe(true);
+    expect(await b.redeem(key(1), now + 60)).toBe(false);
+    const insert = raw.prepare("insert into admetos_mcp_read_redemptions values (?,unixepoch()+60,'org_87654321')");
+    for (let i = 2; i <= 302; i++) insert.run(key(i));
+    raw.prepare("update admetos_mcp_read_redemptions set expires_at=unixepoch()-300 where ticket=?").run(key(2));
+    raw.prepare("update admetos_mcp_read_redemptions set expires_at=unixepoch()-601 where ticket>?").run(key(2));
+    for (const size of [256, 44, 0]) expect(await pruneMcpReadRedemptions(d1)).toBe(size);
+    expect(raw.prepare("select ticket, org_id from admetos_mcp_read_redemptions order by ticket").all()).toEqual([
+      { ticket: key(1), org_id: "org_12345678" }, { ticket: key(2), org_id: "org_87654321" },
+    ]);
+    expect(await a.redeem(key(1), now + 60)).toBe(false);
+  } finally { raw.close(); }
 });

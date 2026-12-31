@@ -565,6 +565,7 @@ Use `admetos-conformance --init-mcp-store d1 --out ./stores` with the desired ba
 | Runtime | Storage setup | Product adapter |
 | --- | --- | --- |
 | D1 | `redemptions.sql` | `d1McpReadRedemptions(env.DB)` |
+| D1 with mandatory organization ownership | `redemptions.sql` then `MCP_READ_ORGANIZATIONS_SQL` once | `productAdapter(app, tools, { readLedger: "organization" })` binds the verified organization for an existing product. See [Candor](../adr/0250-mcp-candor-ticket-ownership.md). |
 | Node SQLite | `MCP_READ_REDEMPTIONS_SQL` on a separate writable primary | `sqliteMcpReadRedemptions(ticketDb)` with transaction state available |
 | PostgreSQL | `redemptions.sql` after the optional command schema | `postgresMcpReadRedemptions(query)` on the primary in autocommit |
 | Convex | Merge private tables, indexes and internal mutations | `convexMcpReadRedemptions(ctx, internal.mcpCommands)` from the generated adapter |

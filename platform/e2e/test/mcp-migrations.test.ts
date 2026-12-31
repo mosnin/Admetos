@@ -1,7 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { MCP_COMMANDS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
+import { MCP_COMMANDS_SQL, MCP_READ_ORGANIZATIONS_SQL, MCP_READ_REDEMPTIONS_SQL } from "@admetos/sdk/mcp";
 
 // A migration exercises an existing installation as well as a clean
 // database. D1 records filenames and runs a file once. In particular,
@@ -55,9 +55,11 @@ describe("global MCP schema rollout", () => {
     fixture(app, prefix + "_mcp_read_redemptions.sql", "", (db, [migration]) => {
       expect(migration!.trim()).toBe(MCP_READ_REDEMPTIONS_SQL);
       const names = db.prepare("pragma table_info(admetos_mcp_read_redemptions)").all().map(row => row.name);
-      expect(names).toEqual(["ticket", "expires_at"]);
+      expect(names).toEqual(app === "candor" ? ["ticket", "expires_at", "org_id"] : ["ticket", "expires_at"]);
       const key = (n: number) => "sha256:" + n.toString().padStart(64, "0");
-      const insert = db.prepare("insert into admetos_mcp_read_redemptions values (?,unixepoch()+?)");
+      const insert = db.prepare(app === "candor"
+        ? "insert into admetos_mcp_read_redemptions values (?,unixepoch()+?,'org_01234567')"
+        : "insert into admetos_mcp_read_redemptions values (?,unixepoch()+?)");
       insert.run(key(0), -500);
       insert.run(key(1), 30);
       expect(() => insert.run(key(1), 31)).toThrow();
@@ -72,6 +74,30 @@ describe("global MCP schema rollout", () => {
       expect(db.prepare("select ticket from admetos_mcp_read_redemptions order by ticket limit 2").all())
         .toEqual([{ ticket: key(0) }, { ticket: key(1) }]);
     });
+  });
+
+  it("Candor preserves historical claims and refuses unscoped writers after the organization upgrade", () => {
+    const prior = "sha256:" + "1".repeat(64);
+    const fresh = "sha256:" + "2".repeat(64);
+    fixture("candor", "0010_mcp_read_organizations.sql",
+      `insert into admetos_mcp_read_redemptions values ('${prior}', unixepoch()+60)`, (db, [migration]) => {
+        expect(migration!.trim()).toBe(MCP_READ_ORGANIZATIONS_SQL);
+        const row = db.prepare("select org_id from admetos_mcp_read_redemptions where ticket=?");
+        expect(row.get(prior)).toEqual({ org_id: "@legacy" });
+        const claim = db.prepare("insert into admetos_mcp_read_redemptions values (?,unixepoch()+60,?)");
+        const old = db.prepare("insert into admetos_mcp_read_redemptions(ticket,expires_at) values (?,unixepoch()+60)");
+        expect(() => old.run(fresh)).toThrow(/organization required/);
+        for (const bad of [null, "", "@legacy", "org_short", "org_12345678\u0000", "org_12345678/", "org_" + "x".repeat(65)]) {
+          expect(() => claim.run(fresh, bad)).toThrow();
+        }
+        expect(() => claim.run(prior, "org_12345678")).toThrow(/UNIQUE/);
+        expect(row.get(fresh)).toBeUndefined();
+        claim.run(fresh, "org_12345678");
+        expect(() => claim.run(fresh, "org_87654321")).toThrow(/UNIQUE/);
+        expect(() => db.exec("update admetos_mcp_read_redemptions set org_id='org_87654321'")).toThrow(/immutable/);
+        expect(row.get(prior)).toEqual({ org_id: "@legacy" });
+        expect(row.get(fresh)).toEqual({ org_id: "org_12345678" });
+      });
   });
 
   it.each(commands)("%s keeps business rows and tenant-qualified reservations", (app, prefix, table, seed) => {

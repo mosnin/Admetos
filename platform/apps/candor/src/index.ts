@@ -1,4 +1,4 @@
-import { pruneMcpCommands } from "@admetos/sdk/mcp";
+import { pruneMcpCommands, pruneMcpReadRedemptions } from "@admetos/sdk/mcp";
 import { ADMETOS_ISSUER, EVENTS_AUDIENCE } from "@admetos/contracts";
 import { issuerKeys } from "@admetos/sdk/auth";
 import { durableObjectLimiter, memoryLimiter, type RateLimiter } from "@admetos/sdk/ratelimit";
@@ -210,8 +210,9 @@ function scheduled(env: Env): Promise<void> {
   return inTrace(
     "candor",
     async () => {
-      // One indexed batch. Maintenance failure must not block domain work.
+      // One indexed batch per ledger. Failed cleanup leaves domain work available.
       await pruneMcpCommands(env.DB).catch(() => log.warn("MCP command cleanup failed", { event: "mcp.retention_failed" }));
+      await pruneMcpReadRedemptions(env.DB).catch(() => log.warn("MCP ticket cleanup failed", { event: "mcp.ticket_retention_failed" }));
       const now = Date.now();
       await pruneExpired(env.DB, now);
       // Validity needs nothing but D1: the events wait in the outbox if the bus cannot be reached.

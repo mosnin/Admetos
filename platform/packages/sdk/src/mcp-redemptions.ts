@@ -1,4 +1,4 @@
-import { MCP_CALL_TTL_SECONDS } from "@admetos/contracts";
+import { MCP_CALL_TTL_SECONDS, OrgId } from "@admetos/contracts";
 import type { McpPostgresQuery } from "./mcp-postgres.js";
 
 /** One primary writer shared by every replica of this product. Return
@@ -20,6 +20,22 @@ begin
     select ticket from admetos_mcp_read_redemptions
     where expires_at <= unixepoch() - 600 order by expires_at limit 8
   );
+end;`;
+
+/** Apply once, after the base ledger and before enabling organization
+ * mode. Leave the unique ticket and every prior tombstone in place.
+ * '@legacy' is outside the OrgId domain and unavailable to new writers. */
+export const MCP_READ_ORGANIZATIONS_SQL = `alter table admetos_mcp_read_redemptions add column org_id text not null default '@legacy'
+  check (org_id = '@legacy' or (length(org_id) between 12 and 68 and substr(org_id, 1, 4) = 'org_'
+    and substr(org_id, 5) not glob '*[^a-zA-Z0-9]*' and instr(org_id, char(0)) = 0));
+create trigger admetos_mcp_read_owner before insert on admetos_mcp_read_redemptions
+when new.org_id = '@legacy'
+begin
+  select raise(abort, 'Verified organization required for a new MCP read');
+end;
+create trigger admetos_mcp_read_immutable before update of org_id on admetos_mcp_read_redemptions
+begin
+  select raise(abort, 'The MCP read organization is immutable');
 end;`;
 
 interface Port {
@@ -55,6 +71,38 @@ export function d1McpReadRedemptions(db: Port): McpReadRedemptions {
       if (!check(ticket, expiresAt)) return false;
       const row = await db.prepare(claim).bind(ticket, expiresAt).first<{ ticket: string }>();
       return accepted(row, ticket, expiresAt);
+    },
+  };
+}
+
+/** Optional idle-time cleanup on the same D1 primary. Use its clock and
+ * the same grace period as the insert trigger. No caller-supplied cutoff. */
+export async function pruneMcpReadRedemptions(db: {
+  prepare(statement: string): { run(): Promise<{ meta: { changes: number } }> };
+}): Promise<number> {
+  const result = await db.prepare(`delete from admetos_mcp_read_redemptions where ticket in (
+    select ticket from admetos_mcp_read_redemptions
+    where expires_at <= unixepoch() - 600 order by expires_at limit 256
+  )`).run();
+  return result.meta.changes;
+}
+
+const scopedClaim = `insert into admetos_mcp_read_redemptions (ticket, expires_at, org_id)
+  select ?1, ?2, ?3 where ?2 > unixepoch() and ?2 <= unixepoch() + ${future}
+  on conflict (ticket) do nothing returning ticket, org_id`;
+
+/** Bind only to a verified organization. The ticket alone is still the
+ * unique key. A different organization never supplies another use. */
+export function d1McpOrgReadRedemptions(db: Port, organization: string): McpReadRedemptions {
+  const valid = OrgId.safeParse(organization).success;
+  return {
+    async redeem(ticket, expiresAt) {
+      if (!valid || !check(ticket, expiresAt)) return false;
+      const row = await db.prepare(scopedClaim).bind(ticket, expiresAt, organization)
+        .first<{ ticket: string; org_id: string }>();
+      return !!row && typeof row === "object" && !Array.isArray(row) && Object.keys(row).length === 2 &&
+        Object.hasOwn(row, "ticket") && Object.hasOwn(row, "org_id") &&
+        row.ticket === ticket && row.org_id === organization && check(ticket, expiresAt);
     },
   };
 }

@@ -29,7 +29,7 @@ import { createSignIn, type SignInConfig } from "./signin.js";
 import { createMemberPages, objectPage } from "./memberpages.js";
 import { htmlPage, seeOther } from "./shell.js";
 
-const mcpAdapter = productAdapter("candor", toolDeclarations());
+const mcpAdapter = productAdapter("candor", toolDeclarations(), { readLedger: "organization" });
 
 
 const log = createLogger("candor");

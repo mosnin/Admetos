@@ -5,7 +5,7 @@ import {
   mcpListCatalog, type McpListSelection, type McpPermit, type ToolPolicyDeclaration,
 } from "@admetos/contracts";
 import { d1McpCommands, type McpCommands } from "./mcp-commands.js";
-import { d1McpReadRedemptions, type McpReadRedemptions } from "./mcp-redemptions.js";
+import { d1McpOrgReadRedemptions, d1McpReadRedemptions, type McpReadRedemptions } from "./mcp-redemptions.js";
 
 interface Authority {
   app: string;
@@ -93,7 +93,14 @@ async function matchesDefinition(inspect: Inspect, name: string, definition: str
 /** Adapts a pre-existing authenticated MCP product. The application owns
  * authentication for every request, domain ACLs and any provider outbox.
  * For newly built products use createMcpProduct instead. */
-export function productAdapter(app: string, tools: readonly ToolPolicyDeclaration[], conditional = false) {
+export function productAdapter(app: string, tools: readonly ToolPolicyDeclaration[],
+  options: boolean | { conditional?: boolean; readLedger: "organization" } = false) {
+  const scoped = typeof options !== "boolean";
+  if (scoped && (options?.readLedger !== "organization" ||
+      (options.conditional !== undefined && typeof options.conditional !== "boolean"))) {
+    throw Error("Invalid product read ledger");
+  }
+  const conditional = scoped ? options.conditional === true : options;
   const declarations = new Map(tools.map(tool => [tool.name, tool]));
   const ticketed = tools.some(t => t.readTicket);
   if (ticketed && tools.some(t => t.readTicket && (!t.access?.principals.length ||
@@ -161,7 +168,8 @@ export function productAdapter(app: string, tools: readonly ToolPolicyDeclaratio
         if (!admitsReadTicket(tool.readTicket, !!permit.singleUse, !!permit.fixedInput)) {
           return refuse("This read requires a stronger grant. Nothing ran.");
         }
-        if (permit.singleUse && !await redeemRead(request, d1McpReadRedemptions(database))) {
+        if (permit.singleUse && !await redeemRead(request,
+          scoped ? d1McpOrgReadRedemptions(database, org) : d1McpReadRedemptions(database))) {
           return refuse("Read grant unavailable. Do not repeat this request.");
         }
         return handle();

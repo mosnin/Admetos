@@ -298,6 +298,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1836–D1843](adr/0247-mcp-record-lookups.md) | How can a product check one assignment without sharing the entire request or fetching content early? | [Exact record reads](specs/mcp-local.md#look-up-one-record-by-id) |
 | [D1844–D1855](adr/0248-mcp-postgres-starter.md) | How can two product runtimes use one least-privilege record policy and ticket ledger? | [PostgreSQL starter](specs/mcp-postgres-read.md) |
 | [D1856–D1863](adr/0249-mcp-record-snapshot.md) | Which checks keep a single record release safe across changes to a grant, a product record or a claim receipt? | [Snapshot model](testing/mcp-evidence.md#record-snapshot-safety) |
+| [D1864–D1873](adr/0250-mcp-candor-ticket-ownership.md) | How can Candor retain its organization invariant while keeping each ticket unique across the entire product? | [Migration and checks](testing/mcp-evidence.md#organization-scoped-claims) |
 
 ## Limits that affect a rollout
 

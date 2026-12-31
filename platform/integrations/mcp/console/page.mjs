@@ -373,6 +373,7 @@ const areas = new Map([
   ["0247", "Record access"],
   ["0248", "PostgreSQL products"],
   ["0249", "Record snapshots"],
+  ["0250", "Ticket ownership"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

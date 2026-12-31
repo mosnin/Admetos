@@ -51,3 +51,40 @@ it("enforces the product minimum before touching D1 and the domain after verific
     expect(db.prepare).toHaveBeenCalledTimes(expected);
   }
 });
+
+it("uses only the verified organization in scoped mode and checks both fields of the receipt", async () => {
+  expect(() => productAdapter(app, [tool], { readLedger: "unknown" } as never)).toThrow(/ledger/);
+  const adapter = productAdapter(app, [tool], { readLedger: "organization" });
+  const ticket = "sha256:" + "4".repeat(64);
+  const org = "org_original1", other = "org_newscope2";
+  const params = { name, arguments: { org_id: other } };
+  const fixedInput = await mcpFixedReadProof(crypto.randomUUID(), app, name, params.arguments);
+  const permit = await mcpPermit({ id: app, mcp: url, protocolVersion: MCP_STATELESS_VERSION,
+    tools: [tool], scopes: ["context:read"] }, { params, fixedInput });
+  if (permit.purpose !== "call") throw Error();
+  const expires = Math.floor(Date.now() / 1000) + 60;
+  for (const [scope, row, ok] of [
+    [org, { ticket, org_id: org }, true],
+    [org, { ticket, org_id: other }, false],
+    [org, { ticket }, false],
+    [org, { ticket, org_id: org, extra: true }, false],
+    [org, { ticket: "different", org_id: org }, false],
+    [org, null, false],
+    ["@legacy", { ticket, org_id: "@legacy" }, false],
+    ["org_x", { ticket, org_id: "org_x" }, false],
+  ] as const) {
+    const request = new Request(url);
+    rememberPermit(request, {
+      app, actor: { kind: "person", id: "reader" }, org: scope, role: "member", scopes: ["context:read"],
+      expires, permit: { ...permit, singleUse: true }, ticket,
+    });
+    const bind = vi.fn(() => ({ first: async () => row }));
+    const db = { prepare: vi.fn().mockReturnValue({ bind }) };
+    const domain = vi.fn(async () => "entered");
+    const answer = await adapter.dispatch(request, { method: "tools/call", params }, db, domain);
+    expect(answer === "entered").toBe(ok);
+    expect(domain).toHaveBeenCalledTimes(Number(ok));
+    expect(db.prepare).toHaveBeenCalledTimes(Number(scope === org));
+    if (scope === org) expect(bind).toHaveBeenCalledExactlyOnceWith(ticket, expires, org);
+  }
+});

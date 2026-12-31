@@ -2758,3 +2758,19 @@ These are application results on an isolated database. They do not establish fai
 Run `MCP_EVIDENCE=1 bash specs/tla/run.sh McpRecord` from `platform`. The [bounded model](../../specs/tla/README.md#mcprecord) for [ADR 0249](../adr/0249-mcp-record-snapshot.md) found 526 distinct states with the checks enabled. One credential has two competing deliveries, one replacement in one or two transactions, a separate source closure and a possible lost acknowledgement. All four weakened configurations violated the intended invariant. All five required histories were reachable with the safeguards enabled.
 
 The [generated PostgreSQL product](#generated-postgresql-product) exercises the same interleavings for contention and replacement with observed primary locks. The independent model cannot validate the deployed role grants, the service code or a database failover. Keep the two checks together when changing the protocol.
+
+## Organization scoped claims
+
+[ADR 0250](../adr/0250-mcp-candor-ticket-ownership.md) extends [the original driver tests](#single-use-read-evidence). Run `pnpm mcp:verify:redemptions` for the standard ledger and the organization ledger. On 31 December 2026, each produced the same results for every nonempty sequence of up to five operations drawn from ten possible actions. Each history starts with a single verified read. The two drivers see identical sequences of time, interruptions, inserts and replays.
+
+| Observation on the final step | Standard | With organization |
+| --- | ---: | ---: |
+| Histories | 111,110 | 111,110 |
+| Dispatched | 242 | 242 |
+| Spent without dispatch | 363 | 363 |
+| Refused without a new spend | 110,505 | 110,505 |
+| Previously held tombstone removed after grace, also counted above | 6,050 | 6,050 |
+
+The transcript covers dispatch decisions and presence of the spent ticket. Both SHA-256 values were `64969d0594629be3fdf4a2bbdc330dd7e30f141df2959c3ceaaa528551912cd2`. The scoped run additionally checked the stored organization at every step. These counts are coverage of a fixed state machine. They do not predict the rate of real interruptions.
+
+The [product tests](../../apps/candor/test/migrations.test.ts) kept the non-null organization rule on every table and prevented a second organization from reusing a digest. Three idle maintenance batches removed 256, 44 and zero rows while preserving one live claim and one inside the ten-minute grace period. The [upgrade tests](../../e2e/test/mcp-migrations.test.ts) retained pre-upgrade rows and rejected missing, invalid, historical and reassigned owners. The [verified-context tests](../../packages/sdk/test/mcp-read-tickets.test.ts) separated signed identity from lookalike request arguments and checked malformed return values. The [local Worker exercise](../../e2e/test/mcp-ticket-workers.test.ts) checks owner equality on the deployed bundle using synthetic issuers and two gateway instances.
