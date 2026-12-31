@@ -10,7 +10,7 @@ import { publicationGuard, type UploadClaim } from "./claims.js";
 import type { Inspection } from "./inspection.js";
 import { proofStatements, type Origin } from "./proofs.js";
 
-type Receipt = FileRow & { reused: number };
+type Receipt = FileRow & { reused: number; existing_thumbnail: number };
 
 export async function rejectBlocked(d: Drive, u: UploadClaim): Promise<never> {
   const by: Actor = { type: u.by_type, id: u.by_id };
@@ -189,12 +189,15 @@ export async function publish(d: Drive, u: UploadClaim, inspection: Inspection, 
     ...storageWrites(d, u, inspection, by),
     ...publicationEvents(d, u, inspection, by),
   ];
-  // Resolve the receipt and physical key in the publication snapshot.
+  // Resolve the receipt, physical key and already generated thumbnail in
+  // the publication snapshot. A deduplicated image can have a cover now.
   // Post-commit work can overlap a replacement, rename or purge.
   stmts.push(
     d.db
       .prepare(
-        `SELECT f.*, v.object_key<>? AS reused FROM file f
+        `SELECT f.*, v.object_key<>? AS reused,
+      EXISTS(SELECT 1 FROM preview p WHERE p.object_key=v.object_key AND p.thumbnail=1 AND v.scan='clean') AS existing_thumbnail
+    FROM file f
     JOIN file_version v ON v.id=f.version_id AND v.file_id=f.id AND v.org_id=f.org_id
     WHERE f.id=? AND f.org_id=? AND v.id=?`,
       )

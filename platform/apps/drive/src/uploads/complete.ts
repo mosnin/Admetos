@@ -86,5 +86,5 @@ export async function finish(
   await pruneVersions(d, u.file_id, u.by_type === "link");
   // Migration 0072 clears the previous search excerpt on replacement.
   // Supply only the inspected excerpt of the version we just committed.
-  return fileView({ ...saved, excerpt });
+  return fileView({ ...saved, excerpt, thumbnail: saved.existing_thumbnail });
 }
