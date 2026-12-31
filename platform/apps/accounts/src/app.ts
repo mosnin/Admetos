@@ -2273,6 +2273,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         agents,
         teams,
         canManageTeams: manager && !org.personal,
+        activity: !!options.activity,
+        gateway: !!options.autonomy,
         canDelete: v.role === "owner" && !org.personal,
         cards: Boolean(options.cards) && manager && !org.personal,
         connections: Boolean(options.connections),
@@ -3168,7 +3170,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (user instanceof Response) return user;
     const found = await usableInvitation(id, user);
     if (found instanceof Response) return found;
-    return invitePage({ id: found.inv.id, orgName: found.org.name });
+    return invitePage({id:found.inv.id, orgName:found.org.name, email:user.email,
+      role:isRole(found.inv.role) ? found.inv.role : "member"});
   });
 
   app.post("/invite/:id", async (c) => {
@@ -3180,7 +3183,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (found instanceof Response) return found;
     const accepted = await callAuth(c, "/organization/accept-invitation", { invitationId: found.inv.id });
     if (accepted.status >= 400) return inviteRefusedPage(errorMessage(accepted.json), 400);
-    return seeOther(`/orgs/${encodeURIComponent(found.org.slug)}`, accepted.cookies);
+    return seeOther(`/dashboard?org=${encodeURIComponent(found.org.slug)}`, accepted.cookies);
   });
 
   /** A pending invitation addressed to this user, or the page saying why not. */
@@ -3190,8 +3193,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const org = inv ? await findOrg(db, inv.organizationId) : undefined;
     if (!inv || !org) return inviteRefusedPage(INVITE_EXPIRED, 404);
     if (inv.email.toLowerCase() !== user.email.toLowerCase()) return inviteRefusedPage("This invitation is for a different email address", 403);
-    // Already in: the link just opens the org.
-    if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    // A repeat visit opens the joined workspace.
+    if (await findOrgClaim(db, org.id, user.id)) return seeOther(`/dashboard?org=${encodeURIComponent(org.slug)}`, []);
     if (!isPending(inv)) return inviteRefusedPage(INVITE_EXPIRED, 410);
     return { inv, org };
   }

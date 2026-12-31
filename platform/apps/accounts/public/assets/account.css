@@ -417,3 +417,21 @@ form[action="/mcp-keys"] .ui-choice{padding:14px;gap:8px}
  .ui-copy:has(textarea) button{margin-top:22px}
  .ui-copy textarea{font-size:13px;line-height:1.6}
 }
+
+/* Account credentials, devices and permanent account actions. */
+.ui-view[data-profile] .mission>.ui-stack{align-content:start}
+.acct-disclosure{display:block;margin:0}
+.ui-card>.acct-disclosure{padding:18px}
+.ui-card>.acct-disclosure+.acct-disclosure{border-top:1px solid var(--aui-border)}
+.acct-disclosure>summary{display:flex;align-items:center;font-weight:500;list-style:none;gap:10px;color:var(--aui-ink)}
+.acct-disclosure>summary::-webkit-details-marker{display:none}
+.acct-disclosure>summary:after{content:"";border-right:1.5px solid var(--aui-muted);border-bottom:1.5px solid var(--aui-muted);width:6px;height:6px;transform:rotate(45deg);margin-left:auto}
+.acct-disclosure[open]>summary:after{transform:rotate(225deg)}
+.acct-disclosure p:not(:has(input,button)){font-size:13px;color:var(--aui-support)}
+.acct-disclosure form,.acct-disclosure p+p{margin-top:14px}
+.acct-disclosure label{display:inline-block;font-weight:500;font-size:13px;margin-bottom:6px;color:var(--aui-ink)}
+.acct-disclosure.acct-delete>summary,.acct-disclosure.acct-delete button{color:var(--aui-danger)}
+.ui-view[data-profile] #workspaces .ui-row-main{flex-basis:150px}
+.ui-view[data-profile] #workspaces .ui-row-act{font-size:13px}
+#security,#members,#keys,#invite-email,#apps,#create{scroll-margin-top:72px}
+@media(max-width:1050px){.ui-view[data-profile] .mission{grid-template-columns:minmax(0,1fr)}}

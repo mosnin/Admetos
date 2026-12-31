@@ -142,6 +142,20 @@ function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] ?? c);
 }
 
+// Inline Orbit colours, system typography and spacing for mail clients.
+// Both messages work with remote content disabled.
+function accountEmail(title:string, body:string, foot:string) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title></head>
+<body style="margin:0;padding:32px 14px;background:#f7f8fa;color:#000;font:15px/1.55 -apple-system,BlinkMacSystemFont,'Segoe UI',Arial,sans-serif">
+<div style="max-width:460px;margin:0 auto">
+<p style="margin:0 0 20px;font-size:21px;font-weight:600;letter-spacing:-.8px">Admetos</p>
+<div style="background:#fff;border:1px solid #e5e7eb;border-radius:18px;padding:26px">
+${body}
+</div>
+<p style="margin:20px 4px 0;color:#63636c;font-size:13px">${foot}</p>
+</div></body></html>`;
+}
+
 /**
  * A code by email. No links at all, in either body: there is nothing to click,
  * so nothing to phish. No images and no tracking.
@@ -155,12 +169,11 @@ export function codeMail(to: string, code: string, purpose: CodePurpose): Mail {
     subject: `${code} is your Admetos code`,
     tag,
     text: `${code}\n\n${use} ${expiry}\n\n${ignore}\n`,
-    html: `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${c} is your Admetos code</title></head>
-<body style="margin:0;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111;text-align:center">
-<p style="margin:0 0 24px;font-size:32px;font-weight:600;letter-spacing:8px;font-variant-numeric:tabular-nums">${c}</p>
-<p style="margin:0 0 8px;font-size:15px;line-height:1.5">${escapeHtml(use)} ${escapeHtml(expiry)}</p>
-<p style="margin:0;font-size:13px;line-height:1.5;color:#555">${escapeHtml(ignore)}</p>
-</body></html>`,
+    html: accountEmail(`${c} is your Admetos code`,
+      `<h1 style="font-size:23px;font-weight:600;letter-spacing:-.7px;line-height:1.25;margin:0">Your verification code</h1>
+<p style="background:#f7f8fa;border-radius:12px;margin:20px 0;padding:19px 0 19px 8px;font-size:32px;text-align:center;font-weight:600;letter-spacing:8px;font-variant-numeric:tabular-nums">${c}</p>
+<p style="margin:0">${escapeHtml(use)} ${escapeHtml(expiry)}</p>`,
+      "Never share this code. " + escapeHtml(ignore)),
   };
 }
 
@@ -172,6 +185,12 @@ export function invitationMail(to: string, orgName: string, inviterName: string,
     to,
     subject: `Join ${orgName} on Admetos`,
     tag: "invitation",
+    html: accountEmail("Workspace invitation",
+      `<h1 style="font-size:25px;font-weight:600;letter-spacing:-.8px;line-height:1.25;margin:0 0 14px;overflow-wrap:anywhere">Join ${escapeHtml(orgName)}</h1>
+<p style="margin:0 0 22px">${escapeHtml(inviterName)} invited you to a shared workspace on Admetos. Sign in with the address that received this email to review your role.</p>
+<a style="display:inline-block;border-radius:10px;background:#000;color:#fff;padding:12px 20px;text-decoration:none;font-weight:500" href="${escapeHtml(url)}">Review invitation</a>
+<p style="margin:20px 0 0;font-size:13px;color:#63636c">The link expires in 48 hours.</p>`,
+      "If you were not expecting this invitation, you can ignore it."),
     text: `${inviterName} invited you to ${orgName} on Admetos:\n\n${url}\n\nThe link expires in 48 hours. If you were not expecting this, ignore this email.\n`,
   };
 }

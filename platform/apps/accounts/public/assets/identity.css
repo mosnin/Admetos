@@ -72,3 +72,8 @@
 .ac-main form[action="/install"] .ui-sheet{padding:6px 0 8px;margin-bottom:16px;box-shadow:none}
 .ac-main form[action="/install"] legend{margin:0 10px;padding:0 8px}
 .ac-main main>.ui-sheet section{padding-inline:0}
+
+.invite-identity{margin-block:22px;display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 18px;border-radius:var(--aui-radius);padding:18px;background:var(--aui-subtle);font-size:14px}
+.invite-identity dt{color:var(--aui-support)}
+.invite-identity dd{font-weight:500;text-align:right}
+.ac-main form[action^="/invite/"]+p{text-align:center;margin-top:16px}

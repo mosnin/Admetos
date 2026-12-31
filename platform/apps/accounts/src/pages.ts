@@ -2,7 +2,7 @@ import { navigation } from "./navigation.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
-import { button, consentRow, emptyState, formRow, group, input, panel, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
+import { button, consentRow, emptyState, formRow, group, input, panel, primaryLink, row, rows, segmented, select, stateWord, tabs, view } from "./ui.js";
 import { brandLogo } from "./brand-logo.js";
 
 /** Accounts owns the form and the destination. All enhancements are optional. */
@@ -135,7 +135,7 @@ export function notice(message: string | undefined): string {
 /** Name and handle of an org being created; the handle travels in every token's org claim. */
 function newOrgFields(): string {
   return `<p><label for="org-name">Name</label><br><input id="org-name" name="name" autocomplete="organization" required></p>
-<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>`;
+<p><label for="org-slug">Handle</label><br><input id="org-slug" name="slug" pattern="[a-z][a-z0-9\\-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" spellcheck="false" required></p>`;
 }
 
 /** A workspace's name, marked when it is the person's own. */
@@ -401,22 +401,22 @@ export function accountPage(
   const erase = blockers.length
     ? `<p>First make someone else an owner of ${andList(blockers.map((b) => `<a href="/orgs/${esc(b.slug)}">${esc(b.name)}</a>`))}, or delete ${blockers.length > 1 ? "them" : "it"}.</p>`
     : `<form method="post" action="/account/delete"><button type="submit">Email me a code</button></form>`;
-  const orgs = opts.orgs
-    .map((o) => `<li><span><a href="/orgs/${esc(o.slug)}">${esc(o.name)}</a></span> <span>${o.personal ? "Personal" : ROLE_LABEL[o.role]}</span></li>`)
-    .join("");
-  const create = `<form method="post" action="/orgs">
-${newOrgFields()}
-<p><button type="submit">Create workspace</button></p>
-</form>`;
-  const sessions = opts.sessions
-    .map((s) => {
-      const name = deviceName(s.userAgent);
-      const device = `<span${s.userAgent ? ` title="${esc(s.userAgent)}"` : ""}>${esc(name)} <small>${when(s.createdAt)}</small></span>`;
-      return s.current
-        ? `<li>${device} <span>This device</span></li>`
-        : `<li>${device} <form method="post" action="/sessions/end">${hidden("session", s.id)}<button type="submit" aria-label="End session on ${esc(name)}">End</button></form></li>`;
-    })
-    .join("");
+  const orgs = opts.orgs.map(o=>row({
+    title:o.name, href:"/dashboard?org="+encodeURIComponent(o.slug),
+    metaHtml:[o.personal ? "Personal workspace" : "Shared workspace"],
+    valueHtml:stateWord(ROLE_LABEL[o.role]),
+    actionsHtml:`<a href="/orgs/${encodeURIComponent(o.slug)}">${o.personal ? "Settings" : "Members"}</a>`,
+  })).join("");
+  const create = formRow({action:"/orgs",label:"Create workspace",
+    fieldsHtml:input({id:"org-name",label:"Name",attrs:'name="name" autocomplete="organization" maxlength="100" required'}) +
+      input({id:"org-slug",label:"Handle",attrs:'name="slug" pattern="[a-z][a-z0-9\\-]*[a-z0-9]" minlength="2" maxlength="40" autocomplete="off" autocapitalize="none" required'}),
+    buttonHtml:button("Create workspace","data-primary")});
+  const sessions = opts.sessions.map(s=>{
+    const name = deviceName(s.userAgent);
+    return row({title:name,metaHtml:["Started "+when(s.createdAt)+" UTC"],
+      ...(s.current ? {valueHtml:stateWord("This device","good")} :
+        {actionsHtml:`<form method="post" action="/sessions/end">${hidden("session",s.id)}${button("End",`data-destructive aria-label="End session on ${esc(name)}"`)}</form>`})});
+  }).join("");
   const password = opts.hasPassword
     ? `<form method="post" action="/password">
 <p><label for="current-password">Current password</label><br><input id="current-password" name="currentPassword" type="password" autocomplete="current-password" required></p>
@@ -428,42 +428,48 @@ ${newOrgFields()}
 <p><button type="submit">Set password</button></p>
 </form>`;
   const twoFactor = opts.platformOwner
-    ? (opts.twoFactor ? "<p>On · Required for platform administration</p>" : '<p><a href="/admin">Set up Google Authenticator</a></p>')
+    ? (opts.twoFactor ? "<p>Required for platform administration.</p>" : '<p><a href="/admin">Set up Google Authenticator</a></p>')
     : opts.twoFactor
-    ? `<p>On</p>
-<form method="post" action="/two-step/off">
+    ? `<form method="post" action="/two-step/off">
 <p><label for="two-factor-proof">Authenticator code, backup code or password</label><br><input id="two-factor-proof" name="proof" type="password" autocomplete="off" required></p>
-<p><button type="submit">Turn off</button></p>
+<p><button type="submit" data-destructive>Turn off</button></p>
 </form>`
-    : `<p>Off</p>
-<form method="post" action="/two-step/setup">
+    : `<form method="post" action="/two-step/setup">
 ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><input id="two-factor-password" name="password" type="password" autocomplete="current-password" required></p>` : ""}
-<p><button type="submit">Turn on</button></p>
+<p><button type="submit" data-primary>Turn on</button></p>
 </form>`;
-  return page(
-    "Your account",
-    `<h1>${esc(opts.name)}</h1>
-<p>${esc(opts.email)}</p>
-${error(opts.error)}${notice(opts.notice)}
-<h2>Workspaces</h2>
-<ul>${orgs}</ul>
-<details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
-${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
-${password}
-<h2 id="security">Two-step verification</h2>
-${twoFactor}
-${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
-<h2>AI clients</h2>
-<p><a href="/mcp-keys">Access keys</a></p>
-<h2>Sessions</h2>
-<ul>${sessions}</ul>
-<h2>Your data</h2>
-<form method="post" action="/account/export"><button type="submit">Download your data</button></form>
-<details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
-${signOut()}`,
-    status,
-    { layout: "console", owner: opts.platformOwner },
-  );
+  const workspaces = panel({id:"workspaces",label:"Your workspaces",note:String(opts.orgs.length),
+    bodyHtml:orgs ? rows(orgs) : emptyState("Create your first workspace."),
+    footHtml:`<details class="acct-disclosure"${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>`});
+  const signIn = panel({id:"security",label:"Sign-in and security",bodyHtml:
+    `<details class="acct-disclosure" id="verification"${!opts.twoFactor || opts.error ? " open" : ""}>
+      <summary>Two-step verification ${stateWord(opts.twoFactor ? "On" : "Off",opts.twoFactor ? "good" : "neutral")}</summary>
+      <p>Confirm your identity with an authenticator when you sign in.</p>${twoFactor}
+    </details>
+    <details class="acct-disclosure"${opts.error ? " open" : ""}>
+      <summary>Password ${stateWord(opts.hasPassword ? "Set" : "Optional")}</summary>
+      <p>Use at least 10 characters. A password change signs out your other sessions.</p>${password}
+    </details>`});
+  const access = panel({id:"services",label:"Connected services",bodyHtml:rows(
+    row({title:"AI clients",metaHtml:["Server addresses, access keys and permissions"],href:"/mcp-keys"}) +
+    (opts.messaging ? row({title:"Messaging",metaHtml:["Text your agents"],href:"/messaging"}) : "") +
+    (opts.cards ? row({title:"Cards",metaHtml:["Manage your personal cards"],href:"/cards"}) : "") +
+    (opts.platformOwner ? row({title:"Platform administration",href:"/admin"}) : "")
+  )});
+  const devices = panel({id:"sessions",label:"Sessions",note:String(opts.sessions.length),bodyHtml:sessions ? rows(sessions) : emptyState("No sessions found."),
+    footHtml:signOut()});
+  const data = panel({id:"data",label:"Your data",bodyHtml:rows(
+      row({title:"Account export",metaHtml:["Save a copy of your information."],
+        actionsHtml:`<form method="post" action="/account/export">${button("Download your data")}</form>`})
+    ),footHtml:`<details class="acct-disclosure acct-delete"${opts.eraseError ? " open" : ""}>
+      <summary>Delete account</summary><p>Deletion is permanent. A code sent to your email is required to confirm.</p>${erase}</details>`});
+  return page("Your account",view({
+    title:opts.name,answer:opts.email,stack:true,wide:true,attrs:'data-profile',
+    back:{label:"Dashboard",href:"/dashboard"},
+    actionHtml:primaryLink("New workspace","/dashboard/new"),
+    bodyHtml:error(opts.error)+notice(opts.notice)+
+      `<div class="mission"><div class="ui-stack">${workspaces}${access}</div><div class="ui-stack">${signIn}${devices}</div></div>${data}`,
+  }),status,{layout:"console",owner:opts.platformOwner});
 }
 
 /** Deleting the account, step two: the code we just emailed. Nothing is deleted until it is entered. */
@@ -504,7 +510,7 @@ ${error(opts.error)}
 </dl>
 <form method="post" action="/two-step/confirm">${hidden("uri", opts.uri)}
 ${codeInput("code", "code", "Code")}
-<p><button type="submit">Turn on</button></p>
+<p><button type="submit" data-primary>Turn on</button></p>
 </form>`,
     status,
     { layout: "console" },
@@ -622,7 +628,7 @@ export function orgPage(
     /** `pending` is shown to owners and admins: tool declaration changes waiting for their approval (ADR 0026). */
     apps: { appId: string; name: string; pending?: { digest: string; changes: { tool: string; kind: string; from?: string; to?: string }[] } }[];
     /** Agents bound to the org; the section is left out until there is one. */
-    agents: { name: string; revoked: boolean }[];
+    agents: { agentId?:string; name: string; revoked: boolean }[];
     /** Teams (ADR 0042), by name. Never in a personal workspace; left out until there is one, unless the viewer may make one. */
     teams?: { id: string; name: string; members: { userId: string; name: string }[] }[];
     /** Owners and admins of a workspace that is not personal. */
@@ -631,6 +637,8 @@ export function orgPage(
     canDelete?: boolean;
     /** Owners and admins of a workspace that is not personal, with the card vault connected (cards.ts). */
     cards?: boolean;
+    activity?: boolean;
+    gateway?: boolean;
     /** The connections service is configured (ADR 0035). */
     connections?: boolean;
     /** Billing's wallet read is connected (wallet.ts). */
@@ -674,7 +682,10 @@ export function orgPage(
       });
     })
     .join("");
-  const agents = opts.agents.map((a) => row({ title: a.name, ...(a.revoked ? { valueHtml: stateWord("Revoked", "bad") } : {}) })).join("");
+  const agentPath = "/dashboard/agents?org="+encodeURIComponent(opts.org.slug);
+  const agents = opts.agents.map(a => row({title:a.name,
+    href:agentPath+(a.agentId ? "&agent="+encodeURIComponent(a.agentId) : ""),
+    valueHtml:a.revoked ? stateWord("Revoked","bad") : stateWord("Active","good")})).join("");
   const teamGroups = (opts.teams ?? [])
     .map((t) => {
       const people = t.members
@@ -740,14 +751,15 @@ export function orgPage(
       })}</span></li>`
     : "";
   const exit = leave || remove ? panel({ id: "leave", label: remove ? "Leave or delete" : "Leave", bodyHtml: rows(`${leave}${remove}`) }) : "";
-  const nav = workspaceNav(base, { current: "overview", manager, connections: opts.connections, wallet: opts.wallet, cards: opts.cards });
+  const nav = workspaceNav(base, { current: "overview", manager, activity:opts.activity, gateway:opts.gateway, connections: opts.connections, wallet: opts.wallet, cards: opts.cards });
   const body = [
     error(opts.error),
     panel({ id: "members", label: "Members", note: peopleCount(opts.members.length, opts.invitations.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
     teams,
     panel({ id: "apps", label: "Connected products", bodyHtml: apps ? rows(apps) : emptyState("No products connected yet."),
       footHtml:`<a href="/dashboard/products?org=${encodeURIComponent(opts.org.slug)}">Browse products</a>` }),
-    agents ? panel({ id: "agents", label: "Agents", bodyHtml: rows(agents) }) : "",
+    panel({id:"agents",label:"Agents",bodyHtml:agents ? rows(agents) :
+      rows(row({title:manager ? "Register your first agent" : "View agent access",href:agentPath}))}),
     settings,
     exit,
   ]
@@ -755,7 +767,10 @@ export function orgPage(
     .join("\n");
   return page(
     opts.org.name,
-    view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
+    view({title:opts.org.name,answer:opts.org.personal ? "Personal workspace" : "Members, teams and permissions",
+      back:{label:"Workspace",href:"/dashboard?org="+encodeURIComponent(opts.org.slug)},
+      actionHtml:manager && !opts.org.personal ? primaryLink("Invite people","#invite-email") : "",
+      toolsHtml:nav,bodyHtml:body,stack:true}),
     status,
     { layout: "console", workspace: opts.org.slug, head: manager ? `<script src="/assets/members.js" defer></script>` : undefined },
   );
@@ -767,15 +782,15 @@ export function orgPage(
  */
 export function workspaceNav(
   base: string,
-  o: { current: "overview" | "activity" | "approvals" | "connections" | "audit" | "autonomy" | "wallet" | "cards"; manager: boolean; connections?: boolean; wallet?: boolean; cards?: boolean },
+  o: { current: "overview" | "activity" | "approvals" | "connections" | "audit" | "autonomy" | "wallet" | "cards"; manager: boolean; activity?: boolean; gateway?: boolean; connections?: boolean; wallet?: boolean; cards?: boolean },
 ): string {
   const items: { key: typeof o.current; label: string; href: string; show: boolean }[] = [
     { key: "overview", label: "Overview", href: base, show: true },
-    { key: "activity", label: "Activity", href: `${base}/activity`, show: true },
-    { key: "approvals", label: "Approvals", href: `${base}/approvals`, show: true },
+    { key: "activity", label: "Activity", href: `${base}/activity`, show: Boolean(o.activity) },
+    { key: "approvals", label: "Approvals", href: `${base}/approvals`, show: Boolean(o.gateway) },
     { key: "connections", label: "Connections", href: `${base}/connections`, show: Boolean(o.connections) },
     { key: "audit", label: "Audit", href: `${base}/audit`, show: o.manager },
-    { key: "autonomy", label: "Autonomy", href: `${base}/autonomy`, show: o.manager },
+    { key: "autonomy", label: "Autonomy", href: `${base}/autonomy`, show: o.manager && Boolean(o.gateway) },
     { key: "wallet", label: "Wallet", href: `${base}/wallet`, show: o.manager && Boolean(o.wallet) },
     { key: "cards", label: "Cards", href: `${base}/cards`, show: Boolean(o.cards) },
   ];
@@ -1007,11 +1022,18 @@ ${disconnect}`,
 }
 
 /** An invitation, opened by the signed-in, verified recipient. */
-export function invitePage(opts: { id: string; orgName: string }): Response {
+export function invitePage(opts: { id: string; orgName: string; role?: RoleName; email?:string }): Response {
   return page(
     `Join ${opts.orgName}`,
     `<h1>Join ${esc(opts.orgName)}</h1>
-<form method="post" action="/invite/${esc(opts.id)}"><button type="submit">Join</button></form>`,
+    <p>Review this invitation before you join the workspace.</p>
+    <dl class="invite-identity">
+      ${opts.email ? `<dt>Account</dt><dd>${esc(opts.email)}</dd>` : ""}
+      <dt>Role</dt><dd>${ROLE_LABEL[opts.role ?? "member"]}</dd>
+    </dl>
+    <form method="post" action="/invite/${encodeURIComponent(opts.id)}"><button type="submit">Join</button></form>
+    <p><a href="/dashboard/workspaces">Decide later</a></p>`,
+    200,{app:opts.orgName,back:"/dashboard/workspaces"},
   );
 }
 

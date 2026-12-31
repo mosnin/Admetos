@@ -21,7 +21,7 @@ export function shell(title: string, body: string, opts: { org?: string; orgName
 }
 
 type Space = { slug: string; name: string; role: string; personal: number; members: number; apps: number; agents: number };
-type User = { id: string; name: string; twoFactorEnabled?: boolean | null };
+type User = { id: string; name: string; email?: string; emailVerified?: boolean; twoFactorEnabled?: boolean | null };
 
 type DashboardOptions = {
   create?: boolean;
@@ -54,6 +54,21 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     return shell("Choose a workspace", emptyState("This workspace is unavailable.", primaryLink("Your workspaces", "/dashboard/workspaces")), { owner, status:403 });
   }
   const createPath = "/dashboard/new";
+  // Private invites belong on the recipient's personal home and workspace
+  // picker only. The review page rechecks the address, expiry and membership.
+  let invitations = "";
+  if (!create && (directoryOnly || current?.personal || !current) && user.emailVerified && user.email) {
+    const {rows:pending} = await sql<{id:string;name:string;role:string;expiresAt:string|number}>`
+      select i.id, o.name, i.role, i.expiresAt from invitation i
+      join organization o on i.organizationId=o.id
+      where i.email=${user.email.toLowerCase()} and i.status='pending'
+        and not exists (select 1 from member m where m.organizationId=o.id and m.userId=${user.id})
+      order by i.createdAt desc limit 20`.execute(db);
+    const open = pending.filter(i=>new Date(i.expiresAt).getTime()>Date.now());
+    if (open.length) invitations = panel({id:"invitations",label:"Workspace invitations",note:String(open.length),
+      bodyHtml:rows(open.map(i=>row({title:i.name,metaHtml:[i.role === "owner" ? "Owner" : i.role === "admin" ? "Admin" : "Member"],
+        href:"/invite/"+encodeURIComponent(i.id),valueHtml:stateWord("Review","accent")})).join(""))});
+  }
   const add = panel({ id: "create", label: "Create a shared workspace",
     bodyHtml: (failed ? '<p role="alert">We could not create this workspace. Check the name and try another handle.</p>' : "") +
       formRow({ action: "/orgs", hiddenHtml: '<input type="hidden" name="from" value="dashboard">',
@@ -74,7 +89,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
       title:create ? "New workspace" : "Workspaces", stack:true,
       answer:create ? "Give your team a place to share products and invite people." : "Choose a workspace to see its apps and agents.",
       actionHtml:create ? "" : primaryLink("New workspace", createPath),
-      bodyHtml:create ? add : details,
+      bodyHtml:create ? add : invitations + details,
     }), { owner, current:"team", status:failed ? 400 : 200 });
   }
   const org = encodeURIComponent(current.slug);
@@ -147,6 +162,6 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     answer:(current.personal ? "Personal workspace" : "Shared workspace") + " · " + current.role,
     actionHtml:primaryLink(spaces.length > 1 ? "Switch workspace" : "New workspace", spaces.length > 1 ? "/dashboard/workspaces" : createPath),
     wide:true, stack:true,
-    bodyHtml:launch + checklist + (apps || current.agents || current.members>1 ? stats : "") + `<div class="mission">${actions}${manage}</div>`,
+    bodyHtml:invitations + launch + checklist + (apps || current.agents || current.members>1 ? stats : "") + `<div class="mission">${actions}${manage}</div>`,
   }), { owner, overview:true, org:current.slug, orgName:current.name });
 }
