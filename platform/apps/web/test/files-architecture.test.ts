@@ -20,4 +20,17 @@ describe("Files panel boundaries", () => {
     expect(callers("drive")).toEqual([]);
     expect(callers("files/actions")).toEqual([]);
   });
+
+  it("keeps selection and navigation independent of views and data hooks", () => {
+    for (const name of ["files/browser/model", "files/browser/selection", "files/browser/navigation"]) {
+      expect(graph.get(name), name).toEqual(new Set());
+    }
+  });
+
+  it("composes dialogs from the route, independently of the command and organizer hooks", () => {
+    for (const name of ["files/commands", "files/organization"]) {
+      expect(graph.has(name), name).toBe(true);
+      expect(callers(name), name).toEqual(["drive"]);
+    }
+  });
 });

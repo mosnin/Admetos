@@ -50,6 +50,7 @@ describe("Files selection membership", () => {
     const local = replaceSelection(page);
     expect(isComplete(local, page, true, rows.length)).toBe(false);
     expect(isComplete(local, page, false, page.length)).toBe(true);
+    expect(isComplete(local, [], false, 0)).toBe(false);
     const all = replaceSelection(rows, 7);
     expect(isComplete(all, page, true, rows.length)).toBe(true);
     expect(currentSelection(all, 7)).toBe(all);

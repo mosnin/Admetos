@@ -33,7 +33,12 @@ export function selectedItems<T extends Row>({ ids, snapshot }: Selection<T>, sh
 }
 
 export function isComplete<T extends Row>(state: Selection<T>, shown: T[], more: boolean, total?: number) {
-  return state.ids.size > 0 && shown.every((row) => state.ids.has(row.id)) && (!more || (!!state.snapshot && state.ids.size === total));
+  return (
+    shown.length > 0 &&
+    state.ids.size > 0 &&
+    shown.every((row) => state.ids.has(row.id)) &&
+    (!more || (!!state.snapshot && state.ids.size === total))
+  );
 }
 
 export function moveAnchor<T extends Row>(state: Selection<T>, id?: string): Selection<T> {
