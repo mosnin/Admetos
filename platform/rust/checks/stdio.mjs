@@ -35,7 +35,7 @@ async function run(Client, Pipe, mode, useModern) {
     try {
       await client.connect(transport,{timeout:45_000});
       assert.equal(client.getServerVersion().name,"field-notes");
-      assert.equal(client.getServerVersion().version,"0.1.0-preview.1");
+      assert.equal(client.getServerVersion().version,"0.1.0-preview.2");
       const protocol = client.getNegotiatedProtocolVersion?.() ?? null;
       if (Client === V2) assert.equal(protocol,useModern ? modern : "2025-11-25");
       const list = await client.listTools();

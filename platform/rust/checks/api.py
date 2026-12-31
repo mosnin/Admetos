@@ -8,13 +8,14 @@ explicit trait implementations. It omits automatic and blanket implementations.
 import argparse
 from collections import Counter
 import html
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = ROOT / "inventory/api-1.26.json"
+PIN = ROOT / "inventory/api-1.27.json"
 GUIDE = ROOT.parent / "docs/sdk/rust/interfaces-1.26.md"
 HEADINGS = {
     "Application package": "@admetos/sdk",
@@ -110,7 +111,34 @@ def inspect(docs, starter):
         methods = sum(len(x["associated"]) for x in entries.values())
         check(methods > 0 and all(entries), "Missing item details")
         print(key, len(entries), "items and", methods, "public associated declarations")
-    return dict(inventoryVersion=1, release="0.1.0-preview.1", crates=results)
+    return dict(inventoryVersion=1, release="0.1.0-preview.2", crates=results)
+
+
+def extension(current):
+    """Compare to the original reviewed snapshot, even after updating the current pin."""
+    raw = (ROOT / "inventory/api-1.26.json").read_bytes()
+    check(sha256(raw).hexdigest() == "e55b12a174bd1c9dd191ab670f570344103937b691f4ba02a93dcf1155fb40f8",
+          "Review the previous API baseline")
+    original = json.loads(raw)["crates"]
+    check(original.keys() == current.keys(), "Review the set of libraries")
+    kept = 0
+    for package, baseline in original.items():
+        now = current[package]
+        check(baseline["reexports"] == now["reexports"], "Review reexports for " + package)
+        for path, old in baseline["items"].items():
+            name = package + "::" + path
+            check(path in now["items"], "Missing item " + name)
+            new = now["items"][path]
+            expected = old["signature"]
+            if name == "admetos_sdk::admission::Hold":
+                # The original enum was non-exhaustive. Preserve its existing order.
+                expected = expected.replace("Unavailable, }", "Unavailable, Record, }")
+            check(old["kind"] == new["kind"] and expected == new["signature"],
+                  "Review the signature of " + name)
+            for category in ("associated", "implementations"):
+                check(Counter(old[category]) <= Counter(new[category]), "Removed declaration from " + name)
+            kept += 1
+    print("Previous declarations retained in", kept, "items.")
 
 
 def boundaries(platform):
@@ -168,4 +196,5 @@ if __name__ == "__main__":
                 output.write(content)
         else:
             check(PIN.read_bytes() == content, "Review the API change against a fresh --candidate")
+            extension(revision["crates"])
             print("Rust item inventory matched.")

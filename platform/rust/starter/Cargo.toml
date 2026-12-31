@@ -10,7 +10,7 @@ publish = false
 resolver = "3"
 
 [dependencies]
-admetos-sdk = { version = "=0.1.0-preview.1", path = "../sdk" }
+admetos-sdk = { version = "=0.1.0-preview.2", path = "../sdk" }
 
 [lints.rust]
 unsafe_code = "forbid"

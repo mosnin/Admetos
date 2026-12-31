@@ -1,0 +1,2202 @@
+{
+  "edges": [
+    "normal",
+    "build"
+  ],
+  "format": 1,
+  "profiles": {
+    "aarch64-unknown-linux-gnu/admetos-sdk": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "admetos-sdk": {
+        "dependencies": [
+          "admetos-geometry",
+          "base64",
+          "getrandom",
+          "hmac",
+          "p256",
+          "ryu-js",
+          "serde",
+          "serde_json",
+          "sha2",
+          "time",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "autocfg": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.5.2"
+      },
+      "base16ct": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.0"
+      },
+      "base64": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "0.23.1"
+      },
+      "block-buffer": {
+        "dependencies": [
+          "hybrid-array"
+        ],
+        "features": [],
+        "version": "0.12.3"
+      },
+      "cfg-if": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.5"
+      },
+      "cmov": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.5.4"
+      },
+      "const-oid": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.3"
+      },
+      "cpubits": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.1"
+      },
+      "cpufeatures": {
+        "dependencies": [
+          "libc"
+        ],
+        "features": [],
+        "version": "0.3.2"
+      },
+      "crypto-bigint": {
+        "dependencies": [
+          "cpubits",
+          "ctutils",
+          "hybrid-array",
+          "num-traits",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "hybrid-array",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.7.12"
+      },
+      "crypto-common": {
+        "dependencies": [
+          "hybrid-array",
+          "rand_core"
+        ],
+        "features": [
+          "rand_core"
+        ],
+        "version": "0.2.2"
+      },
+      "ctutils": {
+        "dependencies": [
+          "cmov",
+          "subtle"
+        ],
+        "features": [
+          "subtle"
+        ],
+        "version": "0.4.9"
+      },
+      "der": {
+        "dependencies": [
+          "const-oid",
+          "zeroize"
+        ],
+        "features": [
+          "oid",
+          "zeroize"
+        ],
+        "version": "0.8.3"
+      },
+      "deranged": {
+        "dependencies": [],
+        "features": [
+          "default"
+        ],
+        "version": "0.5.9"
+      },
+      "digest": {
+        "dependencies": [
+          "block-buffer",
+          "const-oid",
+          "crypto-common",
+          "ctutils"
+        ],
+        "features": [
+          "alloc",
+          "block-api",
+          "default",
+          "mac",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "ecdsa": {
+        "dependencies": [
+          "der",
+          "digest",
+          "elliptic-curve",
+          "rfc6979",
+          "signature",
+          "zeroize"
+        ],
+        "features": [
+          "algorithm",
+          "der",
+          "digest"
+        ],
+        "version": "0.17.1"
+      },
+      "elliptic-curve": {
+        "dependencies": [
+          "base16ct",
+          "crypto-bigint",
+          "crypto-common",
+          "digest",
+          "ff",
+          "group",
+          "hybrid-array",
+          "rand_core",
+          "sec1",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ff",
+          "group",
+          "sec1"
+        ],
+        "version": "0.14.3"
+      },
+      "ff": {
+        "dependencies": [
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "getrandom": {
+        "dependencies": [
+          "cfg-if",
+          "libc"
+        ],
+        "features": [],
+        "version": "0.4.4"
+      },
+      "group": {
+        "dependencies": [
+          "ff",
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "hmac": {
+        "dependencies": [
+          "digest"
+        ],
+        "features": [],
+        "version": "0.13.0"
+      },
+      "hybrid-array": {
+        "dependencies": [
+          "subtle",
+          "typenum",
+          "zeroize"
+        ],
+        "features": [
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.4.16"
+      },
+      "itoa": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.19"
+      },
+      "libc": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.192"
+      },
+      "memchr": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "2.8.4"
+      },
+      "num-conv": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.2"
+      },
+      "num-traits": {
+        "dependencies": [
+          "autocfg"
+        ],
+        "features": [],
+        "version": "0.2.19"
+      },
+      "p256": {
+        "dependencies": [
+          "ecdsa",
+          "elliptic-curve",
+          "primefield",
+          "primeorder",
+          "sha2"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ecdsa",
+          "ecdsa-core",
+          "sha2",
+          "sha256"
+        ],
+        "version": "0.14.0"
+      },
+      "powerfmt": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.1"
+      },
+      "primefield": {
+        "dependencies": [
+          "crypto-bigint",
+          "crypto-common",
+          "ff",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "primeorder": {
+        "dependencies": [
+          "elliptic-curve",
+          "primefield",
+          "wnaf"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "proc-macro2": {
+        "dependencies": [
+          "unicode-ident"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.113"
+      },
+      "quote": {
+        "dependencies": [
+          "proc-macro2"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.47"
+      },
+      "rand_core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.1"
+      },
+      "rfc6979": {
+        "dependencies": [
+          "crypto-bigint",
+          "hmac"
+        ],
+        "features": [],
+        "version": "0.6.0"
+      },
+      "ryu-js": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.4"
+      },
+      "sec1": {
+        "dependencies": [
+          "base16ct",
+          "ctutils",
+          "der",
+          "hybrid-array",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "ctutils",
+          "default",
+          "der",
+          "point",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.8.1"
+      },
+      "serde": {
+        "dependencies": [
+          "serde_core",
+          "serde_derive"
+        ],
+        "features": [
+          "default",
+          "derive",
+          "serde_derive",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_core": {
+        "dependencies": [],
+        "features": [
+          "result",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_derive": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "syn"
+        ],
+        "features": [
+          "default"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_json": {
+        "dependencies": [
+          "itoa",
+          "memchr",
+          "serde_core",
+          "zmij"
+        ],
+        "features": [
+          "default",
+          "float_roundtrip",
+          "std"
+        ],
+        "version": "1.0.157"
+      },
+      "sha2": {
+        "dependencies": [
+          "cfg-if",
+          "cpufeatures",
+          "digest"
+        ],
+        "features": [
+          "alloc",
+          "default",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "signature": {
+        "dependencies": [
+          "digest",
+          "rand_core"
+        ],
+        "features": [
+          "digest",
+          "rand_core"
+        ],
+        "version": "3.0.0"
+      },
+      "subtle": {
+        "dependencies": [],
+        "features": [
+          "const-generics",
+          "i128"
+        ],
+        "version": "2.6.1"
+      },
+      "syn": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "unicode-ident"
+        ],
+        "features": [
+          "clone-impls",
+          "derive",
+          "parsing",
+          "printing",
+          "proc-macro"
+        ],
+        "version": "3.0.12"
+      },
+      "time": {
+        "dependencies": [
+          "deranged",
+          "num-conv",
+          "powerfmt",
+          "time-core"
+        ],
+        "features": [
+          "alloc",
+          "formatting",
+          "parsing",
+          "std"
+        ],
+        "version": "0.3.55"
+      },
+      "time-core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.9"
+      },
+      "typenum": {
+        "dependencies": [],
+        "features": [
+          "const-generics"
+        ],
+        "version": "1.20.1"
+      },
+      "unicode-ident": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.27"
+      },
+      "wnaf": {
+        "dependencies": [
+          "ff",
+          "group",
+          "hybrid-array",
+          "primefield"
+        ],
+        "features": [],
+        "version": "0.14.1"
+      },
+      "zeroize": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "default"
+        ],
+        "version": "1.9.2"
+      },
+      "zmij": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.23"
+      }
+    },
+    "thumbv7em-none-eabihf/admetos-geometry": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      }
+    },
+    "wasm32-unknown-unknown/admetos-geometry": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      }
+    },
+    "x86_64-unknown-linux-gnu/admetos-geometry": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      }
+    },
+    "x86_64-unknown-linux-gnu/admetos-job-desk": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "admetos-job-desk": {
+        "dependencies": [
+          "admetos-sdk"
+        ],
+        "features": [],
+        "version": "0.1.0"
+      },
+      "admetos-sdk": {
+        "dependencies": [
+          "admetos-geometry",
+          "base64",
+          "getrandom",
+          "hmac",
+          "p256",
+          "ryu-js",
+          "serde",
+          "serde_json",
+          "sha2",
+          "time",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "autocfg": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.5.2"
+      },
+      "base16ct": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.0"
+      },
+      "base64": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "0.23.1"
+      },
+      "block-buffer": {
+        "dependencies": [
+          "hybrid-array"
+        ],
+        "features": [],
+        "version": "0.12.3"
+      },
+      "cfg-if": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.5"
+      },
+      "cmov": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.5.4"
+      },
+      "const-oid": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.3"
+      },
+      "cpubits": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.1"
+      },
+      "cpufeatures": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.3.2"
+      },
+      "crypto-bigint": {
+        "dependencies": [
+          "cpubits",
+          "ctutils",
+          "hybrid-array",
+          "num-traits",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "hybrid-array",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.7.12"
+      },
+      "crypto-common": {
+        "dependencies": [
+          "hybrid-array",
+          "rand_core"
+        ],
+        "features": [
+          "rand_core"
+        ],
+        "version": "0.2.2"
+      },
+      "ctutils": {
+        "dependencies": [
+          "cmov",
+          "subtle"
+        ],
+        "features": [
+          "subtle"
+        ],
+        "version": "0.4.9"
+      },
+      "der": {
+        "dependencies": [
+          "const-oid",
+          "zeroize"
+        ],
+        "features": [
+          "oid",
+          "zeroize"
+        ],
+        "version": "0.8.3"
+      },
+      "deranged": {
+        "dependencies": [],
+        "features": [
+          "default"
+        ],
+        "version": "0.5.9"
+      },
+      "digest": {
+        "dependencies": [
+          "block-buffer",
+          "const-oid",
+          "crypto-common",
+          "ctutils"
+        ],
+        "features": [
+          "alloc",
+          "block-api",
+          "default",
+          "mac",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "ecdsa": {
+        "dependencies": [
+          "der",
+          "digest",
+          "elliptic-curve",
+          "rfc6979",
+          "signature",
+          "zeroize"
+        ],
+        "features": [
+          "algorithm",
+          "der",
+          "digest"
+        ],
+        "version": "0.17.1"
+      },
+      "elliptic-curve": {
+        "dependencies": [
+          "base16ct",
+          "crypto-bigint",
+          "crypto-common",
+          "digest",
+          "ff",
+          "group",
+          "hybrid-array",
+          "rand_core",
+          "sec1",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ff",
+          "group",
+          "sec1"
+        ],
+        "version": "0.14.3"
+      },
+      "ff": {
+        "dependencies": [
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "getrandom": {
+        "dependencies": [
+          "cfg-if",
+          "libc"
+        ],
+        "features": [],
+        "version": "0.4.4"
+      },
+      "group": {
+        "dependencies": [
+          "ff",
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "hmac": {
+        "dependencies": [
+          "digest"
+        ],
+        "features": [],
+        "version": "0.13.0"
+      },
+      "hybrid-array": {
+        "dependencies": [
+          "subtle",
+          "typenum",
+          "zeroize"
+        ],
+        "features": [
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.4.16"
+      },
+      "itoa": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.19"
+      },
+      "libc": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.192"
+      },
+      "memchr": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "2.8.4"
+      },
+      "num-conv": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.2"
+      },
+      "num-traits": {
+        "dependencies": [
+          "autocfg"
+        ],
+        "features": [],
+        "version": "0.2.19"
+      },
+      "p256": {
+        "dependencies": [
+          "ecdsa",
+          "elliptic-curve",
+          "primefield",
+          "primeorder",
+          "sha2"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ecdsa",
+          "ecdsa-core",
+          "sha2",
+          "sha256"
+        ],
+        "version": "0.14.0"
+      },
+      "powerfmt": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.1"
+      },
+      "primefield": {
+        "dependencies": [
+          "crypto-bigint",
+          "crypto-common",
+          "ff",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "primeorder": {
+        "dependencies": [
+          "elliptic-curve",
+          "primefield",
+          "wnaf"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "proc-macro2": {
+        "dependencies": [
+          "unicode-ident"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.113"
+      },
+      "quote": {
+        "dependencies": [
+          "proc-macro2"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.47"
+      },
+      "rand_core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.1"
+      },
+      "rfc6979": {
+        "dependencies": [
+          "crypto-bigint",
+          "hmac"
+        ],
+        "features": [],
+        "version": "0.6.0"
+      },
+      "ryu-js": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.4"
+      },
+      "sec1": {
+        "dependencies": [
+          "base16ct",
+          "ctutils",
+          "der",
+          "hybrid-array",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "ctutils",
+          "default",
+          "der",
+          "point",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.8.1"
+      },
+      "serde": {
+        "dependencies": [
+          "serde_core",
+          "serde_derive"
+        ],
+        "features": [
+          "default",
+          "derive",
+          "serde_derive",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_core": {
+        "dependencies": [],
+        "features": [
+          "result",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_derive": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "syn"
+        ],
+        "features": [
+          "default"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_json": {
+        "dependencies": [
+          "itoa",
+          "memchr",
+          "serde_core",
+          "zmij"
+        ],
+        "features": [
+          "default",
+          "float_roundtrip",
+          "std"
+        ],
+        "version": "1.0.157"
+      },
+      "sha2": {
+        "dependencies": [
+          "cfg-if",
+          "cpufeatures",
+          "digest"
+        ],
+        "features": [
+          "alloc",
+          "default",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "signature": {
+        "dependencies": [
+          "digest",
+          "rand_core"
+        ],
+        "features": [
+          "digest",
+          "rand_core"
+        ],
+        "version": "3.0.0"
+      },
+      "subtle": {
+        "dependencies": [],
+        "features": [
+          "const-generics",
+          "i128"
+        ],
+        "version": "2.6.1"
+      },
+      "syn": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "unicode-ident"
+        ],
+        "features": [
+          "clone-impls",
+          "derive",
+          "parsing",
+          "printing",
+          "proc-macro"
+        ],
+        "version": "3.0.12"
+      },
+      "time": {
+        "dependencies": [
+          "deranged",
+          "num-conv",
+          "powerfmt",
+          "time-core"
+        ],
+        "features": [
+          "alloc",
+          "formatting",
+          "parsing",
+          "std"
+        ],
+        "version": "0.3.55"
+      },
+      "time-core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.9"
+      },
+      "typenum": {
+        "dependencies": [],
+        "features": [
+          "const-generics"
+        ],
+        "version": "1.20.1"
+      },
+      "unicode-ident": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.27"
+      },
+      "wnaf": {
+        "dependencies": [
+          "ff",
+          "group",
+          "hybrid-array",
+          "primefield"
+        ],
+        "features": [],
+        "version": "0.14.1"
+      },
+      "zeroize": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "default"
+        ],
+        "version": "1.9.2"
+      },
+      "zmij": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.23"
+      }
+    },
+    "x86_64-unknown-linux-gnu/admetos-sdk": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "admetos-sdk": {
+        "dependencies": [
+          "admetos-geometry",
+          "base64",
+          "getrandom",
+          "hmac",
+          "p256",
+          "ryu-js",
+          "serde",
+          "serde_json",
+          "sha2",
+          "time",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "autocfg": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.5.2"
+      },
+      "base16ct": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.0"
+      },
+      "base64": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "0.23.1"
+      },
+      "block-buffer": {
+        "dependencies": [
+          "hybrid-array"
+        ],
+        "features": [],
+        "version": "0.12.3"
+      },
+      "cfg-if": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.5"
+      },
+      "cmov": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.5.4"
+      },
+      "const-oid": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.3"
+      },
+      "cpubits": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.1"
+      },
+      "cpufeatures": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.3.2"
+      },
+      "crypto-bigint": {
+        "dependencies": [
+          "cpubits",
+          "ctutils",
+          "hybrid-array",
+          "num-traits",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "hybrid-array",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.7.12"
+      },
+      "crypto-common": {
+        "dependencies": [
+          "hybrid-array",
+          "rand_core"
+        ],
+        "features": [
+          "rand_core"
+        ],
+        "version": "0.2.2"
+      },
+      "ctutils": {
+        "dependencies": [
+          "cmov",
+          "subtle"
+        ],
+        "features": [
+          "subtle"
+        ],
+        "version": "0.4.9"
+      },
+      "der": {
+        "dependencies": [
+          "const-oid",
+          "zeroize"
+        ],
+        "features": [
+          "oid",
+          "zeroize"
+        ],
+        "version": "0.8.3"
+      },
+      "deranged": {
+        "dependencies": [],
+        "features": [
+          "default"
+        ],
+        "version": "0.5.9"
+      },
+      "digest": {
+        "dependencies": [
+          "block-buffer",
+          "const-oid",
+          "crypto-common",
+          "ctutils"
+        ],
+        "features": [
+          "alloc",
+          "block-api",
+          "default",
+          "mac",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "ecdsa": {
+        "dependencies": [
+          "der",
+          "digest",
+          "elliptic-curve",
+          "rfc6979",
+          "signature",
+          "zeroize"
+        ],
+        "features": [
+          "algorithm",
+          "der",
+          "digest"
+        ],
+        "version": "0.17.1"
+      },
+      "elliptic-curve": {
+        "dependencies": [
+          "base16ct",
+          "crypto-bigint",
+          "crypto-common",
+          "digest",
+          "ff",
+          "group",
+          "hybrid-array",
+          "rand_core",
+          "sec1",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ff",
+          "group",
+          "sec1"
+        ],
+        "version": "0.14.3"
+      },
+      "ff": {
+        "dependencies": [
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "getrandom": {
+        "dependencies": [
+          "cfg-if",
+          "libc"
+        ],
+        "features": [],
+        "version": "0.4.4"
+      },
+      "group": {
+        "dependencies": [
+          "ff",
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "hmac": {
+        "dependencies": [
+          "digest"
+        ],
+        "features": [],
+        "version": "0.13.0"
+      },
+      "hybrid-array": {
+        "dependencies": [
+          "subtle",
+          "typenum",
+          "zeroize"
+        ],
+        "features": [
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.4.16"
+      },
+      "itoa": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.19"
+      },
+      "libc": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.192"
+      },
+      "memchr": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "2.8.4"
+      },
+      "num-conv": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.2"
+      },
+      "num-traits": {
+        "dependencies": [
+          "autocfg"
+        ],
+        "features": [],
+        "version": "0.2.19"
+      },
+      "p256": {
+        "dependencies": [
+          "ecdsa",
+          "elliptic-curve",
+          "primefield",
+          "primeorder",
+          "sha2"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ecdsa",
+          "ecdsa-core",
+          "sha2",
+          "sha256"
+        ],
+        "version": "0.14.0"
+      },
+      "powerfmt": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.1"
+      },
+      "primefield": {
+        "dependencies": [
+          "crypto-bigint",
+          "crypto-common",
+          "ff",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "primeorder": {
+        "dependencies": [
+          "elliptic-curve",
+          "primefield",
+          "wnaf"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "proc-macro2": {
+        "dependencies": [
+          "unicode-ident"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.113"
+      },
+      "quote": {
+        "dependencies": [
+          "proc-macro2"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.47"
+      },
+      "rand_core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.1"
+      },
+      "rfc6979": {
+        "dependencies": [
+          "crypto-bigint",
+          "hmac"
+        ],
+        "features": [],
+        "version": "0.6.0"
+      },
+      "ryu-js": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.4"
+      },
+      "sec1": {
+        "dependencies": [
+          "base16ct",
+          "ctutils",
+          "der",
+          "hybrid-array",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "ctutils",
+          "default",
+          "der",
+          "point",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.8.1"
+      },
+      "serde": {
+        "dependencies": [
+          "serde_core",
+          "serde_derive"
+        ],
+        "features": [
+          "default",
+          "derive",
+          "serde_derive",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_core": {
+        "dependencies": [],
+        "features": [
+          "result",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_derive": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "syn"
+        ],
+        "features": [
+          "default"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_json": {
+        "dependencies": [
+          "itoa",
+          "memchr",
+          "serde_core",
+          "zmij"
+        ],
+        "features": [
+          "default",
+          "float_roundtrip",
+          "std"
+        ],
+        "version": "1.0.157"
+      },
+      "sha2": {
+        "dependencies": [
+          "cfg-if",
+          "cpufeatures",
+          "digest"
+        ],
+        "features": [
+          "alloc",
+          "default",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "signature": {
+        "dependencies": [
+          "digest",
+          "rand_core"
+        ],
+        "features": [
+          "digest",
+          "rand_core"
+        ],
+        "version": "3.0.0"
+      },
+      "subtle": {
+        "dependencies": [],
+        "features": [
+          "const-generics",
+          "i128"
+        ],
+        "version": "2.6.1"
+      },
+      "syn": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "unicode-ident"
+        ],
+        "features": [
+          "clone-impls",
+          "derive",
+          "parsing",
+          "printing",
+          "proc-macro"
+        ],
+        "version": "3.0.12"
+      },
+      "time": {
+        "dependencies": [
+          "deranged",
+          "num-conv",
+          "powerfmt",
+          "time-core"
+        ],
+        "features": [
+          "alloc",
+          "formatting",
+          "parsing",
+          "std"
+        ],
+        "version": "0.3.55"
+      },
+      "time-core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.9"
+      },
+      "typenum": {
+        "dependencies": [],
+        "features": [
+          "const-generics"
+        ],
+        "version": "1.20.1"
+      },
+      "unicode-ident": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.27"
+      },
+      "wnaf": {
+        "dependencies": [
+          "ff",
+          "group",
+          "hybrid-array",
+          "primefield"
+        ],
+        "features": [],
+        "version": "0.14.1"
+      },
+      "zeroize": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "default"
+        ],
+        "version": "1.9.2"
+      },
+      "zmij": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.23"
+      }
+    },
+    "x86_64-unknown-linux-gnu/field-notes-host": {
+      "admetos-geometry": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "admetos-sdk": {
+        "dependencies": [
+          "admetos-geometry",
+          "base64",
+          "getrandom",
+          "hmac",
+          "p256",
+          "ryu-js",
+          "serde",
+          "serde_json",
+          "sha2",
+          "time",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "autocfg": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.5.2"
+      },
+      "base16ct": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.0"
+      },
+      "base64": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "0.23.1"
+      },
+      "bitflags": {
+        "dependencies": [],
+        "features": [],
+        "version": "2.13.2"
+      },
+      "block-buffer": {
+        "dependencies": [
+          "hybrid-array"
+        ],
+        "features": [],
+        "version": "0.12.3"
+      },
+      "cc": {
+        "dependencies": [
+          "find-msvc-tools",
+          "shlex"
+        ],
+        "features": [],
+        "version": "1.16.0"
+      },
+      "cfg-if": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.5"
+      },
+      "cmov": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.5.4"
+      },
+      "const-oid": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.3"
+      },
+      "cpubits": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.1"
+      },
+      "cpufeatures": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.3.2"
+      },
+      "crypto-bigint": {
+        "dependencies": [
+          "cpubits",
+          "ctutils",
+          "getrandom",
+          "hybrid-array",
+          "num-traits",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "getrandom",
+          "hybrid-array",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.7.12"
+      },
+      "crypto-common": {
+        "dependencies": [
+          "getrandom",
+          "hybrid-array",
+          "rand_core"
+        ],
+        "features": [
+          "getrandom",
+          "rand_core"
+        ],
+        "version": "0.2.2"
+      },
+      "ctutils": {
+        "dependencies": [
+          "cmov",
+          "subtle"
+        ],
+        "features": [
+          "subtle"
+        ],
+        "version": "0.4.9"
+      },
+      "der": {
+        "dependencies": [
+          "const-oid",
+          "zeroize"
+        ],
+        "features": [
+          "oid",
+          "zeroize"
+        ],
+        "version": "0.8.3"
+      },
+      "deranged": {
+        "dependencies": [],
+        "features": [
+          "default"
+        ],
+        "version": "0.5.9"
+      },
+      "digest": {
+        "dependencies": [
+          "block-buffer",
+          "const-oid",
+          "crypto-common",
+          "ctutils"
+        ],
+        "features": [
+          "alloc",
+          "block-api",
+          "default",
+          "mac",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "ecdsa": {
+        "dependencies": [
+          "der",
+          "digest",
+          "elliptic-curve",
+          "rfc6979",
+          "signature",
+          "zeroize"
+        ],
+        "features": [
+          "algorithm",
+          "der",
+          "digest"
+        ],
+        "version": "0.17.1"
+      },
+      "elliptic-curve": {
+        "dependencies": [
+          "base16ct",
+          "crypto-bigint",
+          "crypto-common",
+          "digest",
+          "ff",
+          "group",
+          "hybrid-array",
+          "rand_core",
+          "sec1",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ff",
+          "getrandom",
+          "group",
+          "sec1"
+        ],
+        "version": "0.14.3"
+      },
+      "fallible-iterator": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "default"
+        ],
+        "version": "0.3.0"
+      },
+      "fallible-streaming-iterator": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.9"
+      },
+      "ff": {
+        "dependencies": [
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "field-notes-host": {
+        "dependencies": [
+          "admetos-sdk",
+          "base64",
+          "getrandom",
+          "hmac",
+          "p256",
+          "rusqlite",
+          "serde",
+          "serde_json",
+          "sha2",
+          "time",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.1.0-preview.2"
+      },
+      "find-msvc-tools": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.18"
+      },
+      "foldhash": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.0"
+      },
+      "getrandom": {
+        "dependencies": [
+          "cfg-if",
+          "libc",
+          "rand_core"
+        ],
+        "features": [
+          "sys_rng"
+        ],
+        "version": "0.4.4"
+      },
+      "group": {
+        "dependencies": [
+          "ff",
+          "rand_core",
+          "subtle"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "hashbrown": {
+        "dependencies": [
+          "foldhash"
+        ],
+        "features": [
+          "default-hasher"
+        ],
+        "version": "0.17.2"
+      },
+      "hashlink": {
+        "dependencies": [
+          "hashbrown"
+        ],
+        "features": [],
+        "version": "0.12.3"
+      },
+      "hmac": {
+        "dependencies": [
+          "digest"
+        ],
+        "features": [],
+        "version": "0.13.0"
+      },
+      "hybrid-array": {
+        "dependencies": [
+          "subtle",
+          "typenum",
+          "zeroize"
+        ],
+        "features": [
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.4.16"
+      },
+      "itoa": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.19"
+      },
+      "libc": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.192"
+      },
+      "libsqlite3-sys": {
+        "dependencies": [
+          "cc",
+          "pkg-config",
+          "vcpkg"
+        ],
+        "features": [
+          "bundled",
+          "bundled-wasm",
+          "bundled_bindings",
+          "cc",
+          "default",
+          "min_sqlite_version_3_45_3",
+          "pkg-config",
+          "vcpkg"
+        ],
+        "version": "0.41.0"
+      },
+      "memchr": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "std"
+        ],
+        "version": "2.8.4"
+      },
+      "num-conv": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.2"
+      },
+      "num-traits": {
+        "dependencies": [
+          "autocfg"
+        ],
+        "features": [],
+        "version": "0.2.19"
+      },
+      "p256": {
+        "dependencies": [
+          "ecdsa",
+          "elliptic-curve",
+          "primefield",
+          "primeorder",
+          "sha2"
+        ],
+        "features": [
+          "arithmetic",
+          "digest",
+          "ecdsa",
+          "ecdsa-core",
+          "getrandom",
+          "sha2",
+          "sha256"
+        ],
+        "version": "0.14.0"
+      },
+      "pkg-config": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.3.34"
+      },
+      "powerfmt": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.1"
+      },
+      "primefield": {
+        "dependencies": [
+          "crypto-bigint",
+          "crypto-common",
+          "ff",
+          "rand_core",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "primeorder": {
+        "dependencies": [
+          "elliptic-curve",
+          "primefield",
+          "wnaf"
+        ],
+        "features": [],
+        "version": "0.14.0"
+      },
+      "proc-macro2": {
+        "dependencies": [
+          "unicode-ident"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.113"
+      },
+      "quote": {
+        "dependencies": [
+          "proc-macro2"
+        ],
+        "features": [
+          "proc-macro"
+        ],
+        "version": "1.0.47"
+      },
+      "rand_core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.10.1"
+      },
+      "rfc6979": {
+        "dependencies": [
+          "crypto-bigint",
+          "hmac"
+        ],
+        "features": [],
+        "version": "0.6.0"
+      },
+      "rusqlite": {
+        "dependencies": [
+          "bitflags",
+          "fallible-iterator",
+          "fallible-streaming-iterator",
+          "hashlink",
+          "libsqlite3-sys",
+          "smallvec"
+        ],
+        "features": [
+          "bundled",
+          "cache",
+          "default",
+          "fallible_uint",
+          "ffi-sqlite-wasm-rs",
+          "hashlink",
+          "modern_sqlite"
+        ],
+        "version": "0.44.0"
+      },
+      "ryu-js": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.4"
+      },
+      "sec1": {
+        "dependencies": [
+          "base16ct",
+          "ctutils",
+          "der",
+          "hybrid-array",
+          "subtle",
+          "zeroize"
+        ],
+        "features": [
+          "ctutils",
+          "default",
+          "der",
+          "point",
+          "subtle",
+          "zeroize"
+        ],
+        "version": "0.8.1"
+      },
+      "serde": {
+        "dependencies": [
+          "serde_core",
+          "serde_derive"
+        ],
+        "features": [
+          "default",
+          "derive",
+          "serde_derive",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_core": {
+        "dependencies": [],
+        "features": [
+          "result",
+          "std"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_derive": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "syn"
+        ],
+        "features": [
+          "default"
+        ],
+        "version": "1.0.230"
+      },
+      "serde_json": {
+        "dependencies": [
+          "itoa",
+          "memchr",
+          "serde_core",
+          "zmij"
+        ],
+        "features": [
+          "default",
+          "float_roundtrip",
+          "std"
+        ],
+        "version": "1.0.157"
+      },
+      "sha2": {
+        "dependencies": [
+          "cfg-if",
+          "cpufeatures",
+          "digest"
+        ],
+        "features": [
+          "alloc",
+          "default",
+          "oid"
+        ],
+        "version": "0.11.3"
+      },
+      "shlex": {
+        "dependencies": [],
+        "features": [
+          "default",
+          "std"
+        ],
+        "version": "2.0.1"
+      },
+      "signature": {
+        "dependencies": [
+          "digest",
+          "rand_core"
+        ],
+        "features": [
+          "digest",
+          "rand_core"
+        ],
+        "version": "3.0.0"
+      },
+      "smallvec": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.16.7"
+      },
+      "subtle": {
+        "dependencies": [],
+        "features": [
+          "const-generics",
+          "i128"
+        ],
+        "version": "2.6.1"
+      },
+      "syn": {
+        "dependencies": [
+          "proc-macro2",
+          "quote",
+          "unicode-ident"
+        ],
+        "features": [
+          "clone-impls",
+          "derive",
+          "parsing",
+          "printing",
+          "proc-macro"
+        ],
+        "version": "3.0.12"
+      },
+      "time": {
+        "dependencies": [
+          "deranged",
+          "num-conv",
+          "powerfmt",
+          "time-core"
+        ],
+        "features": [
+          "alloc",
+          "formatting",
+          "parsing",
+          "std"
+        ],
+        "version": "0.3.55"
+      },
+      "time-core": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.1.9"
+      },
+      "typenum": {
+        "dependencies": [],
+        "features": [
+          "const-generics"
+        ],
+        "version": "1.20.1"
+      },
+      "unicode-ident": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.27"
+      },
+      "vcpkg": {
+        "dependencies": [],
+        "features": [],
+        "version": "0.2.15"
+      },
+      "wnaf": {
+        "dependencies": [
+          "ff",
+          "group",
+          "hybrid-array",
+          "primefield"
+        ],
+        "features": [],
+        "version": "0.14.1"
+      },
+      "zeroize": {
+        "dependencies": [],
+        "features": [
+          "alloc",
+          "default"
+        ],
+        "version": "1.9.2"
+      },
+      "zmij": {
+        "dependencies": [],
+        "features": [],
+        "version": "1.0.23"
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@ import subprocess
 import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
-PIN = ROOT / "inventory/footprint-1.26.json"
+PIN = ROOT / "inventory/footprint-1.27.json"
 LINUX = "x86_64-unknown-linux-gnu"
 ARM = "aarch64-unknown-linux-gnu"
 SDK = "admetos-sdk"
