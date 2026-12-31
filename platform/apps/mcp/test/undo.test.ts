@@ -161,7 +161,9 @@ function world(opts: { noObserve?: boolean; conditional?: boolean } = {}) {
     waitpoints,
     approvals,
     newHandle: () => `apr_${String(++handles).padStart(26, "0")}`,
-    timeouts: { accounts: 1000, list: 200, call: 500 },
+    // This suite checks compensation and preconditions. The fake issuer
+    // still signs real requests. Keep discovery off a sub-second deadline.
+    timeouts: { list: 5000, call: 5000 },
     sessionCacheMs: 0,
     listCacheMs: 0,
     now: () => clock,
@@ -187,10 +189,14 @@ beforeEach(() => {
   w = world();
 });
 
+// Only stage and result codes. Never include caller, receipt or argument values.
+const stages = () => JSON.stringify(w.logs.map(({ event, op, code, outcome, reason }) =>
+  ({ event, op, code, outcome, reason })));
+
 /** Open a pull request through the gateway, as the agent, and return its journal id. */
 async function openPullRequest(token?: string) {
   const r = await w.tool(token ?? (await agentToken()), "connections_github_create_pull_request", PR);
-  expect(r.isError).toBe(false);
+  expect(r.isError, stages()).toBe(false);
   return { r, journal: r._meta?.[JOURNAL_META] as string };
 }
 
@@ -217,10 +223,7 @@ describe("taking a call back (ADR 0032)", () => {
     expect(JSON.stringify(w.journal.entries.get(journal))).not.toContain("Fix the build");
 
     const undone = await w.tool(agent, "admetos_undo", { call: journal });
-    // Keep stage and result codes for diagnosing a failed in-process
-    // round trip, without including any caller, receipt or argument values.
-    const stages = w.logs.map(({ event, op, code, outcome, reason }) => ({ event, op, code, outcome, reason }));
-    expect(undone.isError, JSON.stringify(stages)).toBeUndefined();
+    expect(undone.isError, stages()).toBeUndefined();
     expect(undone.structuredContent).toMatchObject({ call: journal, status: "compensated", tool: "connections_github_create_pull_request", inverse: "connections_github_close_pull_request" });
     expect(w.pulls.get(17)!.state).toBe("closed");
     // It ran as the agent that opened it, through the decision point, with the journal id as its idempotency key.
