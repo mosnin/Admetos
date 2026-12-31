@@ -1,6 +1,6 @@
 // Every screen, rendered to HTML in each account shape (new solo, solo with agents, team), from the fake's
 // own answers. Loading and error states are rendered from the shared primitives they all go through.
-import { renderToString } from "react-dom/server";
+import { renderToReadableStream, renderToString } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { App, preloadScreens } from "../src/app";
@@ -68,13 +68,21 @@ async function render(scenario: Scenario, path: string, verified = true): Promis
   const seed = await seedFor(scenario);
   if (verified && path.includes("file:fl_q4")) seed.set("verified-reader:fl_q4", await fakeClient(scenario).driveFile("fl_q4"));
   await preloadScreens();
-  return renderToString(
+  // The Files reader and inspector load only on demand. Wait for the
+  // nested Suspense boundaries too. Server rendering still runs no effects,
+  // so a cached file alone must never expose its details.
+  const errors: unknown[] = [];
+  const html = await renderToReadableStream(
     <MemoryRouter initialEntries={[path]}>
       <DataProvider client={fakeClient(scenario)} seed={seed}>
         <App />
       </DataProvider>
     </MemoryRouter>,
+    { onError: (error) => { errors.push(error); } },
   );
+  await html.allReady;
+  if (errors.length) throw errors[0];
+  return new Response(html).text();
 }
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
