@@ -43,7 +43,7 @@ export const themeSchema = z
     density: z.enum(["compact", "comfortable", "spacious"]).default("comfortable"),
     layout: z.enum(["centered", "split", "sidebar"]).default("centered"),
     /** A file in Candor's Drive app space, by URN; never a URL, so a theme cannot point a page at another host. */
-    logoDriveUrn: z.string().max(200).refine((u) => driveFileIdOf(u) !== null, "the logo is a Drive file URN").nullable().default(null),
+    logoDriveUrn: z.string().max(200).refine((u) => driveFileIdOf(u) !== null, "The logo must use a file URN from Admetos Files.").nullable().default(null),
     copy: z
       .object({
         headline: z.string().max(140).default("Security"),

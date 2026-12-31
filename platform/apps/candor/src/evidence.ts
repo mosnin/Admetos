@@ -180,8 +180,8 @@ export function evidenceIdOf(ref: unknown): string | null {
 }
 
 function driveRefusal(code: DriveFailure): { code: ErrorCode; message: string } {
-  if (code === "unavailable") return { code: "drive_unavailable", message: "Drive did not answer; try again" };
-  return { code: "file_not_ready", message: "the file is not in Candor's space in Drive, not scanned clean, or blocked" };
+  if (code === "unavailable") return { code: "drive_unavailable", message: "Admetos Files did not respond. Try again." };
+  return { code: "file_not_ready", message: "Check that the item is in Candor's space in Admetos Files and has passed its safety scan." };
 }
 
 /** Whether Drive's view of a file lets Candor take it as evidence, or serve it. */
@@ -318,7 +318,7 @@ export function createEvidence(deps: EvidenceDeps) {
       const b = StartUpload.safeParse(body);
       if (!b.success) return fail("invalid_request", issues(b.error));
       const r = await drive.startUpload(caller.org, b.data);
-      if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Drive did not answer; try again" : "Drive refused the upload");
+      if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Admetos Files did not respond. Try again." : "Admetos Files refused the upload.");
       const t = r.value;
       return ok({ upload: { url: t.url, token: t.token, partBytes: t.partBytes, parts: t.parts, expiresAt: t.expiresAt } });
     },
@@ -335,8 +335,8 @@ export function createEvidence(deps: EvidenceDeps) {
       if (input.data.length < 1 || input.data.length > MAX_PAGE_UPLOAD_BYTES) return fail("invalid_request", `file: between 1 byte and ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB`);
       const mediaType = (input.mediaType ?? "").split(";")[0]!.trim().toLowerCase();
       const r = await drive.upload(caller.org, { name, data: input.data, ...(/^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(mediaType) && mediaType.length <= 100 ? { mediaType } : {}) });
-      if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Drive did not answer; try again" : "Drive refused the upload");
-      if (!r.value.inCandorSpace) return fail("file_not_ready", "Drive put the file outside Candor's space");
+      if (!r.ok) return fail(r.code === "unavailable" ? "drive_unavailable" : "invalid_request", r.code === "unavailable" ? "Admetos Files did not respond. Try again." : "Admetos Files refused the upload.");
+      if (!r.value.inCandorSpace) return fail("file_not_ready", "The file is outside Candor's space in Admetos Files.");
       return ok({ file: r.value });
     },
 
@@ -347,14 +347,14 @@ export function createEvidence(deps: EvidenceDeps) {
       if (!b.success) return fail("invalid_request", issues(b.error));
       const input = b.data;
       const fileId = fileIdOf(input.driveUrn);
-      if (!fileId) return fail("invalid_request", "driveUrn: a Drive file URN (urn:admetos:drive:file:fil_...)");
+      if (!fileId) return fail("invalid_request", "driveUrn: a file URN from Admetos Files (urn:admetos:drive:file:fil_...)");
       const validFrom = input.validFrom ? iso(Date.parse(input.validFrom)) : null;
       const validUntil = input.validUntil ? iso(Date.parse(input.validUntil)) : null;
       if (validFrom && validUntil && validUntil <= validFrom) return fail("invalid_request", "validUntil: after validFrom");
       if (validUntil && validUntil <= iso(now())) return fail("invalid_request", "validUntil: in the future");
       const f = await drive.file(caller.org, fileId);
       if (!f.ok) return fail(driveRefusal(f.code).code, driveRefusal(f.code).message);
-      if (!servable(f.value)) return fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
+      if (!servable(f.value)) return fail("file_not_ready", "Check that the item is in Candor's space in Admetos Files and has passed its safety scan.");
       if(input.selectedVersion && input.selectedVersion!==f.value.versionId)return fail("file_not_ready","This file changed. Choose the version to review in Files again.");
       const at = iso(now());
       const row: Row = {
@@ -477,7 +477,7 @@ export function createEvidence(deps: EvidenceDeps) {
       const f = await drive.file(org, fileId);
       if (!f.ok) {
         if (f.code === "blocked") await withdrawForBlock(r);
-        return f.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : absent;
+        return f.code === "unavailable" ? fail("drive_unavailable", "Admetos Files did not respond. Try again.") : absent;
       }
       if (f.value.scan === "blocked") {
         await withdrawForBlock(r);
@@ -487,7 +487,7 @@ export function createEvidence(deps: EvidenceDeps) {
       const bytes = await drive.read(org, fileId, r.drive_version_id);
       if (!bytes.ok) {
         if (bytes.code === "blocked") await withdrawForBlock(r);
-        return bytes.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : absent;
+        return bytes.code === "unavailable" ? fail("drive_unavailable", "Admetos Files did not respond. Try again.") : absent;
       }
       return ok({ evidence: view(r), bytes: bytes.value });
     },

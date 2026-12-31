@@ -654,10 +654,10 @@ export function createReviews(deps: ReviewDeps) {
       const b = ImportReview.safeParse(body);
       if (!b.success) return fail("invalid_request", issues(b.error));
       const fileId = fileIdOf(b.data.sourceDriveUrn);
-      if (!fileId) return fail("invalid_request", "sourceDriveUrn: a Drive file URN (urn:admetos:drive:file:fil_...)");
+      if (!fileId) return fail("invalid_request", "sourceDriveUrn: a file URN from Admetos Files (urn:admetos:drive:file:fil_...)");
       const f = await drive.file(caller.org, fileId);
-      if (!f.ok) return f.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
-      if (!f.value.inCandorSpace || f.value.scan !== "clean" || f.value.trashed) return fail("file_not_ready", "the file is not in Candor's space in Drive, not scanned clean, or blocked");
+      if (!f.ok) return f.code === "unavailable" ? fail("drive_unavailable", "Admetos Files did not respond. Try again.") : fail("file_not_ready", "Check that the item is in Candor's space in Admetos Files and has passed its safety scan.");
+      if (!f.value.inCandorSpace || f.value.scan !== "clean" || f.value.trashed) return fail("file_not_ready", "Check that the item is in Candor's space in Admetos Files and has passed its safety scan.");
       // Evidence lives in the same app space. Importing an evidence file (or a watermarked copy of one) would hand its
       // cells to whoever reads the review, past the grants, the NDA and the disclosure log: a questionnaire is never evidence.
       const isEvidence = await db
@@ -672,7 +672,7 @@ export function createReviews(deps: ReviewDeps) {
       }
       if (f.value.bytes > QUESTIONNAIRE_LIMITS.bytes) return fail("invalid_request", `a questionnaire is at most ${QUESTIONNAIRE_LIMITS.bytes} bytes`);
       const read = await drive.read(caller.org, fileId, f.value.versionId);
-      if (!read.ok) return read.code === "unavailable" ? fail("drive_unavailable", "Drive did not answer; try again") : fail("file_not_ready", "the file could not be read from Candor's space");
+      if (!read.ok) return read.code === "unavailable" ? fail("drive_unavailable", "Admetos Files did not respond. Try again.") : fail("file_not_ready", "the file could not be read from Candor's space");
       const bytes = await readAll(read.value.body, QUESTIONNAIRE_LIMITS.bytes);
       if (!bytes) return fail("invalid_request", `a questionnaire is at most ${QUESTIONNAIRE_LIMITS.bytes} bytes`);
       const table = await tableOf(bytes, read.value.mediaType || f.value.mediaType);

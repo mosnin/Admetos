@@ -187,7 +187,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
       `<li><a href="/app/access">${counts?.requests ?? 0} access request(s)</a> to decide</li>`,
       `<li><a href="/app/reviews">${counts?.reviews ?? 0} open security review(s)</a></li>`,
       `<li><a href="/app/trust-page">${counts?.proposals ?? 0} proposed trust page change(s)</a></li>`,
-      `<li><a href="/app/evidence?status=needs_confirmation">${waiting?.n ?? 0} evidence item(s)</a> with a new Drive version to confirm</li></ul></section>`,
+      `<li><a href="/app/evidence?status=needs_confirmation">${waiting?.n ?? 0} evidence ${(waiting?.n ?? 0) === 1 ? "item" : "items"}</a> with a new version from Admetos Files to confirm</li></ul></section>`,
       `<section><h2>Records</h2><ul><li><a href="/app/log">Verify the disclosure log</a></li>`,
       isAdmin(p) ? `<li><a href="/app/access-review.csv">Download the access review (CSV)</a></li>` : "",
       "</ul></section>",
@@ -427,7 +427,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
         ? `<table><thead><tr><th>Review</th><th>State</th><th>Items</th><th>Recipient</th><th>Received</th></tr></thead><tbody>${rows
             .map((r) => `<tr><td><a href="/app/reviews/${esc(r.id)}">${esc(r.id)}</a></td><td>${esc(r.state)}</td><td>${r.itemCount}</td><td>${esc(r.recipientDomain ?? "")}</td><td>${esc(r.createdAt)}</td></tr>`)
             .join("")}</tbody></table>`
-        : `<p class="muted">No reviews yet. Import one from Drive through the API or an agent.</p>`);
+        : `<p class="muted">No reviews yet. Use the API or an agent to import a questionnaire from Admetos Files.</p>`);
     return page(c, "Security reviews", body);
   });
 
@@ -679,7 +679,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     if (typeof body === "string") return addAgain(c, up.value.file.urn, f, `The file is uploaded. ${body}`, 400);
     const added = await deps.evidence.add(m.principal, { driveUrn: up.value.file.urn, ...body });
     if (added.ok) return seeOther(`/app/evidence/${encodeURIComponent(added.value.evidence.id)}?done=evidence_added`);
-    if (added.code === "file_not_ready") return addAgain(c, up.value.file.urn, f, "The file is uploaded. Drive has not finished scanning it: add it once the scan is done.", 202);
+    if (added.code === "file_not_ready") return addAgain(c, up.value.file.urn, f, "The file is uploaded. Admetos Files has not finished scanning it. Add it as evidence once the scan is complete.", 202);
     return addAgain(c, up.value.file.urn, f, `The file is uploaded, but was not added: ${added.message}`, ERROR_STATUS[added.code]);
   });
 
@@ -705,7 +705,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const body = [
       `<h1>${esc(e.title)}</h1><section><dl>`,
       `<dt>Id</dt><dd><code>${esc(e.id)}</code></dd><dt>URN</dt><dd><code>${esc(e.urn)}</code></dd>`,
-      `<dt>Drive file</dt><dd><code>${esc(e.driveUrn)}</code>, confirmed version <code>${esc(e.driveVersionId ?? "none")}</code></dd>`,
+      `<dt>Admetos Files</dt><dd><code>${esc(e.driveUrn)}</code>, confirmed version <code>${esc(e.driveVersionId ?? "none")}</code></dd>`,
       `<dt>Tier</dt><dd>${esc(e.tier)}</dd><dt>Status</dt><dd>${esc(e.status)}${e.withdrawnReason ? ` (${esc(e.withdrawnReason)})` : ""}</dd>`,
       `<dt>Valid</dt><dd>${esc(e.validFrom ?? "from now")} to ${esc(e.validUntil ?? "no end")}</dd>`,
       `<dt>Watermark</dt><dd>${e.watermark ? "yes" : "no"}</dd><dt>Download</dt><dd>${e.allowDownload ? "allowed" : "not allowed"}</dd>`,
@@ -714,8 +714,8 @@ export function createMemberPages(deps: MemberPagesDeps) {
       e.status === "active" ? `<p><a href="${base}/content">Open the confirmed version</a></p>` : "",
       "</section>",
       admin && e.status === "needs_confirmation"
-        ? `<section><h2>A new version waits</h2><p>The file changed in Drive. Reviewers see nothing of it until a person confirms the current version.</p>` +
-          `<form method="post" action="${base}/confirm">${csrfField(csrf)}<button type="submit">Confirm Drive's current version</button></form></section>`
+        ? `<section><h2>Confirm the new version</h2><p>This file changed in Admetos Files. Reviewers can see it again once you confirm the current version.</p>` +
+          `<form method="post" action="${base}/confirm">${csrfField(csrf)}<button type="submit">Confirm current version</button></form></section>`
         : "",
       admin
         ? `<section><h2>Change</h2><form method="post" action="${base}/edit">${csrfField(csrf)}${itemFields(e)}<button type="submit">Save</button></form></section>` +

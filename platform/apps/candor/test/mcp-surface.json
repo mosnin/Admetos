@@ -456,7 +456,7 @@
       "name": "review_get"
     },
     {
-      "description": "Import a customer's security questionnaire (a CSV file or an XLSX workbook already in Candor's space in Drive) as a review: one item per question. Charged once per review. Answers the review; review_archive takes it back.",
+      "description": "Import a CSV or XLSX questionnaire from Candor's space in Admetos Files. This creates one item per question and charges once per review. Returns the review. Use review_archive to withdraw it.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -482,7 +482,7 @@
             "type": "string"
           },
           "source": {
-            "description": "The questionnaire's Drive file URN (urn:admetos:drive:file:fil_...), in Candor's app space.",
+            "description": "The questionnaire's file URN (urn:admetos:drive:file:fil_...) in Candor's app space in Admetos Files.",
             "maxLength": 256,
             "type": "string"
           }

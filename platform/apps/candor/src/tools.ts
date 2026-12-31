@@ -174,11 +174,11 @@ export const TOOLS: ToolDef[] = [
   {
     name: "review_import",
     description:
-      "Import a customer's security questionnaire (a CSV file or an XLSX workbook already in Candor's space in Drive) as a review: one item per question. Charged once per review. Answers the review; review_archive takes it back.",
+      "Import a CSV or XLSX questionnaire from Candor's space in Admetos Files. This creates one item per question and charges once per review. Returns the review. Use review_archive to withdraw it.",
     inputSchema: {
       type: "object",
       properties: {
-        source: { type: "string", maxLength: 256, description: "The questionnaire's Drive file URN (urn:admetos:drive:file:fil_...), in Candor's app space." },
+        source: { type: "string", maxLength: 256, description: "The questionnaire's file URN (urn:admetos:drive:file:fil_...) in Candor's app space in Admetos Files." },
         scalarOrgUrn: { type: "string", maxLength: 256, description: "The customer's organization in Scalar, if known." },
         dealUrn: { type: "string", maxLength: 256, description: "The Scalar deal the review is part of, if known." },
         recipientDomain: { type: "string", maxLength: 253, description: "The customer's domain, which submitting will name." },

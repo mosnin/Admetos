@@ -144,9 +144,11 @@ describe("the solo account path, in a browser", () => {
     const f = w.drive.version(fileId, "v2");
     expect((await w.deliver(versioned(ORG_A, fileId, f.versionId))).status).toBe(200);
     expect(w.rows("SELECT status FROM evidence")).toEqual([{ status: "needs_confirmation" }]);
-    expect((await b.get("/app")).text).toContain("1 evidence item(s)</a> with a new Drive version to confirm");
+    expect((await b.get("/app")).text).toContain("1 evidence item</a> with a new version from Admetos Files to confirm");
     const waiting = await b.get(`/app/evidence/${id}`);
-    expect(waiting.text).toContain("Confirm Drive's current version");
+    expect(waiting.text).toContain("This file changed in Admetos Files.");
+    expect(waiting.text).toContain("Confirm current version");
+    expect(waiting.text).not.toMatch(/\bDrive\b/);
     expect((await b.get(`/app/evidence/${id}/content`)).status).toBe(404);
     expect((await b.post(`/app/evidence/${id}/confirm`)).status).toBe(303);
     expect(w.rows("SELECT status, drive_version_id FROM evidence")).toEqual([{ status: "active", drive_version_id: f.versionId }]);
