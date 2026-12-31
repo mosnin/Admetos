@@ -61,8 +61,8 @@ module.exports = async function verifyCompany({
     );
     await page.getByLabel("Account activity").waitFor();
     await page.getByText("Poggle Spaces", {exact:true}).waitFor();
-    await page.getByLabel("Account activity").selectOption("Failed attempts");
-    await page.getByLabel("Account activity").selectOption("Sign-ins");
+    await page.getByRole("radio", {name:"Failed attempts"}).click();
+    await page.getByRole("radio", {name:"Sign-ins"}).click();
     if (process.env.HOME_CAPTURE) {
       await page.screenshot({path:process.env.HOME_CAPTURE + "-mobile.png"});
       await page.setViewportSize({width:1366,height:900});
@@ -86,7 +86,7 @@ module.exports = async function verifyCompany({
       .click();
     await page.getByText("Billing unavailable.").waitFor();
     await page.getByRole("button", { name: "Account", exact: true }).click();
-    await page.getByRole("button", { name: /Workspace/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /Workspace/ }).click();
     await page.getByRole("dialog").getByText("Pilot Workspace").click();
     await page.getByText("Cloud activity", {exact:true}).waitFor();
     assert.equal(await page.getByLabel("Account activity").count(),0);

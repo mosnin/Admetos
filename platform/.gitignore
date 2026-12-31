@@ -14,3 +14,8 @@ apps/accounts/public/assets/floor.js
 apps/accounts/public/assets/navigation.css
 apps/accounts/public/assets/progressive-blur.css
 apps/accounts/public/assets/signup-wave.js
+
+# Private Apollo modules are compiled locally. Never commit build output.
+/apps/web/src/apollo/
+/company/src/apollo/
+/apps/accounts/public/assets/company/

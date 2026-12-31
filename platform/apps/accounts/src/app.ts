@@ -1426,7 +1426,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
       create: c.req.path === "/dashboard/new",
       directoryOnly: c.req.path === "/dashboard/workspaces",
-      selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" ? c.req.query("org") : undefined,
+      selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" || c.req.path === "/dashboard/overview" ? c.req.query("org") : undefined,
       cloud: options.companyHome,
     });
   }
@@ -1498,6 +1498,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
   app.get("/dashboard", overview);
   app.get("/dashboard/", overview);
+  app.get("/dashboard/overview", overview);
   app.get("/dashboard/new", overview);
   app.get("/dashboard/workspaces", overview);
 

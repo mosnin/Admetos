@@ -1,7 +1,6 @@
-import "../src/squircle.js";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { DotGlobe } from "../src/apollo";
+import { useEffect, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { mount } from "../../access/login/shaders/background.js";
 import {
   Navigation,
   Destination,
@@ -74,15 +73,6 @@ const getPage = () =>
     ? (location.hash.slice(1) as Page)
     : "home";
 const sample = "/sample/";
-function Field() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => mount(ref.current!), []);
-  return (
-    <div className="aurora">
-      <canvas ref={ref} className="field" aria-hidden="true" />
-    </div>
-  );
-}
 function Poggle() {
   return (
     <img className="mark" src="/poggle.png" alt="" width="25" height="21" />
@@ -608,7 +598,7 @@ function Dashboard({ data: d }: { data: Snapshot }) {
         {page === "home" && (
           <>
             <section className="panorama">
-              <Field />
+              <div className="cloud-globe" aria-hidden="true"><DotGlobe density={45} arcs={0} speed={12} ocean={false}/></div>
               <div>
                 <h1>
                   <button onClick={() => show("spaces")}>

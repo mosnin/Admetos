@@ -1,8 +1,5 @@
 import { rate } from "./model";
-import {
-  orbIdentity,
-  ORB_PALETTE,
-} from "../../apps/web/src/components/orb/palette";
+import { Avatar, Badge, EmptyState } from "./apollo";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { type Assessment, type EventRow, type Cloud, date } from "./model";
 import { Icon } from "./ui";
@@ -58,9 +55,7 @@ export function Navigation({
         >
           <Destination id={id} />
           {id === "access" && requests > 0 && (
-            <span aria-hidden="true" className="badge">
-              {requests}
-            </span>
+            <Badge tone="info" count={requests} />
           )}
         </button>
       ))}
@@ -209,7 +204,7 @@ export function Ledger<T>({
     <div className="ledger" ref={ref}>
       <span className="measureRem" aria-hidden="true" />
       {!rows.length ? (
-        <p className="empty">{empty ?? "No matches."}</p>
+        <EmptyState bare title={empty ?? "No matches."} icon={null} />
       ) : (
         <table
           aria-label={label}
@@ -455,7 +450,6 @@ export function Decisions({
   );
 }
 
-// At 20px Admetos uses the painted orb without eyes, movement or a WebGL context.
 export function AgentName({
   name,
   seed,
@@ -467,18 +461,9 @@ export function AgentName({
   color?: string;
   paused?: boolean;
 }) {
-  const swatch =
-    ORB_PALETTE.find((s) => s.name === color) ?? orbIdentity(seed).swatch;
   return (
-    <span className="agentName">
-      <span
-        className="orb"
-        aria-hidden="true"
-        style={{
-          background: `radial-gradient(circle at 34% 30%, ${swatch.c}, ${swatch.a} 72%)`,
-          filter: paused ? "grayscale(.85) opacity(.75)" : undefined,
-        }}
-      />
+    <span className="agentName" data-paused={paused || undefined}>
+      <Avatar name={name} seed={seed} color={color} size={20} kind="agent" shape="square" aria-hidden />
       <span>{name}</span>
     </span>
   );

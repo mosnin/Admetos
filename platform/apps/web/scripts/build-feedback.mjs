@@ -18,12 +18,9 @@ if (process.argv[2] === "--worker") {
   paths.push("/brand-mark-96.png");
   if (process.argv.includes("--company")) {
     // Only ship the application and its public design assets. No preview entry points.
-    const names = ["company.js","company.css","chart.css","poggle.png","admetos.png","inter.woff2",
-      "squircle-LICENSE.txt","Bklit-LICENSE.txt","Inter-LICENSE.txt"];
-    for (const [folder, ext] of [["marks",".svg"],["src",".webp"]]) {
-      const entries = await readdir(resolve(accounts,"../../company",folder));
-      names.push(...entries.filter(name=>name.endsWith(ext)).sort());
-    }
+    const names = ["company.js","company.css","poggle.png","admetos.png","Bencho-MIT.txt"];
+    const marks = await readdir(resolve(accounts, "../../company/marks"));
+    names.push(...marks.filter(name=>name.endsWith(".svg")).sort());
     paths.push(...names.map(name=>"/assets/company/"+name));
   }
   for (const path of paths) {

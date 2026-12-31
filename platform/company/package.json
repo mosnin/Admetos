@@ -4,7 +4,7 @@
   "description": "",
   "scripts": {
     "build": "bash make.sh",
-    "typecheck": "tsc",
+    "typecheck": "node ../apollo/prepare.mjs && tsc",
     "test": "node --test test/*.test.mjs"
   },
   "keywords": [],
@@ -12,23 +12,12 @@
   "license": "UNLICENSED",
   "type": "commonjs",
   "dependencies": {
-    "@number-flow/react": "^0.6.2",
-    "@tailwindcss/cli": "^4.3.5",
-    "clsx": "^2.1.1",
-    "d3-array": "^3.2.5",
-    "d3-scale": "^4.0.3",
-    "d3-shape": "^3.2.1",
     "esbuild": "^0.28.2",
     "motion": "^15.0.3",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "tailwind-merge": "^3.7.3",
-    "tailwindcss": "^4.3.5"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@types/d3-array": "^3.2.2",
-    "@types/d3-scale": "^4.0.9",
-    "@types/d3-shape": "^3.2.0",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "prettier": "^3.10.3",

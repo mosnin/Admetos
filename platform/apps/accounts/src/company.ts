@@ -24,7 +24,7 @@ export const privateHeaders = {
 export function companyPage() {
   const base = "/assets/company/";
   return new Response(
-    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark"><title>Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="${base}chart.css"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company"><noscript><a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>Agent Cloud · Admetos</title><link rel="icon" href="${base}admetos.png"><link rel="stylesheet" href="/assets/apollo.css"><link rel="stylesheet" href="${base}company.css"></head><body><div id="company"><noscript><a href="/dashboard/workspaces">Account and workspaces</a></noscript></div><script src="${base}company.js" defer></script></body></html>`,
     {
       headers: {
         ...privateHeaders,

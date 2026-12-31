@@ -1,4 +1,7 @@
-import "./squircle.js";
+import {
+  Avatar, Badge, DotGlobe, DotLoader, EmptyState, Grid2x2, Key, SegmentedControl, Spinner, Switch,
+  Tooltip, Users, WorkspacePlug, ArrowUpRight, Bot, Home as OverviewIcon,
+} from "./apollo";
 import {
   AgentName,
   Navigation,
@@ -21,7 +24,6 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { mount } from "../../access/login/shaders/background.js";
 import {
   type Cloud,
   type Agent,
@@ -88,11 +90,6 @@ type View = {
   id?: string;
   initial?: string;
 };
-function Field() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => mount(ref.current!), []);
-  return <canvas ref={ref} className="field" aria-hidden="true" />;
-}
 function App() {
   const [data, set] = useState<Cloud>(),
     [error, fail] = useState(""),
@@ -135,10 +132,10 @@ function App() {
           <button className="soft" onClick={refresh}>
             Retry
           </button>
-          {!example && <a href="/dashboard?view=directory">Account</a>}
+          {!example && <a href="/dashboard/workspaces">Choose another workspace</a>}
         </>
       ) : (
-        <p role="status">Loading agents…</p>
+        <div className="cloud-loading" role="status"><DotLoader pattern="Orbit" speed={52} /><span>Loading agents…</span></div>
       )}
     </main>
   );
@@ -158,18 +155,11 @@ function SignIns({ data, asOf }: { data: NonNullable<Cloud["signIns"]>; asOf: st
   return (
     <section className="activity accountActivity">
       <div className="line">
-        <select
-          aria-label="Account activity"
-          className="plain"
-          value={mode}
-          onChange={(e) => {
-            change(e.target.value);
-            select("");
-          }}
-        >
-          <option>Sign-ins</option>
-          <option>Failed attempts</option>
-        </select>
+        <SegmentedControl
+          aria-label="Account activity" variant="tray" size="sm" value={mode}
+          options={["Sign-ins","Failed attempts"].map(value => ({value,label:value}))}
+          onChange={value => { change(value); select(""); }}
+        />
         <small>7 days</small>
       </div>
       <div className="total">
@@ -442,19 +432,10 @@ function Home({
         : fallback;
   const datasetName = choices.includes(dataset) ? dataset : defaultView;
   const selectDataset = choices.length > 1 && (
-    <div className="cluster dataSelect">
-      <select
-        aria-label={nav[page] + " view"}
-        value={datasetName}
-        onChange={(e) => {
-          reset();
-          switchData(e.target.value);
-        }}
-      >
-        {choices.map((k) => (
-          <option key={k}>{k}</option>
-        ))}
-      </select>
+    <div className="dataSelect">
+      <SegmentedControl aria-label={nav[page] + " view"} variant="tray" size="md"
+        value={datasetName!} options={choices.map(value => ({value,label:value}))}
+        onChange={value => { reset(); switchData(value); }} />
     </div>
   );
   const identity =
@@ -509,15 +490,11 @@ function Home({
       ? "Agent service unavailable."
       : "Agent hosting isn’t connected.";
   const empty = (
-    <section className="empty">
-      <h2>Create your first agent</h2>
-      <div className="cluster controls">
-        {create}
-        <button className="link" onClick={() => go("integrations")}>
-          Connect an app
-        </button>
-      </div>
-    </section>
+    <EmptyState bare title="Create your first agent"
+      icon={<Bot size={22} />} text="Choose what it can do and when you want to review its work."
+      action={<div className="cluster controls">{create}
+        <button className="soft" onClick={() => go("integrations")}>Connect an app</button>
+      </div>} />
   );
   const noEvals = d.manager
     ? "Evaluation service unavailable."
@@ -667,47 +644,17 @@ function Home({
           {page === "usage" ? (
             <h2>Run cost</h2>
           ) : (
-            <select
-              className="plain"
-              aria-label="Chart metric"
-              value={metric}
-              onChange={(e) => metricSet(e.target.value)}
-            >
-              <option>Runs</option>
-              <option>Tool calls</option>
-              <option>Spend</option>
-            </select>
+            <SegmentedControl aria-label="Chart metric" value={metric} size="sm" variant="tray"
+              options={["Runs","Tool calls","Spend"].map(value => ({value,label:value}))}
+              onChange={metricSet} />
           )}
           <div className="cluster">
-            <select
-              aria-label="Date range"
-              value={span}
-              onChange={(e) => {
-                period(Number(e.target.value));
-                vs(false);
-                select("");
-                limit(12);
-              }}
-            >
-              {[7, 14, 30].map((n) => (
-                <option key={n} value={n}>
-                  {n} days
-                </option>
-              ))}
-            </select>
-            <button
-              className="quiet"
-              disabled={!comparable}
-              title={
-                comparable
-                  ? "Compare with the prior period"
-                  : "The prior period is incomplete"
-              }
-              aria-pressed={comparing}
-              onClick={() => vs(!compare)}
-            >
-              Compare
-            </button>
+            <SegmentedControl aria-label="Date range" value={String(span)} size="sm"
+              options={[7,14,30].map(n => ({value:String(n),label:n+"d",ariaLabel:n+" days"}))}
+              onChange={value => { period(Number(value)); vs(false); select(""); limit(12); }} />
+            <Switch label="Compare" size="sm" checked={comparing} disabled={!comparable}
+              title={comparable ? "Compare with the prior period" : "The prior period is incomplete"}
+              onChange={e => vs(e.currentTarget.checked)} />
           </div>
         </div>
         <div className="total">
@@ -1216,6 +1163,7 @@ function Home({
           <img src={logo} width="25" height="25" alt="" />
           Admetos
         </button>
+        <span className="cloud-path">Agent Cloud <span>/</span> {nav[page]}</span>
         <div className="cluster right">
           {example && (
             <button
@@ -1227,6 +1175,7 @@ function Home({
                 : "Preview"}
             </button>
           )}
+          <Tooltip content="Refresh">
           <button
             className="icon"
             aria-label="Refresh"
@@ -1236,8 +1185,10 @@ function Home({
               void refresh();
             }}
           >
-            <Icon name="refresh" />
+            {loading ? <Spinner label="Refreshing" /> : <Icon name="refresh" />}
           </button>
+          </Tooltip>
+          <Tooltip content="Search" shortcut="⌘K">
           <button
             className="icon"
             aria-label="Search"
@@ -1248,6 +1199,7 @@ function Home({
           >
             <Icon name="search" />
           </button>
+          </Tooltip>
           <button
             className="icon"
             aria-label="Account"
@@ -1259,6 +1211,7 @@ function Home({
       </header>
       <div className="rail">
         <button className="workspace" onClick={() => push({ panel: "spaces" })}>
+          <Avatar name={d.workspace.name} size={24} shape="square" />
           <span>{d.workspace.name}</span>
           <Icon name="down" />
         </button>
@@ -1268,6 +1221,13 @@ function Home({
           requests={pending.length}
           open={() => push({ panel: "more" })}
         />
+        {!example && <nav className="workspace-links" aria-label="Workspace">
+          <span>Workspace</span>
+          <a href={"/dashboard/overview?view=directory&org=" + org}><OverviewIcon size={18} />Overview</a>
+          <a href={"/dashboard/products?org=" + org}><Grid2x2 size={18} />Products</a>
+          <a href={base}><Users size={18} />People and teams</a>
+          <a href={"/mcp-keys?org=" + org}><Key size={18} />AI clients</a>
+        </nav>}
       </div>
       <main id="content" tabIndex={-1} className={"page " + page}>
         {page !== "home" && (
@@ -1284,9 +1244,9 @@ function Home({
         {page === "home" && (
           <>
             <section className="panorama">
-              <div className="aurora">
-                <Field />
-              </div>
+              {!matchMedia("(prefers-reduced-motion: reduce)").matches && <div className="cloud-globe" aria-hidden="true">
+                <DotGlobe density={45} arcs={0} speed={12} ocean={false} />
+              </div>}
               <div>
                 <h1>
                   <button onClick={() => push({ panel: "spaces" })}>
@@ -1328,6 +1288,16 @@ function Home({
                 </div>
               </div>
             </section>
+            {!example && <nav className="quick-actions" aria-label="Quick actions">
+              <a href={"/dashboard/products?org=" + org}><Grid2x2 size={17}/>Open products<ArrowUpRight size={15}/></a>
+              {d.sources.approvals ? <button onClick={() => go("access")}><Icon name="requests" />Approvals{pending.length > 0 && <Badge count={pending.length} tone="info"/>}</button>
+                : <a href={"/dashboard/activity?org=" + org}><Icon name="volume" />Activity<ArrowUpRight size={15}/></a>}
+              {active ? <button onClick={() => go("agents")}><Bot size={17}/>Manage agents</button>
+                : <a href={"/mcp-keys?org=" + org}><Key size={17}/>Connect AI client<ArrowUpRight size={15}/></a>}
+              {d.sources.connections || d.sources.composio
+                ? <button onClick={() => go("integrations")}><WorkspacePlug size={17}/>Connections</button>
+                : <a href={base}><Users size={17}/>Members<ArrowUpRight size={15}/></a>}
+            </nav>}
             <div className="hero">
               {active ? (
                 list.length ? (
@@ -1373,12 +1343,20 @@ function Home({
                   <button className="row" onClick={() => {go("agents"); switchData("Registered identities")}}>
                     <span>Registered agents</span><span className="rvalue">{registered.length}</span><Icon name="next" />
                   </button>
-                  <button className="row" onClick={() => {go("telemetry"); switchData("Workspace events")}}>
-                    <span>Recent events</span><span className="rvalue">{d.sources.activity ? events.length : "Unavailable"}</span><Icon name="next" />
-                  </button>
-                  <button className="row" onClick={() => {go("access"); switchData("Decision history")}}>
-                    <span>Recent decisions</span><span className="rvalue">{d.sources.history ? d.items.filter(x=>x.group==="Decisions").length : "Unavailable"}</span><Icon name="next" />
-                  </button>
+                  {d.sources.activity ? (
+                    <button className="row" onClick={() => {go("telemetry"); switchData("Workspace events")}}>
+                      <span>Recent events</span><span className="rvalue">{events.length}</span><Icon name="next" />
+                    </button>
+                  ) : d.audit && (
+                    <button className="row" onClick={() => {go("telemetry"); switchData("Audit history")}}>
+                      <span>Audit history</span><span className="rvalue">{d.audit.rows.length}{d.audit.partial ? "+" : ""}</span><Icon name="next" />
+                    </button>
+                  )}
+                  {d.sources.history ? (
+                    <button className="row" onClick={() => {go("access"); switchData("Decision history")}}>
+                      <span>Recent decisions</span><span className="rvalue">{decisions.length}</span><Icon name="next" />
+                    </button>
+                  ) : !example && <a className="row" href="/account">Account security<Icon name="next" /></a>}
                 </section>
               ) : (
               <section className="review">
@@ -1392,7 +1370,7 @@ function Home({
                 </div>
                 {choice && (
                   <button
-                    className="task smooth"
+                    className="task"
                     onClick={() => review(choice)}
                     aria-label={"Review request: " + choice.title}
                   >
@@ -1421,7 +1399,8 @@ function Home({
                   </button>
                 )}
                 {!d.sources.approvals && (
-                  <p role="status">Approval queue unavailable.</p>
+                  <><p role="status">This workspace has no connection to the approval service.</p>
+                  {!example && <a className="row" href={"/dashboard/agents?org=" + org}>Review agent access <Icon name="next"/></a>}</>
                 )}
                 {!choice && !failed && d.sources.approvals && (
                   <>
@@ -1597,7 +1576,10 @@ function Home({
                   />
                 )}
                 {active && !list.length && empty}
-                {!active && <p role="status">{problem}</p>}
+                {!active && <EmptyState bare icon={<Bot size={24}/>} title={problem}
+                  text={d.incomplete ? "Refresh to check the service again." : "Connect an AI client or review the identities already registered to this workspace."}
+                  action={d.incomplete ? <button className="primary" onClick={refresh}>Refresh</button> :
+                    !example && <a className="primary" href={"/mcp-keys?org=" + org}>Connect an AI client</a>} />}
               </>
             )}
             {datasetName === "Registered identities" && (
@@ -1709,7 +1691,7 @@ function Home({
                     </div>
                     <div className="hero">
                       {activity()}
-                      <aside className="well smooth">
+                      <aside className="well">
                         <h2>Execution</h2>
                         <dl>
                           <dt>Runs</dt>
@@ -1880,7 +1862,9 @@ function Home({
                   />
                 </>
               ) : (
-                <p role="status">{noEvals}</p>
+                <EmptyState icon={<Icon name="eval" />} title={noEvals}
+                  text={d.manager ? "Review execution records and checks reported by your connected products." : "Ask an owner to review agent performance."}
+                  action={<button className="soft" onClick={() => go("telemetry")}>View activity</button>} />
               ))}
             {datasetName === "Recent checks" &&
               (!d.sources.activity || !d.manager ? (
@@ -2057,10 +2041,13 @@ function Home({
                   reload={refresh}
                 />
               ) : (
-                <p>Integration setup unavailable.</p>
+                <EmptyState title="Integration setup unavailable." icon={<WorkspacePlug />}
+                  text={d.sources.connections ? "Manage existing connections in your workspace." : "Explore apps for " + d.workspace.name + " and review their permissions."}
+                  action={!example && <a className="soft" href={d.sources.connections ? base + "/connections" : "/dashboard/products?org=" + org}>
+                    {d.sources.connections ? "Manage connections" : "Explore products"}</a>} />
               ))}
             {!example &&
-              datasetName === "Connections" &&
+              datasetName === "Connections" && d.sources.composio &&
               d.sources.connections && (
                 <a className="soft" href={base + "/connections"}>
                   Manage account connections
@@ -2073,7 +2060,7 @@ function Home({
             {active && !!list.length && (
               <div className="hero">
                 {activity()}
-                <aside className="well smooth">
+                <aside className="well">
                   <h2>Wallet</h2>
                   {d.billing ? (
                     <>
@@ -2151,7 +2138,9 @@ function Home({
                 </dl>
               </>
             )}
-            {!d.usage && !d.billing && <p>Billing unavailable.</p>}
+            {!d.usage && !d.billing && <EmptyState icon={<Icon name="usage"/>}
+              title="Billing unavailable." text={d.manager ? "Check your workspace access or refresh to try again." : "A workspace owner or admin can review usage and billing."}
+              action={!example && <a className="soft" href={base}>View workspace</a>} />}
           </>
         )}
       </main>
@@ -2406,10 +2395,12 @@ function Home({
                 <Icon name="next" />
               </button>
             ) : (
-              <a className="row" href="/dashboard?view=directory">
-                Account settings
-                <Icon name="next" />
-              </a>
+              <>
+                <a className="row" href={"/dashboard/overview?view=directory&org=" + org}>Workspace overview <Icon name="next" /></a>
+                <a className="row" href={base}>People and teams <Icon name="next" /></a>
+                <a className="row" href="/account">Account settings <Icon name="next" /></a>
+                <form method="post" action="/logout"><button className="soft">Sign out</button></form>
+              </>
             )}
           </>,
         )}
