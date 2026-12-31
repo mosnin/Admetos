@@ -1,28 +1,23 @@
 import { DRIVE_PART_BYTES } from "@admetos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { abortUpload, completeUpload, putPart, startUpload, sweep } from "../src/drive.js";
-import { migrate, migrationFiles } from "./d1.js";
+import { interceptBatch, migrate, migrationFiles } from "./d1.js";
 import { ADA, ORG, person, text, world, type World } from "./harness.js";
 
 const owner = person(ADA, "owner");
 const size = DRIVE_PART_BYTES + 4;
 
 function interrupt(w: World, when: "before" | "after" | "late") {
-  const d = w.drive;
-  const batch = d.db.batch.bind(d.db);
-  let skip = false;
-  d.db.batch = (async (stmts: D1PreparedStatement[]) => {
-    if (skip || !stmts.some((s) => (s as unknown as { sql: string }).sql.includes("INSERT INTO upload ("))) return batch(stmts);
-    skip = true;
+  interceptBatch(w.drive.db, /INSERT INTO upload \(/, async (commit) => {
     if (when === "before") throw new Error("D1_ERROR request lost before commit");
     if (when === "late") {
       w.clock.t += 6 * 60_000;
-      await sweep(d);
-      return batch(stmts);
+      await sweep(w.drive);
+      return commit();
     }
-    await batch(stmts);
+    await commit();
     throw new Error("D1_ERROR lost response after commit");
-  }) as D1Database["batch"];
+  });
 }
 
 describe("Files multipart reservation recovery", () => {

@@ -86,3 +86,23 @@ export function wrap(raw: DatabaseSync): D1Database {
   };
   return d1 as unknown as D1Database;
 }
+
+/** Interrupt exactly one local transaction. Disarm before invoking the
+ * callback so a concurrent command can safely match the same SQL.
+ * Throw before commit to model a rejected write, or after to lose its reply.
+ */
+export function interceptBatch(
+  db: D1Database,
+  match: RegExp,
+  run: (commit: () => Promise<D1Result[]>) => Promise<D1Result[]>,
+) {
+  const batch = db.batch.bind(db);
+  let armed = true;
+  db.batch = (async (statements: D1PreparedStatement[]) => {
+    const commit = () => batch(statements);
+    if (!armed || !statements.some((s) => s instanceof Stmt && match.test(s.sql))) return commit();
+    armed = false;
+    return run(commit);
+  }) as D1Database["batch"];
+  return () => !armed;
+}

@@ -1,3 +1,4 @@
+import { interceptBatch } from "./d1.js";
 import { describe, expect, it, vi } from "vitest";
 import { DRIVE_PART_BYTES, DRIVE_TRASH_DAYS } from "@admetos/contracts";
 import {
@@ -25,18 +26,10 @@ function deferred() {
 }
 
 function beforeCommit(w: World, match: RegExp, step: () => Promise<void>) {
-  const db = w.drive.db;
-  let fired = false;
-  w.drive.db = {
-    prepare: (q: string) => db.prepare(q),
-    batch: async (stmts: D1PreparedStatement[]) => {
-      if (!fired && stmts.some((s) => match.test((s as unknown as { sql: string }).sql))) {
-        fired = true;
-        await step();
-      }
-      return db.batch(stmts);
-    },
-  } as unknown as D1Database;
+  interceptBatch(w.drive.db, match, async (commit) => {
+    await step();
+    return commit();
+  });
 }
 
 describe("Files transfer consistency", () => {
