@@ -6,7 +6,8 @@ const owner = as("owner"),
   tag = "Studio" + randomUUID().slice(0, 6);
 const name = tag + " notes.md",
   second = tag + " budget.csv";
-const bytes = Buffer.from("# Launch brief\n" + tag + " opens on March 20.\nA new workshop follows.");
+const directions = "The ferry leaves at six. Bring your workshop badge.";
+const bytes = Buffer.from("# Launch brief\n" + tag + " opens on March 20.\n" + directions);
 const file = await upload(name, bytes, { space: "private" });
 const budget = await upload(second, Buffer.from("Month,Budget\nMarch,2500\n"), { space: "private" });
 const act = (a) => owner.post("/actions", a);
@@ -46,6 +47,12 @@ try {
   assert.equal(await page.getByLabel("Question for Files").inputValue(), "When does " + tag + " open?");
   await page.getByRole("dialog").getByRole("button", { name: "Ask Files", exact: true }).click();
   await note.waitFor();
+  await page.getByLabel("Question for Files").fill("What should I bring on the ferry?");
+  await page.getByRole("dialog").getByRole("button", { name: "Ask Files", exact: true }).click();
+  const passage = page.locator(".files-evidence blockquote").filter({ hasText: directions });
+  const link = new URL(await passage.getByRole("link").getAttribute("href"), origin);
+  assert.equal(link.searchParams.get("version"), file.versionId);
+  assert.equal(link.searchParams.get("line"), "3");
   await click("Choose sources");
   await page.getByLabel("Look in", { exact: true }).selectOption(collection);
   const picker = page.locator(".embed-results");
@@ -54,7 +61,11 @@ try {
   await picker.getByRole("button", { name: "Select " + second }).click();
   await click("Use 1 file");
   await click("Highlights");
+  const highlights = page.waitForRequest(
+    (r) => r.method() === "POST" && new URL(r.url()).pathname === "/api/drive/actions" && r.postDataJSON().op === "evidence",
+  );
   await click("Get highlights");
+  assert.equal((await highlights).postDataJSON().question, "");
   await note.waitFor();
   await snap("ask-chat");
   assert(!page.url().includes("March"));

@@ -1,7 +1,7 @@
 import type { SourcePassage } from "@admetos/contracts";
 
 const stop = new Set(
-  "a an and are as at be been by can could did do does for from give had has have how i in is it list me my of on or please show tell that the these this to us was we were what when where which who why will with would you about file files document documents say says find".split(
+  "a an and are as at be been by can could did do does for from give had has have how i in is it list me my of on or please should show tell that the these this to us was we were what when where which who why will with would you about file files document documents say says find".split(
     " ",
   ),
 );
@@ -29,9 +29,45 @@ export function* split(value: string, ref: Omit<Passage, "quote">): Generator<Pa
     remaining = remaining.slice(end).trimStart();
   }
 }
-export function* lines(text: string) {
+
+const required = (terms: string[]) => Math.ceil(terms.length * 0.66);
+
+// A subject and its instructions can occupy consecutive sentences. Only
+// join them if neither qualifies alone and the pair contains every term.
+// Slice the source itself so a citation still identifies one verbatim span.
+export function* lineFragments(row: string, terms: string[]) {
+  let pos = 0;
+  let prior: { at: number; hits: Set<string> } | undefined;
+  const pair = terms.length >= 2 && /[.!?。！？]\s/u.test(row);
+  for (const { quote } of split(row, {})) {
+    const at = row.indexOf(quote, pos);
+    if (at < 0) continue;
+    pos = at + quote.length;
+    yield { quote, at };
+    if (!pair) continue;
+    const tokens = new Set(words(quote));
+    const hits = new Set(terms.filter((t) => tokens.has(t)));
+    if (!hits.size || hits.size >= required(terms)) {
+      prior = undefined;
+      continue;
+    }
+    const previous = prior;
+    if (previous && pos - previous.at <= 420 && terms.every((t) => hits.has(t) || previous.hits.has(t))) {
+      yield { quote: row.slice(previous.at, pos), at: previous.at };
+    }
+    prior = /[.!?。！？]$/u.test(quote) ? { at, hits } : undefined;
+  }
+}
+export function* lines(text: string, question?: string) {
+  const terms = question ? [...new Set(words(question))].slice(0, 25) : [];
   let line = 0;
-  for (const part of text.split(/\r\n?|\n/)) yield* split(part, { line: ++line });
+  for (const part of text.split(/\r\n?|\n/)) {
+    line++;
+    if (terms.length < 2) yield* split(part, { line });
+    else {
+      for (const { quote } of lineFragments(part, terms)) yield { line, quote };
+    }
+  }
 }
 /** Ranking selects verbatim spans, with high coverage for a question.
  * A partial hit on one common term is not evidence for a multi-term query. */
@@ -45,7 +81,7 @@ export function bestPassages(pieces: Iterable<Passage>, question: string, highli
     const tokens = [...new Set(words(passage.quote))];
     if (!tokens.length) continue;
     const matches = terms.filter((t) => tokens.includes(t)).length;
-    if (!highlights && (!matches || matches < Math.ceil(terms.length * 0.66))) continue;
+    if (!highlights && (!matches || matches < required(terms))) continue;
     // A requested topic narrows matches. A question about a second
     // subject must not silently return evidence for only the first.
     const common = prior.filter((t) => tokens.includes(t)).length;

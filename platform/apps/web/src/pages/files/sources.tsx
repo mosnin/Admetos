@@ -479,6 +479,9 @@ export function Inquiry({
     [choosing, choose] = useState(false);
   const [question, type] = useState(initial.question ?? ""),
     [highlights, skim] = useState(!!initial.highlights);
+  // Preserve the draft for switching back, without sending a hidden question
+  // to a different selection or carrying it with a Highlights handoff.
+  const visibleQuestion = highlights ? "" : question;
   const { run, reading, error, answer, reset, validate } = useEvidence();
   const visible = answer ? items.filter((i) => answer.sources.some((r) => r.id === i.id)) : items;
   const field = useRef<HTMLInputElement>(null);
@@ -527,7 +530,7 @@ export function Inquiry({
     const pending = (handoff = {
       actor,
       refs: visible.map((item) => ({ id: item.id, version: item.versionId! })),
-      question,
+      question: visibleQuestion,
       highlights,
       ...(!highlights && topic && keep ? { topic } : {}),
       expiry: Date.now() + 60000,
@@ -588,7 +591,7 @@ export function Inquiry({
   const request = () => {
     const pending = run({
       items: visible,
-      question,
+      question: visibleQuestion,
       highlights,
       ...(applied ? { topic: applied } : {}),
       ...(scan ? { visual: scan, ...(objects ? { objects: true as const } : {}) } : {}),

@@ -67,7 +67,9 @@ Check the product name and address above the file list. Select an item to previe
 
 Use **Ask about this file**, select **Organize** and **Ask about selection** for several files, or review sources above search results. The panel checks up to ten exact saved versions and shows passages and their locations. Partial reads have a coverage notice. Files that changed, lost access or no longer allow copying or downloading are left out.
 
-Choose **Highlights** to skim the selection. **Compare sources** lines up passages by file, groups identical excerpts and links dates, currency amounts and percentages to the originals. Figures keep their original spelling and units. Recognition can miss a format, so review the text before making decisions.
+Ask a question using words from the source. In plain text, the subject can appear in one sentence and the instructions in the next. Files can quote both together when they share a line, contain all the search terms and fit in a 420-character excerpt. Follow the citation to check the original wording and context.
+
+Choose **Highlights** to skim the selection. Your hidden question stays in the current panel and is left out of the request. **Compare sources** lines up passages by file, groups identical excerpts and links dates, currency amounts and percentages to the originals. Figures keep their original spelling and units. Recognition can miss a format, so review the text before making decisions.
 
 Use **Ask a follow-up** to keep a topic in the same passage or clear **Keep previous topic** to search the entire selection. **Ask about this** narrows a comparison to a single file. The panel remembers up to five recent questions in memory. Changing sources or hiding the page clears this history. Switching away also dismisses the answer. Access is checked before each comparison and refreshed while the answer is visible.
 

@@ -13,6 +13,15 @@ const ask = async (data: Uint8Array, question: string, length = data.length, hig
   return readPlain(store, { object_key: "text", bytes: data.length }, length, question, highlights);
 };
 describe("Citations in long text", () => {
+  it("preserves original whitespace and UTF-8 offsets when a question spans two sentences", async () => {
+    const before = "à".repeat(32756) + "\r\nCafé 🌲. ";
+    const quote = "The ferry arrives at 7. \tBring a map to the pier.";
+    const bytes = text(before + quote + " See you there.\r\n");
+    const answer = await ask(bytes, "What should I bring on the ferry?");
+    expect(answer?.passages).toEqual([{ line: 2, quote, bytes: { offset: text(before).length, length: text(quote).length } }]);
+    const distant = text("Ferry. " + " ".repeat(420) + "Bring a map.");
+    expect((await ask(distant, "bring ferry"))?.passages).toEqual([]);
+  });
   it("balances small and large sources within a shared allowance", () => {
     const input = [1, 18, 6, 5].map((n, i) => ({ id: String(i), bytes: n * MiB }));
     const byId = textBudget(input);

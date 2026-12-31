@@ -1,6 +1,6 @@
 import type { CitedFile, SourcePassage } from "@admetos/contracts";
 import type { BlobStore } from "./blob.js";
-import { bestPassages, split, words } from "./source-passages.js";
+import { bestPassages, lineFragments, words } from "./source-passages.js";
 import { searchableBytes } from "./text-sections.js";
 
 const windowSize = 64 * 1024;
@@ -54,7 +54,13 @@ function ends(value: string) {
   }
   return count;
 }
-function* pieces(value: string, line: number, terms: string[], budget: { remaining: number; skipped: boolean }): Generator<Citation> {
+function* pieces(
+  value: string,
+  line: number,
+  terms: string[],
+  budget: { remaining: number; skipped: boolean },
+  topic?: string,
+): Generator<Citation> {
   let column = 0;
   const found = new Set<string>();
   const rows = value.split(/\r\n?|\n/);
@@ -65,16 +71,12 @@ function* pieces(value: string, line: number, terms: string[], budget: { remaini
       const lowered = terms.length ? normal(row) : "";
       if (!terms.length || terms.some((t) => lowered.includes(t))) {
         if (found.size < 1024) found.add(row);
-        let pos = 0;
-        for (const part of split(row, { line })) {
+        for (const { quote, at } of lineFragments(row, topic ? [] : terms)) {
           if (budget.remaining-- <= 0) {
             budget.skipped = true;
             return;
           }
-          const at = row.indexOf(part.quote, pos);
-          if (at === -1) continue;
-          pos = at + part.quote.length;
-          yield { ...part, column: column + at };
+          yield { quote, line, column: column + at };
         }
       }
     }
@@ -148,7 +150,7 @@ export async function readPlain(
     if (!readable && region.trim()) readable = true;
     const match = terms.length ? normal(body) : "";
     if (highlights || terms.some((t) => match.includes(t))) {
-      const local = bestPassages(pieces(body, line, terms, budget), question, highlights, topic);
+      const local = bestPassages(pieces(body, line, terms, budget, topic), question, highlights, topic);
       for (const candidate of local) {
         const { column, ...part } = candidate as Citation;
         const offset = start + encode.encode(body.slice(0, column)).length;

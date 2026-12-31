@@ -27,6 +27,30 @@ async function setup() {
   return { ...w, d, owner, reader, input, file, ref, grant, query, ask, replace, seen, catchUp };
 }
 describe("private sources", () => {
+  it("ignores a hidden question sent by an older client when selecting highlights", async () => {
+    const { d, owner, input, query } = await setup();
+    const bytes = text("First topic.\nSecond topic.\nThird topic.\nFourth topic.");
+    const file = await writeFile(d, owner, { ...input, bytes, replaceFileId: query.files[0]!.id });
+    const files = [{ id: file.id, version: file.versionId }];
+    const highlights = (question: string) => command(d, owner, { ...query, files, question, mode: "highlights" });
+    expect(await highlights("fourth")).toEqual(await highlights(""));
+  });
+  it("can cite two neighboring sentences as one exact passage without joining unrelated lines", async () => {
+    const { d, owner, input, query } = await setup();
+    const quote = "The morning ferry arrives before the gate opens.  Bring a rain jacket and a small notebook.";
+    const ask = async (value: string, question = "What should I bring on the ferry?", topic?: string) => {
+      const file = await writeFile(d, owner, { ...input, replaceFileId: query.files[0]!.id, bytes: text(value) });
+      const files = [{ id: file.id, version: file.versionId }];
+      const result = (await command(d, owner, { ...query, files, question, topic })) as SourceReplies["evidence"];
+      return result.sources[0]!.passages;
+    };
+    expect(await ask("Notes\nForecast. " + quote + " Booking closes at noon.")).toEqual([{ line: 2, quote }]);
+    expect(await ask(quote.replace("  ", "\r\n"))).toEqual([]);
+    expect(await ask(quote.replace("  ", " Check the map. "))).toEqual([]);
+    expect(await ask(quote, "What should I bring on the train?")).toEqual([]);
+    expect(await ask(quote, "What should I bring?", "ferry")).toEqual([]);
+    expect(await ask(quote, "When does the ferry arrive?")).toEqual([{ line: 1, quote: quote.split("  ")[0] }]);
+  });
   it("only quotes matching passages from the requested version and reports absence of evidence", async () => {
     const { d, reader, query, ask, replace, ref } = await setup();
     expect((await ask()).sources[0]).toMatchObject({

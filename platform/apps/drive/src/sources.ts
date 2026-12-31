@@ -123,6 +123,8 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
   if (a.topic && (a.mode !== "question" || a.visual))
     throw new DriveError("invalid", "A topic applies only to a question about existing text");
   if (a.mode === "question" && !a.question) throw new DriveError("invalid", "Enter a question");
+  // Older clients can retain a hidden draft when switching to Highlights.
+  if (a.mode === "highlights" && a.question) a = { ...a, question: "" };
   const visual = a.visual;
   if (
     visual &&
@@ -173,7 +175,8 @@ async function evidence(d: Drive, p: Person, a: Evidence): Promise<SourceReplies
       kind = plain ? "text" : "extracted";
       characters = data.text.length;
       partial = data.truncated || (!plain && (v.clipped === null ? characters >= PREVIEW_TEXT_CHARS : !!v.clipped));
-      passages = bestPassages(lines(data.text), a.question, a.mode === "highlights", a.topic);
+      const pairQuestion = plain && a.mode === "question" && !a.topic ? a.question : undefined;
+      passages = bestPassages(lines(data.text, pairQuestion), a.question, a.mode === "highlights", a.topic);
       if (!plain && passages.length && (v.media_type === "application/pdf" || v.media_type === "application/zip")) {
         const parts = data.text.split("\n");
         const terms = new Set(words(a.question));
