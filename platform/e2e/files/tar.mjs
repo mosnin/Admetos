@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { gzipSync } from "node:zlib";
 import { chromium, firefox, webkit } from "playwright-core";
-import { as, origin, upload } from "./local-client.mjs";
+import { as, origin, upload, extractFixture } from "./local-client.mjs";
 import { zip } from "./fixtures.mjs";
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 assert.equal(await (await fetch(origin + "/api/test-only/ready")).text(), "files-loopback");
@@ -154,7 +154,7 @@ try {
   await click("Extract selected (1)");
   const confirm = p.getByRole("dialog", { name: "Extract selected items?" });
   await confirm.getByText(/2 files · 1 empty folder/).waitFor();
-  await confirm.getByRole("button", { name: "Extract files" }).click();
+  await extractFixture(p, confirm, note.length + data.length, 3);
   await p.getByText("3 items added", { exact: true }).waitFor();
   const folder = (await owner.get("?view=search&q=" + tag)).items.find((i) => i.name === label && i.kind === "folder");
   assert.ok(folder);

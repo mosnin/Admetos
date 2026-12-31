@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { chromium, firefox, webkit } from "playwright-core";
-import { origin, upload, as } from "./local-client.mjs";
+import { origin, upload, as, extractFixture } from "./local-client.mjs";
 import { zip } from "./fixtures.mjs";
 
 assert.match(origin, /^http:\/\/127\.0\.0\.1:[0-9]+$/);
@@ -131,7 +131,7 @@ try {
   await stage.getByRole("checkbox", { name: "Select Research", exact: true }).check();
   await click("Extract selected (1)");
   const review = page.getByRole("dialog", { name: "Extract selected items?" });
-  await review.getByRole("button", { name: "Extract files" }).click();
+  await extractFixture(page, review, report.length);
   await page.getByText("1 file uploaded", { exact: true }).waitFor();
   const target = (await owner.get("?view=search&q=" + tag)).items.find((i) => i.kind === "folder" && i.name === label);
   assert.equal(target?.space, "private");

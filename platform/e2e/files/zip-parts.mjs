@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { chromium, firefox, webkit } from "playwright-core";
-import { as, upload, origin } from "./local-client.mjs";
+import { as, upload, origin, extractFixture } from "./local-client.mjs";
 import { zip } from "./fixtures.mjs";
 
 assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -210,7 +210,7 @@ try {
   }
   await historic.unroute(path);
   await click(historic, "Extract selected (1)");
-  await b(review, "Extract files").click();
+  await extractFixture(historic, review, Buffer.byteLength(note));
   await historic
     .getByText(/items? added|files? uploaded/)
     .first()

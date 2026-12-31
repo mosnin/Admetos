@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { chromium, firefox, webkit } from "playwright-core";
-import { as, upload, origin } from "./local-client.mjs";
+import { as, upload, origin, extractFixture } from "./local-client.mjs";
 import { documents, zip, media } from "./fixtures.mjs";
 
 const engine = process.env.FILES_ENGINE || "chromium";
@@ -163,7 +163,7 @@ try {
   await confirm.getByRole("button", { name: "Cancel" }).click();
   assert.deepEqual(unexpected, []);
   await click("Extract selected (2)");
-  await confirm.getByRole("button", { name: "Extract files" }).click();
+  await extractFixture(p, confirm, Buffer.byteLength(docs["Search.ts"]) + Buffer.byteLength("Approved content"), 3);
   await p.getByText("3 items added", { exact: true }).waitFor();
   const folder = (await owner.get("?view=search&q=" + id)).items.find((item) => item.kind === "folder" && item.name === name);
   assert.ok(folder);
