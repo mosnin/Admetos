@@ -1,6 +1,6 @@
 import { DRIVE_EVENT_DATA, DRIVE_EVENT_TYPES, driveUrn } from "@admetos/contracts";
 import { outboundTraceparent } from "@admetos/sdk/trace";
-import type { Drive } from "./drive.js";
+import type { Drive } from "./core/context.js";
 import { newId } from "./util.js";
 
 type Pending = { id: string; org_id: string; space_kind: string; space_ref: string; erased_by: string; batch_id: string };

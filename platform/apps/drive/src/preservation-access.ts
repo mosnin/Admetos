@@ -1,6 +1,6 @@
 import type { HoldCase, HoldRights, HoldGrant } from "@admetos/contracts";
-import { canRead, canWrite, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
 export const denied = () => new DriveError("forbidden", "A verified workspace manager with explicit case access is required");
 export const missing = () => new DriveError("not_found", "Case unavailable");
 export const changed = () => new DriveError("conflict", "Refresh the case and review the current files");

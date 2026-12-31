@@ -1,7 +1,11 @@
 import { ArchivePart, type ArchivePlan, type ArchiveRecord } from "@admetos/contracts";
-import {enforceTree} from "./delivery.js";
-import { archiveTree, visiblePage, visibleItem, readContent, DriveError, actorOf, auditStmt, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { enforceTree } from "./access/authority.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { readContent } from "./items/content.js";
+import { archiveTree } from "./items/zip.js";
 import { zipStream, type ZipEntry } from "./zip.js";
 
 const limit = 4000;

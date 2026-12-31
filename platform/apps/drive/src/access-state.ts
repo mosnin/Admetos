@@ -1,6 +1,6 @@
 import type { DriveFile } from "@admetos/contracts";
-import { DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person } from "./core/identity.js";
 import { reviewMove } from "./move-review.js";
 
 // Snapshot every direct grant and policy controlling this file. A change

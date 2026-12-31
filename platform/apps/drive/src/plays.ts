@@ -1,6 +1,9 @@
 import type { PlayCommand, PlaySettings } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canRead, canWrite, DriveError, visibleItem, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 import { hmacSha256Hex } from "./util.js";
 
 const DAY = 86400000;

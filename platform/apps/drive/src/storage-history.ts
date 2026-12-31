@@ -1,5 +1,7 @@
 import type { FilesReplies } from "@admetos/contracts";
-import { DriveError, usage, type Drive, type Principal } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { usage } from "./storage/usage.js";
 import { dayMicros, type Declined } from "./meter.js";
 
 export async function storageHistory(d: Drive, p: Principal, before?: string): Promise<FilesReplies["storageHistory"]> {

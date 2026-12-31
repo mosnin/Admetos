@@ -11,26 +11,16 @@ import {
   type ProjectSource,
 } from "@admetos/contracts";
 import { fileState } from "./access-state.js";
-import {
-  DriveError,
-  actorOf,
-  auditStmt,
-  budgetError,
-  canRead,
-  canWrite,
-  copyStmts,
-  EDITOR,
-  ensureOrg,
-  eventStmt,
-  fileFor,
-  indexSaved,
-  placeFor,
-  visiblePage,
-  VIEWER,
-  type Drive,
-} from "./drive.js";
-import { enforce, restricted } from "./delivery.js";
-import type { Person } from "./guest.js";
+import { enforce, fileFor, restricted } from "./access/authority.js";
+import { placeFor } from "./access/destinations.js";
+import { EDITOR, VIEWER } from "./access/roles.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt, eventStmt } from "./core/journal.js";
+import { copyStmts } from "./items/copy.js";
+import { budgetError, ensureOrg } from "./storage/capacity.js";
+import { indexSaved } from "./storage/previews.js";
 import { reviewMove, reviewedWhen } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 

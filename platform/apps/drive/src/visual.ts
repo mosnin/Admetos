@@ -1,11 +1,13 @@
 import { objectPassages, region } from "./object-passages.js";
 import type { SourcePassage } from "@admetos/contracts";
 import { z } from "zod";
-import { actorOf, auditStmt, visibleItem, type Drive } from "./drive.js";
-import { restricted } from "./delivery.js";
+import { restricted } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import type { Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
 import { currentActor } from "./current.js";
-import { throttle } from "./inbox.js";
-import type { Person } from "./guest.js";
 import { privateJson } from "./private-json.js";
 
 type Region = NonNullable<SourcePassage["area"]>;

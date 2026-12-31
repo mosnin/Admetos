@@ -1,6 +1,21 @@
 import { z } from "zod";
 import { DRIVE_BULK_MAX_ITEMS, DRIVE_INLINE_BYTES, DRIVE_READ_SCOPE, DRIVE_TOOLS, DRIVE_WRITE_SCOPE, DriveRole, DriveShareId, driveUrn, parseUrn, TeamId, type DriveShare } from "@admetos/contracts";
-import { applyBulkPlan, copyFile, createFolder, DriveError, getBulkPlan, getFile, getFolder, listActivity, listFolder, moveFile, planBulk, planCopy, readFileText, rememberFolder, restore, restoreVersion, search, share, sharedWith, trash, unshare, writeFile, type Drive, type Principal } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { listActivity } from "./items/activity.js";
+import { applyBulkPlan, planBulk } from "./items/bulk.js";
+import { copyFile, planCopy } from "./items/copy.js";
+import { createFolder } from "./items/folders.js";
+import { listFolder, search, sharedWith } from "./items/list.js";
+import { getFile, getFolder } from "./items/metadata.js";
+import { moveFile } from "./items/moves.js";
+import { getBulkPlan } from "./items/plans.js";
+import { restore, trash } from "./items/trash.js";
+import { restoreVersion } from "./items/versions.js";
+import { rememberFolder } from "./jobs/memory.js";
+import { share, unshare } from "./sharing/grants.js";
+import { readFileText } from "./storage/previews.js";
+import { writeFile } from "./uploads/begin.js";
 import { canonicalJson, sha256Hex } from "./util.js";
 
 /**

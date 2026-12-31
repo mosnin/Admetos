@@ -1,3 +1,5 @@
+import { createLogger } from "@admetos/sdk/trace";
+
 // Cloud bindings and parsers can quote request URLs, object keys or file
 // contents in their exceptions. Record fixed categories only. The logger
 // adds a trace ID and each call site names the failed operation.
@@ -22,3 +24,5 @@ export function fileDiagnostic(error: unknown) {
       : undefined;
   return { errorName, ...(source ? { source } : {}) };
 }
+
+export const log = createLogger("drive");

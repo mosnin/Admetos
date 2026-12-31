@@ -1,14 +1,10 @@
+import type { VisitorService } from "./core/ports.js";
 import { hmacSha256Hex } from "./util.js";
+
+export type { VisitorService } from "./core/ports.js";
+
 export const recipientKey = (secret: string, email: string) => hmacSha256Hex(secret, "files.blocked:" + email.toLowerCase());
 
-/** Mail is off unless an operator supplies a dedicated secret and either
- * a private mail service or a transactional sender. No link, address book,
- * file name, message or tenant identifier is sent with a visitor code. */
-export interface VisitorService {
-  origin: string;
-  secret: string;
-  send(to: string, code: string): Promise<void>;
-}
 export interface VisitorEnv {
   FILES_VISITOR_SECRET?: string;
   FILES_VISITOR_ORIGIN?: string;
@@ -16,6 +12,7 @@ export interface VisitorEnv {
   FILES_VISITOR_POSTMARK_TOKEN?: string;
   FILES_VISITOR_FROM?: string;
 }
+
 export function visitorService(
   env: VisitorEnv & { PUBLIC_URL: string; DRIVE_URL_SECRET?: string; FILES_STORAGE_JURISDICTION?: string },
   request: typeof fetch = fetch,

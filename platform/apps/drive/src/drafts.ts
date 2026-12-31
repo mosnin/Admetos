@@ -1,8 +1,12 @@
 import { DRIVE_FREE_BYTES, type FilesDraft, type FilesCommand, type DraftSummary, type UnavailableDraft } from "@admetos/contracts";
-import { DriveError, canWrite, ensureOrg, placeFor, visibleItem, type Drive, type Principal } from "./drive.js";
+import { enforce } from "./access/authority.js";
+import { placeFor } from "./access/destinations.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canWrite, type Principal } from "./core/identity.js";
+import { throttle } from "./core/throttle.js";
+import { ensureOrg } from "./storage/capacity.js";
 import { currentActor } from "./current.js";
-import { enforce } from "./delivery.js";
-import { throttle } from "./inbox.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
 type Action = Extract<FilesCommand, { op: "drafts" | "draftStorage" | "saveDraft" | "discardDraft" | "readDraft" }>;

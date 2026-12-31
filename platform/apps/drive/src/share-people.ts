@@ -5,21 +5,15 @@ import {
   type SharePeopleReplies,
   type SharePersonResult,
 } from "@admetos/contracts";
-import {
-  accessReport,
-  actorOf,
-  auditStmt,
-  canWrite,
-  DriveError,
-  EDITOR,
-  eventStmt,
-  requireShare,
-  visiblePage,
-  type Drive,
-} from "./drive.js";
+import { enforce } from "./access/authority.js";
+import { requireShare } from "./access/policy.js";
+import { accessReport } from "./access/review.js";
+import { EDITOR } from "./access/roles.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canWrite, type Person } from "./core/identity.js";
+import { auditStmt, eventStmt } from "./core/journal.js";
 import { fileState } from "./access-state.js";
-import { enforce } from "./delivery.js";
-import type { Person } from "./guest.js";
 import { reviewedWhen, reviewMove } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 

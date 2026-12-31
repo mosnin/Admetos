@@ -5,9 +5,11 @@ import {
   type PropertyCommand,
   type PropertyReplies,
 } from "@admetos/contracts";
-import { resolveSelection } from "./connections.js";
-import { actorOf, auditStmt, canRead, DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
-import type { Person } from "./guest.js";
+import { resolveSelection } from "./access/selections.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, type Person, type Principal } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 const missing = () => new DriveError("not_found", "Selection unavailable");
 const conflict = () => new DriveError("conflict", "Refresh the file version and property revision");
 type Row = Awaited<ReturnType<typeof resolveSelection>>;

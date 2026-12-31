@@ -1,29 +1,19 @@
+import type { LiveSelection, LiveUpdate, Peer } from "@admetos/contracts";
 import { ChangeSet, Text, type ChangeDesc } from "@codemirror/state";
-import type { LiveCommand, LiveReplies, LiveSelection, LiveUpdate, Peer } from "@admetos/contracts";
+import type { LiveRequest, LiveResponse } from "./core/session-ports.js";
+
+export type { LivePort, LiveRequest, LiveResponse, LiveSpace, SessionValue } from "./core/session-ports.js";
 
 // An ephemeral session serves exactly one org, file and immutable base
 // version. No document, cursor, ticket or edit history is written to DO
 // storage. The sole durable write is publication through Files' upload path.
 export const LIVE_LIMIT = 128 * 1024;
+
 const MAX_LOG = 4 * 1024 * 1024;
+
 const encoder = new TextEncoder();
-type Open = LiveReplies["liveJoin"];
-type Poll = LiveReplies["liveSync"];
-type Frozen = { text: string; lease: string; contributors: string[] };
+
 type Member = { tab: string; user: string; until: number; seen: number; selection?: LiveSelection };
-export type LiveRequest =
-  | { user: string; op: "join"; source: string }
-  | { user: string; op: "sync"; input: Extract<LiveCommand, { op: "liveSync" }> }
-  | { user: string; op: "leave"; ticket: string }
-  | { user: string; op: "freeze"; ticket: string; at: number }
-  | { op: "finish"; lease: string; published: boolean };
-export type SessionValue = Open | Poll | Frozen | { ok: true };
-type Failure = "conflict" | "forbidden" | "too_large" | "invalid" | "rate_limited";
-export type LiveResponse = { value: SessionValue } | { error: Failure };
-export interface LivePort {
-  run(request: LiveRequest): Promise<LiveResponse>;
-}
-export type LiveSpace = (key: string) => LivePort;
 
 export function sourceText(value: string) {
   const bom = value.startsWith("\uFEFF");
@@ -31,9 +21,11 @@ export function sourceText(value: string) {
   if (/\r(?!\n)|\0/.test(value) || (crlf && /(^|[^\r])\n/.test(value))) throw new RangeError("Use the regular editor for mixed line endings");
   return { text: Text.of(value.slice(bom ? 1 : 0).split(/\r?\n/)), bom, crlf };
 }
+
 function validText(value: string) {
   return !value.includes("\0") && !/[\ud800-\udfff]/u.test(value);
 }
+
 function checkChange(input: string, doc: Text) {
   const raw: unknown = JSON.parse(input);
   if (!Array.isArray(raw) || raw.length > 8192) throw new RangeError();
@@ -49,6 +41,7 @@ function checkChange(input: string, doc: Text) {
   if (!validText(out.toString())) throw new RangeError();
   return { change, out };
 }
+
 export class TextSession {
   private members = new Map<string, Member>();
   private log: LiveUpdate[] = [];

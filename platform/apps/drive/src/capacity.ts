@@ -1,7 +1,9 @@
 import { DRIVE_DEFAULT_QUOTA, type CapacityCommand, type CapacityReplies, type StorageRequest, type StorageNeed } from "@admetos/contracts";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, ensureOrg, type Drive } from "./drive.js";
-import { throttle } from "./inbox.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
+import { ensureOrg } from "./storage/capacity.js";
 import { newId } from "./util.js";
 
 const changed = () => new DriveError("conflict", "The request or storage limit changed. Review the current amount.");

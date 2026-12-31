@@ -1,7 +1,9 @@
 import type { DeviceCommand, FileDevice, FileDevicePolicy, FileDevices } from "@admetos/contracts";
-import { enforce } from "./delivery.js";
-import { fileFor, VIEWER, auditStmt, actorOf, canRead, canWrite, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { enforce, fileFor } from "./access/authority.js";
+import { VIEWER } from "./access/roles.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 import { constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 
 const hour = 3600000;

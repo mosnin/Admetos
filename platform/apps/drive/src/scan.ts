@@ -1,25 +1,9 @@
-/**
- * The scan hook (ADR 0053 decision 6). Every version is scanned before it
- * can be read by anyone but its uploader: `blocked` is never served, to
- * anyone, and publishes `file.blocked`. The built-in scanner refuses the
- * EICAR test file and executables (Drive is not a way to hand an agent or a
- * colleague a program); an operator puts a real engine behind the same port.
- */
-export type ScanVerdict = "clean" | "blocked";
+import type { Scanner } from "./core/ports.js";
 
-export interface Scanner {
-  readonly managed?: boolean;
-  readonly maxFileBytes?: number;
-  scan(input: {
-    head: Uint8Array;
-    mediaType: string;
-    bytes: number;
-    text: string | null;
-    open?: () => Promise<ReadableStream<Uint8Array>>;
-  }): Promise<ScanVerdict>;
-}
+export type { Scanner, ScanVerdict } from "./core/ports.js";
 
 const EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+
 const EXECUTABLES = new Set(["application/x-msdownload", "application/x-elf"]);
 
 export const builtinScanner: Scanner = {

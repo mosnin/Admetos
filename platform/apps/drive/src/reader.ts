@@ -1,7 +1,10 @@
 import type { FilesCommand, CaptionTrack, ReaderPosition } from "@admetos/contracts";
-import { actorOf, auditStmt, visibleItem, DriveError, type Drive, type Principal } from "./drive.js";
-import { enforce } from "./delivery.js";
-import { throttle } from "./inbox.js";
+import { enforce } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Principal } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
 type Action = Extract<FilesCommand, { op: "captions" | "position" | "updateTrack" | "exportPreview" }>;
 const missing = () => new DriveError("not_found", "Version unavailable");
 

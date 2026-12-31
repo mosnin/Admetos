@@ -1,25 +1,15 @@
-import {
-  actorOf,
-  auditStmt,
-  canRead,
-  canWrite,
-  CONTRIBUTE,
-  VIEWER,
-  DriveError,
-  fileFor,
-  indexStatus,
-  makePreviews,
-  type Drive,
-} from "./drive.js";
+import { enforce, fileFor } from "./access/authority.js";
+import { CONTRIBUTE, VIEWER } from "./access/roles.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
 import { currentActor } from "./current.js";
-import { throttle } from "./inbox.js";
-import { enforce } from "./delivery.js";
-import { PREVIEW_MAX_BYTES, PREVIEW_TEXT_CHARS, previewKey } from "./preview.js";
-import type { Person } from "./guest.js";
+import { PREVIEW_TEXT_CHARS, supportedScan } from "./preview.js";
+import { previewKey } from "./storage/keys.js";
+import { indexStatus, makePreviews } from "./storage/previews.js";
 
-export function supportedScan(type: string, bytes: number) {
-  return bytes > 0 && bytes <= PREVIEW_MAX_BYTES && /^(?:application\/pdf|image\/(?:png|jpeg|bmp|webp|tiff))$/.test(type);
-}
+export { supportedScan } from "./preview.js";
 
 export async function recognitionSettings(d: Drive, p: Person, set?: { automatic: boolean; revision: number }) {
   const active = await currentActor(d, p);

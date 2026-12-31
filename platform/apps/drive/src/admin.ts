@@ -1,8 +1,12 @@
 import type { AdminCommand, AdminReplies, ExposureChannel, ExternalRecord, AuditEvent } from "@admetos/contracts";
-import { canRead, canWrite, DriveError, listActivity, sharingControls, unshare, visiblePage, type Drive } from "./drive.js";
+import { sharingControls } from "./access/review.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
+import { listActivity } from "./items/activity.js";
+import { unshare } from "./sharing/grants.js";
 import { disconnect } from "./connections.js";
 import { handleInbox } from "./inbox.js";
-import { type Person } from "./guest.js";
 const iso = (ms: number | null) => (ms === null ? null : new Date(ms).toISOString());
 const denied = () => new DriveError("forbidden", "Ask a workspace owner or administrator for help with this review");
 type RecordRow = {

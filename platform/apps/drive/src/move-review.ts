@@ -1,5 +1,5 @@
 import type { MoveAccess } from "@admetos/contracts";
-import type { Drive } from "./drive.js";
+import type { Drive } from "./core/context.js";
 
 export type MoveSeal = { from: string | null; to: string | null; value: string };
 

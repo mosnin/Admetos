@@ -1,4 +1,4 @@
-import type { Drive } from "./drive.js";
+import type { Drive } from "./core/context.js";
 import { isText, servesInline } from "./sniff.js";
 import { randomText } from "./util.js";
 

@@ -1,20 +1,16 @@
 import type { LiveCommand, LiveReplies } from "@admetos/contracts";
-import {
-  abortUpload,
-  actorOf,
-  auditStmt,
-  completeUpload,
-  DriveError,
-  putPart,
-  readContent,
-  startUpload,
-  visibleItem,
-  type Drive,
-} from "./drive.js";
+import { enforce, permissions } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import type { LiveRequest } from "./core/session-ports.js";
+import { readContent } from "./items/content.js";
+import { LIVE_LIMIT } from "./live-session.js";
+import { startUpload } from "./uploads/begin.js";
+import { completeUpload } from "./uploads/complete.js";
+import { abortUpload, putPart } from "./uploads/parts.js";
 import { currentActor } from "./current.js";
-import { enforce, permissions } from "./delivery.js";
-import type { Person } from "./guest.js";
-import { LIVE_LIMIT, type LiveRequest } from "./live-session.js";
 
 const denied = () => new DriveError("forbidden", "Only current editors can enter this session");
 const changed = () => new DriveError("conflict", "The revision or session changed. Review it before publishing.");

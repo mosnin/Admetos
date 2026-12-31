@@ -1,8 +1,9 @@
 import { CitationRefs, DRIVE_WRITE_SCOPE, type SourceCommand } from "@admetos/contracts";
-import { DriveError, visiblePage, type Drive, type Principal } from "./drive.js";
+import { restricted } from "./access/authority.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person, Principal } from "./core/identity.js";
 import { currentActor } from "./current.js";
-import { restricted } from "./delivery.js";
-import type { Person } from "./guest.js";
 import { fileState, copyState } from "./access-state.js";
 import { reviewedWhen } from "./move-review.js";
 const stale = () => new DriveError("conflict", "Check your sources and their permissions again");

@@ -1,6 +1,8 @@
 import type { TrashCommand, TrashProgress, TrashReplies, TrashReview, TrashSummary } from "@admetos/contracts";
-import { actorOf, auditStmt, canWrite, detachDeleted, drainDeletions, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { detachDeleted, drainDeletions } from "./jobs/deletions.js";
 import { newId } from "./util.js";
 
 type Job = TrashSummary & { expires: number; confirmed: number | null; remaining: number };

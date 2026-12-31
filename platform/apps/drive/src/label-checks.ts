@@ -1,8 +1,9 @@
 import type { AssistCommand, AssistReplies, LabelIdea } from "@admetos/contracts";
-import { actorOf, auditStmt, DriveError, type Drive } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
 import { currentActor } from "./current.js";
-import type { Person } from "./guest.js";
-import { throttle } from "./inbox.js";
 
 type Action = Extract<AssistCommand, { op: "startLabelChecks" | "stopLabelChecks" | "checkLabels" }>;
 type Suggest = (d: Drive, p: Person, a: Extract<AssistCommand, { op: "suggestLabels" }>) => Promise<{ items: LabelIdea[] }>;

@@ -1,8 +1,9 @@
 import { DRIVE_PART_BYTES, type FilesCommand, type FilesReplies } from "@admetos/contracts";
-import type { Person } from "./guest.js";
+import { enforce } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person } from "./core/identity.js";
 import { currentActor } from "./current.js";
-import { DriveError, type Drive, visibleItem } from "./drive.js";
-import { enforce } from "./delivery.js";
 import { canonicalJson, hmacSha256Hex, sha256Hex } from "./util.js";
 
 /** Only a member entitled to save this revision can inspect its digests.

@@ -1,5 +1,9 @@
 import { FilesSettings, type FilesCommand, type FilesLabel, type FilesProfile, type FilesReply } from "@admetos/contracts";
-import { DriveError, actorOf, auditStmt, canRead, shortcutDestination, visibleItem, visiblePage, type Principal, type Drive } from "./drive.js";
+import { shortcutDestination } from "./access/destinations.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, type Principal } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
 type Organize = Extract<

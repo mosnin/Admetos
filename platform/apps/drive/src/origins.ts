@@ -11,11 +11,14 @@ import {
   type ProductCommand,
   type ProductReplies,
 } from "@admetos/contracts";
-import { actorOf, auditStmt, canWrite, canRead, DriveError, placeFor, visiblePage, type Drive } from "./drive.js";
-import { resolveSelection } from "./connections.js";
-import { enforce } from "./delivery.js";
+import { enforce } from "./access/authority.js";
+import { placeFor } from "./access/destinations.js";
+import { resolveSelection } from "./access/selections.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 import { reviewMove, reviewedWhen } from "./move-review.js";
-import type { Person } from "./guest.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, sha256Hex } from "./util.js";
 import { fileState } from "./access-state.js";
 

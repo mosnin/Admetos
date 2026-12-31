@@ -1,8 +1,10 @@
 import type { CoeditCommand, CoeditKind, CoeditReplies } from "@admetos/contracts";
-import { actorOf, auditStmt, DriveError, visibleItem, type Drive } from "./drive.js";
+import { enforce, permissions } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 import { currentActor } from "./current.js";
-import { enforce, permissions } from "./delivery.js";
-import type { Person } from "./guest.js";
 
 const denied = () => new DriveError("forbidden", "Only current editors can take part");
 const changed = () => new DriveError("conflict", "Check the current version before continuing");

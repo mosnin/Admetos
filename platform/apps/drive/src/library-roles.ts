@@ -1,6 +1,7 @@
 import type { FilesContext, FileLibraryRole, LibraryMemberRole, LibraryRoleCommand, LibraryRoleReplies } from "@admetos/contracts";
-import type { Person } from "./guest.js";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, type Drive } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 const hidden = () => new DriveError("not_found", "Team unavailable");
 const denied = () => new DriveError("forbidden", "Only a workspace manager can change team roles");
 export async function handleLibraryRoles(

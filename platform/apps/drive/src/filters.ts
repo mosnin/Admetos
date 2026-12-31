@@ -1,7 +1,7 @@
 import type { FilesFilters } from "@admetos/contracts";
 import { textHits } from "./text-sections.js";
 import { ftsQuery } from "./search.js";
-import { DriveError } from "./drive.js";
+import { DriveError } from "./core/context.js";
 import { currentGrant } from "./page-access.js";
 
 // When looking up somebody else's grants, the *origin* of the grant must

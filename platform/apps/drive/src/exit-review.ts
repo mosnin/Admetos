@@ -1,6 +1,7 @@
 import type { HandoffCommand, HandoffReplies, ExitRow } from "@admetos/contracts";
-import { actorOf, auditStmt, canWrite, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 
 const iso = (n: number) => new Date(n).toISOString();
 type Exit = Extract<HandoffCommand, { op: "exitReview" | "exitItems" | "exitSignoff" }>;

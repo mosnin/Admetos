@@ -5,24 +5,14 @@
  * candidate file ids in one workspace; Drive then checks each against the
  * caller, so an index can never widen what someone sees.
  */
-import type { Principal } from "./drive.js";
+
+import type { FullTextIndex, SemanticIndex } from "./core/ports.js";
 import { agentGrant, currentGrant } from "./page-access.js";
 import { textHits } from "./text-sections.js";
 
-type CandidatePage = { actor: Principal; now: number; offset: number };
-type ExpectedText = { version: string; stamp: string };
-export const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || p.places_ready || ':' || COALESCE(p.text_bytes, ''), '')";
-export interface FullTextIndex {
-  put(orgId: string, fileId: string, name: string, body: string, expected?: ExpectedText): Promise<void>;
-  remove(fileIds: string[]): Promise<void>;
-  query(orgId: string, query: string, limit: number, page?: CandidatePage): Promise<string[]>;
-}
+export type { FullTextIndex, SemanticIndex } from "./core/ports.js";
 
-export interface SemanticIndex {
-  put(orgId: string, fileId: string, text: string): Promise<void>;
-  remove(orgId: string, fileIds: string[]): Promise<void>;
-  query(orgId: string, text: string, limit: number): Promise<string[]>;
-}
+export const PREVIEW_STAMP = "COALESCE(p.state || ':' || p.thumbnail || ':' || p.places_ready || ':' || COALESCE(p.text_bytes, ''), '')";
 
 /** FTS5 terms from what a person typed: words only, each quoted, so no query syntax gets through. */
 export function ftsQuery(input: string): string | null {
@@ -145,6 +135,7 @@ export function d1FullText(db: D1Database): FullTextIndex {
 export interface EmbeddingModel {
   embed(texts: string[]): Promise<number[][]>;
 }
+
 export interface VectorIndex {
   upsert(vectors: { id: string; values: number[]; namespace: string }[]): Promise<unknown>;
   deleteByIds(ids: string[]): Promise<unknown>;

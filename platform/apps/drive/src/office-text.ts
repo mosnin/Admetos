@@ -1,17 +1,14 @@
-import {officeParts} from "./office-parts.js";
+import type { OcrEngine } from "./core/ports.js";
+import { officeParts } from "./office-parts.js";
+
+export type { OcrEngine } from "./core/ports.js";
 
 export const officePackage = (name: string) => /\.(?:docx|docm|dotx|xlsx|xlsm|xltx|pptx|pptm|odt|ods|odp)$/i.test(name);
+
 export async function officeText(bytes: Uint8Array, limit: number): Promise<string | null> {
   return (await officeParts(bytes,limit))?.text??null;
 }
 
-/** Optional internal-only text recognition. A service binding receives raw
- * bytes, no filenames, credentials, object keys or external callback URLs. */
-export interface OcrEngine {
-  visual?: Pick<Fetcher,"fetch">;
-  searchable?(bytes:Uint8Array):Promise<Uint8Array>;
-  extract(bytes: Uint8Array, type: string): Promise<string | null>;
-}
 export function ocrService(binding: Fetcher): OcrEngine {
   return {
     visual: binding,

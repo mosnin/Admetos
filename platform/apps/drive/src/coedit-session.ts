@@ -1,25 +1,17 @@
-import {
-  COEDIT_MAX_EDIT,
-  type CoeditCommand,
-  type CoeditBatch,
-  type CoeditKind,
-  type CoeditPlace,
-  type CoeditReplies,
-  type Coeditor,
-} from "@admetos/contracts";
+import { COEDIT_MAX_EDIT, type CoeditBatch, type CoeditKind, type Coeditor } from "@admetos/contracts";
+import type { CoeditRequest, CoeditResponse } from "./core/session-ports.js";
 
-export type CoeditRequest = { user: string; input: CoeditCommand };
-type Value = CoeditReplies[keyof CoeditReplies] | { ok: true; contributors: string[] };
-export type CoeditResponse = { value: Value } | { error: "forbidden" | "invalid" | "conflict" | "rate_limited" | "too_large" };
-export interface CoeditPort {
-  office(req: CoeditRequest): Promise<CoeditResponse>;
-}
+export type { CoeditPort, CoeditRequest, CoeditResponse } from "./core/session-ports.js";
 
 type Member = Coeditor & { seen: number; at: number };
+
 const ttl = 180000,
   leaseTime = 120000;
+
 const encoder = new TextEncoder();
+
 const maxLog = 12 * 1024 * 1024;
+
 function validEdit(edit: string, kind: CoeditKind) {
   try {
     const rows: unknown = JSON.parse(edit);

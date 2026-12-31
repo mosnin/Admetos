@@ -1,7 +1,11 @@
 import type { AssistCommand, AssistReplies, DriveFile, LabelIdea, MoveIdea } from "@admetos/contracts";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, planBulk, textOf, visibleItem, visiblePage, type Drive } from "./drive.js";
-import { restricted, permissions } from "./delivery.js";
-import type { Person } from "./guest.js";
+import { permissions, restricted } from "./access/authority.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { planBulk } from "./items/bulk.js";
+import { textOf } from "./storage/text.js";
 import { labelChecks } from "./label-checks.js";
 import { currentActor } from "./current.js";
 import { reviewMove } from "./move-review.js";

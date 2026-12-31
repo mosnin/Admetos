@@ -7,9 +7,9 @@ import {
   type LinkedDetails,
   type LinkedReplies,
 } from "@admetos/contracts";
-import { canRead, canWrite, DriveError, type Drive } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
 import { checkLocation } from "./organize.js";
-import type { Person } from "./guest.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 
 const missing = () => new DriveError("not_found", "The linked item is unavailable");

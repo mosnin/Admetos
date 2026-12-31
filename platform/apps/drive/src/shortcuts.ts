@@ -1,7 +1,10 @@
 import type { FileShortcut, FilesCommand } from "@admetos/contracts";
 import { currentActor } from "./current.js";
-import { actorOf, auditStmt, canWrite, DriveError, shortcutDestination, visibleItem, visiblePage, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { shortcutDestination } from "./access/destinations.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 
 type Action = Extract<FilesCommand, { op: "shortcuts" | "publishShortcut" | "openShortcut" | "changeShortcut" }>;
 type Reference = { id: string; target_id: string; created_by: string; revision: number; label: string | null; shared: number };

@@ -1,6 +1,7 @@
 import type { RecoveryCommand, VersionReview } from "@admetos/contracts";
-import { canRead, DriveError, visiblePage, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, type Person } from "./core/identity.js";
 import { currentGrant } from "./page-access.js";
 
 type Request = Extract<RecoveryCommand, { op: "reviewVersions" }>;

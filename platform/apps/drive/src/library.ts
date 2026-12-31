@@ -16,7 +16,11 @@ import type {
 import { corrections, mayCorrect, reason, relevance } from "./relevance.js";
 import { checkCollection } from "./organize.js";
 import { kindSql, searchConditions } from "./filters.js";
-import { DriveError, type Drive, type Principal, libraryRoleOf, roleFor, listFolder, visibleItem, visiblePage } from "./drive.js";
+import { libraryRoleOf, roleFor } from "./access/roles.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { listFolder } from "./items/list.js";
 
 type Preference = { color: FolderColor | null; target_id: string; starred_at: number | null; opened_at: number | null };
 

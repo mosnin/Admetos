@@ -1,5 +1,5 @@
 import type { CitedFile, SourcePassage } from "@admetos/contracts";
-import type { BlobStore } from "./blob.js";
+import type { BlobStore } from "./core/ports.js";
 import { bestPassages, lineFragments, words } from "./source-passages.js";
 import { searchableBytes } from "./text-sections.js";
 

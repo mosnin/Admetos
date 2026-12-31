@@ -1,10 +1,13 @@
 import { FileViewerTool, opensMediaType, viewerMediaType, type ViewerToolCommand, type ViewerToolReplies } from "@admetos/contracts";
-import { canRead, canWrite, getFile, DriveError, sharingControls, type Drive } from "./drive.js";
+import { enforce } from "./access/authority.js";
+import { sharingControls } from "./access/review.js";
+import { existingTool, toolStamp } from "./access/selections.js";
+import { connect } from "./connections.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
+import { getFile } from "./items/metadata.js";
 import { copyState } from "./access-state.js";
 import { sendAppCopy } from "./app-receipts.js";
-import { connect, existingTool, toolStamp } from "./connections.js";
-import { enforce } from "./delivery.js";
-import type { Person } from "./guest.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex } from "./util.js";
 const unavailable = () => new DriveError("not_found", "Tool unavailable for this file");
 const changed = () => new DriveError("conflict", "Review the app and the file again");

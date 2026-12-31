@@ -1,5 +1,6 @@
 import type { FilesAuthorityQuery } from "@admetos/contracts";
-import { DriveError, type Drive, type Principal } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
 
 /** Intersect a signed actor with live authority. Preserve scoped permissions
  * and never add power to a token that predates a promotion. No cross-tenant

@@ -1,18 +1,18 @@
-import { recipientKey } from "./visitor-mail.js";
+import type { DriveRole, FilesContext, FilesInbox, FilesInvite, FilesPolicy, InboxCommand, InboxReplies, SharedTarget } from "@admetos/contracts";
 import { z } from "zod";
-import type {
-  DriveRole,
-  FilesContext,
-  FilesInvite,
-  FilesInbox,
-  FilesPolicy,
-  InboxCommand,
-  InboxReplies,
-  SharedTarget,
-} from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canRead, DriveError, isLimited, spaceKey, visibleItem, visiblePage, type Drive } from "./drive.js";
-import {enforce,restricted} from "./delivery.js";
-import { guestFor, policy, type Person } from "./guest.js";
+import { enforce, restricted } from "./access/authority.js";
+import { isLimited } from "./access/policy.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { spaceKey } from "./core/rows.js";
+import { throttle } from "./core/throttle.js";
+import { guestFor, policy } from "./guest.js";
+import { recipientKey } from "./visitor-mail.js";
+
+export { throttle } from "./core/throttle.js";
 
 type Invitation = {
   visitor_until: number|null;
@@ -34,6 +34,7 @@ type Invitation = {
   spam_at: number | null;
   spam_by: string | null;
 };
+
 type Ask = {
   id: string;
   org_id: string;
@@ -45,32 +46,29 @@ type Ask = {
   note: string;
   created_at: number;
 };
+
 const day = 86400000;
+
 const iso = (ms: number) => new Date(ms).toISOString();
+
 const make = (prefix: string) => prefix + "_" + crypto.randomUUID().replaceAll("-", "");
+
 const email = (context: FilesContext) => z.email().max(254).safeParse(context.verifiedEmail?.toLowerCase().trim()).data;
+
 const denied = () => new DriveError("not_found", "Unavailable");
+
 function address(context: FilesContext) {
   const value = email(context);
   if (!value) throw new DriveError("forbidden", "Sign in with a verified Admetos email");
   return value;
 }
+
 function expires(d: Drive, value: string) {
   const at = Date.parse(value);
   if (!Number.isFinite(at) || at <= d.now() || at > d.now() + day * 90) throw new DriveError("invalid", "Choose an expiration within 90 days");
   return at;
 }
-export async function throttle(d: Drive, p: Person, op: string, max: number) {
-  const r = await d.db
-    .prepare(
-      `INSERT INTO files_throttle(user_id,operation,window,uses) VALUES(?,?,?,1)
-  ON CONFLICT(user_id,operation) DO UPDATE SET window=excluded.window,uses=CASE WHEN files_throttle.window<>excluded.window THEN 1 ELSE files_throttle.uses+1 END
-  RETURNING uses`,
-    )
-    .bind(p.userId, op, Math.floor(d.now() / 3600000))
-    .first<{ uses: number }>();
-  if (!r || r.uses > max) throw new DriveError("rate_limited", "Try again in an hour");
-}
+
 async function requireManager(d: Drive, p: Person, id: string) {
   const node = await visibleItem(d, p, id);
   if (!node) throw denied();
@@ -80,11 +78,13 @@ async function requireManager(d: Drive, p: Person, id: string) {
     throw new DriveError("forbidden", "Only a manager of this item can invite other accounts");
   return item;
 }
+
 async function checkExternal(d: Drive, org: string, role: DriveRole) {
   const settings = await policy(d, org);
   if (!settings.external || (role === "editor" && !settings.externalEdits))
     throw new DriveError("forbidden", "External sharing is restricted by this workspace");
 }
+
 async function configure(d: Drive, p: Person, value: FilesPolicy) {
   if (p.role === "member") throw new DriveError("forbidden", "Only workspace managers can set sharing policy");
   if (value.visitorCodes && value.external && !d.visitor) throw new DriveError("unavailable", "Email verification is unavailable.");
@@ -125,11 +125,13 @@ async function configure(d: Drive, p: Person, value: FilesPolicy) {
   await d.db.batch(statements);
   return policy(d, p.orgId);
 }
+
 const toTarget = (item: { id: string; name: string }): SharedTarget => ({
   id: item.id,
   name: item.name,
   folder: item.id.startsWith("fld_"),
 });
+
 function describe(d: Drive, a: Invitation, incoming: boolean, target?: SharedTarget): FilesInvite {
   return {
     ...(!incoming && d.visitor && a.visitor_until && a.visitor_until > d.now() && a.state === "pending" && !a.spam_at
@@ -152,11 +154,13 @@ function describe(d: Drive, a: Invitation, incoming: boolean, target?: SharedTar
     ...(target ? { target } : {}),
   };
 }
+
 async function find(d: Drive, id: string) {
   const invite = await d.db.prepare("SELECT * FROM file_invitation WHERE id=?").bind(id).first<Invitation>();
   if (!invite) throw denied();
   return invite;
 }
+
 async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<InboxCommand, { op: "invite" }>) {
   const sender = address(context),
     recipient = a.email.toLowerCase();
@@ -239,7 +243,9 @@ async function invite(d: Drive, p: Person, context: FilesContext, a: Extract<Inb
     throw new DriveError("conflict", "An invitation is active or the item moved. Check access before trying again.");
   return { id, ...(visitor ? { visitor } : {}) };
 }
+
 type SpamPage = InboxReplies["spamInvitations"];
+
 // This page deliberately omits target IDs, names, message text and previews.
 // It doesn't participate in inbox counts, notifications or approval prompts.
 async function spamInvitations(d: Drive, p: Person, context: FilesContext, before?: SpamPage["next"]): Promise<SpamPage> {
@@ -573,6 +579,7 @@ async function ask(d: Drive, p: Person, ctx: FilesContext, a: Extract<InboxComma
   ]);
   return null;
 }
+
 async function respond(d: Drive, p: Person, ctx: FilesContext, a: Extract<InboxCommand, { op: "decideAccess" }>) {
   const request = await d.db
     .prepare("SELECT * FROM file_access_request WHERE id=? AND org_id=? AND decision IS NULL AND created_at>?")

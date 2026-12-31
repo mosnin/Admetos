@@ -12,26 +12,18 @@ import {
   type ProductReplies,
   type DriveSpace,
 } from "@admetos/contracts";
-import {
-  accessReport,
-  actorOf,
-  auditStmt,
-  canRead,
-  canWrite,
-  DriveError,
-  EDITOR,
-  eventStmt,
-  placeFor,
-  requireShare,
-  visibleItem,
-  visiblePage,
-  type Drive,
-} from "./drive.js";
+import { enforce } from "./access/authority.js";
+import { placeFor } from "./access/destinations.js";
+import { requireShare } from "./access/policy.js";
+import { accessReport } from "./access/review.js";
+import { EDITOR } from "./access/roles.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt, eventStmt } from "./core/journal.js";
 import { materialPlan, productOrigin, publishOrigin, templates } from "./origins.js";
 import { fileState } from "./access-state.js";
-import { enforce } from "./delivery.js";
 import { reviewedWhen, reviewMove, type MoveSeal } from "./move-review.js";
-import type { Person } from "./guest.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 
 const unavailable = () => new DriveError("not_found", "This action is unavailable");

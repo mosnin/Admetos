@@ -2,9 +2,10 @@ import type { DesktopRequest } from "@admetos/contracts";
 import { privateDeviceName, portableDeviceName, launcherName } from "@admetos/sdk/files";
 import { activeDesktop, checkRoot, missing, noteDesktop, type Mount } from "./desktop-store.js";
 import { contentType, desktopProperties, desktopTag, modified, type DesktopEntry } from "./desktop-properties.js";
-import { DriveError, streamContent, type Drive } from "./drive.js";
-import { enforce, restricted } from "./delivery.js";
-import type { Person } from "./guest.js";
+import { enforce, restricted } from "./access/authority.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person } from "./core/identity.js";
+import { streamContent } from "./items/content.js";
 import { parseRange } from "./content.js";
 
 const actions = ["offline", "copy", "download", "external"] as const;

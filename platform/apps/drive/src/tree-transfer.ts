@@ -1,17 +1,16 @@
-import {
-  DriveName,
-  type DropApproval,
-  type DropCommand,
-  type FolderTransferReview,
-  type TreeTransferCommand,
-  type TreeTransferReplies,
-} from "@admetos/contracts";
-import { canRead, canWrite, DriveError, ensureOrg, pendingTransfers, type Drive } from "./drive.js";
+import { DriveName, type DropCommand, type FolderTransferReview, type TreeTransferCommand, type TreeTransferReplies } from "@admetos/contracts";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
 import { bindTree, checkTreeRoot, reviewDrop } from "./drop.js";
-import type { Person } from "./guest.js";
+import { ensureOrg } from "./storage/capacity.js";
+import { pendingTransfers } from "./uploads/recovery.js";
+import { conflict } from "./uploads/tree-slots.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 
+export { existingTreeFolder, isTreeConflict, treeSlotWrites } from "./uploads/tree-slots.js";
+
 type Input<T extends TreeTransferCommand["op"]> = Extract<TreeTransferCommand, { op: T }>;
+
 type Row = {
   id: string;
   org_id: string;
@@ -33,11 +32,15 @@ type Row = {
   empty_slots: string;
   created_dirs: number;
 };
+
 type Slot = { kind: "file" | "folder"; slot: number; ref: string; status: string | null };
+
 const iso = (t: number) => new Date(t).toISOString();
-const conflict = () => new DriveError("conflict", "Check the original folder, access and progress again");
+
 const missing = () => new DriveError("not_found", "Folder upload unavailable");
+
 const active = "expires>? AND (saved+discarded<files OR empty_left>0)";
+
 const owner = "org_id=? AND user_id=?";
 
 async function list(d: Drive, p: Person): Promise<TreeTransferReplies["folderTransfers"]> {
@@ -153,6 +156,7 @@ const intact = `NOT EXISTS (
     AND (g.expires_at IS NULL OR g.expires_at>?))
   OR EXISTS(SELECT 1 FROM file_invitation i WHERE i.target_id=s.ref AND i.state IN ('accepted','pending') AND i.expires_at>?)
  ))`;
+
 async function inspect(d: Drive, p: Person, a: Input<"reviewFolderTransfer" | "resumeFolderTransfer">) {
   const row = await d.db
     .prepare(`SELECT *,${intact} AS intact FROM files_tree_batch WHERE id=? AND ${owner} AND ${active}`)
@@ -258,44 +262,4 @@ export async function handleTreeTransfer(
       return null;
     }
   }
-}
-
-/** D1 guard and position claim are committed with the folder or upload
- * itself. Racing starts cannot both charge the account or publish an item. */
-export function treeSlotWrites(d: Drive, drop: DropApproval | undefined, kind: "folder" | "file", ref: string, name: string) {
-  if (!drop?.tree) return [];
-  const { id, revision, slot } = drop.tree;
-  return [
-    d.db
-      .prepare(
-        `INSERT INTO files_upload_guard(valid) SELECT EXISTS(
-     SELECT 1 FROM files_tree_batch WHERE id=? AND revision=? AND expires>? AND nonce=? AND expires=?
-     AND ?<${kind === "folder" ? "folders" : "files"}
-     AND (?=0 OR name=?)
-   )`,
-      )
-      .bind(id, revision, d.now(), drop.nonce, drop.expires, slot, kind === "folder" && slot === 0 ? 1 : 0, name),
-    d.db.prepare("INSERT INTO files_tree_slot(batch,kind,slot,ref) VALUES (?,?,?,?)").bind(id, kind, slot, ref),
-  ];
-}
-export function isTreeConflict(err: unknown) {
-  return /upload_target_unavailable|UNIQUE constraint failed: files_tree_slot\./.test(String(err));
-}
-
-/** Only reuse the exact folder created for that slot. A rename, move or
- * deletion must not redirect later files into a same-name directory. */
-export async function existingTreeFolder(d: Drive, drop: DropApproval, org: string, parent: string | null, name: string) {
-  const { id, revision, slot } = drop.tree!;
-  const row = await d.db
-    .prepare(
-      `SELECT f.id FROM files_tree_slot s
- LEFT JOIN files_tree_batch b ON b.id=s.batch AND b.org_id=? AND b.revision=? AND b.expires>? AND b.nonce=?
- LEFT JOIN folder f ON f.id=s.ref AND f.org_id=b.org_id AND f.drop_batch=b.id AND f.parent_id IS ?
- AND f.name=? AND f.trashed_at IS NULL AND f.created_by_type='user' AND f.created_by=b.user_id
- WHERE s.batch=? AND s.kind='folder' AND s.slot=?`,
-    )
-    .bind(org, revision, d.now(), drop.nonce, parent, name, id, slot)
-    .first<{ id: string | null }>();
-  if (row && !row.id) throw conflict();
-  return row?.id;
 }

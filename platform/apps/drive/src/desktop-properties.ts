@@ -1,5 +1,5 @@
 import { SaxesParser } from "saxes";
-import { DriveError } from "./drive.js";
+import { DriveError } from "./core/context.js";
 
 export interface DesktopEntry {
   id: string;

@@ -1,9 +1,11 @@
 import { privateJson } from "./private-json.js";
 import { SpeechCues, speechLanguages, type FilesCommand } from "@admetos/contracts";
-import { actorOf, auditStmt, visibleItem, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
-import { throttle } from "./inbox.js";
-import { restricted } from "./delivery.js";
+import { restricted } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { throttle } from "./core/throttle.js";
 
 type Action = Extract<FilesCommand, { op: "speechInfo" | "transcribe" }>;
 const missing = () => new DriveError("not_found", "This recording is unavailable");

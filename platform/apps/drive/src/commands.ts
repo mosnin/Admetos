@@ -2,23 +2,16 @@ import { handleShortcut } from "./shortcuts.js";
 import { groupStars } from "./selection.js";
 import { recognitionSettings, requestRecognition, recognizedText } from "./recognition.js";
 import { FilesCommand, type FilesContext, type FilesReply } from "@admetos/contracts";
-import {
-  limitedFolder,
-  visiblePage,
-  roleFor,
-  agentAccess,
-  sharingControls,
-  inspectUpload,
-  retryUploadCheck,
-  quarantine,
-  indexStatus,
-  preflight,
-  accessReport,
-  DriveError,
-  updateGrant,
-  type Drive,
-  type Principal,
-} from "./drive.js";
+import { accessReport, agentAccess, sharingControls } from "./access/review.js";
+import { roleFor } from "./access/roles.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { limitedFolder } from "./items/folders.js";
+import { updateGrant } from "./sharing/grants.js";
+import { indexStatus } from "./storage/previews.js";
+import { preflight } from "./uploads/begin.js";
+import { inspectUpload, quarantine, retryUploadCheck } from "./uploads/review.js";
 
 import { apps, connect, disconnect } from "./connections.js";
 import { planArchive } from "./archive-parts.js";

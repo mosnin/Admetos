@@ -1,6 +1,6 @@
 import { CellIndex, cellAt, type Block, type Cell } from "./cell-index.js";
 import type { FileTextLocation } from "@admetos/contracts";
-import type { Drive } from "./drive.js";
+import type { Drive } from "./core/context.js";
 
 // Offsets are 1-based Unicode code points (SQLite instr), not UTF-8
 // bytes or JavaScript code units. Include the end and never use an

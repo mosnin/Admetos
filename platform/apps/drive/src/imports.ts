@@ -1,6 +1,6 @@
 import type { ImportCommand, ImportReplies, ImportVerdict } from "@admetos/contracts";
-import { canRead, canWrite, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, canWrite, type Person } from "./core/identity.js";
 import { organize } from "./organize.js";
 
 // A user's own content only. Never answer a checksum probe about another

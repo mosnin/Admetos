@@ -1,10 +1,14 @@
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { z } from "zod";
 import { currentActor } from "./current.js";
-import { restricted } from "./delivery.js";
-import { auditStmt, sharingControls, streamVersion, type Drive } from "./drive.js";
+import { restricted } from "./access/authority.js";
+import { sharingControls } from "./access/review.js";
+import type { Drive } from "./core/context.js";
+import { auditStmt } from "./core/journal.js";
+import type { VisitorService } from "./core/ports.js";
+import { streamVersion } from "./items/content.js";
+import { recipientKey } from "./visitor-mail.js";
 import { constantTimeEqual, hmacSha256Hex, randomText } from "./util.js";
-import { recipientKey, type VisitorService } from "./visitor-mail.js";
 import { landing, visitorPreview } from "./visitor-view.js";
 
 const check = "__Host-FilesCheck",

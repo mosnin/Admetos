@@ -1,30 +1,7 @@
-/**
- * The object store port (ADR 0052 decision 3, ADR 0053 decision 4). Drive
- * keeps bytes behind this interface and nowhere else; R2 is the adapter in
- * production (`r2BlobStore`), the in-memory store in tests and local
- * development (`memoryBlobStore`). Keys are built from ids only.
- */
-export interface BlobObject {
-  size: number;
-  body: ReadableStream<Uint8Array>;
-}
+import type { BlobObject, BlobStore, ReadSpan } from "./core/ports.js";
 
-type ReadSpan = { offset: number; length: number; playback?: boolean };
-
-export interface BlobStore {
-  put(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
-  /** The object, or the range `[offset, offset + length)` of it. Null when there is none. */
-  get(key: string, range?: ReadSpan): Promise<BlobObject | null>;
-  delete(keys: string[]): Promise<void>;
-  createMultipart(key: string, contentType: string): Promise<string>;
-  uploadPart(key: string, uploadId: string, n: number, bytes: Uint8Array): Promise<string>;
-  completeMultipart(key: string, uploadId: string, parts: { n: number; etag: string }[]): Promise<void>;
-  abortMultipart(key: string, uploadId: string): Promise<void>;
-}
-
-export function objectKey(orgId: string, fileId: string, versionId: string): string {
-  return `o/${orgId}/${fileId}/${versionId}`;
-}
+export type { BlobObject, BlobStore } from "./core/ports.js";
+export { objectKey } from "./storage/keys.js";
 
 /** Keep a seek or metadata probe cheap. Start with 2 MiB, then grow to
  * 8, 32 and 128 MiB as the player continues reading. Even a 5 GiB movie

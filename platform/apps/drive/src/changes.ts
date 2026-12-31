@@ -1,18 +1,13 @@
 import type { ChangeCommand, ChangeReplies, FileSuggestion } from "@admetos/contracts";
-import {
-  abortUpload,
-  accessReport,
-  actorOf,
-  auditStmt,
-  completeUpload,
-  DriveError,
-  putPart,
-  readContent,
-  startUpload,
-  visibleItem,
-  type Drive,
-} from "./drive.js";
-import type { Person } from "./guest.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { readContent } from "./items/content.js";
+import { startUpload } from "./uploads/begin.js";
+import { completeUpload } from "./uploads/complete.js";
+import { abortUpload, putPart } from "./uploads/parts.js";
 
 const iso = (n: number) => new Date(n).toISOString();
 const max = 512 * 1024;

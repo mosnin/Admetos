@@ -8,9 +8,11 @@ import {
   type TeamMoveReview,
 } from "@admetos/contracts";
 import { outboundTraceparent } from "@admetos/sdk/trace";
-import { actorOf, auditStmt, budgetError, canRead, canWrite, DriveError, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
-import { checkRelocation, enforceTree } from "./delivery.js";
+import { checkRelocation, enforceTree } from "./access/authority.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { budgetError } from "./storage/capacity.js";
 import { inspectPrivateTree, privateTreeSql } from "./handoff.js";
 import { constantTimeEqual, hmacSha256Hex, newId } from "./util.js";
 

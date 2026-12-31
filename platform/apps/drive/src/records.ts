@@ -1,7 +1,11 @@
 import type { ConsentPacket, DocumentRecord, FilesContext, RecordCommand, RecordReplies, DriveFile } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canRead, DriveError, readContent, visibleItem, visiblePage, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
-import { enforce } from "./delivery.js";
+import { enforce } from "./access/authority.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { readContent } from "./items/content.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, newId, randomText, sha256Hex } from "./util.js";
 
 type RecordRow = {

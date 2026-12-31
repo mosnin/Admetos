@@ -1,12 +1,10 @@
-import type { DriveRole, FilesPolicy, GuestAccess } from "@admetos/contracts";
-import {restricted} from "./delivery.js";
-import { DriveError, type Drive, type Principal } from "./drive.js";
+import type { DriveRole, FilesPolicy } from "@admetos/contracts";
+import { restricted } from "./access/authority.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person, Principal } from "./core/identity.js";
 
-export type Person = Extract<Principal, { kind: "person" }>;
-export interface Guest extends GuestAccess {
-  item: string;
-  recipientOrg: string;
-}
+export type { Guest, Person } from "./core/identity.js";
+
 export async function policy(d: Drive, org: string): Promise<FilesPolicy> {
   const v = await d.db
     .prepare("SELECT * FROM files_policy WHERE org_id=?")
@@ -20,6 +18,7 @@ export async function policy(d: Drive, org: string): Promise<FilesPolicy> {
     ...(d.visitor || v?.allow_visitor ? {visitorCodes: v?.allow_visitor === 1} : {}),
   };
 }
+
 export async function requireLinks(d: Drive, org: string) {
   if (!(await policy(d, org)).links) throw new DriveError("forbidden", "Public links are disabled in this workspace");
 }
@@ -69,6 +68,7 @@ export async function guestFor(d: Drive, p: Person, item: string, invitation?: s
     },
   };
 }
+
 /** Only session-bound current-version reads and explicit replacements opt
  * into guest resolution. Never use this for shares, signed links, moves,
  * history, agent tools, ZIPs, install grants, folder creation or deletion. */
@@ -82,6 +82,7 @@ export async function withGuest<T>(d: Drive, p: Principal, id: string, read: (q:
     return read(guest);
   }
 }
+
 export async function stillInvited(d: Drive, id: string, person: string, item: string, org: string) {
   const account = await d.db
     .prepare("SELECT accepted_org FROM file_invitation WHERE id=? AND accepted_by=? AND org_id=? AND state='accepted'")

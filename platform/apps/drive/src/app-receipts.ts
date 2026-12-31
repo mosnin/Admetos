@@ -1,11 +1,16 @@
 import { FileCopyRequest, FileViewerTool, type ViewerToolCommand, type ReceivedFileCopy } from "@admetos/contracts";
-import { actorOf, auditStmt, budgetError, copyStmts, DriveError, fileFor, indexSaved, VIEWER, type Drive, type Principal } from "./drive.js";
-import { type Person } from "./guest.js";
+import { enforce, fileFor } from "./access/authority.js";
+import { VIEWER } from "./access/roles.js";
+import { toolStamp } from "./access/selections.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person, type Principal } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { copyStmts } from "./items/copy.js";
+import { budgetError } from "./storage/capacity.js";
+import { indexSaved } from "./storage/previews.js";
 import { currentActor } from "./current.js";
-import { enforce } from "./delivery.js";
 import { fileState, copyState } from "./access-state.js";
 import { reviewedWhen } from "./move-review.js";
-import { toolStamp } from "./connections.js";
 import { newId, sha256Hex } from "./util.js";
 
 const stale = () => new DriveError("conflict", "Review the intended copy and destination again");

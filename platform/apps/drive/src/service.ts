@@ -15,70 +15,34 @@ import { readHeldArchive } from "./preservation-export.js";
 import { readPart } from "./archive-parts.js";
 import { browseLink, linkedContent } from "./folder-links.js";
 import { THUMBNAIL_TYPE } from "./preview.js";
-import {
-  abortRequestUpload,
-  abortUpload,
-  applyAccountsEvent,
-  applyBulkPlan,
-  copyFile,
-  attachFile,
-  planCopy,
-  purgeCheck,
-  deleteTrash,
-  listActivity,
-  setEditLinks,
-  setQuota,
-  storageBreakdown,
-  editLink,
-  startEditUpload,
-  rememberFolder,
-  zipUrl,
-  completeRequestUpload,
-  completeUpload,
-  confirmLegacyUpload,
-  createFolder,
-  fileRequest,
-  DriveError,
-  getFile,
-  getFolder,
-  listFolder,
-  moveFile,
-  moveFolder,
-  renameFolder,
-  planBulk,
-  CONTRIBUTE,
-  libraryHint,
-  purge,
-  putPart,
-  readThumbnail,
-  renameFile,
-  requestFiles,
-  requestPutPart,
-  requestUploadStatus,
-  restore,
-  versionAction,
-  restoreVersion,
-  roomAccess,
-  roomAccessPage,
-  search,
-  share,
-  signedUrl,
-  streamContent,
-  streamSelection,
-  startRequestUpload,
-  pendingTransfers,
-  resumeTransfer,
-  discardTransfer,
-  startUpload,
-  trash,
-  unshare,
-  uploadStatus,
-  usage,
-  type Drive,
-  type Principal,
-} from "./drive.js";
+import { enforce, permissions } from "./access/authority.js";
+import { CONTRIBUTE, libraryHint } from "./access/roles.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { listActivity } from "./items/activity.js";
+import { applyBulkPlan, planBulk } from "./items/bulk.js";
+import { signedUrl, streamContent } from "./items/content.js";
+import { attachFile, copyFile, planCopy } from "./items/copy.js";
+import { createFolder } from "./items/folders.js";
+import { listFolder, search } from "./items/list.js";
+import { getFile, getFolder, roomAccess, roomAccessPage } from "./items/metadata.js";
+import { moveFile, moveFolder, renameFile, renameFolder } from "./items/moves.js";
+import { purge, restore, trash } from "./items/trash.js";
+import { restoreVersion, versionAction } from "./items/versions.js";
+import { streamSelection, zipUrl } from "./items/zip.js";
+import { applyAccountsEvent } from "./jobs/accounts.js";
+import { deleteTrash, purgeCheck } from "./jobs/deletions.js";
+import { rememberFolder } from "./jobs/memory.js";
+import { editLink, setEditLinks, startEditUpload } from "./sharing/edits.js";
+import { share, unshare } from "./sharing/grants.js";
+import { abortRequestUpload, completeRequestUpload, fileRequest, requestFiles, requestPutPart, requestUploadStatus, startRequestUpload } from "./sharing/requests.js";
+import { readThumbnail } from "./storage/previews.js";
+import { setQuota, storageBreakdown, usage } from "./storage/usage.js";
+import { startUpload } from "./uploads/begin.js";
+import { completeUpload } from "./uploads/complete.js";
+import { abortUpload, putPart, uploadStatus } from "./uploads/parts.js";
+import { confirmLegacyUpload, discardTransfer, pendingTransfers, resumeTransfer } from "./uploads/recovery.js";
 
-import { enforce, permissions } from "./delivery.js";
 import {withGuest} from "./guest.js";
 
 const log = createLogger("drive");

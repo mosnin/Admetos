@@ -6,8 +6,10 @@ import {
   type DriveSpace,
   type ReplacementReview,
 } from "@admetos/contracts";
-import { DriveError, placeFor, visibleItem, type Drive, type Principal } from "./drive.js";
-import type { Person } from "./guest.js";
+import { placeFor } from "./access/destinations.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person, Principal } from "./core/identity.js";
 import { reviewMove, reviewedWhen, type MoveSeal } from "./move-review.js";
 import { fileState } from "./access-state.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex, sha256Hex } from "./util.js";

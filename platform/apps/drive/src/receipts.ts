@@ -1,5 +1,7 @@
 import type { FileReceipt, ReceiptCommand, ReceiptCursor, ReceiptReplies, UploadLinkReview } from "@admetos/contracts";
-import { DriveError, uploadLinkScope, type Drive, type Principal } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { uploadLinkScope } from "./sharing/link-policy.js";
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const perLink = 50,

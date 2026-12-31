@@ -7,42 +7,23 @@ import { withSecurityHeaders } from "@admetos/sdk/headers";
 import { addressBucket, memoryLimiter, type Limit, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, setLogFields } from "@admetos/sdk/trace";
 import { z } from "zod";
-import {
-  abortRequestUpload,
-  abortUpload,
-  completeRequestUpload,
-  completeUpload,
-  DriveError,
-  createFolder,
-  listFolder,
-  canRead,
-  usage,
-  search,
-  streamContent,
-  fileRequest,
-  getFile,
-  purge,
-  putPart,
-  readContent,
-  readLink,
-  editLink,
-  startEditUpload,
-  listActivity,
-  memoryFiles,
-  memoryFileText,
-  readThumbnail,
-  readSigned,
-  readZip,
-  requestPutPart,
-  requestUploadStatus,
-  signedUrl,
-  startRequestUpload,
-  startUpload,
-  trash,
-  uploadStatus,
-  type Drive,
-  type Principal,
-} from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, type Principal } from "./core/identity.js";
+import { listActivity } from "./items/activity.js";
+import { readContent, readSigned, signedUrl, streamContent } from "./items/content.js";
+import { createFolder } from "./items/folders.js";
+import { listFolder, search } from "./items/list.js";
+import { getFile } from "./items/metadata.js";
+import { purge, trash } from "./items/trash.js";
+import { readZip } from "./items/zip.js";
+import { memoryFiles, memoryFileText } from "./jobs/memory.js";
+import { editLink, startEditUpload } from "./sharing/edits.js";
+import { abortRequestUpload, completeRequestUpload, fileRequest, readLink, requestPutPart, requestUploadStatus, startRequestUpload } from "./sharing/requests.js";
+import { readThumbnail } from "./storage/previews.js";
+import { usage } from "./storage/usage.js";
+import { startUpload } from "./uploads/begin.js";
+import { completeUpload } from "./uploads/complete.js";
+import { abortUpload, putPart, uploadStatus } from "./uploads/parts.js";
 import { library } from "./library.js";
 import { handleRpc } from "./mcp.js";
 import { DEFAULT_REQUEST_LIMITS, takeRequest, type RequestLimits } from "./request-limits.js";

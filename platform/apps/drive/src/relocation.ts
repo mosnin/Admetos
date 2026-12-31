@@ -1,6 +1,7 @@
 import type { MoveReceipt, RelocationCommand, RelocationReplies } from "@admetos/contracts";
-import type { Person } from "./guest.js";
-import { DriveError, prepareMove, type Drive } from "./drive.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Person } from "./core/identity.js";
+import { prepareMove } from "./items/moves.js";
 import { reviewMove, type MoveSeal } from "./move-review.js";
 import { canonicalJson, constantTimeEqual, hmacSha256Hex } from "./util.js";
 

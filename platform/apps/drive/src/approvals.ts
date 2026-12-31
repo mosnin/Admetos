@@ -1,6 +1,9 @@
 import type { ApprovalCommand, ApprovalReplies, FilesContext, FileApproval, FileLock } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, DriveError, visibleItem, visiblePage, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 
 type Row = {
   id: string;

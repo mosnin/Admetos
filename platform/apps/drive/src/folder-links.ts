@@ -1,7 +1,9 @@
 import { DRIVE_MAX_DEPTH, type DriveReadOptions, type FolderLinkPage } from "@admetos/contracts";
-import { type Drive, DriveError, liveFolderLink, streamVersion } from "./drive.js";
+import { enforce, restricted } from "./access/authority.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { streamVersion } from "./items/content.js";
+import { liveFolderLink } from "./sharing/link-policy.js";
 
-import {enforce,restricted} from "./delivery.js";
 const gone = () => new DriveError("not_found", "This link is unavailable");
 const pageSize = 100;
 type Link = Awaited<ReturnType<typeof liveFolderLink>>;

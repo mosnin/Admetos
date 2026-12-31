@@ -1,3 +1,8 @@
+import type { Thumbnailer } from "./core/ports.js";
+
+export type { Thumbnailer } from "./core/ports.js";
+export { previewKey } from "./storage/keys.js";
+
 /**
  * Background previews (ADR 0053 decision 9) live beside the original bytes.
  * Images use the optional Cloudflare Images adapter. The private renderer
@@ -9,26 +14,21 @@
 
 /** The most bytes Drive reads to make a preview. A bigger file has none. */
 export const PREVIEW_MAX_BYTES = 20 * 1024 * 1024;
+
 /** The longest side of a thumbnail. */
 export const THUMBNAIL_PX = 512;
+
 /** A thumbnail bigger than this is not kept. */
 export const THUMBNAIL_MAX_BYTES = 512 * 1024;
+
 /** An image with more pixels than this is not decoded. */
 export const THUMBNAIL_MAX_PIXELS = 50_000_000;
+
 /** The most text kept from a PDF, in characters. */
 export const PREVIEW_TEXT_CHARS = 256 * 1024;
+
 /** What every thumbnail is. */
 export const THUMBNAIL_TYPE = "image/webp";
-
-export interface Thumbnailer {
-  /** A WebP no larger than THUMBNAIL_PX on its longest side, or null when the image should have none. Throws when it could not try. */
-  thumbnail(bytes: Uint8Array): Promise<Uint8Array | null>;
-}
-
-/** Where a preview of the object `o/<org>/<file>/<version>` lives: beside it, under `p/`. */
-export function previewKey(objectKey: string, kind: "thumbnail" | "text"): string {
-  return `p/${objectKey.slice(2)}/${kind}`;
-}
 
 /** The two calls of the Images binding Drive makes, typed as narrowly as it uses them. */
 export interface ImagesLike {
@@ -80,9 +80,13 @@ export function posterExtension(type: string, name?: string) {
   if (type === "application/zip") return name?.toLowerCase().match(/\.(docx|xlsx|pptx|odt|ods|odp)$/)?.[1];
   return Object.hasOwn(mapping, type) ? mapping[type] : undefined;
 }
+
 export const PHOTO_MAX_BYTES = 8 * 1024 ** 2;
+
 export const validateCover = (data: Uint8Array) => validWebP(data, THUMBNAIL_MAX_BYTES, THUMBNAIL_PX);
+
 export const validatePhoto = (data: Uint8Array) => validWebP(data, PHOTO_MAX_BYTES, 4096);
+
 /** Only a single, bounded lossy VP8 image, no frames or metadata. */
 function validWebP(data: Uint8Array, bytes: number, side: number) {
   if (data.length < 30 || data.length > bytes) return false;
@@ -104,4 +108,8 @@ function validWebP(data: Uint8Array, bytes: number, side: number) {
     height > 0 &&
     height <= side
   );
+}
+
+export function supportedScan(type: string, bytes: number) {
+  return bytes > 0 && bytes <= PREVIEW_MAX_BYTES && /^(?:application\/pdf|image\/(?:png|jpeg|bmp|webp|tiff))$/.test(type);
 }

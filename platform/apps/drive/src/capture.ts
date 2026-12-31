@@ -1,5 +1,6 @@
-import { DriveError, type Drive, type Principal } from "./drive.js";
-import { throttle } from "./inbox.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import { throttle } from "./core/throttle.js";
 import { builtinScanner } from "./scan.js";
 const max = 12 * 1024 ** 2;
 const pdf = (bytes: Uint8Array) => new TextDecoder().decode(bytes.subarray(0, 5)) === "%PDF-";

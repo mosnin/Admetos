@@ -8,8 +8,12 @@ import {
   type FileOperation,
   type VersionStorage,
 } from "@admetos/contracts";
-import { accessReport, actorOf, auditStmt, canWrite, DriveError, restoreVersion, visibleItem, visiblePage, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { accessReport } from "./access/review.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { restoreVersion } from "./items/versions.js";
 import { reviewVersions } from "./version-review.js";
 const day = 86400000;
 const span = DRIVE_BULK_UNDO_DAYS * day;

@@ -1,7 +1,10 @@
 import type { FolderSyncCommand, FolderSyncReplies, FolderPair, FolderIncident, SyncFile } from "@admetos/contracts";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, spaceKey, visibleItem, visiblePage, type Drive } from "./drive.js";
-import { enforce, restricted } from "./delivery.js";
-import type { Person } from "./guest.js";
+import { enforce, restricted } from "./access/authority.js";
+import { visibleItem, visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { spaceKey } from "./core/rows.js";
 import { newId, sha256Hex } from "./util.js";
 import { reviewMove, reviewedWhen } from "./move-review.js";
 import { deviceAccess } from "./devices.js";

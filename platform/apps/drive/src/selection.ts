@@ -1,5 +1,8 @@
 import type { DriveListing, FilesSelection, FilesSelectionInput } from "@admetos/contracts";
-import { DriveError, canRead, libraryRoleOf, roleFor, visiblePage, type Drive, type Principal } from "./drive.js";
+import { libraryRoleOf, roleFor } from "./access/roles.js";
+import { visiblePage } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, type Principal } from "./core/identity.js";
 
 type Person = Extract<Principal, { kind: "person" }>;
 type Scope = { org: string; user: string; session: string };

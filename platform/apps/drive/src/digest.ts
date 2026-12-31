@@ -1,6 +1,6 @@
 import type { DigestCommand, DigestEntry, DigestSettings, FileDigest, FilesContext } from "@admetos/contracts";
-import { DriveError, canRead, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { canRead, type Person } from "./core/identity.js";
 import { inbox } from "./inbox.js";
 import { queue } from "./approvals.js";
 import { budgetWarnings } from "./budgets.js";

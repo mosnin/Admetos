@@ -1,5 +1,5 @@
 import { createLogger } from "@admetos/sdk/trace";
-import type { Drive } from "./drive.js";
+import type { Drive } from "./core/context.js";
 
 const log = createLogger("drive");
 export const firstTextBytes = 512 * 1024;

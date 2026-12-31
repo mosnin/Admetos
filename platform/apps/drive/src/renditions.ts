@@ -1,27 +1,40 @@
 import type { FilesCommand, ReaderReplies, Rendition } from "@admetos/contracts";
-import { DriveError, visibleItem, type Drive, type Principal } from "./drive.js";
-import { PHOTO_MAX_BYTES, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, posterExtension, validateCover, validatePhoto } from "./preview.js";
-import { enforce } from "./delivery.js";
-import { throttle } from "./inbox.js";
+import { enforce } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import type { Principal } from "./core/identity.js";
+import type { Renderer } from "./core/ports.js";
+import { throttle } from "./core/throttle.js";
+import { PHOTO_MAX_BYTES, posterExtension, THUMBNAIL_MAX_BYTES, THUMBNAIL_TYPE, validateCover, validatePhoto } from "./preview.js";
 import { sniff } from "./sniff.js";
 
+export type { Renderer } from "./core/ports.js";
+
 type Person = Extract<Principal, { kind: "person" }>;
+
 type RequestAction = Extract<FilesCommand, { op: "rendition" }>;
+
 type Status = ReaderReplies["rendition"];
+
 const MiB = 1024 ** 2;
+
 const maxOutput = 24 * MiB;
+
 const reserve = 256 * MiB;
+
 const lifetime = 6 * 3600000;
+
 const unavailable = (): Status => ({ state: "unavailable" });
+
 const denied = () => new DriveError("not_found", "Preview unavailable");
+
 const mime = (format: Rendition) => ({ paper: "application/pdf", mobile: "video/mp4", compact: "video/mp4", photo: "image/webp" })[format];
+
 const outputLimit = (format: Rendition | "poster") =>
   format === "poster" ? THUMBNAIL_MAX_BYTES : format === "photo" ? PHOTO_MAX_BYTES : maxOutput;
+
 const extensions = /^(docx|pptx|xlsx|odt|odp|ods|doc|xls|ppt|rtf)$/;
-export interface Renderer {
-  poster?(body: ReadableStream<Uint8Array>, bytes: number, extension: string): Promise<Uint8Array | null>;
-  convert(body: ReadableStream<Uint8Array>, bytes: number, format: Rendition, extension: string): Promise<Uint8Array>;
-}
+
 export function privateRenderer(binding: Pick<Fetcher, "fetch">): Renderer {
   async function request(body: ReadableStream<Uint8Array>, bytes: number, format: Rendition | "poster", extension: string) {
     const response = await binding.fetch("https://files-renderer.internal/render", {

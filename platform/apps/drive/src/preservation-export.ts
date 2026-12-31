@@ -7,9 +7,11 @@ import {
   type HoldExport,
   type HoldResults,
 } from "@admetos/contracts";
-import { auditStmt, actorOf, DriveError, SEARCH_TEXT_BYTES, textOf, type Drive } from "./drive.js";
-import { enforceTree, restricted } from "./delivery.js";
-import type { Person } from "./guest.js";
+import { enforceTree, restricted } from "./access/authority.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { SEARCH_TEXT_BYTES, textOf } from "./storage/text.js";
 import { day, denied, enabled, iso, lookup, missing } from "./preservation-access.js";
 import { newId } from "./util.js";
 import { zipStream, type ZipEntry } from "./zip.js";

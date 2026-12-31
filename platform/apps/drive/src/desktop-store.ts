@@ -7,10 +7,13 @@ import {
   type DesktopSetup,
 } from "@admetos/contracts";
 import type { RateLimiter } from "@admetos/sdk/ratelimit";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, spaceKey, visibleItem, type Drive } from "./drive.js";
+import { enforce } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
+import { spaceKey } from "./core/rows.js";
 import { devicePolicy } from "./devices.js";
-import { enforce } from "./delivery.js";
-import type { Person } from "./guest.js";
 import { constantTimeEqual } from "./util.js";
 
 export type Mount = {

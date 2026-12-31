@@ -1,8 +1,10 @@
 import type { FilesContext, HandoffCommand, HandoffReplies, HandoffSummary, HandoffPreview } from "@admetos/contracts";
-import { actorOf, auditStmt, canRead, canWrite, DriveError, visibleItem, type Drive } from "./drive.js";
-import type { Person } from "./guest.js";
+import { checkRelocation, enforceTree } from "./access/authority.js";
+import { visibleItem } from "./access/visibility.js";
+import { DriveError, type Drive } from "./core/context.js";
+import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
+import { auditStmt } from "./core/journal.js";
 import { newId, sha256Hex } from "./util.js";
-import { checkRelocation, enforceTree } from "./delivery.js";
 import { exitReview } from "./exit-review.js";
 const iso = (n: number) => new Date(n).toISOString();
 const week = 7 * 86400000;
