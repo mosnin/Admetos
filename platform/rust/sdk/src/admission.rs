@@ -26,9 +26,11 @@
 //! # Ok::<_, Box<dyn std::error::Error>>(())
 //! ```
 
-use crate::geometry::{Address, Cell, Geometry, Home, Route, Subject, Workspace};
+mod ledger;
+
+use self::ledger::{Debit, Ledger};
+use crate::geometry::{Address, Geometry, Route, Subject, Workspace};
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
     fmt,
     sync::{Arc, Mutex, MutexGuard},
 };
@@ -45,6 +47,8 @@ pub enum Hold {
     Workspace,
     /// The selected cell would exceed its budget.
     Cell,
+    /// The exact workspace and record have reached their optional limit.
+    Record,
     /// Revision mismatch or obsolete proposal.
     Revision,
     /// A drained reconfiguration was requested while work remained.
@@ -90,66 +94,80 @@ pub struct Adoption {
     pub regrouped: usize,
 }
 
-struct State {
-    layout: Geometry,
-    total: usize,
-    workspaces: BTreeMap<Arc<str>, usize>,
-    homes: BTreeMap<Home, usize>,
-    cells: BTreeMap<Cell, usize>,
-    healthy: bool,
-}
-
-struct Shared {
-    total: usize,
-    per_workspace: usize,
-    per_cell: usize,
-    state: Mutex<State>,
+/// In-flight limits for one shared process budget. All configured limits
+/// must be positive. A smaller enclosing limit may still bind first.
+///
+/// A record is the exact pair of workspace and subject. Its charge survives
+/// layout changes. Two records that share a 24-bit home have independent
+/// record charges, as do identical subjects in different workspaces.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Limits {
+    /// Pending checks and admitted work in this process.
+    pub total: usize,
+    /// All identified work for one verified workspace.
+    pub per_workspace: usize,
+    /// Routed work charged to the current cell.
+    pub per_cell: usize,
+    /// Extra ceiling for one record. Use `None` to omit the record index.
+    pub per_record: Option<usize>,
 }
 
 /// Clone this handle to share one budget across tasks or threads. There is
 /// no global singleton. Use a separate coordinator for multiple processes.
 #[derive(Clone)]
-pub struct Gate(Arc<Shared>);
+pub struct Gate(Arc<Mutex<Ledger>>);
 
 impl Gate {
-    /// Set positive ceilings. Counts cover in-flight work only.
+    /// Set positive ceilings without a per-record index. See [Self::with_limits].
     pub fn new(
         total: usize,
         per_workspace: usize,
         per_cell: usize,
         layout: Geometry,
     ) -> Result<Self, Hold> {
-        if total == 0 || per_workspace == 0 || per_cell == 0 {
-            return Err(Hold::Invalid);
-        }
-        let state = State {
+        Self::with_limits(
+            Limits {
+                total,
+                per_workspace,
+                per_cell,
+                per_record: None,
+            },
             layout,
-            total: 0,
-            workspaces: BTreeMap::new(),
-            homes: BTreeMap::new(),
-            cells: BTreeMap::new(),
-            healthy: true,
-        };
-        Ok(Self(Arc::new(Shared {
-            total,
-            per_workspace,
-            per_cell,
-            state: Mutex::new(state),
-        })))
+        )
     }
 
-    fn state(&self) -> Result<MutexGuard<'_, State>, Hold> {
-        let guard = self.0.state.lock().map_err(|_| Hold::Unavailable)?;
-        if !guard.healthy {
-            return Err(Hold::Unavailable);
-        }
+    /// Fix the policy for the lifetime of this gate. Checks proceed in
+    /// process, workspace, cell and record order. A hold never queues work.
+    /// Local capacity is independent of authorization and writer fencing.
+    ///
+    /// ```
+    /// use admetos_sdk::{admission::{Gate, Hold, Limits}, geometry::Geometry};
+    /// let gate = Gate::with_limits(Limits {
+    ///     total: 32, per_workspace: 8, per_cell: 4, per_record: Some(1),
+    /// }, Geometry::default())?;
+    /// let key = "urn:admetos:demo:profile:3642";
+    /// let first = gate.enter("org_example1", key)?;
+    /// assert!(matches!(gate.enter("org_example1", key), Err(Hold::Record)));
+    /// let neighbor = gate.enter("org_example1", "urn:admetos:demo:profile:6899")?;
+    /// assert_eq!(gate.usage()?.homes, 1);
+    /// drop((first, neighbor));
+    /// assert_eq!(gate.usage()?.total, 0);
+    /// # Ok::<(), Hold>(())
+    /// ```
+    pub fn with_limits(limits: Limits, layout: Geometry) -> Result<Self, Hold> {
+        Ok(Self(Arc::new(Mutex::new(Ledger::new(limits, layout)?))))
+    }
+
+    fn state(&self) -> Result<MutexGuard<'_, Ledger>, Hold> {
+        let guard = self.0.lock().map_err(|_| Hold::Unavailable)?;
+        guard.check()?;
         Ok(guard)
     }
 
     /// A single pending slot, released on early return or cancellation.
     pub fn prepare(&self) -> Result<Pending, Hold> {
         let mut charge = Charge::new(self);
-        charge.advance(|_, _, _| Ok(()))?;
+        charge.advance(|_, _| Ok(()))?;
         Ok(Pending(charge))
     }
 
@@ -168,148 +186,25 @@ impl Gate {
 
     /// Aggregate counts for a local metric or drain check.
     pub fn usage(&self) -> Result<Usage, Hold> {
-        let state = self.state()?;
-        Ok(Usage {
-            revision: state.layout.revision(),
-            total: state.total,
-            identified: state.workspaces.values().sum(),
-            routed: state.homes.values().sum(),
-            workspaces: state.workspaces.len(),
-            homes: state.homes.len(),
-            cells: state.cells.len(),
-        })
+        Ok(self.state()?.usage())
     }
 
     /// Switch a drained gate to a newer revision.
     pub fn reconfigure(&self, expected: u64, next: Geometry) -> Result<(), Hold> {
-        let mut state = self.state()?;
-        if state.total != 0 {
-            return Err(Hold::Active);
-        }
-        if state.layout.revision() != expected || next.revision() <= expected {
-            return Err(Hold::Revision);
-        }
-        state.layout = next;
-        Ok(())
+        self.state()?.reconfigure(expected, next)
     }
 
     /// Atomically reassign every in-flight home to a new cut. All original
-    /// charges survive a revision or capacity hold. No host callbacks run under lock.
+    /// charges survive a revision or capacity hold. Record charges are
+    /// independent of the cut. No host callbacks run under the lock.
     pub fn regroup(&self, expected: u64, next: Geometry) -> Result<Adoption, Hold> {
-        let mut state = self.state()?;
-        let revision = next.revision();
-        if state.layout.revision() != expected || revision <= expected {
-            return Err(Hold::Revision);
-        }
-        let mut cells = BTreeMap::new();
-        let mut regrouped = 0;
-        for (&home, &n) in &state.homes {
-            let cell = next.cell(home);
-            let count = cells.entry(cell).or_insert(0);
-            *count += n;
-            if *count > self.0.per_cell {
-                return Err(Hold::Cell);
-            }
-            if cell != state.layout.cell(home) {
-                regrouped += n;
-            }
-        }
-        state.layout = next;
-        state.cells = cells;
-        Ok(Adoption {
-            revision,
-            active: state.total,
-            regrouped,
-        })
+        self.state()?.regroup(expected, next)
     }
 }
 
 struct Charge {
     gate: Gate,
     debit: Option<Debit>,
-}
-
-fn decrease<K: Ord>(map: &mut BTreeMap<K, usize>, key: K) -> bool {
-    match map.entry(key) {
-        Entry::Occupied(mut held) if *held.get() > 1 => {
-            *held.get_mut() -= 1;
-            true
-        }
-        Entry::Occupied(last) if *last.get() == 1 => {
-            last.remove();
-            true
-        }
-        _ => false,
-    }
-}
-
-#[derive(Default)]
-struct Debit {
-    owner: Option<Arc<str>>,
-    home: Option<Home>,
-}
-
-impl Debit {
-    fn identify(
-        &mut self,
-        state: &mut State,
-        workspace: Workspace<'_>,
-        limit: usize,
-    ) -> Result<(), Hold> {
-        if self.owner.is_some() {
-            return Err(Hold::Invalid);
-        }
-        let id = Arc::<str>::from(workspace.as_str());
-        let count = state.workspaces.entry(Arc::clone(&id)).or_default();
-        if *count >= limit {
-            return Err(Hold::Workspace);
-        }
-        *count += 1;
-        self.owner = Some(id);
-        Ok(())
-    }
-
-    fn enter<'a>(
-        &mut self,
-        state: &mut State,
-        address: Address<'a>,
-        limit: usize,
-    ) -> Result<Route<'a>, Hold> {
-        if self.home.is_some() || self.owner.as_deref() != Some(address.workspace().as_str()) {
-            return Err(Hold::Invalid);
-        }
-        let route = state.layout.route(address);
-        let count = state.cells.entry(route.cell()).or_default();
-        if *count >= limit {
-            return Err(Hold::Cell);
-        }
-        *count += 1;
-        *state.homes.entry(address.home()).or_default() += 1;
-        self.home = Some(address.home());
-        Ok(route)
-    }
-
-    fn release(self, state: &mut State) -> Result<(), Hold> {
-        let Some(left) = state.total.checked_sub(1) else {
-            state.healthy = false;
-            return Err(Hold::Unavailable);
-        };
-        state.total = left;
-        if let Some(owner) = self.owner
-            && !decrease(&mut state.workspaces, owner)
-        {
-            state.healthy = false;
-            return Err(Hold::Unavailable);
-        }
-        if let Some(home) = self.home {
-            let cell = state.layout.cell(home);
-            if !decrease(&mut state.homes, home) || !decrease(&mut state.cells, cell) {
-                state.healthy = false;
-                return Err(Hold::Unavailable);
-            }
-        }
-        Ok(())
-    }
 }
 
 impl Charge {
@@ -326,27 +221,20 @@ impl Charge {
     // request that had already lost the capacity decision.
     fn advance<T>(
         &mut self,
-        step: impl FnOnce(&mut Debit, &mut State, &Shared) -> Result<T, Hold>,
+        step: impl FnOnce(&mut Debit, &mut Ledger) -> Result<T, Hold>,
     ) -> Result<T, Hold> {
-        let limits = &self.gate.0;
         let mut state = self.gate.state()?;
         let mut debit = match self.debit.take() {
             Some(existing) => existing,
-            None => {
-                if state.total >= limits.total {
-                    return Err(Hold::Total);
-                }
-                state.total += 1;
-                Debit::default()
-            }
+            None => state.reserve()?,
         };
-        match step(&mut debit, &mut state, limits) {
+        match step(&mut debit, &mut state) {
             Ok(result) => {
                 self.debit = Some(debit);
                 Ok(result)
             }
             Err(reason) => {
-                debit.release(&mut state)?;
+                state.release(debit)?;
                 Err(reason)
             }
         }
@@ -357,9 +245,9 @@ impl Charge {
         workspace: Result<Workspace<'a>, Hold>,
         address: Result<Address<'a>, Hold>,
     ) -> Result<Permit<'a>, Hold> {
-        let route = self.advance(|d, s, limits| {
-            d.identify(s, workspace?, limits.per_workspace)?;
-            d.enter(s, address?, limits.per_cell)
+        let route = self.advance(|d, s| {
+            s.identify(d, workspace?)?;
+            s.enter(d, address?)
         })?;
         Ok(Permit {
             route,
@@ -375,7 +263,7 @@ impl Drop for Charge {
         if let Some(debit) = self.debit.take()
             && let Ok(mut state) = self.gate.state()
         {
-            let _ = debit.release(&mut state);
+            let _ = state.release(debit);
         }
     }
 }
@@ -388,9 +276,8 @@ impl Pending {
     /// Use an authenticated identity. Failure also releases the total charge.
     pub fn identify(mut self, org_id: &str) -> Result<Identified<'_>, Hold> {
         let workspace = Workspace::new(org_id).map_err(|_| Hold::Invalid)?;
-        self.0.advance(|debit, state, limits| {
-            debit.identify(state, workspace, limits.per_workspace)
-        })?;
+        self.0
+            .advance(|debit, state| state.identify(debit, workspace))?;
         Ok(Identified {
             charge: self.0,
             workspace,
@@ -412,7 +299,7 @@ impl<'a> Identified<'a> {
         let address = Address::from_parts(self.workspace, subject);
         let route = self
             .charge
-            .advance(|debit, state, limits| debit.enter(state, address, limits.per_cell))?;
+            .advance(|debit, state| state.enter(debit, address))?;
         Ok(Permit {
             route,
             _charge: self.charge,
@@ -494,9 +381,7 @@ mod tests {
         let org = Workspace::new(OWNER).unwrap();
         let mut pending = gate.prepare().unwrap();
         assert_eq!(
-            pending
-                .0
-                .advance(|d, s, limits| d.identify(s, org, limits.per_workspace)),
+            pending.0.advance(|d, s| s.identify(d, org)),
             Err(Hold::Workspace)
         );
         assert!(pending.0.debit.is_none());
@@ -505,9 +390,7 @@ mod tests {
         let mut bound = gate.prepare().unwrap().identify("org_example2").unwrap();
         let address = Address::new("org_example2", KEY).unwrap();
         assert!(matches!(
-            bound
-                .charge
-                .advance(|d, s, limits| d.enter(s, address, limits.per_cell)),
+            bound.charge.advance(|d, s| s.enter(d, address)),
             Err(Hold::Cell)
         ));
         assert!(bound.charge.debit.is_none());
