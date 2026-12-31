@@ -1,5 +1,6 @@
 import type { FileReference } from "@admetos/contracts";
 import { defaultApp, id, origin, validReference } from "./references.js";
+import { filesWindow } from "./window.js";
 
 /** Browser actions initiated by a registered drive:app installation. File
  * contents, recipients and person identifiers only cross the authenticated
@@ -81,63 +82,41 @@ function productWindow(
   const params = { ...mode, app, workspace, request };
   const url = new URL("/files", site);
   url.search = new URLSearchParams({ ...params, origin: origin(window.location.origin) }).toString();
-  const popup = window.open(url.href, "_blank", "popup,width=920,height=800");
-  if (!popup) throw new Error("Allow pop-ups to review this Files action");
   type Result = FilesShareResult | FileReference | null;
-  return new Promise<Result>((resolve, reject) => {
-    let sent = false,
-      finished = false;
-    const cancel = mode.product === "create" ? null : "canceled";
-    function done(result: Result, error?: unknown) {
-      if (finished) return;
-      finished = true;
-      clearInterval(poll);
-      clearTimeout(timeout);
-      window.removeEventListener("message", receive);
-      signal?.removeEventListener("abort", abort);
-      if (!popup!.closed) popup!.close();
-      if (error) reject(error);
-      else resolve(result);
-    }
-    function receive(e: MessageEvent) {
-      if (e.origin !== site || e.source !== popup || !e.data || Object.entries(params).some(([key, val]) => e.data[key] !== val)) return;
-      const answer = e.data;
+  const cancel = mode.product === "create" ? null : "canceled";
+  let sent = false;
+  return filesWindow<Result>({
+    purpose: "offer",
+    url,
+    signal,
+    match: params,
+    cancel,
+    receive(answer, send) {
       if (answer.type === "admetos.files.ready" && !sent) {
         sent = true;
-        try {
-          popup!.postMessage({ ...params, type: "admetos.files.offer", person, ...data }, site);
-        } catch (e) {
-          done(cancel, e);
-        }
+        send({ ...params, type: "admetos.files.offer", person, ...data });
         return;
       }
       if (!sent || answer.type !== "admetos.files.result") return;
-      if (answer.status === "canceled") return done(cancel);
+      if (answer.status === "canceled") return cancel;
       if (mode.product === "share") {
-        if (answer.status === "granted" || answer.status === "unchanged") done(answer.status);
+        if (answer.status === "granted" || answer.status === "unchanged") return answer.status;
         return;
       }
       const file = answer.file;
       if (
         answer.status === "saved" &&
         validReference(file) &&
-        !file.grant &&
+        file.grant === undefined &&
         file.workspace === workspace &&
         file.tracking === "latest" &&
         data.file instanceof File &&
         file.bytes === data.file.size
       ) {
         const { id, urn, name, bytes, mediaType, tracking, versionId } = file;
-        done({ id, urn, name, bytes, mediaType, tracking, versionId, workspace });
+        return { id, urn, name, bytes, mediaType, tracking, versionId, workspace };
       }
-    }
-    const abort = () => done(cancel, signal?.reason ?? new DOMException("Files action canceled", "AbortError"));
-    const poll = setInterval(() => {
-      if (popup.closed) done(cancel);
-    }, 400);
-    const timeout = setTimeout(() => done(cancel, new Error("Files action timed out. Check Files before retrying.")), 30 * 60000);
-    window.addEventListener("message", receive);
-    signal?.addEventListener("abort", abort, { once: true });
+    },
   });
 }
 

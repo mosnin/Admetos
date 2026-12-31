@@ -9,6 +9,7 @@ for (const [path, name] of [
   ["/files/references.js", "files/references.js"],
   ["/files/picker.js", "files/picker.js"],
   ["/files/actions.js", "files/actions.js"],
+  ["/files/window.js", "files/window.js"],
   ["/files/client.js", "files/client.js"],
   ["/files/transport.js", "files/transport.js"],
   ["/files/changes.js", "files/changes.js"],

@@ -1,5 +1,6 @@
 import type { FileRecipient, FileReference, FolderReference, PickConstraints } from "@admetos/contracts";
 import { defaultApp, fileId, folderId, grantId, id, origin, validReference } from "./references.js";
+import { filesWindow } from "./window.js";
 
 // This browser entry also runs as a standalone ES module in products
 // without a bundler. The picker server independently checks these limits.
@@ -17,7 +18,7 @@ export function validatePickerRules(input: PickConstraints) {
     (!Array.isArray(input.accept) ||
       !input.accept.length ||
       input.accept.length > 32 ||
-      input.accept.some(
+      [...input.accept].some
         (t) => typeof t !== "string" || t.length > 100 || !/^(?:\.[a-zA-Z0-9_-]{1,24}|[a-zA-Z0-9.+-]+\/(?:\*|[a-zA-Z0-9.+-]+))$/.test(t),
       ))
   )
@@ -104,74 +105,75 @@ async function openPicker(options: PickerOptions, kind: "file" | "folder" | "fil
         .map((value) => id(value, "file"))
         .join(","),
     );
-  const popup = window.open(url.href, "_blank", "popup,width=1050,height=760");
-  if (!popup) throw new Error("Allow pop-ups to choose a file");
-  return new Promise((resolve, reject) => {
-    let finished = false;
-    const end = (file: PickerResult, error?: unknown) => {
-      if (finished) return;
-      finished = true;
-      clearInterval(poll);
-      clearTimeout(timeout);
-      window.removeEventListener("message", receive);
-      signal?.removeEventListener("abort", abort);
-      if (!popup.closed) popup.close();
-      if (error) reject(error);
-      else resolve(file);
-    };
-    const receive = (e: MessageEvent) => {
-      if (e.origin !== webOrigin || e.source !== popup) return;
-      const data = e.data;
-      if (
-        data?.type !== "admetos.files.selection" ||
-        data.request !== request ||
-        data.app !== app ||
-        data.workspace !== workspace ||
-        data.mode !== mode
-      )
-        return;
+  return filesWindow<PickerResult>({
+    purpose: "pick",
+    url,
+    signal,
+    match: { app, workspace, mode, request },
+    cancel: null,
+    receive(data) {
+      if (data.type !== "admetos.files.selection") return;
+      if (data.canceled === true) return null;
+      if (kind === "folder") return folderChoice(data.folder, workspace, rules);
       const valid = (value: unknown): value is FileReference => {
-        if (!validReference(value) || (value.workspace && value.workspace !== workspace) || !matchesPicker(value, rules)) return false;
+        if (!validReference(value) || (value.workspace !== undefined && value.workspace !== workspace) || !matchesPicker(value, rules))
+          return false;
+        if (mode !== "grant") return value.grant === undefined;
         const grant = value.grant;
-        return mode === "grant"
-          ? !!grant && grantId.test(grant.id) && ["read", "edit"].includes(grant.action) && Number.isFinite(Date.parse(grant.expiresAt))
-          : grant === undefined;
+        return (
+          value.workspace === workspace &&
+          !!grant &&
+          typeof grant.id === "string" &&
+          grantId.test(grant.id) &&
+          (grant.action === "read" || (grant.action === "edit" && value.tracking === "latest")) &&
+          typeof grant.expiresAt === "string" &&
+          Number.isFinite(Date.parse(grant.expiresAt))
+        );
       };
-      if (data.canceled === true) return end(null);
-      if (kind === "folder") {
-        const f = data.folder;
-        if (
-          f &&
-          typeof f.name === "string" &&
-          folderId.test(f.id) &&
-          f.urn === "urn:admetos:drive:folder:" + f.id &&
-          f.workspace === workspace &&
-          typeof f.writable === "boolean" &&
-          (!rules.writable || f.writable)
-        )
-          end(f);
-      } else if (kind === "files") {
-        const { files, failed } = data;
-        if (
-          !Array.isArray(files) ||
-          !Array.isArray(failed) ||
-          !files.length ||
-          files.length + failed.length > rules.maxFiles! ||
-          !files.every(valid) ||
-          new Set(files.map((f) => f.id)).size !== files.length ||
-          !failed.every((f) => f && fileId.test(f.id) && typeof f.error === "string") ||
-          files.reduce((n, f) => n + f.bytes, 0) > (rules.maxTotalBytes ?? Infinity)
-        )
-          return;
-        end({ files, failed });
-      } else if (data.file === null || (valid(data.file) && data.file.bytes <= (rules.maxTotalBytes ?? Infinity))) end(data.file);
-    };
-    const abort = () => end(null, signal?.reason ?? new DOMException("Cancelled", "AbortError"));
-    const poll = setInterval(() => {
-      if (popup.closed) end(null);
-    }, 600);
-    const timeout = setTimeout(() => end(null, new Error("The Files picker timed out")), 15 * 60 * 1000);
-    signal?.addEventListener("abort", abort, { once: true });
-    window.addEventListener("message", receive);
+      if (kind === "files") return batchChoice(data, rules, valid);
+      if (data.file === null || (valid(data.file) && data.file.bytes <= (rules.maxTotalBytes ?? Infinity))) return data.file;
+    },
   });
+}
+
+function folderChoice(value: unknown, workspace: string, rules: PickConstraints): FolderReference | undefined {
+  const folder = value as FolderReference | null;
+  if (
+    folder &&
+    typeof folder.id === "string" &&
+    folderId.test(folder.id) &&
+    folder.urn === "urn:admetos:drive:folder:" + folder.id &&
+    typeof folder.name === "string" &&
+    folder.workspace === workspace &&
+    typeof folder.writable === "boolean" &&
+    (!rules.writable || folder.writable)
+  )
+    return folder;
+}
+
+/** Count each requested identity once, even across accepted and rejected
+ * items. Iterating entries also checks holes in malformed sparse arrays. */
+function batchChoice(
+  { files, failed }: Record<string, unknown>,
+  rules: PickConstraints,
+  valid: (value: unknown) => value is FileReference,
+): SelectionResult | undefined {
+  if (!Array.isArray(files) || !Array.isArray(failed) || !files.length || files.length + failed.length > rules.maxFiles!) return;
+  const seen = new Set<string>();
+  let bytes = 0;
+  const accepted: FileReference[] = [];
+  for (const file of files) {
+    if (!valid(file) || seen.has(file.id)) return;
+    bytes += file.bytes;
+    if (bytes > (rules.maxTotalBytes ?? Infinity)) return;
+    seen.add(file.id);
+    accepted.push(file);
+  }
+  const refused: SelectionResult["failed"] = [];
+  for (const entry of failed) {
+    if (!entry || typeof entry.id !== "string" || !fileId.test(entry.id) || seen.has(entry.id) || typeof entry.error !== "string") return;
+    seen.add(entry.id);
+    refused.push({ id: entry.id, error: entry.error });
+  }
+  return { files: accepted, failed: refused };
 }
