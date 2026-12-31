@@ -3,13 +3,13 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 
-# Static files: the brand mark, the fallback stylesheet and, at deploy, the skin
-# in public/assets/skin/. Paths without a file fall through to the Worker.
+# Sign-in, native account pages and the main dashboard are one release.
+# Paths without a static asset fall through to the Worker.
 [assets]
 directory = "./public"
 
 [build]
-command = "node ../web/scripts/build-feedback.mjs"
+command = "pnpm run build"
 
 [vars]
 ISSUER = "https://accounts.admetos.org"

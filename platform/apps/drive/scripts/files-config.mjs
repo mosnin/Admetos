@@ -264,7 +264,14 @@ async function run() {
   const template = (app) => {
     const config = readFileSync(source(app), "utf8");
     if (preview) return config;
-    const launch = config.replace(/^ISSUER = "https:\/\/accounts\.admetos\.org"$/m, 'ISSUER = "https://admetos.si"');
+    // The live Accounts worker already carries sender, operator and login settings.
+    // Keep runtime bindings in place when shipping the dashboard with Files.
+    const launch = 'keep_vars = true\n' + config.replace(/^ISSUER = "https:\/\/accounts\.admetos\.org"$/m, 'ISSUER = "https://admetos.si"');
+    if (app === "accounts") {
+      return launch
+        .replace(/^(?:OPERATOR_USER_IDS|MAIL_FROM) = ""\n/gm, "")
+        .replace("[vars]", '[vars]\nCOMPANY_HOME = "true"');
+    }
     if (app === "web") return launch + '\n[build]\ncommand = "pnpm run build:dashboard"\n';
     return launch;
   };

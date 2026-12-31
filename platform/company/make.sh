@@ -1,6 +1,10 @@
 set -eu
 cd "$(dirname "$0")"
-node ../apps/web/scripts/apollo.mjs
+if [ "${1:-}" = "accounts" ]; then
+  node ../apps/web/scripts/build-feedback.mjs
+else
+  node ../apps/web/scripts/apollo.mjs
+fi
 out=dist
 mkdir -p "$out"
 cp marks/*.svg account/poggle.png admetos.png Bklit-LICENSE.txt Inter-LICENSE.txt "$out/"

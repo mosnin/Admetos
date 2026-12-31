@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build": "npm --prefix ../../company ci --ignore-scripts --no-audit --no-fund && bash ../../company/make.sh accounts",
     "dev": "wrangler dev",
     "typecheck": "tsc -p .",
     "test": "vitest run"
