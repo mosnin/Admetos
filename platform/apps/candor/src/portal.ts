@@ -1,3 +1,4 @@
+import { PORTAL_CSS } from "./orbit.js";
 import { addressBucket, type RateLimiter } from "@admetos/sdk/ratelimit";
 import { createLogger, errorFields } from "@admetos/sdk/trace";
 import { Hono, type Context } from "hono";
@@ -139,7 +140,7 @@ export function createPortal(deps: PortalDeps) {
   function page(c: Context, status: number, title: string, body: string, theme?: Theme) {
     const nonce = newNonce();
     const t = theme ?? themeSchema.parse({});
-    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style nonce="${nonce}">${themeToCss(t)}${BASE_CSS}</style></head><body><main>${body}</main><footer><p>${esc(t.copy.footer)}</p><p class="muted">Watermarks on these documents deter and trace copying; they do not prevent it.</p></footer></body></html>`;
+    const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>${esc(title)}</title><style nonce="${nonce}">${themeToCss(t)}${BASE_CSS}</style></head><body data-layout="${esc(t.layout)}"><main>${body}</main><footer><p>${esc(t.copy.footer)}</p><p class="muted">Watermarks help trace copies. They cannot prevent copying.</p></footer></body></html>`;
     return new Response(html, { status, headers: { ...PORTAL_HEADERS, "content-type": "text/html; charset=utf-8", "content-security-policy": pageCsp(nonce) } });
   }
 
@@ -491,7 +492,7 @@ export function createPortal(deps: PortalDeps) {
       c,
       200,
       "Non-disclosure agreement",
-      `<h1>Non-disclosure agreement</h1><p class="muted">Revision ${nda.revision}</p><div class="nda">${paragraphs(nda.text)}</div><form method="post" action="/p/${esc(org.slug)}/nda"><input type="hidden" name="revision" value="${nda.revision}"><label><input type="checkbox" name="accept" value="true" required> I accept this agreement</label><button type="submit">Accept</button></form>`,
+      `<h1>Non-disclosure agreement</h1><p class="muted">Revision ${nda.revision}</p><div class="nda" tabindex="0" role="region" aria-label="Agreement text">${paragraphs(nda.text)}</div><form method="post" action="/p/${esc(org.slug)}/nda"><input type="hidden" name="revision" value="${nda.revision}"><label><input type="checkbox" name="accept" value="true" required> I accept this agreement</label><button type="submit">Accept</button></form>`,
       p?.theme,
     );
   }
@@ -865,12 +866,4 @@ function sessionBlock(org: Org, mine: { step: string; evidenceIds: string[] }, i
 }
 
 /** The portal's stylesheet over the theme's variables; the member pages' preview of the trust page uses it too. */
-export const BASE_CSS =
-  "*{box-sizing:border-box}body{margin:0;background:var(--cnd-bg);color:var(--cnd-text);font-family:var(--cnd-font);line-height:1.5}" +
-  "main{max-width:52rem;margin:0 auto;padding:calc(var(--cnd-pad)*3) var(--cnd-pad)}footer{max-width:52rem;margin:0 auto;padding:var(--cnd-pad);font-size:.85rem}" +
-  "h1{margin:0 0 .25rem}h2{margin-top:2rem}.muted{color:var(--cnd-muted)}.company{font-weight:600}" +
-  "section{background:var(--cnd-surface);border-radius:var(--cnd-radius);padding:var(--cnd-pad);margin:var(--cnd-pad) 0}" +
-  "a{color:var(--cnd-primary)}ul.plain{list-style:none;padding:0}label{display:block;margin:.5rem 0}" +
-  "input[type=email],input[name=code],textarea{display:block;width:100%;padding:.5rem;border:1px solid var(--cnd-muted);border-radius:var(--cnd-radius);font:inherit}" +
-  "button{background:var(--cnd-primary);color:var(--cnd-on-primary);border:0;border-radius:var(--cnd-radius);padding:.6rem 1rem;font:inherit;cursor:pointer}" +
-  "iframe.doc{width:100%;height:80vh;border:1px solid var(--cnd-muted);border-radius:var(--cnd-radius)}.nda{max-height:50vh;overflow:auto;background:var(--cnd-bg);padding:var(--cnd-pad)}";
+export const BASE_CSS = PORTAL_CSS;

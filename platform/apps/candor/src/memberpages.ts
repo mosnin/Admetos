@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import type { Principal } from "./auth.js";
-import { themeSchema, themeToCss } from "./core/theme.js";
+import { themeSchema, themeToCss, themeWarnings } from "./core/theme.js";
 import { ERROR_STATUS, type Outcome } from "./errors.js";
 import { EVIDENCE_TIERS, MAX_PAGE_UPLOAD_BYTES, type Evidence, type EvidenceService } from "./evidence.js";
 import type { Grants } from "./grants.js";
@@ -13,7 +13,10 @@ import type { ReviewService } from "./reviews.js";
 import type { Service, Settings } from "./service.js";
 import { csrfField, htmlPage, MEMBER_PAGE_HEADERS, seeOther } from "./shell.js";
 import type { Member, SignIn } from "./signin.js";
-import type { TrustPages } from "./trustpage.js";
+import { TrustPageContent, type TrustPages } from "./trustpage.js";
+import { editorContent, trustEditor } from "./trust-editor.js";
+import { QUESTIONNAIRE_LIMITS } from "./core/questionnaire.js";
+import { METERS, PRICES } from "./meter.js";
 
 /**
  * Candor's own pages for the workspace's people, at `/app` (ADR 0078 decisions 7 and 15; specs/candor.md "Member sign-in and pages"): what a
@@ -59,9 +62,10 @@ export interface MemberPagesDeps {
 
 type Env = { Variables: { member: Member } };
 
-/** Trust page content is JSON in a textarea; the content schema caps it well below this. */
+/** Body limit for native member forms. */
 const MAX_FORM_BYTES = 128 * 1024;
 
+const price = (micros: number) => (micros / 1e6).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 const isAdmin = (p: Principal) => p.role === "owner" || p.role === "admin";
 
 /** Notices after a form succeeded, by a fixed key: nothing from the request is reflected. */
@@ -75,6 +79,7 @@ const DONE: Record<string, string> = {
   published: "Trust page published.",
   rolled_back: "Trust page rolled back.",
   withdrawn: "Trust page withdrawn.",
+  imported: "Questionnaire imported.",
   drafted: "Drafting finished.",
   approved: "Answer approved.",
   recipient: "Recipient saved.",
@@ -88,8 +93,6 @@ const DONE: Record<string, string> = {
 
 /** Media types a member's preview shows in the page; everything else downloads. Never SVG or HTML. */
 const INLINE_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp"]);
-/** An upload's form: the file and a few fields around it. */
-const MAX_UPLOAD_FORM_BYTES = MAX_PAGE_UPLOAD_BYTES + 64 * 1024;
 
 /** Read at most `max` bytes of a body; null when it is longer. */
 async function readCapped(req: Request, max: number): Promise<Uint8Array | null> {
@@ -123,7 +126,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
   const page = (c: Context<Env>, title: string, body: string, status = 200) => {
     const m = c.get("member");
     const done = DONE[c.req.query("done") ?? ""];
-    return htmlPage(status, title, `${done ? `<p class="notice" role="status">${esc(done)}</p>` : ""}${body}`, { nav: { csrf: m.csrf, name: m.session.name, role: m.principal.role } });
+    return htmlPage(status, title, `${done ? `<p class="notice" role="status">${esc(done)}</p>` : ""}${body}`, { nav: { csrf: m.csrf, name: m.session.name, role: m.principal.role, path: c.req.path } });
   };
 
   const refusal = (c: Context<Env>, out: { code: keyof typeof ERROR_STATUS; message: string }, back: string) =>
@@ -174,21 +177,39 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const waiting = await db.prepare("SELECT count(*) AS n FROM evidence WHERE org_id = ? AND status = 'needs_confirmation'").bind(p.org).first<{ n: number }>();
     const s = await deps.service.getSettings(p);
     const settings = s.ok ? s.value.settings : null;
-    const setup = [
-      settings?.slug ? `<li>Your portal: <a href="${esc(portalUrl(settings.slug))}">${esc(portalUrl(settings.slug))}</a></li>` : `<li><a href="/app/settings">Choose a portal address</a>: reviewers have nowhere to go until you do.</li>`,
-      settings && settings.ndaRevision > 0 ? "" : `<li><a href="/app/settings">Set the NDA text</a>: the portal takes no requests until there is one.</li>`,
-    ].join("");
+    const admin = isAdmin(p);
+    const queue = [
+      ["/app/access", counts?.requests, "Access requests", "Review accepted NDAs"],
+      ["/app/reviews", counts?.reviews, "Open reviews", "Prepare answers"],
+      ["/app/trust-page", counts?.proposals, "Page proposals", "Preview changes"],
+      ["/app/evidence?status=needs_confirmation", waiting?.n, "New versions", "Check Drive updates"],
+    ] as const;
+    const checklist = (ready: boolean, label: string, note: string, url: string) =>
+      `<li><a href="${esc(url)}" class="check-row"><span aria-hidden="true" class="check"${ready ? " data-checked" : ""}>${ready ? "✓" : ""}</span>
+        <span><strong>${label}</strong><small>${esc(note)}</small></span><span aria-hidden="true">→</span></a></li>`;
     const body = [
-      "<h1>Candor</h1>",
-      `<section><h2>Set up</h2><ul>${setup}<li><a href="/app/evidence">Evidence</a>: upload reports and choose who may see them.</li></ul></section>`,
-      `<section><h2>Waiting for a person</h2><ul>`,
-      `<li><a href="/app/access">${counts?.requests ?? 0} access request(s)</a> to decide</li>`,
-      `<li><a href="/app/reviews">${counts?.reviews ?? 0} open security review(s)</a></li>`,
-      `<li><a href="/app/trust-page">${counts?.proposals ?? 0} proposed trust page change(s)</a></li>`,
-      `<li><a href="/app/evidence?status=needs_confirmation">${waiting?.n ?? 0} evidence item(s)</a> with a new Drive version to confirm</li></ul></section>`,
-      `<section><h2>Records</h2><ul><li><a href="/app/log">Verify the disclosure log</a></li>`,
-      isAdmin(p) ? `<li><a href="/app/access-review.csv">Download the access review (CSV)</a></li>` : "",
-      "</ul></section>",
+      `<div class="workspace-heading">
+        <div><span class="eyebrow">Candor</span><h1>Security reviews</h1></div>
+        <a class="action" href="/app/evidence${admin ? "#upload" : ""}">${admin ? "Add evidence" : "View evidence"}</a>
+      </div>`,
+      `<section class="inbox" aria-label="Review queues">${queue.map(([url,count,title,note]) =>
+        `<a href="${url}"${count ? " data-pending" : ""}><strong>${title}</strong><span>${count ?? "—"}</span><small>${note} →</small></a>`
+      ).join("")}</section>`,
+      `<div class="workspace-columns">
+        <section><h2>Reviewer portal</h2>
+          ${!settings ? '<p class="error" role="alert">Portal settings are unavailable. Try again later.</p>' : `
+          <ul class="checklist" data-orbit-bencho="checklist">
+          ${checklist(!!settings.slug, "Portal address", settings.slug ? portalUrl(settings.slug) : "Choose the address reviewers will use.", "/app/settings")}
+          ${checklist(settings.ndaRevision > 0, "Nondisclosure agreement", settings.ndaRevision > 0 ? "Revision " + settings.ndaRevision : "Set the terms before taking requests.", "/app/settings")}
+          </ul>`}
+          <div class="actions"><a class="action" data-variant="outline" href="/app/trust-page">Edit trust page</a>${settings?.slug ? `<a href="${esc(portalUrl(settings.slug))}">Open portal →</a>` : ""}</div>
+        </section>
+        <aside class="ledger"><div class="evidence-stack" aria-hidden="true"><i></i><i></i><i></i></div>
+          <h2>Disclosure log</h2><p>Trace who received a document and verify the history of each disclosure.</p>
+          <div class="actions"><a href="/app/log">Verify log →</a>
+          ${admin ? '<a href="/app/access-review.csv">Download access review (CSV)</a>' : ""}</div>
+        </aside>
+      </div>`,
     ].join("");
     return page(c, "Candor", body);
   });
@@ -252,7 +273,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
                 `</div>`,
             )
             .join("")
-        : `<p class="muted">Nothing waits.</p>`,
+        : `<p class="muted">No requests waiting for a decision.</p>`,
       "</section>",
       `<section><h2>Grants</h2>`,
       grants.length
@@ -316,36 +337,35 @@ export function createMemberPages(deps: MemberPagesDeps) {
     };
     const admin = isAdmin(p);
     const current = trustPage?.currentVersion ?? 0;
-    const draft = JSON.stringify(trustPage?.content ?? { company: "", sections: [], evidence: [] }, null, 2);
+    const original = trustPage?.content ? TrustPageContent.safeParse(trustPage.content) : null;
     const listed = await deps.evidence.list(p, { status: "active" });
     const listable = listed.ok ? listed.value.evidence : [];
     const body = [
-      "<h1>Trust page</h1>",
-      `<section><p>${trustPage ? `Version ${current}, ${esc(trustPage.state)}.` : "Nothing is published yet."}</p>`,
+      `<div class="workspace-heading"><div><span class="eyebrow">Reviewer portal</span><h1>Trust page</h1></div>
+        <a href="#proposal" class="action">Propose a change</a></div>`,
+      `<section><h2>${trustPage ? `Version ${current} · ${esc(trustPage.state)}` : "Nothing is published yet"}</h2>
+        <p class="muted">A published trust page costs ${price(PRICES[METERS.trustPageDay])} per workspace per UTC day.</p>`,
       trustPage?.publishedVersion ? `<p><a href="/app/trust-page/preview">Preview the published page</a></p>` : "",
-      admin && trustPage?.state === "published" ? `<form method="post" action="/app/trust-page/withdraw">${csrfField(csrf)}<button type="submit">Withdraw the page</button></form>` : "",
+      admin && trustPage?.state === "published" ? `<details><summary>Withdraw the page</summary><p>Reviewers will lose access to the public page.</p><form method="post" action="/app/trust-page/withdraw">${csrfField(csrf)}<button type="submit">Withdraw the page</button></form></details>` : "",
       admin && current > 1
-        ? `<form method="post" action="/app/trust-page/rollback">${csrfField(csrf)}<label>Put back version <input type="number" name="version" min="1" max="${current - 1}" required></label><button type="submit">Roll back</button></form>`
+        ? `<details><summary>Restore an earlier version</summary><form method="post" action="/app/trust-page/rollback">${csrfField(csrf)}<label>Put back version <input type="number" name="version" min="1" max="${current - 1}" required></label><button type="submit">Roll back</button></form></details>`
         : "",
       "</section>",
-      `<section><h2>Proposed changes</h2>`,
+      `<section><h2>Proposed changes</h2>${admin && changesets.length ? '<p class="muted">Preview the document list, access levels and public text before publishing.</p>' : ""}`,
       changesets.length
         ? `<table><tbody>${changesets
             .map(
               (cs) =>
-                `<tr id="${esc(cs.id)}"><td>${esc(cs.createdAt)}</td><td>on version ${cs.baseVersion}${cs.applies ? "" : " (the page moved on; propose again)"}</td><td><a href="/app/trust-page/preview?changeset=${esc(cs.id)}">Preview</a></td><td>${
+                `<tr id="${esc(cs.id)}"><td>${esc(cs.createdAt)}</td><td>Version ${cs.baseVersion}${cs.applies ? "" : " · Propose again against the current page"}</td><td><a href="/app/trust-page/preview?changeset=${esc(cs.id)}">Preview</a></td><td>${
                   admin && cs.applies ? `<form method="post" action="/app/trust-page/publish" class="inline">${csrfField(csrf)}<input type="hidden" name="changeset" value="${esc(cs.id)}"><button type="submit">Publish</button></form>` : ""
                 }</td></tr>`,
             )
             .join("")}</tbody></table>`
         : `<p class="muted">No open proposals.</p>`,
       "</section>",
-      `<section><h2>Propose a change</h2><form method="post" action="/app/trust-page/changesets">${csrfField(csrf)}<input type="hidden" name="baseVersion" value="${current}">` +
-        `<label>Content (JSON: company, theme, sections, evidence ids) <textarea name="content" rows="16">${esc(draft)}</textarea></label><button type="submit">Propose</button></form>` +
-        (listable.length
-          ? `<p class="muted">Evidence ids to list (<a href="/app/evidence">all evidence</a>):</p><table><tbody>${listable.map((e) => `<tr><td><code>${esc(e.id)}</code></td><td>${esc(e.title)}</td><td>${esc(e.tier)}</td></tr>`).join("")}</tbody></table>`
-          : `<p class="muted">No evidence in service yet: <a href="/app/evidence">add some</a> to list it on the page.</p>`) +
-        `</section>`,
+      original && !original.success ? `<p class="error" id="proposal" role="alert">Existing page content could not be loaded safely.</p>`
+        : !listed.ok ? `<p class="error" id="proposal" role="alert">Evidence is unavailable. Reopen the page before editing.</p>`
+        : trustEditor(csrf, current, original?.data ?? null, listable, Boolean(listed.value.cursor)),
     ].join("");
     return page(c, "Trust page", body);
   });
@@ -367,10 +387,13 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const gated = shown.filter((i) => i.tier !== "public");
     const hidden = items.filter((i) => !i.listed);
     const nonce = newNonce();
+    const warnings = themeWarnings(theme);
     const html =
       `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer"><title>Preview: ${esc(content.value.company)}</title>` +
-      `<style nonce="${nonce}">${themeToCss(theme)}${BASE_CSS}.preview-banner{background:#fff3c4;color:#1a1a1a;padding:.5rem 1rem;text-align:center}</style></head><body>` +
-      `<p class="preview-banner" role="note">Preview${changeset ? " of a proposed change" : " of the published page"}: reviewers see this page at your portal address. <a href="/app/trust-page">Back to the trust page</a></p><main>` +
+      `<style nonce="${nonce}">${themeToCss(theme)}${BASE_CSS}</style></head><body data-layout="${esc(theme.layout)}">` +
+      `<div class="preview-banner" role="note"><span>${changeset ? "Proposal preview" : "Published page preview"}</span>
+        <a href="/app/trust-page${changeset ? "#" + esc(changeset) : ""}">Back to the trust page</a>
+        ${warnings.map(w => `<p>${esc(w)}</p>`).join("")}</div><main>` +
       `<header><h1>${esc(theme.copy.headline)}</h1><p class="company">${esc(content.value.company)}</p>${theme.copy.subheadline ? `<p class="muted">${esc(theme.copy.subheadline)}</p>` : ""}</header>` +
       content.value.sections.map((sec) => `<section id="${esc(sec.id)}"><h2>${esc(sec.title)}</h2>${paragraphs(sec.body)}</section>`).join("") +
       (pub.length ? `<section><h2>Public documents</h2><ul>${pub.map((i) => `<li>${esc(i.title)}</li>`).join("")}</ul></section>` : "") +
@@ -385,12 +408,16 @@ export function createMemberPages(deps: MemberPagesDeps) {
     if (f instanceof Response) return f;
     let content: unknown;
     try {
-      content = JSON.parse(str(f.content));
+      content = f.editor === "page" ? editorContent(f) : JSON.parse(str(f.content));
     } catch {
       return refusal(c, { code: "invalid_request", message: "content: not JSON" }, "/app/trust-page");
     }
     const base = intOrNothing(f.baseVersion);
     const out = await deps.trustPages.propose(c.get("member").principal, { baseVersion: base ?? Number.NaN, content });
+    if (f.editor === "page" && out.ok) {
+      const id = (out.value as { changeset?: { id: string } }).changeset?.id;
+      if (id && isId("changeset", id)) return seeOther("/app/trust-page/preview?changeset=" + encodeURIComponent(id));
+    }
     return after(c, out, "/app/trust-page", "proposed");
   });
 
@@ -414,19 +441,102 @@ export function createMemberPages(deps: MemberPagesDeps) {
 
   // ---- security reviews -------------------------------------------------------------------------
 
+  // Both forms send a single file to the same scoped Drive space. A questionnaire
+  // never calls evidence.add, and its separate import step still checks the scan,
+  // excludes evidence and renditions, meters the request and deduplicates retries.
+  async function upload(c: Context<Env>, back: string, bytes: number) {
+    const m = c.get("member");
+    if (!(c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) return htmlPage(415, "That did not work", "<h1>Send the page's form</h1>");
+    const raw = await readCapped(c.req.raw, bytes + 64 * 1024);
+    if (!raw) return refusal(c, { code: "invalid_request", message: `file: at most ${bytes / 1024 ** 2} MiB from this page` }, back);
+    let fd: FormData;
+    try {
+      fd = await new Response(raw as Uint8Array<ArrayBuffer>, { headers: { "content-type": c.req.header("content-type")! } }).formData();
+    } catch {
+      return htmlPage(400, "That did not work", "<h1>Send the page's form</h1>");
+    }
+    const f: Record<string, unknown> = {};
+    for (const [k, v] of fd) if (typeof v === "string") f[k] = v;
+    if (!signin.formAllowed(c.req.raw, m, f)) return htmlPage(403, "That did not work", "<h1>This form did not come from Candor's own page</h1><p>Reload the page and try again.</p>");
+    const file = fd.get("file");
+    if (!file || typeof file === "string") return refusal(c, { code: "invalid_request", message: "file: choose a file" }, back);
+    if (file.size > bytes) return refusal(c, { code: "invalid_request", message: `Choose a file no larger than ${bytes / 1024 ** 2} MiB.` }, back);
+    const up = await deps.evidence.uploadFile(m.principal, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), mediaType: file.type });
+    if (!up.ok) return refusal(c, up, back);
+    return { m, up, f, filename: file.name };
+  }
+
+  const importForm = (csrf: string, key: string, source = "", domain = "") =>
+    `<form method="post" action="/app/reviews/import">
+      ${csrfField(csrf)}<input type="hidden" name="idempotencyKey" value="${esc(key)}">
+      <label>File in Candor’s Drive space
+        <input type="text" required name="sourceDriveUrn" maxlength="256"${source ? " readonly" : ""} value="${esc(source)}" placeholder="urn:admetos:drive:file:fil_…">
+      </label>
+      <label>Recipient domain (optional)<input type="text" name="recipientDomain" value="${esc(domain)}" maxlength="253" placeholder="company.com" autocapitalize="none" spellcheck="false"></label>
+      <p class="muted">A successful import charges your workspace ${price(PRICES[METERS.review])}. No answers are sent to the recipient.</p>
+      <button type="submit" name="intent" value="import">Import review · ${price(PRICES[METERS.review])}</button>
+    </form>`;
+
   app.get("/reviews", async (c) => {
-    const p = c.get("member").principal;
+    const { principal: p, csrf } = c.get("member");
     const listed = await deps.reviews.list(p, {});
     if (!listed.ok) return refusal(c, listed, "/app");
     const rows = listed.value.reviews;
+    const admin = isAdmin(p);
     const body =
-      "<h1>Security reviews</h1>" +
+      `<div class="workspace-heading"><div><span class="eyebrow">Questionnaires</span><h1>Security reviews</h1></div>
+        ${admin ? '<a class="action" href="#import">Import review</a>' : ""}</div>` +
       (rows.length
-        ? `<table><thead><tr><th>Review</th><th>State</th><th>Items</th><th>Recipient</th><th>Received</th></tr></thead><tbody>${rows
-            .map((r) => `<tr><td><a href="/app/reviews/${esc(r.id)}">${esc(r.id)}</a></td><td>${esc(r.state)}</td><td>${r.itemCount}</td><td>${esc(r.recipientDomain ?? "")}</td><td>${esc(r.createdAt)}</td></tr>`)
-            .join("")}</tbody></table>`
-        : `<p class="muted">No reviews yet. Import one from Drive through the API or an agent.</p>`);
+        ? `<section><table class="files"><thead><tr><th>Review</th><th>State</th><th>Items</th><th>Received</th></tr></thead><tbody>${rows
+            .map((r) => `<tr><td><a href="/app/reviews/${esc(r.id)}">${esc(r.recipientDomain || "Unnamed recipient")}</a>
+              <small>${esc(r.id)}</small></td><td data-label="Status">${esc(r.state.replaceAll("_", " "))}</td>
+              <td data-label="Items">${r.itemCount}</td><td data-label="Received">${esc(r.createdAt)}</td></tr>`)
+            .join("")}</tbody></table></section>`
+        : `<p class="muted">${admin ? "No reviews yet. Start with a customer questionnaire." : "An owner or admin can import the first review."}</p>`) +
+      (admin ? `<section id="import">
+        <h2>Import a questionnaire</h2>
+        <p>Use a CSV or the first sheet of an XLSX workbook. Include a Question column and up to ${QUESTIONNAIRE_LIMITS.rows} questions. Keep evidence files separate.</p>
+        <form method="post" action="/app/reviews/upload" enctype="multipart/form-data">${csrfField(csrf)}
+          <label>Questionnaire (up to ${QUESTIONNAIRE_LIMITS.bytes / 1024 ** 2} MiB)
+            <input type="file" name="file" accept=".csv,.xlsx" required>
+          </label>
+          <p class="muted">Upload to Candor’s space in Drive first. Review the ${price(PRICES[METERS.review])} import charge on the next screen.</p>
+          <button type="submit">Upload to Drive</button>
+        </form>
+        <details><summary>Use a file already in Drive</summary>${importForm(csrf, crypto.randomUUID())}</details>
+      </section>` : "");
     return page(c, "Security reviews", body);
+  });
+
+  app.post("/reviews/upload", async (c) => {
+    const uploaded = await upload(c, "/app/reviews", QUESTIONNAIRE_LIMITS.bytes);
+    if (uploaded instanceof Response) return uploaded;
+    const { m, up, filename } = uploaded;
+    return page(c, "Confirm import", `<h1>Confirm import</h1>
+      <p><bdi>${esc(filename)}</bdi> was uploaded to Drive. Candor checks the file again before charging the workspace.</p>
+      <section>${importForm(m.csrf, crypto.randomUUID(), up.value.file.urn)}</section>
+      <p><a href="/app/reviews">Cancel and keep the file in Drive</a></p>`);
+  });
+
+  app.post("/reviews/import", async (c) => {
+    const f = await form(c);
+    if (f instanceof Response) return f;
+    const { principal, csrf } = c.get("member");
+    if (f.intent !== "import" || !str(f.idempotencyKey)) return refusal(c,
+      { code: "invalid_request", message: "Reopen the questionnaire and confirm the import." }, "/app/reviews");
+    const sourceDriveUrn = str(f.sourceDriveUrn).trim();
+    const recipientDomain = str(f.recipientDomain).trim();
+    const idempotencyKey = str(f.idempotencyKey);
+    const out = await deps.reviews.import(principal, {
+      sourceDriveUrn, ...(recipientDomain ? { recipientDomain } : {}), idempotencyKey,
+    });
+    if (out.ok) return seeOther(`/app/reviews/${encodeURIComponent(out.value.review.id)}?done=imported`);
+    if (out.code === "file_not_ready" || out.code === "drive_unavailable") return page(c, "Check the file",
+      `<h1>Check the file</h1><p role="alert" class="error">${esc(out.message)}</p>
+        <p>If the scan is still running, retry here once it finishes. This request keeps the same import reference.</p>
+        <section>${importForm(csrf, idempotencyKey, sourceDriveUrn, recipientDomain)}</section>
+        <p><a href="/app/reviews">Back to reviews</a></p>`, ERROR_STATUS[out.code]);
+    return refusal(c, out, "/app/reviews");
   });
 
   app.get("/reviews/:id", async (c) => {
@@ -458,7 +568,7 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const body = [
       `<h1>Security review</h1><section><p>${esc(review.urn)}</p><p>State: <strong>${esc(review.state)}</strong> · ${review.itemCount} item(s) · recipient ${esc(review.recipientDomain ?? "not named")}</p>`,
       `<p><a href="${base}/answers.csv">Download the approved answers (CSV)</a></p>`,
-      open ? `<form method="post" action="${base}/draft" class="inline">${csrfField(csrf)}<button type="submit">Draft from the answer library</button></form>` : "",
+      open ? `<p class="muted">Library matches are free. When model drafting is enabled, a model draft costs ${price(PRICES[METERS.answerDraft])} per answer.</p><form method="post" action="${base}/draft" class="inline">${csrfField(csrf)}<button type="submit">Draft from the answer library</button></form>` : "",
       open && admin
         ? `<form method="post" action="${base}/recipient">${csrfField(csrf)}<label>Recipient domain <input type="text" name="recipientDomain" value="${esc(review.recipientDomain ?? "")}" required></label><button type="submit">Save</button></form>` +
           (review.recipientDomain
@@ -579,48 +689,36 @@ export function createMemberPages(deps: MemberPagesDeps) {
     const { evidence, cursor: next } = listed.value;
     const admin = isAdmin(p);
     const body = [
-      "<h1>Evidence</h1>",
-      `<section><p class="muted">Each item is one file in Candor's space in Drive. Trust page content lists items by id; answers cite them by URN.</p>`,
+      `<div class="workspace-heading"><div><span class="eyebrow">Library</span><h1>Evidence</h1></div>
+        ${admin ? '<a class="action" href="#upload">Add evidence</a>' : ""}</div>
+        <nav class="filters" aria-label="Evidence status">${[["","All files"],["active","Active"],["needs_confirmation","Needs review"],["expired","Expired"],["withdrawn","Withdrawn"]].map(([key,label]) =>
+          `<a href="/app/evidence${key ? "?status=" + key : ""}"${(status ?? "") === key ? ' aria-current="page"' : ""}>${label}</a>`).join("")}</nav>`,
+      `<section><p class="muted">Each file lives in Candor’s space in Drive. Open a file to check its current version and access rules.</p>`,
       evidence.length
-        ? `<table><thead><tr><th>Title</th><th>Id</th><th>URN</th><th>Tier</th><th>Status</th><th>Valid until</th></tr></thead><tbody>${evidence
+        ? `<table class="files"><thead><tr><th>Document</th><th>Access</th><th>Status</th><th>Valid until</th></tr></thead><tbody>${evidence
             .map(
               (e) =>
-                `<tr id="${esc(e.id)}"><td><a href="/app/evidence/${esc(e.id)}">${esc(e.title)}</a></td><td><code>${esc(e.id)}</code></td><td><code>${esc(e.urn)}</code></td><td>${esc(e.tier)}</td><td>${esc(e.status)}</td><td>${esc(e.validUntil ?? "")}</td></tr>`,
+                `<tr id="${esc(e.id)}"><td><a href="/app/evidence/${esc(e.id)}">${esc(e.title)}</a><details><summary>Reference</summary><code>${esc(e.id)}</code><br><code>${esc(e.urn)}</code></details></td><td data-label="Access">${esc(e.tier)}</td><td data-label="Status"><span class="pill" data-state="${esc(e.status)}">${esc(e.status.replaceAll("_", " "))}</span></td><td data-label="Valid until">${esc(e.validUntil ?? "—")}</td></tr>`,
             )
             .join("")}</tbody></table>`
         : `<p class="muted">${status ? "Nothing in that state." : "No evidence yet."}</p>`,
       next ? `<p><a href="/app/evidence?${esc(new URLSearchParams({ ...(status ? { status } : {}), cursor: next }).toString())}">Older items</a></p>` : "",
       "</section>",
       admin
-        ? `<section><h2>Upload a file</h2><form method="post" action="/app/evidence/upload" enctype="multipart/form-data">${csrfField(csrf)}` +
+        ? `<section id="upload"><h2>Upload a file</h2><form method="post" action="/app/evidence/upload" enctype="multipart/form-data">${csrfField(csrf)}` +
           `<label>File (at most ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB) <input type="file" name="file" required></label>${itemFields()}<button type="submit">Upload and add</button></form>` +
           `<p class="muted">The file goes to Candor's space in your Drive. Drive scans it before Candor serves it.</p></section>` +
-          `<section><h2>Add a file already in Candor's space in Drive</h2><form method="post" action="/app/evidence/add">${csrfField(csrf)}` +
+          `<section><h2>Use a file in Candor’s Drive space</h2><form method="post" action="/app/evidence/add">${csrfField(csrf)}` +
           `<label>Drive file URN <input type="text" name="driveUrn" placeholder="urn:admetos:drive:file:fil_..." required></label>${itemFields()}<button type="submit">Add as evidence</button></form></section>`
         : `<p class="muted">An owner or admin adds and changes evidence.</p>`,
     ].join("");
     return page(c, "Evidence", body);
   });
 
-  /** An upload from the page: the file to Drive through the Worker, then added as evidence once Drive scanned it clean. */
   app.post("/evidence/upload", async (c) => {
-    const m = c.get("member");
-    if (!(c.req.header("content-type") ?? "").toLowerCase().startsWith("multipart/form-data")) return htmlPage(415, "That did not work", "<h1>Send the page's form</h1>");
-    const raw = await readCapped(c.req.raw, MAX_UPLOAD_FORM_BYTES);
-    if (!raw) return refusal(c, { code: "invalid_request", message: `file: at most ${MAX_PAGE_UPLOAD_BYTES / 1024 ** 2} MiB from this page` }, "/app/evidence");
-    let fd: FormData;
-    try {
-      fd = await new Response(raw as Uint8Array<ArrayBuffer>, { headers: { "content-type": c.req.header("content-type")! } }).formData();
-    } catch {
-      return htmlPage(400, "That did not work", "<h1>Send the page's form</h1>");
-    }
-    const f: Record<string, unknown> = {};
-    for (const [k, v] of fd) if (typeof v === "string") f[k] = v;
-    if (!signin.formAllowed(c.req.raw, m, f)) return htmlPage(403, "That did not work", "<h1>This form did not come from Candor's own page</h1><p>Reload the page and try again.</p>");
-    const file = fd.get("file");
-    if (!file || typeof file === "string") return refusal(c, { code: "invalid_request", message: "file: choose a file" }, "/app/evidence");
-    const up = await deps.evidence.uploadFile(m.principal, { name: file.name, data: new Uint8Array(await file.arrayBuffer()), mediaType: file.type });
-    if (!up.ok) return refusal(c, up, "/app/evidence");
+    const uploaded = await upload(c, "/app/evidence", MAX_PAGE_UPLOAD_BYTES);
+    if (uploaded instanceof Response) return uploaded;
+    const { m, up, f } = uploaded;
     const body = itemBody(f, { clearable: false });
     if (typeof body === "string") return addAgain(c, up.value.file.urn, f, `The file is uploaded. ${body}`, 400);
     const added = await deps.evidence.add(m.principal, { driveUrn: up.value.file.urn, ...body });

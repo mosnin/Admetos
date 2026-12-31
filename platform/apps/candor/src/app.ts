@@ -218,7 +218,7 @@ export function createApp(deps: Deps) {
   // Members' browser sign-in (src/signin.ts) and their pages (src/memberpages.ts).
   app.get("/", async (c) => {
     if (await signin.member(c.req.raw)) return seeOther("/app");
-    return htmlPage(200, "Candor", `<h1>Candor</h1><p>Share security evidence under NDA, prove who saw it, and answer security reviews from approved sources.</p><p><a href="/auth/login">Sign in with Admetos</a></p>`);
+    return htmlPage(200, "Candor", `<h1>Candor</h1><p>Share security evidence under NDA, prove who saw it, and answer security reviews from approved sources.</p><p><a class="action" href="/auth/login">Sign in with Admetos</a></p>`);
   });
   app.get("/auth/login", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.login(c.req.raw));
   app.get("/auth/callback", async (c) => (await byAddress(c, "unauthenticated")) ?? signin.callback(c.req.raw));

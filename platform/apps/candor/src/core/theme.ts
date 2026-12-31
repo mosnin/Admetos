@@ -16,7 +16,7 @@ const hex = z.string().regex(/^#[0-9a-fA-F]{6}$/, "colors must be #RRGGBB");
 export const FONT_FAMILIES = ["system", "inter", "serif", "mono", "rounded", "grotesk"] as const;
 
 const FONT_STACKS: Record<(typeof FONT_FAMILIES)[number], string> = {
-  system: `ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`,
+  system: `-apple-system, BlinkMacSystemFont, "SF Pro Text", Inter, system-ui, sans-serif`,
   inter: `Inter, ui-sans-serif, system-ui, sans-serif`,
   serif: `ui-serif, Georgia, Cambria, "Times New Roman", serif`,
   mono: `ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`,
@@ -29,17 +29,17 @@ export const themeSchema = z
     name: z.string().min(1).max(60).default("Default"),
     colors: z
       .object({
-        primary: hex.default("#4f46e5"),
-        accent: hex.default("#06b6d4"),
+        primary: hex.default("#4f39f6"),
+        accent: hex.default("#7ac6ed"),
         background: hex.default("#ffffff"),
-        surface: hex.default("#f8fafc"),
-        text: hex.default("#0f172a"),
-        muted: hex.default("#64748b"),
+        surface: hex.default("#f9fafb"),
+        text: hex.default("#000000"),
+        muted: hex.default("#606066"),
       })
       .strict()
-      .default({ primary: "#4f46e5", accent: "#06b6d4", background: "#ffffff", surface: "#f8fafc", text: "#0f172a", muted: "#64748b" }),
+      .default({ primary: "#4f39f6", accent: "#7ac6ed", background: "#ffffff", surface: "#f9fafb", text: "#000000", muted: "#606066" }),
     font: z.enum(FONT_FAMILIES).default("system"),
-    radius: z.number().int().min(0).max(32).default(10),
+    radius: z.number().int().min(0).max(32).default(20),
     density: z.enum(["compact", "comfortable", "spacious"]).default("comfortable"),
     layout: z.enum(["centered", "split", "sidebar"]).default("centered"),
     /** A file in Candor's Drive app space, by URN; never a URL, so a theme cannot point a page at another host. */
