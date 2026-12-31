@@ -180,5 +180,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: pnpm audit (fails on high or critical)
+      - name: Check runtime dependencies
         run: pnpm audit --prod --audit-level high
+      # The development stack starts network listeners during rehearsals.
+      # Keep the existing job name for branch protection.
+      - name: Check build and rehearsal dependencies
+        run: pnpm audit --dev --audit-level high

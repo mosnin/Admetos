@@ -4,6 +4,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  ws@8.23.1: 8.23.4
+
 importers:
 
   .:
@@ -42,8 +45,8 @@ importers:
         specifier: 1.7.29
         version: 1.7.29(@opentelemetry/api@1.9.1)(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@opentelemetry/api@1.9.1)(@types/node@26.6.11)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)))
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -79,8 +82,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -104,8 +107,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -138,8 +141,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -197,8 +200,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -225,8 +228,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -269,8 +272,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -319,8 +322,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -347,8 +350,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       jose:
         specifier: ^6.3.0
         version: 6.3.0
@@ -588,8 +591,8 @@ importers:
         specifier: workspace:*
         version: link:../sdk
       hono:
-        specifier: ^4.13.23
-        version: 4.13.23
+        specifier: ^4.13.28
+        version: 4.13.28
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -2461,8 +2464,8 @@ packages:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
     engines: {node: '>= 0.4'}
 
-  hono@4.13.23:
-    resolution: {integrity: sha512-OS90dj7dcsftEEWCOef8jRbnHE5lbrOq0hNRqjSyPsOnaGZvvfof1KS05hQNb4kUOCfDq1mG3PmHoX37DMnHQg==}
+  hono@4.13.28:
+    resolution: {integrity: sha512-LasKPaq2ZPkVTAOZj374th7lD1UXJx3Pl6dBmGzMi1KAoLd9JIiRABP8mlA3oKKF5JQmVD3EtBMUjVY6CtCwtw==}
     engines: {node: '>=16.9.0'}
 
   http-errors@2.0.1:
@@ -3354,8 +3357,8 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
-  ws@8.23.1:
-    resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
+  ws@8.23.4:
+    resolution: {integrity: sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==}
     engines: {node: '>=10.0.0'}
     peerDependencies:
       bufferutil: ^4.0.1
@@ -3890,9 +3893,9 @@ snapshots:
   '@esbuild/win32-x64@0.28.2':
     optional: true
 
-  '@hono/node-server@2.1.11(hono@4.13.23)':
+  '@hono/node-server@2.1.11(hono@4.13.28)':
     dependencies:
-      hono: 4.13.23
+      hono: 4.13.28
 
   '@img/colour@1.1.0': {}
 
@@ -4106,7 +4109,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.2(@cfworker/json-schema@4.1.8)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.11(hono@4.13.23)
+      '@hono/node-server': 2.1.11(hono@4.13.28)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
@@ -4116,7 +4119,7 @@ snapshots:
       eventsource-parser: 3.1.1
       express: 5.3.0
       express-rate-limit: 8.7.5(express@5.3.0)
-      hono: 4.13.23
+      hono: 4.13.28
       jose: 6.3.0
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
@@ -4700,7 +4703,7 @@ snapshots:
     dependencies:
       esbuild: 0.27.0
       prettier: 3.10.3
-      ws: 8.23.1
+      ws: 8.23.4
     optionalDependencies:
       react: 19.3.1
     transitivePeerDependencies:
@@ -5017,7 +5020,7 @@ snapshots:
     dependencies:
       function-bind: 1.1.2
 
-  hono@4.13.23: {}
+  hono@4.13.28: {}
 
   http-errors@2.0.1:
     dependencies:
@@ -5184,7 +5187,7 @@ snapshots:
       sharp: 0.35.5(@types/node@22.20.7)
       undici: 7.30.2
       workerd: 1.20261201.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -5197,7 +5200,7 @@ snapshots:
       sharp: 0.35.5(@types/node@26.6.11)
       undici: 7.30.2
       workerd: 1.20261201.1
-      ws: 8.23.1
+      ws: 8.23.4
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -5986,7 +5989,7 @@ snapshots:
 
   wrappy@1.0.2: {}
 
-  ws@8.23.1: {}
+  ws@8.23.4: {}
 
   xml-crypto@6.4.0:
     dependencies:

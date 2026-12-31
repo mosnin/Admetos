@@ -2,3 +2,8 @@ packages:
   - "packages/*"
   - "apps/*"
   - "e2e"
+
+# Miniflare and convex pin the same affected patch release. Drop this
+# override once both parents select a fixed version (8.23.4 or newer).
+overrides:
+  "ws@8.23.1": "8.23.4"

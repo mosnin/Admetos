@@ -62,6 +62,12 @@ bash specs/tla/run.sh
 
 Each suite installs the same frozen lockfile. The two inventories are uploaded by the jobs that built them. Workers, disposable databases and browser measurements can contend for CPU. The 35-minute limits bound each suite independently. TLC and the production dependency audit have their own checks. Browser measurements run in the separate [benchmark workflow](../../../.github/workflows/platform-benchmark.yml). The workflows use read-only repository access and never deploy.
 
+### Dependency checks
+
+Run `pnpm audit --prod` and `pnpm audit --dev` against the frozen workspace. Platform CI rejects high and critical findings in either dependency set. The second check matters for the tools that host the local Worker and database rehearsals. The audit queries the configured package registry. Review the dependency inventory before running in a restricted network.
+
+The workspace uses Hono 4.13.28. Miniflare and Convex both pin `ws` 8.23.1, so the workspace overrides that exact release with 8.23.4. Remove the override when both packages select a patched version themselves. For a change, inspect the lockfile diff and registry integrity, rebuild from a frozen install, rerun the local Worker and Convex tests and regenerate the software inventory. An advisory scan alone cannot verify the behavior of the built deployment.
+
 ## Bundled Worker rehearsal
 
 `pnpm mcp:workerd` builds eleven [dry-run bundles](../../e2e/workerd/check.mjs) into a temporary directory, then starts [Miniflare](../../e2e/workerd/stack.mjs) on loopback. It reads the checked-in service bindings and migration directories. D1, R2 and SQLite Durable Objects are local. The test creates its own issuer, first-party registrations, organization, person, keys and agent. It uses a fake Cards provider, a schema-only connection fixture and an in-process Govern decision point. The fixture checks the service token. Other network requests from the Workers are denied. Bundles are removed on exit. Run only from a trusted source revision.
