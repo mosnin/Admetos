@@ -8,9 +8,9 @@ use admetos_sdk::{
     geometry::Address,
     mcp::{
         Profile,
-        http::{Incoming, Response, Server},
+        http::{Incoming, Response},
     },
-    status::{App, Definition, Store},
+    status::{App, Definition, Service, Store},
     wire::InvalidMessage,
 };
 
@@ -54,6 +54,12 @@ impl Backend {
         self.product.catalog().resource()
     }
 
+    /// Bind once for a stable key view. Use the resulting [Service] for
+    /// typed Rust reads or MCP requests. Share this verifier with the store.
+    pub fn bind<'a>(&'a self, verifier: &'a Verifier) -> Result<Service<'a>, Refused> {
+        self.product.service(&self.budget, verifier, self.profile)
+    }
+
     /// One bounded MCP POST. Select the complete target from a private job
     /// assignment, independent of tool arguments. Supply a clock in Unix
     /// milliseconds that fails when cancelled or past the request deadline.
@@ -67,8 +73,7 @@ impl Backend {
         clock: impl Fn() -> Result<u64, Refused>,
         owner: &mut impl Store,
     ) -> Result<Response, Refused> {
-        let server = Server::new("/mcp", self.product.catalog(), &self.budget, self.profile)?;
-        let mut endpoint = self.product.deferred(owner, assigned)?;
-        Ok(server.handle(incoming, verifier, clock, &mut endpoint))
+        self.bind(verifier)?
+            .respond(incoming, assigned, clock, owner)
     }
 }
