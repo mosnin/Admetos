@@ -1,5 +1,5 @@
 import type { Drive } from "../core/context.js";
-import { pruneVersions } from "../items/versions.js";
+import { pruneVersions } from "../items/retention.js";
 import { expireChecks } from "../label-checks.js";
 import { sweepHolds } from "../preservation.js";
 import { backfillLocations } from "../search-locations.js";

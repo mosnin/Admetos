@@ -67,3 +67,14 @@ export async function removeSearch(d: Drive, org: string, ids: string[], claimed
   if (d.semantic) await d.semantic.remove(org, ids);
   await acknowledge(d, "index", tickets);
 }
+
+/** Use only after D1 committed the change and retained a file_cleanup
+ * job. External failures cannot change the user's receipt. The scheduler
+ * uses the strict operations above to report unacknowledged work. */
+export async function releaseCommittedObjects(d: Drive, keys: string[]) {
+  await releaseObjects(d, keys).catch(() => undefined);
+}
+
+export async function removeCommittedSearch(d: Drive, org: string, ids: string[]) {
+  await removeSearch(d, org, ids).catch(() => undefined);
+}

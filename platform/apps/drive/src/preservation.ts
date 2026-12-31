@@ -1,3 +1,4 @@
+import { drainHistory } from "./items/retention.js";
 import { z } from "zod";
 import type { FilesContext, HoldCommand, HoldReplies, HoldItem, HoldIndex, HoldCase } from "@admetos/contracts";
 import type { Drive } from "./core/context.js";
@@ -290,17 +291,5 @@ export async function sweepHolds(d: Drive, prune: (d: Drive, fileId: string, lin
     d.db.prepare(`DELETE FROM files_hold_archive WHERE rowid IN (
    SELECT s.rowid FROM files_hold_archive s JOIN files_hold h ON h.id=s.hold_id WHERE h.closed_at IS NOT NULL LIMIT 100)`),
   ]);
-  const jobs = await d.db.prepare("SELECT file_id FROM files_hold_prune ORDER BY rowid LIMIT 4").all<{ file_id: string }>();
-  for (const job of jobs.results) {
-    const count = await d.db.prepare("SELECT count(*) n FROM file_version WHERE file_id=?").bind(job.file_id).first<{ n: number }>();
-    await prune(d, job.file_id, false, 6);
-    await prune(d, job.file_id, true, 6);
-    await d.db
-      .prepare(
-        `DELETE FROM files_hold_prune WHERE file_id=?1 AND
-   (?2-(SELECT count(*) FROM file_version WHERE file_id=?1))<6`,
-      )
-      .bind(job.file_id, count?.n ?? 0)
-      .run();
-  }
+  await drainHistory(d, prune);
 }

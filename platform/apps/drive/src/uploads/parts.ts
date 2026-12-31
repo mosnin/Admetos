@@ -1,7 +1,7 @@
 import { DriveError, type Drive } from "../core/context.js";
 import { iso } from "../core/journal.js";
 import { objectKey } from "../storage/keys.js";
-import { releaseObjects } from "../storage/release.js";
+import { releaseCommittedObjects } from "../storage/release.js";
 import { abort } from "./abort.js";
 import { partLength, STRANDED_MS } from "./claims.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
@@ -73,7 +73,7 @@ async function claimPart(d: Drive, u: UploadRow, n: number) {
     );
   const result = await d.db.batch(writes);
   if (!result[0]?.meta.changes) throw new DriveError("conflict", "This part is busy or its upload has closed");
-  if (rotate) await releaseObjects(d, [u.object_key]).catch(() => undefined);
+  if (rotate) await releaseCommittedObjects(d, [u.object_key]);
   return { claim, key };
 }
 
@@ -89,7 +89,7 @@ async function releaseLostPart(d: Drive, u: UploadRow, key: string) {
     )
     .bind(key, u.org_id, u.id)
     .run();
-  if (queued.meta.changes) await releaseObjects(d, [key]).catch(() => undefined);
+  if (queued.meta.changes) await releaseCommittedObjects(d, [key]);
 }
 
 export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8Array): Promise<{ n: number; bytes: number }> {

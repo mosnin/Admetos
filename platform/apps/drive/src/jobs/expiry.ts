@@ -1,7 +1,7 @@
 import { DRIVE_APP } from "@admetos/contracts";
 import type { Drive } from "../core/context.js";
 import { auditStmt } from "../core/journal.js";
-import { pruneVersions } from "../items/versions.js";
+import { pruneAfterCommit, requestPruning } from "../items/retention.js";
 import { endTrashedEditLinks } from "../sharing/revocation.js";
 import { utcDay } from "../storage/capacity.js";
 import type { Maintenance } from "./maintenance.js";
@@ -120,8 +120,9 @@ export async function expireVersions(d: Drive, now: number, jobs: Maintenance) {
           { when: "changes()=1", args: [] },
         ),
         d.db.prepare("UPDATE file_version SET retain_until=NULL WHERE id=? AND retain_until<=?").bind(v.id, now),
+        requestPruning(d, v.file_id),
       ]);
-      await pruneVersions(d, v.file_id, v.created_by_type === "link");
+      await pruneAfterCommit(d, v.file_id, v.created_by_type === "link");
     });
 }
 

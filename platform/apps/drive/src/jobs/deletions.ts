@@ -5,7 +5,7 @@ import { canWrite, type Principal } from "../core/identity.js";
 import { iso } from "../core/journal.js";
 import { takeFiles, takeFolders } from "../delete-queue.js";
 import { sameBytesVisible } from "../items/trash.js";
-import { holdConflict } from "../items/versions.js";
+import { holdConflict } from "../items/retention.js";
 import { releaseObjects, removeSearch } from "../storage/release.js";
 import { newId } from "../util.js";
 

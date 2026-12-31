@@ -1,5 +1,5 @@
 import { DriveError, type Drive } from "../core/context.js";
-import { releaseObjects } from "../storage/release.js";
+import { releaseCommittedObjects } from "../storage/release.js";
 import { releaseMultipart } from "../storage/multipart.js";
 import type { Guard } from "../core/journal.js";
 import { claimStranded, lostClaim, ownsClaim, type UploadClaim } from "./claims.js";
@@ -70,5 +70,5 @@ async function release(d: Drive, u: UploadRow, guard: Guard, sealed: boolean, co
   // eager release cannot undo the committed cancellation.
   if (u.store_upload_id)
     await releaseMultipart(d, { ticket: u.id, object_key: u.object_key, handle: u.store_upload_id }).catch(() => undefined);
-  if (remove) await releaseObjects(d, [u.object_key]).catch(() => undefined);
+  if (remove) await releaseCommittedObjects(d, [u.object_key]);
 }

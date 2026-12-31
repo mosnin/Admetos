@@ -6,85 +6,9 @@ import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Principal } from "../core/identity.js";
 import { auditStmt, evActor, versionEventStmt } from "../core/journal.js";
 import { checkContentLock, lockConflict } from "./locks.js";
-import { peakStmt } from "../storage/capacity.js";
+import { dropVersion, preserved, pruneAfterCommit, requestPruning } from "./retention.js";
 import { indexSaved } from "../storage/previews.js";
-import { releaseObjects } from "../storage/release.js";
 import { newId } from "../util.js";
-
-/**
- * Forget the versions matched by `mine` (one version, or one file) inside the batch that deletes them, with
- * every object key read from their rows in that same transaction, never from a read made before it, so a
- * version that moved to other bytes a moment ago is forgotten where it now points. In order: the keys they
- * read (for the clean-up after commit); the bytes of every key they count that nothing else reads, out of the
- * count; and, for a key another version still reads, the oldest of those now carries its bytes. One version
- * per key counts its bytes, so summing the counted rows counts each key once.
- */
-// Check the pin and current version *inside* every statement of the D1
-// transaction, including accounting. A simultaneous pin wins if committed first.
-export const preserved = () => new DriveError("preserved", "An active preservation hold prevents permanent deletion");
-
-export function holdConflict(err: unknown): never {
-  if (String(err).includes("files_preserved")) throw preserved();
-  throw err;
-}
-
-const releasable = (now: number) => `EXISTS (SELECT 1 FROM file_version r JOIN file f ON f.id=r.file_id
-  WHERE r.id=?1 AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=r.file_id) AND r.retained_at IS NULL AND COALESCE(r.undo_until,0)<=${now} AND f.version_id<>r.id AND f.trashed_at IS NULL
-  AND NOT EXISTS(SELECT 1 FROM files_app_grant g WHERE g.file_id=r.file_id AND g.version_id=r.id AND g.revoked_at IS NULL AND g.expires_at>${now}))`;
-
-export function forgetStmts(
-  d: Drive,
-  orgId: string,
-  mine: { col: "id"; value: string; eligible: string } | { col: "file_id"; value: string },
-): D1PreparedStatement[] {
-  const c = mine.col;
-  const guard = mine.col === "id" ? " AND " + mine.eligible : "";
-  return [
-    d.db.prepare(`SELECT DISTINCT object_key FROM file_version WHERE ${c} = ?1${guard}`).bind(mine.value),
-    // Capture opening usage on a day whose first operation is a purge.
-    peakStmt(d, orgId),
-    d.db
-      .prepare(
-        `UPDATE org_usage SET used_bytes = max(0, used_bytes - (SELECT COALESCE(SUM(v.bytes), 0) FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1${guard}
-           AND NOT EXISTS (SELECT 1 FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1))) WHERE org_id = ?2`,
-      )
-      .bind(mine.value, orgId),
-    d.db
-      .prepare(
-        `UPDATE file_version SET counted = 1 WHERE id IN (SELECT (SELECT o.id FROM file_version o WHERE o.object_key = v.object_key AND o.${c} <> ?1 ORDER BY o.created_at, o.id LIMIT 1)
-           FROM file_version v WHERE v.${c} = ?1 AND v.counted = 1${guard})`,
-      )
-      .bind(mine.value),
-  ];
-}
-
-/** The keys the first statement of `forgetStmts` read, from a batch's results. */
-export const forgottenKeys = (out: D1Result[]): string[] =>
-  ((out[0]?.results as { object_key: string }[] | undefined) ?? []).map((r) => r.object_key);
-
-/** Each author class gets its own rolling history. Retained versions
- * survive outside that window and still count towards physical storage. */
-export async function pruneVersions(d: Drive, fileId: string, byLink = false, limit = -1): Promise<void> {
-  const { results } = await d.db
-    .prepare(
-      `SELECT id,org_id FROM (SELECT id,org_id,retained_at,undo_until FROM file_version WHERE file_id = ? AND NOT EXISTS(SELECT 1 FROM files_hold_item WHERE file_id=file_version.file_id) AND created_by_type ${byLink ? "=" : "<>"} 'link' ORDER BY version DESC LIMIT -1 OFFSET ?) WHERE retained_at IS NULL AND COALESCE(undo_until,0)<=? LIMIT ?`,
-    )
-    .bind(fileId, DRIVE_MAX_VERSIONS, d.now(), limit)
-    .all<{ id: string; org_id: string }>();
-  for (const v of results) await dropVersion(d, v);
-}
-
-async function dropVersion(d: Drive, v: { id: string; org_id: string }, audit?: D1PreparedStatement) {
-  // Hold one cutoff across object discovery, quota accounting and deletion.
-  const eligible = releasable(Math.trunc(d.now()));
-  const out = await d.db.batch([
-    ...forgetStmts(d, v.org_id, { col: "id", value: v.id, eligible }),
-    d.db.prepare("DELETE FROM file_version WHERE id = ?1 AND " + eligible).bind(v.id),
-    ...(audit ? [audit] : []),
-  ]);
-  await releaseObjects(d, forgottenKeys(out));
-  return !!out[4]?.meta.changes;
-}
 
 export async function versionAction(d: Drive, p: Principal, id: string, version: string, action: VersionAction, app?: string) {
   if (p.kind !== "person") throw new DriveError("forbidden", "Only people manage history");
@@ -98,20 +22,15 @@ export async function versionAction(d: Drive, p: Principal, id: string, version:
     .first<{ retained_at: number | null; retained_by: string | null; created_by_type: string }>();
   if (!record) throw new DriveError("not_found", "This version is no longer available");
   const manager = level >= LIBRARIAN || (file.created_by_type === "user" && file.created_by === p.userId);
-  const audit = auditStmt(
-    d,
-    file.org_id,
-    actorOf(p),
-    "version." + action,
-    id,
-    { version, app: app ?? null },
-    { when: "changes()=1", args: [] },
-  );
+  const audit = auditStmt(d, file.org_id, actorOf(p), "version." + action, id, { version, app: app ?? null }, { when: "changes()=1", args: [] });
   if (action === "delete") {
-    if (!manager || level < REMOVE)
-      throw new DriveError("forbidden", "Only the file creator or manager with removal rights may remove history");
+    if (!manager || level < REMOVE) throw new DriveError("forbidden", "Only the file creator or manager with removal rights may remove history");
     if (await d.db.prepare("SELECT 1 FROM files_hold_item WHERE file_id=?").bind(id).first()) throw preserved();
-    if (file.version_id === version || record.retained_at !== null || !(await dropVersion(d, { id: version, org_id: file.org_id }, audit)))
+    if (
+      file.version_id === version ||
+      record.retained_at !== null ||
+      !(await dropVersion(d, { id: version, org_id: file.org_id }, { kind: "manual", audit }))
+    )
       throw new DriveError("conflict", "Current and retained versions cannot be deleted");
     return;
   }
@@ -154,9 +73,10 @@ export async function versionAction(d: Drive, p: Principal, id: string, version:
         ...(keep ? [] : [record.retained_by, d.now(), d.now()]),
       ),
     audit,
+    ...(!keep ? [requestPruning(d, id)] : []),
   ]);
   if (!changed?.meta.changes) throw new DriveError("conflict", "The version changed");
-  if (!keep) await pruneVersions(d, id, record.created_by_type === "link");
+  if (!keep && file.version > DRIVE_MAX_VERSIONS) await pruneAfterCommit(d, id, record.created_by_type === "link");
 }
 
 /** Make an earlier version current again, as a new version pointing at the same bytes: nothing is copied, nothing lost. */
@@ -184,7 +104,7 @@ export async function restoreVersion(
   const now = d.now();
   // The new version copies its object from the old version's row inside the transaction: if that version was
   // pruned a moment ago, nothing is written and nothing ever reads an object that may be gone.
-  await d.db
+  const [created] = await d.db
     .batch([
       d.db
         .prepare(
@@ -241,11 +161,11 @@ export async function restoreVersion(
               .bind(recovery.plan, file.version_id, file.id, newVersion),
           ]
         : []),
+      requestPruning(d, file.id),
     ])
     .catch(lockConflict);
-  if (!(await d.db.prepare("SELECT 1 AS x FROM file_version WHERE id = ?").bind(newVersion).first()))
-    throw new DriveError("not_found", "No such version");
+  if (!created?.meta.changes) throw new DriveError("not_found", "No such version");
   if (v.scan === "clean") await indexSaved(d, file.id, newVersion);
-  await pruneVersions(d, file.id);
+  if (file.version >= DRIVE_MAX_VERSIONS) await pruneAfterCommit(d, file.id);
   return { version: file.version + 1, previousVersion: file.version_id };
 }

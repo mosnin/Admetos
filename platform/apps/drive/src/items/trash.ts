@@ -7,9 +7,9 @@ import { actorOf, type Actor, type Principal } from "../core/identity.js";
 import { auditStmt, evActor, eventStmt } from "../core/journal.js";
 import type { FileRow } from "../core/rows.js";
 import { lockConflict } from "./locks.js";
-import { forgetStmts, forgottenKeys, preserved } from "./versions.js";
+import { forgetStmts, forgottenKeys, preserved } from "./retention.js";
 import { afterTrash, endEditLinksStmts } from "../sharing/revocation.js";
-import { releaseObjects, removeSearch } from "../storage/release.js";
+import { releaseCommittedObjects, removeCommittedSearch } from "../storage/release.js";
 
 /** Trash a file, or a folder with everything in it. Reversible for 30 days. */
 export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
@@ -151,6 +151,6 @@ export async function purgeFile(
       if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
       throw err;
     });
-  await releaseObjects(d, forgottenKeys(out.slice(file.scan === "blocked" && file.trashed_at === null ? 2 : 1)));
-  await removeSearch(d, file.org_id, [file.id]);
+  await releaseCommittedObjects(d, forgottenKeys(out.slice(file.scan === "blocked" && file.trashed_at === null ? 2 : 1)));
+  await removeCommittedSearch(d, file.org_id, [file.id]);
 }

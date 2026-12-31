@@ -3,6 +3,7 @@ import { DriveError, type Drive } from "../core/context.js";
 import type { Actor } from "../core/identity.js";
 import { auditStmt, evActor, eventStmt, versionEventStmt } from "../core/journal.js";
 import type { FileRow } from "../core/rows.js";
+import { requestPruning } from "../items/retention.js";
 import { lockConflict } from "../items/locks.js";
 import { peakStmt } from "../storage/capacity.js";
 import { abortClaim } from "./abort.js";
@@ -188,6 +189,7 @@ export async function publish(d: Drive, u: UploadClaim, inspection: Inspection, 
     ...versionWrites(d, u, inspection, by),
     ...storageWrites(d, u, inspection, by),
     ...publicationEvents(d, u, inspection, by),
+    ...(u.replace_file_id ? [requestPruning(d, u.file_id)] : []),
   ];
   // Resolve the receipt, physical key and already generated thumbnail in
   // the publication snapshot. A deduplicated image can have a cover now.

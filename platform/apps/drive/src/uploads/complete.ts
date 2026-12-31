@@ -1,10 +1,10 @@
-import type { DriveFile } from "@admetos/contracts";
+import { DRIVE_MAX_VERSIONS, type DriveFile } from "@admetos/contracts";
 import { fileRow } from "../access/authority.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { fileView } from "../core/rows.js";
-import { pruneVersions } from "../items/versions.js";
+import { pruneAfterCommit } from "../items/retention.js";
 import { indexSaved } from "../storage/previews.js";
-import { releaseObjects } from "../storage/release.js";
+import { releaseCommittedObjects } from "../storage/release.js";
 import { abort, abortClaim } from "./abort.js";
 import { claimOpen, manifest, type Part, type UploadClaim } from "./claims.js";
 import { mayFinish } from "./eligibility.js";
@@ -81,9 +81,9 @@ export async function finish(
     return rejectBlocked(d, u);
   }
   const saved = await publish(d, u, inspection, via);
-  if (saved.reused) await releaseObjects(d, [u.object_key]).catch(() => undefined);
+  if (saved.reused) await releaseCommittedObjects(d, [u.object_key]);
   if (verdict === "clean") await indexSaved(d, u.file_id, u.version_id);
-  await pruneVersions(d, u.file_id, u.by_type === "link");
+  if (saved.version > DRIVE_MAX_VERSIONS) await pruneAfterCommit(d, u.file_id, u.by_type === "link");
   // Migration 0072 clears the previous search excerpt on replacement.
   // Supply only the inspected excerpt of the version we just committed.
   return fileView({ ...saved, excerpt, thumbnail: saved.existing_thumbnail });
