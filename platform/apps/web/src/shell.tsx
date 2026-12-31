@@ -74,6 +74,7 @@ export function Shell({ viewer, setup, children }: { viewer: Viewer; setup: Setu
   function appearance() { toggleTheme(); changeMode(isDark()); }
   useEffect(() => {
     drawer.current?.close();
+    if (location.pathname === "/work" && new URLSearchParams(location.search).has("work")) return;
     const page = document.querySelector<HTMLElement>(".workspace-body .panel-scroll");
     if (page) page.scrollTop = 0;
   }, [location.pathname, location.search]);
