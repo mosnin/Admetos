@@ -72,7 +72,7 @@ export function buttonCls(variant: Variant = "secondary", size: Size = "md", cla
 
 export function Button({ variant = "secondary", size = "md", loading, className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean; ref?: Ref<HTMLButtonElement> }) {
   return (
-    <button type="button" {...rest} disabled={rest.disabled || loading} aria-busy={loading || undefined} className={buttonCls(variant, size, className)}>
+    <button type="button" data-destructive={variant === "danger" || undefined} data-cue={children === "Cancel" || children === "Dismiss" ? "sunrise" : undefined} {...rest} disabled={rest.disabled || loading} aria-busy={loading || undefined} className={buttonCls(variant, size, className)}>
       {loading && <Spinner className="size-4 motion-safe:animate-spin" />}
       {children}
     </button>

@@ -17,6 +17,8 @@ export const SCOPES = {
   "events:read": "See the workspace's activity",
   "context:read": "Read company context (Company OS, Stored)",
   "context:write": "Write company context",
+  "poggle:read": "Read private Poggle Spaces, pages and checkpoints",
+  "poggle:checkpoint": "Append checkpoints to your private Poggle pages",
   "agents:read": "See the workspace's verified agents",
   "agents:act": "Act as an agent the workspace verified",
   "wallet:read": "Read the workspace wallet balance",

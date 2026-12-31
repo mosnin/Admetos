@@ -59,6 +59,9 @@ export const AUDIT_ACTIONS = [
   "account.erased",
   "consent.revoked",
   "session.revoked",
+  "account.sessions_ended",
+  "account.suspended",
+  "account.restored",
   "signing_key.rotated",
   "signing_key.retired",
   "team.created",
@@ -135,7 +138,7 @@ export class AuditLog {
    * A workspace's entries, newest first. For a personal workspace, also its
    * owner's account entries (sign-ins, two-step changes), which belong to no workspace.
    */
-  async forWorkspace(orgId: string, opts: { personalOwner?: string; before?: number; limit?: number } = {}): Promise<{ entries: AuditEntry[]; next?: number }> {
+  async forWorkspace(orgId: string, opts: { personalOwner?: string; before?: number; limit?: number } = {}): Promise<{ entries: (AuditEntry & { seq: number })[]; next?: number }> {
     const limit = Math.min(opts.limit ?? AUDIT_PAGE_SIZE, AUDIT_PAGE_SIZE);
     const before = opts.before ?? Number.MAX_SAFE_INTEGER;
     const owner = opts.personalOwner ?? null;
@@ -147,6 +150,7 @@ export class AuditLog {
        order by "seq" desc limit ${limit + 1}`.execute(this.db);
     const page = rows.slice(0, limit);
     const entries = page.map((r) => ({
+      seq: Number(r.seq),
       id: r.id,
       at: Number(r.at),
       organizationId: r.organizationId,

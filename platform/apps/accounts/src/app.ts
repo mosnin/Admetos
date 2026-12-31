@@ -1,3 +1,18 @@
+import {agentCommands,RefusedCommand} from "./cloud-agents.js";
+import {AgentsApiError} from "@admetos/sdk/agents";
+import {AGENT_LAYER_APP as CLOUD_AGENTS, WEB_APP, WorkspaceAudit} from "@admetos/contracts";
+import {companyPage,companyView,privateHeaders} from "./company.js";
+import {integrations,InvalidIntegration} from "./company-integrations.js";
+import { openLibrary, libraryView } from "./library.js";
+import { handleLibrary, metadata, permissions } from "./library-mcp.js";
+import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
+import { productPage } from "./products.js";
+import { missionPage } from "./mission.js";
+import { dashboard } from "./dashboard.js";
+import { platformStyle } from "./platform-style.js";
+import { geist } from "./geist.js";
+import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
+import { adminConsole, challenge, renewEnrollment, hasProof, grantProof, isPlatformOwner } from "./admin.js";
 import { Hono, type Context } from "hono";
 import { APIError } from "better-auth/api";
 import { constantTimeEqual, generateRandomString, makeSignature } from "better-auth/crypto";
@@ -40,14 +55,14 @@ import type { HumanCheck } from "./turnstile.js";
 import { GOOGLE_STEP_SECONDS, GoogleRefused, codeChallenge, googleAuthorizeUrl, googleIdentity, timingSafeEqual, type GoogleConfig, type GoogleRefusal } from "./google.js";
 import { appAudience, clientAppMetadata } from "./apps.js";
 import { AGENT_STATUS, AgentColorRefused, listOrgAgents, setAgentColor, setAgentStatus } from "./agents.js";
-import { approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
+import { isWaiting, approvalsPage, autonomyPage, consoleNotice, decisionPage, type DecisionNames } from "./approvals-pages.js";
 import { autonomyPeriod, readAutonomy, readDecision, readDecisions, type AutonomySource } from "./autonomy.js";
 import { readWallet, walletPage, type WalletSource } from "./wallet.js";
 import { tokenGrant } from "./bus.js";
 import { registerCardRoutes } from "./cards.js";
 import { appForClient, ManifestRejected, registerAppFromManifest } from "./clients.js";
 import { approveDeviceCode, denyDeviceCode, findPendingDeviceCode } from "./device.js";
-import { approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
+import { activeInstallation, approveTools, canManageApps, findApp, findInstallation, findOrg, install, installedTools, listInstallations, machineScopes, uninstall } from "./installations.js";
 import { CODE_ATTEMPTS, CODE_TTL_SECONDS, codeMail, invitationMail, type CodePurpose, type Mailer } from "./mailer.js";
 import { gatewayResource, isMcpClient, mcpCatalog, Refused, registrationBody, resolveSubject, selfChosenName, verifyGatewayToken } from "./mcp.js";
 import {
@@ -78,6 +93,7 @@ import {
   andList,
   activityFragment,
   activityPage,
+  esc,
   connectionPage,
   connectionsPage,
   type ConnectionRow,
@@ -252,6 +268,10 @@ const CODE_FORMAT = /^[0-9]{6}$/;
 const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
+  companyHome?:boolean;
+  cloudEvents?:ActivityOptions;
+  cloudAgents?:boolean;
+  composioKey?:string;
   /** Invitation mail. Code mail goes through Better Auth (auth.ts). */
   mailer: Mailer;
   /** Floor on /forgot response time, so it does not reveal whether a code was sent. */
@@ -266,8 +286,10 @@ export interface AppOptions {
   wallet?: WalletSource;
   /** The card vault (apps/cards, ADR 0036), over its service binding. Absent: no Cards pages or links. */
   cards?: CardsVaultService;
+  poggle?: PoggleReader;
+  library?: D1Database;
   /** Who may use `/operator/*`: the same list that may manage OAuth clients (auth.ts). Absent: nobody. */
-  operators?: Pick<AuthEnv, "OPERATOR_USER_IDS">;
+  operators?: Pick<AuthEnv, "OPERATOR_USER_IDS" | "PLATFORM_OWNER_IDS">;
   /** How `/operator/apps` fetches a manifest. Defaults to the global fetch and DNS over HTTPS. */
   manifestFetcher?: ManifestFetcher;
   /** Where platform events go (outbox.ts). Absent: they wait in the outbox for the cron. */
@@ -628,6 +650,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   }
 
   app.get("/healthz", (c) => c.text("ok"));
+  app.get("/assets/platform.css", () => new Response(platformStyle, { headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=300" } }));
+  app.get("/assets/geist-latin.woff2", () => new Response(Uint8Array.from(atob(geist), c => c.charCodeAt(0)), { headers: { "content-type": "font/woff2", "cache-control": "public, max-age=604800" } }));
 
   app.post("/logout", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
@@ -647,7 +671,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         return c.json({ error: "invalid_target", error_description: "installed products use client credentials for Files" }, 400, { "cache-control": "no-store" });
       }
     }
-    const gateway = resources.map((r) => gatewayResource(r, mcpOrigin));
+    const personal = options.library && resources.includes(origin + "/mcp");
+    if (personal) {
+      if (resources.length !== 1 || !clientId || !(await isMcpClient((await auth.$context).adapter, clientId))) return c.json({error:"invalid_target"},400);
+      const requested=(url.searchParams.get("scope")??"").split(/\s+/).filter(Boolean);
+      if (requested.some(s=>!permissions.includes(s))) return c.json({error:"invalid_scope"},400);
+      url.searchParams.set("scope", [...new Set(["openid","poggle:read",...requested])].join(" "));
+    }
+    const gateway = resources.map((r) => personal ? {slug:undefined} : gatewayResource(r, mcpOrigin));
     if (gateway.some(Boolean)) {
       url.searchParams.delete("resource");
       resources.forEach((r, i) => url.searchParams.append("resource", gateway[i] ? MCP_AUDIENCE : r));
@@ -749,6 +780,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const clientId = c.req.query("client_id");
     const app = clientId ? await appForClient(auth, clientId) : undefined;
     const next = safeNext(c.req.query("next"));
+    if (!query && origin === "https://admetos.si") {
+      const session = await sessionUser(c);
+      if (session) return seeOther("/dashboard", []);
+      return loginPage({ next: "/dashboard" });
+    }
     return loginPage(next ? { next } : { oauthQuery: query || undefined, appName: app?.name });
   });
 
@@ -945,6 +981,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const updated = await callAuth(c, "/update-user", { name });
     if (updated.status >= 400) return namePage({ next, error: errorMessage(updated.json) }, 400);
     await namePersonalSpace((await auth.$context).adapter, session.user.id, name);
+    // The optional fragment carries only a bounded button rectangle in thousandths
+    // of the viewport. Never forward it into OAuth, invitations or app callbacks.
+    const rect = f.entrance ?? "";
+    const overview = next === "/dashboard" || next === "/dashboard/" || (next === "/" && new URL(c.req.url).hostname === "admetos.si");
+    if (overview && /^\d{1,4}(?:,\d{1,4}){3}$/.test(rect) && rect.split(",").every(n => Number(n) <= 1000))
+      return seeOther("/dashboard#arrival=" + rect, updated.cookies);
     return seeOther(next, updated.cookies);
   });
 
@@ -1178,7 +1220,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const form = (req.headers.get("content-type") ?? "").includes("application/x-www-form-urlencoded");
     const params = form ? new URLSearchParams(await req.clone().text()) : null;
     const clientId = params?.get("client_id") ?? basicClientId(req.headers.get("authorization"));
-    const res = params && clientId ? await tokenGrant(auth, req, params, clientId, mcpOrigin) : await auth.handler(req);
+    const res = params && clientId ? await tokenGrant(auth, req, params, clientId, mcpOrigin, options.library ? origin + "/mcp" : undefined) : await auth.handler(req);
     if (!(await failedGrant(res))) return res;
     const key = `grant-failure:client:${(params?.get("grant_type") ?? "unknown").slice(0, 128)}:${(clientId ?? "none").slice(0, 128)}`;
     if (await allow(key, GRANT_FAILURES_MAX, GRANT_FAILURES_WINDOW_SECONDS)) return res;
@@ -1210,6 +1252,38 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // The installed apps the gateway may reach for the bearer of a gateway token, with
   // the scopes an exchange would give there. Only ever presented to its own issuer.
+  if(options.library){
+    app.get("/.well-known/oauth-protected-resource/mcp", c=>c.json(metadata(origin),200,{"cache-control":"no-store","access-control-allow-origin":"*"}));
+    app.all("/mcp",async c=>{
+      c.header("cache-control","private, no-store");
+      const from=c.req.header("origin");
+      if(from && ![origin,"https://chatgpt.com","https://claude.ai"].includes(from))return c.text("Forbidden",403);
+      if(from){
+        c.header("access-control-allow-origin",from);c.header("vary","Origin");
+        c.header("access-control-allow-methods","GET, POST, OPTIONS");
+        c.header("access-control-allow-headers","authorization, content-type, accept, mcp-protocol-version");
+        c.header("access-control-expose-headers","www-authenticate");
+      }
+      if(c.req.method==="OPTIONS")return c.body(null,204);
+      const unauthorized=()=>c.json({error:"invalid_token"},401,{"www-authenticate":'Bearer resource_metadata="'+origin+'/.well-known/oauth-protected-resource/mcp", scope="poggle:read"'});
+      const token=/^Bearer (\S+)$/i.exec(c.req.header("authorization")??"")?.[1];
+      if(!token)return unauthorized();
+      const db=(await auth.$context).adapter;
+      try{
+        const jwks=createLocalJWKSet((await auth.api.getJwks()) as unknown as JSONWebKeySet);
+        const sub=await resolveSubject(db,await verifyGatewayToken(token,jwks,issuer));
+        if(sub.kind!=="person"||!sub.scopes.includes("poggle:read")||sub.org.role!=="owner"||!isPlatformOwner(options.operators,sub.userId)||!await isMcpClient(db,sub.clientId))return c.json({error:"insufficient_scope"},403);
+        const personal=(await listUserOrgs(db,sub.userId)).find(o=>o.personal && o.id===sub.org.id);
+        if(!personal)return c.json({error:"select_personal_workspace"},403);
+        const lib=await openLibrary(options.library!,personal.id,sub.userId);
+        if(!lib)return notFound(c);
+        const response=await handleLibrary(c.req.raw,lib,sub.scopes.includes("poggle:checkpoint"));
+        response.headers.set("cache-control","private, no-store");
+        if(from){response.headers.set("access-control-allow-origin",from);response.headers.set("vary","Origin")}
+        return response;
+      }catch(e){if(e instanceof Refused)return unauthorized();throw e}
+    });
+  }
   app.get("/mcp/apps", async (c) => {
     const bearer = /^Bearer (\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
     const unauthorized = (description: string) =>
@@ -1323,6 +1397,178 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
+  async function overview(c: Context) {
+    const user = await verifiedUser(c, c.req.path);
+    if (user instanceof Response) return user;
+    if(options.companyHome && /^\/dashboard\/?$/.test(c.req.path) && c.req.query("view")!=="directory")return companyPage();
+    return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), {
+      create: c.req.path === "/dashboard/new",
+      directoryOnly: c.req.path === "/dashboard/workspaces",
+    });
+  }
+  if(options.companyHome){
+    app.get("/company/state",async c=>{
+      const session=await sessionUser(c);
+      if(!session?.user.emailVerified||!session.user.name?.trim())return c.json({error:"login"},401,privateHeaders);
+      const user=session.user, db=(await auth.$context).adapter;
+      const spaces=await listUserOrgs(db,user.id), slug=c.req.query("org");
+      const space=slug===undefined ? spaces[0] : spaces.find(o=>o.slug===slug);
+      const claim=space && await findOrgClaim(db,space.id,user.id);
+      if(!space || !claim || !isMemberRole(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      const owner=isPlatformOwner(options.operators,user.id),manager=isManager(claim.role);
+      const handle=c.req.query("approval");
+      if(handle!==undefined){
+        if(!options.autonomy||!/^apr_[0-9a-z]{26}$/.test(handle))return c.json({error:"approval"},404,privateHeaders);
+        const detail=await readDecision(options.autonomy,space.id,handle);
+        if(!detail||detail==="unavailable"||detail.record.handle!==handle||detail.record.decision!=="require_approval")
+          return c.json({error:"approval"},404,privateHeaders);
+        const approval=detail.approval;
+        if(!approval||approval.handle!==handle||approval.argumentsHash!==detail.record.argumentsHash)
+          return c.json({error:"approval"},409,privateHeaders);
+        const canAnswer=approval.status==="pending"&&isWaiting(detail.record,Date.now())&&Date.parse(approval.expiresAt)>Date.now();
+        const urn="urn:admetos:govern:call_approval:"+handle;
+        const available=canAnswer&&(await resolveUrn(db,urn)).ok;
+        return c.json({status:approval.status,expires:approval.expiresAt,available,
+          votes:approval.votes.map(v=>({who:v.principal.kind,decision:v.decision,at:v.at}))},200,privateHeaders);
+      }
+      const personalOwner=space.personal && claim.role==="owner" ? user.id : undefined;
+      const data=await companyView({db,space,spaces,owner,manager,colors:auth.security.db,
+        role:claim.role,personalOwner,hasPoggle:!!(owner && personalOwner && options.poggle),
+        runtime:!!options.cloudAgents && !!(await activeInstallation(db,space.id,CLOUD_AGENTS)),
+        gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,
+        token:async()=> (await auth.api.consoleBusToken({body:{org:{id:space.id,slug:space.slug,name:space.name}}})).token,
+        connections:!!options.connections,composio:manager&&!!options.composioKey});
+      return c.json({...data,subject:user.id},200,privateHeaders);
+    });
+    app.post("/company/:org/:action",async c=>{
+      if(!sameOrigin(c)||c.req.header("content-type")?.split(";")[0]!=="application/json")
+        return c.json({error:"request"},403,privateHeaders);
+      const session=await sessionUser(c);
+      if(!session?.user.emailVerified||!session.user.name?.trim())return c.json({error:"login"},401,privateHeaders);
+      const user=session.user, db=(await auth.$context).adapter;
+      const space=(await listUserOrgs(db,user.id)).find(s=>s.slug===c.req.param("org"));
+      const claim=space && await findOrgClaim(db,space.id,user.id);
+      if(!space||!claim||!isMemberRole(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      const input:unknown=await c.req.json().catch(()=>null);
+      if(c.req.param("action")==="agents"){
+        if(!options.cloudAgents||!await activeInstallation(db,space.id,CLOUD_AGENTS))return c.json({error:"runtime"},404,privateHeaders);
+        const person={id:user.id,role:claim.role};
+        const api=agentCommands(async()=> (await auth.api.consoleAgentsToken({body:{
+          org:{id:space.id,slug:space.slug,name:space.name},person}})).token);
+        try{return c.json(await api(input,user.id,isManager(claim.role)),200,privateHeaders)}
+        catch(e){
+          const code=e instanceof RefusedCommand?400:e instanceof AgentsApiError?e.status:502;
+          return c.json({error:"runtime"},code===400||code===403||code===404||code===409||code===429?code:502,privateHeaders);
+        }
+      }
+      if(!isManager(claim.role))return c.json({error:"workspace"},403,privateHeaders);
+      if(c.req.param("action")==="integrations"&&options.composioKey){
+        try{
+          const result=await integrations(options.composioKey,{person:user.id,org:space.id,
+            callback:origin+"/dashboard?org="+encodeURIComponent(space.slug)+"#integrations"},input);
+          return c.json(result,200,privateHeaders);
+        }catch(e){return c.json({error:"integration"},e instanceof InvalidIntegration?400:502,privateHeaders)}
+      }
+      return c.json({error:"unavailable"},404,privateHeaders);
+    });
+  }
+  app.get("/dashboard", overview);
+  app.get("/dashboard/", overview);
+  app.get("/dashboard/new", overview);
+  app.get("/dashboard/workspaces", overview);
+
+  async function workspacePage(c: Context) {
+    const url = new URL(c.req.url);
+    const user = await verifiedUser(c, url.pathname + url.search);
+    if (user instanceof Response) return user;
+    const db = (await auth.$context).adapter;
+    const spaces = await listUserOrgs(db, user.id);
+    const requested = c.req.query("org");
+    const space = requested === undefined ? spaces[0] : spaces.find(s => s.slug === requested);
+    if (!space) return requested === undefined ? seeOther("/dashboard/workspaces", []) : forbiddenPage(NOT_MEMBER);
+    const claim = await findOrgClaim(db, space.id, user.id);
+    if (!claim || claim.role === "app" || claim.role === "agent") return forbiddenPage(NOT_MEMBER);
+    const owner = isPlatformOwner(options.operators, user.id);
+    const manager = isManager(claim.role);
+    const picker = spaces.length < 2 ? "" : `<form class="space-picker" method="get" action="${esc(url.pathname)}">
+      <label for="space">Workspace</label><select id="space" name="org">${spaces.map(o =>
+        `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
+      <button class="ui-btn" type="submit">Switch</button></form>`;
+    const poggle = owner && space.personal && claim.role === "owner" ? options.poggle : undefined;
+    const product = c.req.param("product");
+    const mode = url.searchParams.get("view");
+    if (product === "poggle" && (mode === "context" || mode === "export" || mode === "briefs")) {
+      c.header("cache-control", "private, no-store");
+      if (!poggle) return notFound(c);
+      if(options.library && mode!=="briefs" && !url.searchParams.has("note") && !url.searchParams.has("area")){
+        const lib=await openLibrary(options.library,space.id,user.id);
+        if(lib)return mode==="export" ? lib.archive() : libraryView(lib,space.slug,url.searchParams);
+      }
+      const data = await poggle(space.id, user.id, mode === "export");
+      if (!data) return notFound(c);
+      if (mode === "export") return downloadBox(data);
+      return pogglePage(data, space.slug, url.searchParams);
+    }
+    const common = { space, owner, manager, picker, db, hasPoggle: !!poggle };
+    if (url.pathname.startsWith("/dashboard/products")) {
+      if (product && options.operators && isOperator(options.operators, user.id)) {
+        const signInSetup = signInApps.some(app => app.id === product)
+          ? signInPath + "?app=" + encodeURIComponent(product) : signInPath + "#pending";
+        return productPage({ ...common, signInSetup }, product, c.req.query("category"));
+      }
+      return productPage(common, product, c.req.query("category"));
+    }
+    const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
+    return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
+  }
+  app.get("/dashboard/products", workspacePage);
+  app.get("/dashboard/products/:product", workspacePage);
+  app.get("/dashboard/agents", workspacePage);
+  app.get("/dashboard/activity", workspacePage);
+  app.get("/dashboard/approvals", workspacePage);
+
+  // Platform administration has a distinct grant from OAuth registration and workspace ownership.
+  function recentSignIn(created: Date) {
+    const age = Date.now() - new Date(created).getTime();
+    return age >= 0 && age <= 600_000;
+  }
+
+  async function administration(c: Context) {
+    c.header("cache-control", "no-store");
+    const session = await sessionUser(c);
+    if (!session) return seeOther("/login?next=%2Fadmin", []);
+    const grants = options.operators;
+    if (!grants || !session.user.emailVerified || !isPlatformOwner(grants, session.user.id)) return notFound(c);
+    const post = c.req.method === "POST";
+    if (post && !sameOrigin(c)) return c.text("forbidden", 403);
+    if (!(await allow(`admin:${session.user.id}`, 90, 60))) return tooManyPage();
+    const enrolled = !!session.user.twoFactorEnabled;
+    if (!enrolled && !recentSignIn(session.session.createdAt)) return renewEnrollment();
+    if (!enrolled) return challenge(false, false, post ? 403 : 200);
+    const verified = await hasProof(auth.security.db, session.session.id);
+    if (!verified && post && c.req.path === "/admin/verify") {
+      const userId = session.user.id;
+      if (!(await allow(`admin-verify:${userId}`, 5, 300)) || await guessesExhausted(c, "two-step", userId, userId)) return tooManyPage();
+      const code = (await form(c)).code?.trim() ?? "";
+      const proof = CODE_FORMAT.test(code) ? await callAuth(c, "/two-factor/verify-totp", { code }) : undefined;
+      if (!proof || proof.status >= 400 || !await grantProof(auth.security.db, session.session.id, userId)) {
+        await guessFailed(c, "two-step", userId, userId);
+        return challenge(true, true, 403);
+      }
+      return seeOther("/admin", proof.cookies);
+    }
+    if (!verified) return challenge(true, false, post ? 403 : 200);
+    if (c.req.path === "/admin/verify") return seeOther("/admin", []);
+    return adminConsole(auth, grants, { id: session.session.id, userId: session.user.id, verified }, c.req.param("id"), c.req.query("page"),
+      post ? await form(c) : undefined);
+  }
+  app.get("/admin", administration);
+  app.get("/admin/", administration);
+  app.post("/admin/search", administration);
+  app.post("/admin/verify", administration);
+  app.get("/admin/users/:id", administration);
+  app.post("/admin/users/:id", administration);
+
   // ---- operators: register an app from its manifest (operator.ts, specs/console.md "Operators")
 
   /**
@@ -1335,8 +1581,17 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!session) return seeOther(`/login?next=${here}`, []);
     if (!options.operators || !isOperator(options.operators, session.user.id)) return notFound(c);
     if (!session.user.emailVerified) return seeOther(`/verify?next=${here}`, []);
+    if (isPlatformOwner(options.operators, session.user.id) && (!session.user.twoFactorEnabled || !await hasProof(auth.security.db, session.session.id))) {
+      return seeOther("/admin", []);
+    }
     return session.user;
   }
+
+  app.get(signInPath, async (c) => {
+    const user = await operator(c, signInPath);
+    if (user instanceof Response) return user;
+    return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, c.req.query("app"));
+  });
 
   app.get("/operator/apps", async (c) => {
     const user = await operator(c);
@@ -1403,9 +1658,13 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const user = await operator(c);
     if (user instanceof Response) return user;
     const f = await form(c);
+    const preset = signInApps.find(app => app.id === f.preset);
+    if (f.preset !== undefined && (!preset || f.confirmed !== "yes" || f.manifest !== undefined || f.rotate || f.move)) {
+      return c.text("Review the application addresses before registering.", 400);
+    }
     let json: unknown;
     try {
-      json = JSON.parse(f.manifest ?? "");
+      json = preset ? signInManifest(preset) : JSON.parse(f.manifest ?? "");
     } catch {
       return operatorAppsPage({ problems: ["Not JSON"] }, 400);
     }
@@ -1419,7 +1678,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
     let registered;
     try {
-      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret });
+      registered = await registerAppFromManifest(auth, json, { headers: c.req.raw.headers, rotateSecret, signInOnly: !!preset });
     } catch (err) {
       if (err instanceof ManifestRejected) return operatorAppsPage({ manifest: f.manifest, problems: err.problems }, 400);
       throw err;
@@ -1443,6 +1702,9 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         target: registered.appId,
         detail: { installationId: t.installationId, added: names("added"), loosened: names("loosened"), tightened: names("tightened"), removed: names("removed"), pending: t.pending },
       });
+    }
+    if (preset) {
+      return signInAppsPage((await auth.$context).adapter, isPlatformOwner(options.operators, user.id), issuer, preset.id, registered);
     }
     const name = (await findApp((await auth.$context).adapter, registered.appId))?.name ?? registered.appId;
     return operatorDonePage({
@@ -1577,6 +1839,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         email: session.user.email,
         orgs,
         sessions,
+        platformOwner: session.user.emailVerified && isPlatformOwner(options.operators, session.user.id),
         hasPassword: Boolean(await passwordHash(session.user.id)),
         twoFactor: Boolean(session.user.twoFactorEnabled),
         messaging: Boolean(options.messaging),
@@ -1634,10 +1897,19 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
 
   // ---- two-step verification: an authenticator app and backup codes (Better Auth's twoFactor plugin)
 
+  async function ownerEnrollmentCheck(c: Context, user: { id: string; twoFactorEnabled?: boolean | null }) {
+    if (!isPlatformOwner(options.operators, user.id)) return;
+    if (user.twoFactorEnabled) return c.text("Platform owners must keep their authenticator active.", 403);
+    const active = await sessionUser(c);
+    if (!active || active.user.id !== user.id || !recentSignIn(active.session.createdAt)) return renewEnrollment();
+  }
+
   app.post("/two-step/setup", async (c) => {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    const blocked = await ownerEnrollmentCheck(c, user);
+    if (blocked) return blocked;
     const f = await form(c);
     const account = user.email.toLowerCase();
     if (f.password && (await guessesExhausted(c, "password", account, user.id))) return tooManyPage();
@@ -1655,6 +1927,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    const blocked = await ownerEnrollmentCheck(c, user);
+    if (blocked) return blocked;
     const f = await form(c);
     const uri = (f.uri ?? "").startsWith("otpauth://") ? f.uri! : "";
     const code = (f.code ?? "").trim();
@@ -1666,7 +1940,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const { backupCodes } = await auth.api.viewBackupCodes({ body: { userId: user.id } });
     await record(c, { action: "two_factor.enabled", actorType: "user", actorId: user.id, userId: user.id });
     // Turning it on replaces the session (Better Auth rotates it on the change).
-    return withCookies(backupCodesPage(backupCodes), confirmed.cookies);
+    return withCookies(backupCodesPage(backupCodes, isPlatformOwner(options.operators, user.id)), confirmed.cookies);
   });
 
   // Turning it off takes a current authenticator code, a backup code, or the password.
@@ -1674,6 +1948,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!sameOrigin(c)) return c.text("forbidden", 403);
     const user = await verifiedUser(c, "/");
     if (user instanceof Response) return user;
+    if (isPlatformOwner(options.operators, user.id) && user.twoFactorEnabled) return c.text("Platform owners must keep their authenticator active.", 403);
     if (!(await allow(`two-step-off:${user.id}`, TWO_FACTOR_OFF_MAX, TWO_FACTOR_OFF_WINDOW_SECONDS))) return tooManyPage();
     const proof = (await form(c)).proof ?? "";
     let proven = false;
@@ -1701,7 +1976,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     // The console does not change which org the next sign-in picks.
     const created = await callAuth(c, "/organization/create", { name: f.name ?? "", slug: f.slug ?? "", keepCurrentActiveOrganization: true });
     const slug = created.json && typeof created.json === "object" && "slug" in created.json ? created.json.slug : undefined;
-    if (created.status >= 400 || typeof slug !== "string") return renderAccount(c, errorMessage(created.json), 400);
+    if (created.status >= 400 || typeof slug !== "string") {
+      if (f.from === "dashboard") return dashboard(auth.security.db, user, isPlatformOwner(options.operators, user.id), { create: true, failed: true, values: f });
+      return renderAccount(c, errorMessage(created.json), 400);
+    }
+    if (f.from === "dashboard") return seeOther("/dashboard#workspaces", created.cookies);
     return seeOther(`/orgs/${encodeURIComponent(slug)}`, created.cookies);
   });
 
@@ -2871,6 +3150,32 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     }
   });
 
+  // Read only the selected workspace. Account-wide sign-ins, IPs, details
+  // and targets stay in Accounts. A general org:read client cannot read this.
+  app.get("/v1/orgs/:org/audit", async (c) => {
+    try {
+      const { caller } = await setupAs(c);
+      const app = caller.webClientId ? await appForClient(auth, caller.webClientId) : undefined;
+      if (!isManager(caller.role) || !app?.metadata.firstParty || app.metadata.appId !== WEB_APP)
+        throw new SetupRefused(403, "forbidden", "audit history requires a manager in the Admetos app");
+      const cursor = c.req.query("before");
+      if (cursor !== undefined && (!/^[1-9][0-9]{0,15}$/.test(cursor) || !Number.isSafeInteger(Number(cursor))))
+        throw new SetupRefused(400, "invalid_request", "invalid cursor");
+      const page = await audit.forWorkspace(caller.org.id, { limit: 50, ...(cursor ? { before: Number(cursor) } : {}) });
+      const result = WorkspaceAudit.parse({
+        items: page.entries.map(e => ({
+          seq: e.seq, at: new Date(e.at).toISOString(), action: e.action,
+          actor: { kind: e.actorType, name: e.actorType === "user" && e.actorId === caller.userId ? "You" : null },
+          target: null, ok: e.outcome === "success", traceId: null,
+        })),
+        next: page.next ? String(page.next) : null,
+      });
+      return c.json(result, 200, { "cache-control": "private, no-store" });
+    } catch (err) {
+      return setupRefusal(c, err);
+    }
+  });
+
   // The members page's people and teams as JSON, as this member may see them (members.ts `workspaceMembers`).
   app.get("/v1/orgs/:org/members", async (c) => {
     try {
@@ -3084,7 +3389,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
   });
 
   // Better Auth answers only what it is allowed to (servedByBetterAuth); every other path is not found.
-  app.all("*", (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
+  app.all("*", async (c) => (servedByBetterAuth(c.req.path) ? auth.handler(c.req.raw) : notFound(c)));
 
   return app;
 }

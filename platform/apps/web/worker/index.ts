@@ -11,7 +11,7 @@ import { type Client, discover, exchangeCode, refresher, revoke, verifyIdToken, 
 import { cookie, open, randomToken, readCookie, seal, sealKey, sha256url } from "./seal";
 import { type SessionRecord, Vault, type VaultStorage } from "./vault";
 import { FileMeetingLookup, fileMeetingReply } from "@admetos/contracts";
-import { ObjectCard, parseUrn, ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
+import { ObjectCard, parseUrn, ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceAudit, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
 import type { CollabBinding } from "./collab-binding";
@@ -26,6 +26,9 @@ export interface Env extends FilePushEnv {
   VAULT: DurableObjectNamespace<SessionVault>;
   ISSUER: string;
   APP_ORIGIN: string;
+  ACCOUNTS?: Fetcher;
+  EVENTS?: Fetcher;
+  DASHBOARD_BASE?: string;
   CLIENT_ID: string;
   EVENTS_URL: string;
   BILLING_URL: string;
@@ -58,7 +61,9 @@ const PENDING: [RegExp, string][] = [
   [/^\/api\/chat\/[^/]+$/, "agent layer conversation (ADR 0027, 0054)"],
 ];
 
-const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET });
+const client = (env: Env): Client => ({ issuer: env.ISSUER, clientId: env.CLIENT_ID, clientSecret: env.CLIENT_SECRET,
+  ...(env.ACCOUNTS ? { fetch: ((input, init) => env.ACCOUNTS!.fetch(input, init)) as typeof fetch } : {}),
+});
 const json = (body: unknown, status = 200, headers: HeadersInit = {}) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", "cache-control": "no-store", ...headers } });
 
 import { filesCalculation } from "./files-calculation";
@@ -116,7 +121,10 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
   const verifier = randomToken(48);
   const state = randomToken();
   const nonce = randomToken();
-  const flow = { verifier, state, nonce, returnTo: returnPath(url.searchParams.get("return_to")) };
+  // A switch always starts at the new workspace root. Never carry an
+  // object, pending action or old org hint across the choice.
+  const switching = url.searchParams.get("switch") === "1";
+  const flow = { verifier, state, nonce, returnTo: (env.DASHBOARD_BASE || "") + (switching ? "/" : returnPath(url.searchParams.get("return_to"))) };
   const to = new URL(meta.authorization_endpoint);
   to.search = new URLSearchParams({
     response_type: "code",
@@ -127,7 +135,7 @@ async function login(req: Request, env: Env, url: URL): Promise<Response> {
     nonce,
     code_challenge: await sha256url(verifier),
     code_challenge_method: "S256",
-    ...(url.searchParams.get("org") ? { org_hint: url.searchParams.get("org")! } : {}),
+    ...(switching ? { prompt: "select_account" } : url.searchParams.get("org") ? { org_hint: url.searchParams.get("org")! } : {}),
   }).toString();
   const key = await sealKey(env.SESSION_KEY);
   return new Response(null, { status: 302, headers: { location: to.toString(), "set-cookie": cookie(FLOW_COOKIE, await seal(key, FLOW_COOKIE, flow, FLOW_TTL_S), FLOW_TTL_S), "cache-control": "no-store" } });
@@ -141,13 +149,17 @@ async function callback(req: Request, env: Env, url: URL): Promise<Response> {
   const c = client(env);
   const tokens = await exchangeCode(c, code, flow.verifier, `${env.APP_ORIGIN}/auth/callback`);
   const claims = await verifyIdToken(c, tokens.idToken, flow.nonce);
+  if (!claims.org?.id || !claims.org.slug || !claims.sub || !claims.sid) {
+    return new Response("Choose a workspace to continue.", { status: 403, headers: { "cache-control": "no-store" } });
+  }
   const record: SessionRecord = {
+    context: crypto.randomUUID(),
     sub: claims.sub,
-    sid: claims.sid!,
+    sid: claims.sid,
     name: claims.name ?? claims.email ?? "",
     email: claims.email ?? "",
     emailVerified:claims.email_verified===true,
-    org: claims.org ? { id: claims.org.id, slug: claims.org.slug ?? "", name: claims.org.name ?? "", role: claims.org.role ?? "member", personal: false } : null,
+    org: { id: claims.org.id, slug: claims.org.slug, name: claims.org.name ?? claims.org.slug, role: claims.org.role ?? "member", personal: claims.org.personal ?? false },
     refreshToken: tokens.refreshToken,
     createdAt: Date.now(),
   };
@@ -171,7 +183,27 @@ async function logout(req: Request, env: Env): Promise<Response> {
   const s = await sessionOf(req, env);
   if (s) {
     const refreshToken = await vaultFor(env, s.sid).end();
-    if (refreshToken) await revoke(client(env), refreshToken);
+    if (refreshToken) {
+      try {
+        await revoke(client(env), refreshToken);
+      } catch (error) {
+        // Continue to the issuer's own logout even if revocation is unavailable.
+        if (!(env.ACCOUNTS && env.ISSUER === env.APP_ORIGIN && env.DASHBOARD_BASE === "/dashboard")) throw error;
+        console.warn("Dashboard refresh token revocation failed during logout");
+      }
+    }
+  }
+  if (env.ACCOUNTS && env.ISSUER === env.APP_ORIGIN && env.DASHBOARD_BASE === "/dashboard") {
+    // Use Accounts' existing same-origin POST. Its public router does not
+    // serve the provider's separate end-session confirmation form.
+    const signedOut = await env.ACCOUNTS.fetch(env.ISSUER + "/logout", {
+      method: "POST", redirect: "manual",
+      headers: { origin: env.APP_ORIGIN, cookie: req.headers.get("cookie") ?? "" },
+    });
+    const result = new Response(signedOut.body, signedOut);
+    result.headers.append("set-cookie", cookie(SESSION_COOKIE, "", 0));
+    result.headers.set("cache-control", "no-store");
+    return result;
   }
   const meta = await discover(client(env)).catch(() => null);
   const to = meta?.end_session_endpoint ? `${meta.end_session_endpoint}?client_id=${encodeURIComponent(env.CLIENT_ID)}&post_logout_redirect_uri=${encodeURIComponent(env.APP_ORIGIN)}` : env.ISSUER;
@@ -194,9 +226,15 @@ async function backchannel(req: Request, env: Env): Promise<Response> {
 async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const s = await sessionOf(req, env);
   if (!s) return json({ error: "unauthenticated" }, 401);
-  const vault = vaultFor(env, s.sid);
-  let record = await vault.session();
+  const store = vaultFor(env, s.sid);
+  let record = await store.session();
   if (!record || record.sub !== s.sub) return json({ error: "unauthenticated" }, 401, { "set-cookie": cookie(SESSION_COOKIE, "", 0) });
+  const context = req.headers.get("x-admetos-context");
+  if (context && context !== record.context) {
+    return json({ error: "workspace_changed" }, 409, { "x-admetos-changed": "1" });
+  }
+  const scope = record.context;
+  const vault: VaultStub = { token: (resource) => store.token(resource, scope) };
   const p = url.pathname;
   const filesPath = p === "/api/drive" || p.startsWith("/api/drive/");
   if (filesPath && !(await checkFilesContext(req, url, record))) return staleContext();
@@ -209,7 +247,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     if (linked) return json(current.list);
   }
   if (p === "/api/drive/desktop") {
-    return desktopManage(req,url,env,record,()=>vault.desktopSession(),readCapped)
+    return desktopManage(req,url,env,record,()=>store.desktopSession(),readCapped)
       .catch(()=>json({error:"unavailable"},503,{"cache-control":"no-store"}));
   }
   if (p === "/api/drive/file-alerts") {
@@ -222,7 +260,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       if (!raw) return json({error:"invalid"},400);
       try { body=JSON.parse(raw) } catch { return json({error:"invalid"},400) }
     }
-    const status = await vault.fileDevice(body);
+    const status = await store.fileDevice(body);
     return status ? json(status) : json({error:"invalid"},400);
   }
   // Accounts' members, asked at most once per request and only by a route that needs them.
@@ -236,7 +274,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const openers = async (urn: string, mediaType: string) => {
     const orgId = record.org?.id;
     if (!orgId) return null;
-    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/openers?${new URLSearchParams({ urn, type: mediaType })}`, vault, AUDIENCE.accounts);
+    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/openers?${new URLSearchParams({ urn, type: mediaType })}`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     if (v instanceof Response) return null;
     const list = (v as { openers?: unknown }).openers;
     return (Array.isArray(list) ? (list as { app: string; label: string; url: string }[]) : []).filter((o) => typeof o?.url === "string" && o.url.startsWith("https://"));
@@ -245,7 +283,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
   const fileCard=async(urn:string)=>{
     // A user's Events grant carries both membership and team audience.
     // Never look up a card with the provider's own (unrestricted) token.
-    const record=await call(env.EVENTS_URL,"/v1/objects/"+encodeURIComponent(urn),vault,AUDIENCE.events);
+    const record=await call(env.EVENTS_URL,"/v1/objects/"+encodeURIComponent(urn),vault,AUDIENCE.events,env.EVENTS);
     if(record instanceof Response||!record||typeof record!=="object")return null;
     const r=record as Record<string,unknown>,parsed=ObjectCard.safeParse(r.card);
     if(!parsed.success||r.urn!==urn||r.app!==parseUrn(urn)?.app||typeof r.eventId!=="string"||!("title" in parsed.data))return null;
@@ -254,7 +292,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
 
   const recipient = async ({ workspace, app, origin, mode }: FileRecipient) => {
     if (!record.org || workspace !== record.org.id) return null;
-    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(workspace)}/files/recipient?${new URLSearchParams({ app, origin, mode })}`, vault, AUDIENCE.accounts);
+    const v = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(workspace)}/files/recipient?${new URLSearchParams({ app, origin, mode })}`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     return v instanceof Response ? null : v as FilesPickerAnswer;
   };
 
@@ -280,7 +318,7 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
       if (answer instanceof Response) return answer;
       const checked = fileMeetingReply(input.day, answer);
       if (!checked) return json({ error: "unavailable" }, 503);
-      const still = await vault.session();
+      const still = await store.session();
       if (!still || still.sub !== record.sub || still.org?.id !== record.org.id || still.sid !== record.sid) return staleContext();
       return json(checked);
     }
@@ -295,9 +333,9 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     for (const [re, waitingOn] of PENDING) if (re.test(p)) return json({ error: "pending", waitingOn }, 501);
     return json({ error: "not_found" }, 404);
   }
-  if (p === "/api/session") return json({ ...viewerOf(record), ...(env.DRIVE && record.org ? { filesContext: await filesContext(record) } : {}) });
+  if (p === "/api/session") return json({ ...viewerOf(record), ...(env.DRIVE && record.org ? { filesContext: await filesContext(record) } : {}) }, 200, record.context ? { "x-admetos-context": record.context } : {});
   if (p === "/api/work") {
-    const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events);
+    const r = await call(env.EVENTS_URL, "/v1/activity?limit=100", vault, AUDIENCE.events, env.EVENTS);
     if (r instanceof Response) return r;
     return json(toWorkPage(r as { activity: unknown[] }, url.searchParams.get("filter")));
   }
@@ -325,13 +363,23 @@ async function api(req: Request, env: Env, url: URL): Promise<Response> {
     const parsed = SlackChannelsPageView.safeParse(r);
     return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
   }
+  if (p === "/api/audit") {
+    if (!record.org) return json({ error: "not_found" }, 404);
+    const cursor = url.searchParams.get("cursor");
+    if (cursor !== null && (!/^[1-9][0-9]{0,15}$/.test(cursor) || !Number.isSafeInteger(Number(cursor)))) return json({ error: "invalid" }, 400);
+    const path = `/v1/orgs/${encodeURIComponent(record.org.id)}/audit` + (cursor ? "?before=" + cursor : "");
+    const result = await call(env.ISSUER, path, vault, AUDIENCE.accounts, env.ACCOUNTS);
+    if (result instanceof Response) return result;
+    const parsed = WorkspaceAudit.safeParse(result);
+    return parsed.success ? json(parsed.data) : json({ error: "unavailable" }, 503);
+  }
   if (p === "/api/members") {
     const m = await membersNow();
     return m instanceof Response ? m : json(toMembers(m, record.sub));
   }
   if (p === "/api/setup") {
     if (!record.org) return json({ error: "not_found" }, 404);
-    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts);
+    const r = await call(env.ISSUER, setupPath(record.org.id), vault, AUDIENCE.accounts, env.ACCOUNTS);
     return r instanceof Response ? r : json(r);
   }
   return json({ error: "pending", waitingOn: "ADR 0051" }, 501);
@@ -394,7 +442,7 @@ async function saveSetup(req: Request, env: Env, vault: VaultStub, orgId: string
   if (!key || !input) return json({ error: "invalid_request" }, 400);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}${setupPath(orgId)}`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}${setupPath(orgId)}`, {
     method: "POST",
     headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json", "idempotency-key": key },
     body: JSON.stringify(input),
@@ -417,7 +465,7 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
   if (orb !== null && (typeof orb !== "number" || orbColor(orb) === null)) return json({ error: "invalid_request" }, 400);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/color`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/agents/${encodeURIComponent(agentId)}/color`, {
     method: "PUT",
     headers: { authorization: `Bearer ${grant.token}`, "content-type": "application/json", accept: "application/json" },
     body: JSON.stringify({ color: orb === null ? null : orbColor(orb) }),
@@ -437,7 +485,7 @@ async function setAgentColor(req: Request, env: Env, vault: VaultStub, orgId: st
 async function workspaceMembers(env: Env, vault: VaultStub, orgId: string | undefined): Promise<WorkspaceMembers | Response> {
   if (!orgId) return json({ error: "not_found" }, 404);
   try {
-    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts);
+    const r = await call(env.ISSUER, `/v1/orgs/${encodeURIComponent(orgId)}/members`, vault, AUDIENCE.accounts, env.ACCOUNTS);
     if (r instanceof Response) return r;
     const parsed = WorkspaceMembers.safeParse(r);
     return parsed.success ? parsed.data : json({ error: "unavailable" }, 503);
@@ -489,7 +537,7 @@ async function accountsConnections(env: Env, vault: VaultStub, orgId: string | u
   if (!orgId) return json({ error: "not_found" }, 404);
   const grant = await vault.token(AUDIENCE.accounts);
   if (!grant) return json({ error: "unauthenticated" }, 401);
-  const r = await fetch(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/connections${path}`, {
+  const r = await (env.ACCOUNTS ? env.ACCOUNTS.fetch.bind(env.ACCOUNTS) : fetch)(`${env.ISSUER}/v1/orgs/${encodeURIComponent(orgId)}/connections${path}`, {
     method,
     headers: { authorization: `Bearer ${grant.token}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -540,12 +588,12 @@ const CALL_MAX_BYTES = 1024 * 1024;
  * A redirect is refused rather than followed (the bearer token goes to the platform's own origin only),
  * and an answer past `CALL_MAX_BYTES`, or one that is not JSON, is `unavailable`.
  */
-async function call(base: string, path: string, vault: VaultStub, audience: string): Promise<unknown> {
+async function call(base: string, path: string, vault: VaultStub, audience: string, service?: Fetcher): Promise<unknown> {
   const grant = await vault.token(audience);
   if (!grant) return json({ error: "unauthenticated" }, 401);
   let r: Response;
   try {
-    r = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000), redirect: "error" });
+    r = await (service ? service.fetch.bind(service) : fetch)(`${base}${path}`, { headers: { authorization: `Bearer ${grant.token}`, accept: "application/json" }, signal: AbortSignal.timeout(8_000), redirect: "error" });
   } catch {
     return json({ error: "unavailable" }, 503);
   }
@@ -583,10 +631,11 @@ async function realtime(env: Env, vault: VaultStub, orgId: string | undefined): 
   return json({ url: typeof body.token === "string" ? ablyBrowserFeed().url(body.token, [channel]) : null });
 }
 
-type VaultStub = Pick<Vault, "session" | "token" | "end" | "create"> & Pick<SessionVault,"fileDevice"|"fileAlertTarget"|"desktopSession">;
+type VaultStub = Pick<Vault, "token">;
+type SessionStore = Pick<Vault, "session" | "token" | "end" | "create"> & Pick<SessionVault,"fileDevice"|"fileAlertTarget"|"desktopSession">;
 
-function vaultFor(env: Env, sid: string): VaultStub {
-  return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as VaultStub;
+function vaultFor(env: Env, sid: string): SessionStore {
+  return env.VAULT.get(env.VAULT.idFromName(sid)) as unknown as SessionStore;
 }
 
 /** One vault per Accounts session: strongly consistent storage, and every refresh for it runs here, in order. */
@@ -641,8 +690,8 @@ export class SessionVault extends DurableObject<Env> {
     if (!member || after?.sid!==session.sid || after.sub!==session.sub || after.org?.id!==session.org.id) return null;
     return {...current, role: member.role};
   }
-  token(resource: string) {
-    return this.vault.token(resource);
+  token(resource: string, context?: string) {
+    return this.vault.token(resource, context);
   }
   async end() {
     await this.ctx.storage.deleteAlarm();

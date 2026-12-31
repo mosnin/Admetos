@@ -1,3 +1,6 @@
+import { floorArt } from "../../../packages/site-kit/src/gradient-floor.js";
+import { navigation, navigationStyle } from "./navigation.js";
+import { edges, edgeStyle } from "./edges.js";
 import { SCOPES, parseScopes } from "@admetos/contracts";
 import type { HandleView, MessagingChannel, QuietHours } from "@admetos/contracts";
 import type { AuditAction, AuditEntry } from "./audit.js";
@@ -6,14 +9,12 @@ import { brandLogo } from "./brand-logo.js";
 
 /**
  * Server-rendered pages: semantic HTML in one frame, styled only by same-origin
- * stylesheets, and no scripts except the activity page's one same-origin script
- * (activity.ts).
+ * stylesheets and optional same-origin enhancements.
  *
  * The frame is the skin's markup contract: `body.ac[data-layout]`, `.ac-shell`,
- * `.ac-art`, `.ac-main`, `header.ac-top` with `.ac-brand`, then `main`. The
- * skin itself (/assets/skin/) is built from a licensed theme in a private
- * repository and copied in at deploy; /assets/base.css is a public fallback,
- * in a CSS layer so the skin always wins over it.
+ * `.ac-main` and `main`. Auth adds `.ac-art` and `header.ac-top` with `.ac-brand`.
+ * The console shares the dashboard sidebar. Both layouts load the public base
+ * layer first so the component styles can override it.
  */
 
 export function esc(value: string): string {
@@ -46,6 +47,7 @@ function checkedPage(title: string, body: string, status: number, check: HumanCh
  */
 export const CONSOLE_ASSET_SOURCES = "style-src 'self'; font-src 'self'; img-src 'self' data:";
 const CONSOLE_CSP = `default-src 'none'; ${CONSOLE_ASSET_SOURCES}; script-src 'self'; base-uri 'none'; frame-ancestors 'none'`;
+export const FEEDBACK = '<script type="module" src="/assets/feedback.js"></script>';
 const SQUIRCLES = `<script src="/assets/squircles.js" defer></script>`;
 /** Loaded only on pages that draw a tab row (ui.ts `tabs`). */
 const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
@@ -53,7 +55,7 @@ const TABS_SCRIPT = `<script src="/assets/tabs.js" defer></script>`;
 /** `auth`: sign-in and every step around it. `console`: the signed-in pages. */
 export type Layout = "auth" | "console";
 
-const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/skin/accounts.css"><link rel="stylesheet" href="/assets/console.css">`;
+const STYLES = `<link rel="stylesheet" href="/assets/base.css"><link rel="stylesheet" href="/assets/console.css">`;
 /**
  * The sign-in pages draw in Admetos's own public styles (auth.css, after Podium's sign-in), not the console's
  * licensed skin. Two same-origin scripts, both optional: auth.js runs the shader light, the step direction and
@@ -77,7 +79,7 @@ export interface AuthFrame {
 }
 
 /** The apps one Admetos account opens (docs/product-map.md), drawn as letter tiles, never their logos. */
-export const ART_APPS = ["Operate", "Podium", "Pipes", "Stored", "Cadre", "Scalar"] as const;
+export const ART_APPS = ["Operate", "Podium", "Fabric1", "Stored", "Cadre", "Scalar"] as const;
 
 /**
  * The art half (Podium's sign-in): shader light, and on it the one thing Accounts does, one account that opens
@@ -91,7 +93,7 @@ function art(app: string | undefined): string {
   const apps: string[] = asked && !known ? [asked, ...ART_APPS.slice(0, 5)] : [...ART_APPS];
   const tiles = apps
     .map((name) => {
-      const slug = ART_APPS.find((a) => a === name)?.toLowerCase();
+      const slug = name === "Fabric1" ? "pipes" : ART_APPS.find((a) => a === name)?.toLowerCase();
       const on = asked !== undefined && name.toLowerCase() === asked.toLowerCase();
       return `<li${on ? " data-on" : ""}><span class="ac-app-mark"${slug ? ` data-app="${slug}"` : ""}>${esc(([...name][0] ?? "").toUpperCase())}</span><span class="ac-app-name">${esc(name)}</span></li>`;
     })
@@ -108,33 +110,33 @@ function stepBar(step: { at: number; of: number } | undefined): string {
   ).join("")}</div>`;
 }
 
-function securityHeaders(csp = CSP) {
+export function securityHeaders(csp = CSP, body = "") {
   return {
     "content-type": "text/html; charset=utf-8",
     "cache-control": "no-store",
     "content-security-policy": csp,
     "x-content-type-options": "nosniff",
-    "referrer-policy": "no-referrer",
+    // A form navigation with no-referrer sends Origin: null. Send only the origin,
+    // never the URL path or query, so the server can verify each same-origin POST.
+    "referrer-policy": /<form\b/i.test(body) ? "strict-origin" : "no-referrer",
   };
 }
 
-export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout } & AuthFrame = {}): Response {
+export function page(title: string, body: string, status = 200, opts: { csp?: string; head?: string; layout?: Layout; owner?: boolean; workspace?: string } & AuthFrame = {}): Response {
   const layout = opts.layout ?? "auth";
   const meta = `<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title>`;
   if (layout === "auth") {
+    const entrance = /action="\/(?:login(?:\/[^"]*)?|welcome|verify|two-factor)"/.test(body);
+    const light = entrance ? '<link rel="stylesheet" href="/assets/floor.css"><script src="/assets/floor.js" defer></script>' : "";
+    const floor = entrance ? `<div class="ui-gf" aria-hidden="true">${floorArt()}</div>` : "";
     const at = opts.step ? ` data-step="${Math.min(Math.max(opts.step.at, 0), opts.step.of - 1)}"` : "";
     const back = opts.back ? `<a class="ac-back" href="${esc(opts.back)}">Back</a>` : "";
-    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet"><div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
-    // A browser can serialize Origin as "null" on a form navigation under
-    // no-referrer. Keep the exact-origin POST check and send only the
-    // origin on sign-in pages, never an OAuth query, path or code.
-    const headers = securityHeaders(opts.csp ?? AUTH_CSP);
-    if (body.includes('<form method="post"')) headers["referrer-policy"] = "strict-origin";
-    return new Response(html, { status, headers });
+    const html = `<!doctype html><html lang="en"><head>${meta}<meta name="color-scheme" content="light dark">${AUTH_STYLES}${AUTH_SCRIPTS}${light}${opts.head ?? ""}</head><body class="ac" data-layout="auth"${at}><div class="ac-shell">${art(opts.app)}<div class="ac-main rounded-sheet">${floor}<div class="ac-col"><header class="ac-top">${BRAND}${back}</header>${stepBar(opts.step)}<main>${body}</main></div></div></div></body></html>`;
+    return new Response(html, { status, headers: securityHeaders(opts.csp ?? AUTH_CSP, body) });
   }
-  const head = `${SQUIRCLES}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
-  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}"><div class="ac-shell"><div class="ac-main"><header class="ac-top">${BRAND}</header><main>${body}</main></div></div></body></html>`;
-  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP) });
+  const head = `${edgeStyle}${navigationStyle}${SQUIRCLES}${FEEDBACK}${body.includes('class="ui-tabs"') ? TABS_SCRIPT : ""}${opts.head ?? ""}`;
+  const html = `<!doctype html><html lang="en"><head>${meta}${STYLES}${head}</head><body class="ac" data-layout="${layout}">${navigation(opts.workspace ? "team" : "", opts.owner, false, opts.workspace)}<div class="ac-shell"><div class="ac-main"><main>${body}</main></div></div>${edges}</body></html>`;
+  return new Response(html, { status, headers: securityHeaders(opts.csp ?? CONSOLE_CSP, body) });
 }
 
 export function hidden(name: string, value: string | undefined): string {
@@ -172,6 +174,7 @@ function workspaceName(o: { name: string; personal?: boolean | undefined }): str
  */
 const SCOPE_GROUPS: readonly { label: string; weight?: "money" | "acts" | "admin"; scopes: readonly string[] }[] = [
   { label: "About you", scopes: ["openid", "profile", "email", "offline_access"] },
+  { label: "Private Poggle", scopes: ["poggle:read", "poggle:checkpoint"] },
   { label: "The workspace", scopes: ["org:read", "events:read", "events:subscribe", "context:read", "agents:read", "connections:read", "realtime:subscribe", "messaging:read"] },
   { label: "Money", weight: "money", scopes: ["wallet:read", "wallet:charge", "cards:pay", "research:read", "research:run", "catalog:call"] },
   { label: "Acting for you", weight: "acts", scopes: ["events:publish", "context:write", "agents:act", "connections:use", "messaging:send"] },
@@ -313,7 +316,7 @@ export function namePage(opts: { next: string; error?: string }, status = 200): 
 ${error(opts.error)}<p><button type="submit">Continue</button></p>
 </form>`,
     status,
-    { step: { at: 2, of: 3 } },
+    { step: { at: 2, of: 3 }, head: FEEDBACK },
   );
 }
 
@@ -399,6 +402,7 @@ export function accountPage(
     orgs: { slug: string; name: string; role: RoleName; personal?: boolean }[];
     sessions: { id: string; userAgent?: string | null; createdAt: Date; current: boolean }[];
     hasPassword: boolean;
+    platformOwner?: boolean;
     twoFactor: boolean;
     /** The messaging service is configured: link to the Messaging page. */
     messaging?: boolean;
@@ -443,7 +447,9 @@ ${newOrgFields()}
 <p><label for="new-password">New password</label><br><input id="new-password" name="password" type="password" autocomplete="new-password" minlength="10" required></p>
 <p><button type="submit">Set password</button></p>
 </form>`;
-  const twoFactor = opts.twoFactor
+  const twoFactor = opts.platformOwner
+    ? (opts.twoFactor ? "<p>On · Required for platform administration</p>" : '<p><a href="/admin">Set up Google Authenticator</a></p>')
+    : opts.twoFactor
     ? `<p>On</p>
 <form method="post" action="/two-step/off">
 <p><label for="two-factor-proof">Authenticator code, backup code or password</label><br><input id="two-factor-proof" name="proof" type="password" autocomplete="off" required></p>
@@ -459,6 +465,20 @@ ${opts.hasPassword ? `<p><label for="two-factor-password">Password</label><br><i
     `<h1>${esc(opts.name)}</h1>
 <p>${esc(opts.email)}</p>
 ${error(opts.error)}${notice(opts.notice)}
+<section hidden id="feedback" aria-label="Sound and touch">
+<h2>Sound and touch</h2>
+<div class="feedback-card">
+<div><span>Interface sounds</span><button type="button" role="switch" aria-label="Interface sounds" data-setting="sound" aria-checked="true">On</button></div>
+<div><span>Volume</span><div class="level"><button type="button" aria-label="Volume down" data-setting="down">−</button><output aria-label="Volume"></output><button type="button" aria-label="Volume up" data-setting="up">+</button></div></div>
+<div><span>Mobile haptics<small>On supported touch devices</small></span><button type="button" role="switch" aria-label="Mobile haptics" data-setting="touch" aria-checked="true">On</button></div>
+<details><summary>Preview sounds</summary><div class="samples">${[
+  ["clothTouch","Cloth Touch"],["ripple","Ripple"],["trashDrop","Trash Drop"],["sunrise","Sunrise"],
+  ["deepThink","Deep Think"],["checkout01","Checkout 01"],["checkout02","Checkout 02"],["tapePeel","Tape Peel"],
+].map(([key,label])=>`<button type="button" data-sample="${key}">${label}</button>`).join("")}</div></details>
+<div><span>Dashboard entrance</span><a data-preview href="/dashboard">Preview wave</a></div>
+</div>
+<small data-preference-note>Preferences stay in this browser.</small>
+</section>
 <h2>Workspaces</h2>
 <ul>${orgs}</ul>
 <details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
@@ -476,7 +496,7 @@ ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents
 <details${opts.eraseError ? " open" : ""}><summary>Delete account</summary>${erase}</details>
 ${signOut()}`,
     status,
-    { layout: "console" },
+    { layout: "console", owner: opts.platformOwner, head: '<link rel="stylesheet" href="/assets/feedback.css">' },
   );
 }
 
@@ -493,7 +513,7 @@ ${codeInput("code", "code", "Code", opts.error)}
 <p><button type="submit">Delete account</button></p>
 </form>
 <form method="post" action="/account/delete">${hidden("resend", "1")}<button type="submit">Send a new code</button></form>
-<p><a href="/">Keep my account</a></p>`,
+<p><a href="/" data-cue="sunrise">Keep my account</a></p>`,
     status,
     { layout: "console" },
   );
@@ -510,7 +530,7 @@ export function twoFactorSetupPage(opts: { uri: string; key: string; error?: str
     "Two-step verification",
     `
 <h1>Two-step verification</h1>
-<p>Add this key to your authenticator app, then enter the code it shows.</p>
+<p>In Google Authenticator, tap + and choose Enter a setup key. Name the account Admetos, use the time based option and paste the key below. Then enter the code the app shows.</p>
 ${error(opts.error)}
 <dl>
 <dt>Key</dt><dd><code id="totp-key">${esc(opts.key)}</code></dd>
@@ -526,13 +546,13 @@ ${codeInput("code", "code", "Code")}
 }
 
 /** Shown once, right after two-step verification is turned on. */
-export function backupCodesPage(codes: readonly string[]): Response {
+export function backupCodesPage(codes: readonly string[], owner = false): Response {
   return page(
     "Backup codes",
     `<h1>Two-step verification is on</h1>
 <p>Save these backup codes. Each one works once, if you lose your authenticator.</p>
 <ul id="backup-codes">${codes.map((c) => `<li><code>${esc(c)}</code></li>`).join("")}</ul>
-<p><a href="/">Done</a></p>`,
+<p>${owner ? '<a href="/admin">Continue to administration</a>' : '<a href="/">Done</a>'}</p>`,
     200,
     { layout: "console" },
   );
@@ -770,7 +790,7 @@ export function orgPage(
     opts.org.name,
     view({ title: opts.org.name, ...(opts.org.personal ? { answer: "Personal workspace" } : {}), toolsHtml: nav, bodyHtml: body, stack: true }),
     status,
-    manager ? { layout: "console", head: `<script src="/assets/members.js" defer></script>` } : { layout: "console" },
+    { layout: "console", workspace: opts.org.slug, head: manager ? `<script src="/assets/members.js" defer></script>` : undefined },
   );
 }
 
@@ -1250,7 +1270,7 @@ ${opts.unavailable ? `<p role="alert" id="activity-error">Activity is unavailabl
   );
 }
 
-const AUDIT_LABEL: Record<AuditAction, string> = {
+export const AUDIT_LABEL: Record<AuditAction, string> = {
   sign_in: "Signed in",
   "sign_in.failed": "Sign-in failed",
   "sign_in.locked": "Sign-in refused, too many tries",
@@ -1289,6 +1309,9 @@ const AUDIT_LABEL: Record<AuditAction, string> = {
   "account.erased": "Account deleted",
   "consent.revoked": "App access revoked",
   "session.revoked": "Signed out elsewhere",
+  "account.sessions_ended": "Platform owner ended sessions",
+  "account.suspended": "Platform owner suspended access",
+  "account.restored": "Platform owner restored access",
   "signing_key.rotated": "Signing key rotated",
   "signing_key.retired": "Signing key retired",
   "team.created": "Team created",

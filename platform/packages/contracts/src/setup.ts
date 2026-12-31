@@ -163,3 +163,20 @@ export const WorkspaceMembers = z.object({
   invitations: z.array(z.object({ id: z.string(), email: z.string(), role: MemberRoleName })).optional(),
 });
 export type WorkspaceMembers = z.infer<typeof WorkspaceMembers>;
+
+// A workspace-scoped summary, never the raw security log.
+export const WorkspaceAudit = z.object({
+  items: z.array(z.object({
+    seq: z.number().int().positive(),
+    at: z.string().datetime(),
+    action: z.string().min(1),
+    actor: z.object({
+      kind: z.enum(["user", "agent", "app", "operator", "system", "anonymous"]),
+      name: z.string().nullable(),
+    }),
+    target: z.null(),
+    ok: z.boolean(),
+    traceId: z.null(),
+  })).max(50),
+  next: z.string().regex(/^[1-9][0-9]{0,15}$/).nullable(),
+});

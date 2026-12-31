@@ -71,6 +71,7 @@ export interface SetupCaller {
   role: Role;
   org: SetupOrg;
   scopes: string[];
+  webClientId?: string;
 }
 
 /**
@@ -100,7 +101,9 @@ export async function setupCaller(db: Db, bearer: string | undefined, jwks: JWTV
   if (!user) throw new SetupRefused(403, "forbidden", "not a member of that workspace");
   const scopes = parseScopes(typeof payload.scope === "string" ? payload.scope : "");
   if (!scopes.includes("org:read")) throw new SetupRefused(403, "insufficient_scope", "the token does not carry org:read");
-  return { userId: user.id, name: user.name || user.email, role: live.role as Role, org, scopes };
+  return { userId: user.id, name: user.name || user.email, role: live.role as Role, org, scopes,
+    ...(typeof payload.client_id === "string" && payload.act === undefined ? { webClientId: payload.client_id } : {}),
+  };
 }
 
 interface SetupRow {

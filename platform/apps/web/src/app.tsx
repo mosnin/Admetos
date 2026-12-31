@@ -8,10 +8,12 @@ import { PostSignInPreloader, usePreloaderTiming } from "./components/preloader/
 import { setVeiled } from "./components/preloader/veil";
 import { Discussion } from "./components/collab";
 import { PageHeader } from "./components/page";
-import { Empty } from "./components/ui";
+import { dashboardPilot } from "./lib/dashboard";
+import { Empty, ErrorState } from "./components/ui";
 import { chunk } from "./lib/chunk";
 import { useResource } from "./lib/data";
 import { destinationFor, safeReturnPath } from "./lib/links";
+import { Feedback, useArrival } from "./lib/feedback/react";
 import { Shell, useShell } from "./shell";
 import { OfflineProvider } from "./components/offline-provider";
 import { FileTransferProvider } from "./components/file-transfers";
@@ -62,14 +64,11 @@ function usePreloadWhenIdle() {
 }
 
 /** A signed-out visitor goes to sign-in and comes back to the page they asked for. */
-function SignInGate() {
-  const viewer = useResource("viewer", (c) => c.viewer());
+function useSignInRedirect(out: boolean) {
   const location = useLocation();
-  const out = viewer.status === "error" && viewer.error.code === "unauthenticated";
   useEffect(() => {
     if (out) window.location.assign(`/auth/login?return_to=${encodeURIComponent(safeReturnPath(location.pathname + location.search))}`);
   }, [out, location.pathname, location.search]);
-  return null;
 }
 
 /** /l/<urn>: a platform object opens here; anything else is handed to the Accounts resolver. */
@@ -105,13 +104,16 @@ export function App() {
         </Routes>
       </Suspense>
     );
-  return <SignedIn />;
+  return <><Feedback /><SignedIn /></>;
 }
 
 function SignedIn() {
   const location = useLocation();
   const viewer = useResource("viewer", (c) => c.viewer());
-  // The preloader plays once after sign-in, and once when setup hands over to the dashboard.
+  const signedOut = viewer.error?.code === "unauthenticated";
+  useSignInRedirect(signedOut);
+  useArrival(location.pathname, viewer.status === "ready" && !signedOut);
+  // Ordinary sign in has its own preloader. Completed setup uses the wave.
   const [preload, setPreload] = useState(() => {
     const play = consumePreloaderFlag();
     setVeiled(play); // before any dialog's first effect runs
@@ -124,20 +126,22 @@ function SignedIn() {
   }, [location.pathname]);
   // Dialogs wait while the preloader plays: the top layer would put them over it.
   useEffect(() => setVeiled(preload), [preload]);
+  // Bind requests to this document's workspace before mounting any private screen.
+  if (signedOut) return null;
+  if (dashboardPilot && viewer.status === "error") return <ErrorState error={viewer.error} onRetry={viewer.reload} />;
+  const waiting = dashboardPilot && viewer.status === "loading";
   if (location.pathname === "/welcome")
     return (
       <>
-        <SignInGate />
-        <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
+        {!waiting && <Suspense fallback={<main className="min-h-dvh bg-canvas" />}>
           <WelcomePage />
-        </Suspense>
+        </Suspense>}
       </>
     );
   return (
     <>
       {preload ? <PostSignInPreloader play timing={preloaderTiming} ready={viewer.status !== "loading"} name={viewer.status === "ready" ? viewer.data.workspace.name : ""} onDone={() => setPreload(false)} /> : null}
-      <Shell>
-        <SignInGate />
+      {!waiting && <Shell>
         <FileTransferProvider>
           <OfflineProvider>
           <Suspense fallback={<ScreenLoading />}>
@@ -161,7 +165,7 @@ function SignedIn() {
           </Suspense>
           </OfflineProvider>
         </FileTransferProvider>
-      </Shell>
+      </Shell>}
     </>
   );
 }

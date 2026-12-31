@@ -8,6 +8,9 @@ compatibility_flags = ["nodejs_compat", "fetch_redirect_error"]
 [assets]
 directory = "./public"
 
+[build]
+command = "node ../web/scripts/build-feedback.mjs"
+
 [vars]
 ISSUER = "https://accounts.admetos.org"
 # Comma-separated user ids allowed to register apps. Empty: nobody can.

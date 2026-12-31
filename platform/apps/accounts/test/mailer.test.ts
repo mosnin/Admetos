@@ -104,3 +104,22 @@ describe("messages", () => {
     expect(JSON.parse(String(calls[0]!.body))).toMatchObject({ TextBody: mail.text, HtmlBody: mail.html, Tag: "sign-in-code" });
   });
 });
+
+describe("Cloudflare signup mail", () => {
+  const settings = { ISSUER: "https://admetos.si", MAIL_FROM: "accounts@notify.admetos.si" };
+  it("routes one code to the supplied recipient with the approved sender", async () => {
+    const send = vi.fn(async () => ({ messageId: "accepted" }));
+    const message = codeMail("ada@example.com", "100230", "sign-in");
+    await mailerFromEnv({ ...settings, EMAIL: { send } }).send(message);
+    expect(send).toHaveBeenCalledExactlyOnceWith({ from: settings.MAIL_FROM, to: message.to, subject: message.subject, text: message.text, html: message.html });
+  });
+  it("does not release provider details or use a fallback on failure", async () => {
+    const send = vi.fn(async () => { throw new Error("provider detail"); });
+    await expect(mailerFromEnv({ ...settings, EMAIL: { send } }).send(mail)).rejects.toThrow(/^Email delivery failed$/);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+  it("requires a receipt before reporting success", async () => {
+    const send = vi.fn(async () => ({ messageId: "" }));
+    await expect(mailerFromEnv({ ...settings, EMAIL: { send } }).send(mail)).rejects.toThrow(/^Email delivery failed$/);
+  });
+});

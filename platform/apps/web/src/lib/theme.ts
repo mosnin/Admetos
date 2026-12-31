@@ -35,3 +35,15 @@ export const isDark = () => typeof document !== "undefined" && document.document
 
 export const sidebarFolded = (): boolean => typeof window !== "undefined" && read(SIDEBAR) === "folded";
 export const setSidebarFolded = (folded: boolean) => write(SIDEBAR, folded ? "folded" : "open");
+
+// Sound and touch are device preferences. Never put account data here.
+const FEEDBACK = "admetos.feedback.v1";
+export function feedbackSettings() {
+  const [sound, touch, volume] = (read(FEEDBACK) ?? "").split(",");
+  return { sound: sound !== "off", touch: touch !== "off", volume: /^(?:[1-9]0|100)$/.test(volume ?? "") ? Number(volume) : 40 };
+}
+export function saveFeedback(p: ReturnType<typeof feedbackSettings>) {
+  const value = [p.sound ? "on" : "off", p.touch ? "on" : "off", p.volume].join(",");
+  write(FEEDBACK, value);
+  return read(FEEDBACK) === value;
+}

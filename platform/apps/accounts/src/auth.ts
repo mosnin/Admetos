@@ -1,10 +1,11 @@
 import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { deleteSessionCookie, setSessionCookie } from "better-auth/cookies";
+import { sql } from "kysely";
 import { revokeUnprovenAccountAccess } from "better-auth/db";
 import type { GenericEndpointContext } from "better-auth";
 import { generateRandomString } from "better-auth/crypto";
-import { clientAppMetadata } from "./apps.js";
+import { appAudience, clientAppMetadata } from "./apps.js";
 import { emailOTP, haveIBeenPwned, jwt, organization, signJWT, twoFactor, type JwtOptions } from "better-auth/plugins";
 import { z } from "zod";
 import { oauthProvider, type OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
@@ -53,6 +54,8 @@ export interface AuthEnv {
   BETTER_AUTH_SECRET: string;
   /** Comma-separated user ids allowed to register and manage OAuth clients. */
   OPERATOR_USER_IDS?: string;
+  /** Platform owners may administer accounts. This is independent of OAuth registration. */
+  PLATFORM_OWNER_IDS?: string;
 }
 
 /** How long the second step of a sign-in (the authenticator code) may take (seconds). */
@@ -387,6 +390,19 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
           return ctx.json({ token: await signJWT(ctx, { options: jwtOptions, header: { typ: "at+jwt" }, payload }) });
         },
       ),
+      /** Scoped as the signed-in person. Only the opt-in console calls this after checking membership and installation. */
+      consoleAgentsToken: createAuthEndpoint.serverOnly(
+        { method: "POST", body: z.object({
+          org: z.object({ id:z.string().min(1), slug:Slug, name:z.string().min(1) }),
+          person: z.object({ id:z.string().min(1), role:z.enum(["owner","admin","member"]) }),
+        }) },
+        async (ctx) => {
+          const {org,person}=ctx.body, iat=Math.floor(Date.now()/1000);
+          const payload={iss:env.ISSUER,aud:appAudience(AGENT_LAYER_APP),sub:person.id,client_id:"accounts",app:"accounts",
+            scope:"",org:{...org,role:person.role},iat,exp:iat+60,jti:generateRandomString(32,"a-z","A-Z","0-9")};
+          return ctx.json({token:await signJWT(ctx,{options:jwtOptions,header:{typ:"at+jwt"},payload})});
+        },
+      ),
       /**
        * The console's own bus token (activity.ts): server-only, so there is no
        * HTTP route to it. The caller has already checked the viewer's membership.
@@ -550,6 +566,12 @@ export function createAuth(env: AuthEnv, deps: AuthDeps) {
         },
       },
       session: {
+        create: {
+          async before(session) {
+            const suspended = await sql`select 1 from "platformControl" where "userId" = ${session.userId} and "action" = 'account.suspended'`.execute(security.db);
+            if (suspended.rows.length) throw new APIError("FORBIDDEN", { message: "This account is unavailable" });
+          },
+        },
         delete: {
           async after(session, ctx) {
             if (ctx) await deliverBackchannelLogout(ctx, jwtOptions, session, deliver);

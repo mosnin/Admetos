@@ -4,12 +4,12 @@
   "id": "admetos",
   "name": "Admetos",
   "description": "Your agents, your work across every Admetos product, and what agents may do and spend, in one place.",
-  "homepage": "https://app.admetos.org",
+  "homepage": "https://admetos.si/dashboard",
   "publisher": { "name": "Admetos", "url": "https://admetos.org", "firstParty": true },
   "auth": {
-    "redirectUris": ["https://app.admetos.org/auth/callback"],
-    "postLogoutRedirectUris": ["https://app.admetos.org"],
-    "backchannelLogoutUri": "https://app.admetos.org/auth/backchannel-logout",
+    "redirectUris": ["https://admetos.si/auth/callback"],
+    "postLogoutRedirectUris": ["https://admetos.si"],
+    "backchannelLogoutUri": "https://admetos.si/auth/backchannel-logout",
     "scopes": ["openid", "profile", "email", "offline_access", "org:read", "events:read", "realtime:subscribe", "wallet:read", "connections:read"]
   }
 }

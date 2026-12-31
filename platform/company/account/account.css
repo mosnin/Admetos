@@ -1,0 +1,74 @@
+.snapshot .activity .plain {
+  width: 12.5rem;
+}
+.snapshot .heading .quiet {
+  max-width: 50%;
+  overflow-wrap: anywhere;
+}
+.snapshot .review {
+  order: 0;
+}
+.snapshot .review h2 {
+  margin-block: 0.65rem;
+}
+.snapshot .stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.25rem;
+}
+.rvalue {
+  color: var(--read);
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.row:has(.mark) span:not(.rvalue) {
+  flex: 1;
+}
+.row .mark {
+  object-fit: contain;
+}
+.snapshot .filters {
+  margin-bottom: 1.5rem;
+}
+.snapshot .review .row {
+  min-height: 3.25rem;
+}
+.snapshot .results .soft {
+  margin-top: 1rem;
+}
+.snapshot .heading {
+  flex-wrap: wrap;
+}
+@media (max-width: 850px) {
+  .snapshot .review .row {
+    min-height: 2.875rem;
+  }
+  .snapshot .activity .plain {
+    width: 11.75rem;
+  }
+}
+
+.snapshot .failed {
+  display: none;
+}
+
+.snapshot table[data-compact="true"] .failed {
+  display: inline;
+  color: var(--read);
+}
+.snapshot .row span:not(.rvalue),
+.inside .row span:not(.rvalue) {
+  min-width: 0;
+}
+.snapshot .rvalue,
+.inside .rvalue {
+  font: var(--subhead);
+  font-variant-numeric: tabular-nums;
+}
+.snapshot .results .line {
+  flex-wrap: wrap;
+}
+.snapshot .results .line select {
+  max-width: 100%;
+}

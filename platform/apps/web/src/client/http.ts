@@ -88,7 +88,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     mandates: pending("mandates"),
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
-    audit: pending("audit"),
+    audit: (cursor) => get(`/api/audit${q({ cursor })}`),
     files: (input, signal) => post(filesCommandPath(input.op), input, undefined, signal),
     drive: (at = {}) => {
       const query = q({

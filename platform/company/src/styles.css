@@ -1,0 +1,18 @@
+@layer theme,utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+@source "./components/charts";
+@theme inline {
+  --color-chart-label: var(--chart-label);
+  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
+  --color-chart-tooltip-background: var(--chart-tooltip-background);
+  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
+  --color-chart-foreground: var(--chart-foreground);
+  --color-chart-background: var(--chart-background);
+  --color-chart-grid: var(--chart-grid);
+  --color-chart-marker-foreground: var(--chart-marker-foreground);
+  --color-chart-marker-background: var(--chart-marker-background);
+  --color-chart-line-primary: var(--chart-line-primary);
+  --color-chart-line-secondary: var(--chart-line-secondary);
+  --font-sans: Inter, -apple-system, sans-serif;
+}
