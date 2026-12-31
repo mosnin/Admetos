@@ -1,18 +1,20 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const platform = new URL("../../../", import.meta.url);
 const guides = [
   "apps/drive/README.md",
+  "packages/sdk/README.md",
+  "docs/adr/0073-a-files-room.md",
   "docs/adr/0079-files-service-boundaries.md",
-  "docs/design/files.md",
-  "docs/design/files-uploads.md",
-  "docs/design/files-panel.md",
-  "docs/design/files-gateway.md",
-  "docs/runbooks/files.md",
-  "docs/runbooks/files-recovery.md",
-  "docs/testing/files.md",
+  "docs/specs/sdk.md",
   "specs/tla/README.md",
+  ...["design", "runbooks", "specs", "testing"].flatMap((section) =>
+    readdirSync(new URL(`docs/${section}/`, platform))
+      .filter((name) => /^files(?:-.*)?\.md$/.test(name))
+      .sort()
+      .map((name) => `docs/${section}/${name}`),
+  ),
 ];
 
 // Only check local Markdown destinations. A release may be built offline.
