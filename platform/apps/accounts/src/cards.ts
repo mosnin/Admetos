@@ -147,24 +147,40 @@ export function cardsPage(
       const options = opts.agents.map((a) => `<option value="${esc(`${a.orgId}/${a.agentId}`)}">${esc(a.name)}${opts.orgNames ? ` (${esc(a.orgName)})` : ""}</option>`).join("");
       const id = esc(card.id);
       const grant = opts.agents.length
-        ? `<details><summary>Let an agent pay with this card</summary>
+        ? `<details class="vault-grant"><summary>Let an agent pay with this card</summary>
 <form method="post" action="${base}/grant">${hidden("card", card.id)}
-<p><label for="agent-${id}">Agent</label><br><select id="agent-${id}" name="agent" required>${options}</select></p>
-<p><label for="currency-${id}">Currency</label><br><select id="currency-${id}" name="currency">${CURRENCIES.map((c) => `<option>${c}</option>`).join("")}</select></p>
-<p><label for="per-${id}">Most per payment</label><br><input id="per-${id}" name="perPayment" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,3})?" placeholder="50.00" autocomplete="off" required></p>
-<p><label for="limit-${id}">Most per period</label><br><input id="limit-${id}" name="periodLimit" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,3})?" placeholder="200.00" autocomplete="off" required></p>
-<p><label for="period-${id}">Period</label><br><select id="period-${id}" name="period">${GRANT_PERIODS.map((p) => `<option value="${p}"${p === "week" ? " selected" : ""}>${p === "month" ? "30 days" : p === "day" ? "Day" : "Week"}</option>`).join("")}</select></p>
-<p><label for="merchants-${id}">Only these sites <small>Optional</small></label><br><input id="merchants-${id}" name="merchants" placeholder="shop.example.com" autocomplete="off" autocapitalize="none" spellcheck="false"></p>
-<p><label for="ends-${id}">Until</label><br><input id="ends-${id}" name="ends" type="date" min="${today}" max="${date(opts.now + MAX_GRANT_DAYS * DAY_MS)}" value="${date(opts.now + 30 * DAY_MS)}" required></p>
-<p><button type="submit">Allow</button></p>
+  <p class="vault-note">Choose who can spend and how much. You can stop future payments at any time.</p>
+  <div class="vault-fields">
+    <label for="agent-${id}">Agent<select id="agent-${id}" name="agent" required><option value="">Choose an agent</option>${options}</select></label>
+    <label for="currency-${id}">Currency<select id="currency-${id}" name="currency">${CURRENCIES.map(c => `<option>${c}</option>`).join("")}</select></label>
+    <label for="per-${id}">Most per payment<input id="per-${id}" name="perPayment" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,3})?" placeholder="50.00" autocomplete="off" required></label>
+    <label for="limit-${id}">Most per period<input id="limit-${id}" name="periodLimit" inputmode="decimal" pattern="[0-9]+(\\.[0-9]{1,3})?" placeholder="200.00" autocomplete="off" required></label>
+    <label for="period-${id}">Period<select id="period-${id}" name="period">${GRANT_PERIODS.map(p => `<option value="${p}"${p === "week" ? " selected" : ""}>${p === "month" ? "30 days" : p === "day" ? "Day" : "Week"}</option>`).join("")}</select></label>
+    <label for="ends-${id}">Until (UTC)<input id="ends-${id}" name="ends" type="date" min="${today}" max="${date(opts.now + MAX_GRANT_DAYS * DAY_MS)}" value="${date(opts.now + 30 * DAY_MS)}" required></label>
+    <label for="merchants-${id}">Only these sites
+      <input id="merchants-${id}" name="merchants" placeholder="shop.example.com" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="stores-${id}">
+      <small id="stores-${id}">Up to 20 domains separated by commas. Leave blank to allow any site within the limits.</small>
+    </label>
+  </div>
+  <button class="ui-btn orbit-button" data-primary type="submit">Allow payments</button>
 </form></details>`
-        : "";
-      // One card, one group: its agents as rows, the grant form folded until asked for, Remove set apart at the end.
-      return `<section class="ui-sec" aria-labelledby="card-${id}">
-<h2 class="ui-sec-h" id="card-${id}">${label}${expiry}</h2>
-${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptyState("No agent may pay with it yet.")}
-<div class="ui-sec-foot">${grant}
-<form method="post" action="${base}/remove" data-apart>${hidden("card", card.id)}<p><button type="submit" class="ui-btn orbit-button" data-destructive aria-label="Remove ${label}">Remove card</button></p></form></div>
+        : `<p class="vault-note">An active workspace agent is needed to set a spending limit.</p>`;
+      return `<section class="vault-item" aria-labelledby="card-${id}">
+  <div class="vault-identity">
+    <h2 id="card-${id}">${label}${expiry}</h2>
+    <span aria-hidden="true">•••• &nbsp; •••• &nbsp; •••• &nbsp; ${esc(card.last4)}</span>
+  </div>
+  <div class="vault-access">
+    <h3>Payment access</h3>
+    ${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptyState("No agent may pay with it yet.")}
+    ${grant}
+    <details class="vault-remove"><summary>Remove card</summary>
+      <form method="post" action="${base}/remove">${hidden("card", card.id)}
+        <p>Remove ${label} from this vault?</p>
+        <button type="submit" class="ui-btn orbit-button" data-destructive aria-label="Remove ${label}">Remove card</button>
+      </form>
+    </details>
+  </div>
 </section>`;
     })
     .join("\n");
@@ -181,12 +197,12 @@ ${grants ? rows(grants, `Agents that may pay with ${cardName(card)}`) : emptySta
     consoleView({
       title: opts.title,
       back: opts.back,
-      actionHtml: `<form method="post" action="${base}/add"><button type="submit" class="ui-btn orbit-button" data-primary>Add a card</button></form>`,
-      bodyHtml:
-        error(opts.error) +
-        notice(opts.notice) +
-        (cards || emptyState("No cards yet")) +
-        (payments ? section("Payments", rows(payments, "Payments"), { id: "payments" }) : ""),
+      wide: true, stack: true,
+      answer: base === "/cards" ? "Your personal cards and the agents you allow to spend." : "Workspace cards and spending limits for agents.",
+      actionHtml: status === 503 ? "" : `<form method="post" action="${base}/add"><button type="submit" class="ui-btn orbit-button" data-primary>Add a card</button></form>`,
+      bodyHtml: error(opts.error) + notice(opts.notice) +
+        (cards || (status === 503 ? "" : `<div class="ui-card">${emptyState("No cards yet")}<p>Add a card through the payment provider. You can choose whether to allow any agents to spend.</p></div>`)) +
+        (payments ? `<div class="ui-card">${section("Payments", rows(payments, "Payments"), { id: "payments" })}</div>` : ""),
     }),
     status,
     { layout: "console" },

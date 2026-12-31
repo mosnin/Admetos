@@ -230,3 +230,30 @@ button.activity-row:hover { background: var(--orbit-hover); }
 .event-summary dd { font-size: 12px; }
 .event-related { border-top: 1px solid var(--orbit-line); }
 .event-related h3 { margin: 16px 20px; font-size: 16px; }
+.wallet-columns { display: grid; grid-template-columns: minmax(0,1.5fr) minmax(326px,1fr); gap: 22px; align-items: start; }
+.wallet-aside { display: grid; gap: 20px; min-width: 0; }
+.wallet-breakdown [data-orbit-bencho] { width: 100% !important; }
+.wallet-breakdown > p { color: var(--orbit-secondary); margin: 10px 12px 0; font-size: 12px; }
+.wallet-entries { min-width: 0; }
+.wallet-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 0 var(--gutter) 18px; }
+.wallet-filters > input { min-width: 0; flex: 1 0 min(100%,180px); }
+.wallet-filters .orbit-segments { max-width: 100%; }
+.wallet-entries summary { cursor: pointer; list-style: none; }
+.wallet-entries summary::-webkit-details-marker { display: none; }
+.wallet-entries summary::after { content: "+"; color: var(--orbit-secondary); }
+.wallet-entries details[open] summary::after { content: "−"; }
+.wallet-entries :is(details[open] summary,summary:hover) { background: var(--orbit-hover); }
+.wallet-entries details > div { padding: 16px var(--gutter); font-size: 13px; overflow-wrap: anywhere; }
+.wallet-entries details p { color: var(--orbit-secondary); }
+.wallet-entries details code + p { margin-top: 10px; }
+.wallet-entries .cash { max-width: 42%; overflow-wrap: anywhere; }
+.wallet-entries .cash[data-credit] { color: var(--orbit-success); }
+@media (max-width: 1040px) {
+  .wallet-columns { grid-template-columns: minmax(0,1fr); }
+  .wallet-aside { grid-row: 1; }
+  .wallet-aside .budget-line { overflow-wrap: anywhere; }
+  .wallet-breakdown .bdg { max-width: 100%; }
+}
+@media (max-width: 430px) {
+  .wallet-filters .orbit-segments button { font-size: 12px; padding-inline: 9px; }
+}
