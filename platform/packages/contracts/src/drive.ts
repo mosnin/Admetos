@@ -884,6 +884,10 @@ export interface DriveService extends Partial<import("./files-desktop.js").Deskt
   createFolder(caller: DriveCaller, input: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; parentId: string | null; name: string }): Promise<DriveResult<DriveFolder>>;
   startUpload(caller: DriveCaller, input: { drop?:import("./files-drop.js").DropApproval; space: DriveSpace; folderId: string | null; name: string; bytes: number; mediaType?: string; replaceFileId?: string; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startIntent?: string; sync?:import("./files-sync.js").SyncUpload; product?: import("./files-products.js").FileCreationApproval }): Promise<DriveResult<DriveUploadTicket>>;
   pendingTransfers(caller: DriveCaller): Promise<DriveResult<FilesTransfers>>;
+  /** Private Web binding only. Older signed-in uploads predate workspace-bound
+   * handles. Require the stored owner, original credential and live destination
+   * on every use. A missing check never authorizes an older upload. */
+  confirmLegacyUpload?(caller: DriveCaller, uploadId: string, token: string): Promise<DriveResult<boolean>>;
   resumeTransfer(caller: DriveCaller, input: ResumeTransfer): Promise<DriveResult<DriveUploadTicket>>;
   discardTransfer(caller: DriveCaller, id: string, revision: number): Promise<DriveResult<null>>;
   /**

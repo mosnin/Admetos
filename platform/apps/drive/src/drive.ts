@@ -1094,6 +1094,51 @@ async function transferDestination(d: Drive, p: Principal, u: UploadRow) {
   }
 }
 
+/** An old tab may still have a person-bound upload from before Files.
+ * Its sealed Web handle is not proof of the current workspace. Read the
+ * original reservation on every use without exposing its metadata, adding
+ * it to recovery lists or issuing a new credential. Never adopt an old
+ * replacement, which lacks a reviewed base revision. */
+export async function confirmLegacyUpload(d: Drive, p: Principal, id: string, token: string): Promise<boolean> {
+  if (p.kind !== "person" || !p.filesSession || p.guest || p.consent || !canWrite(p)) return false;
+  const u = await uploadFor(d, id, token);
+  if (
+    u.org_id !== p.orgId ||
+    u.by_type !== "user" ||
+    u.by_id !== p.userId ||
+    u.expires_at <= d.now() ||
+    u.status === "aborted" ||
+    u.space_kind === "app" ||
+    u.web_resume !== 0 ||
+    u.start_key ||
+    u.replace_file_id ||
+    u.base_version_id ||
+    u.account_copy ||
+    u.sync_review ||
+    u.drop_review ||
+    u.excerpt_refs ||
+    u.product_review ||
+    u.proposal_id ||
+    u.app_grant ||
+    u.guest_invite ||
+    u.scan_wait
+  )
+    return false;
+  if (!(await mayFinish(d, u))) return false;
+  if (u.status === "completed") {
+    const file = await fileRow(d, u.file_id);
+    return (
+      !!file &&
+      file.org_id === p.orgId &&
+      file.trashed_at === null &&
+      file.version_id === u.version_id &&
+      (await levelOn(d, p, fileNode(file))) >= VIEWER
+    );
+  }
+  checkSize(d, u.bytes);
+  return !!(await transferDestination(d, p, u));
+}
+
 export async function pendingTransfers(d: Drive, p: Principal): Promise<FilesTransfers> {
   if (p.kind !== "person" || p.guest || p.consent || !canWrite(p)) throw new DriveError("forbidden", "A signed-in person is required");
   // Keep both branches on scoped indexes instead of scanning the global expiry queue.

@@ -285,6 +285,56 @@ describe("/api/drive", () => {
     expect(JSON.stringify(result.body)).not.toContain(body.startIntent);
   });
 
+  it("checks the stored workspace on every use of a still-open tab's earlier person-only handle", async () => {
+    const ticket = { id: "upl_aaaaaaaaaaaaaaaa", token: "earlier-upload-credential" };
+    const handle = await seal(await sealKey(KEY), "drive-upload:" + record.sub, ticket, 600);
+    const path = "/api/drive/uploads/" + handle;
+    const { DRIVE, calls } = setup({ confirmLegacyUpload: (c: { orgId: string }) => ok(c.orgId === CALLER.orgId) });
+    const { call } = await harness(DRIVE);
+    const elsewhere = await harness(DRIVE, { ...record, org: { ...record.org!, id: "org_2" } });
+    const other = await harness(DRIVE, { ...record, sub: "usr_2" });
+    for (const [suffix, action] of [
+      ["", "uploadStatus"],
+      ["/parts/1", "putPart"],
+      ["/complete", "completeUpload"],
+      ["/abort", "abortUpload"],
+    ] as const) {
+      const method = suffix ? "POST" : "GET";
+      const bytes = action === "putPart" ? new Uint8Array([1]) : undefined;
+      const response = await call(method, path + suffix, bytes);
+      expect(response.status).toBe(200);
+      expect(JSON.stringify(response.body)).not.toContain(ticket.token);
+      expect(calls.shift()).toEqual({ method: "confirmLegacyUpload", args: [CALLER, ticket.id, ticket.token] });
+      const operation = calls.shift()!;
+      expect(operation.method).toBe(action);
+      expect(operation.args.slice(0, 2)).toEqual([ticket.id, ticket.token]);
+      expect((await elsewhere.call(method, path + suffix, bytes)).status).toBe(404);
+      expect(calls.shift()).toMatchObject({ method: "confirmLegacyUpload", args: [{ orgId: "org_2" }, ticket.id, ticket.token] });
+      expect((await other.call(method, path + suffix, bytes)).status).toBe(404);
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it("keeps storage outages retryable without forwarding old credentials to upload operations", async () => {
+    const ticket = { id: "upl_aaaaaaaaaaaaaaaa", token: "earlier-upload-credential" };
+    const path = "/api/drive/uploads/" + (await seal(await sealKey(KEY), "drive-upload:" + record.sub, ticket, 600));
+    for (const confirmLegacyUpload of [
+      () => undefined,
+      () => no("unavailable"),
+      () => {
+        throw new Error("offline");
+      },
+    ]) {
+      const { DRIVE, calls } = setup({ confirmLegacyUpload });
+      const { call } = await harness(DRIVE);
+      for (const suffix of ["", "/parts/1", "/complete", "/abort"]) {
+        const response = await call(suffix ? "POST" : "GET", path + suffix);
+        expect(response).toMatchObject({ status: 503, body: { error: "unavailable" } });
+        expect(calls.splice(0).map((entry) => entry.method)).toEqual(["confirmLegacyUpload"]);
+      }
+    }
+  });
+
   it("an upload's credential stays in the Worker: the page gets a sealed handle bound to the person", async () => {
     const { calls, DRIVE } = setup();
     const { call } = await harness(DRIVE);

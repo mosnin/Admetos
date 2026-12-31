@@ -114,6 +114,25 @@ export async function driveApi(
   // A person may switch workspaces in another tab. Never resume a sealed
   // upload against a different workspace even if their account id matches.
   const owner = JSON.stringify([c.orgId, c.userId]);
+  const signedUpload = async (handle: string) => {
+    const current = await openHandle(sessionKey, owner, handle);
+    if (current) return current;
+    // A tab opened before Files may still be uploading with an unexpired
+    // person-bound handle. Never use it from the person match alone. The
+    // authenticated storage Worker must confirm this exact workspace, user,
+    // credential and destination for each request, including cancellation.
+    const previous = await openHandle(sessionKey, record.sub, handle);
+    if (!previous) return null;
+    // An unavailable binding is retryable. Do not tell an older tab to
+    // discard its existing reservation and start another one.
+    try {
+      const confirmed = await drive.confirmLegacyUpload?.(c, previous.id, previous.token);
+      if (!confirmed || (!confirmed.ok && confirmed.code === "unavailable")) return json({ error: "unavailable" }, 503);
+      return confirmed.ok && confirmed.value === true ? previous : null;
+    } catch {
+      return json({ error: "unavailable" }, 503);
+    }
+  };
   // Never accept the browser's own assertion about device approval. Scope
   // the verified session to this user, workspace and purpose before RPC.
   if (record.sid) c.filesSession = await sha256url(JSON.stringify(["files.session.v1", c.orgId, c.userId, record.sid]));
@@ -308,7 +327,8 @@ export async function driveApi(
     if (seg[0] === "display" && seg.length === 1) return answer(await drive.display(c), value => value);
     if (seg[0] === "transfers" && seg.length === 1) return answer(await drive.pendingTransfers(c), list => list);
     if (seg[0] === "uploads" && seg.length === 2) {
-      const u = await openHandle(sessionKey, owner, seg[1]!);
+      const u = await signedUpload(seg[1]!);
+      if (u instanceof Response) return u;
       if (!u) return json({ error: "not_found" }, 404);
       const r = await drive.uploadStatus(u.id, u.token);
       if (!r.ok) return answer(r, () => null);
@@ -337,7 +357,8 @@ export async function driveApi(
   }
   // An upload's parts carry bytes, not JSON.
   if (seg[0] === "uploads" && seg.length === 4 && seg[2] === "parts") {
-    const u = await openHandle(sessionKey, owner, seg[1]!);
+    const u = await signedUpload(seg[1]!);
+    if (u instanceof Response) return u;
     const n = Number(seg[3]);
     if (!u || !Number.isInteger(n) || n < 1) return json({ error: "not_found" }, 404);
     if (Number(req.headers.get("content-length") ?? "0") > PART_BYTES) return json({ error: "too_large" }, 413);
@@ -346,7 +367,8 @@ export async function driveApi(
     return answer(await drive.putPart(u.id, u.token, n, bytes), (r) => ({ n: r.n }));
   }
   if (seg[0] === "uploads" && seg.length === 3 && (seg[2] === "complete" || seg[2] === "abort")) {
-    const u = await openHandle(sessionKey, owner, seg[1]!);
+    const u = await signedUpload(seg[1]!);
+    if (u instanceof Response) return u;
     if (!u) return json({ error: "not_found" }, 404);
     if (seg[2] === "abort") return answer(await drive.abortUpload(u.id, u.token), () => ({}));
     const result = await drive.completeUpload(u.id, u.token);

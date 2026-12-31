@@ -257,6 +257,9 @@ export class DriveStore extends WorkerEntrypoint<Env> {
   pendingTransfers(c: DriveCaller) {
     return this.service().pendingTransfers(c);
   }
+  confirmLegacyUpload(c: DriveCaller, uploadId: string, token: string) {
+    return this.service().confirmLegacyUpload!(c, uploadId, token);
+  }
   resumeTransfer(c: DriveCaller, input: ResumeTransfer) {
     return this.service().resumeTransfer(c, input);
   }

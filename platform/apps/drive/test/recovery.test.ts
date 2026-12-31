@@ -24,6 +24,68 @@ const who = person(ADA);
 const ada: DriveCaller = { orgId: ORG, userId: ADA, personal: false, role: "member" };
 const args = { name: "Clip.txt", bytes: 5, resumable: true };
 
+describe("In-flight uploads from the earlier Drive Web client", () => {
+  const signed = { ...ada, filesSession: "x".repeat(43) };
+  const input = { name: "Original.txt", bytes: 5 };
+  it("requires the original workspace, person, signed-in session and upload credential without enrolling in recovery", async () => {
+    const { drive, service, usageRow } = world();
+    const t = await startUpload(drive, who, input);
+    const check = (c: DriveCaller, token = t.token) => service.confirmLegacyUpload!(c, t.uploadId, token);
+    expect(await check(signed)).toEqual({ ok: true, value: true });
+    expect((await pendingTransfers(drive, who)).items).toHaveLength(0);
+    for (const caller of [ada, { ...signed, userId: BOB }, { ...signed, orgId: OTHER_ORG }]) {
+      expect(await check(caller)).toEqual({ ok: true, value: false });
+    }
+    expect(await check(signed, "different")).toMatchObject({ ok: false, code: "not_found" });
+    expect(usageRow()?.reserved_bytes).toBe(5);
+    const current = await startUpload(drive, who, args);
+    expect(await service.confirmLegacyUpload!(signed, current.uploadId, current.token)).toEqual({ ok: true, value: false });
+    await abortUpload(drive, t.uploadId, t.token);
+    expect(await check(signed)).toEqual({ ok: true, value: false });
+  });
+
+  it("permits a lost completion response for that exact current version and never adopts a replacement", async () => {
+    const { drive, service } = world();
+    const check = (t: { uploadId: string; token: string }) => service.confirmLegacyUpload!(signed, t.uploadId, t.token);
+    const t = await startUpload(drive, who, input);
+    await putPart(drive, t.uploadId, t.token, 1, text("hello"));
+    const file = await completeUpload(drive, t.uploadId, t.token);
+    expect(await check(t)).toEqual({ ok: true, value: true });
+    const next = await startUpload(drive, who, { ...input, replaceFileId: file.id, baseVersionId: file.versionId });
+    expect(await check(next)).toEqual({ ok: true, value: false });
+    await putPart(drive, next.uploadId, next.token, 1, text("newer"));
+    await completeUpload(drive, next.uploadId, next.token);
+    expect(await check(t)).toEqual({ ok: true, value: false });
+  });
+
+  it("rechecks membership, live folder access and expiry without modifying the reservation", async () => {
+    const { drive, service, clock, usageRow } = world();
+    const bob = person(BOB);
+    const folder = await createFolder(drive, bob, { name: "Inbox", parentId: null, space: { kind: "private", userId: BOB } });
+    const grant = await share(drive, bob, folder.id, { grantee: { kind: "person", userId: ADA }, role: "editor" });
+    const t = await startUpload(drive, who, { ...input, folderId: folder.id });
+    const check = () => service.confirmLegacyUpload!(signed, t.uploadId, t.token);
+    expect(await check()).toEqual({ ok: true, value: true });
+    await unshare(drive, bob, grant.shareId);
+    expect(await check()).toEqual({ ok: true, value: false });
+    await share(drive, bob, folder.id, { grantee: { kind: "person", userId: ADA }, role: "editor" });
+    expect(await check()).toEqual({ ok: true, value: true });
+    const original = drive.filePrincipal;
+    drive.filePrincipal = async () => null;
+    expect(await check()).toEqual({ ok: true, value: false });
+    drive.filePrincipal = async () => {
+      throw new Error("Accounts unavailable");
+    };
+    expect(await check()).toMatchObject({ ok: false, code: "unavailable" });
+    drive.filePrincipal = original;
+    clock.t += DRIVE_UPLOAD_TTL_SECONDS * 1000;
+    expect(await check()).toEqual({ ok: true, value: false });
+    expect(usageRow()?.reserved_bytes).toBe(5);
+    await sweep(drive);
+    expect(usageRow()?.reserved_bytes).toBe(0);
+  });
+});
+
 describe("Resuming Files uploads with a fresh browser session", () => {
   it("lists only that person's browser transfers, refuses mismatched bytes and rotates the handle once", async () => {
     const { drive, service, usageRow } = world();
