@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertAcyclic, filesGraph } from "../../../e2e/files/module-graph.js";
+import { assertAcyclic, filesGraph, pathsFrom } from "../../../e2e/files/module-graph.js";
 
 // The panel is part of Web. It can depend on the shell, client and design
 // system. No child may reach back through the route to get its own types.
@@ -15,7 +15,8 @@ describe("Files gateway boundaries", () => {
   });
 
   it("keeps the link adapter independent of member sessions and routes", () => {
-    expect(gateway.get("files/links")).toEqual(new Set(["files/wire", "files/scope", "seal"]));
+    const reachable = pathsFrom(gateway, "files/links");
+    expect([...reachable.keys()].sort()).toEqual(["files/link-service", "files/links", "files/wire", "seal"]);
     expect(gateway.get("files/wire")).toEqual(new Set());
   });
 

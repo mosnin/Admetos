@@ -2,7 +2,7 @@ import { DRIVE_PART_BYTES, DRIVE_UPLOAD_TTL_SECONDS } from "@admetos/contracts";
 import { readBodyBytes } from "@admetos/sdk/body";
 import type { DriveUploadTicket } from "../../src/client/types";
 import { open, seal, sealKey, sha256url } from "../seal";
-import type { LinkService } from "./scope";
+import type { LinkService } from "./link-service";
 import { answer, badBody, body, idOk, json, segments, str } from "./wire";
 
 const REQUEST_TOKEN = /^(dfr|dle|dfv)_[A-Za-z0-9]{32,64}$/;
