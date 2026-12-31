@@ -50,7 +50,8 @@ def compare(kit, profile, examples=None, platform=None):
                     "stdio.sh", "stdio.mjs"]
 
     def inputs():
-        return dict(kit=sha(kit / "SHA256SUMS"), binaries={n: sha(f) for n, f in programs.items()},
+        return dict(kit=sha(kit / "SHA256SUMS"),
+                    reservations=sha(HERE.parent / "sdk/src/status/reserved-apps.v1.json"), binaries={n: sha(f) for n, f in programs.items()},
                     checks={f: sha(HERE / f) for f in drivers}, exporter=sha(HERE.parent / "bridge/export.mjs"))
 
     before = inputs()

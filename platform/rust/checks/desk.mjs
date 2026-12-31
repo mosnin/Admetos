@@ -6,11 +6,11 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
-const source = readFileSync("/status.rs", "utf8");
-// Fail for a new layout or a new platform reservation. Keep one registry upstream.
-const names = source.match(/const RESERVED:\s*\[&str;\s*\d+\]\s*=\s*\[([^\]]+)\];/);
-assert(names);
-assert.deepEqual(JSON.parse("["+names[1].replace(/,\s*$/,"")+"]"), RESERVED_APP_IDS);
+// Compare the exact bytes included by the Rust compiler, independent of
+// the private Rust module layout or the formatting of its declarations.
+const reservations = JSON.parse(readFileSync("/reserved.json", "utf8"));
+assert.deepEqual(reservations, RESERVED_APP_IDS);
+assert.equal(new Set(reservations).size, reservations.length);
 const checked = checkManifest(jobs.manifest);
 assert.equal(checked.ok, true);
 assert.deepEqual(checked.manifest, jobs.manifest);

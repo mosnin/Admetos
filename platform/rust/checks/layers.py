@@ -124,6 +124,8 @@ def compile_view(directory, name, view, libraries, version, added=None):
             declarations.append("pub mod " + key + ";")
             root = SOURCE / (key + ".rs")
             files = ([root] if root.exists() else []) + sorted((SOURCE / key).rglob("*.rs"))
+            if key == "status":
+                files.append(SOURCE / "status/reserved-apps.v1.json")
         for source in files:
             target = work / source.relative_to(SOURCE)
             target.parent.mkdir(exist_ok=True, parents=True)
