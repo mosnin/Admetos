@@ -2,7 +2,7 @@
 
 One workspace address connects an AI host to the products installed there. Accounts decides who is asking and which tools may be offered. Govern reviews what the caller wants to do. Each product checks the actual record, connection or balance it owns. A product can always refuse.
 
-**Release status, 29 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
+**Release status, 31 December 2026.** This is an implementation and local verification package. It requires databases, production service identities, reviewed installations, policy configuration and a controlled rollout. The domains in this guide describe the intended deployment. The [operator runbook](runbooks/mcp.md) lists the work that establishes readiness.
 
 | I need to… | Start here |
 | --- | --- |
@@ -297,6 +297,7 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1829–D1835](adr/0246-mcp-permission-review-cost.md) | How much work does a permission edit require when a large workspace is paused? | [Cost and correctness](testing/mcp-evidence.md#permission-review-cost) |
 | [D1836–D1843](adr/0247-mcp-record-lookups.md) | How can a product check one assignment without sharing the entire request or fetching content early? | [Exact record reads](specs/mcp-local.md#look-up-one-record-by-id) |
 | [D1844–D1855](adr/0248-mcp-postgres-starter.md) | How can two product runtimes use one least-privilege record policy and ticket ledger? | [PostgreSQL starter](specs/mcp-postgres-read.md) |
+| [D1856–D1863](adr/0249-mcp-record-snapshot.md) | Which checks keep a single record release safe across changes to a grant, a product record or a claim receipt? | [Snapshot model](testing/mcp-evidence.md#record-snapshot-safety) |
 
 ## Limits that affect a rollout
 

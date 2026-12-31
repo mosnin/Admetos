@@ -57,6 +57,9 @@ check() {
       if [ "${MCP_EVIDENCE:-}" = 1 ] && [ "$module" = McpWriter ] && [ "$cfg" = McpWriter.cfg ]; then
         printf 'MCP_WRITER_MODEL {"states":%s}\n' "${states//,/}"
       fi
+      if [ "${MCP_EVIDENCE:-}" = 1 ] && [ "$module" = McpRecord ] && [ "$cfg" = McpRecord.cfg ]; then
+        printf 'MCP_RECORD_MODEL {"states":%s}\n' "${states//,/}"
+      fi
       return 0
     fi
   else
@@ -146,6 +149,17 @@ reach McpWriter McpWriter.cfg NeverSplit
 reach McpWriter McpWriter.cfg NeverLost
 reach McpWriter McpWriter.cfg NeverPartial
 reach McpWriter McpWriter.cfg NeverRolledBack
+
+check McpRecord McpRecord.cfg pass
+check McpRecord McpRecord_no_once.cfg violate:Unique
+check McpRecord McpRecord_no_receipt.cfg violate:Acknowledged
+check McpRecord McpRecord_no_source.cfg violate:Authorized
+check McpRecord McpRecord_no_revision.cfg violate:Current
+reach McpRecord McpRecord.cfg NeverRaced
+reach McpRecord McpRecord.cfg NeverLost
+reach McpRecord McpRecord.cfg NeverRestored
+reach McpRecord McpRecord.cfg NeverFresh
+reach McpRecord McpRecord.cfg NeverClosed
 
 check MemberLifecycle MemberLifecycle.cfg pass
 check MemberLifecycle MemberLifecycle_today_safety.cfg pass

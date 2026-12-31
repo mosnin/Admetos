@@ -1,6 +1,6 @@
 # TLA+ models
 
-Eight protocols where at-least-once delivery, concurrency and reordering decide
+Nine protocols where at-least-once delivery, concurrency and reordering decide
 whether the ecosystem is correct. Each one is modelled small enough for TLC to
 search every interleaving, and `run.sh` checks every model in a few minutes,
 offline once the jar is cached. CI runs it as the `models` job in
@@ -243,6 +243,23 @@ Run `MCP_EVIDENCE=1 bash specs/tla/run.sh McpWriter`. Two writers share one prim
 | Four witnesses | Both writers can win distinct claims. Committed work can lose its acknowledgement. A request can stop while another succeeds. A transaction can abort while the other writer succeeds. |
 
 The guarded configuration reached 6,351 states. This finite model assumes a serial order of durable database commits. It abstracts the queue size, actual timing, driver, cleanup and service lifecycle. The implementation checks those separately.
+
+## McpRecord
+
+[Model](McpRecord.tla) · [Decision](../../docs/adr/0249-mcp-record-snapshot.md) · [Projection](../../packages/conformance/templates/postgres_read/03-api.sql) · [Paired test](../../packages/conformance/test/mcp-postgres-read.test.ts)
+
+Run `MCP_EVIDENCE=1 bash specs/tla/run.sh McpRecord`. Both replicas start with the same verified request and use one durable ticket key. A visible assignment can be withdrawn and restored separately or replaced atomically. An independent product record can close at any point. A lost receipt leaves a committed claim in place.
+
+| Invariant | Removed guard | Required trace |
+| --- | --- | --- |
+| `Unique` | `once` | Both claims commit. |
+| `Acknowledged` | `receipt` | A lost acknowledgement allows a release. |
+| `Current` | `revision` | An old admission returns data under a restored assignment. |
+| `Authorized` | `source` | Projection returns data after the product closes the record. |
+
+Five negative reachability predicates exercise the unchanged configuration. `NeverRaced` finds a winner and a duplicate. `NeverLost` finds a lost receipt and a duplicate. `NeverRestored` finds a withheld projection while the same assignment is active again. `NeverFresh` finds a later admission and successful projection. `NeverClosed` finds a withheld projection caused solely by the product source closing. Each predicate must have a counterexample.
+
+The histories end at a current snapshot. The independent product closure is irreversible in the model. Product rules that require detection of a temporary absence need their own durable revisions. The model assumes the primary retains the claim throughout the request window and that successful acknowledgement follows commit. It makes no eventual delivery guarantee.
 
 ## Changing a model
 
