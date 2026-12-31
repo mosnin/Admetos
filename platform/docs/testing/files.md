@@ -41,6 +41,17 @@ The [Web production build test](../../apps/web/test/tuning-bundle.test.ts) check
 
 Keep port 8794 free. Run the focused and full browser profiles one at a time. The panel profile skips sign-in integration, recovery, transfers, readers and product workflows. Run the full suite before release.
 
+## Gateway changes
+
+The [gateway guide](../design/files-gateway.md) maps requests to handlers. From `platform/` after building packages, run
+
+```sh
+pnpm --filter @admetos/web typecheck
+pnpm --filter @admetos/web exec vitest run test/files-architecture test/files-http test/worker-drive test/worker-file-push
+```
+
+The [import checks](../../apps/web/test/files-architecture.test.ts) cover local Worker dependencies including type-only references. The [transport checks](../../apps/web/test/files-http.test.ts) pair browser commands with Worker paths and byte limits. The [request tests](../../apps/web/test/worker-drive.test.ts) exercise the real entry point with test bindings, including workspace changes, dropped sessions, sealed handles, public link limits, malformed URLs and overflowing streams. Use the full browser flow to check workerd RPC, D1 and R2 together.
+
 ## Service boundaries and recovery
 
 Use this smaller suite when reviewing a Files change. It runs locally with Node, SQLite and the memory object store. No provider credentials are needed. From `platform/` after the frozen install, run

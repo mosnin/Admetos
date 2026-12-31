@@ -8,6 +8,7 @@ const guides = [
   "docs/design/files.md",
   "docs/design/files-uploads.md",
   "docs/design/files-panel.md",
+  "docs/design/files-gateway.md",
   "docs/runbooks/files.md",
   "docs/runbooks/files-recovery.md",
   "docs/testing/files.md",

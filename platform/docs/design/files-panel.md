@@ -2,7 +2,7 @@
 
 Files is a route in Admetos Web. Opening a folder, previewing a video and choosing an attachment in a linked app all use the same workspace and access rules. The shell owns the session. The [Files service](files.md) owns authorization and durable state.
 
-[Try the panel](../testing/files-session.md#try-files-inside-admetos) · [Run focused checks](../testing/files.md#panel-changes) · [Integrate a product](../specs/files-products.md) · [Follow a save](files-uploads.md)
+[Try the panel](../testing/files-session.md#try-files-inside-admetos) · [Run focused checks](../testing/files.md#panel-changes) · [Integrate a product](../specs/files-products.md) · [Web gateway](files-gateway.md) · [Follow a save](files-uploads.md)
 
 ## Trace a click
 
