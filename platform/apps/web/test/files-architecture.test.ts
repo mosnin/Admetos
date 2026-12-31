@@ -9,6 +9,28 @@ const graph = moduleGraph(new URL("../src/pages/", import.meta.url), {
 });
 const callers = (target: string) => [...graph].filter(([, deps]) => deps.has(target)).map(([source]) => source);
 
+const gateway = moduleGraph(new URL("../worker/", import.meta.url), { include: () => true, allowOutside: true });
+
+describe("Files gateway boundaries", () => {
+  it("keeps the Worker acyclic, including binding types", () => {
+    expect(gateway.has("drive")).toBe(true);
+    assertAcyclic(gateway);
+  });
+
+  it("keeps the link adapter independent of member sessions and routes", () => {
+    expect(gateway.get("files/links")).toEqual(new Set(["files/wire", "files/scope", "seal"]));
+    expect(gateway.get("files/wire")).toEqual(new Set());
+  });
+
+  it("keeps session records out of route handlers and sealing keys local to upload and link handles", () => {
+    for (const [name, imports] of gateway) {
+      if (!name.startsWith("files/")) continue;
+      for (const target of ["vault", "index", "drive"]) expect(imports.has(target), name).toBe(false);
+      if (!["files/links", "files/uploads"].includes(name)) expect(imports.has("seal"), name).toBe(false);
+    }
+  });
+});
+
 describe("Files panel boundaries", () => {
   it("keeps the route and all local dependencies acyclic, including types and lazy views", () => {
     expect(graph.has("drive")).toBe(true);

@@ -14,9 +14,9 @@ import { FileMeetingLookup, fileMeetingReply } from "@admetos/contracts";
 import { ObjectCard, parseUrn, ACCOUNTS_AUDIENCE, AgentColorState, colorOrb, type DriveService, type FileRecipient, type FilesPickerAnswer, orbColor, orgEventsChannel, PersonConnections, SlackChannelsPageView, SlackChoiceView, WorkspaceMembers } from "@admetos/contracts";
 import { ablyBrowserFeed } from "@admetos/sdk/realtime";
 import { returnPath } from "./paths";
-import type {FileWorkBinding} from "@admetos/contracts";
+import type { CollabBinding } from "./collab-binding";
 import { driveApi, requestApi } from "./drive";
-import { type CollabPrincipal, collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
+import { collabPrincipalOf, peopleNames, toConnections, toMembers, toSetupResult, toWallet, toWorkPage, viewerOf } from "./shapes";
 import type { SetupInput, SetupState } from "../src/client/types";
 
 export interface Env extends FilePushEnv {
@@ -41,10 +41,7 @@ export interface Env extends FilePushEnv {
   SESSION_KEY: string;
 }
 
-/** What the web Worker needs of the collab service: one REST route run as a principal this Worker vouches for. */
-export interface CollabBinding extends Partial<FileWorkBinding> {
-  request(principal: CollabPrincipal, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }>;
-}
+export type { CollabBinding } from "./collab-binding";
 
 export const SESSION_COOKIE = "__Host-admetos";
 const FLOW_COOKIE = "__Host-admetos-flow";

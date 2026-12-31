@@ -107,6 +107,17 @@ async function harness(drive: DriveService, r: SessionRecord = record) {
 const CALLER = { filesSession:expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),orgId: "org_1", userId: "usr_1", role: "admin", personal: false };
 
 describe("/api/drive", () => {
+  it("sends incomplete escapes and invalid UTF-8 to no member operation", async () => {
+    const { calls, DRIVE } = setup();
+    const { call } = await harness(DRIVE);
+    for (const path of ["/api/drive/%", "/api/drive/uploads/%ff/complete", "/api/drive/files/%C3%28"]) {
+      const r = await call("GET", path);
+      expect(r).toMatchObject({ status: 404, body: { error: "not_found" } });
+      expect(r.headers.get("cache-control")).toContain("no-store");
+    }
+    expect(calls).toEqual([]);
+  });
+
   it("uses the current role and stops on a lost session or a missing identity binding", async () => {
     const { calls, DRIVE } = setup();
     const { call, env } = await harness(DRIVE);
@@ -743,12 +754,19 @@ describe("file requests (ADR 0053 decision 18)", () => {
     const { env } = await harness(DRIVE);
     const req = anon(env);
     const bodies = new Set<string>();
-    for (const t of [`dfr_${"x".repeat(40)}`, "nonsense", "dfr_short"]) {
+    for (const t of [`dfr_${"x".repeat(40)}`, "nonsense", "dfr_short", "%ff", "dfr_%"]) {
       const r = await req("GET", `/api/requests/${t}`);
       expect(r.status).toBe(404);
       bodies.add(JSON.stringify(r.body));
     }
     expect(bodies).toEqual(new Set([JSON.stringify({ error: "not_found" })]));
+    expect(calls.filter((c) => c.method === "fileRequest")).toHaveLength(5);
+    const subpath = await req("GET", `/api/requests/${TOKEN}/uploads/%`);
+    expect(subpath).toMatchObject({ status: 404, body: { error: "not_found" } });
+    expect(subpath.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(subpath.headers.get("x-robots-tag")).toBe("noindex");
+    expect(subpath.headers.get("cache-control")).toContain("no-store");
+    expect(calls).toHaveLength(5);
     // A malformed token never reaches Drive as itself.
     expect(calls.map((c) => (c.args[0] as { token: string }).token)).not.toContain("nonsense");
     expect((await req("GET", `/api/requests/${TOKEN}`)).status).toBe(429);

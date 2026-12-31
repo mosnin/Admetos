@@ -3,6 +3,7 @@
 // origin reaches this code. Responses are already in the app's shapes (types.ts).
 import { type AdmetosClient, type ContentOptions, ClientError, type ClientErrorCode, SURFACES, type Surface } from "./port";
 import type { DriveShareView, Viewer } from "./types";
+import { filesCommandPath } from "../lib/files-http";
 import { partTransport } from "./part-progress";
 
 const STATUS: Record<number, ClientErrorCode> = { 400: "invalid", 401: "unauthenticated", 402: "unpaid", 403: "forbidden", 404: "not_found", 409: "conflict", 413: "full", 451: "blocked" };
@@ -88,7 +89,7 @@ export function httpClient(transport: typeof fetch = fetch): AdmetosClient {
     revokeMandate: (id, key) => post(`/api/mandates/${encodeURIComponent(id)}/revoke`, {}, key),
     policies: pending("policies"),
     audit: pending("audit"),
-    files: (input, signal)=>post(input.op==="coSync"?"/api/drive/coedit":input.op==="liveSync"?"/api/drive/live":input.op==="saveDraft"?"/api/drive/drafts":input.op==="updateTrack"?"/api/drive/captions":"/api/drive/actions",input,undefined,signal),
+    files: (input, signal) => post(filesCommandPath(input.op), input, undefined, signal),
     drive: (at = {}) => {
       const query = q({
         folder:at.folder, collection:at.collection, highlights:at.highlights, browse:at.browse ? JSON.stringify(at.browse) : undefined,

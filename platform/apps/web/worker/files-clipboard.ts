@@ -42,3 +42,19 @@ export async function clipboardView(
     clipboard: { ticket, count: items.length, cut: refs.cut, expires },
   };
 }
+
+/** Bind the secret and session once. The directory can validate references
+ * and issue a clipboard ticket without seeing the session sealing key. */
+export function fileClipboard(secret: string, session?: string) {
+  return {
+    read: (input: unknown) => readClipboard(input, secret, session),
+    view: (
+      listing: DriveListing,
+      refs: References,
+      viewer: { id: string; name: string },
+      pasted: Awaited<ReturnType<typeof readClipboard>>,
+    ) => (session ? clipboardView(listing, refs, session, secret, viewer, pasted) : null),
+  };
+}
+
+export type ClipboardPort = ReturnType<typeof fileClipboard>;

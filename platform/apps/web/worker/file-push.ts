@@ -1,11 +1,11 @@
 import { buildPushPayload, type PushSubscription, type VapidKeys } from "@block65/webcrypto-web-push";
 import { fileIdOfRoom } from "@admetos/collab/files";
 import { z } from "zod";
-import type { DriveCaller, FilesInbox, ApprovalReplies, RecordReplies } from "@admetos/contracts";
+import type { DriveService, DriveCaller, FilesInbox, ApprovalReplies, RecordReplies } from "@admetos/contracts";
 import { driveCallerOf, collabPrincipalOf } from "./shapes";
 import { randomToken } from "./seal";
 import type { SessionRecord } from "./vault";
-import type { Env } from "./index";
+import type { CollabBinding } from "./collab-binding";
 import type { FilePushAction, FilePushDevice, FilePushTopics } from "../src/client/port";
 
 const hour = 3600000,
@@ -24,7 +24,10 @@ export interface FilePushEnv {
   FILES_PUSH_PRIVATE_KEY?: string;
   FILES_PUSH_SUBJECT?: string;
 }
-type WorkerEnv = Pick<Env, "DRIVE" | "COLLAB"> & FilePushEnv;
+type WorkerEnv = FilePushEnv & {
+  DRIVE?: Pick<DriveService, "command">;
+  COLLAB?: Pick<CollabBinding, "request">;
+};
 export interface DeviceState {
   org: string;
   sub: string;
