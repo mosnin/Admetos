@@ -72,8 +72,10 @@ Use this smaller suite when reviewing a Files change. It runs locally with Node,
 pnpm build:packages
 pnpm --filter @admetos/drive typecheck
 pnpm --filter @admetos/drive test:boundaries
-node e2e/files/health.mjs
+pnpm --filter @admetos/e2e exec vitest run test/files-tools.test.ts
 ```
+
+The [offline tool checks](../../e2e/test/files-tools.test.ts) also run in the normal workspace test suite. They load the dependency map and the release fixtures as separate Node processes without account credentials. For a standalone report, run `node e2e/files/health.mjs`. It uses synthetic resources and a fresh local database.
 
 | Change under review | Failure the focused suite reproduces |
 | --- | --- |

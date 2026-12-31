@@ -7,29 +7,25 @@ Files is the signed-in `/files` panel and a shared capability for products conne
 ## Follow a request
 
 ```mermaid
-flowchart LR
-  Panel["Admetos Web /files"] --> Web["Web Worker"]
-  Picker["Linked product picker"] --> Web
-  Web -->|DriveStore| RPC["Service binding"]
-  Collab["Collab"] -->|roomAccess| RPC
-  Client["Scoped HTTP or MCP caller"] --> HTTP["Files HTTP routes"]
-  Accounts["Accounts"] -->|lifecycle events| RPC
-  subgraph Files["Files Worker"]
-    RPC --> Ops["Feature operations"]
-    HTTP --> Ops
-    Cron["Scheduled entry"] --> Jobs["Recovery jobs"]
-    Jobs --> Ops
-    Ops --> Policy["Current authority and delivery"]
+flowchart TD
+  Web["Web, Collab, Accounts"] --> RPC
+  Client["API and MCP clients"] --> HTTP
+  Timer["Cron"] --> Jobs
+  subgraph Files[" "]
+    RPC["DriveStore"] --> Ops["File operations"]
+    HTTP["HTTP routes"] --> Ops
+    Jobs["Scheduled jobs"] --> Ops
+    Ops --> Access["Authority and delivery"]
     Ops --> Ports["Service context"]
-    Policy --> Ports
+    Access --> Ports
   end
-  Ports -->|current principal| Accounts
+  Ports --> Principal["Accounts authority"]
   Ports --> D1[("D1 metadata")]
   Ports -->|BlobStore| R2[("Private R2")]
-  Ports --> Scan["Private inspection"]
+  Ports --> Scan["Scanner"]
 ```
 
-The arrows show calls. The [architecture tests](../../apps/drive/test/architecture.test.ts) check the separate TypeScript import graph.
+The shaded area is the Files Worker. Web connects both the panel and product picker. Collab calls `roomAccess`. Accounts sends lifecycle events and answers requests for the current principal. The [architecture tests](../../apps/drive/test/architecture.test.ts) check the separate TypeScript import graph.
 
 1. The [Web page](../../apps/web/src/pages/drive.tsx) uses [Files components](../../apps/web/src/pages/files/). The [Web Worker](../../apps/web/worker/drive.ts) binds requests to the session. Keep browser input separate from verified actor, workspace and scope.
 2. The [Files entry point](../../apps/drive/src/index.ts) constructs `Drive` in `driveFor`. The [service binding](../../apps/drive/src/service.ts), [HTTP routes](../../apps/drive/src/app.ts) and [MCP tools](../../apps/drive/src/mcp.ts) adapt callers to operations. The [command dispatcher](../../apps/drive/src/commands.ts) handles the [Files command union](../../packages/contracts/src/file-actions.ts).
