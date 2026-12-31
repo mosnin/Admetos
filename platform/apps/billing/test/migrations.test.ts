@@ -8,10 +8,11 @@ const tables = (raw: DatabaseSync) =>
 describe("migrations", () => {
   it("are numbered, forward-only files that apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_reconcile_and_reversals.sql", "0003_resolutions_and_charge_budgets.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_reconcile_and_reversals.sql", "0003_resolutions_and_charge_budgets.sql", "0004_mcp_read_redemptions.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     expect(tables(raw)).toEqual([
+      "admetos_mcp_read_redemptions",
       "audit_log",
       "budget_counters",
       "budgets",

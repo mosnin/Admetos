@@ -298,9 +298,9 @@ describe("the manifest and the provider port", () => {
   });
 
   it("applies its migrations to an empty database", () => {
-    expect(migrationFiles()).toEqual(["0001_init.sql", "0002_direct_connectors.sql", "0003_slack_channels.sql", "0004_mcp_commands.sql"]);
+    expect(migrationFiles()).toEqual(["0001_init.sql", "0002_direct_connectors.sql", "0003_slack_channels.sql", "0004_mcp_commands.sql", "0005_mcp_read_redemptions.sql"]);
     const { raw } = testD1();
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as { name: string }[]).map((t) => t.name);
-    expect(tables).toEqual(["admetos_mcp_commands", "calls", "connections", "grants", "lifecycle_events", "link_states", "org_settings", "outbox", "provider_deliveries", "slack_channels"]);
+    expect(tables).toEqual(["admetos_mcp_commands", "admetos_mcp_read_redemptions", "calls", "connections", "grants", "lifecycle_events", "link_states", "org_settings", "outbox", "provider_deliveries", "slack_channels"]);
   });
 });

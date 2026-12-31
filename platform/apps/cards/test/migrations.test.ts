@@ -8,11 +8,11 @@ const columns = (raw: DatabaseSync, table: string) => (raw.prepare(`PRAGMA table
 describe("migrations", () => {
   it("apply from empty in order", () => {
     const files = migrationFiles();
-    expect(files).toEqual(["0001_init.sql", "0002_mcp_commands.sql"]);
+    expect(files).toEqual(["0001_init.sql", "0002_mcp_commands.sql", "0003_mcp_read_redemptions.sql"]);
     const raw = new DatabaseSync(":memory:");
     migrate(raw, files);
     const tables = (raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all() as { name: string }[]).map((r) => r.name);
-    expect(tables).toEqual(["admetos_mcp_commands", "audit_log", "card", "card_grant", "enrollment", "outbox", "payment", "received_event", "vault_user"]);
+    expect(tables).toEqual(["admetos_mcp_commands", "admetos_mcp_read_redemptions", "audit_log", "card", "card_grant", "enrollment", "outbox", "payment", "received_event", "vault_user"]);
   });
 
   it("have nowhere to put a card number, security code or processor answer", () => {
