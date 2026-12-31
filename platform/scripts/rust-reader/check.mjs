@@ -69,6 +69,16 @@ try {
   report.pages = await page.locator("article").evaluateAll(arr => arr.map(el => el.id));
   assert.equal(report.pages.length,21);
   assert.equal(await page.locator("article:visible").count(),1);
+  const catalog = JSON.parse(await text("catalog"));
+  const version = JSON.parse(catalog.files["docs/sdk/v1/api.json"]).packages["@admetos/sdk"].version;
+  const line = new Map([["0.10.0", "primary"], ["0.10.0-rc.1", "launch"]]).get(version);
+  assert.ok(line);
+  assert.deepEqual(catalog.reference, {line, typescript: version});
+  report.reference = catalog.reference;
+  const reference = line[0].toUpperCase() + line.slice(1) + " SDK " + version;
+  assert.equal(await page.locator(".edition span").textContent(), reference);
+  assert.ok((await page.locator("#welcome .kicker").textContent()).startsWith(reference));
+  assert.ok((await page.title()).includes(reference));
   await layout("welcome");
   if (print) {
     await page.emulateMedia({media:"print"});

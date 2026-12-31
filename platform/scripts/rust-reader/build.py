@@ -18,7 +18,7 @@ from pygments.lexers import get_lexer_by_name
 HERE = Path(__file__).resolve().parent
 DEFAULT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-from edition import ARCHITECTURE, RELEASE, RUST_DIGEST, fixed, native, require
+from edition import ARCHITECTURE, DOCUMENTS, RELEASE, RUST_DIGEST, fixed, native, reference, require
 
 BOOK = [
     ("Start", [
@@ -57,10 +57,10 @@ PAGES = [(key, title, path, group) for group, items in BOOK for key, title, path
 PUBLISHED = {path: key for key, _, path, _ in PAGES if path}
 SUPPORT = [
     "docs/adr/0079-application-sdk.md", "docs/adr/0080-gateway-approval-continuity.md",
-    "docs/sdk/v1/README.md", "docs/sdk/v1/api.json", "docs/sdk/v1/python-api.json",
+    *DOCUMENTS,
     "scripts/sdk-rust/check_mirror.py", "scripts/sdk-rust/test_mirror.py", "scripts/sdk-rust/offline.toml",
     "scripts/sdk-rust/compare_queue.mjs", "scripts/sdk-rust/tutorial.py", "scripts/sdk-rust/review.sh",
-    "docs/sdk/rust/first-read-1.26.md", "docs/sdk/rust/offline-1.26.md", "docs/sdk/v1/interop.json",
+    "docs/sdk/rust/first-read-1.26.md", "docs/sdk/rust/offline-1.26.md",
 ]
 ASSETS = {
     "brand-mark-96.png": "816eb52a97fc4f29802ba0c2a5114d113b159db1ff2fff9be3356344f27f2cc1",
@@ -88,7 +88,7 @@ def inputs(platform, assets):
     for k in sorted(set(PUBLISHED).union(SUPPORT).difference(files)):
         files[k] = fixed(platform, k)
     files["licenses/Inter-LICENSE.txt"] = resources["assets/fonts/Inter-LICENSE.txt"]
-    return {k: v.decode("utf-8") for k, v in sorted(files.items())}, resources
+    return {k: v.decode("utf-8") for k, v in sorted(files.items())}, resources, reference(files)
 
 
 def inventory(files):
@@ -222,7 +222,7 @@ def read_table(files):
     return "".join(html) + "</tbody></table></div>"
 
 
-def articles(files):
+def articles(files, label):
     sections = []
     for number, (key, title, path, group) in enumerate(PAGES):
         if path:
@@ -233,7 +233,8 @@ def articles(files):
             require(markup.count("@@DECISIONS@@") == 1, "Missing decision table")
             markup = markup.replace("@@DECISIONS@@", read_table(files))
         if key == "welcome":
-            markup = markup.replace("@@CONTENTS@@", navigation())
+            require(markup.count("@@REFERENCE@@") == 1, "Missing reference label")
+            markup = markup.replace("@@CONTENTS@@", navigation()).replace("@@REFERENCE@@", esc(label))
         side = ""
         if headings:
             subtitle = "".join(f'<a href="#{esc(i)}">{esc(s)}</a>' for i, s in headings)
@@ -254,10 +255,12 @@ def articles(files):
 
 
 def prepare(platform, assets):
-    files, resources = inputs(platform, assets)
+    files, resources, (line, version) = inputs(platform, assets)
+    label = f"{line.capitalize()} SDK {version}"
     data = dict(api=inventory(files), files=files, release=RELEASE, native=RUST_DIGEST,
+                reference=dict(line=line, typescript=version),
                 hashes={k: digest(v.encode("utf-8")) for k, v in files.items()})
-    articles_html = articles(files)
+    articles_html = articles(files, label)
     markup = BeautifulSoup(articles_html, "html.parser")
     require(not markup.select("[style],script,link,style,iframe,img,video"), "Unexpected chapter content")
     ids = [e["id"] for e in markup.select("[id]")]
@@ -278,8 +281,10 @@ def prepare(platform, assets):
     raw = raw.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
     code = text("reader.js")
     style = text("reader.css").replace("@@FONT@@", encode(resources["assets/fonts/inter-latin-opsz.woff2"]))
+    require(re.fullmatch(r"[A-Za-z0-9. -]+", label), "Invalid edition name")
+    style = style.replace("@@REFERENCE@@", label)
     require("</script" not in code.lower() and "</style" not in style.lower(), "Unexpected template content")
-    parts = dict(SIDEBAR=navigation(), PAGES=articles_html, STYLE=style, SCRIPT=code, DATA=raw,
+    parts = dict(REFERENCE=esc(label), SIDEBAR=navigation(), PAGES=articles_html, STYLE=style, SCRIPT=code, DATA=raw,
                  LOGO=encode(resources["brand-mark-96.png"]), RELEASE=RELEASE, REV=ARCHITECTURE,
                  SCRIPT_HASH=encode(sha256(code.encode()).digest()), STYLE_HASH=encode(sha256(style.encode()).digest()))
     template = text("reader.html")

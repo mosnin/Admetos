@@ -18,16 +18,8 @@ from zipfile import ZipFile, ZipInfo
 HERE = Path(__file__).resolve().parent
 PLATFORM = HERE.parents[1]
 sys.path.insert(0, str(PLATFORM / "scripts/rust-reader"))
-from edition import ARCHITECTURE, RELEASE, RUST_DIGEST, fingerprint, names, require
+from edition import ARCHITECTURE, REFERENCES, RELEASE, RUST_DIGEST, fingerprint, names, reference, require
 
-# The two existing platform lines have different contracts and scopes.
-# Compare complete reviewed Git trees before including the references.
-REFERENCES = {
-    "0.10.0": ("primary", "766a27bc7e6d74544392152d411994c6c9dfa9f0",
-               "558faa4cb45d42eddb119d9529b5576bc825333d"),
-    "0.10.0-rc.1": ("launch", "d0bb85fa37c712a787e4383d40160c3f5fd40e07",
-                    "4bc784f7bccbff8a165faa6806f79d7ddea1edf9"),
-}
 DECISIONS = ["0079-application-sdk", "0080-gateway-approval-continuity",
              "0081-native-application-sdk", "0082-assigned-reads"]
 TOOLS = ["review.sh", "tutorial.py", "check_mirror.py", "test_mirror.py", "compare_queue.mjs", "offline.toml"]
@@ -86,10 +78,12 @@ def render(commit):
     require(package.get("name") == "@admetos/sdk" and package["version"] in REFERENCES,
             "Review the reference release")
     version = package["version"]
-    line, docs, schemas = REFERENCES[version]
+    ref = REFERENCES[version]
+    line, docs, schemas = ref.line, ref.docs, ref.schemas
     require(identify(commit, "docs/sdk/v1") == docs and identify(commit, "schemas") == schemas,
             "Review the application documents and schema snapshots")
     files = contents(commit)
+    require(reference(files) == (line, version), "The application package and the reference do not agree")
     rust = {key: data for key, data in files.items() if key.startswith("rust/")}
     require(fingerprint(rust) == RUST_DIGEST, "Review the native tree")
     root = "admetos-rust-" + RELEASE + "-" + line
