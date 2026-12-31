@@ -369,6 +369,7 @@ const areas = new Map([
   ["0243", "Python product accounts"],
   ["0244", "PostgreSQL and Python"],
   ["0245", "SQLite claims"],
+  ["0246", "Permission review cost"],
 ]);
 const decisionPageSize = 24;
 let decisionText;

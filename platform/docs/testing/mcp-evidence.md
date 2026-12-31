@@ -2706,3 +2706,31 @@ From the platform directory, set `MCP_PYTHON` to an isolated interpreter with th
 | 128 | 8 | 1,047.70 | 45.89 | 8 | 11 | 0 |
 
 The queued writer returned success for all 1,964 independent submissions. Three of the eight original 128-write rounds refused some work. The queued writer also finished sooner in all five 128-write pairs with equal completion. Individual reads had higher median latency here. These timings depend on filesystem contention, durability settings and the host. They exclude token verification, networking, service authorization and the product query. Use the [rollout procedure](../runbooks/mcp.md#single-use-read-rollout) and repeat the test under representative load.
+
+## Permission review cost
+
+A paused workspace still needs an exact comparison of its stored app and client choices. Before timing, the [correctness test](../../packages/contracts/test/mcp-comparison.test.ts) enumerates 518,400 workspace pairs and 1,600 key pairs against independent request sets. Additional checks cover changes beneath a pause, reordered entries, mutation after an earlier comparison and the cutoff between direct lookup and a set, up to 2,000 names per app.
+
+```sh
+pnpm --filter @admetos/contracts exec vitest run test/mcp-comparison.test.ts
+pnpm mcp:bench:comparison
+```
+
+The [benchmark](../../packages/contracts/bench/mcp-comparison.mjs) uses two separately decoded settings and checks the complete reports for each batch. It reports microseconds per comparison, using nearest-rank percentiles of 41 batch means after five warmups. Batch sizes are 1,000 calls for the two-tool setting, 12 for 16 apps with 160 tools each, and two for 64 apps with 500 tools each. The last fixture occupies 471,647 bytes in the larger of its two encodings, below the workspace limit of 512 KiB. It is a saved selection, independent of how many products are installed or visible today.
+
+These timings cover the local comparison. They exclude schema parsing, network traffic, current permission checks, receipt verification and page rendering. [Decision record 0246](../adr/0246-mcp-permission-review-cost.md) gives the subset and structural equality arguments.
+
+### Paired permission reviews
+
+On 31 December 2026 the same benchmark ran against the [prior implementation](https://github.com/mosnin/Admetos/commit/c25a49056267b16c18a67bd5096ad4db1af46808) and the change in [ADR 0246](../adr/0246-mcp-permission-review-cost.md). Each of eight pairs started two fresh Node 24.22.3 processes, alternating the first implementation. Processes were pinned to one CPU on a shared Linux runner while a browser suite ran. Each table entry is the median across the eight runs of the indicated statistic, averaging the two middle values. Units are **microseconds per comparison**.
+
+| Edit | Prior p50 | Revised p50 | Prior p95 | Revised p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Drop one of two tools | 6.9 | 1.1 | 22.5 | 8.6 |
+| Replace one of 2,560 tools | 553.2 | 111.2 | 1,144.3 | 419.7 |
+| Pause with 2,560 tools | 2,247.5 | 116.4 | 8,600.3 | 528.5 |
+| Reverse app order during a pause | 2,055.3 | 153.1 | 5,073.1 | 603.6 |
+| Replace one approved client binding during a pause | 2,271.1 | 134.7 | 6,371.3 | 394.0 |
+| Pause with 32,000 tools | 35,208.7 | 3,417.6 | 80,022.3 | 9,651.3 |
+
+The revised median was lower in all 48 paired cases. Cases in one process share the same load and runtime. Do not treat them as independent observations. [Raw pairs](mcp-comparison-trials.json) store nanoseconds rounded from the reported batch statistics. To repeat, copy the same benchmark file to the same path in each checkout, build `@admetos/contracts` in each, then run `node packages/contracts/bench/mcp-comparison.mjs` once per side and pair. Keep the same runtime and record both orders. The stored observations establish no service latency objective.

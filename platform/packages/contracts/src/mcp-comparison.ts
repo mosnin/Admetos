@@ -1,7 +1,6 @@
 import { mcpAgentRank, mcpFixedReadBoundary, mcpGraphSelection, mcpSafetyRank, type McpBoundary, type McpClientRules } from "./mcp-access.js";
 import { relaxesMcpApproval } from "./mcp-change-approval.js";
 import { relaxesMcpInputLimits } from "./mcp-input-limits.js";
-import { canonicalJson } from "./policy.js";
 import { mcpReadInputNames } from "./mcp-read-inputs.js";
 
 export const MCP_SELECTION_FORMAT = "admetos.mcp.selection/v1";
@@ -67,14 +66,29 @@ function compareClients(a: McpClientRules | undefined, b: McpClientRules | undef
   if (permitsOAuth && ((a.requireDpop && !b?.requireDpop) ||
       (a.requireOAuthTickets && !b?.requireOAuthTickets))) more.add("oauth");
   if (a.oauth === "approved") {
-    const pins = new Map(a.approved.map(p => [p.id, p.binding]));
-    if (!b || b.oauth === "all" || b.approved.some(p => pins.get(p.id) !== p.binding)) more.add("oauth");
+    if (!b || b.oauth === "all" || b.approved.length > a.approved.length) more.add("oauth");
+    else if (b.approved.length) {
+      const pins = new Map(a.approved.map(p => [p.id, p.binding]));
+      if (b.approved.some(p => pins.get(p.id) !== p.binding)) more.add("oauth");
+    }
   }
 }
 
 function containsAll(allowed: readonly string[], selected: readonly string[]) {
+  // All three schemas enforce distinct names. A longer list therefore
+  // has a witness even before we inspect individual names.
+  if (selected === allowed || selected.length === 0) return true;
+  if (selected.length > allowed.length) return false;
+  if (selected.length === 1) return allowed.includes(selected[0]!);
+  if (allowed.length <= 8) return selected.every(name => allowed.includes(name));
+  // Long edits usually preserve most applications. Reuse a matching
+  // prefix only for this call. A reordered list still gets a set test.
+  let i = 0;
+  while (i < selected.length && selected[i] === allowed[i]) i++;
+  if (i === selected.length) return true;
   const names = new Set(allowed);
-  return selected.every(name => names.has(name));
+  for (; i < selected.length; i++) if (!names.has(selected[i]!)) return false;
+  return true;
 }
 
 /** Find axes where b may admit more than a. Interpret each setting across
@@ -117,9 +131,9 @@ function additions(parent: boolean, a: McpBoundary, b: McpBoundary): McpSelectio
     if (!containsAll(mcpGraphSelection(a), mcpGraphSelection(b))) more.add("graph");
     if (b.mode === "inherit") more.add("catalog");
     else {
-      const old = new Map(a.apps.map(app => [app.app, app]));
+      const old = a.apps.length > 1 ? new Map(a.apps.map(app => [app.app, app])) : undefined;
       for (const app of b.apps) {
-        const prior = old.get(app.app);
+        const prior = old ? old.get(app.app) : a.apps[0]?.app === app.app ? a.apps[0] : undefined;
         if (!prior) more.add("apps");
         else {
           if (prior.binding !== app.binding) more.add("bindings");
@@ -159,28 +173,59 @@ export function compareMcpBoundaries(kind: McpSelectionKind, before: McpBoundary
   // matter when a dormant selection is restored later.
   const rank = (b: McpBoundary) => b.clients?.agents === false ? 0 : mcpAgentRank(b.clients?.agentReads ?? b.agentReads);
   const prior = rank(before), future = rank(after);
-  // A pause can hide unrelated edits. Compare the stored choices too.
-  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, agentReads: oldReads, ...a } = before;
-  const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, agentReads: reads, ...b } = after;
   return {
     ...limits,
     ...ticketChanges(before.clients, after.clients),
     ...(prior !== future ? { agentCredentials: { mayExpand: prior < future, mayReduce: prior > future } } : {}),
-    ...(oldInputs || inputs ? { changeInputs: {
-      mayExpand: relaxesMcpInputLimits(oldInputs, inputs), mayReduce: relaxesMcpInputLimits(inputs, oldInputs),
-    } } : {}),
-    ...(previous || next || wasRequired || required || oldApproval || newApproval || oldInputs || inputs || oldReads || reads ? { underlying: {
-      identical: canonicalJson(a) === canonicalJson(b), ...relationOf(parent, a, b),
-      relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous) || (!!wasRequired && !required) ||
-        relaxesMcpApproval(oldApproval, newApproval) || relaxesMcpInputLimits(oldInputs, inputs) ||
-        mcpAgentRank(reads) > mcpAgentRank(oldReads),
-    } } : {}),
+    ...(compareSafety(parent, before, after) ?? {}),
   };
 }
 
-function relationOf(parent: boolean, before: McpBoundary, after: McpBoundary) {
-  const mayExpand = additions(parent, before, after);
-  const mayReduce = additions(parent, after, before);
+// Validated settings consist of bounded records, dense arrays and JSON
+// primitives. Object order and absent optional fields have no effect.
+// Array order still matters, even when two grants permit the same set.
+function identicalSelection(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length &&
+    a.every((entry, i) => identicalSelection(entry, b[i]));
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
+  for (const key of Object.keys(left)) {
+    if (!identicalSelection(left[key], Object.hasOwn(right, key) ? right[key] : undefined)) return false;
+  }
+  for (const key of Object.keys(right)) {
+    if (!Object.hasOwn(left, key) && right[key] !== undefined) return false;
+  }
+  return true;
+}
+
+function restricted(b: McpBoundary) {
+  return b.safety || b.requireChangeReview || b.changeApproval || b.inputLimits || b.agentReads;
+}
+
+// A pause can hide unrelated edits. Compare the stored choices too.
+// Skip the object copies when neither side carries an extra restriction.
+function compareSafety(parent: boolean, before: McpBoundary, after: McpBoundary) {
+  if (!restricted(before) && !restricted(after)) return;
+  const { safety: previous, requireChangeReview: wasRequired, changeApproval: oldApproval, inputLimits: oldInputs, agentReads: oldReads, ...a } = before;
+  const { safety: next, requireChangeReview: required, changeApproval: newApproval, inputLimits: inputs, agentReads: reads, ...b } = after;
+  const identical = identicalSelection(a, b);
+  const mayExpand = relaxesMcpInputLimits(oldInputs, inputs);
+  return {
+    ...(oldInputs || inputs ? { changeInputs: { mayExpand, mayReduce: relaxesMcpInputLimits(inputs, oldInputs) } } : {}),
+    underlying: {
+      identical,
+      ...relationOf(parent, a, b, identical),
+      relaxesSafety: mcpSafetyRank(next) > mcpSafetyRank(previous) || (!!wasRequired && !required) ||
+        relaxesMcpApproval(oldApproval, newApproval) || mayExpand || mcpAgentRank(reads) > mcpAgentRank(oldReads),
+    },
+  };
+}
+
+function relationOf(parent: boolean, before: McpBoundary, after: McpBoundary, identical = false) {
+  const mayExpand = identical ? [] : additions(parent, before, after);
+  const mayReduce = identical ? [] : additions(parent, after, before);
   const relation = mayExpand.length ? mayReduce.length ? "mixed" : "broader" :
     mayReduce.length ? "narrower" : "equivalent";
   return { relation, mayExpand, mayReduce } as const;

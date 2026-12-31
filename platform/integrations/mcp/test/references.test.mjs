@@ -168,6 +168,7 @@ const adrs = [
   "docs/adr/0243-mcp-python-local-reads.md",
   "docs/adr/0244-mcp-postgres-python.md",
   "docs/adr/0245-mcp-sqlite-claims.md",
+  "docs/adr/0246-mcp-permission-review-cost.md",
 ];
 const pages = [
   "integrations/mcp/practice/README.md", "integrations/mcp/practice/SKILL.md",
@@ -201,7 +202,7 @@ test("the operator, product and client guides point at actual repository files a
 test("the decision map covers each numbered decision once and the overview matches generated tool counts", () => {
   const overview = read("docs/mcp.md");
   const decisions = adrs.flatMap(adr => [...read(adr).matchAll(/^\| D(\d+) \|/gm)].map(([, n]) => Number(n)));
-  assert.ok(decisions.length >= 1828);
+  assert.ok(decisions.length >= 1835);
   assert.deepEqual(decisions, decisions.map((_, index) => index + 1));
   const ranges = Array.from(overview.matchAll(/\[D(\d+)–D(\d+)\]\(adr\/([^)]+)\)/g));
   const mapped = ranges.flatMap(([, start, end, filename]) => {
@@ -700,4 +701,32 @@ test("SQLite timing pairs preserve width, order and durable admission counts", (
     assert(Number.isInteger(independentRows) && independentRows >= 0 && independentRows <= width);
     assert.equal(queuedRows, width);
   }
+});
+
+test("permission cost observations keep both launch orders, report units and workspace sizes", () => {
+  const data = JSON.parse(read("docs/testing/mcp-comparison-trials.json"));
+  assert.equal(data.format, "admetos.mcp-review-cost/v1");
+  assert.equal(data.approved, false);
+  assert.match(data.baseline, /^[a-f0-9]{40}$/);
+  assert.match(data.node, /^\d+\.\d+\.\d+$/);
+  assert.equal(data.warmup, 5);
+  assert.equal(data.batches, 41);
+  assert.deepEqual(data.fields, ["first", "beforeMedianNs", "beforeP95Ns", "afterMedianNs", "afterP95Ns"]);
+  assert.deepEqual(data.cases.map(c => [c.label, c.bytes, c.batch]), [
+    ["narrow", 405, 1000], ["replace", 41449, 12], ["pause", 41467, 12],
+    ["reorder", 41467, 12], ["client", 41467, 12], ["wide", 471647, 2],
+  ]);
+  let lower = 0;
+  for (const { pairs } of data.cases) {
+    assert.equal(pairs.length, 8);
+    for (const [i, row] of pairs.entries()) {
+      const [first, a, b, c, d] = row;
+      assert.equal(row.length, 5);
+      assert.equal(first, i % 2 === 0 ? "old" : "new");
+      assert([a, b, c, d].every(n => Number.isSafeInteger(n) && n > 0 && n <= 30_000_000_000));
+      assert(a <= b && c <= d);
+      if (c < a) lower++;
+    }
+  }
+  assert.equal(lower, 48);
 });

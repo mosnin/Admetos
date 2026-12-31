@@ -68,8 +68,10 @@ export function validMcpInputLimits(tools: readonly ToolPolicyDeclaration[], rul
 
 /** Conservative even during a pause. Renewing a binding is a new grant. */
 export function relaxesMcpInputLimits(before?: McpInputLimits, after?: McpInputLimits) {
-  const apps = new Map(after?.map(row => [row.app, row]));
-  return !!before?.some(prior => {
+  if (!before?.length) return false;
+  if (!after?.length) return true;
+  const apps = new Map(after.map(row => [row.app, row]));
+  return before.some(prior => {
     const next = apps.get(prior.app);
     if (!next || prior.binding !== next.binding) return true;
     const limits = new Map(next.rules.map(r => [key(r), r]));

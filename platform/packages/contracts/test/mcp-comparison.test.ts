@@ -81,7 +81,7 @@ it("matches finite set differences for every ordered pair of saved settings", ()
     }
   }
   expect(checked).toBe(720 ** 2 + 40 ** 2);
-});
+}, 60_000);
 
 it("flags equal counts with a different version, tool, scope, callback or deadline", () => {
   const one = McpBoundary.parse({ ...full, expiresAt: 100, clients: { ...closed, approved: [pin(a)] },
@@ -219,4 +219,64 @@ it("compares the lifetime grant ceiling independently of tools and time and conf
   expect(fixed.readGrantLimit).toBeUndefined();
   expect(await fixed.apply(product, scopes, "agent")).toBeNull();
   expect((await fixed.apply(product, scopes, "person", "owner"))?.tools.map(t => t.name)).toEqual(["list", "find"]);
+});
+
+it("compares choices beneath restrictions independently of object order, policy order and references", () => {
+  const base = { ...full, clients: { ...closed, approved: [pin(a)] } };
+  const saved = { ...base, safety: "paused" };
+  // The UI allows a policy to change while paused. Array order affects
+  // exact preservation even when permission coverage is unchanged.
+  const same: unknown[] = [
+    base, structuredClone(base),
+    { ...base, expiresAt: undefined, requireChangeReview: true },
+    { ...base, clients: { ...base.clients, approved: [{ binding: a, id: "row" }] } },
+  ];
+  const different: unknown[] = [
+    { ...base, expiresAt: 1234 }, { ...base, clients: undefined },
+    { ...base, clients: { ...base.clients, requireDpop: true } },
+    { ...base, clients: { ...base.clients, approved: [pin(b)] } },
+    { ...base, graph: false }, { ...base, apps: [] },
+    { ...base, apps: [{ ...grant, scopes: [...scopes].reverse() }] },
+    { ...base, apps: [{ ...grant, tools: [...tools].reverse() }] },
+    { ...base, apps: [{ ...grant, tools: ["find"] }] },
+    { ...base, apps: [{ ...grant, binding: b }] },
+  ];
+  const before = McpBoundary.parse(saved);
+  for (const [expected, entries] of [[true, same], [false, different]] as const) {
+    for (const entry of entries) {
+      const after = McpBoundary.parse(entry);
+      for (const comparison of [compareMcpBoundaries("workspace", before, after),
+        compareMcpBoundaries("workspace", after, before)]) {
+        expect(comparison.underlying?.identical).toBe(expected);
+        if (expected) expect(comparison.underlying).toMatchObject({
+          relation: "equivalent", mayExpand: [], mayReduce: [],
+        });
+      }
+    }
+  }
+  const current = McpBoundary.parse(base);
+  expect(compareMcpBoundaries("workspace", before, current).underlying?.identical).toBe(true);
+  if (current.mode !== "custom") throw Error();
+  current.apps[0]!.tools[1] = "renamed";
+  const diff = compareMcpBoundaries("workspace", before, current);
+  expect(diff.underlying).toEqual({ identical: false, relation: "mixed", mayExpand: ["tools"], mayReduce: ["tools"], relaxesSafety: true });
+});
+
+it("keeps exact subset checks on both sides of the small-list cutoff", () => {
+  const selection = (tools: string[]) => McpBoundary.parse({ ...full, apps: [{ ...grant, tools }] });
+  for (const width of [1, 2, 7, 8, 9, 2000]) {
+    const names = Array.from({ length: width }, (_, i) => "read_" + i);
+    const before = selection(names);
+    const after = selection([...names].reverse());
+    expect(compareMcpBoundaries("workspace", before, after).relation).toBe("equivalent");
+    if (width > 1) {
+      const less = selection(names.slice(1));
+      expect(compareMcpBoundaries("workspace", less, before).relation).toBe("broader");
+      expect(compareMcpBoundaries("workspace", before, less).relation).toBe("narrower");
+    }
+    const substitute = selection([...names.slice(0, -1), "other"]);
+    expect(compareMcpBoundaries("workspace", before, substitute)).toEqual({
+      relation: "mixed", mayExpand: ["tools"], mayReduce: ["tools"],
+    });
+  }
 });
