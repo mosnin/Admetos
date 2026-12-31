@@ -38,7 +38,7 @@ const SharedFolder = lazy(() => import("./files/shared-folder"));
 
 export function RequestPage() {
   const token = useParams().token ?? "";
-  if (token.startsWith("dfv_")) return <Suspense fallback={<p role="status">Opening shared folder…</p>}><SharedFolder key={token} token={token} /></Suspense>;
+  if (token.startsWith("dfv_") || token.startsWith("dlk_")) return <Suspense fallback={<p role="status">Opening shared item…</p>}><SharedFolder key={token} token={token} /></Suspense>;
   return <UploadPage key={token} token={token} />;
 }
 

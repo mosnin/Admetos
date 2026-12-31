@@ -1,0 +1,41 @@
+[data-single-share] .files-public {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100dvh;
+  padding-block: clamp(1rem, 3vh, 2rem) max(env(safe-area-inset-bottom), 1rem);
+  max-width: 88rem;
+}
+[data-single-share] .files-public > header { margin: 0 0 clamp(1rem, 3vh, 2rem); }
+.shared-file-bar, .shared-file-until {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  color: var(--muted-foreground);
+  font-size: .8125rem;
+}
+.shared-file-bar { margin-block-end: 1rem; }
+.shared-file-bar > div { min-width: 0; }
+.shared-file-bar a { margin-inline-start: auto; }
+.files-public .shared-file-bar h1 {
+  color: var(--foreground);
+  font-size: clamp(.9375rem, 2cqw, 1.125rem);
+  letter-spacing: -.02em;
+  font-weight: var(--workspace-medium);
+  line-height: 1.35;
+  margin: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.shared-file-preview {
+  border-radius: max(1rem, var(--ui-radius));
+  border: var(--file-hair);
+  overflow: auto;
+}
+.shared-file-until { margin-top: 1rem; justify-content: center; gap: .25rem; flex-wrap: wrap; }
+@media (max-width: 420px) {
+  .shared-file-bar { gap: .5rem; }
+  .shared-file-bar > a { padding-inline: .75rem; }
+  .shared-file-until { font-size: .75rem; }
+}

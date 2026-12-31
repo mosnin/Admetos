@@ -5,7 +5,7 @@ import { open, seal, sealKey, sha256url } from "../seal";
 import type { LinkService } from "./link-service";
 import { answer, badBody, body, idOk, json, segments, str } from "./wire";
 
-const REQUEST_TOKEN = /^(dfr|dle|dfv)_[A-Za-z0-9]{32,64}$/;
+const REQUEST_TOKEN = /^(dfr|dle|dfv|dlk)_[A-Za-z0-9]{32,64}$/;
 
 /** The handle a request's holder names an upload by: sealed and bound to that one request, never to a person. */
 async function sealRequestHandle(secret: string, token: string, upload: { id: string; token: string }): Promise<string> {
@@ -48,7 +48,7 @@ export async function requestApi(
   const at = { token: REQUEST_TOKEN.test(token) ? token : "dfr_" + "0".repeat(32), address };
   const gone = () => out(json({ error: "not_found" }, 404));
 
-  if (at.token.startsWith("dfv_")) {
+  if (at.token.startsWith("dfv_") || at.token.startsWith("dlk_")) {
     if (req.method !== "GET") return gone();
     const q = url.searchParams;
     if (seg.length === 1) {

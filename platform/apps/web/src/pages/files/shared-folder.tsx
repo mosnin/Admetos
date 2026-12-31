@@ -3,13 +3,16 @@ import type { FolderLinkPage } from "@admetos/contracts";
 import { ClientError } from "../../client/port";
 import type { DriveItem } from "../../client/types";
 import { BrandLogo } from "../../components/brand-logo";
-import { Button } from "../../components/ui";
+import { Download, ShieldCheck } from "../../../.apollo/build/controls";
+import { FileArt } from "../../components/file-art";
+import { Button, buttonCls } from "../../components/ui";
 import { useClient } from "../../lib/data";
 import { Tile } from "./browser/tile";
 import { displayBytes, format } from "./formats";
 import { Preview } from "./preview";
 import { FilesWindow } from "./window";
 import "./files.css";
+import "./shared-folder.css";
 
 type Place = { folder?: string; cursor?: string };
 
@@ -36,7 +39,7 @@ export default function SharedFolder({ token }: { token: string }) {
   const go = (to: Place) => setHistory([...history, to]);
   const back = history.length > 1 ? () => setHistory(history.slice(0, -1)) : undefined;
   return (
-    <main className="files-panel">
+    <main className="files-panel" data-single-share={token.startsWith("dlk_") || undefined}>
       <div className="files-page files-public">
         <header className="files-heading">
           <BrandLogo brand="admetos" size={28} />
@@ -55,8 +58,9 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
   const [selected, select] = useState<string>();
   const [attempt, retry] = useState(0);
   const current = page?.path.at(-1);
+  const single = token.startsWith("dlk_");
   useEffect(() => {
-    document.title = current ? current.name + " · Admetos Files" : "Shared folder · Admetos Files";
+    document.title = current ? current.name + " · Admetos Files" : "Shared with you · Admetos Files";
   }, [current]);
   useEffect(() => {
     let seq = 0;
@@ -73,8 +77,8 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
           setPage(undefined);
           setMessage(
             err instanceof ClientError && err.code === "not_found"
-              ? "This folder link is unavailable. It may have expired or been revoked."
-              : "We couldn’t load this folder.",
+              ? "This link is unavailable. It may have expired or the owner may have removed access."
+              : "We couldn’t open this link.",
           );
         },
       );
@@ -96,7 +100,7 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
   if (!page || !current)
     return (
       <div className="files-message">
-        <p role={message ? "alert" : "status"}>{message || "Opening shared folder…"}</p>
+        <p role={message ? "alert" : "status"}>{message || "Opening shared item…"}</p>
         {message && (
           <Button
             onClick={() => {
@@ -119,6 +123,30 @@ function Listing({ token, place, go, back }: { token: string; place: Place; go: 
     if (next) select(next.id);
   };
   const href = (d: DriveItem) => client.driveContentUrl(d.id, { folderToken: token, version: d.versionId, download: true });
+  if (single && files[0]) {
+    const file = files[0];
+    return (
+      <>
+        <div className="shared-file-bar">
+          <FileArt name={file.name} size={38} />
+          <div>
+            <h1 dir="auto">{file.name}</h1>
+            <span>{displayBytes(file.sizeBytes ?? 0)}</span>
+          </div>
+          <a className={buttonCls("primary", "sm")} href={href(file)} download={file.name}>
+            <Download size={16} />Download
+          </a>
+        </div>
+        <div className="files-stage shared-file-preview">
+          <Preview key={file.versionId} item={file} folderToken={token} />
+        </div>
+        <p className="shared-file-until">
+          <ShieldCheck size={16} /> View only · Link expires{" "}
+          <time dateTime={page.expiresAt}>{new Date(page.expiresAt).toLocaleDateString(undefined, { dateStyle: "medium" })}</time>
+        </p>
+      </>
+    );
+  }
   return (
     <>
       {page.path.length > 1 && (

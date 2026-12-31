@@ -2,6 +2,7 @@ import { DRIVE_MAX_DEPTH, type DriveReadOptions, type FolderLinkPage } from "@ad
 import { enforce, forRecipient, restricted } from "./access/delivery.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { streamVersion } from "./items/content.js";
+import { liveViewFile } from "./sharing/requests.js";
 import { liveFolderLink } from "./sharing/link-policy.js";
 
 const gone = () => new DriveError("not_found", "This link is unavailable");
@@ -36,6 +37,16 @@ function params(d: Drive, link: Link, id: string) {
 }
 
 export async function browseLink(d: Drive, token: string, folder?: string, cursor?: string): Promise<FolderLinkPage> {
+  if (token.startsWith("dlk_")) {
+    if (folder !== undefined || cursor !== undefined) throw gone();
+    const file = await liveViewFile(d, token);
+    const { id, name, bytes, media_type: mediaType, version_id: versionId } = file;
+    return {
+      path: [{ id, name }],
+      items: [{ kind: "file", id, name, versionId, bytes, mediaType }],
+      expiresAt: new Date(file.link_expiry).toISOString(),
+    };
+  }
   const link = await liveFolderLink(d, token);
   const id = folder ?? link.root;
   if (!/^fld_[A-Za-z0-9]{16,40}$/.test(id) || (cursor !== undefined && !/^\d{1,9}$/.test(cursor))) throw gone();
@@ -82,6 +93,11 @@ export async function browseLink(d: Drive, token: string, folder?: string, curso
 
 export async function linkedContent(d: Drive, token: string, id: string, opts: DriveReadOptions) {
   if (!/^fil_[A-Za-z0-9]{16,40}$/.test(id) || !opts.versionId || !/^ver_[A-Za-z0-9]{16,40}$/.test(opts.versionId)) throw gone();
+  if (token.startsWith("dlk_")) {
+    const file = await liveViewFile(d, token);
+    if (file.id !== id || file.version_id !== opts.versionId) throw gone();
+    return streamVersion(d, file, { bytes: file.bytes, media_type: file.media_type, object_key: file.linked_object }, opts);
+  }
   const link = await liveFolderLink(d, token);
   const v = await d.db
     .prepare(

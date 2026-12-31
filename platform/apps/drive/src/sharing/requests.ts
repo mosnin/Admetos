@@ -1,10 +1,11 @@
 import { DRIVE_REQUEST, DriveName, type DriveUploadTicket } from "@admetos/contracts";
-import { archivedSql, fileRow, folderFor } from "../access/authority.js";
+import { archivedSql, folderFor } from "../access/authority.js";
 import { enforce, forRecipient } from "../access/delivery.js";
 import { mayLink, requireShare } from "../access/policy.js";
 import { EDITOR } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Principal } from "../core/identity.js";
+import type { FileRow } from "../core/rows.js";
 import { auditStmt, iso } from "../core/journal.js";
 import { requireLinks } from "../guest.js";
 import { contentOf } from "../items/content.js";
@@ -194,23 +195,26 @@ export async function readLink(d: Drive, token: string, range?: { offset: number
     if (file.scan !== "clean") throw new DriveError("not_found", "This link has expired");
     return contentOf(d, file, { range });
   }
-  const s = /^dlk_[A-Za-z0-9]{32,64}$/.test(token)
-    ? await d.db
-        .prepare("SELECT target_kind, target_id, expires_at FROM share WHERE link_hash = ? AND role = 'viewer'")
-        .bind(await sha256Hex(token))
-        .first<{ target_kind: string; target_id: string; expires_at: number }>()
-    : null;
-  if (!s || s.target_kind !== "file" || s.expires_at <= d.now()) throw new DriveError("not_found", "This link has expired");
-  const file = await fileRow(d, s.target_id);
-  if (!file || file.trashed_at !== null || file.scan !== "clean") throw new DriveError("not_found", "This link has expired");
-  // A link reaches no further than a share: nothing in an archive.
-  if (
-    await d.db
-      .prepare(`SELECT 1 AS x FROM file WHERE id = ? AND ${archivedSql("file")}`)
-      .bind(file.id)
-      .first()
-  )
-    throw new DriveError("not_found", "This link has expired");
-  await enforce(d, forRecipient(null), file.org_id, file.id, ["download", "external"]);
+  const file = await liveViewFile(d, token);
   return contentOf(d, file, { range });
+}
+
+/** Both the signed-out reader and existing direct links may only see this
+ * grant's current, scanned version. Never expose a parent or a revision list. */
+export async function liveViewFile(d: Drive, token: string) {
+  const unavailable = () => new DriveError("not_found", "This link has expired");
+  if (!/^dlk_[A-Za-z0-9]{32,64}$/.test(token)) throw unavailable();
+  const file = await d.db.prepare(
+    `SELECT f.*, s.expires_at AS link_expiry, v.object_key AS linked_object
+       FROM share s JOIN file f ON f.id=s.target_id AND f.org_id=s.org_id
+       JOIN file_version v ON v.id=f.version_id AND v.file_id=f.id
+       JOIN org_usage o ON o.org_id=f.org_id
+      WHERE s.link_hash=? AND s.role='viewer' AND s.grantee_kind='link' AND s.target_kind='file'
+        AND s.expires_at>? AND o.deleting=0 AND f.trashed_at IS NULL AND f.scan='clean' AND v.scan='clean'
+        AND NOT EXISTS (SELECT 1 FROM file_deletion WHERE target_id=f.id)
+        AND NOT ${archivedSql("f")}`,
+  ).bind(await sha256Hex(token), d.now()).first<FileRow & { link_expiry: number; linked_object: string }>();
+  if (!file) throw unavailable();
+  await enforce(d, forRecipient(null), file.org_id, file.id, ["download", "external"]);
+  return file;
 }

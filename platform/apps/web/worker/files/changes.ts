@@ -266,10 +266,10 @@ export async function changeItem(
             names,
             viewer,
           ),
-          // Folder and edit links open on this origin. A file view link uses the content origin.
+          // Browser links open the Admetos reader. Keep the content origin for the API.
           linkUrl: v.linkUrl?.startsWith("/r/dfv_")
             ? url.origin + v.linkUrl
-            : v.linkUrl?.includes("/l/dle_")
+            : v.linkUrl?.includes("/l/dle_") || v.linkUrl?.includes("/l/dlk_")
               ? `${url.origin}/r/${v.linkUrl.split("/l/")[1]}`
               : (v.linkUrl ?? null),
         }));
