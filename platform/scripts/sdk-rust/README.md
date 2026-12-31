@@ -7,9 +7,12 @@ Run from `platform` in a trusted checkout. The [Rust guide](../../docs/sdk/rust/
 ```sh
 python3 -IBS scripts/rust-reader/edition.py
 bash scripts/sdk-rust/review.sh --targets
+python3 -IBS scripts/sdk-rust/consumer/check.py .
 ```
 
 With an approved cache and the three cross-build targets installed, the second command runs offline. It compares both Cargo workspaces, public declarations, compiled layer boundaries, example outcomes, platform vectors and the first-read tutorial. Omit `--targets` for a host-only check. Repeat in separate target directories with both reviewed compilers.
+
+The [independent consumer check](consumer/README.md) runs the resulting Queue Watch product in a separate test crate. It exercises the exact documented Rust host and an MCP caller, verifies the person-only policy, and checks absence, withdrawal, capacity and drain. The test fixture lives outside the source kit. Pass an authenticated extracted `platform` path in place of `.` to check the kit with the same consumer.
 
 Build the matching platform packages, then run `node rust/checks/registry.mjs` to compare their reserved application IDs with the Rust input. A separate check compares the installed kit. Preserve the evidence for each release line separately.
 
