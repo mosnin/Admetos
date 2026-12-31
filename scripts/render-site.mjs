@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AudioLines, Box,
-  Check, ChevronRight, Clipboard,
+  Check, ChevronRight, Clipboard, CreditCard, FileSearch, Folder, MessagesSquare, Wallet,
   Link2, LockKeyhole, Mail, Menu, Monitor,
   Moon, Rss, Search, ShieldCheck, Sun, X,
 } from "lucide-react";
@@ -15,6 +15,7 @@ const systems = read("content/systems.json");
 const featured = read("content/spotlights.json");
 const ecosystem = read("platform/packages/site-kit/ecosystem.json");
 const { tools } = read("platform/integrations/mcp/inventory.json");
+const tasks = read("platform/integrations/mcp/workflows.lock.json");
 const services = [...new Set(tools.map(t => t.app))];
 const accounts = ecosystem.company.accounts;
 const web = "https://app.admetos.org";
@@ -193,8 +194,30 @@ write("/", "Admetos", hero.description, `
   </div>`);
 const intro = (label, title, copy, children = "") => `<header class="site-intro">
   <span class="site-kicker">${e(label)}</span><h1>${e(title)}</h1><p>${e(copy)}</p>${children}</header>`;
-const categories = ["All products", ...new Set(products.map(p => p.category))];
-const productDescription = "Explore individual products for teams, software agents and the people who work with them.";
+const categories = ["All products", "Platform", ...new Set(products.map(p => p.category))];
+const serviceIcons = { billing: Wallet, cards: CreditCard, candor: ShieldCheck, collab: MessagesSquare,
+  drive: Folder, messaging: Mail, connections: Link2, research: FileSearch };
+const servicesList = ecosystem.workspaceApps.map(app => {
+  const available = tools.filter(t => t.id === app.id);
+  const related = tasks.filter(t => t.products.some(p => p.app === app.id));
+  return `<details data-category="Platform" class="directory-service" data-product="${e(app.name)}" id="workspace-${app.id}">
+    <summary>
+      <span aria-hidden="true" class="orbit-service-icon" data-app="${app.id}">${icon(serviceIcons[app.id], 24)}</span>
+      <span><strong>${e(app.name)}</strong><span>${e(app.description)}</span></span>
+      <span class="service-count">${available.length} tools</span>${icon(ChevronRight, 18)}
+    </summary>
+    <div>
+      <div class="button-row">
+        ${action("View in workspace", web + "/apps?app=" + app.id, "outline")}
+        ${textLink("Browse " + app.name + " tools", "/connect/?view=tools&app=" + app.id)}
+      </div>
+      ${related.length ? `<nav aria-label="Tasks with ${e(app.name)}">
+        ${related.map(t => textLink(t.title, "/connect/?view=tasks&task=" + t.id, ArrowRight)).join("")}
+      </nav>` : ""}
+    </div>
+  </details>`;
+}).join("");
+const productDescription = "Find a workspace service or explore individual products for your team.";
 const glove = ecosystem.brands.find(b => b.id === "glove");
 write("/products/", "Products", productDescription, `<div class="site-measure">
   ${intro("The Admetos ecosystem", "Choose a product.", productDescription)}
@@ -204,14 +227,22 @@ write("/products/", "Products", productDescription, `<div class="site-measure">
     </div>
     <label>${icon(Search, 16)}<input type="search" aria-label="Search products" placeholder="Search products" class="orbit-field" maxlength="80"></label>
   </div>
-  <section class="directory" aria-label="Products">
-    ${productList(products)}
-    <p role="status" class="directory-empty" hidden>No products match. Try a different name or clear the filters.</p>
+  <p role="status" class="directory-empty" hidden>No products match. Try a different name or clear the filters.</p>
+  <section class="workspace-catalog" aria-label="Workspace apps" data-collection>
+    <div><h2>In your workspace</h2>
+      <p>Explore tasks across apps. You’ll need the appropriate installations and permissions to use them.</p>
+      ${textLink("Explore tasks", "/connect/?view=tasks", ArrowRight)}
+    </div>
+    <div>${servicesList}</div>
   </section>
-  <aside class="also-explore">
+  <section class="directory catalog-independent" aria-label="Individual products" data-collection>
+    <h2>Individual products</h2>
+    ${productList(products)}
+    <aside class="also-explore" data-product="Glove" data-category="${e(glove.category)}">
     <div>${icon(Monitor, 20)}<h3>${glove.name}</h3></div><p>${e(glove.tagline)}</p>
     ${textLink("Visit " + glove.name, "https://" + glove.domain, ArrowUpRight)}
-  </aside>
+    </aside>
+  </section>
   <section class="action-band">
     <div><h2>Using an MCP client?</h2>
     <p>Explore the ${services.length} built-in services. Independent products may offer their own connections.</p></div>
@@ -250,6 +281,7 @@ for (const p of products) {
         <h1>${e(p.tagline)}</h1>
         <p>${e(p.description)}</p>
         <div class="button-row">${action("Open " + p.name, p.url)}
+          ${brandInfo ? textLink("View in workspace", web + "/apps?app=" + brandInfo.id, ArrowUpRight) : ""}
           ${brandInfo?.signIn ? textLink("Sign in", new URL(brandInfo.signIn, p.url).href, ArrowUpRight) : ""}</div>
       </div>
       <figure><img src="/editorial/${p.visual}.jpg" width="1536" height="1024" fetchpriority="high" alt=""></figure>

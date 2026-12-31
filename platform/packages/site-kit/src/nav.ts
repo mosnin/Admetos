@@ -4,13 +4,13 @@ import { type Brand, hosts } from "./ecosystem.js";
  * The navigation contract every brand site follows: Product, Solutions,
  * Company, then Docs as a plain link, then sign-in. Brands fill Product and
  * Solutions with their own pages; Company is shared so the ecosystem reads as
- * one family. Each site draws this in its own theme.
+ * one family. These actions share the Orbit control and link treatments.
  */
 export interface NavLink {
   label: string;
   href: string;
   description?: string;
-  /** A Jiggicons id; the site renders it through its Icon component. */
+  /** Name of a Lucide glyph for the Orbit navigation item. */
   icon?: string;
 }
 
@@ -25,11 +25,12 @@ export interface Nav {
 export function companyMenu(b: Brand): NavLink[] {
   const h = hosts(b);
   return [
-    { label: "About", href: "/about", icon: "building" },
-    { label: "Changelog", href: "/changelog", icon: "calendar" },
+    { label: "About", href: b.id === "admetos" ? "/company/" : "/about", icon: "building" },
+    { label: "Connect an assistant", href: "https://admetos.org/connect/", icon: "plug" },
+    { label: "Changelog", href: b.id === "admetos" ? "/news/" : "/changelog", icon: "calendar" },
     { label: "Ecosystem", href: "https://admetos.org/products", description: "One Admetos account across every product.", icon: "globe" },
     ...(h ? [{ label: "Help center", href: h.help, icon: "headset" }] : []),
-    { label: "Legal", href: "/legal", icon: "book" },
+    { label: "Legal", href: b.id === "admetos" ? "/legal/terms/" : "/legal", icon: "book" },
     { label: "Contact", href: "/contact", icon: "mail" },
   ];
 }
@@ -43,7 +44,7 @@ export function nav(b: Brand, product: NavLink[], solutions: NavLink[]): Nav {
     company: b.id === "admetos" ? companyMenu(b).filter((l) => l.label !== "Ecosystem") : companyMenu(b),
     docs: h?.docs ?? null,
     // Admetos is the only login: every product's sign-in is the Admetos-backed route on its own domain.
-    signIn: b.signIn ?? "/sign-in",
+    signIn: b.id === "admetos" ? "https://app.admetos.org/" : b.signIn ?? "/sign-in",
   };
 }
 

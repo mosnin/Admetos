@@ -3,8 +3,8 @@ import {
   ArrowRight, ArrowUpRight, BookmarkCheck, CheckCircle2, ChevronDown, ChevronRight, FileSearch,
   Inbox, ListChecks, MessagesSquare, ReceiptText, ShieldCheck,
 } from "lucide-react";
-import workflows from "../../../../integrations/mcp/workflows.lock.json";
-import inventory from "../../../../integrations/mcp/inventory.json";
+import workflows from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
+import inventory from "../../../../integrations/mcp/inventory.json" with { type: "json" };
 import { formatMcpReadList, isMcpReadScope, MCP_MIXED_READ_SCOPES } from "../../../../packages/contracts/src/mcp-read-list";
 import { Copy } from "./components/Copy";
 import { permissionsUrl } from "./Access";

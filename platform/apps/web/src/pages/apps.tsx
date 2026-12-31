@@ -1,3 +1,5 @@
+import ecosystem from "../../../../packages/site-kit/ecosystem.json" with { type: "json" };
+import workflows from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { ArrowLeft, ArrowUpRight, Boxes, ChevronRight, Folder, Link2, ShieldCheck } from "lucide-react";
@@ -7,6 +9,7 @@ import { products } from "../apollo/clients";
 import { PageHead } from "../components/data";
 import { BrandLogo } from "../components/brand-logo";
 import { Empty } from "../components/ui";
+import { useCollab } from "../lib/collab";
 import { appName } from "../lib/format";
 import { ISSUER, accountsUrl } from "../lib/links";
 import { useShell } from "../shell";
@@ -16,19 +19,11 @@ function name(id: string) {
   return catalog.get(id)?.name ?? appName(id);
 }
 const services = new Map<string,string>(products);
-const jobs: Record<string,string> = {
-  drive: "Store, search and share files with your team.",
-  connections: "Choose which outside services your workspace can use.",
-  billing: "Review balances, charges and workspace budgets.",
-  collab: "Follow discussions and activity on shared files.",
-  cards: "Review payment methods and spending access.",
-  candor: "Work with evidence, access requests and disclosure controls.",
-  messaging: "Connect communication channels to your agents.",
-  research: "Review research tasks and results.",
-};
+const jobs = Object.fromEntries(ecosystem.workspaceApps.map(a => [a.id, a.description]));
 export function AppsPage() {
   const { viewer, setup } = useShell();
   const [params] = useSearchParams();
+  const collaboration = useCollab();
   const id = params.get("app");
   const [filter, choose] = useState("all");
   const [search, find] = useState("");
@@ -56,20 +51,22 @@ export function AppsPage() {
       .some(value => value?.toLowerCase().includes(search.trim().toLowerCase()))),
   })).filter(s => s.ids.length);
   const item = id && ids.includes(id) ? id : null;
+  const tasks = workflows.filter(w => w.products.some(p => p.app === item));
   const product = item ? catalog.get(item) : undefined;
   const manage = accountsUrl(ws, "apps", issuer);
-  const local: Record<string, string | undefined> = {
+  const local: ReadonlyMap<string, string | undefined> = new Map(Object.entries({
     drive: setup.driveEnabled !== false ? "/drive" : undefined,
     connections: setup.services?.connections ? "/connections" : undefined,
     billing: manager ? "/billing" : undefined,
     cards: setup.services?.cards ? accountsUrl(ws, "cards", issuer) : undefined,
     messaging: setup.services?.messaging ? issuer + "/messaging" : undefined,
-    collab: setup.driveEnabled !== false ? "/drive" : undefined,
+    collab: collaboration && setup.driveEnabled !== false ? "/drive" : undefined,
     govern: "/governance",
     candor: "https://candor.sh/",
     mcp: "/mcp",
     accounts: issuer,
-  };
+  }));
+  const launch = item ? local.get(item) : undefined;
   return <>
     <PageHead title="Apps" actions={<a className="orbit-button" data-variant="outline" data-size="sm" href={manage}>
       {manager ? "Manage apps" : "Workspace"}<ArrowUpRight/></a>}/>
@@ -82,24 +79,33 @@ export function AppsPage() {
             <div className="view-title"><h1>{label(item)}</h1>
               <p>{product?.tagline || jobs[item] || "Workspace app"}</p></div>
             <div className="workspace-buttons">
-              {installed.includes(item) && local[item] &&
-                <a className="orbit-button" href={local[item]}>{item === "collab" ? "Open file discussions" : "Open " + label(item)}<ArrowUpRight/></a>}
-              {available.includes(item) && <a className="orbit-button"
+              {launch && (launch.startsWith("/") ?
+                <Link className="orbit-button" to={launch}>
+                  {item === "collab" ? "Open file discussions" : item === "govern" ? "Review approvals" : "Open " + label(item)}<ChevronRight/>
+                </Link> :
+                <a className="orbit-button" href={launch}>Open {label(item)}<ArrowUpRight/></a>)}
+              {available.includes(item) && <a className="orbit-button" data-variant={launch ? "outline" : undefined}
                 href={issuer + "/install?" + new URLSearchParams({ app: item, org: ws.slug })}>Review installation<ShieldCheck/></a>}
-              {product?.domain && <a className="orbit-button" data-variant="outline" href={"https://" + product.domain}>
+              {product?.domain && launch !== "https://" + product.domain + "/" && <a className="orbit-button" data-variant="outline" href={"https://" + product.domain}>
                 Visit {product.name}<ArrowUpRight/></a>}
             </div>
             <section className="desk-surface">
               <header><h2>Workspace access</h2></header>
               <p>{installed.includes(item) ? "Installed in " + ws.name + ". Each client and user still needs separate permissions."
                 : available.includes(item) ? "This app is available for review. No access is granted until an administrator finishes the installation."
-                : tools.includes(item) ? "This tool catalog is for reference. No installation is listed in " + ws.name + "."
+                : tools.includes(item) ? "Assistant access to this service isn’t listed in " + ws.name + ". You can still explore its tools."
                 : "No installation is listed in this workspace."}</p>
               {installed.includes(item) && <a href={manage.split("#")[0] + "#app-" + encodeURIComponent(item)} className="desk-item"><Boxes/><span>Review installation</span><ArrowUpRight/></a>}
               {installed.includes(item) && <a className="desk-item" href={issuer + "/mcp-permissions?" + new URLSearchParams({ org: ws.slug, app: item })}><Link2/><span>Review assistant access</span><ArrowUpRight/></a>}
               {services.has(item) && <Link className="desk-item" to={"/mcp?view=tools&app=" + encodeURIComponent(item)}>
                 <Folder/><span>Browse {services.get(item)} tools</span><ChevronRight/></Link>}
             </section>
+            {tasks.length > 0 && <section className="desk-surface">
+              <header><h2>Tasks with {label(item)}</h2></header>
+              {tasks.map(task => <Link className="desk-item" key={task.id} to={"/mcp?view=tasks&task=" + task.id}>
+                <Link2/><span>{task.title}<small>{task.question}</small></span><ChevronRight/>
+              </Link>)}
+            </section>}
           </article>
         </> : <>
           <div className="view-title"><h1>Your apps</h1><p>Open an installed app or explore the Admetos ecosystem.</p></div>

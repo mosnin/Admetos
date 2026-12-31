@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ecosystem.json": "./ecosystem.json",
+    "./apollo.css": "./apollo.css",
     "./marks/*": "./marks/*"
   },
   "scripts": {

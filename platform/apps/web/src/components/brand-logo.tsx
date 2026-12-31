@@ -1,3 +1,10 @@
+import { CreditCard, FileSearch, Folder, Link2, Mail, MessagesSquare, ShieldCheck, Wallet } from "lucide-react";
+
+const workspaceMarks = new Map([
+  ["billing", Wallet], ["candor", ShieldCheck], ["cards", CreditCard], ["collab", MessagesSquare],
+  ["connections", Link2], ["drive", Folder], ["messaging", Mail], ["research", FileSearch],
+]);
+
 // Vendor paths are Simple Icons (CC0). Official product marks retain their brand colors.
 const PATHS: Record<string, string> = {
   github:
@@ -30,11 +37,13 @@ const MONOGRAM: Record<string, { fill: string; ink: string; glyph: string }> = {
   composio: { fill: "#111111", ink: "#ffffff", glyph: "C" },
 };
 
-const PLATFORM = new Set(["billing", "connections", "drive", "accounts", "events", "mcp", "cards", "admetos", "cloud", "messaging"]);
+const PLATFORM = new Set(["accounts", "events", "mcp", "admetos", "cloud"]);
 
 export function BrandLogo({ brand, size = 20, className = "" }: { brand: string; size?: number; className?: string }) {
   const key = brand.toLowerCase();
   const box = { width: size, height: size };
+  const Symbol = workspaceMarks.get(key);
+  if (Symbol) return <span aria-hidden className={`orbit-service-icon brand-tile ${className}`} data-app={key} style={box}><Symbol size={Math.round(size * 0.53)}/></span>;
   if (PLATFORM.has(key)) return <img src="/brand-mark-96.png" alt="" width={size} height={size} className={`shrink-0 rounded-full ${className}`} data-shape="circle" />;
   const d = PATHS[key];
   if (d)

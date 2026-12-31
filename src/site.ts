@@ -38,6 +38,7 @@ const search = document.querySelector<HTMLInputElement>(".product-controls input
 if (search) {
   const filters = [...document.querySelectorAll<HTMLButtonElement>("[data-filter]")];
   const products = [...document.querySelectorAll<HTMLElement>("[data-product]")];
+  const groups = [...document.querySelectorAll<HTMLElement>("[data-collection]")];
   let selected = "";
   function apply() {
     const query = search!.value.trim().toLowerCase();
@@ -45,6 +46,7 @@ if (search) {
       item.hidden = !!((selected && item.dataset.category !== selected) ||
         !item.textContent?.toLowerCase().includes(query));
     }
+    for (const group of groups) group.hidden = !group.querySelector("[data-product]:not([hidden])");
     document.querySelector<HTMLElement>(".directory-empty")!.hidden = products.some(item => !item.hidden);
     for (const choice of filters) choice.setAttribute("aria-pressed", String(choice.dataset.filter === selected));
   }

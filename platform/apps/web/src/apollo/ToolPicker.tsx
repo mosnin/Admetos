@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowUpRight, ChevronDown, ClipboardList, Search, X } from "lucide-react";
-import inventory from "../../../../integrations/mcp/inventory.json";
-import workflows from "../../../../integrations/mcp/workflows.lock.json";
+import inventory from "../../../../integrations/mcp/inventory.json" with { type: "json" };
+import workflows from "../../../../integrations/mcp/workflows.lock.json" with { type: "json" };
 import {
   formatMcpReadList, isMcpReadScope, MCP_MIXED_READ_SCOPES, MCP_READ_LIST_LIMIT,
 } from "../../../../packages/contracts/src/mcp-read-list";

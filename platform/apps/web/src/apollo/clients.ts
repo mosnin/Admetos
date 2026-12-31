@@ -1,3 +1,4 @@
+import ecosystem from "../../../../packages/site-kit/ecosystem.json" with { type: "json" };
 import claude from "../../../../packages/site-kit/marks/claude.svg";
 import grok from "../../../../packages/site-kit/marks/grok.svg";
 import chatgpt from "../../../../packages/site-kit/marks/openai.svg";
@@ -57,7 +58,4 @@ export const accountOrigin = "https://accounts.admetos.org";
 export const appOrigin = "https://app.admetos.org";
 export const gateway = "https://mcp.admetos.org/";
 export const slugPattern = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
-export const products = [
-  ["billing", "Billing"], ["candor", "Candor"], ["cards", "Cards"], ["collab", "Collab"],
-  ["connections", "Connections"], ["drive", "Drive"], ["messaging", "Messaging"], ["research", "Research"],
-] as const;
+export const products = ecosystem.workspaceApps.map(a => [a.id, a.name] as const);

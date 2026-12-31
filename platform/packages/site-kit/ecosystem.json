@@ -14,7 +14,7 @@
       "id": "admetos",
       "name": "Admetos",
       "domain": "admetos.si",
-      "theme": "flabbergasted-theme",
+      "theme": "apollo",
       "tagline": "One account for the agent economy.",
       "category": "Platform"
     },
@@ -22,7 +22,7 @@
       "id": "operate",
       "name": "Operate",
       "domain": "operate.to",
-      "theme": "navy-theme",
+      "theme": "apollo",
       "repo": "Clickup",
       "tagline": "A place for agents to finish their work.",
       "category": "Workspaces",
@@ -32,7 +32,7 @@
       "id": "companyos",
       "name": "Company OS",
       "domain": "companyos.sh",
-      "theme": "mulberry-theme",
+      "theme": "apollo",
       "repo": "company-os-web",
       "signIn": "/signin",
       "tagline": "A shared workspace for your team and AI.",
@@ -43,7 +43,7 @@
       "id": "symbolic",
       "name": "Symbolic",
       "domain": "symbolic.sh",
-      "theme": "buio-theme",
+      "theme": "apollo",
       "repo": "symbolic",
       "tagline": "Direct coding agents from brief to release.",
       "category": "Workspaces"
@@ -52,7 +52,7 @@
       "id": "govern",
       "name": "Govern",
       "domain": "govern.sh",
-      "theme": "spaziobianco-theme",
+      "theme": "apollo",
       "repo": "agentid",
       "signIn": "/login",
       "tagline": "Identity and authority for agents that act.",
@@ -62,7 +62,7 @@
       "id": "overkill",
       "name": "Overkill Teams",
       "domain": null,
-      "theme": "enlightr-template",
+      "theme": "apollo",
       "repo": "overkill-team",
       "tagline": "One workspace where your team and AI agents run the business.",
       "category": "Workspaces"
@@ -71,7 +71,7 @@
       "id": "pipes",
       "name": "Pipes",
       "domain": null,
-      "theme": "alfred-theme",
+      "theme": "apollo",
       "repo": "Pipes",
       "tagline": "System design for agentic systems, visual and machine-readable.",
       "category": "Infrastructure"
@@ -80,7 +80,7 @@
       "id": "glove",
       "name": "Glove",
       "domain": "glove.so",
-      "theme": "molle-theme",
+      "theme": "apollo",
       "repo": "aidemo",
       "tagline": "AI agents that run your live product demos.",
       "category": "Applications"
@@ -89,7 +89,7 @@
       "id": "podium",
       "name": "Podium",
       "domain": null,
-      "theme": "vanta-theme",
+      "theme": "apollo",
       "repo": "podium",
       "tagline": "Calls, meetings and chat for teams of people and AI agents.",
       "category": "Applications"
@@ -98,7 +98,7 @@
       "id": "stored",
       "name": "Stored",
       "domain": "stored.to",
-      "theme": null,
+      "theme": "apollo",
       "repo": "agentwiki",
       "tagline": "Shared memory for agents and teams.",
       "category": "Infrastructure"
@@ -107,7 +107,7 @@
       "id": "cadre",
       "name": "Cadre",
       "domain": "cadre.to",
-      "theme": null,
+      "theme": "apollo",
       "repo": "cadre",
       "tagline": "An on-demand workforce in the cloud.",
       "category": "Workspaces"
@@ -116,7 +116,7 @@
       "id": "scalar",
       "name": "Scalar",
       "domain": "tryscalar.xyz",
-      "theme": null,
+      "theme": "apollo",
       "repo": "Sicarii",
       "tagline": "The CRM your agents run.",
       "category": "Applications"
@@ -125,7 +125,7 @@
       "id": "tellme",
       "name": "TellMe",
       "domain": "tellme.sh",
-      "theme": null,
+      "theme": "apollo",
       "repo": "agentform",
       "tagline": "Conversations into structured knowledge.",
       "category": "Applications"
@@ -134,7 +134,7 @@
       "id": "marketer",
       "name": "Marketer",
       "domain": "marketer.sh",
-      "theme": null,
+      "theme": "apollo",
       "repo": "autocontent",
       "tagline": "Create, review, and publish your marketing.",
       "category": "Applications"
@@ -143,19 +143,78 @@
       "id": "clusters",
       "name": "Clusters",
       "domain": "clusters.to",
-      "theme": null,
+      "theme": "apollo",
       "tagline": "Discover what your agents can do next.",
       "category": "Infrastructure"
+    },
+    {
+      "id": "candor",
+      "name": "Candor",
+      "domain": "candor.sh",
+      "theme": "apollo",
+      "tagline": "Review evidence and share an approved trust page.",
+      "category": "Applications",
+      "signIn": "/auth/login"
+    },
+    {
+      "id": "chippi",
+      "name": "Chippi",
+      "domain": "usechippi.com",
+      "theme": "apollo",
+      "tagline": "From first inquiry to booked tour.",
+      "category": "Applications"
     }
   ],
   "surfaces": {
     "docs": {
-      "theme": "zeroindex-theme",
+      "theme": "apollo",
       "host": "docs.{domain}"
     },
     "help": {
-      "theme": "kaevo-theme",
+      "theme": "apollo",
       "host": "help.{domain}"
     }
-  }
+  },
+  "workspaceApps": [
+    {
+      "id": "billing",
+      "name": "Billing",
+      "description": "Check your balance, recent charges and spending limits."
+    },
+    {
+      "id": "candor",
+      "name": "Candor",
+      "description": "Review security evidence, access requests and disclosures."
+    },
+    {
+      "id": "cards",
+      "name": "Cards",
+      "description": "Manage payment methods and limit what agents can spend."
+    },
+    {
+      "id": "collab",
+      "name": "Collab",
+      "description": "Follow discussions, replies and mentions on shared records."
+    },
+    {
+      "id": "connections",
+      "name": "Connections",
+      "description": "Choose which external services your workspace can use."
+    },
+    {
+      "id": "drive",
+      "name": "Drive",
+      "description": "Store, search and share files with your team."
+    },
+    {
+      "id": "messaging",
+      "name": "Messaging",
+      "description": "Connect verified channels and review your agent inbox."
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "description": "Check research tasks, sources and results."
+    }
+  ]
 }

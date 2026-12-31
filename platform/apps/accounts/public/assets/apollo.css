@@ -186,3 +186,17 @@
   }
   [data-orbit-bencho="dock"] .gdock-glyph { transform: none !important; }
 }
+/* Product signatures on the same surface in the catalog and the workspace. */
+.orbit-service-icon {
+  --app-hue: 265;
+  display: inline-grid; place-items: center; flex-shrink: 0; border-radius: 29%;
+  background: light-dark(oklch(.958 .028 var(--app-hue)), oklch(.29 .055 var(--app-hue)));
+  color: light-dark(oklch(.47 .145 var(--app-hue)), oklch(.82 .13 var(--app-hue)));
+}
+.orbit-service-icon[data-app="billing"] { --app-hue: 165; }
+.orbit-service-icon[data-app="cards"] { --app-hue: 315; }
+.orbit-service-icon[data-app="connections"] { --app-hue: 48; }
+.orbit-service-icon[data-app="candor"] { --app-hue: 230; }
+.orbit-service-icon[data-app="collab"] { --app-hue: 293; }
+.orbit-service-icon[data-app="messaging"] { --app-hue: 355; }
+.orbit-service-icon[data-app="research"] { --app-hue: 194; }

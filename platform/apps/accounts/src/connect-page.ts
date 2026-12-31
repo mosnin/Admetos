@@ -48,6 +48,7 @@ export function connectPage(orgs: Workspace[], origin: string, selected?: {
       </div>
       <p>Select the address to copy it into your assistant, or choose a setup package below. Confirm the workspace and requested actions before you allow access.</p>
       <div class="account-choices">${primaryLink("Choose assistant", workspaceLink(slug, "install"))}
+        <a href="${esc(workspaceLink(slug, "tasks"))}">Plan a task</a>
         <a href="${esc(workspaceLink(slug, "tools"))}">Prepare a read list</a>
         <a href="${esc(home)}#apps">${selected.manager ? "Manage apps" : "Installed apps"}</a></div>
     </div>`,
