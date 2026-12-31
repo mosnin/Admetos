@@ -281,6 +281,11 @@ for (const table of ["file_cleanup", "files_multipart_cleanup"]) {
   db.exec(`UPDATE ${table} SET queued_at=(unixepoch()-1900)*1000`);
 }
 assert.deepEqual((await reconcile(query)).issues, ["stalled_cleanup", "stalled_multipart"]);
+db.exec(`UPDATE file_cleanup SET retry_at=(unixepoch()+3600)*1000`);
+const latePut = await reconcile(query);
+assert.deepEqual(latePut.issues, ["stalled_multipart"]);
+assert.equal(latePut.counts.deferred_put_checks, 1);
+assert.equal(latePut.counts.cleanup_retries, 0);
 // The age of a job does not override a valid backoff.
 db.exec(`UPDATE file_cleanup SET attempts=3,retry_at=(unixepoch()+60)*1000;
   UPDATE files_multipart_cleanup SET attempts=4,retry_at=(unixepoch()+60)*1000`);

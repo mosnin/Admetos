@@ -2,7 +2,7 @@ import { DriveError, type Drive } from "../core/context.js";
 import { releaseCommittedObjects } from "../storage/release.js";
 import { releaseMultipart } from "../storage/multipart.js";
 import type { Guard } from "../core/journal.js";
-import { claimStranded, lostClaim, ownsClaim, type UploadClaim } from "./claims.js";
+import { claimStranded, LATE_PUT_MS, lostClaim, ownsClaim, unconfirmedPut, type UploadClaim } from "./claims.js";
 import { waitingForCheck, type UploadRow } from "./record.js";
 
 /** User cancellations apply to an open transfer or a specific revision
@@ -38,7 +38,6 @@ async function release(d: Drive, u: UploadRow, guard: Guard, sealed: boolean, co
     d.db
       .prepare(`UPDATE org_usage SET reserved_bytes=max(0,reserved_bytes-?) WHERE org_id=? AND ${expected}`)
       .bind(u.bytes, u.org_id, ...match),
-    d.db.prepare(`DELETE FROM upload_part WHERE upload_id=? AND ${expected}`).bind(u.id, ...match),
   ];
   if (u.by_type === "link")
     writes.push(
@@ -54,11 +53,13 @@ async function release(d: Drive, u: UploadRow, guard: Guard, sealed: boolean, co
     writes.push(
       d.db
         .prepare(
-          `INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id)
-    SELECT 'object',object_key,org_id FROM upload WHERE ${where}`,
+          `INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id,retry_at)
+    SELECT 'object',object_key,org_id,CASE WHEN ${unconfirmedPut} THEN ? ELSE 0 END FROM upload WHERE ${where}`,
         )
-        .bind(...match),
+        .bind(d.now() + LATE_PUT_MS, ...match),
     );
+  // Decide whether we have a PUT receipt before removing the manifest.
+  writes.push(d.db.prepare(`DELETE FROM upload_part WHERE upload_id=? AND ${expected}`).bind(u.id, ...match));
   if (record) writes.push(...record({ when: expected, args: match }));
   writes.push(d.db.prepare("UPDATE upload SET status='aborted' WHERE " + where).bind(...match));
   const result = await d.db.batch(writes);

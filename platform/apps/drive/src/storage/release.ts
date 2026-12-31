@@ -27,10 +27,14 @@ async function acknowledge(d: Drive, kind: "object" | "index", done: (CleanupTic
  * new reference. An active preservation hold still keeps the original. */
 export async function releaseObjects(d: Drive, keys: string[]): Promise<void> {
   if (!keys.length) return;
+  // An eager delete may precede an unconfirmed PUT. Do not even take a
+  // receipt for a deferred first attempt. Maintenance could claim it while
+  // we are waiting for R2, making a check at acknowledgement too late.
   const { results } = await d.db
     .prepare(
       `SELECT DISTINCT value AS ref,
-    (SELECT generation FROM file_cleanup WHERE kind='object' AND ref=value) generation,
+    (SELECT generation FROM file_cleanup WHERE kind='object' AND ref=value
+      AND (retry_at=0 OR attempts>0)) generation,
     EXISTS(SELECT 1 FROM files_hold_archive WHERE object_key=value) held
     FROM json_each(?) WHERE NOT EXISTS (SELECT 1 FROM file_version WHERE object_key=value)`,
     )

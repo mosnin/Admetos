@@ -1,9 +1,17 @@
-import { DRIVE_APP, DRIVE_PART_BYTES } from "@admetos/contracts";
+import { DRIVE_APP, DRIVE_PART_BYTES, DRIVE_UPLOAD_TTL_SECONDS } from "@admetos/contracts";
 import { DriveError, type Drive } from "../core/context.js";
 import { auditStmt, type Guard } from "../core/journal.js";
 import type { UploadRow } from "./record.js";
 
 export const STRANDED_MS = 5 * 60_000;
+
+// A failed PUT can outlive its caller. If we retire a single-use key
+// without a positive receipt, delete eagerly but keep a second pass for
+// one ticket lifetime. Multipart handles have their own abort protocol.
+export const LATE_PUT_MS = DRIVE_UPLOAD_TTL_SECONDS * 1000;
+export const unconfirmedPut = `parts=1 AND parts_revision>0 AND NOT EXISTS (
+  SELECT 1 FROM upload_part WHERE upload_id=upload.id AND n=1 AND writing IS NULL
+)`;
 
 /** Only a successful D1 transition returns this row. The timestamp changes
  * on takeover. A user retry also rotates the revision and upload token.

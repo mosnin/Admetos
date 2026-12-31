@@ -3,7 +3,7 @@ import { iso } from "../core/journal.js";
 import { objectKey } from "../storage/keys.js";
 import { releaseCommittedObjects } from "../storage/release.js";
 import { abort } from "./abort.js";
-import { partLength, STRANDED_MS } from "./claims.js";
+import { LATE_PUT_MS, partLength, STRANDED_MS, unconfirmedPut } from "./claims.js";
 import { completedReceipt } from "./eligibility.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
 import { constantTimeEqual, hex, newId, sha256Bytes, sha256Hex } from "../util.js";
@@ -63,15 +63,19 @@ async function claimPart(d: Drive, u: UploadRow, n: number) {
       )
       .bind(id, n, claim, key),
   ];
-  if (rotate)
+  if (rotate) {
+    // Only retries pay for this read. The claim above compares the same
+    // revision and key. Any intervening claim or receipt loses that CAS.
+    const uncertain = await d.db.prepare(`SELECT 1 FROM upload WHERE id=? AND ${unconfirmedPut}`).bind(id).first();
     writes.push(
       d.db
         .prepare(
-          `INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id)
-      SELECT 'object',?,? WHERE EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND n=? AND writing=?)`,
+          `INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id,retry_at)
+      SELECT 'object',?,?,? WHERE EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND n=? AND writing=?)`,
         )
-        .bind(u.object_key, u.org_id, id, n, claim),
+        .bind(u.object_key, u.org_id, uncertain ? now + LATE_PUT_MS : 0, id, n, claim),
     );
+  }
   const result = await d.db.batch(writes);
   if (!result[0]?.meta.changes) throw new DriveError("conflict", "This part is busy or its upload has closed");
   if (rotate) await releaseCommittedObjects(d, [u.object_key]);
@@ -81,14 +85,14 @@ async function claimPart(d: Drive, u: UploadRow, n: number) {
 /** A previous cleanup may have already run before the delayed PUT landed.
  * Keep the active key on ambiguous database errors and retry abandoned
  * deletes from the durable queue. */
-async function releaseLostPart(d: Drive, u: UploadRow, key: string) {
+async function releaseLostPart(d: Drive, u: UploadRow, key: string, confirmed: boolean) {
   const queued = await d.db
     .prepare(
-      `INSERT OR REPLACE INTO file_cleanup(kind,ref,org_id)
-    SELECT 'object',?1,?2 WHERE NOT EXISTS (SELECT 1 FROM upload WHERE id=?3 AND object_key=?1 AND status<>'aborted')
+      `INSERT OR REPLACE INTO file_cleanup(kind,ref,org_id,retry_at)
+    SELECT 'object',?1,?2,?4 WHERE NOT EXISTS (SELECT 1 FROM upload WHERE id=?3 AND object_key=?1 AND status<>'aborted')
     AND NOT EXISTS (SELECT 1 FROM file_version WHERE object_key=?1)`,
     )
-    .bind(key, u.org_id, u.id)
+    .bind(key, u.org_id, u.id, confirmed ? 0 : d.now() + LATE_PUT_MS)
     .run();
   if (queued.meta.changes) await releaseCommittedObjects(d, [key]);
 }
@@ -100,9 +104,13 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
   const want = partLength(u, n);
   if (bytes.length !== want) throw new DriveError("invalid", `Part ${n} must be exactly ${want} bytes`);
   const { claim, key } = await claimPart(d, u, n);
+  let confirmed = false;
   try {
     const etag = u.parts === 1 ? "single" : await d.blobs.uploadPart(key, u.store_upload_id!, n, bytes);
-    if (u.parts === 1) await d.blobs.put(key, bytes, "application/octet-stream");
+    if (u.parts === 1) {
+      await d.blobs.put(key, bytes, "application/octet-stream");
+      confirmed = true;
+    }
     const stmts = [];
     stmts.push(
       d.db
@@ -125,7 +133,7 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
     return { n, bytes: bytes.length };
   } catch (err) {
     await d.db.prepare("DELETE FROM upload_part WHERE upload_id=? AND n=? AND writing=?").bind(id, n, claim).run();
-    if (u.parts === 1) await releaseLostPart(d, u, key);
+    if (u.parts === 1) await releaseLostPart(d, u, key, confirmed);
     throw err;
   }
 }

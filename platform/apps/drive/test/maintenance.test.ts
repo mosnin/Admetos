@@ -92,6 +92,29 @@ describe("Files maintenance isolation", () => {
     expect(pending(w)).toEqual([]);
   });
 
+  it("cannot use an early R2 reply to retire a delayed check claimed in the meantime", async () => {
+    const w = world();
+    const key = "o/example/unconfirmed/v1";
+    queue(w, "object", key);
+    w.raw.prepare("UPDATE file_cleanup SET retry_at=?").run(w.clock.t + tick);
+    const remove = vi.spyOn(w.blobs, "delete");
+    remove.mockImplementationOnce(async () => {
+      // Delete happened first. Then the late object landed, the scheduler
+      // claimed its second pass and R2 failed that delete.
+      await w.blobs.put(key, text("late"), "application/octet-stream");
+      w.clock.t += tick;
+      remove.mockRejectedValueOnce(new Error("R2 interrupted"));
+      await expect(sweep(w.drive)).rejects.toThrow();
+    });
+    await releaseObjects(w.drive, [key]);
+    expect(pending(w)).toEqual([{ ref: key }]);
+    expect(w.blobs.objects.has(key)).toBe(true);
+    w.clock.t += tick;
+    await sweep(w.drive);
+    expect(w.blobs.objects.has(key)).toBe(false);
+    expect(pending(w)).toEqual([]);
+  });
+
   it("claims a cleanup batch once across overlapping cron invocations", async () => {
     const w = world();
     queue(w, "object", "o/example/large/v");

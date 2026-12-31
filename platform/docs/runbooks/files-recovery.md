@@ -48,9 +48,10 @@ pnpm --filter @admetos/drive files:health --preview --reconcile
 | Aggregate | Interpretation |
 | --- | --- |
 | `cleanup_queue` and `cleanup_retries` | Pending original, preview and search deletions. The second number counts rows already claimed at least once, including work running now. |
+| `deferred_put_checks` | Retired single-use keys with uncertain PUT outcomes. The first deletion may have already succeeded. The scheduled recheck is due after 24 hours. These jobs count toward `cleanup_queue` and carry no user quota. |
 | `multipart_starts` | R2 handles waiting for a D1 reservation. Each gets five minutes before recovery may take it. A successful reservation removes its row immediately. |
 | `multipart_queue` and `multipart_retries` | Aborts owed to R2 and the subset with at least one scheduled attempt. Cancelling a ticket releases its quota in D1 even while an abort is pending. |
-| `stalled_cleanup` and `stalled_multipart` | Either count fails the check. A job has reached five attempts, waited over 30 minutes for a first attempt or passed its next retry time by over 30 minutes. A future retry time takes precedence over queue age. |
+| `stalled_cleanup` and `stalled_multipart` | Either count fails the check. A job has reached five attempts or is more than 30 minutes overdue. Age starts at the scheduled time for retries and deferred checks, or at enqueue time for immediate work. |
 | `inspection_holds` | Uploads waiting for inspection. Some require an explicit decision in Storage. A hold by itself is normal. |
 | `stalled_completions` | A first inspection or recheck has no claim time or a claim over 30 minutes old. Verify scanner latency and scheduler recovery. Do not resubmit the file. |
 | `expired_transfers` | Open or completing tickets more than 30 minutes past expiry, including expired holds. Inspect scheduler errors and the reservation ledger. These counts can overlap with other signals. |

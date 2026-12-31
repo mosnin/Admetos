@@ -1,4 +1,4 @@
-import { DRIVE_MAX_FILE_BYTES, DRIVE_PART_BYTES } from "@admetos/contracts";
+import { DRIVE_MAX_FILE_BYTES, DRIVE_PART_BYTES, DRIVE_UPLOAD_TTL_SECONDS } from "@admetos/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { abortUpload, completeUpload, putPart, readContent, startUpload, sweep } from "../src/drive.js";
 import { ADA, person, text, world } from "./harness.js";
@@ -76,6 +76,61 @@ describe("Immutable uploaded bytes", () => {
     expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: id ? 3 : 0 });
     expect(blobs.objects.size).toBe(id ? 1 : 0);
     expect(raw.prepare("SELECT * FROM file_cleanup").all()).toEqual([]);
+  });
+
+  it.each(["cancel", "replace"] as const)("reclaims a PUT that commits after an ambiguous failure and %s", async (action) => {
+    const { drive, blobs, raw, clock, usageRow, outbox } = world();
+    const t = await startUpload(drive, owner, { name: "notes.txt", bytes: 3 });
+    const put = blobs.put.bind(blobs);
+    let land!: () => Promise<void>;
+    vi.spyOn(blobs, "put").mockImplementationOnce(async (...args) => {
+      land = () => put(...args);
+      throw new Error("R2 result unknown");
+    });
+    await expect(putPart(drive, t.uploadId, t.token, 1, text("old"))).rejects.toThrow("R2 result unknown");
+    let id: string | undefined;
+    if (action === "cancel") await abortUpload(drive, t.uploadId, t.token);
+    else {
+      await putPart(drive, t.uploadId, t.token, 1, text("new"));
+      id = (await completeUpload(drive, t.uploadId, t.token)).id;
+    }
+    const expected = id ? 1 : 0;
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: expected * 3 });
+    await sweep(drive);
+    expect(blobs.objects.size).toBe(expected);
+    // No callback to the original Worker. Even its eager delete or a
+    // scheduler tick before R2 actually writes must leave a second pass.
+    clock.t += later;
+    await land();
+    expect(blobs.objects.size).toBe(expected + 1);
+    clock.t += DRIVE_UPLOAD_TTL_SECONDS * 1000;
+    await sweep(drive);
+    expect(blobs.objects.size).toBe(expected);
+    if (id) expect(await new Response((await readContent(drive, owner, id)).object.body).text()).toBe("new");
+    expect(raw.prepare("SELECT * FROM file_cleanup").all()).toEqual([]);
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: expected * 3 });
+    expect(outbox()).toHaveLength(expected);
+  });
+
+  it("does not retire the delayed check when an interrupted PUT fails after cancellation", async () => {
+    const { drive, blobs, raw, clock, usageRow } = world();
+    const t = await startUpload(drive, owner, { name: "late.txt", bytes: 3 });
+    const put = blobs.put.bind(blobs);
+    let land!: () => Promise<void>;
+    vi.spyOn(blobs, "put").mockImplementationOnce(async (...args) => {
+      land = () => put(...args);
+      await abortUpload(drive, t.uploadId, t.token);
+      throw new Error("R2 outcome unknown");
+    });
+    await expect(putPart(drive, t.uploadId, t.token, 1, text("old"))).rejects.toThrow("R2 outcome unknown");
+    const check = raw.prepare("SELECT retry_at,attempts FROM file_cleanup");
+    expect(check.get()).toEqual({ retry_at: clock.t + DRIVE_UPLOAD_TTL_SECONDS * 1000, attempts: 0 });
+    await land();
+    clock.t += DRIVE_UPLOAD_TTL_SECONDS * 1000;
+    await sweep(drive);
+    expect(check.get()).toBeUndefined();
+    expect(blobs.objects.size).toBe(0);
+    expect(usageRow()).toMatchObject({ reserved_bytes: 0, used_bytes: 0 });
   });
 
   it("keeps a durable delete for a superseded attempt if R2 is interrupted", async () => {

@@ -57,6 +57,10 @@ If a response is lost, withdraw only a handle still owned by the staging row. Ch
 
 A new single-part attempt gets a fresh object key. An old PUT can complete after a newer save. It can only write its retired key. The claim transaction queues the old key and a late writer requests cleanup again. Multipart completion supplies R2 the ordered ETags. A displaced part cannot be silently substituted.
 
+A lost PUT response can leave the Worker unable to confirm whether R2 wrote the object. When cancellation or a replacement retires such a key, the service tries an eager delete and keeps the D1 cleanup row for a second pass one ticket lifetime later (24 hours). The initial delete takes no receipt. Even if its response arrives after the scheduler claims the second pass, it cannot clear that job. A writer that observes its own successful late PUT can request an immediate new generation.
+
+This bounds the automatic recheck window. A provider write delayed beyond the second deletion with no surviving caller needs [inventory reconciliation](../runbooks/files-recovery.md#reconcile-the-private-bucket). The key is never reused. A pending physical check holds no user quota.
+
 ### 3. Claim completion and inspect
 
 [Completion](../../apps/drive/src/uploads/complete.ts) validates all [part receipts](../../apps/drive/src/uploads/claims.ts) in number order, including lengths, ETags and SHA-256 values. Zero bytes still require one acknowledged part and a real object. The transition to `completing` compares the token digest, revision, status and expiry. Every outcome compares the current claim again inside its D1 write.
@@ -103,6 +107,7 @@ A file request or edit link has its own [limited receipt](../../apps/drive/src/s
 | R2 allocated a handle before the first D1 write | R2 alone knows the handle | The bucket rule aborts incomplete multipart uploads. Cover all `o/` keys and allow the recovery window. |
 | The reservation reply was lost | Provisional handle **or** committed ticket | Use the exact ticket or eligible start intent. A delayed reservation loses once recovery claims the handle. |
 | A part writer stopped | Unacknowledged claim | Retry the same part after its lease. Continue only from the acknowledged manifest. |
+| An unacknowledged PUT was cancelled or superseded | A new key on retry and a delayed cleanup job for the old key | Observe `deferred_put_checks`. Allow the scheduled second pass even if the first deletion succeeded. |
 | Completion timed out or the metadata probe failed | Completing ticket and part receipts | Leave a transient failure for recovery. Verify object length before inspection. Abort confirmed missing or inconsistent bytes. |
 | A scanner outlived its claim | New completion timestamp or revision | The stale verdict has no effect. Let the current owner finish. |
 | Publication committed before a reply arrived | Completed ticket, version and outbox | Check the original version in [the receipt](#replay-a-receipt). Do not resubmit the file after a subsequent save. |
