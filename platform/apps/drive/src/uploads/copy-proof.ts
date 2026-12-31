@@ -1,5 +1,6 @@
 import { DRIVE_WRITE_SCOPE } from "@admetos/contracts";
 import { enforce, fileFor } from "../access/authority.js";
+import { MANAGER } from "../access/roles.js";
 import { DriveError, type Drive } from "../core/context.js";
 import { actorOf, type Person } from "../core/identity.js";
 import { auditStmt } from "../core/journal.js";
@@ -116,7 +117,7 @@ export async function publishCopy(d: Drive, u: Incoming, digest: string) {
     filesSession: proof.session,
     scopes: [DRIVE_WRITE_SCOPE],
   };
-  const { file } = await fileFor(d, source, o.file_id, 4);
+  const { file } = await fileFor(d, source, o.file_id, MANAGER);
   if (file.sha256 !== digest || file.name !== u.name || file.bytes !== u.bytes || file.version_id !== o.version_id) throw changed();
   await enforce(d, source, o.org_id, o.file_id, ["download", "external", "copy"]);
   await enforce(d, target, u.org_id, u.file_id, ["download", "external", "copy"]);

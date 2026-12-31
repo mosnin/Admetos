@@ -2,6 +2,7 @@ import type { AccountCopyCommand, AccountCopyReplies, CopyStatus, FilesContext }
 import { z } from "zod";
 import { enforce, fileFor } from "./access/authority.js";
 import { isLimited } from "./access/policy.js";
+import { MANAGER } from "./access/roles.js";
 import { DriveError, type Drive } from "./core/context.js";
 import { actorOf, canRead, canWrite, type Person } from "./core/identity.js";
 import { auditStmt } from "./core/journal.js";
@@ -50,7 +51,7 @@ async function status(d: Drive, p: Person, verified: boolean): Promise<CopyStatu
   const receiving = await d.db.prepare(receivingSql).bind(p.orgId, p.userId).all<{ id: string; name: string; expires: number }>();
   const sent: CopyStatus["sent"] = [];
   for (const row of rows.results) {
-    const source = await fileFor(d, p, row.file_id, 4).catch(() => null);
+    const source = await fileFor(d, p, row.file_id, MANAGER).catch(() => null);
     sent.push({
       id: row.id,
       expires: iso(row.expires),
@@ -64,7 +65,7 @@ async function status(d: Drive, p: Person, verified: boolean): Promise<CopyStatu
 async function offer(d: Drive, p: Person, email: string, a: Input<"offerCopy">) {
   const rights = await access(d, p);
   if (!rights.allowed) throw restricted();
-  const { file } = await fileFor(d, p, a.file, 4);
+  const { file } = await fileFor(d, p, a.file, MANAGER);
   if (
     file.org_id !== p.orgId ||
     file.scan !== "clean" ||
