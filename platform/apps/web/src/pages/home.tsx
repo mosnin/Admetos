@@ -63,7 +63,7 @@ export function HomePage() {
         </section>
         <nav className="desk-actions" aria-label="Workspace shortcuts">
           {setup.driveEnabled !== false && <Link to="/drive"><FolderOpen/><span>Open Drive</span><ArrowRight/></Link>}
-          <Link to="/mcp?view=tools"><CircleCheck/><span>Choose tools</span><ArrowRight/></Link>
+          <Link to="/mcp?view=tasks"><CircleCheck/><span>Plan a task</span><ArrowRight/></Link>
           {setup.services?.approvals
             ? <a href={accountsUrl(workspace, "approvals", issuer)}><ShieldCheck/><span>Check approvals</span><ArrowUpRight/></a>
             : <Link to="/governance"><ShieldCheck/><span>Review permissions</span><ArrowRight/></Link>}

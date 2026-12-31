@@ -6,17 +6,19 @@ import {
 import mark from "../../../accounts/public/brand-mark-96.png";
 import { Access, permissionsUrl } from "./Access";
 import LabelInput from "./bencho/label-input";
+import { SegmentedControl } from "./components/SegmentedControl";
 import { Copy } from "./components/Copy";
 import { accountOrigin, appOrigin, gateway, hosts, initialHost, products, slugPattern, type Host, type Profile } from "./clients";
 import "./connect.css";
 
+const TaskGuide = lazy(() => import("./TaskGuide"));
 const ToolPicker = lazy(() => import("./ToolPicker"));
 type Workspace = { slug: string; name: string; role: "member" | "admin" | "owner" };
 type Destination = { base: string; issuer: string };
-type Props = { target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
-type Tab = "install" | "tools" | "access";
+type Props = { installed?: string[]; task?: string | null; target?: Destination; workspace?: Workspace; client?: string | null; entry?: string | null; app?: string | null };
+type Tab = "install" | "tasks" | "tools" | "access";
 const sections = [
-  ["install", "Set up"], ["tools", "Tools"], ["access", "Access"],
+  ["install", "Set up"], ["tasks", "Tasks"], ["tools", "Tools"], ["access", "Access"],
 ] as const;
 
 function HostIcon({ host }: { host: Host }) {
@@ -132,14 +134,30 @@ function Verify({ profile, slug, issuer }: { issuer: string; profile: Profile; s
   </section>;
 }
 
-export function ConnectCenter({ workspace, client, entry, app, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
-  const [tab, chooseTab] = useState<Tab>(entry === "tools" || entry === "access" ? entry : "install");
+export function ConnectCenter({ workspace, client, entry, app, task, installed, target = { base: gateway.slice(0, -1), issuer: accountOrigin } }: Props) {
+  const [tab, chooseTab] = useState<Tab>(entry === "tasks" || entry === "tools" || entry === "access" ? entry : "install");
   const [host, chooseHost] = useState<Host>(() => initialHost(client ?? null));
   const [profile, chooseProfile] = useState<Profile>("standard");
   const [guides, changeGuides] = useState<string[]>([]);
   const [entered, setEntered] = useState("");
   const [touched, touch] = useState(false);
   const [browsed, browse] = useState(tab === "tools");
+  const [planned, plan] = useState(tab === "tasks");
+  const [adding, add] = useState<string[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  function show(next: Tab) {
+    if (next === "tasks") plan(true);
+    if (next === "tools") browse(true);
+    chooseTab(next);
+  }
+  function configure(ids: string[]) {
+    const chosen = products.filter(([id]) => ids.includes(id));
+    changeGuides(old => [...new Set([...old, ...chosen.map(([id]) => id)])]);
+    add(chosen.map(([,name]) => name));
+    show("install");
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }
   const raw = workspace?.slug ?? entered.trim();
   const slug = slugPattern.test(raw) ? raw : "";
   const invalid = touched && raw.length > 0 && !slug;
@@ -149,15 +167,15 @@ export function ConnectCenter({ workspace, client, entry, app, target = { base: 
   return <div className="connect-center">
     <header className="connect-heading">
       <div>
-        <h1>Connect your assistant</h1>
+        <h1 ref={heading} tabIndex={-1}>Connect your assistant</h1>
         <p>{workspace ? "Use one MCP address for the apps in " + workspace.name + "." :
           "Bring your Admetos apps into the assistant you already use."}</p>
       </div>
-      <div className="orbit-segments" role="group" aria-label="Connection options">
-        {sections.map(([id, name]) => <button type="button" key={id}
-          aria-pressed={tab === id} onClick={() => { chooseTab(id); if (id === "tools") browse(true); }}>{name}</button>)}
-      </div>
+      <SegmentedControl<Tab> label="Connection options" value={tab} onChange={show}
+        options={sections.map(([value, label]) => ({ value, label }))}/>
     </header>
+    {tab === "install" && adding.length > 0 && profile === "standard" &&
+      <p role="status" className="task-added"><Check size={16}/> Guides selected for {adding.join(" and ")}. Review them in Package options.</p>}
     <div hidden={tab !== "install"} className="connect-columns">
       <div className="connect-setup">
         <section>
@@ -201,7 +219,7 @@ export function ConnectCenter({ workspace, client, entry, app, target = { base: 
               : <fieldset><legend>Optional app guides</legend><p>Add guidance for installed apps. This doesn’t change permissions.</p>
                 <div className="connect-guides">{products.map(([id, name]) =>
                   <label key={id}><input type="checkbox" checked={guides.includes(id)}
-                    onChange={e => changeGuides(e.target.checked ? [...guides, id] : guides.filter(g => g !== id))}/>{name}</label>)}</div>
+                    onChange={e => { add([]); changeGuides(e.target.checked ? [...guides, id] : guides.filter(g => g !== id)); }}/>{name}</label>)}</div>
               </fieldset>}
           </details>
         </section>
@@ -227,6 +245,12 @@ export function ConnectCenter({ workspace, client, entry, app, target = { base: 
       </div>
 
     </div>
+    {planned && <div hidden={tab !== "tasks"}>
+      <Suspense fallback={<p role="status">Opening tasks…</p>}>
+        <TaskGuide issuer={target.issuer} slug={slug} role={workspace?.role} initial={task} installed={installed}
+          ticketed={profile === "ticketed"} configure={configure}/>
+      </Suspense>
+    </div>}
     {browsed && <div hidden={tab !== "tools"}>
       <Suspense fallback={<p role="status">Opening the tool directory…</p>}>
         <ToolPicker issuer={target.issuer} slug={slug} role={workspace?.role} initialApp={app}/>
@@ -237,9 +261,9 @@ export function ConnectCenter({ workspace, client, entry, app, target = { base: 
       <aside className="connect-explainer">
         <ShieldCheck size={26}/>
         <h3>Start with one task</h3>
-        <p>Choose only the reads your assistant needs. Review the scope, workspace and client in Accounts before you save.</p>
-        <button type="button" className="orbit-button" data-variant="secondary" onClick={() => { browse(true); chooseTab("tools"); }}>
-          Choose reads<ArrowRight/>
+        <p>See the reads your task needs. Review the scope, workspace and client in Accounts before you save.</p>
+        <button type="button" className="orbit-button" data-variant="secondary" onClick={() => show("tasks")}>
+          Explore tasks<ArrowRight/>
         </button>
         <PackageOpen size={26}/>
         <h3>Already installed?</h3>

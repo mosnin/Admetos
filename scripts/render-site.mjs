@@ -186,7 +186,7 @@ write("/", "Admetos", hero.description, `
         <span class="site-kicker">${icon(LockKeyhole,15)}Access controls</span>
         <h2>Give an assistant one job.</h2>
         <p>Start with the tools it needs. View what each one can read, set limits and disconnect the client from Accounts.</p>
-        <div>${action("Choose tools", "/connect/?view=tools")}${textLink("Review access", accounts + "/connect", ArrowUpRight)}</div>
+        <div>${action("Explore tasks", "/connect/?view=tasks")}${textLink("Review access", accounts + "/connect", ArrowUpRight)}</div>
       </div>
     </section>
     ${journal}

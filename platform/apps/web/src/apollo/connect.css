@@ -243,3 +243,80 @@
   .tool-row code { font-size: 12px; }
   .tool-row > div:last-child { align-items: start; }
 }
+.connect-heading h1 { scroll-margin-top: 92px; }
+.connect-heading h1:focus { outline: none; }
+.connect-center > .task-added {
+  display: flex; align-items: center; gap: 12px; margin: 0 0 18px; padding: 14px 18px; border-radius: 16px;
+  color: var(--orbit-ink); background: var(--orbit-tint);
+}
+.task-added svg { color: var(--orbit-accent); flex-shrink: 0; }
+.task-browser { display: grid; grid-template-columns: minmax(250px, .86fr) minmax(0,1.42fr); gap: clamp(24px,4cqi,56px); align-items: start; }
+.task-browser > aside { position: sticky; top: 26px; padding-block: 4px; }
+.task-browser > aside > p { margin-top: 8px; }
+.task-browser > aside > select { display: none; }
+.task-browser > aside > div { display: grid; margin-top: 22px; gap: 4px; }
+.task-browser > aside button {
+  display: flex; align-items: center; text-align: left; width: 100%; border: 0; background: transparent;
+  padding: 15px; gap: 14px; border-radius: 17px; font-weight: 530; letter-spacing: -.017em;
+  line-height: 1.32; cursor: pointer; color: var(--orbit-ink);
+}
+.task-browser > aside button > svg { color: var(--orbit-secondary); flex-shrink: 0; }
+.task-browser > aside button > svg:last-child { margin-left: auto; }
+.task-browser > aside button small { display: block; margin-top: 4px; font-size: 12px; }
+.task-browser > aside button:hover { background: var(--orbit-hover); }
+.task-browser > aside button[aria-pressed=true] { background: var(--orbit-tint); }
+.task-browser > aside button[aria-pressed=true] svg { color: var(--orbit-accent); }
+.task-plan {
+  box-shadow: var(--orbit-shadow); border-radius: 26px; overflow: hidden; min-width: 0;
+  background: var(--orbit-card); --plan-pad: clamp(24px,3.4cqi,37px);
+}
+.task-plan > * { padding: var(--plan-pad); }
+.task-plan > header {
+  background: radial-gradient(ellipse at 89% 8%,color-mix(in srgb,var(--orbit-indigo500) 14%,transparent),transparent 76%),var(--orbit-canvas);
+  border-bottom: 1px solid var(--orbit-line);
+}
+.task-plan > header > div { display: flex; gap: 9px; align-items: center; font-weight: 535; letter-spacing: -.018em; }
+.task-plan > header > div svg { color: var(--orbit-accent); }
+.task-plan > header h2 { font-size: clamp(25px,3cqi,33px); line-height: 1.18; margin-block: 22px 10px; text-wrap: pretty; }
+.task-scope, .task-product, .task-product small, .task-product .orbit-link { display: flex; align-items: center; gap: 8px; }
+.task-scope { justify-content: space-between; flex-wrap: wrap; margin-bottom: 14px; }
+.task-scope .orbit-field { border-radius: 999px; width: auto; max-width: 100%; height: 37px; padding-block: 5px; font-size: 13px; }
+.task-steps ol { padding: 0; margin: 0; list-style: none; counter-reset: task-step; }
+.task-steps li { padding-block: 15px; margin-left: 15px; padding-left: 32px; position: relative; counter-increment: task-step; }
+.task-steps li::before {
+  content: counter(task-step); position: absolute; top: 10px; left: -15px; width: 30px; height: 30px;
+  border-radius: 50%; background: var(--orbit-soft); color: var(--orbit-ink); font-weight: 540;
+  display: grid; place-items: center; font-size: 13px; font-variant-numeric: tabular-nums;
+}
+.task-steps li:not(:last-child)::after {
+  content: ""; position: absolute; top: 45px; bottom: -5px; left: 0; border-left: 1px dashed var(--orbit-edge);
+}
+.task-product { justify-content: space-between; }
+.task-product strong { font-size: 16px; }
+.task-product small, .task-product .orbit-link { font-size: 12px; gap: 4px; }
+.task-product small svg { color: var(--orbit-success); }
+.task-product + p { margin-top: 6px; }
+.task-plan summary code { color: var(--orbit-secondary); }
+.task-plan .task-caution {
+  padding: 14px 17px; border-radius: 16px; background: var(--orbit-canvas); color: var(--orbit-ink);
+  font-size: 13px; margin-bottom: 17px;
+}
+.task-plan footer { border-top: 1px solid var(--orbit-line); }
+.task-plan footer h3 { margin-bottom: 9px; }
+.task-plan footer details { margin-top: 10px; }
+.task-plan footer details > p { white-space: pre-line; margin-bottom: 18px; font-size: 13px; }
+.task-buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 18px; }
+.task-buttons:empty { display: none; }
+@container connect (max-width: 760px) {
+  .task-browser { display: flex; flex-direction: column; gap: 24px; align-items: stretch; }
+  .task-browser > aside { position: static; }
+  .task-browser > aside > div { display: none; }
+  .task-browser > aside > select { display: block; width: 100%; margin-top: 17px; }
+  .task-plan { --plan-pad: clamp(17px,5cqi,24px); }
+}
+@container connect (max-width: 392px) {
+  .connect-heading .orbit-segments button { font-size: 12.5px; flex: 1 0 auto; }
+  .task-product { flex-wrap: wrap; }
+  .task-buttons .orbit-button { white-space: normal; min-height: 40px; height: auto; }
+  .task-plan .task-scope h3 { font-size: 16px; }
+}
