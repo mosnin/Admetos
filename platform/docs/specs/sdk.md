@@ -4,6 +4,8 @@ Products install these instead of copying the Sign in with Admetos client by han
 
 For account files and app attachments see [the Files picker and server client](files.md#integration-for-linked-products) in `@admetos/sdk/files`.
 
+If your Worker accepts a Files upload part or JSON command, see [reading a Files request](../../packages/sdk/README.md#reading-a-files-request) in `@admetos/sdk/body`. Choose the [route’s byte budget](../design/files-gateway.md#pick-a-body-budget) before reading. The [package consumer check](../../../.github/scripts/consumer-smoke.sh) compiles and exercises both subpaths from packed releases.
+
 | Package | What it is |
 |---|---|
 | `@admetos/contracts` | The shared types and zod schemas: ids, scopes, tokens, events, the app manifest, the shared model. |
