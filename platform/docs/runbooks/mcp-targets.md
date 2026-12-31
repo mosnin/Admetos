@@ -40,7 +40,7 @@ pnpm --silent mcp:target --input "$work/example.json" --expect "$fixture_id" --c
 pnpm --silent mcp:preflight --root "$work/full"
 ```
 
-The rehearsal with Workers accepts no settings file. It creates two more synthetic targets, enables all seven optional service links, mounts the gateway at `/tools/mcp` and removes Drive from the second gateway only. It parses every configuration with Wrangler, bundles eleven Workers with `--dry-run`, registers the temporary manifests in local Accounts and exercises both configurations with fresh local storage. It uses the local issuer's generated gateway client and secret in place of the fixture ID. It uses an in-memory policy service, a synthetic connection and local external-service substitutes. It never runs the Web or Edge Worker, triggers live background jobs, tests the hosting control plane or verifies a tenant's client ID. See [observations](../testing/mcp-evidence.md#compiled-deployment-targets).
+The rehearsal with Workers accepts no settings file. It creates two more synthetic targets, selects grouped issuance for its all-ticket read checks, enables all seven optional service links, mounts the gateway at `/tools/mcp` and removes Drive from the second gateway only. The general template still defaults to `separate`. The rehearsal parses every configuration with Wrangler, bundles eleven application Workers with `--dry-run`, registers the temporary manifests in local Accounts and exercises both configurations with fresh local storage. It uses the local issuer's generated gateway client and secret in place of the fixture ID. It uses an in-memory policy service, a synthetic connection and local external-service substitutes. It never runs the Web or Edge Worker, triggers live background jobs, tests the hosting control plane or verifies a tenant's client ID. See [observations](../testing/mcp-evidence.md#compiled-deployment-targets).
 
 ## Prepare a real configuration
 
@@ -59,10 +59,31 @@ Use separate settings, accounts, data stores, credentials and provider projects 
 | `gateway.groupGrants` | Optional. Omission and `separate` both select independent action exchanges. [`private-reads`](mcp.md#rolling-out-private-grouped-read-grants) groups issuance after all policy decisions for eligible private reads. Change only after verifying the upgraded issuer and every product. |
 | `gateway.ticketTools` | Optional. Omission or `standard` keeps the existing menu. [`guarded`](mcp.md#guarded-menu-rollout) requires guards for personal tickets and removes direct calls on both addresses. |
 | `gateway.directoryEncoding` | Optional. Omit or set `json` for ordinary issuer responses. [`compact`](mcp.md#private-directory-rollout) negotiates exact policy references on the private Accounts binding. Requires manual review of the difference. |
+| `gateway.policyTransport` | Optional. Omit or select `https` for the existing external policy route. A [private review](#private-govern-review) requires two operator commitments. |
 | `gateway.keyRecheck` and `gateway.publicRecheck` | `compare` or `read`. Review both issuer paths. Confirm revocation after each change. |
 | `links.eventPublishers` | Opt in any subset of Billing, Cards, Connections, Drive and Messaging using lowercase app IDs. Adds that Worker's `EVENTS_URL`. Check pending outboxes and Messaging approvals before enabling a link. |
 | `links.billingClients` | Opt in Connections and Drive independently. Adds `BILLING_URL` for existing wallet and storage metering code. Reconcile the billing window and any queued work first. Existing required routes in other services remain in place. |
 | `suspended` | List lowercase app IDs to remove from the gateway's routes and private product bindings. Retain storage, manifests and non-gateway dependencies. Suspending Drive leaves Collab's own Drive binding intact. A suspension does not kill scheduled work or direct product access. |
+
+## Private Govern review
+
+A same-account authority is optional. Default targets retain the HTTPS configuration. To request private routing, supply an object as `gateway.policyTransport` with exactly three fields.
+
+| Field | Input |
+| --- | --- |
+| `entrypoint` | Exactly `McpPolicy` |
+| `releaseId` | SHA-256 of the exact reviewed Govern release record. Bind the account, service, version, code and external inventory. |
+| `conformanceId` | SHA-256 of the separately reviewed, release-specific conformance and rollout evidence. |
+
+Use `sha256:` followed by 64 lowercase hex digits. Reject placeholder, reused or stale evidence. Keep original records, signatures and secrets in the appropriate restricted stores. The compiler can check format, distinctness and persistence of the commitments. It cannot authenticate external publishers or query the running Worker. Review the [deployment procedure](mcp.md#private-govern-rollout) before selection.
+
+In service mode the compiler derives `<namespace>-policy`, adds one `MCP_POLICY` binding to `McpPolicy`, sets `MCP_POLICY_TRANSPORT` to `service` and retains `origins.policy` as `POLICY_URL`. The release review contains `policyService`. The build inventory includes the `service:policy` dependency. No Govern bundle is emitted. When checking an isolated render outside the compiler, supply the expected Worker name separately. Keep any owner pins and suspension flags required for that render.
+
+```sh
+pnpm mcp:preflight --root "$OUT" --policy-service "$REVIEWED_POLICY_WORKER"
+```
+
+The expected name comes from the independently approved target. Do not derive it by parsing the file under test. The default target rehearsal uses the HTTP fixture. Pass `--private-policy` in [the route-specific checks](../testing/mcp-evidence.md#private-govern-transport) to run with the rendered service binding and a synthetic authority.
 
 ## Review, render and reproduce
 
@@ -132,6 +153,7 @@ pnpm --silent mcp:target:compare --mode rollout \
 | Result | Operator action |
 | --- | --- |
 | `shared.*` | Check every shared Worker, D1 ID, queue, bucket, client, service host or service trusted as a browser by the other tier. Require separate accounts for a high-assurance stage. Without that flag, shared accounts are reported independently. Count overlaps across applications, including suspended services. |
+| `changed.policyAuthority` | Stop the ordinary rollout. Check the private binding, Govern release and conformance evidence. Reconcile policy and approval state before any independently authorized migration. |
 | `changed.tier` or `changed.account` | Stop the ordinary rollout. Check the environment and change record. |
 | `moved.*` or `changed.durableStorage` | Review state transfer, service moves, removed links, migration history, retention and recovery with owners. The tool supplies no override. Client rotations appear as a change requiring review. |
 | `changed`, `addedOrigins`, `newlyEnabled` or `addedLinks` | Inspect the corresponding privately held files. Review even if `ok` is true. A new grant, host, publisher or billing client can affect existing users. Require an explanation for every other delta, including registration, source and definition changes. |

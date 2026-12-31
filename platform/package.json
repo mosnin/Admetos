@@ -14,6 +14,7 @@
     "mcp:check:convex": "test -x \"$MCP_CONVEX_BIN\" && pnpm --filter @admetos/conformance exec vitest run test/mcp-convex-backend.test.ts",
     "mcp:check:postgres": "MCP_PG_BIN=\"${MCP_PG_BIN:-$(pg_config --bindir)}\" && export MCP_PG_BIN && test -x \"$MCP_PG_BIN/initdb\" && pnpm --filter @admetos/conformance exec vitest run --no-file-parallelism test/mcp-postgres.test.ts test/mcp-postgres-read.test.ts",
     "mcp:workerd": "node e2e/workerd/check.mjs",
+    "mcp:workerd:policy": "node e2e/workerd/check.mjs --private-policy",
     "mcp:bench:issuer": "node e2e/workerd/check.mjs --public",
     "mcp:bench:keys": "node e2e/workerd/check.mjs --keys",
     "mcp:bench:groups:report": "node apps/mcp/bench/read-group.mjs",

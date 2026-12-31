@@ -13,6 +13,7 @@ def main() -> None:
     inputs.require(root.resolve(strict=True) == root and root.name.startswith("admetos-target-check-"), "fixture directory")
     inputs.require(store.resolve(strict=True) == store and store.name == "v10" and store.is_dir(), "v10 store")
     fixture = inputs.example(inputs.products())
+    fixture["gateway"]["groupGrants"] = "private-reads"
     fixture["origins"]["mcp"] += "/tools/mcp"
     fixture["links"]["billingClients"] = ["connections", "drive"]
     fixture["links"]["eventPublishers"] = ["billing", "cards", "connections", "drive", "messaging"]
@@ -20,6 +21,12 @@ def main() -> None:
     # exact ordering and whitespace for the target review.
     source = inputs.read_local(root / "full.json", inputs.FILE_LIMIT)
     values = json.loads(source)
+    if "policyTransport" in values.get("gateway", {}):
+        fixture["gateway"]["policyTransport"] = {
+            "entrypoint": "McpPolicy",
+            "releaseId": inputs.digest((inputs.SOURCE / "e2e/workerd/private-policy.ts").read_bytes()),
+            "conformanceId": inputs.digest(b"local rehearsal only"),
+        }
     if "recordServices" in values:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from target_records import rehearsal

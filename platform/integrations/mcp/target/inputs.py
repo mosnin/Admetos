@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from uuid import UUID
 
 import preflight
+from target import owner_contract
 
 SOURCE = preflight.SOURCE
 FORMAT = "admetos.mcp-target/v1"
@@ -160,6 +161,10 @@ def schema(apps: list[str]) -> dict:
         obj({"partition": {"enum": ["credential", "token"]}, "products": array(app, 128), "v": {"const": 1}}),
     ]}
     fingerprint = string(FINGERPRINT, 71)
+    gateway["properties"]["policyTransport"] = {
+        "oneOf": [{"const": "https"}, obj({"entrypoint": {"const": "McpPolicy"},
+                   "releaseId": fingerprint, "conformanceId": fingerprint})], "default": "https",
+    }
 
     def members(item, maximum=LIST_APPS, minimum=1):
         return {**array(item, maximum), "minItems": minimum}
@@ -217,6 +222,13 @@ def valid_host(url: object, tier: str, mount: bool = False) -> bool:
     return not any(host == h or host.endswith("." + h) for h in ("example.com", "example.net", "example.org"))
 
 
+def validate_policy(value: object) -> None:
+    shape(value, ("entrypoint", "releaseId", "conformanceId"), "private Govern review")
+    require(value["entrypoint"] == "McpPolicy" and owner_contract.fingerprint(value["releaseId"])
+            and owner_contract.fingerprint(value["conformanceId"]) and value["releaseId"] != value["conformanceId"],
+            "private Govern pins")
+
+
 def validate(target: dict, apps: list[str], *, preparing: bool = False, preparing_owners: bool = False) -> None:
     fixture = example(apps)
     if isinstance(target, dict) and "recordServices" in target:
@@ -239,8 +251,15 @@ def validate(target: dict, apps: list[str], *, preparing: bool = False, preparin
     else:
         require(account != EXAMPLE_ACCOUNT and namespace != EXAMPLE_NAMESPACE, "replace rehearsal identity")
         require(tier != "staging" or namespace != "admetos", "stage namespace")
-    # Original v1 inputs predate the optional read issuance mode.
+    # Keep prior v1 inputs on HTTPS. Private routing needs distinct
+    # commitments to the reviewed authority and the conformance evidence.
     if isinstance(target["gateway"], dict):
+        if "policyTransport" in target["gateway"]:
+            fixture["gateway"]["policyTransport"] = "https"
+            choice = target["gateway"]["policyTransport"]
+            if choice != "https":
+                validate_policy(choice)
+                require("policy" not in apps, "dedicated policy service")
         for key in ("groupGrants", "ticketTools", "directoryEncoding"):
             if key not in target["gateway"]:
                 del fixture["gateway"][key]

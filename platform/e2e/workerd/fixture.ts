@@ -11,7 +11,10 @@ import { start, type OwnerFixtures } from "./stack.mjs";
  * replaces the separately operated service and still verifies its caller. */
 export async function fixture(bundles: string, env: Env, client: RegisteredApp, compare?: "keys" | "public" | "resolution" | "grants" | "plans" | "bursts" | "menus" | "directory" | "reuse", rehearsal?: string, recordWorkers = false, ownerWorkers: OwnerFixtures = false) {
   const ISSUER = env.config.ISSUER;
-  const jwks = createLocalJWKSet(await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet);
+  const keys = await (await env.app.request(ISSUER + "/.well-known/jwks.json")).json() as JSONWebKeySet;
+  const jwks = createLocalJWKSet(keys);
+  const mode = process.env.MCP_LOCAL_POLICY;
+  if (mode && !["controlled", "direct"].includes(mode)) throw Error("Unknown local policy fixture");
   const policy = memoryPolicy(), approvals = memoryApprovals();
   async function authenticate(token: string) {
     const { payload } = await jwtVerify(token, jwks, { issuer: ISSUER, audience: POLICY_AUDIENCE });
@@ -19,6 +22,7 @@ export async function fixture(bundles: string, env: Env, client: RegisteredApp, 
   }
   let available = true;
   const stack = await start({
+    ...(mode && { privatePolicy: { keys: JSON.stringify(keys), controlled: mode === "controlled" } }),
     bundles, compare, rehearsal, recordWorkers, ownerWorkers, sqlite: env.sqlite, issuer: { BETTER_AUTH_SECRET: env.config.BETTER_AUTH_SECRET },
     gateway: { MCP_CLIENT_ID: client.clientId, MCP_CLIENT_SECRET: client.clientSecret! },
     async approval(token, action) {

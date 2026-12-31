@@ -56,6 +56,39 @@ class Preflight(unittest.TestCase):
         self.assertGreaterEqual(result["reviewedTools"], 125)
         self.assertGreater(result["providerInputs"], 0)
 
+    def test_private_policy_requires_an_independent_identity_and_exactly_one_consumer(self):
+        path = self.root / "apps/mcp/wrangler.toml"
+        source = path.read_text()
+        pin = ("--policy-service", "private-test-value")
+        port = '\n[[services]]\nbinding="MCP_POLICY"\nservice="private-test-value"\nentrypoint="McpPolicy"\n'
+        mode = source.replace('MCP_PROFILE = "enterprise"', 'MCP_PROFILE = "enterprise"\nMCP_POLICY_TRANSPORT = "service"')
+        render = mode + port
+        self.check(False, *pin)
+        path.write_text(mode.replace('"service"', '"https"'))
+        self.check(True)
+        for config in [source + port, mode, mode.replace('"service"', '"any"'), render]:
+            path.write_text(config)
+            self.check(False)
+        self.check(False, "--source")
+        self.check(False, *pin, *pin)
+        self.check(False, "--policy-service", "other-policy")
+        self.assertTrue(self.check(True, *pin)["configurationComplete"])
+        for bad in [render + port, render + 'environment = "beta"\n',
+                    render.replace('"McpPolicy"', '"McpIssuer"'), render.replace('"McpPolicy"', '"default"'),
+                    render.replace('entrypoint="McpPolicy"', ""),
+                    render.replace('MCP_PROFILE =', 'MCP_POLICY = "private-test-value"\nMCP_PROFILE =')]:
+            path.write_text(bad)
+            self.check(False, *pin)
+        for duplicate in ["admetos-mcp", "admetos-accounts", "admetos-drive", "admetos-events", "bad name"]:
+            path.write_text(render.replace("private-test-value", duplicate))
+            self.check(False, "--policy-service", duplicate)
+        path.write_text(render)
+        extra = self.root / "apps/edge/wrangler.toml"
+        for variant in [port, port.replace("services", "env.preview.services"),
+                        port.replace('"MCP_POLICY"', '"EXTRA"').replace('entrypoint="McpPolicy"', "")]:
+            extra.write_text('name = "example-edge"\n' + variant)
+            self.check(False, *pin)
+
     def test_private_resolution_is_an_explicit_enterprise_choice(self):
         path = self.root / "apps/mcp/wrangler.toml"
         source = path.read_text()

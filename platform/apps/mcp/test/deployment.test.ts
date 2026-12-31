@@ -1,5 +1,8 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import { deploymentCache, enterprise, type Deployment } from "../src/deployment.js";
+import { deploymentCache, enterprise, policyFetch, type Deployment } from "../src/deployment.js";
+import { httpApprovals, ApprovalsUnavailable } from "../src/govern.js";
+import { httpPolicy, PolicyUnavailable } from "../src/policy.js";
+import { ApprovalOpen } from "@admetos/contracts";
 import { httpAccounts } from "../src/accounts.js";
 import { productRoutes } from "../src/routes.js";
 import { mcpServiceRoute } from "@admetos/contracts";
@@ -51,6 +54,98 @@ describe("enterprise deployment", () => {
     }
   });
 });
+describe("Govern transport", () => {
+  const port = { fetch: async () => Response.json({}) };
+  const privatePort = { ...valid, MCP_POLICY_TRANSPORT: "service", MCP_POLICY: port };
+  it("requires a dedicated enterprise binding and rejects silent changes in either direction", () => {
+    const send = async () => new Response(null);
+    expect(policyFetch(valid, send)).toBe(send);
+    expect(policyFetch({ ...valid, MCP_POLICY_TRANSPORT: "https" }, send)).toBe(send);
+    expect(enterprise(privatePort)).toBe(true);
+    for (const patch of [
+      { MCP_POLICY_TRANSPORT: undefined }, { MCP_POLICY_TRANSPORT: "https" },
+      { MCP_POLICY_TRANSPORT: "service " }, { MCP_POLICY_TRANSPORT: "auto", MCP_POLICY: undefined },
+      { MCP_POLICY: null }, { MCP_POLICY: undefined }, { MCP_POLICY: { fetch: "private-test-value" } },
+      { MCP_ACCOUNTS: port }, { MCP_EVENTS: port }, { MCP_PROFILE: "development" }, { POLICY_SECRET: "test" },
+    ]) {
+      const env = { ...privatePort, ...patch };
+      expect(() => enterprise(env)).toThrow();
+      expect(() => policyFetch(env, send)).toThrow();
+    }
+    for (const POLICY_URL of [undefined, "https://govern.example.org/#frag", "http://govern.example.org"]) {
+      expect(() => enterprise({ ...privatePort, POLICY_URL })).toThrow();
+    }
+  });
+
+  it("confines every operation to one port across outages, redirects and rotation", async () => {
+    const traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
+    const hash = "sha256:" + "a".repeat(64);
+    const at = "2026-12-07T10:00:00.000Z";
+    const org = { id: "org_example01", slug: "example" }, handle = "apr_" + "b".repeat(26);
+    const input = ApprovalOpen.parse({
+      handle, receipt: { id: "pdr_1", at }, expiresAt: "2026-12-08T10:00:00.000Z",
+      request: { version: 1, context: { traceId, at },
+        principal: { kind: "agent", id: "agt_live_bot00001", org, role: "agent", scopes: ["org:read"], delegation: [] },
+        action: { app: "drive", tool: "create_folder", effect: "write", declared: true, areas: [], argumentsHash: hash, irreversible: false },
+      },
+      obligations: [{ type: "approval", reason: "policy.requires_approval", count: 1, approvers: ["person"],
+        excludeRequester: true, distinctRoles: false, argumentsHash: hash }],
+    });
+    const state = { handle, orgId: org.id, argumentsHash: hash, obligations: input.obligations,
+      status: "pending", expiresAt: input.expiresAt, votes: [] };
+    const requests: Request[] = [];
+    const answers = [
+      Response.json({ version: 1, decision: "allow", reasons: [{ code: "policy.allowed" }],
+        obligations: [], receipt: input.receipt, traceId, maxAgeSeconds: 0 }),
+      Response.json(state, { status: 201 }), Response.json(state), new Response(null, { status: 204 }),
+      Response.redirect("https://elsewhere.example.org"), new Response("x".repeat(262145)),
+      Response.json({ ...state, orgId: "org_someoneelse" }), new Response(null, { status: 503 }),
+    ];
+    let outbound = 0, credentials = 0;
+    const url = "https://govern.example.org/private/";
+    const env: Deployment = { ...privatePort, POLICY_URL: url, MCP_POLICY: { async fetch(req: Request) {
+      requests.push(req);
+      const answer = answers.shift();
+      if (!answer) throw Error("Service offline");
+      return answer;
+    } } };
+    const choose = deploymentCache((source: Deployment) => {
+      enterprise(source);
+      const send = policyFetch(source, async () => { outbound++; throw Error("Public egress"); });
+      const options = { url, credential: { bearer: async () => "local." + ++credentials }, fetch: send };
+      return { send, policy: httpPolicy(options), approvals: httpApprovals(options), bindingsCurrent: () => true };
+    });
+    const first = choose(env), signal = AbortSignal.timeout(4000);
+    expect((await first.policy.decide(input.request, signal)).decision).toBe("allow");
+    expect(await first.approvals.open(input, signal)).toEqual(state);
+    expect(await first.approvals.state(org.id, handle, signal)).toEqual(state);
+    await first.approvals.report(org.id, handle, { outcome: "refused", traceId }, signal);
+    for (let i = 0; i < 2; i++) {
+      await expect(first.policy.decide(input.request, signal)).rejects.toBeInstanceOf(PolicyUnavailable);
+    }
+    for (let i = 0; i < 3; i++) {
+      await expect(first.approvals.state(org.id, handle, signal)).rejects.toBeInstanceOf(ApprovalsUnavailable);
+    }
+    expect(() => first.send("https://elsewhere.example.org")).toThrow("Unexpected service origin");
+    expect(requests.slice(0, 4).map(r => r.method + " " + r.url)).toEqual([
+      "POST " + url + "api/v2/enforce", "POST " + url + "api/v2/approvals",
+      "GET " + url + "api/v2/approvals/" + handle + "?org=" + org.id,
+      "POST " + url + "api/v2/approvals/" + handle + "/outcome?org=" + org.id,
+    ]);
+    expect(requests).toHaveLength(9);
+    for (const [i, r] of requests.entries()) {
+      expect(r.redirect).toBe("manual");
+      expect(r.headers.get("authorization")).toBe("Bearer local." + (i + 1));
+      if (r.method === "POST") expect(r.headers.get("traceparent")?.split("-")[1]).toBe(traceId);
+    }
+    env.MCP_POLICY = port;
+    expect(choose(env)).not.toBe(first);
+    delete env.MCP_POLICY;
+    expect(() => choose(env)).toThrow("MCP_POLICY");
+    expect(outbound).toBe(0);
+  });
+});
+
 describe("isolate runtime selection", () => {
   it("covers every fixed input to the Worker and distinguishes values, absence and object identity", () => {
     type Fixed = Exclude<keyof Env, keyof TracingEnv | `MCP_PRODUCT_${string}`>;
@@ -58,6 +153,7 @@ describe("isolate runtime selection", () => {
     const env = {
       ...valid, MCP_PROFILE: "enterprise", MCP_BATCH_DISCOVERY: "on", MCP_METADATA_CACHE: "token", MCP_SEARCH_VIEW: "supported",
       MCP_BROWSER_ORIGINS: "[]", RATE_LIMITS: "{}", POLICY_SECRET: undefined,
+      MCP_POLICY_TRANSPORT: undefined, MCP_POLICY: undefined,
     } satisfies Deployment;
     let n = 0;
     const choose = deploymentCache((_env: Deployment) => ({ id: ++n, bindingsCurrent: () => true }));

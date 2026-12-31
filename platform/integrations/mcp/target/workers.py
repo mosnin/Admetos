@@ -83,6 +83,14 @@ def target_registry(source: dict, target: dict) -> tuple[dict, str]:
     return {"format": "admetos.mcp-definitions/v2", "products": entries}, routes
 
 
+def policy_service(target: dict) -> str | None:
+    if target["gateway"].get("policyTransport", "https") == "https":
+        return None
+    # Derived from the same target namespace as the gateway. No arbitrary
+    # Worker names, destination URLs or consumer-selected entrypoints.
+    return target["namespace"] + "-policy"
+
+
 def variables(app: str, template: dict, target: dict, routes: str) -> dict:
     supplied = target["origins"]
     settings = target["gateway"]
@@ -100,6 +108,8 @@ def variables(app: str, template: dict, target: dict, routes: str) -> dict:
     values = {k: value for k, value in base.items() if k not in EXTERNAL.get(app, ())}
     values.update({k: supplied[app if k == "PUBLIC_URL" else ENDPOINTS[k]] for k in sorted(names)})
     if app == "mcp":
+        if policy_service(target):
+            values["MCP_POLICY_TRANSPORT"] = "service"
         metadata = settings["metadataCache"]
         values.update({
             "MCP_PROFILE": "enterprise", "MCP_BATCH_DISCOVERY": settings["batchDiscovery"],
@@ -143,6 +153,8 @@ def worker_configs(target: dict, apps: list[str], routes: str) -> dict:
                     continue
                 require(binding["service"] in services, "unresolved service")
                 bindings.append({**binding, "service": services[binding["service"]]})
+            if app == "mcp" and (policy := policy_service(target)):
+                bindings.append({"binding": "MCP_POLICY", "service": policy, "entrypoint": "McpPolicy"})
             cfg["services"] = bindings
         if app in target["databaseIds"]:
             db, = cfg["d1_databases"]
@@ -198,7 +210,7 @@ def check_rendered(root: Path, target: dict, configs: dict) -> dict:
     require(rendered == {app: [ident] for app, ident in identities.items()} and
             len(set(identities.values())) == len(identities), "target database identities")
     pins = {row["app"]: row["artifactId"] for row in owner_workers(target)}
-    report = preflight.inspect(root, False, target["suspended"], pins)
+    report = preflight.inspect(root, False, target["suspended"], pins, policy_service(target))
     require(report["passed"] and report["configurationComplete"] and report["publicProducts"] == 0,
             "gateway preflight")
     require(report["distinctDatabases"] == len(identities.keys() - set(target["suspended"])),

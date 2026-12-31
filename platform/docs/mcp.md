@@ -302,6 +302,8 @@ Run the [mixed workspace gate](testing/mcp-workspace.md) with one through twelve
 | [D1874–D1891](adr/0251-mcp-service-review-limits.md) | How can a release span more services than a user's permission list? | [Versions and scope](specs/mcp-service-composition.md#choose-the-service-pin-version), [target](runbooks/mcp-owner-targets.md#size-a-private-release) and [checks](testing/mcp-evidence.md#expanded-private-service-review) |
 | [D1892–D1905](adr/0252-mcp-deployment-guides.md) | How can a release team distribute only the right agent guides for a checked deployment? | [Export targets](specs/mcp-service-composition.md#export-checked-guide-targets), [package a selection](../integrations/mcp/README.md#select-guides-from-a-checked-deployment) and [checks](testing/mcp-evidence.md#deployment-bound-guide-selection) |
 | [D1906–D1918](adr/0253-mcp-membership-fixtures.md) | How do owners test a real membership revision and connection across Node and Python? | [Product guide](specs/mcp-product-guide.md#test-a-versioned-membership) and [evidence](testing/mcp-evidence.md#versioned-discovery-and-pilot-reads) |
+| [D1919–D1933](adr/0254-mcp-private-policy.md) | How do decisions and approvals stay on the same private route? | [Operator drills](runbooks/mcp.md#private-govern-rollout) and [target review](runbooks/mcp-targets.md#private-govern-review) |
+| [D1934–D1940](adr/0255-mcp-service-inventory.md) | What belongs in a build with 64 independent services and a private policy authority? | [Owner rollout](runbooks/mcp-owner-targets.md#size-a-private-release) and [checks](testing/mcp-evidence.md#complete-service-inventory) |
 
 ## Limits that affect a rollout
 

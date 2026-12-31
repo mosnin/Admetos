@@ -222,6 +222,8 @@ def candidate(source: bytes, owner_input: Path | None = None) -> tuple[dict, dic
             "artifacts": {row["app"]: row["artifactId"] for row in owner_workers(target)},
             "proposalId": target["ownerServices"]["review"]["proposalId"],
         }
+    if workers.policy_service(target):
+        review["policyService"] = target["gateway"]["policyTransport"]
     review["id"] = digest(canonical(review))
     files[RECORD] = pretty(review)
     return review, files, checks

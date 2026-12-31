@@ -2,6 +2,7 @@ import { acceptableOrigin, mcpMount } from "@admetos/contracts";
 import { VIEW_MODES } from "./search-view.js";
 import { metadataSetting } from "./metadata-policy.js";
 import { gatewayLimits } from "./limits.js";
+import { serviceFetch } from "./routes.js";
 
 // This is the closed set of fixed inputs to gateway composition.
 // Tracing is configured for each request. Dynamic product services
@@ -9,12 +10,12 @@ import { gatewayLimits } from "./limits.js";
 const required = ["ISSUER", "MCP_CLIENT_ID", "MCP_CLIENT_SECRET"] as const;
 const settings = [
   "MCP_PROFILE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS", "MCP_TICKET_TOOLS", "MCP_DIRECTORY_ENCODING", "MCP_METADATA_CACHE", "MCP_SEARCH_VIEW", "MCP_ROUTES", "MCP_BROWSER_ORIGINS",
-  "PUBLIC_ORIGIN", "POLICY_URL", "EVENTS_URL", "POLICY_SECRET", "RATE_LIMITS",
+  "PUBLIC_ORIGIN", "POLICY_URL", "MCP_POLICY_TRANSPORT", "EVENTS_URL", "POLICY_SECRET", "RATE_LIMITS",
 ] as const;
 const bindings = ["MCP_ACCOUNTS", "MCP_EVENTS", "MCP_PROOFS", "RATE_LIMITER", "HELD_CALLS", "JOURNAL", "TAINT", "OPERATIONS", "METERS"] as const;
-const inputs = [...required, ...settings, ...bindings];
+const inputs = [...required, ...settings, ...bindings, "MCP_POLICY"] as const;
 export type Deployment = Record<typeof required[number], string> &
-  Partial<Record<typeof settings[number], string>> & Partial<Record<typeof bindings[number], unknown>>;
+  Partial<Record<typeof settings[number], string>> & Partial<Record<typeof bindings[number] | "MCP_POLICY", unknown>>;
 
 /** Keep a single successfully composed runtime per isolate. Never build a
  * string, hash or log entry containing credentials. Compare scalar values
@@ -60,6 +61,30 @@ export function browserOrigins(raw: string | undefined): ReadonlySet<string> {
   return result;
 }
 
+// Both switches must agree. Never route a private credential to the
+// network when a service binding has disappeared, or silently select an
+// unexpected binding in a deployment configured for HTTPS.
+function privatePolicy(env: Deployment) {
+  const mode = env.MCP_POLICY_TRANSPORT;
+  if (mode === undefined || mode === "https") {
+    if (env.MCP_POLICY !== undefined) throw new Error("Unexpected MCP_POLICY binding");
+    return false;
+  }
+  if (mode !== "service") throw new Error("Invalid MCP_POLICY_TRANSPORT");
+  if (env.MCP_PROFILE === "development" || env.POLICY_SECRET !== undefined) throw new Error("Private policy requires enterprise");
+  const port = env.MCP_POLICY as { fetch?: unknown } | undefined;
+  if (!port || typeof port.fetch !== "function" || port === env.MCP_ACCOUNTS || port === env.MCP_EVENTS) {
+    throw new Error("Invalid MCP_POLICY binding");
+  }
+  return true;
+}
+
+/** Use only after enterprise() has validated the configured HTTPS base.
+ * Decisions, approvals and console lookups share this exact transport. */
+export function policyFetch(env: Deployment, outbound: typeof fetch): typeof fetch {
+  return privatePolicy(env) ? serviceFetch(env.POLICY_URL!, env.MCP_POLICY) : outbound;
+}
+
 /** Validate on isolate initialization. Fail before any outbound requests.
  * Never quote a binding's value in a diagnostic. */
 export function enterprise(env: Deployment) {
@@ -76,6 +101,7 @@ export function enterprise(env: Deployment) {
   if (env.MCP_TICKET_TOOLS !== undefined && !["standard", "guarded"].includes(env.MCP_TICKET_TOOLS)) {
     throw new Error("Invalid MCP_TICKET_TOOLS");
   }
+  privatePolicy(env);
   const metadata = metadataSetting(env.MCP_METADATA_CACHE);
   if (env.MCP_PROFILE === "development") {
     if (typeof metadata === "object") throw new Error("Scoped metadata requires enterprise");

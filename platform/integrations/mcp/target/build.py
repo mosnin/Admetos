@@ -24,6 +24,7 @@ from target.inputs import (
     products,
     read_local,
     require,
+    validate_policy,
 )
 
 INVENTORY_LIMIT = 16 * 1024 * 1024
@@ -107,16 +108,25 @@ def measure(record: dict, files: dict[str, bytes], store: Path, base: Path) -> b
 def validate_owners(record: dict, bom: dict) -> None:
     expected = record.get("ownerServices", {}).get("artifacts", {})
     services = preflight.unique(bom.get("services", []), "name")
-    require(expected.keys() == services.keys(), "owner service inventory")
-    if not expected:
-        return
-    gateway = preflight.unique(bom["dependencies"], "ref")["worker:mcp"]
-    refs = {ref for ref in gateway["dependsOn"] if ref.startswith("service:")}
     active = expected.keys() - set(record["suspended"])
-    require(refs == {"service:" + app for app in active}, "active owner dependencies")
+    if "policyService" in record:
+        authority = record["policyService"]
+        validate_policy(authority)
+        require("policy" in services and "policy" not in expected, "missing or shared policy service")
+        policy = services.pop("policy")
+        props = preflight.unique(policy["properties"], "name")
+        require(policy["bom-ref"] == "service:policy" and props["com.admetos.mcp:active"]["value"] == "true"
+                and all(props["com.admetos.mcp:" + key]["value"] == authority[key]
+                        for key in ("releaseId", "conformanceId")), "policy service identity")
+        active.add("policy")
+    require(expected.keys() == services.keys(), "owner service inventory")
+    gateway = preflight.unique(bom["dependencies"], "ref")["worker:mcp"]
+    refs = [ref for ref in gateway["dependsOn"] if ref.startswith("service:")]
+    require(len(refs) == len(active) and set(refs) == {"service:" + app for app in active}, "active service dependencies")
     for app, service in services.items():
         props = preflight.unique(service["properties"], "name")
         require(service["bom-ref"] == "service:" + app and
+                props["com.admetos.mcp:active"]["value"] == str(app in active).lower() and
                 props["com.admetos.mcp:artifactId"]["value"] == expected[app], "owner service identity")
 
 

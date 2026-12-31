@@ -8,6 +8,8 @@ Choose the [managed record profile](mcp-record-targets.md) for the standard reco
 
 The template uses `admetos.mcp-owner-workers/v2` when the total number of additions exceeds twelve. It retains `admetos.mcp-owner-workers/v1` for smaller targets. Each stage has its own pins. Stage the managed record services first. Pass their exact candidate as the base for the independent services, and use the service pin version determined by the independent count. A target with ten managed and four independent services uses the v2 owner envelope and v1 pins for each stage. A target with fourteen independent services uses v2 for both. Recreate and independently review the proposals after any base change.
 
+The [CycloneDX build](mcp-targets.md#measure-the-target-build) records every independent owner, including suspended ones. Trace the `worker:mcp` dependencies to active owners only. With the [optional private Govern route](mcp-targets.md#private-govern-review) there is one additional `service:policy` entry. Its presence leaves every product and user limit unchanged. A release with 64 independent owners and a private policy authority can therefore have 65 service entries, even though at most twelve products fit in a single user read list.
+
 Keep all per-owner file limits, the aggregate input limits and the target's 64 KiB limit. The product and tool ceilings are upper bounds. A large bundle or lengthy set of endpoints can reach a byte limit first. Review compiled sizes, service bindings, applicable provider quotas and service health before activation. Split rollouts at independently reviewed release boundaries. No deployment size increases a person's permission limit.
 
 ## Establish who controls what

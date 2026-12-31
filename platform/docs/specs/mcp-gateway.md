@@ -980,6 +980,21 @@ The decision point is Govern, `POST <POLICY_URL>/api/v2/enforce` with `Authoriza
 
 The service token (ADR 0026; `specs/tokens.md`, "Policy service token") is a client credentials token of the gateway's own client (`MCP_CLIENT_ID`, `MCP_CLIENT_SECRET`) for `resource=urn:admetos:policy`, `scope=policy:decide`, cached until 30 s before it expires. `POLICY_SECRET`, a fixed bearer of at least 32 characters, is a development fallback only: the gateway logs a warning when it is set, and Govern does not accept it in production.
 
+### Private Govern transport
+
+The optional private port speaks the same versioned HTTPS contract. Configure the gateway with `MCP_POLICY_TRANSPORT=service`, the original `POLICY_URL` and a private Worker binding named `MCP_POLICY` to the authority's `McpPolicy` entrypoint. Only enterprise deployments can select it. Leaving the transport unset or selecting `https` requires the binding to be absent. Selecting `service` requires a usable binding. The application registry, tools and user grants cannot select a port.
+
+The authority must implement `fetch(request)` on the named entrypoint, have no route to that entrypoint on its default handler and accept only the intended gateway. It must match the configured origin, base path and method. It must verify the Accounts signature, issuer, validity interval, audience `urn:admetos:policy`, scope `policy:decide` and the expected gateway client. Bind decisions to the exact request and trace. Authenticate approval reads and outcomes and check organization and handle together. Apply the same policy version, mandate ledger, receipts, approval rules, voting state and audit requirements on every path.
+
+| Operation relative to the configured base | Expected response |
+| --- | --- |
+| `POST /api/v2/enforce` | 200 with a bounded matching policy decision |
+| `POST /api/v2/approvals` | 201 or 200 with the matching state |
+| `GET /api/v2/approvals/{handle}?org={org}` | 200 with the matching state or 404 when absent |
+| `POST /api/v2/approvals/{handle}/outcome?org={org}` | 200 or 204 after recording the outcome |
+
+The same selector serves both gateway replicas and the console's `AutonomyReports.decision` lookup. On unavailability the console returns the gateway's existing decision without an approval field. A confirmed absence yields `approval: null`. Neither state grants permission. Redirects, authentication errors, malformed decisions and timeouts never cause transport switching. The 1.5 second decision budget, decision checks, product-local controls and existing recheck rules still apply. See [ADR 0254](../adr/0254-mcp-private-policy.md) and the [rollout](../runbooks/mcp.md#private-govern-rollout).
+
 ## Approvals
 
 The gateway [checks approval evidence](../adr/0184-mcp-vote-evidence.md) before accepting an opening or reporting approval. A reply must identify the exact hold and retain the original obligations. The gateway verifies the recorded votes against those obligations even when policy has since relaxed. An eligible denial vetoes a later approval. Conflicting answers in the same millisecond cannot supply positive credit. A missing or inconsistent result requires investigation. Keep the original operation key and check business state before considering any further action.

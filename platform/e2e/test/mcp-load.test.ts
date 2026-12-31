@@ -143,6 +143,15 @@ it.skipIf(!bundles)(steps ? "steps the arrival rate on isolated local Workers" :
     const uses = async () => Number(await issuer.prepare("select count(*) as n from auditLog where action='mcp_key.used'").first("n"));
     const keys = workloads.shared.length + workloads.separate.length;
     let search = keys, reads = keys; // one warm-up of each operation per key
+    // Preserve the aggregate reason when an assertion ends a trial.
+    // Read only after draining the phase. Never log raw responses.
+    async function diagnostic(phase: number | string, used: number) {
+      const { quality, events, reasons, operations } = await stack.health();
+      console.log("MCP_LOAD_FAILURE", JSON.stringify({
+        phase, used, quality, events, reasons,
+        operations: operations.map(({ operation, requests, outcomes }) => ({ operation, requests, outcomes })),
+      }));
+    }
     if (steps) {
       // Four people, each with a key for a common workspace and one for
       // their own. Reverse each adjacent pair on alternating principals.
@@ -152,6 +161,9 @@ it.skipIf(!bundles)(steps ? "steps the arrival rate on isolated local Workers" :
         const data = await phase(mixed, rate);
         const used = await uses() - before;
         console.log("MCP_STEPS", JSON.stringify({ index, rate, rounds, limit, used, ...data }));
+        if (data.all.passed + (data.all.failures.dropped ?? 0) !== data.all.offered || used !== data.all.passed) {
+          await diagnostic(index, used);
+        }
         expect(data.all.offered).toBe(mixed.length * rounds);
         // Driver drops are pressure observations. Every dispatched
         // request must still have one verified response and one audit.
@@ -168,6 +180,7 @@ it.skipIf(!bundles)(steps ? "steps the arrival rate on isolated local Workers" :
         const data = await phase(workloads[kind]);
         const used = await uses() - before;
         console.log("MCP_LOAD", JSON.stringify({ kind, rounds, interval, used, ...data }));
+        if (data.all.passed !== data.all.offered || used !== data.all.offered) await diagnostic(kind, used);
         expect(data.all.offered).toBe(4 * rounds);
         expect(data.all.failures).toEqual({});
         expect(used).toBe(data.all.offered);

@@ -149,7 +149,7 @@ def configured_routes(raw: str, products: dict) -> dict:
     return rows
 
 
-def private_gateway_bindings(root: Path, gateway: dict, independent: set[str]) -> bool:
+def private_gateway_bindings(root: Path, gateway: dict, independent: set[str], policy: str | None) -> bool:
     # A binding itself conveys trust. Check every supplied Worker, including
     # edge handlers, suspended products and nested environment overrides.
     # A successful local check cannot attest to bindings outside this render.
@@ -157,7 +157,15 @@ def private_gateway_bindings(root: Path, gateway: dict, independent: set[str]) -
         owner = path.parent.name == "mcp"
         config = gateway if owner else tomllib.loads(path.read_text(encoding="utf-8"))
         for variant in [config, *config.get("env", {}).values()]:
+            if policy and variant.get("name") == policy:
+                return False
             for binding in variant.get("services", []):
+                if (binding.get("entrypoint") == "McpPolicy" or (policy and binding.get("service") == policy)
+                        or binding.get("binding") == "MCP_POLICY") and not (
+                    policy and owner and variant is gateway and
+                    binding == {"binding": "MCP_POLICY", "service": policy, "entrypoint": "McpPolicy"}
+                ):
+                    return False
                 if binding.get("service") in independent and not (owner and variant is gateway):
                     return False
                 if binding.get("entrypoint") == "McpIssuer" and not (
@@ -199,7 +207,8 @@ def owner_bindings(root: Path, gateway: dict, deployed: dict, supplied: dict[str
     return verified
 
 
-def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str, str] | None = None) -> dict:
+def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str, str] | None = None,
+            policy_service: str | None = None) -> dict:
     failures: list[str] = []
     pending: list[str] = []
     review: list[str] = []
@@ -252,10 +261,20 @@ def inspect(root: Path, source: bool, suspended: list[str], owner_pins: dict[str
     if excluded:
         review.append("Verify suspension, owner approval, dependent services and re-admission plan.")
     independent = {row["name"] for row in owned.values()}
-    require(private_gateway_bindings(root, gateway, independent), "private gateway binding shared or redirected")
+    # A rendered Worker cannot choose its own policy service. Require a
+    # separate expected identity, including for an offline source check.
+    mode = vars_.get("MCP_POLICY_TRANSPORT", "https")
+    require(mode in ("service", "https") and (mode == "service") == (policy_service is not None)
+            and "MCP_POLICY" not in vars_, "mcp.MCP_POLICY_TRANSPORT")
+    if policy_service is not None:
+        require(isinstance(policy_service, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,61}[a-z0-9]", policy_service)
+                and policy_service not in independent, "invalid policy service")
+        review.append("Verify the Govern release, private consumers, policy tests and approval ledger continuity.")
+    require(private_gateway_bindings(root, gateway, independent, policy_service), "private gateway binding shared or redirected")
     review.append("Verify deployed consumers of McpIssuer and gateway Durable Objects against the complete service inventory.")
     bindings = unique(gateway["services"], "binding")
-    require(set(bindings) == {"MCP_ACCOUNTS", "MCP_EVENTS"} | {routes[name]["binding"] for name in local},
+    controls = {"MCP_ACCOUNTS", "MCP_EVENTS"} | ({"MCP_POLICY"} if mode == "service" else set())
+    require(set(bindings) == controls | {routes[name]["binding"] for name in local},
             "unexpected or missing MCP service binding")
     total_tools = provider_inputs = ticketed = 0
     for name, row in routes.items():
@@ -372,6 +391,8 @@ def main() -> int:
     parser.add_argument("--source", action="store_true", help="CI only. Report checked-in placeholders without failing.")
     parser.add_argument("--owner-pin", action="append", metavar="APP=ID", default=[],
                         help="Operator pin for a reviewed owner-binding.json. Repeat for every independent service.")
+    parser.add_argument("--policy-service", action="append", metavar="WORKER", default=[],
+                        help="Expected Govern Worker for an enterprise McpPolicy binding. Omit for HTTPS.")
     parser.add_argument("--suspend", action="append", metavar="APP", default=[],
                         help="Expect this reviewed private product route and binding to be absent. Repeat for multiple suspensions.")
     args = parser.parse_args()
@@ -379,7 +400,9 @@ def main() -> int:
         pins = dict(item.split("=", 1) for item in args.owner_pin)
         if len(pins) != len(args.owner_pin):
             raise ValueError("Duplicate owner")
-        report = inspect(args.root, args.source, args.suspend, pins)
+        if len(args.policy_service) > 1:
+            raise ValueError("Duplicate policy service")
+        report = inspect(args.root, args.source, args.suspend, pins, next(iter(args.policy_service), None))
     except (OSError, ValueError, KeyError, AttributeError, IndexError, RecursionError, TypeError):
         # A parser's error message can include the actual secret or URL.
         report = {"version": 1, "passed": False, "configurationComplete": False, "errors": ["Missing, duplicate or malformed Worker configuration"]}

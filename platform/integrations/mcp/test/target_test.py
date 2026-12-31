@@ -492,6 +492,88 @@ class TestTargets(unittest.TestCase):
             with self.assertRaises(inputs.Invalid):
                 review.candidate(inputs.pretty(after))
 
+    def test_inventory_binds_the_authority_and_all_active_service_edges(self):
+        def service(app, **properties):
+            return {"name": app, "bom-ref": "service:" + app, "properties": [
+                {"name": "com.admetos.mcp:" + key, "value": value} for key, value in properties.items()]}
+
+        pins = {"releaseId": inputs.digest(b"test peer"), "conformanceId": inputs.digest(b"test evidence")}
+        owners = {"owner" + str(i): inputs.digest(str(i).encode()) for i in range(64)}
+        record = {"policyService": {"entrypoint": "McpPolicy", **pins},
+                  "ownerServices": {"artifacts": owners}, "suspended": ["owner63"]}
+        services = [service(app, active=str(app != "owner63").lower(), artifactId=ident)
+                    for app, ident in owners.items()] + [service("policy", active="true", **pins)]
+        edges = [s["bom-ref"] for s in services if s["name"] != "owner63"]
+
+        def check(rows, refs):
+            build.validate_owners(record, {"services": rows, "dependencies": [
+                {"ref": "worker:mcp", "dependsOn": ["package:fixture", *refs]}]})
+
+        check(services, edges)
+        for wrong in [edges[:-1], edges[1:], edges + ["service:policy"], edges + ["service:owner63"]]:
+            with self.assertRaises(inputs.Invalid):
+                check(services, wrong)
+        for bad in [services[:-1], services[1:], [*services[:-1], service("policy", active="false", **pins)],
+                    [service("owner0", active="false", artifactId=owners["owner0"]), *services[1:]]]:
+            with self.assertRaises(inputs.Invalid):
+                check(bad, edges)
+        for name in pins:
+            altered = service("policy", active="true", **{**pins, name: inputs.digest(b"revision")})
+            with self.assertRaises(inputs.Invalid):
+                check([*services[:-1], altered], edges)
+
+    def test_private_govern_is_an_explicit_pinned_dependency(self):
+        before = compare.facts(self.review, self.files)
+        self.assertEqual(before.settings["MCP_POLICY_TRANSPORT"], "https")
+        target = copy.deepcopy(self.fixture)
+        choice = {"entrypoint": "McpPolicy", "releaseId": inputs.digest(b"policy fixture"),
+                  "conformanceId": inputs.digest(b"sandbox report")}
+        target["gateway"]["policyTransport"] = choice
+        record, files, checks = review.candidate(inputs.pretty(target))
+        self.assertEqual(record["policyService"], choice)
+        self.assertFalse(record["approved"])
+        self.assertEqual(record["services"], self.review["services"])
+        self.assertTrue(checks["configurationComplete"])
+        self.assertEqual(record["activeTools"], self.review["activeTools"])
+        self.assertNotIn("apps/policy/wrangler.toml", files)
+        cfg = tomllib.loads(files["apps/mcp/wrangler.toml"].decode())
+        self.assertEqual(cfg["vars"]["MCP_POLICY_TRANSPORT"], "service")
+        self.assertEqual(cfg["vars"]["POLICY_URL"], target["origins"]["policy"])
+        self.assertEqual([s for s in cfg["services"] if s["binding"] == "MCP_POLICY"], [
+            {"binding": "MCP_POLICY", "service": "admetos-rehearsal-policy", "entrypoint": "McpPolicy"}])
+        after = compare.facts(record, files)
+        self.assertEqual(after.resources["workers"]["policy"], (target["accountId"], "admetos-rehearsal-policy"))
+        self.assertTrue(compare.difference(after, after, "rollout")["ok"])
+        delta = compare.difference(before, after, "rollout")
+        self.assertEqual(delta["changed"]["settings"], ["MCP_POLICY_TRANSPORT"])
+        self.assertEqual(delta["changed"]["workerBindings"], 1)
+        self.assertIn("changed.policyAuthority", delta["issues"])
+        self.assertIn("moved.workers", compare.difference(after, before, "rollout")["issues"])
+        review.stage_files(self.root / "private", files)
+        pinned = compare.read_pinned(self.root / "private", record["id"])
+        self.assertEqual(compare.facts(*pinned), after)
+        for field in ("releaseId", "conformanceId"):
+            rotated = {**choice, field: inputs.digest(b"different")}
+            target["gateway"]["policyTransport"] = rotated
+            next_record, outputs, _ = review.candidate(inputs.pretty(target))
+            self.assertNotEqual(next_record["id"], record["id"])
+            delta = compare.difference(after, compare.facts(next_record, outputs), "rollout")
+            self.assertIn("changed.policyAuthority", delta["issues"])
+            self.assertEqual(delta["changed"]["workerBindings"], 0)
+        for wrong in ["service", None, [], {}, {**choice, "entrypoint": "default"}, {**choice, "releaseId": ""},
+                      {**choice, "releaseId": "sha256:" + "1" * 64}, {**choice, "service": PRIVATE},
+                      {**choice, "conformanceId": choice["releaseId"]}]:
+            target["gateway"]["policyTransport"] = wrong
+            with self.assertRaises(inputs.Invalid):
+                inputs.validate(target, self.apps)
+            with self.assertRaises(inputs.Invalid):
+                compare.facts({**record, "policyService": wrong}, files)
+        with self.assertRaises(inputs.Invalid):
+            compare.facts(self.review, files)
+        target["gateway"]["policyTransport"] = "https"
+        inputs.validate(target, self.apps)
+        self.assertIsNone(workers.policy_service(target))
+
     def test_compact_directory_requires_a_target_decision(self):
         earlier = copy.deepcopy(self.fixture)
         del earlier["gateway"]["directoryEncoding"]

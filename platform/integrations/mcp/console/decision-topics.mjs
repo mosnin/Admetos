@@ -161,6 +161,8 @@ const topics = [
   ["0251", "Private service limits"],
   ["0252", "Release guide selection"],
   ["0253", "Versioned membership checks"],
+  ["0254", "Private Govern routing"],
+  ["0255", "Complete service inventory"],
 ];
 
 // Check once at build time. Adding a decision record without an operator

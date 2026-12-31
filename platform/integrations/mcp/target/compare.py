@@ -25,6 +25,7 @@ from target.inputs import (
     pretty,
     read_local,
     require,
+    validate_policy,
 )
 
 FORMAT = "admetos.mcp-target-difference/v1"
@@ -166,6 +167,24 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
     resources["databases"] = stores
     require(len(set(resources["workers"].values())) == len(resources["workers"]) == record["services"]
             and len(resources["clients"]) == 2, "resource set")
+    # The policy service is an external authority. Its name must also
+    # participate in the Worker collision and isolation checks, while
+    # the build inventory counts only components it can reproduce.
+    policy = record.get("policyService")
+    mode = fields.get("MCP_POLICY_TRANSPORT", "https")
+    require(mode in ("https", "service") and (mode == "service") == ("policyService" in record),
+            "policy transport")
+    port = preflight.unique(gateway["services"], "binding").get("MCP_POLICY")
+    if mode == "service":
+        validate_policy(policy)
+        require(gateway["name"].endswith("-mcp"), "policy namespace")
+        worker = gateway["name"][:-4] + "-policy"
+        require(port == {"binding": "MCP_POLICY", "entrypoint": "McpPolicy", "service": worker}
+                and (account, worker) not in resources["workers"].values() and "policy" not in resources["workers"],
+                "policy port")
+        resources["workers"]["policy"] = (account, worker)
+    else:
+        require(port is None, "unexpected policy binding")
     hosts = {urlsplit(value).hostname for value in resources["services"].values()}
     require(None not in hosts, "service host")
     enabled = {row["app"] for row in record["releases"] if row["enabled"]}
@@ -174,6 +193,7 @@ def facts(record: dict, files: dict[str, bytes]) -> Facts:
     policies = {p["app"]: p["registeredBinding"] for p in record["releases"]}
     definitions = {p["app"]: (p["listingDigest"], p["entryDigest"]) for p in record["releases"]}
     settings = {k: fields[k] for k in ("MCP_SEARCH_VIEW", "MCP_METADATA_CACHE", "MCP_BATCH_DISCOVERY", "MCP_GROUP_GRANTS")}
+    settings["MCP_POLICY_TRANSPORT"] = canonical(policy) if policy else "https"
     settings["MCP_TICKET_TOOLS"] = fields.get("MCP_TICKET_TOOLS", "standard")
     settings["MCP_DIRECTORY_ENCODING"] = fields.get("MCP_DIRECTORY_ENCODING", "json")
     for name in ("MCP_KEY_RECHECK", "MCP_PUBLIC_RECHECK"):
@@ -211,6 +231,8 @@ def difference(before: Facts, after: Facts, mode: str, separate: bool = False) -
             issues.append("changed.tier")
         if not same_account:
             issues.append("changed.account")
+        if before.settings["MCP_POLICY_TRANSPORT"] != after.settings["MCP_POLICY_TRANSPORT"]:
+            issues.append("changed.policyAuthority")
         moved = {}
         for key, old in before.resources.items():
             new = after.resources[key]

@@ -178,3 +178,49 @@ test("independent dependencies retain both identities and only active routing ed
   put(join(platform, "apps/projects"), "owner-binding.json", "{}");
   assert.throws(() => measure(review.id), /descriptor changed/);
 });
+
+test("the inventory includes the external policy authority alongside up to 64 independent owners", t => {
+  const { measure, put, platform } = fixture(t, ["mcp", "tasks"]);
+  const hash = value => "sha256:" + createHash("sha256").update(value).digest("hex");
+  const authority = { entrypoint: "McpPolicy", releaseId: hash("service"), conformanceId: hash("exercise") };
+  const review = { id: hash("target"), suspended: [], outputs: {}, policyService: authority };
+  const inspect = () => {
+    put(platform, "target-review.json", review);
+    return JSON.parse(measure(review.id).json);
+  };
+  const service = inspect().services[0];
+  assert.equal(service["bom-ref"], "service:policy");
+  const props = Object.fromEntries(service.properties.map(({ name, value }) => [name, value]));
+  for (const key of ["releaseId", "conformanceId"]) assert.equal(props["com.admetos.mcp:" + key], authority[key]);
+  for (const wrong of [null, {}, { ...authority, entrypoint: "default" }, { ...authority, url: "private-owner-value" },
+    { ...authority, releaseId: "missing" }, { ...authority, conformanceId: authority.releaseId }]) {
+    review.policyService = wrong;
+    assert.throws(inspect, /Invalid policy dependency/);
+  }
+  review.policyService = authority;
+  const artifacts = {};
+  review.ownerServices = { artifacts };
+  for (let i = 0; i < 64; i++) {
+    const app = "owner-" + String(i).padStart(2, "0");
+    const id = hash(app);
+    artifacts[app] = id;
+    const text = JSON.stringify({ format: "admetos.mcp-owner-artifact/v1", deployment: { app }, artifactId: id,
+      files: { "worker.mjs": { id: hash(app + "module") }, "inventory.cdx.json": { id: hash(app + "inventory") } } });
+    put(join(platform, "apps", app), "owner-binding.json", text);
+    review.outputs["apps/" + app + "/owner-binding.json"] = hash(text);
+  }
+  review.suspended = ["owner-63"];
+  const bom = inspect();
+  const edges = bom.dependencies.find(d => d.ref === "worker:mcp").dependsOn.filter(ref => ref.startsWith("service:"));
+  assert.equal(bom.services.length, 65);
+  assert.deepEqual(edges, ["service:policy", ...Object.keys(artifacts).slice(0, 63).map(app => "service:" + app)]);
+  review.recordServices = { apps: ["tasks"] };
+  assert.throws(inspect, /excessive service/);
+  delete review.recordServices;
+  artifacts.extra = hash("excess");
+  assert.throws(inspect, /excessive service/);
+  delete artifacts.extra;
+  delete artifacts["owner-63"];
+  artifacts.policy = hash("alias");
+  assert.throws(inspect, /Invalid policy dependency/);
+});

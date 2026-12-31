@@ -10,6 +10,7 @@ export type OwnerFixtures = boolean | readonly {
 }[];
 export declare function start(input: {
   bundles: string;
+  privatePolicy?: { keys: string; controlled: boolean };
   rehearsal?: string;
   recordWorkers?: boolean;
   ownerWorkers?: OwnerFixtures;
@@ -38,6 +39,7 @@ export declare function start(input: {
       outcomes: Record<string, number>; principals: Record<string, number>;
     }>;
     events: Record<string, number>;
+    reasons: Record<string, number>;
   }>;
   dispose(): Promise<void>;
 }>;

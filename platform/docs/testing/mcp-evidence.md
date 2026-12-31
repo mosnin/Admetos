@@ -2829,3 +2829,43 @@ Run `pnpm --filter @admetos/conformance exec vitest run test/mcp-discovery.test.
 The controller checks a bounded person revision and the allowed connection choices before setup. Tests observe the signed identity, compare local guide proofs across membership changes, check mixed tenant revisions on the same handler and exercise both connections through ordinary and ticketed reads, object denials, replay and revocation. Separate checks reject person-only settings on agent cases.
 
 The generated example starts with a single link at revision 1 for the synthetic access-key client. Its signed discovery cases cover a match, revision 2, no revision and an OAuth client with the same role, scopes and subject. Only the first can see `get_record`. The ASGI comparison returns each status, header and body to the checker. It requires the same guide bytes and evidence as Node, exactly four identification queries and no ticket rows after both checks. All records, keys and memberships are disposable.
+
+## Private Govern transport
+
+Run these commands from `platform` on a disposable machine with the locked dependencies installed. The target rehearsal with `--store` also needs the populated local pnpm v10 store.
+
+```sh
+pnpm --filter @admetos/mcp exec vitest run test/deployment.test.ts
+pnpm mcp:preflight:test
+pnpm mcp:target:test
+pnpm mcp:workerd:policy
+pnpm mcp:target:rehearse --private-policy --store "$(pnpm store path)"
+```
+
+The first three checks exercise the configuration matrix, cache replacement, the decision and approval ports, preflight and target comparisons. The controlled Worker fixture rejects a default request, an absent credential and a malformed bearer. It verifies the ephemeral issuer, audience, expiry, scope and client on each signed operation. Its private control binding delegates decisions, votes and outage simulation to the same local driver as the original suite. Both gateways reject any unexpected network call.
+
+The rendered rehearsal uses a private Worker with the exact name and entrypoint in the compiled target. It reads synthetic data on an active deployment and a separate deployment with Drive paused. It also checks that turning off a person's permissions blocks subsequent access. The default and private targets have separate build identities. With `--store` the check reproduces the inventory, verifies the policy dependency and runs the evidence tests. Synthetic commitments exercise the configuration path. The real service owner must independently verify enforcement and state continuity.
+
+For performance comparisons run the following workloads serially on an idle test machine. Repeat in the opposite order. Keep failed trials and all dropped arrivals in the report.
+
+```sh
+pnpm mcp:bench:workers
+pnpm mcp:workerd:policy --load
+pnpm mcp:workerd:policy --capacity
+pnpm mcp:bench:capacity
+```
+
+The fixed layout schedules 512 requests across four phases. The stepped workload offers 880 requests at rates from 8 to 64 per second and back. At most 16 requests may be in flight. An arrival dropped by that limit never reached the gateway. For every dispatched arrival, require one matching response and the expected audit count. Check `MCP_LOAD` and `MCP_STEPS` separately. A mismatch prints bounded `MCP_LOAD_FAILURE` counters and fails the trial. A phase that did not run after a failure contributes neither successes nor drops.
+
+The private load fixture validates the signed credential and request, then evaluates the reference policy floor directly. A run through the ordinary transport uses a local callback for the HTTPS address. Neither workload measures public internet latency, a remote Cedar evaluation, a production mandate ledger or an availability objective. The purpose is to compare local paths and detect regressions. Preserve the policy deadline even when a trial fails. See [the decision](../adr/0254-mcp-private-policy.md) and [the external suite](mcp-policy-service.md).
+
+## Complete service inventory
+
+```sh
+node --test integrations/mcp/test/components.test.mjs
+MCP_SERVICE_MATRIX=1 python3 -I -B -S integrations/mcp/test/target_owners_test.py -v
+```
+
+Exercise 64 independent services alongside eight built-ins. Confirm that proposal pins still use the original full base, that no owner's Worker executes during release preparation, and that the software inventory contains the intended modules and dependencies. The component test checks the optional private authority, 64 owners including one suspended and refusal of a 65th addition. The target tests check missing, duplicate, stale and inactive references. Count active service edges separately from entries. The policy service can add one more entry and edge. It cannot expand a read list.
+
+For an actual release, follow the [offline build flow](../runbooks/mcp-targets.md#measure-the-target-build) twice. Use `--expect-sbom` on the second run. Verify the inventory digest, review identifier, active service set and the individual owner materials. The machine checks [ADR 0255](../adr/0255-mcp-service-inventory.md) against supplied inputs. Production versions and consumer lists still need inspection in the deployment account.

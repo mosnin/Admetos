@@ -10,15 +10,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { unstable_readConfig as config } from "wrangler";
-import { apps, ownerApps, recordApps } from "./stack.mjs";
+import { apps, ownerApps, policyFixtureOptions, recordApps } from "./stack.mjs";
 import { workerMaterials } from "./components.mjs";
 
 const args = process.argv.slice(2);
 const records = args[0] === "--records";
 const owners = args[0] === "--owners";
-if (records || owners) args.shift();
+const privatePolicy = args[0] === "--private-policy";
+if (records || owners || privatePolicy) args.shift();
 const store = args[0] === "--store" ? args[1] : undefined;
-assert(!args.length || (args.length === 2 && store), "Use [--records|--owners] [--store <local v10 cache>]");
+assert(!args.length || (args.length === 2 && store), "Use [--records|--owners|--private-policy] [--store <local v10 cache>]");
 const additional = records ? recordApps : [];
 const independent = owners ? ownerApps : [];
 const runtime = [...apps, ...additional];
@@ -84,9 +85,21 @@ function overlay(paused) {
     assert.deepEqual(record.ownerServices.workers.map(w => w.app), ownerApps);
     for (const worker of record.ownerServices.workers) worker.enabled = !paused || worker.app !== "projects";
   } else {
+    // The rehearsal requires all fixed tickets to be reserved together.
+    // Keep the generic deployment template on its safer separate default.
+    record.gateway.groupGrants = "private-reads";
     record.origins.mcp += "/tools/mcp";
     record.links.billingClients = ["connections", "drive"];
     record.links.eventPublishers = ["billing", "cards", "connections", "drive", "messaging"];
+  }
+  if (privatePolicy) {
+    // These fixed digests exercise record wiring only. The target stays
+    // synthetic even when a real, isolated offline build is requested.
+    record.gateway.policyTransport = {
+      entrypoint: "McpPolicy",
+      releaseId: hash(readFileSync(join(root, "e2e/workerd/private-policy.ts"))),
+      conformanceId: hash("local rehearsal only"),
+    };
   }
   if (paused) record.suspended = ["drive"];
   const name = paused ? "paused" : "full";
@@ -137,6 +150,15 @@ function overlay(paused) {
     if (app === "collab") assert.equal(cfg.services.find(s => s.binding === "DRIVE").service, "admetos-rehearsal-drive");
     if (app === "mcp") {
       assert.equal(cfg.vars.PUBLIC_ORIGIN, record.origins.mcp);
+      assert.equal(cfg.vars.MCP_GROUP_GRANTS, "private-reads");
+      if (privatePolicy) {
+        assert.equal(cfg.vars.MCP_POLICY_TRANSPORT, "service");
+        assert.equal(cfg.vars.POLICY_URL, "https://policy.admetos.invalid");
+        const ports = cfg.services.filter(row => row.binding === "MCP_POLICY");
+        assert.equal(ports.length, 1);
+        assert.equal(ports[0].service, "admetos-rehearsal-policy");
+        assert.equal(ports[0].entrypoint, "McpPolicy");
+      }
       if (records) for (const { app, enabled } of record.recordServices.workers) {
         assert.equal(cfg.services.some(s => s.service === record.namespace + "-" + app), enabled);
       }
@@ -192,6 +214,7 @@ try {
     assert.equal(measured.tier, "rehearsal");
     writeFileSync(join(temp, "subject.json"), JSON.stringify(measured), { flag: "wx", mode: 0o600 });
   } else mkdirSync(bundles);
+  if (privatePolicy) run(process.execPath, [wrangler, ...policyFixtureOptions(bundles)], join(root, "e2e"));
   copyWorktree(active.dir);
   copyWorktree(suspended.dir);
   const output = {};
@@ -216,6 +239,11 @@ try {
       platform: join(temp, "workspace"), bundles, apps: [...runtime, "edge", "web"], targetId: active.id,
       compiler: JSON.parse(readFileSync(join(temp, "workspace/e2e/node_modules/wrangler/package.json"))).version,
     });
+    if (privatePolicy) {
+      const bom = JSON.parse(inventory);
+      assert.deepEqual(bom.services.map(s => s["bom-ref"]), ["service:policy"]);
+      assert(bom.dependencies.find(d => d.ref === "worker:mcp").dependsOn.includes("service:policy"));
+    }
     assert.equal(result.id, measured.buildId);
     assert(result.json === inventory);
     assert.equal(result.workers, 13 + additional.length);
@@ -223,7 +251,7 @@ try {
   verifyInventory();
   run(process.execPath, [vitest, "run", "test/mcp-target-workers.test.ts",
     ...(measured ? ["test/mcp-target-evidence.test.ts"] : []), "--reporter=verbose", "--silent=false"], join(root, "e2e"),
-    { MCP_TARGET_REHEARSAL: temp, ...(records ? { MCP_TARGET_RECORDS: "1" } : {}),
+    { MCP_TARGET_REHEARSAL: temp, ...(privatePolicy ? { MCP_LOCAL_POLICY: "direct" } : {}), ...(records ? { MCP_TARGET_RECORDS: "1" } : {}),
       ...(owners ? { MCP_TARGET_OWNERS: "1" } : {}), ...(measured ? { MCP_TARGET_MATERIALS: "1" } : {}) }, true);
   verifyInventory();
   for (const { dir, outputs } of [active, suspended]) {
@@ -231,6 +259,7 @@ try {
   }
   console.log("MCP_TARGETS", JSON.stringify({
     configurations: 13 + additional.length, workers: runtime.length + independent.length,
+    ...(privatePolicy ? { privatePolicyFixture: true } : {}),
     ...(owners ? { independent: independent.length } : {}), full: active.id, paused: suspended.id,
     bundles: hash(JSON.stringify(output)), measured: measured?.buildId, approved: false, deployed: false,
   }));

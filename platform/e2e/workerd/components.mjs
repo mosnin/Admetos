@@ -90,12 +90,30 @@ function serviceInventory(bom, root, targetId, ids) {
   inside(root, file);
   const review = JSON.parse(readFileSync(file, "utf8"));
   requireFact(review.id === targetId, "Incorrect target identity");
-  if (!review.ownerServices) return;
+  const authority = Object.hasOwn(review, "policyService");
+  if (!review.ownerServices && !authority) return;
   const gateway = bom.dependencies.find(row => row.ref === "worker:mcp");
-  const owners = Object.entries(review.ownerServices.artifacts);
+  const owners = review.ownerServices ? Object.entries(review.ownerServices.artifacts) : [];
   const isDigest = s => typeof s === "string" && /^sha256:[0-9a-f]{64}$/.test(s);
-  requireFact(gateway && owners.length > 0 && owners.length <= 12, "Missing service dependencies");
+  const managed = review.recordServices?.apps.length ?? 0;
+  requireFact(gateway && (!review.ownerServices || owners.length > 0) && managed <= 12 &&
+    managed + owners.length <= 64, "Missing or excessive service dependencies");
   bom.services = [];
+  if (authority) {
+    const policy = review.policyService;
+    const validPin = s => isDigest(s) && new Set(s.slice(7)).size > 1;
+    requireFact(policy && Object.keys(policy).length === 3 && policy.entrypoint === "McpPolicy" &&
+      validPin(policy.releaseId) && validPin(policy.conformanceId) && policy.releaseId !== policy.conformanceId &&
+      !ids.includes("policy") && !owners.some(([app]) => app === "policy"), "Invalid policy dependency");
+    gateway.dependsOn.push("service:policy");
+    bom.services.push({
+      "bom-ref": "service:policy", name: "policy",
+      properties: [
+        prop("scope", "External Govern authority. Verify the private service and conformance evidence separately."),
+        prop("releaseId", policy.releaseId), prop("conformanceId", policy.conformanceId), prop("active", true),
+      ],
+    });
+  }
   for (const [app, id] of owners.sort(([a], [b]) => a < b ? -1 : 1)) {
     requireFact(/^[a-z][a-z0-9-]{0,38}[a-z0-9]$/.test(app) && !ids.includes(app) && isDigest(id),
       "Invalid independent service");

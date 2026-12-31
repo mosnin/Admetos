@@ -16,6 +16,11 @@ export const apps = ["mcp", "accounts", "events", "billing", "candor", "cards",
 export const recordApps = Object.freeze(Array.from({ length: 12 }, (_, i) => "lab-" + String.fromCharCode(97 + i)));
 export const ownerApps = Object.freeze(["notebooks", "projects"]);
 
+export function policyFixtureOptions(bundles) {
+  return ["deploy", "--dry-run", "workerd/private-policy.ts", "--compatibility-date", "2026-12-01",
+    "--compatibility-flags", "nodejs_compat", "--name", "fixture-govern", "--outdir", resolve(bundles, "policy")];
+}
+
 const dir = name => fileURLToPath(new URL("../../apps/" + name + "/", import.meta.url));
 const pairs = (rows, make) => Object.fromEntries((rows ?? []).map(make));
 
@@ -49,7 +54,7 @@ async function seed(db, source) {
   assert.deepEqual((await db.prepare("PRAGMA foreign_key_check").all()).results, []);
 }
 
-export async function start({ bundles, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers, ownerWorkers }) {
+export async function start({ bundles, privatePolicy, sqlite, issuer, gateway, decide, approval, compare, rehearsal, recordWorkers, ownerWorkers }) {
   // The optional tree is generated for an isolated target. Treat even
   // the local fixture's origins as constants, never read them from a plan.
   const suffix = rehearsal ? ".admetos.invalid" : ".admetos.org";
@@ -186,6 +191,38 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
       MCP_GROUP_GRANTS: compare === "plans" || compare === "menus" || bursts ? "private-reads" : "separate",
       MCP_BATCH_DISCOVERY: directory || reuse || compare === "resolution" || bursts ? "on" : "private-reads" };
   }
+  if (privatePolicy) {
+    assert(!compare);
+    assert.equal(mcp.bindings.POLICY_URL, govern);
+    const directory = resolve(bundles, "policy");
+    const scripts = readdirSync(directory).filter(name => name.endsWith(".js"));
+    assert.equal(scripts.length, 1);
+    const binding = { name: rehearsal ? worker("policy") : "fixture-govern", entrypoint: "McpPolicy" };
+    if (rehearsal) {
+      // Use the actual rendered service registration, without overriding
+      // the selected mode, Worker name or named entrypoint.
+      assert.equal(mcp.bindings.MCP_POLICY_TRANSPORT, "service");
+      assert.deepEqual(mcp.serviceBindings.MCP_POLICY, binding);
+    } else {
+      assert(!mcp.serviceBindings.MCP_POLICY);
+      mcp.bindings = { ...mcp.bindings, MCP_POLICY_TRANSPORT: "service" };
+      mcp.serviceBindings = { ...mcp.serviceBindings, MCP_POLICY: binding };
+    }
+    workers.push({
+      name: binding.name, routes: [], compatibilityDate: "2026-12-01", modules: true,
+      compatibilityFlags: ["nodejs_compat", "fetch_redirect_error"],
+      modulesRoot: directory, scriptPath: resolve(directory, scripts[0]),
+      bindings: { ISSUER: site("accounts"), CLIENT: gateway.MCP_CLIENT_ID, KEYS: privatePolicy.keys, BASE: govern },
+      ...(privatePolicy.controlled && { serviceBindings: { CONTROLS: policy } }),
+      outboundService: reject,
+    }, {
+      name: "fixture-policy-probe", routes: [], compatibilityDate: "2026-12-01", modules: true,
+      serviceBindings: { LOCAL: binding }, outboundService: reject,
+      script: "export default { fetch(req, env) { return env.LOCAL.fetch(req) } }",
+    });
+    // Applies to both gateway replicas. Any fallback is a test failure.
+    mcp.outboundService = reject;
+  }
   const replica = {
     ...mcp, name: "gateway-replica", routes: [],
     ...(reuse ? { bindings: { ...mcp.bindings, MCP_METADATA_CACHE: JSON.stringify({
@@ -224,6 +261,13 @@ export async function start({ bundles, sqlite, issuer, gateway, decide, approval
   const db = name => mf.getD1Database(databases.get(name).name, worker(name));
   try {
     await mf.ready;
+    if (privatePolicy) {
+      const url = govern + "/api/v2/enforce";
+      const probe = await mf.getWorker("fixture-policy-probe");
+      assert.equal((await (await mf.getWorker(rehearsal ? worker("policy") : "fixture-govern")).fetch(url, { method: "POST" })).status, 404);
+      assert.equal((await probe.fetch(url, { method: "POST" })).status, 401);
+      assert.equal((await probe.fetch(url, { method: "POST", headers: { authorization: "Bearer invalid" } })).status, 403);
+    }
     for (const [name, d] of databases) await migrate(await db(name), d.directory);
     await seed(await db("accounts"), sqlite);
     return {

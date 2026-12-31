@@ -8,7 +8,7 @@ import { dohResolver } from "@admetos/sdk/ssrf";
 import { MCP_ORIGIN, MCP_REVIEWED_ROUTES } from "@admetos/contracts";
 import type { SearchView } from "./search-view.js";
 import { metadataSetting } from "./metadata-policy.js";
-import { browserOrigins, deploymentCache, enterprise } from "./deployment.js";
+import { browserOrigins, deploymentCache, enterprise, policyFetch } from "./deployment.js";
 import { httpAccounts } from "./accounts.js";
 import { createGateway, gatewayTokenVerifier } from "./gateway.js";
 import { httpGraph } from "./graph.js";
@@ -49,6 +49,8 @@ export interface Env extends TracingEnv {
   MCP_SEARCH_VIEW?: SearchView;
   MCP_ACCOUNTS?: Fetcher;
   MCP_EVENTS?: Fetcher;
+  MCP_POLICY_TRANSPORT?: "https" | "service";
+  MCP_POLICY?: Fetcher;
   [key: `MCP_PRODUCT_${string}`]: Fetcher | undefined;
   MCP_PROFILE?: "enterprise" | "development";
   MCP_DIRECTORY_ENCODING?: "json" | "compact";
@@ -144,6 +146,7 @@ const runtimeFor = deploymentCache((env: Env) => {
   };
   // Fail closed, loudly: without a decision point the gateway lists tools but runs none.
   if (!env.POLICY_URL) log.error("POLICY_URL is required; every tool call will be refused");
+  const govern = policyFetch(env, outbound);
   const credential = credentialFor(env);
   const active = reportsFor(env.METERS);
   const logged = active?.decisions;
@@ -171,9 +174,9 @@ const runtimeFor = deploymentCache((env: Env) => {
       ...(env.EVENTS_URL ? { graph: httpGraph({ eventsUrl: env.EVENTS_URL, fetch: busFetch }) } : {}),
       fetch: outbound,
       resolve: dohResolver(outbound),
-      ...(env.POLICY_URL ? { policy: httpPolicy({ url: env.POLICY_URL, credential, fetch: outbound }) } : {}),
+      ...(env.POLICY_URL ? { policy: httpPolicy({ url: env.POLICY_URL, credential, fetch: govern }) } : {}),
       ...(env.POLICY_URL && env.HELD_CALLS
-        ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: outbound }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
+        ? { approvals: httpApprovals({ url: env.POLICY_URL, credential, fetch: govern }), waitpoints: logged ? loggedWaitpoints(durableObjectWaitpoints(env.HELD_CALLS), logged) : durableObjectWaitpoints(env.HELD_CALLS) }
         : {}),
       ...(env.JOURNAL ? { journal: durableObjectJournal(env.JOURNAL) } : {}),
       // The gateway's own call.compensated (ADR 0032), as a platform publisher on its first-party client.
@@ -236,7 +239,7 @@ export class AutonomyReports extends WorkerEntrypoint<Env> {
     if (!record.handle || !this.env.POLICY_URL || !this.env.ISSUER || !this.env.MCP_CLIENT_ID || !this.env.MCP_CLIENT_SECRET) return { record };
     try {
       enterprise(this.env);
-      const approval = await httpApprovals({ url: this.env.POLICY_URL, credential: credentialFor(this.env), fetch: outbound }).state(orgId, record.handle, AbortSignal.timeout(3000));
+      const approval = await httpApprovals({ url: this.env.POLICY_URL, credential: credentialFor(this.env), fetch: policyFetch(this.env, outbound) }).state(orgId, record.handle, AbortSignal.timeout(3000));
       return { record, approval };
     } catch {
       log.warn("approval state unavailable for the console", eventFields({ event: "mcp.approvals_unavailable" }));
