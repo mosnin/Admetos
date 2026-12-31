@@ -697,7 +697,9 @@ export function Browser(props: Props) {
           <>
             {layout==="list" && <ItemColumns d={d} ctx={ctx} date={date} rootName={org.rootName}/>}
             <div className="files-entry-actions">
-              {!trash && (
+              {/* Compact folders have no separate toolbar track. Keep the whole
+                  label clickable and offer these actions in the folder menu. */}
+              {!trash && (layout === "list" || card) && (
                 <div className="files-quick">
                   {!picking && allowed(d,"share") && (
                     <button tabIndex={-1} className="files-glyph" aria-label={"Share " + d.name} title="Share" onClick={() => onAction("share", [d])}>

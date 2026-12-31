@@ -299,7 +299,8 @@ async function completeFolder() {
 }
 try {
   const only = process.env.FILES_FILING;
-  for (const test of [organize, completeFolder, boundary, clipboard, sharedShortcut]) if (!only || only === test.name) await test();
+  for (const test of [organize, completeFolder, boundary, clipboard, sharedShortcut, folderPointer])
+    if (!only || only === test.name) await test();
   assert.deepEqual(errors, []);
 } catch (e) {
   await snap("error");
@@ -308,6 +309,50 @@ try {
 } finally {
   await owner.post("/actions", { op: "profile", settings: previous.settings });
   await browser.close();
+}
+
+async function folderPointer() {
+  const display = await owner.get("/display");
+  const root = await source("Expeditions");
+  const folder = await owner.post("/folders", { parent: root.id, name: "North Shore survey", space: "private" });
+  const appearance = { ...previous.settings.appearance, mixed: false };
+  try {
+    await owner.post("/actions", { op: "profile", settings: { ...previous.settings, appearance } });
+    await owner.post("/display", { layout: "grid", sort: "name", ascending: true });
+    await page.setViewportSize({ width: 1600, height: 900 });
+    for (const grouped of [false, true]) {
+      if (grouped) await upload("Map.txt", Buffer.from("North"), { space: "private", folder: root.id }, owner);
+      await inside(root);
+      const tile = page.locator(".files-folders").getByRole("button", { name: folder.name, exact: true });
+      await tile.waitFor();
+      await tile.scrollIntoViewIfNeeded();
+      // A moving pointer reveals shortcuts before the click. A locator click
+      // may retry elsewhere, hiding a shortcut that intercepted the label.
+      const box = await tile.boundingBox();
+      assert(box && box.width > 50 && box.height > 0);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y, { steps: 8 });
+      await snap(grouped ? "grouped-folder" : "only-folder");
+      const target = await page.evaluate(
+        ([x, y]) => document.elementFromPoint(x, y)?.closest("button")?.getAttribute("aria-label"),
+        [x, y],
+      );
+      assert.equal(target, folder.name, "Hover must leave the folder name clickable");
+      await page.mouse.click(x, y);
+      await page.getByRole("heading", { name: folder.name, exact: true }).waitFor();
+      assert.equal(new URL(page.url()).searchParams.get("folder"), folder.id);
+    }
+    await inside(root);
+    await click("Actions for " + folder.name);
+    for (const name of ["Share", "Copy link", "View details"]) {
+      await page.getByRole("menuitem", { name, exact: true }).waitFor();
+    }
+    await page.keyboard.press("Escape");
+    console.log(engine, "Folder title clicks open both compact layouts with sharing, links and details in the menu");
+  } finally {
+    await owner.post("/display", display);
+  }
 }
 
 async function sharedShortcut() {
