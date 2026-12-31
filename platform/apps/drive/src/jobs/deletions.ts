@@ -103,20 +103,3 @@ export async function drainDeletions(d: Drive, batch?: string, continuing = fals
   }
   return page.removed;
 }
-
-/** Retry external cleanup without retaining content or filenames in the queue. */
-export async function drainCleanup(d: Drive) {
-  const rows = await d.db
-    .prepare("SELECT kind,ref,org_id FROM file_cleanup LIMIT 100")
-    .all<{ kind: string; ref: string; org_id: string }>();
-  const objects = rows.results.filter((r) => r.kind === "object").map((r) => r.ref);
-  if (objects.length) await releaseObjects(d, objects);
-  const indexes = new Map<string, string[]>();
-  for (const row of rows.results)
-    if (row.kind === "index") {
-      const group = indexes.get(row.org_id) ?? [];
-      group.push(row.ref);
-      indexes.set(row.org_id, group);
-    }
-  for (const [org, ids] of indexes) await removeSearch(d, org, ids);
-}

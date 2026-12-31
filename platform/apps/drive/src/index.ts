@@ -4,6 +4,7 @@ import { CoeditSession } from "./coedit-session.js";
 import type { Drive } from "./core/context.js";
 import type { BlobStore, SemanticIndex } from "./core/ports.js";
 import type { CoeditRequest, CoeditResponse, LiveRequest, LiveResponse } from "./core/session-ports.js";
+import { MaintenanceError } from "./jobs/maintenance.js";
 import { sweep } from "./jobs/sweep.js";
 import { TextSession } from "./live-session.js";
 import { d1FullText, vectorSemantic } from "./search.js";
@@ -188,7 +189,11 @@ function scheduled(env: Env): Promise<void> {
       const failed = results.flatMap((result, i) => {
         if (result.status !== "rejected") return [];
         const name = Object.keys(jobs)[i]!;
-        log.error("scheduled Files task failed", { name, ...fileDiagnostic(result.reason) });
+        log.error("scheduled Files task failed", {
+          name,
+          ...fileDiagnostic(result.reason),
+          ...(result.reason instanceof MaintenanceError ? { failures: result.reason.failures } : {}),
+        });
         return [name];
       });
       if (failed.length) throw new Error("Files maintenance failed for " + failed.join(", "));
