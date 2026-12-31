@@ -34,5 +34,5 @@
  <div><span>Modulo 4,096 to 4,097</span><b>999,755,753</b><small>99.9756% reassigned</small></div>
 </div>
 <p>The original 4,096 cells had a maximum of 245,818 profiles. Splitting the all-zero prefix produced children of 122,120 and 122,127 profiles. These counts describe a particular set of keys. They do not predict a service’s throughput, storage cost or latency.</p>
-<p>Start with one cell. Increase capacity only where measured demand and state justify it. A single busy record still needs an owner, bounded work and a plan for overload. Review <a href="#architecture--capacity-review">capacity controls</a> and <a href="#api/admetos_sdk::admission::Gate">local admission</a> before trying a change.</p>
+<p>Start with one cell. Increase capacity only where measured demand and state justify it. A single busy record still needs an owner, bounded work and a plan for overload. Review <a href="#capacity">capacity controls</a> and <a href="#api/admetos_sdk::admission::Gate">local admission</a> before trying a change.</p>
 <p class="fine">Sources · <a href="#files/rust/geometry/tests/fixtures/geometry-crosscheck.json">Demand table</a> · <a href="#files/rust/geometry/tests/fixtures/geometry-linux-x64.json">Placement counts</a> · <a href="#files/rust/geometry/examples/census.rs">Native census</a></p>

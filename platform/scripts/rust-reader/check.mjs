@@ -67,12 +67,12 @@ try {
     report.access.push({name,scheme,violations});
   };
   report.pages = await page.locator("article").evaluateAll(arr => arr.map(el => el.id));
-  assert.equal(report.pages.length,14);
+  assert.equal(report.pages.length,21);
   assert.equal(await page.locator("article:visible").count(),1);
   await layout("welcome");
   if (print) {
     await page.emulateMedia({media:"print"});
-    assert.equal(await page.locator("article:visible").count(),14);
+    assert.equal(await page.locator("article:visible").count(),21);
     const path = join(folder, "guide.pdf");
     const generate = () => page.pdf({
       preferCSSPageSize:true, printBackground:true, tagged:true, outline:true, timeout:360000,
@@ -107,6 +107,60 @@ try {
   await page.locator('#chapters .nav-group a[href="#first-read"]').click();
   await $("first-read").waitFor({state:"visible"});
   await layout("tutorial");
+  await jump("architecture");
+  await layout("architecture");
+  await jump("reads");
+  await layout("reads");
+  assert.equal(await text("case-title"), "Running · version 14");
+  await $("case-actor").selectOption("agent");
+  await $("case-load").selectOption("same");
+  await $("case-limit").selectOption("1");
+  assert.equal(await text("case-title"), "Record at capacity");
+  await $("case-condition").selectOption("late");
+  assert.equal(await text("rust-reply"), "Err(ReadError::Uncertain)");
+  assert.equal(await text("mcp-reply"), "503 · empty body");
+  await layout("held-deadline");
+  await $("case-other").click();
+  await page.waitForFunction(() => document.querySelector("#case-transport").value === "mcp");
+  await $("case-source").click();
+  await $("source").locator("mark").waitFor();
+  assert.equal(JSON.parse(await $("source").locator("mark").textContent()).transport, "mcp");
+  await jump("reads/35");
+  assert.equal(await text("case-title"), "Read refused");
+  assert.match(await text("case-track"), /Discarded/);
+  await $("case-reset").click();
+  assert.equal(await text("case-title"), "Running · version 14");
+  await jump("reads/999");
+  assert.equal(await text("case-source"), "Observation 1 of 336");
+  if (verify) {
+    report.cases = await page.evaluate(() => {
+      const $ = id => document.getElementById(id);
+      const items = JSON.parse($("catalog").textContent).files["rust/inventory/reads-1.27.jsonl"]
+        .trimEnd().split("\n").map(line => JSON.parse(line));
+      const answers = {returned:["Ok(Some(status))", "structuredContent"], absent:["Ok(None)", "not_found"],
+        refused:["ReadError::Refused", "forbidden"], uncertain:["ReadError::Uncertain", "503"],
+        capacity:["ReadError::Capacity", "capacity_exhausted"]};
+      let n = 0;
+      for (const row of items) {
+        for (const key of ["actor","transport","load","limit","condition","present"]) {
+          $("case-" + key).value = String(row[key]);
+        }
+        $("case-condition").dispatchEvent(new Event("change"));
+        const stage = [...$("case-track").querySelectorAll("span")].map(s => s.textContent);
+        const paired = items[Number($("case-other").hash.split("/")[1])-1];
+        const [native, mcp] = answers[row.decision];
+        if (!$("rust-reply").textContent.includes(native) || !$("mcp-reply").textContent.includes(mcp) ||
+          !$("via-" + row.transport).classList.contains("chosen") ||
+          !$("case-source").hash.endsWith("@" + (n+1)) || (stage[0] === "Opened") !== Boolean(row.opened) ||
+          (stage[1] !== "Skipped") !== Boolean(row.loaded) || (stage[2] === "Finished") !== Boolean(row.finished) ||
+          (stage[2] === "Discarded") !== Boolean(row.discarded) || paired.transport === row.transport ||
+          Object.keys(row).some(k => k !== "transport" && paired[k] !== row[k])) throw Error("Read case " + (n+1));
+        n++;
+      }
+      return n;
+    });
+    assert.equal(report.cases,336);
+  }
   await jump("placement");
   await layout("placement");
   await $("collision").click();
@@ -116,8 +170,18 @@ try {
   await $("population-depth").selectOption("24");
   assert.equal(await text("skew"), "60.507×");
   await jump("api");
-  assert.equal(await $("api-pick").locator("option").count(),161);
+  assert.equal(await $("api-pick").locator("option").count(),165);
   await layout("api");
+  for (const [status,count] of [["new",4],["extended",5],["same",156],["",165]]) {
+    await $("api-change").selectOption(status);
+    assert.equal(await $("api-pick").locator("option").count(),count);
+    if (status === "extended") {
+      await $("api-pick").selectOption("admetos_sdk::admission::Hold");
+      await page.locator("#description summary").click();
+      assert.match(await text("description"), /Previous declaration/);
+      await layout("extended");
+    }
+  }
   await $("item-filter").fill("status::Store");
   assert.equal(await $("api-pick").inputValue(),"admetos_sdk::status::Store");
   await page.locator('#description a[href^="#files/"]').click();
@@ -132,6 +196,11 @@ try {
   await page.setViewportSize({width:390,height:844});
   await jump("welcome");
   await layout("mobile");
+  await jump("reads/273");
+  await layout("mobile-case");
+  await jump("architecture");
+  await layout("mobile-architecture");
+  await jump("welcome");
   await $("open-menu").click();
   await page.locator('#chapters .nav-group a[href="#placement"]').click();
   await $("placement").waitFor({state:"visible"});
@@ -173,7 +242,7 @@ try {
       }
       return n;
     });
-    assert.equal(report.checked,161);
+    assert.equal(report.checked,165);
     await $("item-filter").fill("unavailable");
     assert.equal(await $("api-pick").locator("option").count(),9);
     assert.ok(await $("api-pick").locator('option[value="admetos_sdk::owners::Unavailable"]').count());
@@ -197,7 +266,7 @@ try {
       }
       return paths.length;
     });
-    assert.equal(report.files,171);
+    assert.equal(report.files,202);
     await $("file-filter").fill("Cargo.lock");
     assert.equal(await $("file-pick").locator("option").count(),2);
     await $("file-filter").fill("unknown.unknown");

@@ -1,6 +1,6 @@
 # Offline Rust handbook
 
-Build from the matching `platform/` checkout. This produces one HTML file with the examples, design notes, API, source viewer and placement explorer. It uses the existing documentation build locks in [sdk-reader](../sdk-reader/README.md). The handbook does not need npm, Python or an internet connection to read. Open the HTML in a browser with JavaScript enabled for search, code, controls and chapter navigation. See the adjacent PDF for a static alternative.
+Build from the matching `platform/` checkout. This produces one HTML file with the examples, design decisions, API comparison, source browser, placement explorer and 336 recorded read cases. It uses the existing documentation build locks in [sdk-reader](../sdk-reader/README.md). The handbook does not need npm, Python or an internet connection to read. Open the HTML in a browser with JavaScript enabled for search, code, controls and chapter navigation. See the adjacent PDF for a static alternative.
 
 ## Build a local copy
 
@@ -35,11 +35,13 @@ node scripts/rust-reader/check.mjs "$out/index.html" --views --print --verify
 Package installation needs approved package caches or access to the registries. The reader check uses fresh local browser storage and a single document supplied in memory. It starts no server and treats an attempted network request, an unexpected download, a browser error or a layout overflow as a test failure. The output directory receives the observations and any requested images or PDF. Use a new directory to produce another edition.
 
 - The basic run checks all five Job Desk decisions, a shared home, demand concentration, API lookup, source highlighting, search and the narrow layout. It checks displayed examples and recorded placement results. For native execution, use the [Rust checks](../../rust/checks/README.md).
-- `--verify` opens each of the 14 chapters at multiple widths from 320 to 1,340 pixels. It exercises all 161 API entries, filter states, keyboard actions and the search dialog. It runs the selected axe-core WCAG A and AA checks in light and dark modes. Review reading order, assistive technology and printed output manually as well.
+- `--verify` opens each of the 21 chapters at multiple widths from 320 to 1,340 pixels. It exercises all 165 API entries, the nine new or extended declarations, every pair of recorded read outcomes, filter states, keyboard actions and the search dialog. It runs the selected axe-core WCAG A and AA checks in light and dark modes. Review reading order, assistive technology and printed output manually as well.
 - `--views` saves screenshots for inspection. `--print` uses the shared [print index](../sdk-reader/print-index.py) on a first PDF, inserts page numbers in the cover, and verifies the final chapter destinations, bookmarks and page count before saving `guide.pdf`. The PDF includes an API index. Full signatures, highlighted implementations and interactive controls stay in the HTML.
 
 ## Updating the evidence
 
-The builder checks the 154-file native digest, logo and font bytes. It matches declarations against the API inventory and rejects missing chapter links. It escapes embedded JSON and hashes the inline script and stylesheet in the page policy. These checks detect drift relative to trusted inputs. They do not authenticate a download.
+The builder checks the 174-file native digest, logo and font bytes. It matches declarations against the API inventory and rejects missing chapter links. It escapes embedded JSON and hashes the inline script and stylesheet in the page policy. These checks detect drift relative to trusted inputs. They do not authenticate a download.
+
+Run `python3 -IBS scripts/rust-reader/edition.py` from `platform` to compare the reviewed file list with the tracked tree. To consider a change, inspect the full diff first. Use `--candidate` to print additions, removals and a proposed digest for tracked files. The tool writes nothing. Update [the list](native-files.txt) and [the edition](edition.py) only after checking the paths and the proposed release. Untracked files never enter the rendered source set by discovery.
 
 For another release, review the paths, inventories, schema, examples and results together. Review both the interface and the underlying Rust tests before updating any pin. Rebuild in two clean directories, compare the HTML digests, then review the interactive and print editions. Keep compiler reports, internal product observations and authorization records outside this handbook.
