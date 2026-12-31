@@ -19,9 +19,7 @@ export interface WorkspaceView {
 
 // The catalog describes products. Installation comes exclusively from the workspace.
 export const catalog = [
-  ...registry.brands.filter(b => b.id !== "admetos").map(b => ({
-    ...b, name:b.id === "overkill" ? "Heat Ray" : b.id === "pipes" ? "Fabric1" : b.name,
-  })),
+  ...registry.brands.filter(b => b.id !== "admetos"),
   ...(registry.brands.some(b => b.id === orbit.id) ? [] : [orbit]),
   { id:"poggle", name:"Poggle", tagline:"Verify agent runs and review the evidence behind them.", category:"Infrastructure", domain:null },
   { id:"sulphur", name:"Sulphur", tagline:"Design interfaces on a shared canvas and compare variations.", category:"Applications", domain:null },

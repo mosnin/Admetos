@@ -1,0 +1,30 @@
+{
+  "title": "How agents get an identity",
+  "date": "2026-12-07",
+  "url": "/learn/how-agents-get-an-identity/",
+  "source": "https://admetos.si/learn/how-agents-get-an-identity",
+  "body": [
+    "<p>Most software treats an AI agent as a shared service account or as the person who started it. Both lose the one fact you need when something goes wrong: which agent did this, and on whose behalf. On Admetos an agent is a principal in its own right.</p>",
+    "<h2 id=\"an-agent-has-its-own-id\">An agent has its own id</h2>",
+    "<p>Each agent gets a platform id that starts with <code>agt_</code>. Govern registers and verifies it, gives it a <code>did:web</code> identity and capability tokens, and holds a kill switch that stops it. Products never mint their own agent identities. They keep agent profiles keyed by the platform id, so an agent is the same agent in every product.</p>",
+    "<h2 id=\"delegation-is-written-into-the-token\">Delegation is written into the token</h2>",
+    "<p>When an agent acts, its access token names two principals:</p>",
+    "<ul>",
+    "<li><code>sub</code> is the accountable principal: the person or organization that delegated the work.</li>",
+    "<li><code>act.sub</code> is the agent that is acting.</li>",
+    "</ul>",
+    "<p>This is the <code>act</code> claim from RFC 8693, OAuth token exchange. If an agent hands work to another agent, the <code>act</code> claims nest, and the token carries the whole chain. Products log both principals, so the record answers who did what and who it was for.</p>",
+    "<pre><code>{",
+    "  \"sub\": \"usr_...\",",
+    "  \"act\": { \"sub\": \"agt_...\" },",
+    "  \"org\": { \"id\": \"org_...\", \"role\": \"member\" },",
+    "  \"scope\": \"agents:act context:read\"",
+    "}</code></pre>",
+    "<h2 id=\"permissions-an-admin-can-read\">Permissions an admin can read</h2>",
+    "<p>An agent receives scopes from the same closed vocabulary as any app. <code>agents:read</code> lets an app see the organization’s verified agents and <code>agents:act</code> lets it act as one of them. An organization admin approves scopes when installing an app, and nothing outside the vocabulary is ever granted.</p>",
+    "<h2 id=\"keys-for-machines\">Keys for machines</h2>",
+    "<p>Machines authenticate with keys in one format: <code>adm_&lt;live|test&gt;_&lt;org|agent|app&gt;_&lt;random&gt;</code>. Only a SHA-256 hash of each key is stored. Keys are scoped and revocable the same way tokens are.</p>",
+    "<h2 id=\"events-remember-the-actor\">Events remember the actor</h2>",
+    "<p>Every event a product publishes records the actor type (user, agent or system) and the actor id. When an agent completes a task in one product, the event that tells the rest of the ecosystem says it was that agent.</p>"
+  ]
+}

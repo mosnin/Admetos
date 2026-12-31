@@ -1,0 +1,28 @@
+{
+  "title": "What is Sign in with Admetos?",
+  "date": "2026-12-07",
+  "url": "/learn/what-is-sign-in-with-admetos/",
+  "source": "https://admetos.si/learn/what-is-sign-in-with-admetos",
+  "body": [
+    "<p>Sign in with Admetos is the login every Admetos product offers. You create one Admetos account, and that account signs you in to Operate, Company OS, Stored and every other product in the ecosystem. Each product keeps its own domain, its own interface and its own data. The account is shared; the product is not.</p>",
+    "<h2 id=\"it-is-standard-openid-connect\">It is standard OpenID Connect</h2>",
+    "<p>Admetos Accounts is an OAuth 2.1 and OpenID Connect provider at <code>accounts.admetos.org</code>. A product signs you in the way any OIDC relying party does:</p>",
+    "<ol>",
+    "<li>The product sends you to Admetos with an authorization request that uses PKCE (S256) and a redirect URI registered exactly.</li>",
+    "<li>You sign in and, if you belong to more than one organization, choose which one this session is for.</li>",
+    "<li>Admetos sends you back with a one-time code that lasts five minutes.</li>",
+    "<li>The product exchanges the code for tokens and checks them against Admetos’s published signing keys.</li>",
+    "</ol>",
+    "<p>Because the protocol is standard, a product does not need Admetos code to sign you in. The Admetos SDK only removes boilerplate. A product that is self-hosted or spun out can point its OIDC client at a different issuer and nothing else changes.</p>",
+    "<h2 id=\"what-a-product-learns-about-you\">What a product learns about you</h2>",
+    "<p>Only what the scopes approved for it allow. <code>openid</code> signs you in, <code>profile</code> adds your name and avatar, <code>email</code> adds your email address and <code>org:read</code> adds your organization’s name, members and installed apps. Scopes come from a closed list: a product cannot ask for anything the platform does not define.</p>",
+    "<h2 id=\"one-organization-per-token\">One organization per token</h2>",
+    "<p>Every access token belongs to exactly one organization and carries your role in it: owner, admin or member. If you belong to three organizations you hold three tokens, never one token for all of them. Products filter every read and write by that organization, which is what keeps one team’s data away from another’s.</p>",
+    "<h2 id=\"moving-between-products\">Moving between products</h2>",
+    "<p>When you go from one product to another, the second product asks Admetos silently (<code>prompt=none</code>) whether you are already signed in. If you are, you land signed in without typing a password again.</p>",
+    "<h2 id=\"signing-out\">Signing out</h2>",
+    "<p>When you sign out, Admetos sends a back-channel logout token to every product that received tokens in your session. Each one ends its own session, so signing out of one product signs you out of all of them.</p>",
+    "<h2 id=\"tokens-that-stay-where-they-belong\">Tokens that stay where they belong</h2>",
+    "<p>Access tokens are JWTs that last 15 minutes and name one app as their audience, so a token issued for one product never verifies at another. Refresh tokens rotate every time they are used, and a reused refresh token is refused.</p>"
+  ]
+}

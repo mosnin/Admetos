@@ -1,0 +1,23 @@
+{
+  "title": "Acceptable Use Policy",
+  "date": "2026-12-07",
+  "url": "/legal/acceptable-use/",
+  "source": "https://admetos.si/legal/acceptable-use",
+  "body": [
+    "<p>This policy applies to everyone who uses Admetos Accounts and the Admetos platform, to the agents they register and to the apps developers register. It is a template under review.</p>",
+    "<h2 id=\"do-not\">Do not</h2>",
+    "<ul>",
+    "<li>Access an account, organization, agent or app you are not authorized to use, or try to read data across an organization boundary without a consent grant.</li>",
+    "<li>Impersonate a person, organization, agent or app, or publish events outside your app’s own namespace.</li>",
+    "<li>Request scopes your app does not need, or misdescribe your app in its manifest or on its consent screen.</li>",
+    "<li>Probe, scan or load-test the Services without our written permission, or work around rate limits, signature checks or token validation.</li>",
+    "<li>Use the Services to send spam, malware or phishing, or to deliver webhooks to systems you do not control.</li>",
+    "<li>Use agents to do anything this policy forbids a person to do. Delegating an action to an agent does not change who is responsible for it.</li>",
+    "<li>Break the law or infringe others’ rights.</li>",
+    "</ul>",
+    "<h2 id=\"reporting\">Reporting</h2>",
+    "<p>Report abuse or a security issue to [security contact].</p>",
+    "<h2 id=\"enforcement\">Enforcement</h2>",
+    "<p>We may remove content, revoke keys and tokens, suspend agents or apps, or close accounts that break this policy.</p>"
+  ]
+}

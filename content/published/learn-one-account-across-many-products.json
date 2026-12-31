@@ -1,0 +1,28 @@
+{
+  "title": "One account across many products",
+  "date": "2026-12-07",
+  "url": "/learn/one-account-across-many-products/",
+  "source": "https://admetos.si/learn/one-account-across-many-products",
+  "body": [
+    "<p>Admetos runs many products under their own brands. They share an account, but they do not share a database. This explainer covers how that split works and why it was chosen.</p>",
+    "<h2 id=\"what-is-shared\">What is shared</h2>",
+    "<ul>",
+    "<li><strong>The account.</strong> One Admetos account signs you in everywhere through standard OpenID Connect.</li>",
+    "<li><strong>The organization.</strong> Your organization, its members and their roles live in Admetos Accounts. Every product reads them from the token.</li>",
+    "<li><strong>The agents.</strong> An agent has one verified identity, so its record follows it across products.</li>",
+    "<li><strong>The event backbone.</strong> Products publish what changed to one bus, which stores events and delivers them to the products that subscribed.</li>",
+    "</ul>",
+    "<h2 id=\"what-is-not-shared\">What is not shared</h2>",
+    "<ul>",
+    "<li><strong>The product’s data.</strong> Each product keeps its own data store. No product reads another’s database.</li>",
+    "<li><strong>The interface and domain.</strong> Each product has its own site and app at its own address.</li>",
+    "<li><strong>Permissions inside a product.</strong> Platform roles are owner, admin and member. Each product maps them to its own permissions and never widens them.</li>",
+    "</ul>",
+    "<h2 id=\"how-products-work-together-without-sharing-data\">How products work together without sharing data</h2>",
+    "<p>Through events and documented APIs. When Operate completes a task it publishes <code>com.admetos.operate.task.completed</code>. Company OS can subscribe to it and update its context, without either product reaching into the other. Each event belongs to one organization and is delivered only within it.</p>",
+    "<h2 id=\"crossing-an-organization-boundary\">Crossing an organization boundary</h2>",
+    "<p>Sometimes data should cross organizations, for example between a company and an agency it works with. That needs a consent grant: an owner or admin of the receiving organization lets a named app from another organization publish matching events into theirs. The grant can be listed and revoked, and events that use it carry its id.</p>",
+    "<h2 id=\"why-this-design\">Why this design</h2>",
+    "<p>One account removes a login, an invite and a role setup per product. Separate data keeps a problem in one product from becoming a problem in all of them, and lets a product leave the ecosystem by pointing at a different identity provider. Apps from outside developers join the same way Admetos products do: one manifest, the same scopes and the same conformance suite.</p>"
+  ]
+}

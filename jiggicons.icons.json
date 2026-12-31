@@ -1,8 +1,0 @@
-{
-  "dir": "src/jiggicons",
-  "runtime": "jiggicons",
-  "format": "js",
-  "typescript": false,
-  "variants": ["outline", "solid"],
-  "icons": ["add", "arrow-right", "dismiss"]
-}

@@ -12,6 +12,10 @@ const go = (target: string, status = 302) =>
   new Response(null, { status, headers: { Location: target, "Cache-Control": "no-store" } });
 
 const site = /^\/(?:$|_astro\/|index\.(?:html|md)$|(?:favicon-64|admetos-mark-96|apple-touch-icon)\.png$|(?:about|agents|changelog|contact|learn|legal|product|products|solutions|security)(?:\/|$))/;
+// Public entry points can share the apex with Agent Cloud. Only the two
+// exact /company documents are public. /company/state and actions stay private.
+const publicPage = /^\/(?:company|careers|developers|investors|lab|mission|news|portfolio|projects|systems|research(?:\/(?:hades|scorpio))?)\/?$/;
+const siteFile = /^\/(?:appearance\.js|(?:sitemap|feed)\.xml|robots\.txt|(?:Bencho-MIT|LobeHub-MIT|Inter-LICENSE|Apollo-Apache-2\.0)\.txt|(?:brand|marks)\/[a-z0-9-]+\.(?:png|svg))$/;
 const web = /^\/(?:api|auth|dashboard|r)(?:\/|$)/;
 
 export async function dispatch(request: Request, env: Apex): Promise<Response> {
@@ -31,7 +35,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
   if (p === "/sign-in" || p === "/signup") return read ? go("/dashboard") : closed(405);
   // Even asset-like paths below /admin belong exclusively to Accounts.
   if (p === "/admin" || p.startsWith("/admin/")) return env.ACCOUNTS.fetch(request);
-  if (p === "/.well-known/admetos-app.json" || site.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p)) {
+  if (p === "/.well-known/admetos-app.json" || site.test(p) || publicPage.test(p) || siteFile.test(p) || /^\/[a-z0-9/-]+\.(?:md|html)$/.test(p)) {
     if (!read) return closed(405);
     // Never forward an Accounts session, query or OAuth response to marketing.
     const asset = new Request(origin + p, { method: request.method });
@@ -79,7 +83,7 @@ export async function dispatch(request: Request, env: Apex): Promise<Response> {
       if (!read) return closed(405);
       const suffix = p.slice("/dashboard".length);
       if (suffix.startsWith("//")) return closed(400);
-      if (/^\/(assets\/|theme-init\.js$|brand-mark-96\.png$|favicon\.svg$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
+      if (/^\/(assets\/|theme-init\.js$|brand-mark-96\.png$)/.test(suffix)) return env.WEB.fetch(new Request(origin + suffix, { method: request.method }));
       return env.WEB.fetch(new Request(origin + "/", { method: request.method }));
     }
     return env.WEB.fetch(request);

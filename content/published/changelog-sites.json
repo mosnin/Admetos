@@ -1,0 +1,16 @@
+{
+  "title": "One family of sites",
+  "date": "2026-12-07",
+  "url": "/changelog/sites/",
+  "source": "https://admetos.si/changelog/sites",
+  "body": [
+    "<p>Each brand keeps its own theme. Underneath, the sites share one contract so the ecosystem reads as one family.</p>",
+    "<p><strong>What is in place:</strong></p>",
+    "<ul>",
+    "<li><strong>The ecosystem registry:</strong> brands, domains and agent endpoints in one file. A site never hardcodes another brand’s domain.</li>",
+    "<li><strong>One navigation:</strong> Product, Solutions, Company, Docs and sign-in, with Sign in with Admetos as the only login.</li>",
+    "<li><strong>Get started with your agent:</strong> the Claude, Codex and Grok row under every hero.</li>",
+    "<li><strong>Consent first:</strong> analytics and marketing tags start denied and load only after you choose. A site with no ids set loads no third-party code.</li>",
+    "</ul>"
+  ]
+}

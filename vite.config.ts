@@ -5,5 +5,5 @@ const routes = JSON.parse(readFileSync(new URL('./content/routes.json', import.m
 export default defineConfig({
   appType: 'mpa',
   server: { host: '127.0.0.1' },
-  build: { outDir: 'dist', rollupOptions: { input: Object.fromEntries(routes.map((route: string, i: number) => [`page${i}`, resolve(import.meta.dirname, route)])) } }
+  build: { outDir: 'dist', assetsDir: '_astro', rolldownOptions: { input: Object.fromEntries(routes.map((route: string, i: number) => [`page${i}`, resolve(import.meta.dirname, route)])) } }
 });

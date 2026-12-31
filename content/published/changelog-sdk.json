@@ -1,0 +1,15 @@
+{
+  "title": "Contracts, SDK and the conformance suite",
+  "date": "2026-12-07",
+  "url": "/changelog/sdk/",
+  "source": "https://admetos.si/changelog/sdk",
+  "body": [
+    "<p>The pieces an app needs to join the ecosystem, first-party or not.</p>",
+    "<p><strong>What is in place:</strong></p>",
+    "<ul>",
+    "<li><strong>Contracts:</strong> one set of schemas for token claims, scopes, the event envelope, realtime channels and the app manifest, with generated JSON Schemas.</li>",
+    "<li><strong>SDK:</strong> relying-party helpers, event creation and publishing, webhook signing and verification, a realtime port and manifest checks. WebCrypto and fetch only.</li>",
+    "<li><strong>Conformance:</strong> a mock issuer and named checks for token refusal, webhook signatures and back-channel logout, plus a CLI that validates a manifest in CI.</li>",
+    "</ul>"
+  ]
+}

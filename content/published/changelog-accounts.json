@@ -1,0 +1,18 @@
+{
+  "title": "Admetos Accounts: the identity provider behind Sign in with Admetos",
+  "date": "2026-12-07",
+  "url": "/changelog/accounts/",
+  "source": "https://admetos.si/changelog/accounts",
+  "body": [
+    "<p>Admetos Accounts is the one login every Admetos product offers. Products sign people in as ordinary OIDC relying parties, so any of them can point at a different issuer later.</p>",
+    "<p><strong>What is in place:</strong></p>",
+    "<ul>",
+    "<li><strong>Standard flows:</strong> authorization code with PKCE (S256), exact redirect URI matching, discovery and a published key set (EdDSA, Ed25519).</li>",
+    "<li><strong>Organizations in the token:</strong> every access token carries exactly one org, chosen at sign-in through an org hint or the org picker.</li>",
+    "<li><strong>Tokens bound to one app:</strong> access tokens name their app as the audience, so a token for one app never verifies at another.</li>",
+    "<li><strong>Rotating refresh tokens:</strong> refresh tokens rotate on every use and refuse reuse.</li>",
+    "<li><strong>Sign out everywhere:</strong> ending a session sends a back-channel logout token to every app that received tokens in it.</li>",
+    "<li><strong>Apps from manifests:</strong> an app is registered from its <code>admetos.app.json</code>. Outside apps show a consent screen; first-party apps skip it.</li>",
+    "</ul>"
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "title": "Cookie Policy",
+  "date": "2026-12-07",
+  "url": "/legal/cookies/",
+  "source": "https://admetos.si/legal/cookies",
+  "body": [
+    "<p>This policy is a template under review. Where a fact is not yet settled it is marked in brackets.</p>",
+    "<h2 id=\"your-choice\">Your choice</h2>",
+    "<p>The first time you visit, this site asks whether to allow analytics and marketing. Nothing in those categories loads until you choose. You can change your choice at any time with <strong>Cookie settings</strong> in the footer. We store your choice in your browser’s local storage under <code>admetos_consent</code>.</p>",
+    "<h2 id=\"categories\">Categories</h2>",
+    "<ul>",
+    "<li><strong>Necessary:</strong> keeps the site and sign-in working and remembers your cookie choice. Admetos Accounts sets session cookies when you sign in. If enabled, error monitoring (Sentry), support chat (Crisp) and feedback (Featurebase) also run in this category.</li>",
+    "<li><strong>Analytics:</strong> helps us understand how the site is used. If enabled, product analytics (PostHog) runs without cookies until you allow analytics, and Google Analytics loads only after you allow it.</li>",
+    "<li><strong>Marketing:</strong> measures which campaigns bring visitors. If enabled, advertising pixels (Meta, LinkedIn, X, Reddit, TikTok, Google Ads and Microsoft Advertising) load only after you allow marketing.</li>",
+    "</ul>",
+    "<p>Each of these tools loads only when it has been configured for this site. A site with none configured loads no third-party code beyond its fonts.</p>",
+    "<h2 id=\"google-consent-mode\">Google Consent Mode</h2>",
+    "<p>If Google tags are configured, they start with analytics and advertising storage denied and update only when you choose.</p>",
+    "<h2 id=\"contact\">Contact</h2>",
+    "<p>Questions: [privacy contact].</p>"
+  ]
+}
