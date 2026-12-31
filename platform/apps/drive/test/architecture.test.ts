@@ -80,4 +80,14 @@ describe("Files dependency direction", () => {
     expect(edges.filter(({ from, to }) => from === rules && !(to.startsWith("core/") || to === "access/roles"))).toEqual([]);
     expect(edges.filter(({ from, to }) => to === "delivery" && from !== "commands")).toEqual([]);
   });
+
+  it("routes upload publication through inspected completion", () => {
+    const entry = "uploads/complete";
+    for (const dependency of ["uploads/claims", "uploads/eligibility", "uploads/inspection", "uploads/publication"]) {
+      expect(graph.get(entry)?.has(dependency), dependency).toBe(true);
+    }
+    expect(edges.filter(({ from, to }) => to === "uploads/publication" && from !== entry)).toEqual([]);
+    expect(edges.filter(({ from, to }) => to === "uploads/seal" && from !== "uploads/inspection")).toEqual([]);
+    expect(edges.filter(({ from, to }) => from === "uploads/claims" && !(to.startsWith("core/") || to === "uploads/record"))).toEqual([]);
+  });
 });

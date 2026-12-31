@@ -18,7 +18,8 @@ import { indexSaved, makePreviews, queueEarlierCovers } from "../storage/preview
 import { continueSections } from "../text-sections.js";
 import { abort, abortClaim, releaseMultipart } from "../uploads/abort.js";
 import { claimStranded, manifest, ownsClaim, STRANDED_MS } from "../uploads/claims.js";
-import { finish, mayFinish } from "../uploads/complete.js";
+import { finish } from "../uploads/complete.js";
+import { mayFinish } from "../uploads/eligibility.js";
 import { PendingScan, type UploadRow } from "../uploads/record.js";
 import { heldWeb } from "../uploads/recovery.js";
 

@@ -10,7 +10,7 @@ import { recoveryAudience } from "../drop.js";
 import { checkSize } from "../storage/capacity.js";
 import { abort } from "./abort.js";
 import { STRANDED_MS } from "./claims.js";
-import { mayFinish } from "./complete.js";
+import { mayFinish } from "./eligibility.js";
 import { uploadFor } from "./parts.js";
 import { heldCheck, nextCheck, waitingForCheck, type UploadRow } from "./record.js";
 import { constantTimeEqual, randomText, sha256Hex } from "../util.js";

@@ -16,8 +16,16 @@ export function newId(prefix: string): string {
   return `${prefix}_${randomText(24)}`;
 }
 
+export function unhex(s: string): Uint8Array {
+  return new Uint8Array((s.match(/../g) ?? []).map((h) => parseInt(h, 16)));
+}
+
+export async function sha256Bytes(b: Uint8Array): Promise<string> {
+  return hex(await crypto.subtle.digest("SHA-256", b as Uint8Array<ArrayBuffer>));
+}
+
 export async function sha256Hex(value: string): Promise<string> {
-  return hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
+  return sha256Bytes(new TextEncoder().encode(value));
 }
 
 export async function hmacSha256Hex(secret: string, value: string): Promise<string> {
@@ -25,8 +33,9 @@ export async function hmacSha256Hex(secret: string, value: string): Promise<stri
   return hex(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value)));
 }
 
-function hex(buf: ArrayBuffer): string {
-  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+export function hex(buf: ArrayBuffer | Uint8Array): string {
+  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 /** Compare two strings without an early exit on the first difference. */

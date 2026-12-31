@@ -5,7 +5,7 @@ import { releaseObjects } from "../storage/release.js";
 import { abort } from "./abort.js";
 import { partLength, STRANDED_MS } from "./claims.js";
 import { heldCheck, waitingForCheck, type UploadRow } from "./record.js";
-import { constantTimeEqual, newId, sha256Hex } from "../util.js";
+import { constantTimeEqual, hex, newId, sha256Bytes, sha256Hex } from "../util.js";
 
 /**
  * The upload this credential opens. One begun through a file request is reached only with the request's token
@@ -25,18 +25,6 @@ export async function anyUpload(d: Drive, id: string, token: string): Promise<Up
   // The same answer for a wrong id and a wrong token.
   if (!row || !constantTimeEqual(row.token_hash, await sha256Hex(token))) throw new DriveError("not_found", "No such upload");
   return row;
-}
-
-function hex(b: Uint8Array): string {
-  return [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-}
-
-export function unhex(s: string): Uint8Array {
-  return new Uint8Array((s.match(/../g) ?? []).map((h) => parseInt(h, 16)));
-}
-
-export async function sha256Bytes(b: Uint8Array): Promise<string> {
-  return hex(new Uint8Array(await crypto.subtle.digest("SHA-256", b as Uint8Array<ArrayBuffer>)));
 }
 
 /** Store part `n`. Sending a part again replaces it, which is what makes an upload resumable. */
