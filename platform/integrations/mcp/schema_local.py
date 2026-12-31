@@ -10,6 +10,14 @@ import tempfile
 from schema_check import SOURCE, encode, run
 
 
+def command_timeout(action: str, migrations: int) -> int:
+    # Wrangler starts local Worker runtimes across the full migration
+    # history. The final read-only comparison still runs once per service.
+    if action == "migrations":
+        return min(900, max(180, 60 + 12 * migrations))
+    return 180
+
+
 def main() -> int:
     if len(sys.argv) != 1:
         print("This local rehearsal takes no arguments.", file=sys.stderr)
@@ -38,9 +46,13 @@ def main() -> int:
                     ["migrations", "apply", *shared],
                     ["execute", *shared, "--command", statement, "--json"],
                 ]:
+                    timeout = command_timeout(command[0], spec["migrations"])
                     reply = subprocess.run(d1 + command, cwd=SOURCE / "apps" / service, env=environment,
-                                           capture_output=True, stdin=subprocess.DEVNULL, timeout=180, check=True)
+                                           capture_output=True, stdin=subprocess.DEVNULL, timeout=timeout, check=True)
                 (plan / (service + ".json")).write_bytes(reply.stdout)
+            except subprocess.TimeoutExpired:
+                print("Local D1 exceeded", timeout, "seconds for", service, command[0], file=sys.stderr)
+                return 2
             except (OSError, subprocess.SubprocessError):
                 print("Local D1 failed for", service, command[0], file=sys.stderr)
                 return 2

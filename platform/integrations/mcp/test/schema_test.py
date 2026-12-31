@@ -13,6 +13,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import schema_check as check
+from schema_local import command_timeout
 
 
 def cli(*args):
@@ -31,6 +32,12 @@ def wrapper(row):
 
 
 class DatabaseCheck(unittest.TestCase):
+    def test_local_full_history_has_a_bounded_per_migration_budget(self):
+        self.assertEqual(command_timeout("migrations", 1), 180)
+        self.assertEqual(command_timeout("migrations", 42), 564)
+        self.assertEqual(command_timeout("migrations", 1_000), 900)
+        self.assertEqual(command_timeout("execute", 42), 180)
+
     def test_compact_data_round_trips_every_scalar_width_and_sql_delimiter(self):
         texts = [
             "one ' double '' semicolon ; -- /* */ \t\r\n",
