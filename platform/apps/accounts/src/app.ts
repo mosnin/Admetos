@@ -6,7 +6,7 @@ import {integrations,InvalidIntegration} from "./company-integrations.js";
 import { openLibrary, libraryView } from "./library.js";
 import { handleLibrary, metadata, permissions } from "./library-mcp.js";
 import { downloadBox, pogglePage, type PoggleReader } from "./poggle.js";
-import { productPage } from "./products.js";
+import { catalog, chooseProductWorkspace, productPage, productPath } from "./products.js";
 import { missionPage } from "./mission.js";
 import { dashboard } from "./dashboard.js";
 import { signInApps, signInAppsPage, signInManifest, signInPath } from "./sign-in-apps.js";
@@ -26,6 +26,9 @@ import {
   MCP_ORIGIN,
   SetupIntentKey,
   AgentColorInput,
+  AGENT_COLORS,
+  SETUP_AGENT_NAME_MAX,
+  SETUP_NAME_MAX,
   MemberRole,
   MessagingChannel,
   QuietHours,
@@ -1377,7 +1380,8 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     if (!known) return errorPage("Unknown app");
     const orgs = await adminOrgs(user.id, c.req.query("org"));
     if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-    return installPage({ ...await installationTerms(known), orgs });
+    const fromProduct = c.req.query("from") === "product" && orgs.length === 1 && catalog.some(p=>p.id===known.appId);
+    return installPage({ ...await installationTerms(known), orgs, fromProduct });
   });
 
   app.post("/install", async (c) => {
@@ -1391,13 +1395,14 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const org = await findOrg(db, f.organizationId ?? "");
     if (!org || !(await canManageApps(db, org.id, user.id))) return forbiddenPage(NOT_ADMIN);
     const terms = await installationTerms(known);
+    const fromProduct = f.from === "product" && catalog.some(p=>p.id===known.appId);
     // Older clients submit just the app and workspace. They cannot have
     // reviewed a new endpoint-free grant. Every current form carries the
     // comparison, even when the registration has no event declarations.
     if ((f.reviewedGrant !== undefined || known.legacySubscribes !== undefined) && f.reviewedGrant !== terms.reviewedGrant) {
       const orgs = await adminOrgs(user.id, org.id);
       if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-      return installPage({ ...terms, orgs, error: "Review the current permissions before installing this app." }, 409);
+      return installPage({ ...terms, orgs, fromProduct, error: "Review the current permissions before installing this app." }, 409);
     }
     let installed;
     try {
@@ -1406,7 +1411,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (!(error instanceof InstallationChanged)) throw error;
       const orgs = await adminOrgs(user.id, org.id);
       if (!orgs.length) return forbiddenPage(NOT_ADMIN);
-      return installPage({ ...terms, orgs, error: "The installation changed. Review these permissions again before installing." }, 409);
+      return installPage({ ...terms, orgs, fromProduct, error: "The installation changed. Review these permissions again before installing." }, 409);
     }
     await record(c, {
       action: "installation.created",
@@ -1416,7 +1421,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       target: known.appId,
       detail: { installationId: installed.id, scopes: installed.scopes.join(" "), events: (installed.subscribes ?? []).join(" "), tools: await toolsDigest(installed.tools ?? []) },
     });
-    return seeOther(`/orgs/${encodeURIComponent(org.slug)}`, []);
+    return seeOther(fromProduct ? productPath(known.appId,org.slug) : `/orgs/${encodeURIComponent(org.slug)}`, []);
   });
 
   async function overview(c: Context) {
@@ -1428,6 +1433,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       directoryOnly: c.req.path === "/dashboard/workspaces",
       selected: c.req.path === "/dashboard" || c.req.path === "/dashboard/" || c.req.path === "/dashboard/overview" ? c.req.query("org") : undefined,
       cloud: options.companyHome,
+      gateway: !!options.autonomy,
       messaging: !!options.messaging,
       connections: !!options.connections,
       cards: !!options.cards,
@@ -1513,6 +1519,10 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
     const db = (await auth.$context).adapter;
     const spaces = await listUserOrgs(db, user.id);
     const requested = c.req.query("org");
+    const product = c.req.param("product");
+    if (product && requested === undefined && spaces.length > 1 && !url.searchParams.has("view")) {
+      return chooseProductWorkspace(db, product, spaces, isPlatformOwner(options.operators, user.id));
+    }
     const space = requested === undefined ? spaces[0] : spaces.find(s => s.slug === requested);
     if (!space) return requested === undefined ? seeOther("/dashboard/workspaces", []) : forbiddenPage(NOT_MEMBER);
     const claim = await findOrgClaim(db, space.id, user.id);
@@ -1524,7 +1534,6 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
         `<option value="${esc(o.slug)}"${o.id === space.id ? " selected" : ""}>${esc(o.name)}</option>`).join("")}</select>
       <button class="ui-btn" type="submit">Switch</button></form>`;
     const poggle = owner && space.personal && claim.role === "owner" ? options.poggle : undefined;
-    const product = c.req.param("product");
     const mode = url.searchParams.get("view");
     if (product === "poggle" && (mode === "context" || mode === "export" || mode === "briefs")) {
       c.header("cache-control", "private, no-store");
@@ -1548,7 +1557,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return productPage(common, product, c.req.query("category"));
     }
     const tab = url.pathname === "/dashboard/agents" ? "agents" : url.pathname === "/dashboard/approvals" ? "approvals" : "activity";
-    return missionPage(common, { tab, audit, gateway:options.autonomy, filter:c.req.query("filter"), agent:c.req.query("agent") });
+    return missionPage(common, { tab, audit, sql:auth.security.db, gateway:options.autonomy, activity:!!options.activity, filter:c.req.query("filter"), agent:c.req.query("agent") });
   }
   app.get("/dashboard/products", workspacePage);
   app.get("/dashboard/products/:product", workspacePage);
@@ -2039,7 +2048,7 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (await findOrgClaim(db, o.id, user.id)) workspaces.push({ id: o.id, slug: o.slug, name: o.name, personal: o.personal });
     }
     if (extra.selected !== undefined && !workspaces.some(w => w.slug === extra.selected)) return forbiddenPage(NOT_MEMBER);
-    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, ...extra }, status);
+    return accessKeysPage({ keys: await listAccessKeys(auth.security.db, user.id), workspaces, mcpOrigin, ...extra }, status);
   }
 
   app.get("/mcp-keys", async (c) => {
@@ -2084,9 +2093,11 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       if (!sameOrigin(c)) return c.text("forbidden", 403);
       const user = await verifiedUser(c, "/mcp-keys");
       if (user instanceof Response) return user;
-      const id = (await form(c)).key ?? "";
-      if (!(await act(auth.security.db, auth.security.audit, user.id, id, ipOf(c)))) return renderAccessKeys(user, { error: "That key is not yours, or is already gone." }, 404);
-      return seeOther("/mcp-keys", []);
+      const fields = await form(c);
+      const id = fields.key ?? "";
+      const selected = fields.workspace;
+      if (!(await act(auth.security.db, auth.security.audit, user.id, id, ipOf(c)))) return renderAccessKeys(user, { selected, error: "That key is not yours, or is already gone." }, 404);
+      return seeOther(selected ? "/mcp-keys?org=" + encodeURIComponent(selected) + "#keys" : "/mcp-keys#keys", []);
     });
   }
 
@@ -2284,6 +2295,47 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       return seeOther(`/orgs/${encodeURIComponent(v.org.slug)}`, []);
     });
   }
+
+  // The native dashboard uses the same first-agent operation as the
+  // registered web client. The session and live role come from orgPost.
+  // This form cannot request grants, send invitations or rename a workspace.
+  orgPost("agents/first", async (c, v, f) => {
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const back = "/dashboard/agents?org=" + encodeURIComponent(v.org.slug);
+    const name = f.name?.trim() ?? "";
+    const orb = AGENT_COLORS.findIndex(color=>color===f.color);
+    if (!name || name.length>SETUP_AGENT_NAME_MAX || orb<0) return seeOther(back, []);
+    if ((await listOrgAgents(v.db,v.org.id)).length) return seeOther(back, []);
+    if (v.org.name.length>SETUP_NAME_MAX || v.org.name.trim()!==v.org.name) {
+      return renderOrg(v,"Choose a workspace name of up to " + SETUP_NAME_MAX + " characters before registering an agent.",400);
+    }
+    const deps = { db:v.db, security:auth.security, mailer:options.mailer, issuer, mcpOrigin };
+    const {client} = await readSetup(deps,v.org);
+    try {
+      const {state} = await saveSetup(deps,{
+        userId:v.user.id, name:v.user.name, role:v.role, org:v.org, scopes:[],
+      }, {workspaceName:v.org.name, products:[], invites:[], agent:{name,orb}, client}, "accounts:first-agent");
+      publishSoon(c);
+      return seeOther(back + (state.agent ? "&agent=" + encodeURIComponent(state.agent.id) : ""), []);
+    } catch (err) {
+      if (!(err instanceof SetupRefused)) throw err;
+      if (err.status === 409) return seeOther(back, []);
+      return renderOrg(v,"We could not register the agent. Review your workspace and try again.",err.status);
+    }
+  });
+  orgPost("agents/color", async (c, v, f) => {
+    if (!isManager(v.role)) return forbiddenPage(NOT_MANAGER);
+    const parsed = AgentColorInput.safeParse({color:f.color});
+    if (!parsed.success || !f.agent) return renderOrg(v,"Choose an agent and a colour.",400);
+    try {
+      await setAgentColor(v.db,auth.security,v.org,{agentId:f.agent, color:parsed.data.color, by:v.user.id});
+    } catch (err) {
+      if (!(err instanceof AgentColorRefused)) throw err;
+      return renderOrg(v,"This agent is no longer available.",err.status);
+    }
+    publishSoon(c);
+    return seeOther("/dashboard/agents?org=" + encodeURIComponent(v.org.slug) + "&agent=" + encodeURIComponent(f.agent), []);
+  });
 
   /** A Better Auth call that failed, as the page's error. */
   async function refused(v: Viewer, call: AuthCall) {

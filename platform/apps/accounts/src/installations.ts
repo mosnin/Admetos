@@ -217,6 +217,23 @@ export async function listInstallations(db: Db, orgId: string): Promise<Installa
   return rows;
 }
 
+/** Names in the published directory that have enabled registrations here.
+ * An installation still goes through the full permission review in /install. */
+export async function availableProducts(db: Db, ids: string[]) {
+  if (!ids.length) return new Set<string>();
+  const clients = await db.findMany<WebClient>({
+    model: "oauthClient",
+    select: ["softwareId", "disabled", "metadata"],
+    where: [
+      { field: "softwareId", operator: "in", value: ids },
+      { field: "applicationType", value: "web" },
+    ],
+    limit: ids.length + 1,
+  });
+  return new Set(clients.filter(c => !c.disabled && clientAppMetadata(c.metadata)?.appId === c.softwareId)
+    .map(c => c.softwareId));
+}
+
 /** Current registrations for a workspace directory read. Each exchange still checks its own grant. */
 export async function* installedProducts(db: Db, orgId: string) {
   for await (const page of activePages(db, orgId)) {

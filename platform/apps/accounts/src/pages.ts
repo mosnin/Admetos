@@ -450,7 +450,7 @@ ${error(opts.error)}${notice(opts.notice)}
 <details${opts.error && !opts.eraseError ? " open" : ""}><summary>Create a workspace</summary>${create}</details>
 ${opts.cards ? `<h2><a href="/cards">Cards</a></h2>\n` : ""}<h2>Password</h2>
 ${password}
-<h2>Two-step verification</h2>
+<h2 id="security">Two-step verification</h2>
 ${twoFactor}
 ${opts.messaging ? `<h2>Messaging</h2>\n<p><a href="/messaging">Text your agents</a></p>` : ""}
 <h2>AI clients</h2>
@@ -745,7 +745,8 @@ export function orgPage(
     error(opts.error),
     panel({ id: "members", label: "Members", note: peopleCount(opts.members.length, opts.invitations.length), bodyHtml: members, bare: true, ...(manager && !opts.org.personal ? { footHtml: invite } : {}) }),
     teams,
-    panel({ id: "apps", label: "Apps", bodyHtml: apps ? rows(apps) : emptyState("No apps installed") }),
+    panel({ id: "apps", label: "Connected products", bodyHtml: apps ? rows(apps) : emptyState("No products connected yet."),
+      footHtml:`<a href="/dashboard/products?org=${encodeURIComponent(opts.org.slug)}">Browse products</a>` }),
     agents ? panel({ id: "agents", label: "Agents", bodyHtml: rows(agents) }) : "",
     settings,
     exit,
@@ -1140,12 +1141,15 @@ export function installPage(
     events?: readonly string[];
     /** Its tools that change something, with what they do, as its manifest declares them (ADR 0026). */
     tools?: readonly { name: string; effect: string }[];
-    orgs: { id: string; name: string; personal?: boolean }[];
+    orgs: { id: string; name: string; personal?: boolean; slug?: string }[];
+    fromProduct?: boolean;
     error?: string;
   },
   status = 200,
 ): Response {
-  const app = hidden("app", opts.appId);
+  const selected = opts.fromProduct && opts.orgs.length === 1 ? opts.orgs[0] : undefined;
+  const back = selected?.slug ? "/dashboard/products/" + encodeURIComponent(opts.appId) + "?org=" + encodeURIComponent(selected.slug) : undefined;
+  const app = hidden("app", opts.appId) + (back ? hidden("from","product") : "");
   // One card per workspace, the first chosen: the choice reads as a choice, and works without script.
   const orgChoice = `<fieldset class="ui-sheet"><legend class="ui-sec-h">Workspace</legend><ul class="ui-choices" role="list">${opts.orgs
     .map(
@@ -1158,7 +1162,8 @@ export function installPage(
     `<h1>Install an app</h1>
 <h2>${esc(opts.appName)}</h2>
 ${error(opts.error)}
-${scopeList(opts.scopes.join(" "))}
+<p>Review what this app can do in the selected workspace, including when you are signed out.</p>
+${opts.scopes.length ? scopeList(opts.scopes.join(" ")) : "<p>No additional workspace permissions requested.</p>"}
 ${opts.events?.length ? `<h2>Events it receives</h2>
 <ul>${opts.events.map((e) => `<li><span><code>${esc(e)}</code></span></li>`).join("")}</ul>` : ""}
 ${opts.tools?.length ? `<h2>Tools that change things</h2>
@@ -1166,8 +1171,10 @@ ${opts.tools?.length ? `<h2>Tools that change things</h2>
 <form method="post" action="/install">${app}${hidden("reviewedGrant", opts.reviewedGrant)}
 ${orgChoice}
 <button type="submit">Install</button>
-</form>`,
+</form>
+${back ? `<a href="${esc(back)}">Cancel</a>` : ""}`,
     status,
+    {app:opts.appName,...(back ? {back} : {})},
   );
 }
 

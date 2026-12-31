@@ -27,7 +27,7 @@ export function navigation(current = "", owner = false, signOut = false, org?: s
     link(key, org && ["products","agents","approvals","activity","key"].includes(key) ? href + "?org=" + encodeURIComponent(org) : href, title, key === current);
   const brand = '<a class="ad-logo" href="/dashboard"><img src="/brand-mark-96.png" width="28" height="28" alt="">Admetos</a>';
   return `<aside class="ad-rail" aria-label="Admetos">
-    <div class="ad-mobile"><button type="button" popovertarget="ad-menu" aria-label="Open sidebar">${icon("menu")} Menu</button><a class="ad-logo" href="/dashboard">Admetos</a></div>
+    <div class="ad-mobile"><button type="button" popovertarget="ad-menu" aria-label="Open sidebar">${icon("menu")} Menu</button><a class="ad-logo" href="/dashboard"><img src="/brand-mark-96.png" width="22" height="22" alt="">Admetos</a></div>
     <div class="ad-menu" id="ad-menu">
       <div class="ad-top">${brand}<button type="button" popovertarget="ad-menu" popovertargetaction="hide" aria-label="Close sidebar">${icon("close")}</button></div>
       ${org ? `<a class="ad-space" href="/dashboard/workspaces">${icon("team")}<span>${esc(name ?? (org.startsWith("p-") ? "Personal workspace" : org))}</span><span aria-hidden="true">⌄</span></a>` : ""}

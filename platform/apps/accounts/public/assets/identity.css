@@ -67,3 +67,8 @@
 @media(max-height:570px){.ac-main main{padding-block:18px}.ac-top{min-height:56px}}
 .auth-alternative{text-align:center;font-size:14px;margin:22px 0}
 .auth-alternative a{color:var(--aui-support);text-decoration:underline;text-underline-offset:3px}
+
+.ac-main form[action="/install"]+a{display:block;width:fit-content;margin:15px auto 0}
+.ac-main form[action="/install"] .ui-sheet{padding:6px 0 8px;margin-bottom:16px;box-shadow:none}
+.ac-main form[action="/install"] legend{margin:0 10px;padding:0 8px}
+.ac-main main>.ui-sheet section{padding-inline:0}

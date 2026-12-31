@@ -1,3 +1,4 @@
+import { agentInstalls } from "../../../packages/site-kit/src/agents.js";
 import { MCP_ACCESS_KEY_MAX_DAYS, MCP_ACCESS_KEY_SCOPES, SCOPES, mcpAddress } from "@admetos/contracts";
 import { ACCESS_KEY_NAME_MAX, ACCESS_KEY_PRESETS, ACCESS_KEY_SPEND_SCOPES, keyState, type AccessKey } from "./access-keys.js";
 import { esc, hidden, page } from "./pages.js";
@@ -23,12 +24,12 @@ function workspaceLabel(w: KeyWorkspace | undefined): string {
   return w.personal ? "Personal" : w.name;
 }
 
-function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number): string {
+function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number, selected?:string): string {
   const state = keyState(k, now);
   const live = state === "live";
   const action = live
-    ? `<form method="post" action="/mcp-keys/revoke">${hidden("key", k.id)}${button("Revoke", `data-destructive aria-label="Revoke ${esc(k.name)}"`)}</form>`
-    : `<form method="post" action="/mcp-keys/delete">${hidden("key", k.id)}${button("Delete", `aria-label="Delete ${esc(k.name)}"`)}</form>`;
+    ? `<form method="post" action="/mcp-keys/revoke">${hidden("key", k.id)}${hidden("workspace", selected)}${button("Revoke", `data-destructive aria-label="Revoke ${esc(k.name)}"`)}</form>`
+    : `<form method="post" action="/mcp-keys/delete">${hidden("key", k.id)}${hidden("workspace", selected)}${button("Delete", `aria-label="Delete ${esc(k.name)}"`)}</form>`;
   return row({
     title: k.name,
     metaHtml: [
@@ -46,6 +47,7 @@ function keyRow(k: AccessKey, workspaces: Map<string, KeyWorkspace>, now: number
 export function accessKeysPage(
   opts: {
     keys: AccessKey[];
+    mcpOrigin?:string;
     selected?: string | undefined;
     workspaces: KeyWorkspace[];
     /** The key just minted, shown this once, and where it reaches. */
@@ -57,7 +59,9 @@ export function accessKeysPage(
 ): Response {
   const now = opts.now ?? Date.now();
   const byId = new Map(opts.workspaces.map((w) => [w.id, w]));
-  const live = opts.keys.filter((k) => keyState(k, now) === "live").length;
+  const selected = opts.workspaces.find(w=>w.slug===opts.selected);
+  const keys = selected ? opts.keys.filter(k=>k.organizationId===selected.id) : opts.keys;
+  const live = keys.filter((k) => keyState(k, now) === "live").length;
 
   const minted = opts.minted
     ? panel({
@@ -65,18 +69,25 @@ export function accessKeysPage(
         label: opts.minted.name,
         bodyHtml: `${callout("Copy this key now. It is not shown again.", "warn")}
 <div class="ui-pad">${copyField("minted-key", "Key", opts.minted.key)}
-${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
+${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug,opts.mcpOrigin))}</div>`,
       })
     : "";
 
   const list = panel({
     id: "keys",
     label: "Keys",
-    ...(opts.keys.length ? { note: String(opts.keys.length) } : {}),
-    bodyHtml: opts.keys.length ? rows(opts.keys.map((k) => keyRow(k, byId, now)).join(""), "Access keys") : emptyState("No keys yet."),
+    ...(keys.length ? { note: String(keys.length) } : {}),
+    bodyHtml: keys.length ? rows(keys.map((k) => keyRow(k, byId, now, opts.selected)).join(""), "Access keys") : emptyState("No keys yet."),
+    ...(selected ? {footHtml:'<a href="/mcp-keys#keys">Keys in all workspaces</a>'} : {}),
   });
 
   const workspaceOptions = opts.workspaces.map((w, i) => `<option value="${esc(w.slug)}"${(opts.selected ? w.slug === opts.selected : i === 0) ? " selected" : ""}>${esc(workspaceLabel(w))}</option>`).join("");
+  const picker = opts.workspaces.length>1 ? `<form class="space-picker" method="get" action="/mcp-keys">
+    <label for="client-space">Workspace</label>
+    <select id="client-space" name="org">${workspaceOptions}</select>
+    <button class="ui-btn" type="submit">Switch</button></form>` : "";
+  const active = selected ?? (opts.workspaces.length===1 ? opts.workspaces[0] : undefined);
+  const connection = active ? connectPanel(active,opts.mcpOrigin) : "";
   const expiryOptions = EXPIRY_DAYS.map((d) => `<option value="${d}"${d === DEFAULT_DAYS ? " selected" : ""}>${d} days</option>`).join("");
   const preset = (value: string, title: string, meta: string, checked = false) =>
     `<li><label class="ui-choice ui-consent" data-control for="preset-${value}"><input type="radio" id="preset-${value}" name="preset" value="${value}"${checked ? " checked" : ""}><span class="ui-row-main"><span class="ui-row-title">${esc(title)}</span><span class="ui-row-meta">${esc(meta)}</span></span></label></li>`;
@@ -97,7 +108,8 @@ ${copyField("minted-url", "Server URL", mcpAddress(opts.minted.slug))}</div>`,
     label: "New key",
     bodyHtml: `<form method="post" action="/mcp-keys" aria-label="New access key">
 <div class="ui-pad ui-form-row">${input({ id: "key-name", label: "Name", attrs: `name="name" maxlength="${ACCESS_KEY_NAME_MAX}" required autocomplete="off" placeholder="Grok"` })}
-${select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, optionsHtml: workspaceOptions })}
+${selected ? hidden("org",selected.slug) + `<span class="ui-field"><span class="ui-label">Workspace</span><strong>${esc(workspaceLabel(selected))}</strong></span>` :
+    select({ id: "key-org", label: "Workspace", attrs: `name="org" required`, optionsHtml: workspaceOptions })}
 ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, optionsHtml: expiryOptions })}</div>
 <fieldset class="ui-sec"><legend class="ui-sec-h">Permissions</legend><ul class="ui-choices" data-cols data-presets role="list">${presets}</ul></fieldset>
 <fieldset class="ui-sec ui-custom" id="custom-scopes" aria-label="Each permission"><ul class="ui-choices" data-cols role="list">${scopes}</ul></fieldset>
@@ -109,19 +121,45 @@ ${select({ id: "key-days", label: "Expires after", attrs: `name="days"`, options
     "Access keys",
     view({
       title: "Access keys",
-      answer: live ? `${live} live` : "For AI clients that take a pasted key",
+      answer: (selected ? selected.name : "All workspaces") + " · " + (live ? `${live} live` : "Connect an AI client"),
       back: opts.selected ? { href: "/dashboard/agents?org=" + encodeURIComponent(opts.selected), label: "Agents" } : { href: "/account", label: "Your account" },
       stack: true,
-      bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${list}${form}`,
+      actionHtml: opts.workspaces.length ? '<a class="ui-btn" data-primary href="#create">New key</a>' : "",
+      bodyHtml: `${opts.error ? callout(esc(opts.error), "bad") : ""}${minted}${picker}${opts.minted ? "" : connection}${list}${opts.workspaces.length ? form : ""}`,
     }),
     status,
     { layout: "console", current:"key", ...(opts.selected ? {workspace:opts.selected} : {}), head: `<script src="/assets/access-keys.js" defer></script>` },
   );
 }
 
+function connectPanel(workspace:KeyWorkspace,origin?:string) {
+  const url = mcpAddress(workspace.slug,origin);
+  const safe = /^https:\/\/[a-z0-9.-]+(:[0-9]+)?\/[a-z0-9-]+$/i.test(url);
+  const clients = safe ? agentInstalls({
+    id:"admetos-"+workspace.slug, name:"Admetos", domain:null, theme:null,
+    tagline:null, category:"Platform", mcp:url,
+  }) : null;
+  const lines = clients?.map(client=>{
+    const value = client.language==="json" ? JSON.stringify(JSON.parse(client.command)) : client.command;
+    const label = client.language==="json" ? "Server-side tools" : "Terminal command";
+    return `<details class="client-command"><summary>${esc(client.name)}</summary>
+      ${copyField("client-"+client.id,label,value)}
+      <p>${client.language==="json" ? "Use the tools configuration on your server. Keep any key in a secret store." :
+        "Run this command with the client installed. Complete sign-in and review the requested permissions."}</p>
+    </details>`;
+  }).join("") ?? "";
+  return panel({id:"connect",label:"Connect an AI client",bodyHtml:
+    `<div class="ui-pad">${copyField("server-address","Workspace MCP server",url)}
+    <p>Use sign-in when your client supports it. Only create a key if the client requires one.</p>
+    ${lines}</div>`});
+}
+
 /** A read-only value with a Copy button; the button appears only once the script can copy. */
 function copyField(id: string, label: string, value: string): string {
-  return `<div class="ui-copy">${input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })}<button type="button" class="ui-btn" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
+  const field = id === "minted-key"
+    ? input({ id, label, attrs: `value="${esc(value)}" readonly spellcheck="false" autocomplete="off"` })
+    : `<span class="ui-field"><label class="ui-label" for="${id}">${esc(label)}</label><textarea readonly id="${id}" rows="${Math.max(2,Math.ceil(value.length/32))}" spellcheck="false" autocomplete="off">${esc(value)}</textarea></span>`;
+  return `<div class="ui-copy">${field}<button type="button" class="ui-btn" data-copy="${id}" aria-label="Copy ${esc(label.toLowerCase())}" hidden>Copy</button><span class="ac-sr" role="status" data-copied="${id}"></span></div>`;
 }
 
 /**

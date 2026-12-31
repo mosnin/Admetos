@@ -7,6 +7,8 @@ export type Tone = "neutral" | "good" | "warn" | "bad" | "accent";
 /** A page: the view header over one inset card. `bodyHtml` is the card's content. */
 export function view(o: {
   title: string;
+  /** Optional trusted product mark next to the page title. */
+  markHtml?: string;
   /** The answer line: what the page says before you read it ("3 waiting, oldest 2 hours"). */
   answer?: string;
   /** The way back, before the title. */
@@ -25,7 +27,7 @@ export function view(o: {
 }): string {
   const back = o.back ? `<a class="ui-crumb" href="${esc(o.back.href)}">${esc(o.back.label)}</a>` : "";
   return `<div class="ui-view"${o.wide ? " data-wide" : ""}${o.attrs ? ` ${o.attrs}` : ""}>
-<header class="ui-vh"><div class="ui-vh-text">${back}<h1 class="ui-vt">${esc(o.title)}</h1>${o.answer ? `<p class="ui-vs">${esc(o.answer)}</p>` : ""}</div>${o.actionHtml ? `<div class="ui-vh-act">${o.actionHtml}</div>` : ""}</header>
+<header class="ui-vh"><div class="ui-vh-text">${back}<h1 class="ui-vt">${o.markHtml ?? ""}${esc(o.title)}</h1>${o.answer ? `<p class="ui-vs">${esc(o.answer)}</p>` : ""}</div>${o.actionHtml ? `<div class="ui-vh-act">${o.actionHtml}</div>` : ""}</header>
 ${o.toolsHtml ? `<div class="ui-tools">${o.toolsHtml}</div>` : ""}
 ${o.stack ? `<div class="ui-stack">${o.bodyHtml}</div>` : `<div class="ui-card">${o.bodyHtml}</div>`}
 </div>`;

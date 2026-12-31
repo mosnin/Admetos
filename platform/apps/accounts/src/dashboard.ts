@@ -30,6 +30,7 @@ type DashboardOptions = {
   directoryOnly?: boolean;
   selected?: string | undefined;
   cloud?: boolean | undefined;
+  gateway?: boolean;
   messaging?: boolean;
   connections?: boolean;
   cards?: boolean;
@@ -94,11 +95,31 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
       ${productMark(appId)}
       <span>${esc(label)}</span><span class="ui-chev" aria-hidden="true"></span></a>`;
   }).join("");
-  const launch = `<section class="launcher"><header><h2>Connected products</h2>
-    <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
-    ${apps ? `<div class="app-strip">${apps}</div>` : emptyState("No products connected to " + current.name + " yet.",
-      primaryLink("Explore products", linkTo("products")))}</section>`;
   const manager = current.role === "owner" || current.role === "admin";
+  const launch = apps ? `<section class="launcher"><header><h2>Connected products</h2>
+    <a href="${linkTo("products")}">Browse products <span aria-hidden="true">→</span></a></header>
+    <div class="app-strip">${apps}</div></section>` : manager ? "" :
+    emptyState("Your workspace admin can connect products for the team.",primaryLink("Browse products",linkTo("products")));
+  // Bencho Checklist, adapted for actual account state. Only a completed
+  // operation can check a task. Opening the link never changes permissions.
+  const steps = [
+    { title:"Connect a product", text:"Choose an app and review the access it needs.", href:linkTo("products"), done:current.apps>0 },
+    { title:"Set up an agent", text:"Give your first agent a name and review what it can do.", href:linkTo("agents"), done:current.agents>0 },
+    current.personal
+      ? { title:"Protect your account", text:"Turn on two-step verification with an authenticator.", href:"/account#security", done:!!user.twoFactorEnabled }
+      : { title:"Bring in your team", text:"Invite a teammate and choose their role.", href:workspace+"#members", done:current.members>1 },
+  ];
+  const completed = steps.filter(s=>s.done).length;
+  const checklist = !manager || completed===steps.length ? "" :
+    `<details class="start-here" data-orbit-bencho="checklist"${!current.apps ? " open" : ""}>
+      <summary>Set up your workspace <span>${completed} of ${steps.length} complete</span></summary>
+      <ul class="ui-card">${steps.map(step=>`<li>
+        <a href="${esc(step.href)}" data-done="${step.done}"><span class="chk-box" aria-hidden="true"><i></i>
+          <svg viewBox="0 0 24 24"><path d="M6 12.4 L10.3 16.7 L18 7.6" pathLength="1" stroke-dasharray="1"/></svg>
+        </span><span><strong>${esc(step.title)}<i></i></strong>
+        <small>${step.done ? "Completed" : esc(step.text)}</small></span>
+        <span class="ui-chev" aria-hidden="true"></span></a>
+      </li>`).join("")}</ul></details>`;
   const stats = kpis([
     { label:"Members", value:String(current.members), note:"People with access", href:workspace },
     { label:"Active agents", value:String(current.agents), note:"Review access", href:linkTo("agents") },
@@ -106,9 +127,9 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
   ]);
   const actions = panel({ id:"work", label:"Workspace activity", bodyHtml:rows(
     (options.cloud ? row({ title:"Agent Cloud", metaHtml:["Review runs, cost and evaluation results."], href:"/dashboard?org=" + org }) : "") +
-    row({ title:"Approvals", metaHtml:["Review requests before agents take action."], href:linkTo("approvals") }) +
-    row({ title:"Activity", metaHtml:["Inspect recent calls and workspace changes."], href:linkTo("activity") }) +
-    row({ title:"AI clients", metaHtml:["Create a key with permissions for " + esc(current.name) + "."], href:"/mcp-keys?org=" + org }) +
+    (options.gateway ? row({ title:"Approvals", metaHtml:["Review requests before agents take action."], href:linkTo("approvals") }) : "") +
+    row({ title:"Activity", metaHtml:["See recent workspace changes."], href:linkTo("activity") }) +
+    row({ title:"AI clients", metaHtml:["Connect Claude, Codex or another client to " + esc(current.name) + "."], href:"/mcp-keys?org=" + org }) +
     (options.messaging ? row({ title:"Messaging", metaHtml:["Choose the agent that receives your texts or Slack messages."], href:"/messaging" }) : "") +
     (options.connections ? row({ title:"Connections", metaHtml:["Link services and review who can use them."], href:workspace + "/connections" }) : "")
   ) });
@@ -118,7 +139,7 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     (options.cards && (current.personal || manager) ? row({ title:"Cards and grants", href:current.personal ? "/cards" : workspace + "/cards" }) : "") +
     (manager ? row({ title:"Audit log", metaHtml:["Review changes to access and permissions."], href:workspace + "/audit" }) : "") +
     row({ title:"Two-step verification", valueHtml:stateWord(user.twoFactorEnabled ? "On" : "Off", user.twoFactorEnabled ? "good" : "neutral"),
-      metaHtml:[user.twoFactorEnabled ? "Manage account security." : "Protect your account with an authenticator."], href:"/account" }) +
+      metaHtml:[user.twoFactorEnabled ? "Manage account security." : "Protect your account with an authenticator."], href:"/account#security" }) +
     (owner ? row({ title:"Platform administration", href:"/admin", metaHtml:["Manage account access."] }) : "")
   ) });
   return shell("Overview", view({
@@ -126,6 +147,6 @@ export async function dashboard(db: Sql, user: User, owner: boolean, options: Da
     answer:(current.personal ? "Personal workspace" : "Shared workspace") + " · " + current.role,
     actionHtml:primaryLink(spaces.length > 1 ? "Switch workspace" : "New workspace", spaces.length > 1 ? "/dashboard/workspaces" : createPath),
     wide:true, stack:true,
-    bodyHtml:launch + stats + `<div class="mission">${actions}${manage}</div>`,
+    bodyHtml:launch + checklist + (apps || current.agents || current.members>1 ? stats : "") + `<div class="mission">${actions}${manage}</div>`,
   }), { owner, overview:true, org:current.slug, orgName:current.name });
 }

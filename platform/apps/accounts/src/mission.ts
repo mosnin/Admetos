@@ -1,35 +1,49 @@
-import { listOrgAgents } from "./agents.js";
+import { AGENT_COLORS, SETUP_AGENT_NAME_MAX, agentColorFor } from "@admetos/contracts";
+import { agentColor, listOrgAgents } from "./agents.js";
+import { activeInstallation } from "./installations.js";
+import type { Sql } from "./limits.js";
 import { isWaiting, standing } from "./approvals-pages.js";
 import { readAutonomy, readDecisions, type AutonomySource, type LoggedDecision } from "./autonomy.js";
 import type { AuditLog } from "./audit.js";
 import { shell } from "./dashboard.js";
-import { AUDIT_LABEL, esc } from "./pages.js";
+import { AUDIT_LABEL, esc, hidden } from "./pages.js";
 import type { WorkspaceView } from "./products.js";
-import { at, emptyState, kpis, panel, primaryLink, row, rows, segmented, stateWord, timeline, view } from "./ui.js";
+import { at, button, emptyState, input, kpis, panel, primaryLink, row, rows, segmented, stateWord, timeline, view } from "./ui.js";
 
 interface Options {
   tab:"agents" | "activity" | "approvals";
   audit:AuditLog;
+  sql:Sql;
+  activity:boolean;
   gateway?:AutonomySource;
   filter?:string;
   agent?:string;
 }
 
-// An active identity has access. Only a gateway record can say a call is running.
+function colorPicker(selected:string) {
+  return `<fieldset class="agent-colors"><legend>Agent colour</legend>
+    <div>${AGENT_COLORS.map(color=>`<label title="${color}">
+      <input type="radio" aria-label="${color}" name="color" value="${color}"${color===selected ? " checked" : ""} required>
+      <span class="agent-orb" data-color="${color}"></span>
+    </label>`).join("")}</div></fieldset>`;
+}
+
+// A registered identity does not prove that a run or a grant exists.
 export async function missionPage(
   { db, space, owner, manager, picker }: WorkspaceView,
-  { tab, audit, gateway, filter, agent }: Options,
+  { tab, audit, sql, gateway, activity, filter, agent }: Options,
 ) {
   const slug = encodeURIComponent(space.slug);
   const workspace = "/orgs/" + slug;
   const query = "?org=" + slug;
   const agentsPage = "/dashboard/agents" + query;
-  const [agents, queue, recent, report, log] = await Promise.all([
+  const [agents, queue, recent, report, log, govern] = await Promise.all([
     listOrgAgents(db, space.id),
     gateway && tab !== "activity" ? readDecisions(gateway, space.id, { waiting:true, limit:100 }) : undefined,
     gateway && tab !== "approvals" ? readDecisions(gateway, space.id, { limit:50 }) : undefined,
     gateway && manager && tab === "agents" ? readAutonomy(gateway,space.id,30) : undefined,
     manager && tab === "activity" ? audit.forWorkspace(space.id,{limit:40}) : undefined,
+    tab === "agents" ? activeInstallation(db,space.id,"govern") : undefined,
   ]);
   const now = Date.now();
   const names = new Map(agents.map(a=>[a.agentId,a.name]));
@@ -59,7 +73,12 @@ export async function missionPage(
   const page = (title:string, description:string, body:string, actionHtml="", toolsHtml="") =>
     shell(title,view({title,answer:space.name+" · "+description,wide:true,stack:true,actionHtml,toolsHtml,bodyHtml:picker+body}),
       {current:tab,owner,org:space.slug,orgName:space.name});
-  if (tab === "approvals") return page("Approvals","Open a request to check its impact and review it in Govern.",inbox(waiting));
+  const authority = "/dashboard/products/govern" + query;
+  if (tab === "approvals") return gateway
+    ? page("Approvals","Check a request before you let an agent act.",inbox(waiting))
+    : page("Approvals","Review agent access in Govern.",emptyState(
+        "This deployment has no approval feed. Check permissions in Govern before authorizing an action.",
+        primaryLink("View Govern",authority)));
   if (tab === "activity") {
     const ledger = log ? panel({id:"ledger",label:"Workspace changes",note:"UTC",
       bodyHtml:log.entries.length ? timeline(log.entries.map(e=>({
@@ -67,9 +86,33 @@ export async function missionPage(
         detailHtml:esc((e.target && names.get(e.target)) || e.actorType) + (e.outcome==="failure" ? " · Failed" : ""),
       })),"Workspace audit events") : emptyState("No workspace changes recorded."),
       footHtml:`<a href="${workspace}/audit">Full audit log</a>`}) : "";
-    return page("Activity","Latest workspace events and gateway decisions.",
-      `<div class="mission${ledger ? "" : " single"}">${history(events)}${ledger}</div>`,
-      primaryLink("Product events",workspace+"/activity"));
+    const decisions = gateway ? history(events) : "";
+    const feed = activity ? primaryLink("Product events",workspace+"/activity") : "";
+    return page("Activity",gateway ? "Latest workspace events and gateway decisions." : "Recent workspace changes.",
+      ledger || decisions ? `<div class="mission${ledger && decisions ? "" : " single"}">${decisions}${ledger}</div>` :
+        emptyState("Workspace changes are visible to owners and admins.",primaryLink("Your products","/dashboard/products"+query)),
+      feed);
+  }
+
+  const next = panel({id:"access",label:"Agent permissions",bodyHtml:rows(
+    row({title:"Govern",href:authority,
+      metaHtml:[govern?.scopes.includes("agents:act") ? "Review the rules for acting on behalf of this workspace." : "Connect Govern and review its permission to act for agents."],
+      valueHtml:govern?.scopes.includes("agents:act") ? stateWord("Connected","good") : stateWord("Review","warn")}) +
+    row({title:"Workspace products",href:"/dashboard/products"+query,metaHtml:["Review each product’s granted permissions."]}) +
+    row({title:"AI clients",href:"/mcp-keys"+query,metaHtml:["Connect a client that acts with your own permissions."]})
+  )});
+  if (!agents.length) {
+    const first = manager ? panel({id:"first",label:"Register an agent",bodyHtml:
+      `<form class="first-agent" method="post" action="${workspace}/agents/first">
+      <div class="ui-pad">
+        ${input({id:"agent-name",label:"Agent name",attrs:`name="name" placeholder="Research assistant" required pattern=".*\\S.*" maxlength="${SETUP_AGENT_NAME_MAX}" autocomplete="off"`})}
+        ${colorPicker(AGENT_COLORS[0])}
+        <p>Registration creates an identity in ${esc(space.name)}. You decide which products it can use in Govern.</p>
+      </div><div class="ui-foot">${button("Register agent","data-primary")}</div>
+      </form>`}) :
+      emptyState("A workspace owner or admin can register the first agent.",primaryLink("View members",workspace+"#members"));
+    return page("Agents","Choose how agents and AI clients access your workspace.",
+      `<div class="mission">${first}${next}</div>`);
   }
 
   const belongs = (d:LoggedDecision,id:string) => d.principal.kind==="agent" && d.principal.id===id;
@@ -91,14 +134,23 @@ export async function missionPage(
       valueHtml:a.revoked ? stateWord("Revoked","bad") : stateWord("Active","good")});
   }).join("");
   const fleet = panel({id:"fleet",label:"Agent access",bodyHtml:roster ? rows(roster) :
-    emptyState(agents.length ? "No agents match this filter." : "No agents registered in this workspace.",agents.length ? "" : primaryLink("Connect an AI client","/mcp-keys" + query)),
-    footHtml:manager ? `<a href="${workspace}/autonomy">View autonomy report</a>` : ""});
+    emptyState("No agents match this filter.",primaryLink("All agents",agentsPage)),
+    footHtml:manager && gateway ? `<a href="${workspace}/autonomy">View autonomy report</a>` : ""});
+  const color = focus ? agentColorFor(focus.agentId,(await agentColor(sql,focus.agentId)).color) : undefined;
+  const selectedAgent = focus && color ? `<section class="ui-card selected-agent">
+    <header><span class="agent-orb" data-color="${color}"></span>
+      <div><strong>${esc(focus.name)}</strong><p>${focus.revoked ? "Access revoked" : "Registered identity"}</p></div>
+      <a href="${agentsPage}&amp;filter=${group.key}">Close</a></header>
+    ${!focus.revoked && manager ? `<details><summary>Change colour</summary>
+      <form method="post" action="${workspace}/agents/color">
+      ${hidden("agent",focus.agentId)}${colorPicker(color)}${button("Save colour","data-primary")}</form></details>` : ""}
+  </section>` : "";
   const stats = focus && report?.agents.find(a=>a.agentId===focus.agentId);
   const totals = stats ? kpis((["calls","records","sends","deletes"] as const).map(key=>({
     label:key[0]!.toUpperCase()+key.slice(1),value:String(stats[key]),note:"Last 30 days",
   }))) : "";
-  return page("Agents","Select an agent to see its requests and recent decisions.",
-    tools + (focus ? `<div class="focus-agent"><strong>${esc(focus.name)}</strong><a href="${agentsPage}&amp;filter=${group.key}">Clear selection</a></div>` : "") +
-    totals + `<div class="mission">${fleet}${inbox(waiting?.filter(selected))}</div>` + history(events?.filter(selected)),
-    primaryLink("Open workspace",workspace));
+  return page("Agents","Choose an agent to review its identity and access.",
+    tools + selectedAgent + totals + `<div class="mission">${fleet}${next}</div>` +
+    (gateway ? `<div class="mission">${inbox(waiting?.filter(selected))}${history(events?.filter(selected))}</div>` : ""),
+    primaryLink("Review permissions",authority));
 }
