@@ -63,6 +63,8 @@
       searchRows.push({ dest: h.id, title: h.textContent, hint: group, text: body });
     }
   }
+  const maps = createBoundaryMaps({ $, select, node, link, option, match, files: data.files });
+  searchRows.push(...maps.entries);
   for (const [key, item] of lookup) {
     searchRows.push({ dest: "api/" + key, title: item.path, hint: item.crate, text: item.associated.join(" ") });
   }
@@ -396,6 +398,29 @@
     parent.before(ribbon);
   }
 
+  // Only a table wider than the reading column needs a keyboard stop.
+  // Recheck on resize, chapter changes and font loading.
+  function tableAccess(box) {
+    const scrolls = box.clientWidth > 0 && box.scrollWidth > box.clientWidth;
+    if (!scrolls) {
+      for (const key of ["tabindex", "role", "aria-label"]) box.removeAttribute(key);
+      return;
+    }
+    let heading = box.previousElementSibling;
+    while (heading && !heading.matches("h1,h2,h3,h4")) heading = heading.previousElementSibling;
+    const name = heading?.textContent || box.closest("article").dataset.title;
+    box.tabIndex = 0;
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", name + " · Scroll table with the left and right arrows");
+  }
+  const tableObserver = new ResizeObserver(entries => {
+    for (const {target} of entries) tableAccess(target.closest(".table-wrap"));
+  });
+  for (const box of select(".table-wrap")) {
+    tableObserver.observe(box);
+    tableObserver.observe(box.querySelector("table"));
+  }
+
   function show(focus) {
     let raw = "";
     try { raw = decodeURIComponent(location.hash.slice(1)); } catch { /* Unrecognized links go home. */ }
@@ -409,6 +434,9 @@
     if (target?.closest("article")) key = target.closest("article").id;
     if (!chapter.has(key)) key = "welcome";
     const current = chapter.get(key);
+    const path = parts.join("/");
+    if (target === $("layers")) maps.layer(path);
+    if (target === $("imports")) maps.importPath(path);
     if (key === "reads" && (!target || target === current)) {
       const id = parts.join("/");
       displayRead(/^[1-9][0-9]{0,2}$/.test(id) ? Number(id) : 1);
@@ -428,6 +456,7 @@
     }
     for (const page of articles) page.classList.toggle("current", page === current);
     document.documentElement.classList.add("enhanced");
+    for (const box of select(".table-wrap", current)) tableAccess(box);
     menu(false);
     for (const a of select("#chapters .nav-group a")) {
       if (a.hash === "#" + key) a.setAttribute("aria-current", "page");
@@ -439,8 +468,8 @@
     if (rect.bottom > limits.bottom || rect.top < limits.top) {
       $("chapters").scrollTop += rect.top - limits.top - limits.height / 2;
     }
-    document.title = key === "welcome" ? title : current.dataset.title + " · Admetos for Rust";
-    if (focus) current.focus({preventScroll: true});
+    document.title = key === "welcome" ? title : current.dataset.title + " · " + title;
+    if (focus) (target?.matches(".inspector") ? target : current).focus({preventScroll: true});
     if (target && target.closest("article") === current && target !== current) {
       target.scrollIntoView({block:"start"});
     } else {
