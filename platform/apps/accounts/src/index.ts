@@ -92,7 +92,7 @@ export interface Env extends TracingEnv {
    * Service binding to Drive's `DriveStore` entrypoint (RPC; apps/drive, ADR 0053): Accounts'
    * lifecycle events handed to it as they are published, so a departed member's shares end at once.
    */
-  DRIVE?: Pick<DriveService, "accountsEvent">;
+  DRIVE?: Pick<DriveService, "accountsEvent" | "usage" | "library">;
 }
 
 /** The only place that names the realtime vendor the browser talks to. */
@@ -148,6 +148,7 @@ function instanceFor(env: Env): { app: Hono; auth: Auth; bus: BusPublisher | und
     bus,
     app: createApp(auth, env.ISSUER, {
       cloudEvents:env.CLOUD_EVENTS ? {eventsUrl:"https://events.admetos.org",fetch:(input,init)=>env.CLOUD_EVENTS!.fetch(input,init)} : undefined,
+      ...(env.DRIVE ? { dashboardFiles: env.DRIVE } : {}),
       companyHome:env.COMPANY_HOME==="true",cloudAgents:env.CLOUD_AGENTS==="true",composioKey:env.COMPOSIO_API_KEY,
       mailer,
       operators: env,

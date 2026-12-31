@@ -1,3 +1,4 @@
+import { WorkspaceLibrary } from "./library";
 import { WorkspaceSurface } from "../../apps/web/.apollo/build/controls";
 import {
   AgentName,
@@ -132,7 +133,7 @@ function App() {
           {!example && <a href="/dashboard?view=directory">Account</a>}
         </>
       ) : (
-        <p role="status">Loading agents…</p>
+        <p role="status">Opening workspace…</p>
       )}
     </main>
   );
@@ -1294,7 +1295,6 @@ function Home({
                   </button>
                 </h1>
                 <div className="summary">
-                  {!example && <a className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</a>}
                   {!active && d.workspace.role && (
                     <>
                       <button onClick={() => location.assign(base)}>{titleCase(d.workspace.role)}</button>
@@ -1325,7 +1325,9 @@ function Home({
                   )}
                 </div>
               </div>
+              {!example && <a className="cloud-open-files" href={library()}><Icon name="files" /> Open Files</a>}
             </section>
+            {!example && <WorkspaceLibrary data={d.files} library={library} />}
             <div className="hero">
               {active ? (
                 list.length ? (

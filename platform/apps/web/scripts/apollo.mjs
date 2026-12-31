@@ -139,6 +139,7 @@ if (!designVariables) throw new Error("Apollo token declarations are unavailable
 write(join(output, "theme.css"), [
   fonts.replaceAll("../apps/orbit/public/fonts/", "./"), motion, designVariables, workspace,
 ].join("\n"));
+write(join(output, "surfaces.css"), [css, ...scopes].join("\n"));
 write(join(output, "controls.css"), [
   fonts, "@theme {\n"+theme+"\n}", motion, css, workspace, ...scopes,
 ].join("\n"));

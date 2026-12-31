@@ -3,9 +3,10 @@ cd "$(dirname "$0")"
 node ../apps/web/scripts/apollo.mjs
 out=dist
 mkdir -p "$out"
-cp marks/*.svg account/poggle.png admetos.png Bklit-LICENSE.txt Inter-LICENSE.txt src/company.css "$out/"
+cp marks/*.svg account/poggle.png admetos.png Bklit-LICENSE.txt Inter-LICENSE.txt "$out/"
 ./node_modules/.bin/tailwindcss -i ./src/styles.css -o "$out/chart.css" --minify
 ./node_modules/.bin/esbuild src/company.tsx --alias:react=./node_modules/react --alias:react-dom=./node_modules/react-dom --bundle --minify --target=safari16,chrome110 --jsx=automatic --keep-names --outfile="$out/company.js" --legal-comments=inline
+cat ../apps/web/.apollo/build/surfaces.css src/company.css src/library.css >> "$out/company.css"
 if [ "${1:-}" = "preview" ]; then
   mkdir -p preview
   cp -R dist/. preview/

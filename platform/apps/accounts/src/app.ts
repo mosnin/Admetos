@@ -267,6 +267,7 @@ const BACKUP_CODE_FORMAT = /^[A-Za-z0-9]{5}-[A-Za-z0-9]{5}$/;
 
 export interface AppOptions {
   companyHome?:boolean;
+  dashboardFiles?:import("./company").DashboardFiles;
   cloudEvents?:ActivityOptions;
   cloudAgents?:boolean;
   composioKey?:string;
@@ -1423,6 +1424,12 @@ export function createApp(auth: Auth, issuer: string, options: AppOptions) {
       }
       const personalOwner=space.personal && claim.role==="owner" ? user.id : undefined;
       const data=await companyView({db,space,spaces,owner,manager,colors:auth.security.db,
+        ...(options.dashboardFiles ? {
+          files: {
+            service: options.dashboardFiles,
+            caller: { orgId: space.id, personal: space.personal, userId: user.id, role: claim.role },
+          },
+        } : {}),
         role:claim.role,personalOwner,hasPoggle:!!(owner && personalOwner && options.poggle),
         runtime:!!options.cloudAgents && !!(await activeInstallation(db,space.id,CLOUD_AGENTS)),
         gateway:options.autonomy,wallet:options.wallet,activity:options.cloudEvents ?? options.activity,

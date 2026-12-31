@@ -3,9 +3,9 @@
   --chart-foreground: var(--text);
   --chart-foreground-muted: var(--soft);
   --chart-label: var(--soft);
-  --chart-line-primary: #bddbff;
+  --chart-line-primary: var(--primary);
   --chart-line-secondary: var(--chart-silver-2);
-  --chart-crosshair: rgba(235, 235, 245, 0.42);
+  --chart-crosshair: color-mix(in srgb,var(--foreground) 42%,transparent);
   --chart-grid: var(--hair);
   --chart-tooltip-background: var(--lift);
   --chart-tooltip-foreground: var(--text);
@@ -17,14 +17,14 @@
   --chart-marker-badge-foreground: var(--bg);
   --chart-indicator-color: var(--text);
   --chart-indicator-secondary-color: var(--soft);
-  --chart-gold-1: #608ec5;
-  --chart-gold-2: #bddbff;
-  --chart-gold-3: #8eb8ea;
-  --chart-gold-4: #d8eaff;
-  --chart-silver-1: #7d8594;
-  --chart-silver-2: #9497a8;
-  --chart-silver-3: #8d95a3;
-  --chart-silver-4: #d5dbe4;
+  --chart-gold-1: var(--brand-1);
+  --chart-gold-2: var(--primary);
+  --chart-gold-3: var(--brand-2);
+  --chart-gold-4: var(--brand-3);
+  --chart-silver-1: var(--muted-foreground);
+  --chart-silver-2: var(--muted-foreground);
+  --chart-silver-3: var(--border-strong);
+  --chart-silver-4: var(--border);
 }
 :root {
   --family: var(--ui-font);
@@ -82,18 +82,18 @@
 }
 @media (prefers-contrast: more) {
   :root {
-    --soft: rgba(var(--gray), 0.8);
+    --soft: var(--foreground);
     --read: var(--foreground);
     --hair: var(--foreground);
-    --faint: rgba(var(--gray), 0.72);
+    --faint: var(--muted-foreground);
     --thin: 1px;
   }
 }
 :root[data-contrast] {
-  --soft: rgba(var(--gray), 0.8);
+  --soft: var(--foreground);
   --read: var(--foreground);
   --hair: var(--foreground);
-  --faint: rgba(var(--gray), 0.72);
+  --faint: var(--muted-foreground);
   --thin: 1px;
 }
 *,
@@ -122,7 +122,7 @@ body {
   letter-spacing: -0.01em;
   min-height: 100dvh;
   background: var(--bg);
-  padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+
 }
 button,
 textarea,
@@ -237,7 +237,7 @@ select {
 }
 option,
 optgroup {
-  background: #1a1a1a;
+  background: var(--background);
   color: var(--text);
 }
 .plot {
@@ -253,7 +253,7 @@ optgroup {
   top: 16px;
   bottom: 32px;
   width: 1px;
-  background: #bddbff77;
+  background: var(--chart-crosshair);
   pointer-events: none;
 }
 :root {
@@ -334,8 +334,8 @@ select,
 }
 .primary,
 .reviewLink {
-  background-color: #ecf3ff;
-  color: black;
+  background-color: var(--foreground);
+  color:var(--background);
   font-weight: 500;
 }
 select {
@@ -366,14 +366,14 @@ select {
 }
 .warn,
 [role="alert"] {
-  color: #ffc59f;
+  color: var(--queued);
 }
 header {
   height: var(--top-gap);
   padding: env(safe-area-inset-top) 1.75rem 0;
   position: sticky;
   top: 0;
-  background: #000e;
+  background: var(--canvas);
   backdrop-filter: blur(24px);
   z-index: 3;
 }
@@ -954,7 +954,7 @@ textarea {
     opacity: 0.8;
   }
   .primary:hover {
-    color: black;
+    color:var(--background);
   }
 }
 @media (max-width: 68rem) {
@@ -992,7 +992,7 @@ textarea {
   .navigation .secondary {
     display: none;
   }
-  [data-orbit-workspace="admetos-cloud"]:has(> .page) {
+  #company [data-orbit-workspace="admetos-cloud"]:has(> .page) {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
@@ -1325,7 +1325,8 @@ button:disabled {
   }
 }
 
-[data-orbit-workspace="admetos-cloud"] { height:auto!important; min-height:100dvh!important; background:var(--canvas); }
+[data-orbit-workspace="admetos-cloud"] { min-height:100dvh; background:var(--canvas); }
+#company .brand img { border-radius:50%; }
 #company .rail, #company header { background:var(--canvas); }
 #company .navigation { gap:4px; }
 #company .navigation :is(button, .company-files) {
@@ -1344,7 +1345,7 @@ button:disabled {
 }
 #company .cloud-open-files:hover { opacity:.85; }
 #company .page { background:var(--background); border-radius:var(--ui-radius-large); }
-#company .panorama { min-height:0; margin-top:8px; }
+#company .panorama { min-height:0; margin-top:8px; justify-content:space-between; gap:12px; flex-wrap:wrap; }
 #company .panorama h1 { font:550 clamp(24px,3vw,34px)/1.23 var(--ui-display);letter-spacing:-.045em; }
 #company .smooth { border-radius:var(--ui-radius-large); }
 #company :is(input,textarea,select) { border-radius:var(--ui-radius); }

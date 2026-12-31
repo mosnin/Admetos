@@ -3,7 +3,7 @@ import type { Sql } from "./limits.js";
 import { z } from "zod";
 import { AuditLog } from "./audit.js";
 import { listInstallations } from "./installations.js";
-import { AgentFitness, RegistryEntry } from "@admetos/contracts";
+import { AgentFitness, RegistryEntry, type DriveService, type DriveCaller } from "@admetos/contracts";
 import { listOrgAgents } from "./agents.js";
 import { isWaiting, standing, needs } from "./approvals-pages.js";
 import {
@@ -55,6 +55,7 @@ type Item = {
 };
 interface Services extends Omit<WorkspaceView, "picker"> {
   spaces: { name: string; slug: string }[];
+  files?: { service: DashboardFiles; caller: DriveCaller };
   activity?: ActivityOptions;
   personalOwner?: string;
   role?: string;
@@ -69,6 +70,29 @@ interface Services extends Omit<WorkspaceView, "picker"> {
 const words = (s: string) =>
   s.replace(/[._-]+/g, " ").replace(/^./, (x) => x.toUpperCase());
 const optional = async <T>(work: Promise<T>) => work.catch(() => undefined);
+
+export type DashboardFiles = Pick<DriveService, "library" | "usage">;
+
+// The session route supplies the signed-in member, even for a personal workspace.
+// Keep storage keys, versions, grants, previews and snippets out of the dashboard.
+async function fileSummary({ service, caller }: NonNullable<Services["files"]>) {
+  const [usage, recent] = await Promise.all([
+    optional(service.usage(caller)),
+    optional(service.library(caller, { view: "recent", highlights: "files" })),
+  ]);
+  const items = recent?.ok
+    ? recent.value.files.filter(f => f.orgId === caller.orgId && !f.trashedAt && f.scan === "clean")
+      .slice(0, 3).map(({ name, urn, bytes }) => ({ name, urn, bytes }))
+    : undefined;
+  if (!usage && !items) return undefined;
+  return {
+    usage: usage && {
+      bytes: usage.bytes, reservedBytes: usage.reservedBytes, quota: usage.quota,
+      writesHeld: usage.writesHeld, freeBytes: usage.freeBytes, maxFileBytes: usage.maxFileBytes,
+    },
+    recent: items,
+  };
+}
 
 // The console is an app reader. Its view excludes cards outside that
 // audience. Never infer ownership or merge identities by display name.
@@ -187,6 +211,7 @@ export async function companyView(s: Services) {
     daily,
     apps,
     palette,
+    files,
   ] = await Promise.all([
     listOrgAgents(db, id),
     gateway && readDecisions(gateway, id, { waiting: true, limit: 100 }),
@@ -225,6 +250,7 @@ export async function companyView(s: Services) {
         s.colors,
       ),
     ),
+    s.files && optional(fileSummary(s.files)),
   ]);
   const colors = new Map(palette?.rows.map((x) => [x.agentId, x.color]));
   const names = new Map<string, string>(catalog.map((p) => [p.id, p.name]));
@@ -318,6 +344,7 @@ export async function companyView(s: Services) {
     });
   }
   return {
+    files,
     workspace: { id: space.id, slug: space.slug, name: space.name, personal: space.personal, role: s.role },
     signIns: daily?.rows.map(r=>({
       at: new Date(Number(r.bucket)*86400000).toISOString(),
