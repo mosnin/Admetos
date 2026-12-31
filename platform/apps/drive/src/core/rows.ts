@@ -4,7 +4,7 @@ import { iso } from "./journal.js";
 export type SpaceKind = DriveSpace["kind"];
 
 export interface FileRow {
-  delivery_epoch?:string|null;
+  delivery_epoch?: string | null;
   id: string;
   org_id: string;
   space_kind: SpaceKind;
@@ -31,7 +31,7 @@ export interface FileRow {
 
 export interface FolderRow {
   meeting?: number;
-  limited_id: string|null;
+  limited_id: string | null;
   id: string;
   org_id: string;
   space_kind: SpaceKind;
@@ -48,7 +48,13 @@ export interface FolderRow {
 }
 
 export function spaceOf(kind: SpaceKind, ref: string): DriveSpace {
-  return kind === "workspace" ? { kind } : kind === "private" ? { kind, userId: ref } : kind === "team" ? { kind, teamId: ref } : { kind, appId: ref };
+  return kind === "workspace"
+    ? { kind }
+    : kind === "private"
+      ? { kind, userId: ref }
+      : kind === "team"
+        ? { kind, teamId: ref }
+        : { kind, appId: ref };
 }
 
 export function spaceKey(s: DriveSpace): { kind: SpaceKind; ref: string } {
@@ -79,5 +85,19 @@ export function fileView(r: FileRow): DriveFile {
 }
 
 export function folderView(r: FolderRow): DriveFolder {
-  return { ...(r.meeting?{meeting:true as const}:{}), ...(r.limited_id?{limited:r.id===r.limited_id?"root" as const:"child" as const}:{}),id: r.id, urn: driveUrn("folder", r.id), orgId: r.org_id, space: spaceOf(r.space_kind, r.space_ref), parentId: r.parent_id, name: r.name, trashedAt: r.trashed_at === null ? null : iso(r.trashed_at), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at ?? r.created_at), createdBy: { type: r.created_by_type, id: r.created_by }, ...(r.remember_by ? { remembered: true as const } : {}) };
+  return {
+    ...(r.meeting ? { meeting: true as const } : {}),
+    ...(r.limited_id ? { limited: r.id === r.limited_id ? ("root" as const) : ("child" as const) } : {}),
+    id: r.id,
+    urn: driveUrn("folder", r.id),
+    orgId: r.org_id,
+    space: spaceOf(r.space_kind, r.space_ref),
+    parentId: r.parent_id,
+    name: r.name,
+    trashedAt: r.trashed_at === null ? null : iso(r.trashed_at),
+    createdAt: iso(r.created_at),
+    updatedAt: iso(r.updated_at ?? r.created_at),
+    createdBy: { type: r.created_by_type, id: r.created_by },
+    ...(r.remember_by ? { remembered: true as const } : {}),
+  };
 }

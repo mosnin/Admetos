@@ -18,7 +18,9 @@ export async function uploadFor(d: Drive, id: string, token: string): Promise<Up
 }
 
 export async function anyUpload(d: Drive, id: string, token: string): Promise<UploadRow> {
-  const row = /^upl_[A-Za-z0-9]{16,40}$/.test(id) ? await d.db.prepare("SELECT * FROM upload WHERE id = ?").bind(id).first<UploadRow>() : null;
+  const row = /^upl_[A-Za-z0-9]{16,40}$/.test(id)
+    ? await d.db.prepare("SELECT * FROM upload WHERE id = ?").bind(id).first<UploadRow>()
+    : null;
   // The same answer for a wrong id and a wrong token.
   if (!row || !constantTimeEqual(row.token_hash, await sha256Hex(token))) throw new DriveError("not_found", "No such upload");
   return row;
@@ -53,29 +55,47 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
   // it incomplete again until the new bytes, digest and first bytes agree.
   // Only a crashed writer needs the lease to expire. Failed writes release it.
   const result = await d.db.batch([
-    d.db.prepare(`INSERT INTO upload_part (upload_id,n,etag,bytes,sha256,writing,claimed_at)
+    d.db
+      .prepare(
+        `INSERT INTO upload_part (upload_id,n,etag,bytes,sha256,writing,claimed_at)
       SELECT id,?2,'',0,'',?3,?4 FROM upload WHERE id=?1 AND status='open' AND expires_at>?4 AND token_hash=?6
       ON CONFLICT(upload_id,n) DO UPDATE SET etag='',bytes=0,sha256='',writing=?3,claimed_at=?4
-      WHERE writing IS NULL OR claimed_at<=?5`).bind(id, n, claim, now, now - STRANDED_MS, u.token_hash),
-    d.db.prepare(`UPDATE upload SET parts_revision=parts_revision+1 WHERE id=?1 AND
-      EXISTS (SELECT 1 FROM upload_part WHERE upload_id=?1 AND n=?2 AND writing=?3)`).bind(id, n, claim),
+      WHERE writing IS NULL OR claimed_at<=?5`,
+      )
+      .bind(id, n, claim, now, now - STRANDED_MS, u.token_hash),
+    d.db
+      .prepare(
+        `UPDATE upload SET parts_revision=parts_revision+1 WHERE id=?1 AND
+      EXISTS (SELECT 1 FROM upload_part WHERE upload_id=?1 AND n=?2 AND writing=?3)`,
+      )
+      .bind(id, n, claim),
   ]);
   if (!result[0]?.meta.changes) throw new DriveError("conflict", "This part is busy or its upload has closed");
   try {
     const etag = u.parts === 1 ? "single" : await d.blobs.uploadPart(u.object_key, u.store_upload_id!, n, bytes);
     if (u.parts === 1) await d.blobs.put(u.object_key, bytes, "application/octet-stream");
     const stmts = [];
-    stmts.push(d.db.prepare(`UPDATE upload SET parts_revision=parts_revision+1,head_hex=coalesce(?,head_hex)
-      WHERE id=? AND status='open' AND EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND n=? AND writing=?)`)
-      .bind(n === 1 ? hex(bytes.subarray(0, 512)) : null, id, id, n, claim));
-    stmts.push(d.db.prepare(`UPDATE upload_part SET etag=?,bytes=?,sha256=?,writing=NULL,claimed_at=NULL
-      WHERE upload_id=? AND n=? AND writing=? AND EXISTS (SELECT 1 FROM upload WHERE id=? AND status='open')`)
-      .bind(etag, bytes.length, await sha256Bytes(bytes), id, n, claim, id));
+    stmts.push(
+      d.db
+        .prepare(
+          `UPDATE upload SET parts_revision=parts_revision+1,head_hex=coalesce(?,head_hex)
+      WHERE id=? AND status='open' AND EXISTS (SELECT 1 FROM upload_part WHERE upload_id=? AND n=? AND writing=?)`,
+        )
+        .bind(n === 1 ? hex(bytes.subarray(0, 512)) : null, id, id, n, claim),
+    );
+    stmts.push(
+      d.db
+        .prepare(
+          `UPDATE upload_part SET etag=?,bytes=?,sha256=?,writing=NULL,claimed_at=NULL
+      WHERE upload_id=? AND n=? AND writing=? AND EXISTS (SELECT 1 FROM upload WHERE id=? AND status='open')`,
+        )
+        .bind(etag, bytes.length, await sha256Bytes(bytes), id, n, claim, id),
+    );
     const stored = await d.db.batch(stmts);
     if (!stored.at(-1)?.meta.changes) {
       // Cancel may have deleted the object while R2 was still receiving it.
       // Only an aborted upload can release its key. Never delete a winner's.
-      if (u.parts === 1 && await d.db.prepare("SELECT 1 FROM upload WHERE id=? AND status='aborted'").bind(id).first()) {
+      if (u.parts === 1 && (await d.db.prepare("SELECT 1 FROM upload WHERE id=? AND status='aborted'").bind(id).first())) {
         await d.db.prepare("INSERT OR IGNORE INTO file_cleanup(kind,ref,org_id) VALUES ('object',?,?)").bind(u.object_key, u.org_id).run();
         await releaseObjects(d, [u.object_key]).catch(() => undefined);
       }
@@ -89,19 +109,26 @@ export async function storePart(d: Drive, u: UploadRow, n: number, bytes: Uint8A
 }
 
 /** Where an upload stands. A completed one names its file and version: completing it again answers the same file. */
-export async function uploadStatus(d: Drive, id: string, token: string): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
+export async function uploadStatus(
+  d: Drive,
+  id: string,
+  token: string,
+): Promise<{ status: string; parts: number; received: number[]; expiresAt: string; fileId?: string; versionId?: string }> {
   const u = await uploadFor(d, id, token);
   if (waitingForCheck(u)) throw heldCheck();
   return { ...(await statusOf(d, u)), ...(u.status === "completed" ? { fileId: u.file_id, versionId: u.version_id } : {}) };
 }
 
 export async function statusOf(d: Drive, u: UploadRow): Promise<{ status: string; parts: number; received: number[]; expiresAt: string }> {
-  const { results } = await d.db.prepare("SELECT n FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n").bind(u.id).all<{ n: number }>();
+  const { results } = await d.db
+    .prepare("SELECT n FROM upload_part WHERE upload_id = ? AND writing IS NULL ORDER BY n")
+    .bind(u.id)
+    .all<{ n: number }>();
   return { status: u.status, parts: u.parts, received: results.map((r) => r.n), expiresAt: iso(u.expires_at) };
 }
 
 export async function abortUpload(d: Drive, id: string, token: string): Promise<void> {
-  const u=await uploadFor(d,id,token);
-  if (waitingForCheck(u)) await abort(d,u,"completing",u.parts_revision);
-  else await abort(d,u);
+  const u = await uploadFor(d, id, token);
+  if (waitingForCheck(u)) await abort(d, u, "completing", u.parts_revision);
+  else await abort(d, u);
 }

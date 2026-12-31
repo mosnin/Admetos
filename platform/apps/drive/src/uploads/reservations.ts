@@ -20,15 +20,27 @@ export async function openUpload(
   orgId: string,
   place: { kind: FileRow["space_kind"]; ref: string; folderId: string | null },
   fileId: string,
-  input: { name: string; bytes: number; mediaType?: string | undefined; replaceFileId?: string | undefined; baseVersionId?: string; checkoutToken?: string; resumable?: boolean; startKey?: string; dropReview?:string; excerpts?:string; tree?:import("@admetos/contracts").DropApproval },
+  input: {
+    name: string;
+    bytes: number;
+    mediaType?: string | undefined;
+    replaceFileId?: string | undefined;
+    baseVersionId?: string;
+    checkoutToken?: string;
+    resumable?: boolean;
+    startKey?: string;
+    dropReview?: string;
+    excerpts?: string;
+    tree?: import("@admetos/contracts").DropApproval;
+  },
   actor: Actor,
   urlBase: string,
   role: "owner" | "admin" | "member" | null = null,
-  guestInvite?:string,
-  appGrant?:string,
-  product?:{review:string;request:string},
-  sync?:string,
-  incoming?:{review:string;expires:number},
+  guestInvite?: string,
+  appGrant?: string,
+  product?: { review: string; request: string },
+  sync?: string,
+  incoming?: { review: string; expires: number },
 ): Promise<DriveUploadTicket> {
   // An initial response can be lost after the quota hold commits. Repeat the
   // same ticket only *before* any part or handle rotation. Authentication,
@@ -83,31 +95,74 @@ export async function openUpload(
   let storeUpload: string | null = null;
   try {
     if (parts > 1) {
-      await checkRoom(d,orgId,input.bytes);
+      await checkRoom(d, orgId, input.bytes);
       storeUpload = await d.blobs.createMultipart(key, "application/octet-stream");
     }
     await d.db.batch([
-      ...treeSlotWrites(d,input.tree,"file",id,input.name),
-      d.db.prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
-        .bind(orgId,input.bytes,DRIVE_FREE_BYTES,actor.type==="link"?actor.id:null,actor.type==="link"?(input.replaceFileId?"editor":"upload"):null,d.now()),
-      d.db.prepare(
-        `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review,start_key,excerpt_refs)
+      ...treeSlotWrites(d, input.tree, "file", id, input.name),
+      d.db
+        .prepare("INSERT INTO files_upload_hold(org_id,bytes,included,share_id,link_role,started) VALUES(?,?,?,?,?,?)")
+        .bind(
+          orgId,
+          input.bytes,
+          DRIVE_FREE_BYTES,
+          actor.type === "link" ? actor.id : null,
+          actor.type === "link" ? (input.replaceFileId ? "editor" : "upload") : null,
+          d.now(),
+        ),
+      d.db
+        .prepare(
+          `INSERT INTO upload (id, org_id, token_hash, space_kind, space_ref, folder_id, name, declared_type, bytes, parts, replace_file_id, base_version_id, file_id, version_id, object_key, store_upload_id, status, by_type, by_id, by_role, trace_id, created_at, expires_at,web_resume,guest_invite,app_grant,product_review,product_request,sync_review,account_copy,checkout_token,drop_review,start_key,excerpt_refs)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?, ?, ?,?,?,?,?,?,?,?,?,?,?,?)`,
-      )
-      .bind(id, orgId, await sha256Hex(token), place.kind, place.ref, place.folderId, input.name, input.mediaType?.slice(0, 100) ?? null, input.bytes, parts, input.replaceFileId ?? null, input.baseVersionId ?? null, fileId, versionId, key, storeUpload, actor.type, actor.id, role, outboundTraceparent() ?? null, d.now(), expires, input.resumable ? 1 : 0,guestInvite??null,appGrant??null,product?.review??null,product?.request??null,sync??null,incoming?.review??null,input.checkoutToken??null,input.dropReview??null,input.startKey??null,input.excerpts??null)
+        )
+        .bind(
+          id,
+          orgId,
+          await sha256Hex(token),
+          place.kind,
+          place.ref,
+          place.folderId,
+          input.name,
+          input.mediaType?.slice(0, 100) ?? null,
+          input.bytes,
+          parts,
+          input.replaceFileId ?? null,
+          input.baseVersionId ?? null,
+          fileId,
+          versionId,
+          key,
+          storeUpload,
+          actor.type,
+          actor.id,
+          role,
+          outboundTraceparent() ?? null,
+          d.now(),
+          expires,
+          input.resumable ? 1 : 0,
+          guestInvite ?? null,
+          appGrant ?? null,
+          product?.review ?? null,
+          product?.request ?? null,
+          sync ?? null,
+          incoming?.review ?? null,
+          input.checkoutToken ?? null,
+          input.dropReview ?? null,
+          input.startKey ?? null,
+          input.excerpts ?? null,
+        ),
     ]);
   } catch (err) {
     if (storeUpload) await d.blobs.abortMultipart(key, storeUpload).catch(() => undefined);
     // A racing attempt may already have taken the last available bytes.
     // The failed batch rolled back its holds and its R2 upload was aborted.
     if (input.startKey) {
-      const ticket=await replay(input.startKey);
-      if(ticket)return ticket;
+      const ticket = await replay(input.startKey);
+      if (ticket) return ticket;
     }
-    if(String(err).includes("files_content_locked"))throw new DriveError("conflict","The check-out changed. Review the file again");
-    if(input.tree&&isTreeConflict(err))throw new DriveError("conflict","Check this folder upload in Storage");
-    if(String(err).includes("incoming_copy"))throw new DriveError("conflict","This copy has already started");
-    if(String(err).includes("upload.product_request"))throw new DriveError("conflict","This request has already started");
+    if (String(err).includes("files_content_locked")) throw new DriveError("conflict", "The check-out changed. Review the file again");
+    if (input.tree && isTreeConflict(err)) throw new DriveError("conflict", "Check this folder upload in Storage");
+    if (String(err).includes("incoming_copy")) throw new DriveError("conflict", "This copy has already started");
+    if (String(err).includes("upload.product_request")) throw new DriveError("conflict", "This request has already started");
     throw budgetError(err);
   }
   return { uploadId: id, url: `${urlBase}/${id}`, token, partBytes: DRIVE_PART_BYTES, parts, expiresAt: iso(expires) };

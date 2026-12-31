@@ -38,7 +38,16 @@ export { sweep } from "./jobs/sweep.js";
 export { editLink, setEditLinks, startEditUpload } from "./sharing/edits.js";
 export { share, unshare, updateGrant } from "./sharing/grants.js";
 export { liveFolderLink, uploadLinkScope } from "./sharing/link-policy.js";
-export { abortRequestUpload, completeRequestUpload, fileRequest, readLink, requestFiles, requestPutPart, requestUploadStatus, startRequestUpload } from "./sharing/requests.js";
+export {
+  abortRequestUpload,
+  completeRequestUpload,
+  fileRequest,
+  readLink,
+  requestFiles,
+  requestPutPart,
+  requestUploadStatus,
+  startRequestUpload,
+} from "./sharing/requests.js";
 export { budgetError, ensureOrg } from "./storage/capacity.js";
 export { indexFile, indexSaved, indexStatus, makePreviews, readFileText, readThumbnail } from "./storage/previews.js";
 export { SEARCH_TEXT_BYTES, textOf } from "./storage/text.js";
@@ -50,4 +59,13 @@ export { abortUpload, putPart, uploadStatus } from "./uploads/parts.js";
 export { confirmLegacyUpload, discardTransfer, pendingTransfers, resumeTransfer } from "./uploads/recovery.js";
 export { inspectUpload, quarantine, retryUploadCheck } from "./uploads/review.js";
 
-export const _test = { levelOn, mayLink, requestsLostSql, MANAGER, EDITOR, KEEPER, VIEWER, scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE] };
+export const _test = {
+  levelOn,
+  mayLink,
+  requestsLostSql,
+  MANAGER,
+  EDITOR,
+  KEEPER,
+  VIEWER,
+  scopes: [DRIVE_READ_SCOPE, DRIVE_WRITE_SCOPE, DRIVE_APP_SCOPE],
+};

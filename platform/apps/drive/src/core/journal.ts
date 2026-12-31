@@ -10,23 +10,66 @@ export const iso = (ms: number) => new Date(ms).toISOString();
 export type Guard = { when: string; args: unknown[] };
 
 /** `ifVersion`: written only when that version row exists by then in the same batch, or when the guard holds. */
-export function eventStmt(d: Drive, orgId: string, type: DriveEventType, subject: string, data: Record<string, unknown>, ifVersion?: string | Guard): D1PreparedStatement {
+export function eventStmt(
+  d: Drive,
+  orgId: string,
+  type: DriveEventType,
+  subject: string,
+  data: Record<string, unknown>,
+  ifVersion?: string | Guard,
+): D1PreparedStatement {
   // The schema is strict: a name, a type, a size or content cannot reach the bus.
   const parsed = DRIVE_EVENT_DATA[type].parse(data);
   const values = [newId("dev"), orgId, type, subject, JSON.stringify(parsed), outboundTraceparent() ?? null, d.now()];
-  if (ifVersion === undefined) return d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(...values);
-  if (typeof ifVersion === "object") return d.db.prepare(`INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${ifVersion.when}`).bind(...values, ...ifVersion.args);
-  return d.db.prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)").bind(...values, ifVersion);
+  if (ifVersion === undefined)
+    return d.db
+      .prepare("INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(...values);
+  if (typeof ifVersion === "object")
+    return d.db
+      .prepare(
+        `INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE ${ifVersion.when}`,
+      )
+      .bind(...values, ...ifVersion.args);
+  return d.db
+    .prepare(
+      "INSERT INTO outbox (id, org_id, type, subject, data, trace_id, created_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)",
+    )
+    .bind(...values, ifVersion);
 }
 
 /** `ifVersion`: written only when that version row exists by then (and, given a key, reads that object). */
-export function auditStmt(d: Drive, orgId: string, actor: Actor, action: string, target: string, detail: Record<string, string | number | null> = {}, ifVersion?: string | { id: string; key: string } | Guard): D1PreparedStatement {
-  const values = [newId("aud"), d.now(), orgId, actor.type, actor.id, action, target, JSON.stringify(detail), outboundTraceparent() ?? null];
+export function auditStmt(
+  d: Drive,
+  orgId: string,
+  actor: Actor,
+  action: string,
+  target: string,
+  detail: Record<string, string | number | null> = {},
+  ifVersion?: string | { id: string; key: string } | Guard,
+): D1PreparedStatement {
+  const values = [
+    newId("aud"),
+    d.now(),
+    orgId,
+    actor.type,
+    actor.id,
+    action,
+    target,
+    JSON.stringify(detail),
+    outboundTraceparent() ?? null,
+  ];
   const insert = "INSERT INTO audit_log (id, at, org_id, actor_type, actor_id, action, target, detail, trace_id)";
   if (ifVersion === undefined) return d.db.prepare(`${insert} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(...values);
-  if (typeof ifVersion === "object" && "when" in ifVersion) return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${ifVersion.when}`).bind(...values, ...ifVersion.args);
-  if (typeof ifVersion === "string") return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)`).bind(...values, ifVersion);
-  return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ? AND object_key = ?)`).bind(...values, ifVersion.id, ifVersion.key);
+  if (typeof ifVersion === "object" && "when" in ifVersion)
+    return d.db.prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE ${ifVersion.when}`).bind(...values, ...ifVersion.args);
+  if (typeof ifVersion === "string")
+    return d.db
+      .prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ?)`)
+      .bind(...values, ifVersion);
+  return d.db
+    .prepare(`${insert} SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM file_version WHERE id = ? AND object_key = ?)`)
+    .bind(...values, ifVersion.id, ifVersion.key);
 }
 
 export const evActor = (a: Actor) => ({ type: a.type === "system" ? ("app" as const) : a.type, id: a.id });

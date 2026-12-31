@@ -9,7 +9,15 @@ import { iso } from "../core/journal.js";
 const ACTIVITY_COLUMNS = `a.id, a.at, a.action, a.actor_type, a.actor_id, a.target,
   COALESCE((SELECT name FROM file WHERE id = a.target), (SELECT name FROM folder WHERE id = a.target)) AS target_name`;
 
-type ActivityRow = { id: string; at: number; action: string; actor_type: DriveActivity["actor"]["type"]; actor_id: string; target: string; target_name: string | null };
+type ActivityRow = {
+  id: string;
+  at: number;
+  action: string;
+  actor_type: DriveActivity["actor"]["type"];
+  actor_id: string;
+  target: string;
+  target_name: string | null;
+};
 
 /**
  * What happened, read from the append-only audit log (ADR 0053 decision 23). A file's own rows for whoever may
@@ -17,7 +25,16 @@ type ActivityRow = { id: string; at: number; action: string; actor_type: DriveAc
  * no target, the workspace's for an owner or admin, without another living member's private space (a private
  * record, or a deleted one the log says was private, stays its owner's) or an app's.
  */
-export async function listActivity(d: Drive, p: Principal, at: { filter?:import("@admetos/contracts").AuditFilter; target?: { kind: "file" | "folder"; id: string } | undefined; cursor?: string | undefined; limit?: number | undefined }): Promise<DriveActivityPage> {
+export async function listActivity(
+  d: Drive,
+  p: Principal,
+  at: {
+    filter?: import("@admetos/contracts").AuditFilter;
+    target?: { kind: "file" | "folder"; id: string } | undefined;
+    cursor?: string | undefined;
+    limit?: number | undefined;
+  },
+): Promise<DriveActivityPage> {
   const limit = Math.min(Math.max(at.limit ?? DRIVE_ACTIVITY_PAGE, 1), DRIVE_ACTIVITY_PAGE);
   let after = "";
   const afterArgs: unknown[] = [];
@@ -46,11 +63,13 @@ export async function listActivity(d: Drive, p: Principal, at: { filter?:import(
     where = "a.target IN (SELECT value FROM json_each(?))";
     args.push(JSON.stringify([folder.id, ...results.map((r) => r.id)]));
   } else {
-    if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin")) throw new DriveError("forbidden", "Only an owner or admin reads the workspace's activity");
+    if (p.kind !== "person" || (p.role !== "owner" && p.role !== "admin"))
+      throw new DriveError("forbidden", "Only an owner or admin reads the workspace's activity");
     // The role says whose feed it is; the token still has to be allowed to read Drive at all, as every targeted read asks.
     if (!canRead(p)) throw new DriveError("forbidden", "This token may not read Drive");
     // Another living member's private space, or an app's, whether the record is there now or the log says it was.
-    const hidden = (kind: string, ref: string) => `((${kind}) = 'app' OR ((${kind}) = 'private' AND (${ref}) <> ?2 AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id = ?1 AND user_id = (${ref}))))`;
+    const hidden = (kind: string, ref: string) =>
+      `((${kind}) = 'app' OR ((${kind}) = 'private' AND (${ref}) <> ?2 AND NOT EXISTS (SELECT 1 FROM departed WHERE org_id = ?1 AND user_id = (${ref}))))`;
     // A record that is gone is shown only by the space its deletion recorded; a file or folder deleted before
     // deletions recorded one is hidden, failing closed. Targets that are not files or folders (the workspace, a
     // member, an app, a team) are shown.
@@ -65,22 +84,33 @@ export async function listActivity(d: Drive, p: Principal, at: { filter?:import(
     // bound, including a literal action substring (no LIKE wildcards).
     const filter = at.filter;
     if (filter) {
-      const narrow = (sql:string,...values:unknown[])=>{where+=" AND "+sql;args.push(...values)};
-      if(filter.kind)narrow("a.actor_type=?",filter.kind);
-      if(filter.actor)narrow("a.actor_id=?",filter.actor);
-      if(filter.target)narrow("a.target=?",filter.target);
-      if(filter.action)narrow("instr(lower(a.action), lower(?))>0",filter.action);
-      if(filter.from)narrow("a.at>=?",Date.parse(filter.from));
-      if(filter.before)narrow("a.at<?",Date.parse(filter.before));
-      if(filter.product)narrow("((a.actor_type='app' AND a.actor_id=?) OR json_extract(a.detail,'$.app')=?)",filter.product,filter.product);
+      const narrow = (sql: string, ...values: unknown[]) => {
+        where += " AND " + sql;
+        args.push(...values);
+      };
+      if (filter.kind) narrow("a.actor_type=?", filter.kind);
+      if (filter.actor) narrow("a.actor_id=?", filter.actor);
+      if (filter.target) narrow("a.target=?", filter.target);
+      if (filter.action) narrow("instr(lower(a.action), lower(?))>0", filter.action);
+      if (filter.from) narrow("a.at>=?", Date.parse(filter.from));
+      if (filter.before) narrow("a.at<?", Date.parse(filter.before));
+      if (filter.product)
+        narrow("((a.actor_type='app' AND a.actor_id=?) OR json_extract(a.detail,'$.app')=?)", filter.product, filter.product);
     }
   }
   const bound = [...args, ...afterArgs, limit + 1];
   const rows = await runActivity(d, at.target === undefined, where, after, bound);
   const more = rows.length > limit;
-  const items = rows.slice(0, limit).map(
-    (r): DriveActivity => ({ id: r.id, at: iso(r.at), action: r.action, actor: { type: r.actor_type, id: r.actor_id }, target: r.target, targetName: r.target_name }),
-  );
+  const items = rows
+    .slice(0, limit)
+    .map((r): DriveActivity => ({
+      id: r.id,
+      at: iso(r.at),
+      action: r.action,
+      actor: { type: r.actor_type, id: r.actor_id },
+      target: r.target,
+      targetName: r.target_name,
+    }));
   const last = rows[limit - 1];
   return { items, cursor: more && last ? `${last.at}.${last.id}` : null };
 }
@@ -90,5 +120,10 @@ async function runActivity(d: Drive, workspace: boolean, where: string, after: s
   let n = workspace ? 2 : 1;
   const body = `${where} ${after}`.replace(/\?(\d)?/g, (m, k: string | undefined) => (k ? m : `?${++n}`));
   const sql = `SELECT ${ACTIVITY_COLUMNS} FROM audit_log a WHERE a.org_id = ?1 AND ${body} ORDER BY a.at DESC, a.id DESC LIMIT ?${n + 1}`;
-  return (await d.db.prepare(sql).bind(...bound).all<ActivityRow>()).results;
+  return (
+    await d.db
+      .prepare(sql)
+      .bind(...bound)
+      .all<ActivityRow>()
+  ).results;
 }

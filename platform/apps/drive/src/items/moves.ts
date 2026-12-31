@@ -14,7 +14,10 @@ export async function renameFile(d: Drive, p: Principal, id: string, name: strin
   const n = DriveName.safeParse(name);
   if (!n.success) throw new DriveError("invalid", "A name without slashes");
   const { file } = await fileFor(d, p, id, ARRANGE);
-  await d.db.batch([d.db.prepare("UPDATE file SET name = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(n.data, d.now(), file.id), auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id)]);
+  await d.db.batch([
+    d.db.prepare("UPDATE file SET name = ?, updated_at = ?, revision = revision + 1 WHERE id = ?").bind(n.data, d.now(), file.id),
+    auditStmt(d, file.org_id, actorOf(p), "file.renamed", file.id),
+  ]);
   await indexSaved(d, file.id, file.version_id);
 }
 

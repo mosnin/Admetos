@@ -28,8 +28,8 @@ export interface BlobStore {
 /** Optional internal-only text recognition. A service binding receives raw
  * bytes, no filenames, credentials, object keys or external callback URLs. */
 export interface OcrEngine {
-  visual?: Pick<Fetcher,"fetch">;
-  searchable?(bytes:Uint8Array):Promise<Uint8Array>;
+  visual?: Pick<Fetcher, "fetch">;
+  searchable?(bytes: Uint8Array): Promise<Uint8Array>;
   extract(bytes: Uint8Array, type: string): Promise<string | null>;
 }
 

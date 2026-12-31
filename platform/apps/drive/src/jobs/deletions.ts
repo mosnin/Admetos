@@ -19,14 +19,18 @@ export async function purgeCheck(d: Drive, p: Principal, id: string): Promise<{ 
 
 /** Separate independently trashed descendants from a queued parent.
  * Called in the same transaction that marks a deletion final. */
-export function detachDeleted(d:Drive,org:string,batch:string){
+export function detachDeleted(d: Drive, org: string, batch: string) {
   return [
-    ...(["file", "folder"] as const).map(kind => {
+    ...(["file", "folder"] as const).map((kind) => {
       const parent = kind === "file" ? "folder_id" : "parent_id";
-      return d.db.prepare(`UPDATE ${kind} SET ${parent}=NULL${kind === "file" ? ",revision=revision+1" : ""}
+      return d.db
+        .prepare(
+          `UPDATE ${kind} SET ${parent}=NULL${kind === "file" ? ",revision=revision+1" : ""}
         WHERE org_id=?1 AND trashed_at IS NOT NULL AND trashed_via IS NULL
         AND ${parent} IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)
-        AND id NOT IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)`).bind(org, batch);
+        AND id NOT IN (SELECT target_id FROM file_deletion WHERE batch_id=?2)`,
+        )
+        .bind(org, batch);
     }),
     d.db.prepare("DELETE FROM share WHERE target_id IN (SELECT target_id FROM file_deletion WHERE batch_id=?)").bind(batch),
   ];
@@ -37,7 +41,8 @@ export function detachDeleted(d:Drive,org:string,batch:string){
  * entries keep their own retention window even when a parent is removed. */
 export async function deleteTrash(d: Drive, p: Principal, items: { id: string; trashedAt: string }[]) {
   if (p.kind !== "person" || !canWrite(p)) throw new DriveError("forbidden", "Only people empty the trash");
-  if (!items.length || items.length > 100 || new Set(items.map(i => i.id)).size !== items.length) throw new DriveError("invalid", "Choose up to 100 different items");
+  if (!items.length || items.length > 100 || new Set(items.map((i) => i.id)).size !== items.length)
+    throw new DriveError("invalid", "Choose up to 100 different items");
   const roots: { id: string; at: number }[] = [];
   for (const item of items) {
     const node = item.id.startsWith("fld_") ? (await folderFor(d, p, item.id, KEEPER)).folder : (await fileFor(d, p, item.id, KEEPER)).file;
@@ -48,7 +53,9 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
   const batch = newId("del");
   const now = d.now();
   const statements = [
-    d.db.prepare(`WITH requested AS (
+    d.db
+      .prepare(
+        `WITH requested AS (
       SELECT json_extract(value,'$.id') AS id,json_extract(value,'$.at') AS stamp FROM json_each(?1)
     ), roots(id) AS (
       SELECT f.id FROM file f JOIN requested r ON r.id=f.id
@@ -63,9 +70,10 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
     )
     INSERT INTO file_deletion(target_id,batch_id,org_id,user_id,requested_at)
     SELECT id,?3,?2,?4,?5 FROM affected WHERE (SELECT COUNT(*) FROM roots)=(SELECT COUNT(*) FROM requested)
-      AND NOT EXISTS (SELECT 1 FROM roots JOIN file_deletion q ON q.target_id=roots.id)`)
+      AND NOT EXISTS (SELECT 1 FROM roots JOIN file_deletion q ON q.target_id=roots.id)`,
+      )
       .bind(JSON.stringify(roots), p.orgId, batch, p.userId, now),
-    ...detachDeleted(d,p.orgId,batch),
+    ...detachDeleted(d, p.orgId, batch),
     d.db.prepare("SELECT count(*) AS n FROM file_deletion WHERE batch_id=?").bind(batch),
   ];
   const result = await d.db.batch<{ n: number }>(statements).catch(holdConflict);
@@ -85,26 +93,30 @@ export async function deleteTrash(d: Drive, p: Principal, items: { id: string; t
 
 /** Bounded per invocation, including when a single folder holds thousands of
  * versions. Folder foreign keys are respected by removing empty leaves first. */
-export async function drainDeletions(d: Drive, batch?: string, continuing=false): Promise<number> {
-  const initial=!!batch&&!continuing;
-  const page=await takeFiles(d,batch,initial?12:128);
-  await releaseObjects(d,page.objects);
-  for(const [org,ids] of page.ids)await removeSearch(d,org,ids);
-  for(let layer=0;layer<8;layer++){
-    if(!await takeFolders(d,batch,initial?24:128))break;
+export async function drainDeletions(d: Drive, batch?: string, continuing = false): Promise<number> {
+  const initial = !!batch && !continuing;
+  const page = await takeFiles(d, batch, initial ? 12 : 128);
+  await releaseObjects(d, page.objects);
+  for (const [org, ids] of page.ids) await removeSearch(d, org, ids);
+  for (let layer = 0; layer < 8; layer++) {
+    if (!(await takeFolders(d, batch, initial ? 24 : 128))) break;
   }
   return page.removed;
 }
 
 /** Retry external cleanup without retaining content or filenames in the queue. */
 export async function drainCleanup(d: Drive) {
-  const rows = await d.db.prepare("SELECT kind,ref,org_id FROM file_cleanup LIMIT 100").all<{ kind: string; ref: string; org_id: string }>();
-  const objects = rows.results.filter(r => r.kind === "object").map(r => r.ref);
+  const rows = await d.db
+    .prepare("SELECT kind,ref,org_id FROM file_cleanup LIMIT 100")
+    .all<{ kind: string; ref: string; org_id: string }>();
+  const objects = rows.results.filter((r) => r.kind === "object").map((r) => r.ref);
   if (objects.length) await releaseObjects(d, objects);
   const indexes = new Map<string, string[]>();
-  for (const row of rows.results) if (row.kind === "index") {
-    const group = indexes.get(row.org_id) ?? [];
-    group.push(row.ref); indexes.set(row.org_id, group);
-  }
+  for (const row of rows.results)
+    if (row.kind === "index") {
+      const group = indexes.get(row.org_id) ?? [];
+      group.push(row.ref);
+      indexes.set(row.org_id, group);
+    }
   for (const [org, ids] of indexes) await removeSearch(d, org, ids);
 }

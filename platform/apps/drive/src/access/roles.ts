@@ -27,28 +27,36 @@ export const LIBRARIAN = 3.5;
 
 export const MANAGER = 4;
 
-export const TEAM_LEVEL:Record<FileLibraryRole,number>={viewer:VIEWER,commenter:COMMENTER,contributor:CONTRIBUTE,organizer:ARRANGE,curator:REMOVE,editor:EDITOR,librarian:LIBRARIAN};
+export const TEAM_LEVEL: Record<FileLibraryRole, number> = {
+  viewer: VIEWER,
+  commenter: COMMENTER,
+  contributor: CONTRIBUTE,
+  organizer: ARRANGE,
+  curator: REMOVE,
+  editor: EDITOR,
+  librarian: LIBRARIAN,
+};
 
-export function libraryRoleOf(level:number) {
-  return (Object.keys(TEAM_LEVEL) as FileLibraryRole[]).find(role=>TEAM_LEVEL[role]===level);
+export function libraryRoleOf(level: number) {
+  return (Object.keys(TEAM_LEVEL) as FileLibraryRole[]).find((role) => TEAM_LEVEL[role] === level);
 }
 
-export function libraryHint(kind:string,level:number) {
-  const role=kind==="team" ? libraryRoleOf(level):undefined;
-  return role?{libraryRole:role}:{};
+export function libraryHint(kind: string, level: number) {
+  const role = kind === "team" ? libraryRoleOf(level) : undefined;
+  return role ? { libraryRole: role } : {};
 }
 
-export function permits(level:number,need:number){
+export function permits(level: number, need: number) {
   // KEEPER is also used as the special archive cleanup operation. Active
   // libraries need a curator or higher to perform the same operation.
-  return need===KEEPER ? level===KEEPER||level>=REMOVE : level>=need;
+  return need === KEEPER ? level === KEEPER || level >= REMOVE : level >= need;
 }
 
 export const ROLE_LEVEL: Record<DriveRole, number> = { viewer: VIEWER, commenter: COMMENTER, editor: EDITOR };
 
 /** What `p` may do with `node`: nothing, view, edit, or manage (share outside, empty the trash). */
-export function roleFor(level:number): DriveRole|"none" {
-  if (level>=CONTRIBUTE) return "editor";
-  if (level===COMMENTER) return "commenter";
-  return level>=VIEWER?"viewer":"none";
+export function roleFor(level: number): DriveRole | "none" {
+  if (level >= CONTRIBUTE) return "editor";
+  if (level === COMMENTER) return "commenter";
+  return level >= VIEWER ? "viewer" : "none";
 }

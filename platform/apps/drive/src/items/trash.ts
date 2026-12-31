@@ -19,24 +19,43 @@ export async function trash(d: Drive, p: Principal, id: string): Promise<void> {
     const { folder } = await folderFor(d, p, id, KEEPER);
     if (folder.trashed_at !== null) return;
     const sub = `WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT f.id FROM folder f JOIN t ON f.parent_id = t.id) `;
-    await d.db.batch([
-      d.db.prepare(`${sub}UPDATE folder SET trashed_at = ?, trashed_via = ? WHERE id IN (SELECT id FROM t) AND id <> ? AND trashed_at IS NULL`).bind(folder.id, now, folder.id, folder.id),
-      d.db.prepare(`${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL`).bind(folder.id, now, folder.id),
-      d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
-      auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
-      ...endEditLinksStmts(d, folder.org_id, actor, { sql: "SELECT id FROM file WHERE trashed_via = ?", args: [folder.id] }),
-    ]).catch(lockConflict);
+    await d.db
+      .batch([
+        d.db
+          .prepare(
+            `${sub}UPDATE folder SET trashed_at = ?, trashed_via = ? WHERE id IN (SELECT id FROM t) AND id <> ? AND trashed_at IS NULL`,
+          )
+          .bind(folder.id, now, folder.id, folder.id),
+        d.db
+          .prepare(
+            `${sub}UPDATE file SET trashed_at = ?, trashed_via = ?, revision = revision + 1 WHERE folder_id IN (SELECT id FROM t) AND trashed_at IS NULL`,
+          )
+          .bind(folder.id, now, folder.id),
+        d.db.prepare("UPDATE folder SET trashed_at = ? WHERE id = ?").bind(now, folder.id),
+        auditStmt(d, folder.org_id, actor, "folder.trashed", folder.id),
+        ...endEditLinksStmts(d, folder.org_id, actor, { sql: "SELECT id FROM file WHERE trashed_via = ?", args: [folder.id] }),
+      ])
+      .catch(lockConflict);
     await afterTrash(d, folder.org_id, actor);
     return;
   }
   const { file } = await fileFor(d, p, id, KEEPER);
   if (file.trashed_at !== null) return;
-  await d.db.batch([
-    d.db.prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND trashed_at IS NULL").bind(now, file.id),
-    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
-    auditStmt(d, file.org_id, actor, "file.trashed", file.id),
-    ...endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }),
-  ]).catch(lockConflict);
+  await d.db
+    .batch([
+      d.db
+        .prepare("UPDATE file SET trashed_at = ?, trashed_via = NULL, revision = revision + 1 WHERE id = ? AND trashed_at IS NULL")
+        .bind(now, file.id),
+      eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileTrashed, driveUrn("file", file.id), {
+        org: file.org_id,
+        fileId: file.id,
+        space: file.space_kind,
+        by: evActor(actor),
+      }),
+      auditStmt(d, file.org_id, actor, "file.trashed", file.id),
+      ...endEditLinksStmts(d, file.org_id, actor, { sql: "SELECT ?", args: [file.id] }),
+    ])
+    .catch(lockConflict);
   await afterTrash(d, file.org_id, actor);
 }
 
@@ -45,9 +64,12 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
   if (id.startsWith("fld_")) {
     const { folder } = await folderFor(d, p, id, REMOVE);
     if (folder.trashed_at === null) return;
-    if(folder.limited_id && folder.parent_id && (await folderRow(d,folder.parent_id))?.trashed_at!==null) throw new DriveError("conflict","Restore the limited parent folder first");
+    if (folder.limited_id && folder.parent_id && (await folderRow(d, folder.parent_id))?.trashed_at !== null)
+      throw new DriveError("conflict", "Restore the limited parent folder first");
     await d.db.batch([
-      d.db.prepare("UPDATE folder SET parent_id = NULL WHERE id = ? AND parent_id IN (SELECT id FROM folder WHERE trashed_at IS NOT NULL)").bind(folder.id),
+      d.db
+        .prepare("UPDATE folder SET parent_id = NULL WHERE id = ? AND parent_id IN (SELECT id FROM folder WHERE trashed_at IS NOT NULL)")
+        .bind(folder.id),
       d.db.prepare("UPDATE folder SET trashed_at = NULL, trashed_via = NULL WHERE id = ? OR trashed_via = ?").bind(folder.id, folder.id),
       d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, revision = revision + 1 WHERE trashed_via = ?").bind(folder.id),
       auditStmt(d, folder.org_id, actor, "folder.restored", folder.id),
@@ -58,10 +80,17 @@ export async function restore(d: Drive, p: Principal, id: string): Promise<void>
   if (file.trashed_at === null) return;
   // A file trashed with its folder comes back to the root of its space if the folder stays in the trash.
   const parentTrashed = file.folder_id ? (await folderRow(d, file.folder_id))?.trashed_at !== null : false;
-  if(parentTrashed&&await isLimited(d,id))throw new DriveError("conflict","Restore the limited parent folder first");
+  if (parentTrashed && (await isLimited(d, id))) throw new DriveError("conflict", "Restore the limited parent folder first");
   await d.db.batch([
-    d.db.prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ?, revision = revision + 1 WHERE id = ?").bind(parentTrashed ? null : file.folder_id, file.id),
-    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileRestored, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor) }),
+    d.db
+      .prepare("UPDATE file SET trashed_at = NULL, trashed_via = NULL, folder_id = ?, revision = revision + 1 WHERE id = ?")
+      .bind(parentTrashed ? null : file.folder_id, file.id),
+    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileRestored, driveUrn("file", file.id), {
+      org: file.org_id,
+      fileId: file.id,
+      space: file.space_kind,
+      by: evActor(actor),
+    }),
     auditStmt(d, file.org_id, actor, "file.restored", file.id),
   ]);
 }
@@ -90,23 +119,38 @@ export async function sameBytesVisible(d: Drive, p: Principal, file: FileRow): P
   return false;
 }
 
-export async function purgeFile(d: Drive, file: FileRow, actor: Actor, reason: "purged" | "trash_expired" | "organization_deleted"): Promise<void> {
+export async function purgeFile(
+  d: Drive,
+  file: FileRow,
+  actor: Actor,
+  reason: "purged" | "trash_expired" | "organization_deleted",
+): Promise<void> {
   // An object another file's version still reads (same bytes, stored once) stays, and that version now carries
   // its bytes. Decided in the same transaction as the delete, from the rows as they stand then.
-  const out = await d.db.batch([
-    d.db.prepare("INSERT INTO file_purge_guard(id,revision,trashed_at) VALUES (?,?,?)").bind(file.id, file.revision, file.trashed_at),
-    ...(file.scan==="blocked" && file.trashed_at===null ? [d.db.prepare("UPDATE file SET trashed_at=? WHERE id=? AND scan='blocked'").bind(d.now(),file.id)] : []),
-    ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
-    d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
-    d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
-    d.db.prepare("DELETE FROM file WHERE id = ?").bind(file.id),
-    eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), { org: file.org_id, fileId: file.id, space: file.space_kind, by: evActor(actor), reason }),
-    auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason, space: file.space_kind, ref: file.space_ref }),
-  ]).catch(err => {
-    if (String(err).includes("files_preserved")) throw preserved();
-    if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
-    throw err;
-  });
-  await releaseObjects(d, forgottenKeys(out.slice(file.scan==="blocked"&&file.trashed_at===null?2:1)));
+  const out = await d.db
+    .batch([
+      d.db.prepare("INSERT INTO file_purge_guard(id,revision,trashed_at) VALUES (?,?,?)").bind(file.id, file.revision, file.trashed_at),
+      ...(file.scan === "blocked" && file.trashed_at === null
+        ? [d.db.prepare("UPDATE file SET trashed_at=? WHERE id=? AND scan='blocked'").bind(d.now(), file.id)]
+        : []),
+      ...forgetStmts(d, file.org_id, { col: "file_id", value: file.id }),
+      d.db.prepare("DELETE FROM share WHERE target_kind = 'file' AND target_id = ?").bind(file.id),
+      d.db.prepare("DELETE FROM file_version WHERE file_id = ?").bind(file.id),
+      d.db.prepare("DELETE FROM file WHERE id = ?").bind(file.id),
+      eventStmt(d, file.org_id, DRIVE_EVENT_TYPES.fileDeleted, driveUrn("file", file.id), {
+        org: file.org_id,
+        fileId: file.id,
+        space: file.space_kind,
+        by: evActor(actor),
+        reason,
+      }),
+      auditStmt(d, file.org_id, actor, "file.deleted", file.id, { reason, space: file.space_kind, ref: file.space_ref }),
+    ])
+    .catch((err) => {
+      if (String(err).includes("files_preserved")) throw preserved();
+      if (String(err).includes("file_changed_before_purge")) throw new DriveError("conflict", "The item changed before deletion");
+      throw err;
+    });
+  await releaseObjects(d, forgottenKeys(out.slice(file.scan === "blocked" && file.trashed_at === null ? 2 : 1)));
   await removeSearch(d, file.org_id, [file.id]);
 }

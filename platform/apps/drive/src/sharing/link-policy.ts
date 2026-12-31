@@ -18,10 +18,7 @@ export async function uploadLinkScope(d: Drive, p: Principal, id: string) {
   if (folder.trashed_at !== null || folder.space_kind === "app" || !mayLink(p.kind, level, folder.space_kind))
     throw new DriveError("not_found", "Unavailable");
   await requireShare(d, p, id, level, "link");
-  const [settings, flags] = await Promise.all([
-    sharingPolicy(d, p.orgId),
-    restricted(d, null, p.orgId, [id], ["external"]),
-  ]);
+  const [settings, flags] = await Promise.all([sharingPolicy(d, p.orgId), restricted(d, null, p.orgId, [id], ["external"])]);
   return { all: level >= MANAGER, paused: !settings.links || !!flags.size };
 }
 
@@ -61,7 +58,10 @@ export interface RequestRow {
 export async function liveRequest(d: Drive, token: string): Promise<{ request: RequestRow; folder: FolderRow }> {
   const gone = () => new DriveError("not_found", "No such request");
   if (!/^dfr_[A-Za-z0-9]{32,64}$/.test(token)) throw gone();
-  const request = await d.db.prepare("SELECT * FROM share WHERE link_hash = ? AND role = 'upload'").bind(await sha256Hex(token)).first<RequestRow>();
+  const request = await d.db
+    .prepare("SELECT * FROM share WHERE link_hash = ? AND role = 'upload'")
+    .bind(await sha256Hex(token))
+    .first<RequestRow>();
   const folder = request ? await requestStands(d, request) : null;
   if (!request || !folder) throw gone();
   return { request, folder };
@@ -70,10 +70,15 @@ export async function liveRequest(d: Drive, token: string): Promise<{ request: R
 /** A distinct prefix and maker role keep all previously issued file and
  * upload-only capabilities separate from this read-only authority. */
 export async function liveFolderLink(d: Drive, token: string) {
-  const row = /^dfv_[A-Za-z0-9]{32,64}$/.test(token) ? await d.db.prepare(
-    `SELECT * FROM share WHERE link_hash=? AND grantee_kind='link' AND role='viewer'
-     AND target_kind='folder' AND created_by_type='user' AND maker_role IS NOT NULL`
-  ).bind(await sha256Hex(token)).first<RequestRow>() : null;
+  const row = /^dfv_[A-Za-z0-9]{32,64}$/.test(token)
+    ? await d.db
+        .prepare(
+          `SELECT * FROM share WHERE link_hash=? AND grantee_kind='link' AND role='viewer'
+     AND target_kind='folder' AND created_by_type='user' AND maker_role IS NOT NULL`,
+        )
+        .bind(await sha256Hex(token))
+        .first<RequestRow>()
+    : null;
   const folder = row ? await requestStands(d, row) : null;
   if (!row || !folder) throw new DriveError("not_found", "This link is unavailable");
   return { share: row.id, root: folder.id, org: folder.org_id, kind: folder.space_kind, ref: folder.space_ref, expiresAt: row.expires_at };
@@ -84,13 +89,21 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
   if (request.target_kind !== "folder" || request.expires_at <= d.now()) return null;
   const folder = await folderRow(d, request.target_id);
   if (!folder || folder.trashed_at !== null || folder.org_id !== request.org_id || folder.space_kind === "app") return null;
-  if ((await restricted(d,null,folder.org_id,[folder.id],request.role==="upload"?["external"]:["external","download"])).size)return null;
+  if ((await restricted(d, null, folder.org_id, [folder.id], request.role === "upload" ? ["external"] : ["external", "download"])).size)
+    return null;
   const org = await d.db.prepare("SELECT deleting FROM org_usage WHERE org_id = ?").bind(folder.org_id).first<{ deleting: number }>();
   if (!org || org.deleting) return null;
   // The maker, held to the rule that let them make it. Leaving ends their requests outright, and a change of
   // role ends those it lowers below that rule (applyAccountsEvent), so a request that stands has a maker in the
   // workspace.
-  const maker: Principal = { kind: "person", orgId: folder.org_id, userId: request.created_by, role: request.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  const maker: Principal = {
+    kind: "person",
+    orgId: folder.org_id,
+    userId: request.created_by,
+    role: request.maker_role,
+    personal: false,
+    scopes: [DRIVE_WRITE_SCOPE],
+  };
   if (!mayLink(maker.kind, await levelOn(d, maker, folderNode(folder)), folder.space_kind)) return null;
   return folder;
 }
@@ -98,7 +111,10 @@ async function requestStands(d: Drive, request: RequestRow): Promise<FolderRow |
 /** Whether the request an upload came through still stands. Every other upload answers true. */
 export async function uploadStands(d: Drive, u: UploadRow): Promise<boolean> {
   if (u.by_type !== "link") return true;
-  const share = await d.db.prepare("SELECT * FROM share WHERE id = ? AND grantee_kind = 'link' AND role IN ('upload', 'editor')").bind(u.by_id).first<RequestRow & { role: string }>();
+  const share = await d.db
+    .prepare("SELECT * FROM share WHERE id = ? AND grantee_kind = 'link' AND role IN ('upload', 'editor')")
+    .bind(u.by_id)
+    .first<RequestRow & { role: string }>();
   if (!share) return false;
   // An edit link's upload replaces its own file, and only while the link stands (decision 24).
   if (share.role === "editor") return u.replace_file_id === share.target_id && (await editLinkStands(d, share)) !== null;
@@ -110,10 +126,20 @@ async function editLinkStands(d: Drive, share: RequestRow): Promise<FileRow | nu
   if (share.target_kind !== "file" || share.expires_at <= d.now()) return null;
   const file = await fileRow(d, share.target_id);
   if (!file || file.trashed_at !== null || file.org_id !== share.org_id || file.space_kind === "app") return null;
-  if((await restricted(d,null,file.org_id,[file.id],["external","download"])).size)return null;
-  const org = await d.db.prepare("SELECT deleting, edit_links FROM org_usage WHERE org_id = ?").bind(file.org_id).first<{ deleting: number; edit_links: number }>();
+  if ((await restricted(d, null, file.org_id, [file.id], ["external", "download"])).size) return null;
+  const org = await d.db
+    .prepare("SELECT deleting, edit_links FROM org_usage WHERE org_id = ?")
+    .bind(file.org_id)
+    .first<{ deleting: number; edit_links: number }>();
   if (!org || org.deleting || org.edit_links !== 1) return null;
-  const maker: Principal = { kind: "person", orgId: file.org_id, userId: share.created_by, role: share.maker_role, personal: false, scopes: [DRIVE_WRITE_SCOPE] };
+  const maker: Principal = {
+    kind: "person",
+    orgId: file.org_id,
+    userId: share.created_by,
+    role: share.maker_role,
+    personal: false,
+    scopes: [DRIVE_WRITE_SCOPE],
+  };
   if ((await levelOn(d, maker, fileNode(file))) < MANAGER) return null;
   return file;
 }
@@ -121,7 +147,10 @@ async function editLinkStands(d: Drive, share: RequestRow): Promise<FileRow | nu
 export async function liveEditLink(d: Drive, token: string): Promise<{ share: RequestRow; file: FileRow }> {
   const gone = () => new DriveError("not_found", "This link has expired");
   if (!/^dle_[A-Za-z0-9]{32,64}$/.test(token)) throw gone();
-  const share = await d.db.prepare("SELECT * FROM share WHERE link_hash = ? AND grantee_kind = 'link' AND role = 'editor'").bind(await sha256Hex(token)).first<RequestRow>();
+  const share = await d.db
+    .prepare("SELECT * FROM share WHERE link_hash = ? AND grantee_kind = 'link' AND role = 'editor'")
+    .bind(await sha256Hex(token))
+    .first<RequestRow>();
   const file = share ? await editLinkStands(d, share) : null;
   if (!share || !file) throw gone();
   return { share, file };

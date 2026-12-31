@@ -9,24 +9,25 @@ import type { CoeditPort, LiveSpace } from "./session-ports.js";
  * through `BlobStore`; nothing here names R2.
  */
 export interface Drive {
-  visitor?:VisitorService | undefined;
+  visitor?: VisitorService | undefined;
   filePrincipal?: import("@admetos/contracts").FilesAuthorityBinding["principal"] | undefined;
-  storageLocation?:Omit<NonNullable<DriveUsage["storageLocation"]>,"current">|undefined;
+  storageLocation?: Omit<NonNullable<DriveUsage["storageLocation"]>, "current"> | undefined;
   preservationOrgs?: readonly string[] | undefined;
-  coedit?:((key:string)=>CoeditPort)|undefined;
-  live?:LiveSpace|undefined;
-  fileTemplates?:((orgId:string)=>Promise<import("@admetos/contracts").FileTemplateOption[]>)|undefined;
-  fileTarget?:((orgId:string,urn:string)=>Promise<import("@admetos/contracts").FileLinkTarget|null>)|undefined;
-  fileInstallation?:((orgId:string,appId:string,origin:string)=>Promise<import("@admetos/contracts").InstalledFileProduct|null>)|undefined;
+  coedit?: ((key: string) => CoeditPort) | undefined;
+  live?: LiveSpace | undefined;
+  fileTemplates?: ((orgId: string) => Promise<import("@admetos/contracts").FileTemplateOption[]>) | undefined;
+  fileTarget?: ((orgId: string, urn: string) => Promise<import("@admetos/contracts").FileLinkTarget | null>) | undefined;
+  fileInstallation?:
+    ((orgId: string, appId: string, origin: string) => Promise<import("@admetos/contracts").InstalledFileProduct | null>) | undefined;
   db: D1Database;
   blobs: BlobStore;
   text: FullTextIndex;
   semantic?: SemanticIndex | undefined;
   scanner?: Scanner | undefined;
-  requireScanner?:boolean;
+  requireScanner?: boolean;
   ocr?: OcrEngine | undefined;
-  speech?: Pick<Fetcher,"fetch"> | undefined;
-  vision?: Pick<Fetcher,"fetch"> | undefined;
+  speech?: Pick<Fetcher, "fetch"> | undefined;
+  vision?: Pick<Fetcher, "fetch"> | undefined;
   renderer?: Renderer | undefined;
   /** Makes image thumbnails. Without one, images have none. */
   thumbnailer?: Thumbnailer | undefined;
@@ -41,7 +42,23 @@ export interface Drive {
 
 export class DriveError extends Error {
   constructor(
-    readonly code: "preserved" | "not_found" | "invalid" | "forbidden" | "quota_exceeded" | "payment_required" | "too_large" | "conflict" | "upload_closed" | "blocked" | "unavailable" | "inspection_held" | "idempotency_conflict" | "rate_limited" | "copy_widens" | "link_exhausted",
+    readonly code:
+      | "preserved"
+      | "not_found"
+      | "invalid"
+      | "forbidden"
+      | "quota_exceeded"
+      | "payment_required"
+      | "too_large"
+      | "conflict"
+      | "upload_closed"
+      | "blocked"
+      | "unavailable"
+      | "inspection_held"
+      | "idempotency_conflict"
+      | "rate_limited"
+      | "copy_widens"
+      | "link_exhausted",
     message: string,
   ) {
     super(message);

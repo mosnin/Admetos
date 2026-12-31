@@ -34,7 +34,7 @@ function dependencies() {
 }
 
 const graph = dependencies();
-const edges = [...graph].flatMap(([from, dependencies]) => [...dependencies].map(to => ({ from, to })));
+const edges = [...graph].flatMap(([from, dependencies]) => [...dependencies].map((to) => ({ from, to })));
 
 describe("Files dependency direction", () => {
   it("resolves every local edge without a cycle, including indirect imports", () => {
@@ -55,7 +55,7 @@ describe("Files dependency direction", () => {
 
   it("keeps the integration facade out of production imports", () => {
     expect(graph.has("drive")).toBe(true);
-    expect(edges.filter(e => e.to === "drive").map(e => e.from)).toEqual([]);
+    expect(edges.filter((e) => e.to === "drive").map((e) => e.from)).toEqual([]);
   });
 
   it("keeps identity, storage contracts and access decisions below feature workflows", () => {

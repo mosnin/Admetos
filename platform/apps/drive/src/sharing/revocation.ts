@@ -29,10 +29,21 @@ export async function endTrashedEditLinks(d: Drive, orgId: string | null, actor:
     await d.db.batch(
       results.flatMap((s) => [
         d.db.prepare("DELETE FROM share WHERE id = ?").bind(s.id),
-        auditStmt(d, s.org_id, actor, "file.unshared", s.target_id, { share: s.id, reason: "trashed" }, { when: "changes() > 0", args: [] }),
+        auditStmt(
+          d,
+          s.org_id,
+          actor,
+          "file.unshared",
+          s.target_id,
+          { share: s.id, reason: "trashed" },
+          { when: "changes() > 0", args: [] },
+        ),
       ]),
     );
-    await abortRequestUploads(d, results.map((s) => s.id));
+    await abortRequestUploads(
+      d,
+      results.map((s) => s.id),
+    );
     if (results.length < END_LINKS_PAGE) return;
   }
 }
@@ -61,7 +72,9 @@ export function endEditLinksStmts(d: Drive, orgId: string, actor: Actor, files: 
 /** After a trash: end the uploads still open through edit links it ended, and catch any link a trash left (the sweep does too). */
 export async function afterTrash(d: Drive, orgId: string, actor: Actor): Promise<void> {
   const { results } = await d.db
-    .prepare("SELECT * FROM upload WHERE org_id = ? AND by_type = 'link' AND status IN ('open', 'completing') AND NOT EXISTS (SELECT 1 FROM share WHERE id = upload.by_id)")
+    .prepare(
+      "SELECT * FROM upload WHERE org_id = ? AND by_type = 'link' AND status IN ('open', 'completing') AND NOT EXISTS (SELECT 1 FROM share WHERE id = upload.by_id)",
+    )
     .bind(orgId)
     .all<UploadRow>();
   for (const u of results) {
@@ -73,7 +86,10 @@ export async function afterTrash(d: Drive, orgId: string, actor: Actor): Promise
 
 export async function abortRequestUploads(d: Drive, shareIds: string[]): Promise<void> {
   for (const id of shareIds) {
-    const { results } = await d.db.prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status IN ('open', 'completing')").bind(id).all<UploadRow>();
+    const { results } = await d.db
+      .prepare("SELECT * FROM upload WHERE by_type = 'link' AND by_id = ? AND status IN ('open', 'completing')")
+      .bind(id)
+      .all<UploadRow>();
     for (const u of results) {
       if (u.status === "open") await abort(d, u);
       else if (await claimStranded(d, u)) await abort(d, u, "completing");
