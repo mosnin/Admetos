@@ -125,6 +125,15 @@ try {
   await button("Grid").click();
   await page.locator('.files-browser[data-layout="grid"]').waitFor();
   await oneStop();
+  // A vertical move at the top of a grid never falls back to the
+  // previous cell in the same row. Repeated letters cycle matching names.
+  await button("Folder 02").focus();
+  await hit("ArrowUp");
+  await focus("Folder 02");
+  await hit("f");
+  await focus("Folder 03");
+  await hit("f");
+  await focus("Folder 04");
   await button(names[0]).focus();
   await hit("ArrowRight");
   await focus(names[1]);

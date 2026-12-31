@@ -15,6 +15,8 @@ import { as, origin, upload } from "./local-client.mjs";
 import { restoreDrill } from "./restore.mjs";
 import { stageLargeTransfer } from "./large.mjs";
 
+const panelOnly = process.argv.includes("--panel");
+if (panelOnly && process.env.FILES_TEST_RESTORE === "only") throw new Error("Choose one Files test profile.");
 const platform = fileURLToPath(new URL("../../", import.meta.url));
 const chrome = [process.env.CHROMIUM_PATH, chromium.executablePath(), "/usr/bin/chromium", "/usr/bin/google-chrome"].find(
   (p) => p && existsSync(p),
@@ -131,9 +133,11 @@ for (const event of ["SIGINT", "SIGTERM"]) {
 try {
   await available();
   if (env.FILES_TEST_RESTORE !== "only") {
-    await run(process.execPath, "e2e/files/health.mjs");
-    await run(process.execPath, "e2e/files/processor-capacity.mjs");
-    await run("python3", "e2e/files/check-psd.py");
+    if (!panelOnly) {
+      await run(process.execPath, "e2e/files/health.mjs");
+      await run(process.execPath, "e2e/files/processor-capacity.mjs");
+      await run("python3", "e2e/files/check-psd.py");
+    }
     await run("pnpm", "--filter", "@admetos/contracts", "build");
     await run("pnpm", "--filter", "@admetos/sdk", "build");
     await run("pnpm", "--filter", "@admetos/web", "build");
@@ -145,21 +149,38 @@ try {
       assert.doesNotMatch(await readFile(join(assets, name), "utf8"), /ZodError|ZodObject|ZodString|zod\/v4/, name);
     }
     console.log("Browser schema boundary passed for", chunks.length, "chunks.");
-    await run(process.execPath, "e2e/files/signed-session.mjs");
-    await run(process.execPath, "e2e/files/session-editor.mjs");
-    await run(process.execPath, "e2e/files/local-review.mjs", "--built", "--check");
-    await run("pnpm", "--filter", "@admetos/accounts", "exec", "vitest", "run", "test/files-authority.test.ts", "--testTimeout=30000");
-    await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "test/files-settlement.test.ts", "--testTimeout=30000");
+    if (!panelOnly) {
+      await run(process.execPath, "e2e/files/signed-session.mjs");
+      await run(process.execPath, "e2e/files/session-editor.mjs");
+      await run(process.execPath, "e2e/files/local-review.mjs", "--built", "--check");
+      await run("pnpm", "--filter", "@admetos/accounts", "exec", "vitest", "run", "test/files-authority.test.ts", "--testTimeout=30000");
+      await run("pnpm", "--filter", "@admetos/e2e", "exec", "vitest", "run", "test/files.test.ts", "test/files-settlement.test.ts", "--testTimeout=30000");
+    }
   }
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "DB", "--local", "--config", store, "--persist-to", state);
   await run("pnpm", ...wrangler, "d1", "migrations", "apply", "COLLAB_DB", "--local", "--config", collab, "--persist-to", state);
   await serve();
-  await run(process.execPath, "e2e/files/smoke.mjs");
-  active = await restoreDrill(state, () => stop(worker), serve);
-  if (env.FILES_TEST_RESTORE !== "only") await afterRecovery();
+  if (panelOnly) {
+    await panelScenarios();
+  } else {
+    await run(process.execPath, "e2e/files/smoke.mjs");
+    active = await restoreDrill(state, () => stop(worker), serve);
+    if (env.FILES_TEST_RESTORE !== "only") await afterRecovery();
+  }
 } finally {
   await Promise.all([...children].map(stop));
   await rm(state, { recursive: true, force: true });
+}
+
+// The focused profile exercises the same built Web bundle, local Workers,
+// D1 migrations and browser scenarios as the complete release run.
+async function panelScenarios() {
+  await run(process.execPath, "e2e/files/selection.mjs");
+  if (env.FILES_TEST_SELECTION === "large") await run(process.execPath, "e2e/files/selection-scale.mjs");
+  await run(process.execPath, "e2e/files/navigation.mjs");
+  await run(process.execPath, "e2e/files/box-select.mjs");
+  await run(process.execPath, "e2e/files/drag-folders.mjs");
+  await run(process.execPath, "e2e/files/accessibility.mjs");
 }
 
 async function afterRecovery() {
@@ -297,12 +318,7 @@ async function afterRecovery() {
   await run(process.execPath, "e2e/files/sheet-view.mjs");
   await run(process.execPath, "e2e/files/sheet-edit.mjs");
   await run(process.execPath, "e2e/files/draft-space.mjs");
-  await run(process.execPath, "e2e/files/selection.mjs");
-  if(process.env.FILES_TEST_SELECTION==="large")await run(process.execPath,"e2e/files/selection-scale.mjs");
-  await run(process.execPath, "e2e/files/navigation.mjs");
-  await run(process.execPath, "e2e/files/box-select.mjs");
-  await run(process.execPath, "e2e/files/drag-folders.mjs");
-  await run(process.execPath, "e2e/files/accessibility.mjs");
+  await panelScenarios();
   await run(process.execPath, "e2e/files/desktop.mjs");
   await run(process.execPath, "e2e/files/desktop-ui.mjs");
   await run(process.execPath, "e2e/files/filing.mjs");
